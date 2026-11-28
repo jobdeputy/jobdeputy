@@ -9,6 +9,7 @@ import {
   type Job,
   JobRepository,
   type JobSummaryItem,
+  type SentResult,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
@@ -33,6 +34,7 @@ import {
   type RankedJob,
   rankedJobSchema,
   rankShown,
+  sentWithBody,
   toRankedJob,
   validationProblem,
 } from '@jobdeputy/shared';
@@ -47,7 +49,10 @@ import { concurrentUpdateProblem } from './errors.js';
 const logger = createLogger('api-jobs');
 
 export interface JobsDeps {
-  repo: Pick<JobRepository, 'list' | 'get' | 'getSummaries' | 'setStage' | 'listApplied'>;
+  repo: Pick<
+    JobRepository,
+    'list' | 'get' | 'getSummaries' | 'setStage' | 'listApplied' | 'setSentWith'
+  >;
   /** #49: each company's shown jobs (`usage` `COMPANY#` items), read-only. */
   companies: Pick<CompanyLimitRepository, 'listShown'>;
   /** #52 PR E: each company's applications in the last 365 days (`usage` `APPLIED#`). */
@@ -500,6 +505,72 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
         if (busy) return busy;
         throw error;
       }
+    }
+    case 'PUT /me/jobs/{jobId}/sent': {
+      // #125: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).
+      if (!caller.webScope) return problem(403, 'Forbidden', { requestId });
+      const id = jobIdSchema.safeParse(event.pathParameters?.jobId);
+      if (!id.success) return validationProblem(id.error, requestId);
+      const raw = parseJsonBody(event.body, event.isBase64Encoded);
+      if (raw === undefined) return problem(400, 'Invalid JSON', { requestId });
+      const body = sentWithBody.safeParse(raw);
+      if (!body.success) return validationProblem(body.error, requestId);
+      const { resumeDocumentId: resume, coverLetterDocumentId: letter } = body.data;
+      let result: SentResult;
+      try {
+        result = await deps.repo.setSentWith(
+          caller.userId,
+          id.data,
+          {
+            ...(resume !== undefined ? { resume } : {}),
+            ...(letter !== undefined ? { letter } : {}),
+          },
+          deps.audit(
+            'job.sent_changed',
+            { type: 'job', id: id.data },
+            'Sent with changed',
+            // The versions now recorded ('none': none); never their contents.
+            {
+              ...(resume !== undefined ? { resume: resume ?? 'none' } : {}),
+              ...(letter !== undefined ? { letter: letter ?? 'none' } : {}),
+            },
+          ),
+        );
+      } catch (error) {
+        // Busy past the retries (another write on the job or a version): 409, try again.
+        const busy = concurrentUpdateProblem(error, requestId);
+        if (busy) return busy;
+        throw error;
+      }
+      if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
+      if (result.kind === 'not-applied') {
+        return problem(409, 'Not applied', {
+          detail: 'Mark this job as applied first.',
+          code: 'not-applied',
+          requestId,
+          job: toView(result.job),
+        });
+      }
+      if (result.kind === 'invalid') {
+        return problem(400, 'Invalid version', {
+          detail:
+            result.field === 'resume'
+              ? 'Choose a ready résumé tailored for this company.'
+              : 'Choose a ready cover letter written for this job.',
+          code: 'invalid-version',
+          field: result.field === 'resume' ? 'resumeDocumentId' : 'coverLetterDocumentId',
+          requestId,
+        });
+      }
+      if (result.kind === 'conflict') {
+        return problem(409, 'Conflict', {
+          detail: 'This was changed elsewhere. Reload, then try again.',
+          code: 'sent-changed',
+          requestId,
+          job: toView(result.job),
+        });
+      }
+      return json(200, toView(result.job));
     }
     default:
       return problem(404, 'Not found', { requestId });

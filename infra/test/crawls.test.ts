@@ -157,6 +157,7 @@ describe('crawl pipeline (T06b)', () => {
       'dynamodb:GetItem',
       'dynamodb:GetItem',
       'dynamodb:GetItem',
+      'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:PutItem',
       'dynamodb:Query',
@@ -173,9 +174,31 @@ describe('crawl pipeline (T06b)', () => {
     // #52: the stage change's audit entry, and the account-deletion marker (read only).
     expect(actionsOn(jobs, 'AuditTable')).toEqual(['dynamodb:PutItem']);
     expect(actionsOn(jobs, 'UsersTable')).toEqual(['dynamodb:GetItem']);
-    // #125: the stage change marks the tailored versions it records; never reads or deletes one.
-    expect(actionsOn(jobs, 'DocumentsTable')).toEqual(['dynamodb:UpdateItem']);
-    const marks = jobs.find((s) => JSON.stringify(s.Resource).includes('DocumentsTable'));
+    // #125: the stage change marks the tailored versions it records, and changing what a job
+    // was sent with reads a version's few facts first; never its text, never a delete.
+    expect(actionsOn(jobs, 'DocumentsTable')).toEqual(['dynamodb:GetItem', 'dynamodb:UpdateItem']);
+    const onDocuments = (action: string) =>
+      jobs.find(
+        (s) =>
+          JSON.stringify(s.Resource).includes('DocumentsTable') &&
+          [s.Action].flat().includes(action),
+      );
+    expect(onDocuments('dynamodb:GetItem')?.Condition).toEqual({
+      'ForAllValues:StringEquals': {
+        'dynamodb:Attributes': [
+          'userId',
+          'documentId',
+          'origin',
+          'kind',
+          'status',
+          'companyKey',
+          'jobIds',
+          'pruningAt',
+        ],
+      },
+      StringEqualsIfExists: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+    });
+    const marks = onDocuments('dynamodb:UpdateItem');
     expect(marks?.Condition).toEqual({
       'ForAllValues:StringEquals': {
         'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],

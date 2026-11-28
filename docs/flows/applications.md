@@ -113,6 +113,7 @@ In Applications a stage moves between `applied`, `interviewing`, `offer`, `rejec
 
 | What | Where |
 |---|---|
+| A change to what it was sent with (#125) | `PUT /me/jobs/{jobId}/sent` (web only): another ready résumé of the company or letter for the job, or none; the job and both versions' marks in one transaction, audited `job.sent_changed` |
 | The files it was sent with, downloaded from Applications' Sent with column (#125) | `GET /me/tailorings/{appliedResumeId}`, `GET /me/cover-letters/{appliedCoverLetterId}`: 5-minute S3 links read on the click (404 when no longer kept) |
 | The stage, when applied, the résumé and cover letter used | `jobs` item: `status`, `appliedAt`, `stageAt`, `appliedResumeId`, `appliedCoverLetterId`; the versions' `appliedJobIds` |
 | Applied jobs, newest first | `jobs` GSI `applied` (`userId`, `appliedAt`), keys only |

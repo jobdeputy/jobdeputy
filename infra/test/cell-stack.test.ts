@@ -582,6 +582,7 @@ describe('HTTP API (T04)', () => {
       'PUT /me/applicant',
       'PUT /me/crawl-settings',
       'PUT /me/documents/{documentId}',
+      'PUT /me/jobs/{jobId}/sent',
       'PUT /me/jobs/{jobId}/stage',
       'PUT /me/preferences/search',
       'PUT /me/profile',

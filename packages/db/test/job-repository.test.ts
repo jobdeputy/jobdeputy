@@ -1,5 +1,6 @@
 import type { DynamoDBDocumentClient, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, QueryCommand, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { VERSION_FACT_FIELDS } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ConcurrentUpdateError,
@@ -675,7 +676,9 @@ describe('JobRepository.setStage (#52)', () => {
     expect(u?.UpdateExpression).toBe(
       'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume REMOVE #ttl',
     );
-    expect(u?.ConditionExpression).toBe('attribute_exists(userId) AND #status = :from');
+    expect(u?.ConditionExpression).toBe(
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId)',
+    );
     expect(u?.ExpressionAttributeValues).toEqual({
       ':stage': 'applied',
       ':from': 'new',
@@ -689,6 +692,30 @@ describe('JobRepository.setStage (#52)', () => {
       userId: USER,
       name: 'job.stage_changed',
     });
+  });
+
+  it('tries again when something but the stage changed meanwhile (#125: what it was sent with)', async () => {
+    let tries = 0;
+    const { c, send } = store(
+      [
+        { jobId: J, status: 'applied', appliedResumeId: 'R1' },
+        { jobId: J, status: 'applied', appliedResumeId: 'R2' },
+      ],
+      () => {
+        if (tries++ > 0) return {};
+        throw cancelled('ConditionalCheckFailed');
+      },
+    );
+    const r = await repo(c).setStage(
+      USER,
+      J,
+      { stage: 'interviewing', from: 'applied' },
+      audit,
+      async () => 9,
+    );
+    // Written on the job as it is now: never a 409 for a stage that didn't move.
+    expect(r).toMatchObject({ kind: 'ok', job: { status: 'interviewing', appliedResumeId: 'R2' } });
+    expect(send.mock.calls.filter((x) => x[0] instanceof TransactWriteCommand)).toHaveLength(2);
   });
 
   describe('marking the versions it records (#125)', () => {
@@ -855,6 +882,14 @@ describe('JobRepository.setStage (#52)', () => {
         'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
       );
       expect(items.slice(2)).toEqual([mark('R1', 'DELETE'), mark('L1', 'DELETE')]);
+      // Only the versions as read: a change to what it was sent with meanwhile is a conflict.
+      expect(items[0]?.Update?.ConditionExpression).toContain(
+        'appliedResumeId = :wasResume AND appliedCoverLetterId = :wasLetter',
+      );
+      expect(items[0]?.Update?.ExpressionAttributeValues).toMatchObject({
+        ':wasResume': 'R1',
+        ':wasLetter': 'L1',
+      });
     });
 
     it('a later stage marks nothing; a job with no versions marks nothing', async () => {
@@ -1034,7 +1069,7 @@ describe('JobRepository.setStage (#52)', () => {
     );
     // An undo is refused if a crawl closed, opened, hid, or showed the job since the read.
     expect(u?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
     );
     expect(u?.ExpressionAttributeNames).not.toHaveProperty('#ttl');
   });
@@ -1189,6 +1224,295 @@ describe('JobRepository.setStage (#52)', () => {
     await expect(
       repo(broken.c).setStage(USER, J, { stage: 'applied', from: 'new' }, audit, async () => 999),
     ).rejects.toThrow('boom');
+  });
+});
+
+describe('JobRepository.setSentWith (#125)', () => {
+  const J = 'b'.repeat(32);
+  const audit = {
+    table: 'Audit',
+    entry: {
+      auditId: 'A1',
+      name: 'job.sent_changed',
+      entity: { type: 'job', id: J },
+      actor: 'user' as const,
+      summary: 's',
+    },
+  };
+  const applied = {
+    jobId: J,
+    status: 'interviewing',
+    companyKey: 'greenhouse:acme',
+    appliedResumeId: 'R1',
+  };
+  const version = (documentId: string, over: Record<string, unknown> = {}) => ({
+    documentId,
+    origin: 'generated',
+    kind: 'resume',
+    status: 'ready',
+    companyKey: 'greenhouse:acme',
+    jobIds: [J],
+    ...over,
+  });
+  /** The job (and as read back after a write, `after`), the versions by ID, the write's answer. */
+  function store(
+    job: Record<string, unknown> | undefined,
+    versions: Record<string, Record<string, unknown>>,
+    write: () => unknown = () => ({}),
+    after?: Record<string, unknown>,
+  ) {
+    let written = false;
+    return client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        expect(cmd.input.ConsistentRead).toBe(true);
+        if (cmd.input.TableName === 'Jobs') return { Item: written ? (after ?? job) : job };
+        // Only the facts IAM allows: a projection, every time.
+        expect(Object.values(cmd.input.ExpressionAttributeNames ?? {})).toEqual([
+          ...VERSION_FACT_FIELDS,
+        ]);
+        return { Item: versions[String(cmd.input.Key?.documentId)] };
+      }
+      if (cmd instanceof TransactWriteCommand) {
+        const answer = write();
+        written = true;
+        return answer;
+      }
+      throw new Error('unexpected command');
+    });
+  }
+  const repoWith = (c: DynamoDBDocumentClient) =>
+    new JobRepository(c, 'Jobs', () => NOW, { documentsTable: 'Documents' });
+  const items = (send: ReturnType<typeof client>['send']) =>
+    (
+      send.mock.calls.map((x) => x[0]).find((x) => x instanceof TransactWriteCommand) as
+        | TransactWriteCommand
+        | undefined
+    )?.input.TransactItems ?? [];
+  const mark = (documentId: string, op: 'ADD' | 'DELETE') => ({
+    Update: {
+      TableName: 'Documents',
+      Key: { userId: USER, documentId },
+      UpdateExpression: `${op} appliedJobIds :job`,
+      ConditionExpression: 'attribute_exists(documentId) AND attribute_not_exists(pruningAt)',
+      ExpressionAttributeValues: { ':job': new Set([J]) },
+    },
+  });
+
+  it('moves the résumé recorded to another of the company’s, and the marks with it', async () => {
+    // Read back after the write: its stage moved meanwhile too, and that is what is returned.
+    const after = { ...applied, status: 'offer', appliedResumeId: 'R2' };
+    const { c, send } = store(
+      applied,
+      { R1: version('R1'), R2: version('R2', { jobIds: [] }) },
+      () => ({}),
+      after,
+    );
+    const r = await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit);
+    expect(r).toEqual({ kind: 'ok', job: after });
+    const [job, entry, ...marks] = items(send);
+    expect(job?.Update?.UpdateExpression).toBe('SET appliedResumeId = :resume, updatedAt = :now');
+    // Still applied, and both versions as read (a stage move meanwhile is no conflict).
+    expect(job?.Update?.ConditionExpression).toBe(
+      'attribute_exists(userId) AND #status <> :new AND appliedResumeId = :wasresume AND attribute_not_exists(appliedCoverLetterId)',
+    );
+    expect(job?.Update?.ExpressionAttributeValues).toMatchObject({
+      ':new': 'new',
+      ':wasresume': 'R1',
+      ':resume': 'R2',
+    });
+    expect(entry?.Put?.Item).toMatchObject({ name: 'job.sent_changed' });
+    expect(marks).toEqual([mark('R2', 'ADD'), mark('R1', 'DELETE')]);
+  });
+
+  it('records a letter where there was none, and none where there was one', async () => {
+    const letter = version('L1', { kind: 'cover_letter', companyKey: 'x' });
+    const add = store(applied, { L1: letter }, () => ({}), {
+      ...applied,
+      appliedCoverLetterId: 'L1',
+    });
+    expect(await repoWith(add.c).setSentWith(USER, J, { letter: 'L1' }, audit)).toMatchObject({
+      kind: 'ok',
+      job: { appliedCoverLetterId: 'L1' },
+    });
+    expect(items(add.send)[0]?.Update?.ConditionExpression).toContain(
+      'attribute_not_exists(appliedCoverLetterId)',
+    );
+    expect(items(add.send).slice(2)).toEqual([mark('L1', 'ADD')]);
+
+    const { appliedResumeId: _was, ...cleared } = applied;
+    const none = store(applied, { R1: version('R1') }, () => ({}), cleared);
+    const r = await repoWith(none.c).setSentWith(USER, J, { resume: null }, audit);
+    expect(r.kind).toBe('ok');
+    if (r.kind === 'ok') expect(r.job).not.toHaveProperty('appliedResumeId');
+    expect(items(none.send)[0]?.Update?.UpdateExpression).toBe(
+      'SET updatedAt = :now REMOVE appliedResumeId',
+    );
+    expect(items(none.send).slice(2)).toEqual([mark('R1', 'DELETE')]);
+  });
+
+  it('lets go of nothing for an old version gone or being pruned (never marked)', async () => {
+    const gone = store(applied, { R2: version('R2') });
+    await repoWith(gone.c).setSentWith(USER, J, { resume: 'R2' }, audit);
+    expect(items(gone.send).slice(2)).toEqual([mark('R2', 'ADD')]);
+    const pruning = store(applied, { R1: version('R1', { pruningAt: 'x' }), R2: version('R2') });
+    await repoWith(pruning.c).setSentWith(USER, J, { resume: 'R2' }, audit);
+    expect(items(pruning.send).slice(2)).toEqual([mark('R2', 'ADD')]);
+  });
+
+  it('refuses a version that is not the job’s to record, writing nothing', async () => {
+    const refused: [string, Record<string, unknown> | undefined][] = [
+      ['missing', undefined],
+      ['another company', version('R2', { companyKey: 'greenhouse:other' })],
+      ['not ready', version('R2', { status: 'processing' })],
+      ['being pruned', version('R2', { pruningAt: 'x' })],
+      ['a letter as a résumé', version('R2', { kind: 'cover_letter' })],
+      ['an upload', version('R2', { origin: undefined })],
+    ];
+    for (const [why, facts] of refused) {
+      const { c, send } = store(applied, facts ? { R2: facts } : {});
+      expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit), why).toEqual({
+        kind: 'invalid',
+        field: 'resume',
+      });
+      expect(items(send), why).toEqual([]);
+    }
+    // A letter written for another job.
+    const other = store(applied, { L1: version('L1', { kind: 'cover_letter', jobIds: ['x'] }) });
+    expect(await repoWith(other.c).setSentWith(USER, J, { letter: 'L1' }, audit)).toEqual({
+      kind: 'invalid',
+      field: 'letter',
+    });
+  });
+
+  it('a job not applied to, missing, or unchanged writes nothing', async () => {
+    const fresh = store({ ...applied, status: 'new' }, {});
+    expect(await repoWith(fresh.c).setSentWith(USER, J, { resume: 'R2' }, audit)).toMatchObject({
+      kind: 'not-applied',
+    });
+    const missing = store(undefined, {});
+    expect(await repoWith(missing.c).setSentWith(USER, J, { resume: null }, audit)).toEqual({
+      kind: 'not-found',
+    });
+    const same = store(applied, {});
+    expect(
+      await repoWith(same.c).setSentWith(USER, J, { resume: 'R1', letter: null }, audit),
+    ).toMatchObject({
+      kind: 'ok',
+      job: applied,
+    });
+    for (const { send } of [fresh, missing, same]) expect(items(send)).toEqual([]);
+  });
+
+  it('a change to the job meanwhile is a conflict with the job as it is now', async () => {
+    let reads = 0;
+    const now = { ...applied, appliedResumeId: 'R3' };
+    const { c } = client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        if (cmd.input.TableName === 'Jobs') return { Item: reads++ === 0 ? applied : now };
+        return { Item: version(String(cmd.input.Key?.documentId)) };
+      }
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'ConditionalCheckFailed' },
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'None' },
+        ],
+      });
+    });
+    // The job's own condition failed (changed meanwhile): the job as it is now.
+    expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).toMatchObject({
+      kind: 'conflict',
+    });
+  });
+
+  it('an old version claimed by pruning at the write is let go of without a mark, once', async () => {
+    let tries = 0;
+    const { c, send } = client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        if (cmd.input.TableName === 'Jobs') return { Item: applied };
+        return { Item: version(String(cmd.input.Key?.documentId)) };
+      }
+      if (tries++ > 0) return {};
+      // Job, audit, the new résumé's mark, then the old one's: claimed meanwhile.
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed' },
+        ],
+      });
+    });
+    expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).toMatchObject({
+      kind: 'ok',
+    });
+    const writes = send.mock.calls
+      .map((x) => x[0])
+      .filter((x): x is TransactWriteCommand => x instanceof TransactWriteCommand);
+    expect(writes).toHaveLength(2);
+    expect(writes[1]?.input.TransactItems?.slice(2)).toEqual([mark('R2', 'ADD')]);
+  });
+
+  it('an audit entry refused is thrown, never said as a change elsewhere', async () => {
+    const { c } = store(applied, { R1: version('R1'), R2: version('R2') }, () => {
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [{ Code: 'None' }, { Code: 'ConditionalCheckFailed' }],
+      });
+    });
+    await expect(repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).rejects.toThrow(
+      'cancelled',
+    );
+  });
+
+  it('gives up (busy) when old versions keep being claimed and the job keeps changing', async () => {
+    let reads = 0;
+    const { c } = client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        // Each read finds another old résumé recorded (another tab), claimed at the write.
+        if (cmd.input.TableName === 'Jobs')
+          return { Item: { ...applied, appliedResumeId: `R${++reads + 10}` } };
+        return { Item: version(String(cmd.input.Key?.documentId)) };
+      }
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed' },
+        ],
+      });
+    });
+    await expect(repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).rejects.toThrow(
+      ConcurrentUpdateError,
+    );
+  });
+
+  it('a version chosen and pruned since its read is refused as not the job’s', async () => {
+    const { c } = client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        if (cmd.input.TableName === 'Jobs')
+          return { Item: { ...applied, appliedResumeId: undefined } };
+        return { Item: version(String(cmd.input.Key?.documentId)) };
+      }
+      // Job, audit, then the new résumé's mark.
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed' },
+        ],
+      });
+    });
+    expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).toEqual({
+      kind: 'invalid',
+      field: 'resume',
+    });
   });
 });
 

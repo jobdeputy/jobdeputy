@@ -5,6 +5,7 @@ import {
   DERIVED_PREFIX,
   LOCAL_WEB_ORIGIN,
   SCANNED_PREFIX,
+  VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
 } from '@jobdeputy/shared';
 import {
@@ -784,6 +785,18 @@ export class CellStack extends Stack {
         },
       }),
     );
+    // #125: changing what a job was sent with checks the version first: a projection of
+    // VERSION_FACT_FIELDS only (never a résumé's text or files), enforced here.
+    jobsApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:GetItem'],
+        resources: [documentsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...VERSION_FACT_FIELDS] },
+          StringEqualsIfExists: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+        },
+      }),
+    );
     jobsApi.fn.addToRolePolicy(
       new PolicyStatement({ actions: ['ssm:GetParameter'], resources: [crawlLimits.parameterArn] }),
     );
@@ -982,6 +995,12 @@ export class CellStack extends Stack {
     });
     httpApi.addRoutes({
       path: '/me/jobs/{jobId}/stage',
+      methods: [HttpMethod.PUT],
+      integration: jobsIntegration,
+    });
+    // #125: what an applied job was sent with (web only: not an extension route).
+    httpApi.addRoutes({
+      path: '/me/jobs/{jobId}/sent',
       methods: [HttpMethod.PUT],
       integration: jobsIntegration,
     });

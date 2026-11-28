@@ -264,6 +264,24 @@ describe('tailored résumés (deployed)', () => {
     expect(applied.body.appliedResumeId).toBe(documentId);
     // The newest ready letter (a second click may have written another).
     expect(listed).toContain(applied.body.appliedCoverLetterId);
+    // #125: what it was sent with can be changed: none, then the résumé again (the version's
+    // facts read through the jobs API's projected GetItem, on real AWS).
+    const none = await callApi(api, 'PUT', `me/jobs/${jobId}/sent`, token, {
+      resumeDocumentId: null,
+    });
+    ok(none, 200);
+    expect(none.body).not.toHaveProperty('appliedResumeId');
+    const back = await callApi(api, 'PUT', `me/jobs/${jobId}/sent`, token, {
+      resumeDocumentId: documentId,
+    });
+    ok(back, 200);
+    expect(back.body.appliedResumeId).toBe(documentId);
+    // A letter isn't a résumé: refused, nothing changed.
+    const wrong = await callApi(api, 'PUT', `me/jobs/${jobId}/sent`, token, {
+      resumeDocumentId: applied.body.appliedCoverLetterId,
+    });
+    expect(wrong.status).toBe(400);
+    expect(wrong.body.code).toBe('invalid-version');
     const undone = await callApi(api, 'PUT', `me/jobs/${jobId}/stage`, token, {
       stage: 'new',
       from: 'applied',
