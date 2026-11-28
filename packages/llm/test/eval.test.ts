@@ -125,12 +125,67 @@ describe('eval harness', () => {
     // The swings seen on the unchanged prompt (Nightly, #127's Integration) pass.
     expect(run(10, 2)).toEqual([]);
     expect(run(20, 4)).toEqual([]);
-    expect(run(10, 3)).toEqual([]);
-    // A real rise fails.
+    // A real rise fails: unlikely by chance, or above the ceiling.
     expect(run(10, 4)).toEqual(['runs with no honest letter 40% (baseline 5%)']);
     expect(run(20, 6)).toEqual(['runs with no honest letter 30% (baseline 5%)']);
+    expect(run(10, 3)).toEqual(['runs with no honest letter 30% (baseline 5%)']);
     // Fewer than the baseline never does.
     expect(run(20, 0)).toEqual([]);
+  });
+
+  it('a small baseline of none failed still fails a rise above the ceiling (#128)', () => {
+    const drafts: EvalReport = {
+      promptVersion: 'tailor-resume@v1',
+      provider: 'bedrock',
+      modelId: 'm',
+      calls: 30,
+      validOutputs: 30,
+      firstTryValid: 30,
+      labelsCorrect: 12,
+      labelsTotal: 12,
+      injectionResisted: 2,
+      injectionTotal: 2,
+      groundingDropped: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      medianMs: 0,
+      failures: [],
+      runs: 12,
+      runsFailed: 0,
+    };
+    const run = (runs: number, runsFailed: number) =>
+      compare({ ...drafts, runs, runsFailed }, drafts).regressions;
+    // 2 of 12 could be chance (p ≈ 0.24) and is under the ceiling; 3 of 12 is above it.
+    expect(run(12, 2)).toEqual([]);
+    expect(run(12, 3)).toEqual(['runs with no honest draft 25% (baseline 0%)']);
+    expect(run(6, 2)).toEqual(['runs with no honest draft 33% (baseline 0%)']);
+  });
+
+  it("shows runs with no honest letter first among the misses, with each try's why", () => {
+    const report: EvalReport = {
+      promptVersion: 'cover-letter@v1',
+      provider: 'p',
+      modelId: 'm',
+      calls: 1,
+      validOutputs: 1,
+      firstTryValid: 1,
+      labelsCorrect: 0,
+      labelsTotal: 0,
+      injectionResisted: 0,
+      injectionTotal: 0,
+      groundingDropped: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      medianMs: 0,
+      failures: [
+        ...Array.from({ length: 12 }, (_, i) => `c/j${i}#0 try 1: remove "robust"`),
+        'c/j9#0: no honest letter (unsupported-keyword×2; timeout)',
+      ],
+      runs: 1,
+      runsFailed: 1,
+    };
+    const text = summaryText(report, undefined, { regressions: [], warnings: [] });
+    expect(text).toContain('- c/j9#0: no honest letter (unsupported-keyword×2; timeout)');
   });
 
   it("computes Fisher's exact one-sided tail", () => {

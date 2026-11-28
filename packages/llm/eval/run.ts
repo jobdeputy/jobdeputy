@@ -80,6 +80,8 @@ const suites: Record<string, () => Promise<EvalReport>> = {
 const chosen = values.task === 'all' ? Object.keys(suites) : [values.task as string];
 for (const name of chosen) if (!suites[name]) throw new Error(`unknown task: ${name}`);
 
+// Each run's misses only, named by task (suites share case IDs).
+if (values.misses) writeFileSync(values.misses, '');
 const markdown: string[] = [];
 const plain: string[] = [];
 let failed = false;
@@ -99,11 +101,18 @@ for (const name of chosen) {
   markdown.push(text);
   // Plain text for the Nightly email (the Markdown table shows as raw pipes in mail).
   plain.push(summaryText(report, baseline, result));
-  if (values.misses) appendFileSync(values.misses, report.failures.map((l) => `${l}\n`).join(''));
+  if (values.misses) {
+    appendFileSync(values.misses, report.failures.map((l) => `${name}: ${l}\n`).join(''));
+  }
   if (result.regressions.length > 0) failed = true;
   if (values['update-baseline']) {
     if (result.regressions.length > 0)
       throw new Error(`refusing to save a baseline with regressions (${name})`);
+    // #128: a rise the gate lets pass as chance is not saved either, so the baseline never
+    // creeps up one noisy run at a time.
+    const failedShare = (r: EvalReport) => (r.runs ? (r.runsFailed ?? 0) / r.runs : 0);
+    if (baseline?.runs && failedShare(report) > failedShare(baseline))
+      throw new Error(`refusing to save a baseline with more failed runs than the last (${name})`);
     mkdirSync(dirname(baselinePath), { recursive: true });
     writeFileSync(baselinePath, `${JSON.stringify({ ...report, failures: [] }, null, 2)}\n`);
     console.log(`saved ${baselinePath}`);

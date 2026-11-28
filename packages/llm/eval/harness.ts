@@ -323,7 +323,9 @@ export async function evalCoverLetter(
         if (!outcome.best?.paragraphs) {
           report.runsFailed = n(report.runsFailed) + 1;
           // #128: which checks refused each try (kinds only), so a miss says why.
-          const kinds = outcome.attempts.map((a) => kindCounts(a.issues)).join('; ');
+          const kinds = outcome.attempts
+            .map((a) => (a.result.status === 'ok' ? kindCounts(a.issues) : a.result.reason))
+            .join('; ');
           report.failures.push(`${id}: no honest letter (${kinds})`);
           continue;
         }
@@ -545,7 +547,7 @@ export function compare(report: EvalReport, baseline: EvalReport | undefined) {
       baseline.runsFailed ?? 0,
       baseline.runs,
     );
-    if (failedNow > failedBefore && chance < RUN_SIGNIFICANCE) {
+    if (failedNow > failedBefore && (chance < RUN_SIGNIFICANCE || failedNow > RUN_CEILING)) {
       regressions.push(
         `runs with no honest ${isLetters(report) ? 'letter' : 'draft'} ${pct(failedNow)} (baseline ${pct(failedBefore)})`,
       );
@@ -578,6 +580,12 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
  * same prompt gave 1 of 40, 1 of 10, 2 of 10, and 4 of 20 runs with no honest letter.
  */
 export const RUN_SIGNIFICANCE = 0.05;
+
+/**
+ * #128: above this share of runs with no honest draft or letter, a rise over the baseline is a
+ * regression however small the samples (a 12-run baseline of 0 tells little apart by chance).
+ */
+export const RUN_CEILING = 0.2;
 
 /**
  * Fisher's exact test, one-sided: the chance of `failed` or more failures in `runs` when both
@@ -652,7 +660,7 @@ export function summary(
       : []),
     ...result.regressions.map((line) => `- Regression: ${line}`),
     ...result.warnings.map((line) => `- Warning: ${line}`),
-    ...report.failures.slice(0, 10).map((line) => `- Miss: ${line}`),
+    ...shownMisses(report).map((line) => `- Miss: ${line}`),
   ];
   return lines.join('\n');
 }
@@ -709,7 +717,7 @@ export function summaryText(
       ? ['', 'Warnings:', ...result.warnings.map((l) => `- ${l}`)]
       : []),
     ...(report.failures.length > 0
-      ? ['', 'Misses:', ...report.failures.slice(0, 10).map((l) => `- ${l}`)]
+      ? ['', 'Misses:', ...shownMisses(report).map((l) => `- ${l}`)]
       : []),
   ].join('\n');
 }
@@ -719,4 +727,10 @@ function kindCounts(issues: { kind: string }[]): string {
   const counts = new Map<string, number>();
   for (const { kind } of issues) counts.set(kind, (counts.get(kind) ?? 0) + 1);
   return counts.size === 0 ? 'none' : [...counts].map(([k, c]) => `${k}×${c}`).join(' ');
+}
+
+/** The misses a summary shows (10): runs with no honest draft or letter first, with their why. */
+function shownMisses(report: EvalReport): string[] {
+  const whole = report.failures.filter((l) => l.includes(': no honest'));
+  return [...whole, ...report.failures.filter((l) => !whole.includes(l))].slice(0, 10);
 }
