@@ -28,7 +28,7 @@ import {
   profileInput,
 } from '@jobdeputy/shared/profile';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
-import { createTailoringInput } from '@jobdeputy/shared/tailoring';
+import { createTailoringInput, editTailoringBody } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
 
 /** Where the fake's upload forms point: nothing is sent anywhere. */
@@ -261,6 +261,7 @@ export function createFakeApi({
       companyName: t.companyName,
       jobIds: t.jobIds,
       aiSource: 'platform',
+      ...(t.editedFrom ? { editedFrom: t.editedFrom } : {}),
       createdAt: new Date(t.startedAt).toISOString(),
     };
     if (stage < 1) return { ...base, status: 'queued' };
@@ -652,6 +653,35 @@ export function createFakeApi({
         };
         myTailorings.unshift(tailoring);
         return { tailoring: tailoringView(tailoring) } as T;
+      }
+      // #124: the user's own edit of a ready version: a new version, as the API makes it (its
+      // scores the edited-from version's: the fake scores nothing itself).
+      const editOf = /^\/me\/tailorings\/(\w+)\/edits$/.exec(path)?.[1];
+      if (editOf && method === 'POST') {
+        const checked = editTailoringBody.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        const from = myTailorings.find((t) => t.documentId === editOf);
+        if (!from) throw new ApiError('not-found', { status: 404 });
+        if (tailoringView(from).status !== 'ready') {
+          throw new ApiError('conflict', { status: 409, code: 'not_ready' });
+        }
+        if (
+          myTailorings.some(
+            (t) => t.companyKey === from.companyKey && tailoringView(t).status !== 'ready',
+          )
+        ) {
+          throw new ApiError('conflict', { status: 409, code: 'tailoring_busy' });
+        }
+        lastDocument += 1;
+        const edited: FakeTailoring = {
+          ...from,
+          documentId: String(lastDocument).padStart(26, '0'),
+          resume: checked.data.resume,
+          editedFrom: from.documentId,
+          startedAt: now(),
+        };
+        myTailorings.unshift(edited);
+        return { tailoring: tailoringView(edited) } as T;
       }
       if (path.startsWith('/me/tailorings?') && method === 'GET') {
         const companyKey = new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('companyKey');
@@ -1095,6 +1125,8 @@ interface FakeTailoring {
   scores: FakeScore[];
   /** #51 PR C2: the résumé, as `resume.json` holds it. */
   resume: StructuredResume;
+  /** #124: the version it was edited from (the user's own edit). */
+  editedFrom?: string;
   startedAt: number;
 }
 

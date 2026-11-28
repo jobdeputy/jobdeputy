@@ -2,6 +2,7 @@ import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { momentHere } from '@/components/jobs/cooldown.ts';
+import { ResumeEditButton } from '@/components/jobs/resume-editor.tsx';
 import { ResumePreviewButton } from '@/components/jobs/resume-preview.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -152,9 +153,11 @@ export function TailorSection({
           <>
             <p className="m-0 flex items-center gap-2 font-[650] text-ink">
               <Spinner />
-              {fill(text.working, { company })}
+              {fill(newest?.editedFrom ? text.editing : text.working, { company })}
             </p>
-            <p className="m-0 text-sm text-muted-foreground">{text.workingLine}</p>
+            <p className="m-0 text-sm text-muted-foreground">
+              {newest?.editedFrom ? text.editingLine : text.workingLine}
+            </p>
           </>
         )}
         {/* Said only (the score shows below): the run seen at work here ended ready. */}
@@ -167,7 +170,9 @@ export function TailorSection({
         )}
         {failed && (
           <>
-            <p className="m-0 font-[650] text-danger-ink">{text.failedTitle}</p>
+            <p className="m-0 font-[650] text-danger-ink">
+              {newest?.editedFrom ? text.editFailedTitle : text.failedTitle}
+            </p>
             {failed.message && <p className="m-0 text-sm text-ink-soft">{failed.message}</p>}
           </>
         )}
@@ -176,7 +181,15 @@ export function TailorSection({
        * Not keyed by version: an open Preview stays open (showing the new version) when a
        * re-tailor ends. Its parts that say something about a version are keyed by it.
        */}
-      {ready && <ReadyVersion version={ready} job={job} company={company} working={working} />}
+      {ready && (
+        <ReadyVersion
+          version={ready}
+          job={job}
+          company={company}
+          working={working}
+          statusId={ids.status}
+        />
+      )}
       <div className="grid justify-items-start gap-2">
         <Button
           variant={ready ? 'outline' : 'default'}
@@ -279,12 +292,15 @@ function ReadyVersion({
   job,
   company,
   working,
+  statusId,
 }: {
   version: Tailoring;
   job: JobSummary;
   company: string;
   /** A new run is at work: "Re-tailor to use it" is being done. */
   working: boolean;
+  /** The section's status line: says why Edit waits while a run is at work. */
+  statusId: string;
 }) {
   const score = version.scores?.find((s) => s.jobId === job.jobId);
   const downloads = useDownloads(version);
@@ -321,11 +337,21 @@ function ReadyVersion({
         version={version}
         state={downloads}
         preview={
-          <ResumePreviewButton
-            version={version}
-            company={company}
-            footer={<Downloads version={version} state={downloads} />}
-          />
+          <>
+            <ResumePreviewButton
+              version={version}
+              company={company}
+              footer={<Downloads version={version} state={downloads} />}
+            />
+            {/* #124: the user's own edit; it waits while a run is at work (kept in place, so the
+                focus comes back to it after a save). */}
+            <ResumeEditButton
+              version={version}
+              company={company}
+              disabled={working}
+              describedBy={statusId}
+            />
+          </>
         }
       />
     </div>
