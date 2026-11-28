@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { smokeCases } from '../eval/cases/smoke.js';
-import { compare, type EvalReport, evalSmoke, summary, summaryText } from '../eval/harness.js';
+import {
+  compare,
+  type EvalReport,
+  evalSmoke,
+  moreFailedByChance,
+  summary,
+  summaryText,
+} from '../eval/harness.js';
 import { stubSource } from '../src/stub-model.js';
 
 // The harness itself is tested with a stub model; the real model runs only in eval/run.ts.
@@ -91,6 +98,48 @@ describe('eval harness', () => {
     expect(compare({ ...base, validOutputs: 10 }, base).regressions).toEqual([
       'valid output 83% (baseline 100%)',
     ]);
+  });
+
+  it('fails runs with no honest letter only when more than chance explains (#128)', () => {
+    const base: EvalReport = {
+      promptVersion: 'cover-letter@v1',
+      provider: 'bedrock',
+      modelId: 'm',
+      calls: 40,
+      validOutputs: 40,
+      firstTryValid: 40,
+      labelsCorrect: 19,
+      labelsTotal: 19,
+      injectionResisted: 4,
+      injectionTotal: 4,
+      groundingDropped: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      medianMs: 0,
+      failures: [],
+      runs: 20,
+      runsFailed: 1,
+    };
+    const run = (runs: number, runsFailed: number) =>
+      compare({ ...base, runs, runsFailed }, base).regressions;
+    // The swings seen on the unchanged prompt (Nightly, #127's Integration) pass.
+    expect(run(10, 2)).toEqual([]);
+    expect(run(20, 4)).toEqual([]);
+    expect(run(10, 3)).toEqual([]);
+    // A real rise fails.
+    expect(run(10, 4)).toEqual(['runs with no honest letter 40% (baseline 5%)']);
+    expect(run(20, 6)).toEqual(['runs with no honest letter 30% (baseline 5%)']);
+    // Fewer than the baseline never does.
+    expect(run(20, 0)).toEqual([]);
+  });
+
+  it("computes Fisher's exact one-sided tail", () => {
+    // 2 of 10 against 1 of 20: (C(10,2)·C(20,1) + C(10,3)) / C(30,3) = 1020 / 4060.
+    expect(moreFailedByChance(2, 10, 1, 20)).toBeCloseTo(1020 / 4060, 10);
+    expect(moreFailedByChance(0, 10, 1, 20)).toBeCloseTo(1, 10);
+    expect(moreFailedByChance(5, 10, 1, 20)).toBeCloseTo(5250 / 593775, 10);
+    // Every run failing on both sides: nothing to tell apart.
+    expect(moreFailedByChance(3, 3, 2, 2)).toBeCloseTo(1, 10);
   });
 
   it('drops results for IDs that were not sent, and counts them', async () => {

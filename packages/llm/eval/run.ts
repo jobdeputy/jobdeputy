@@ -1,4 +1,4 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { appendFileSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
@@ -39,6 +39,8 @@ const { values } = parseArgs({
     'summary-text': { type: 'string' },
     'update-baseline': { type: 'boolean', default: false },
     model: { type: 'string' },
+    // #128: every miss (the summaries show the first 10), one per line.
+    misses: { type: 'string' },
   },
 });
 
@@ -97,6 +99,7 @@ for (const name of chosen) {
   markdown.push(text);
   // Plain text for the Nightly email (the Markdown table shows as raw pipes in mail).
   plain.push(summaryText(report, baseline, result));
+  if (values.misses) appendFileSync(values.misses, report.failures.map((l) => `${l}\n`).join(''));
   if (result.regressions.length > 0) failed = true;
   if (values['update-baseline']) {
     if (result.regressions.length > 0)

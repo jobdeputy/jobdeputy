@@ -71,5 +71,5 @@ Code scoring makes 80% mean the same for every model and every run, and keeps th
 - Many jobs cannot reach 80% honestly: in the eval, 4 of 20 jobs did, because postings ask for skills the person has not shown. The UI must say why the score is low, list the missing keywords with **"I have this"** and "Add only if true", and still let the user apply ([0013](0013-apply-flow-rules.md)).
 - Titles count: a job title the person never held stays missing, which is honest but lowers the score.
 - The alias list and weights are code. Changing them changes scores, so stored scores keep the version that computed them (from the PR that stores them).
-- A future model change re-runs both evals. Tailoring is judged by its runs (runs with no honest draft, labels, the mean tailored score within 5 points of the baseline), not by single calls, since a run repairs a call that gave no valid output.
+- A future model change re-runs both evals. Tailoring is judged by its runs (runs with no honest draft (more than the baseline only by a one-sided Fisher's exact test, p < 0.05, #128), labels, the mean tailored score within 5 points of the baseline), not by single calls, since a run repairs a call that gave no valid output.
 - Revisit: the repeat cap, if users find résumés repetitive; a per-entry evidence check for confirmed skills, if users want them in bullets.
