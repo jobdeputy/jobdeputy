@@ -397,6 +397,82 @@ describe('GET /me/tailorings/{documentId}', () => {
   });
 });
 
+describe('POST /me/tailorings/{documentId}/edits (#124)', () => {
+  const FROM = '01J8ZQ4Y3N5W6X7Y8Z9A0B1FRM';
+  const post = (payload: unknown) =>
+    event('POST /me/tailorings/{documentId}/edits', {
+      pathParameters: { documentId: FROM },
+      body: typeof payload === 'string' ? payload : JSON.stringify(payload),
+    });
+  const ready = () =>
+    version({
+      documentId: FROM,
+      status: 'ready',
+      aiSource: 'platform',
+      platformRun: true,
+      tailoring: { calls: 3, attempts: 1, baseETag: 'etag-1' },
+    });
+  const edited = { ...RESUME, summary: 'My own words.' };
+
+  it('makes a new version of the company’s from the edit, not counted, taking the lock', async () => {
+    const { deps, runs } = setup();
+    runs.get.mockResolvedValueOnce(ready());
+    const res = await route(post({ resume: edited }), deps);
+    expect(res.statusCode).toBe(202);
+    expect(body(res).tailoring).toMatchObject({ documentId: DOC, status: 'queued' });
+    const [doc, audit, limits, start] = runs.request.mock.calls[0] as unknown as [
+      Record<string, unknown>,
+      { entry: { name: string } },
+      unknown,
+      Record<string, unknown>,
+    ];
+    expect(doc).toMatchObject({
+      documentId: DOC,
+      kind: 'resume',
+      companyKey: ready().companyKey,
+      jobIds: ready().jobIds,
+      baseDocumentId: ready().baseDocumentId,
+      aiSource: 'platform',
+      // Never counted: no model call is made.
+      platformRun: false,
+    });
+    expect(audit.entry.name).toBe('tailoring.edited');
+    expect(limits).toMatchObject({ staleMs: expect.any(Number) });
+    expect(start).toEqual({
+      edit: { fromDocumentId: FROM },
+      draftResume: edited,
+      baseETag: 'etag-1',
+    });
+  });
+
+  it('refuses a body that isn’t a résumé, a missing version, and one not ready', async () => {
+    const bad = setup();
+    for (const payload of ['nope', {}, { resume: { summary: 1 } }, { resume: edited, x: 1 }]) {
+      expect((await route(post(payload), bad.deps)).statusCode).toBe(400);
+    }
+    expect(bad.runs.request).not.toHaveBeenCalled();
+    const missing = setup();
+    expect((await route(post({ resume: edited }), missing.deps)).statusCode).toBe(404);
+    const letter = setup();
+    letter.runs.get.mockResolvedValueOnce(version({ kind: 'cover_letter', status: 'ready' }));
+    expect((await route(post({ resume: edited }), letter.deps)).statusCode).toBe(404);
+    const running = setup();
+    running.runs.get.mockResolvedValueOnce(version({ status: 'processing' }));
+    const res = await route(post({ resume: edited }), running.deps);
+    expect(res.statusCode).toBe(409);
+    expect(body(res).code).toBe('not_ready');
+  });
+
+  it('409 while a run for the company holds its lock', async () => {
+    const busy = setup();
+    busy.runs.get.mockResolvedValueOnce(ready());
+    busy.runs.request.mockRejectedValueOnce(new TailoringBusyError(DOC));
+    const res = await route(post({ resume: edited }), busy.deps);
+    expect(res.statusCode).toBe(409);
+    expect(body(res).code).toBe('tailoring_busy');
+  });
+});
+
 describe('tailoringView', () => {
   it('shows scores only once a version is ready (a kept draft has them earlier)', () => {
     const drafted = version({

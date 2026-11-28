@@ -12,6 +12,7 @@ import {
 import { stubSource } from '../src/stub-model.js';
 import {
   resumePromptText,
+  scoreEdited,
   TAILOR_MAX_ITERATIONS,
   type TailorInput,
   tailorResume,
@@ -319,6 +320,27 @@ function perTaskCall(replies: ({ tool: TailoredParts } | { text: string })[]) {
   });
   return { source, prompts };
 }
+
+describe('scoreEdited (#124)', () => {
+  it('scores the edited résumé per job, keeps the base given, and splits what is missing', () => {
+    const edited: StructuredResume = { ...base, summary: `${base.summary ?? ''} Kafka pipelines.` };
+    const out = scoreEdited(
+      edited,
+      ['Docker'],
+      [
+        { id: 'j1', keywords, base: 40 },
+        { id: 'j2', keywords: [], base: null },
+      ],
+    );
+    const [first, second] = out.scores;
+    expect(first).toMatchObject({ id: 'j1', base: 40, missingUnproven: [] });
+    // Docker is missing from the résumé, but the profile shows it: proven.
+    expect(first?.missingProven).toEqual(['Docker']);
+    expect(first?.tailored).toBeGreaterThan(0);
+    // No keywords (not cached): no score, never a model call.
+    expect(second).toMatchObject({ id: 'j2', base: null, tailored: null });
+  });
+});
 
 describe('tailorResume', () => {
   it('stops after one call when the draft passes and nothing proven is missing', async () => {

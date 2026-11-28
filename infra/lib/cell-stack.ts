@@ -1019,6 +1019,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET],
       integration: tailoringIntegration,
     });
+    // #124: a ready version edited by the user (a new version, rendered by the worker).
+    httpApi.addRoutes({
+      path: '/me/tailorings/{documentId}/edits',
+      methods: [HttpMethod.POST],
+      integration: tailoringIntegration,
+    });
     // #51 PR D: cover letters, in the tailoring function.
     httpApi.addRoutes({
       path: '/me/cover-letters',

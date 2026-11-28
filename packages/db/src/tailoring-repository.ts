@@ -90,6 +90,11 @@ export interface TailoringRun {
    * document's ID, so a cover letter uses this version only while the file is the same.
    */
   baseETag?: string;
+  /**
+   * #124: a version the user edited from another (`fromDocumentId`): its résumé is the user's
+   * (`draftResume`, set on the request), scored and rendered with no model call.
+   */
+  edit?: { fromDocumentId: string };
   /** `tailor-resume@v1`, and the score's code version. */
   promptVersion?: string;
   scoreVersion?: number;
@@ -221,6 +226,8 @@ export class TailoringRepository {
     >,
     audit: AuditWrite,
     limits: { perMonth: number; staleMs: number },
+    /** #124: an edit's start: what it was edited from, its résumé, and the base's ETag. */
+    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag'> = {},
   ): Promise<GeneratedDocument> {
     const at = this.now();
     const now = at.toISOString();
@@ -229,7 +236,7 @@ export class TailoringRepository {
       type: 'document',
       origin: 'generated',
       status: 'queued',
-      tailoring: { calls: 0, attempts: 0 },
+      tailoring: { calls: 0, attempts: 0, ...start },
       createdAt: now,
       updatedAt: now,
       schemaVersion: 1,

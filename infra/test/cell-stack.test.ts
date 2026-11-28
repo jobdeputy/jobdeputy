@@ -576,6 +576,7 @@ describe('HTTP API (T04)', () => {
       'POST /me/profile/skills',
       'POST /me/roles',
       'POST /me/tailorings',
+      'POST /me/tailorings/{documentId}/edits',
       'POST /ping-jobs',
       'PUT /me/ai-keys/{provider}',
       'PUT /me/ai-settings',

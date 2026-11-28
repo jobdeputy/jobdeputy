@@ -226,6 +226,33 @@ const reachesThreshold = (s: JobScore) => s.tailored === null || s.tailored >= M
  * below MATCH_THRESHOLD with keywords the user has shown to be true still missing; at most
  * TAILOR_MAX_ITERATIONS task calls. Returns the best draft that passed every check.
  */
+/**
+ * #124: a résumé the user edited, scored as a draft is, with no model call: each job's ATS match
+ * (its `base` given: the base résumé's, as the version it was edited from had it), and the
+ * keywords still missing split by what the edited résumé and the profile's skills show. The
+ * text is the user's own: no honesty check.
+ */
+export function scoreEdited(
+  resume: StructuredResume,
+  evidence: readonly string[],
+  jobs: readonly { id: string; keywords: readonly JobKeyword[]; base: number | null }[],
+): { status: 'ok' | 'partial'; scores: JobScore[] } {
+  const index = evidenceIndex({ base: resume, evidence: [...evidence] });
+  const edited = new TermIndex(resumeText(resume));
+  const scores = jobs.map((job) => {
+    const now = matchScore([...job.keywords], edited);
+    const missing = splitByEvidence(now.missing, index);
+    return {
+      id: job.id,
+      base: job.base,
+      tailored: now.score,
+      missingProven: missing.proven.map((k) => k.term),
+      missingUnproven: missing.unproven.map((k) => k.term),
+    };
+  });
+  return { status: scores.every(reachesThreshold) ? 'ok' : 'partial', scores };
+}
+
 export async function tailorResume(
   input: Omit<TailorInput, 'repair'>,
   source: ModelSource,

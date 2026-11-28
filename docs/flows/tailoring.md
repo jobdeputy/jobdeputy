@@ -59,7 +59,7 @@ sequenceDiagram
   participant M as Model
   Q->>W: {userId, documentId}
   W->>DB: claim (queued/processing → processing, attempts + 1)
-  Note over W: ended → skip · asked over 60 min ago → failed stopped · a kept draft → render it (no model call) · 5 calls used → failed stopped
+  Note over W: ended → skip · asked over 60 min ago → failed stopped · a kept draft → render it (no model call) · an edit (#124) → score it against the jobs' cached keywords, keep it, render it (no model call) · 5 calls used → failed stopped
   W->>DB: base résumé, jobs, key (KMS for an own key), profile
   alt no cached structure for this file (ETag) and prompt
     W->>S3: text.txt
@@ -215,3 +215,12 @@ sequenceDiagram
 | Platform runs (own-key runs are not counted; résumés and letters together) | 10 a month, premium 100 (#74); the admin sets both (`platformTailoringsPerMonth`, [runbook](../runbooks/crawl-limits.md)) |
 | Worker timeout | 12 minutes; retries after 1 and 2 minutes; a run is stale after 60 |
 | Match threshold | 80% (below: `partial`, still usable) |
+
+## Editing a tailored résumé (#124)
+
+`POST /me/tailorings/{documentId}/edits {resume}` takes a ready version and the user's own edit of it, a whole `StructuredResume`. It creates a **new version** through the same request transaction as a Tailor click: the company's lock and the audit entry `tailoring.edited`, but `platformRun: false`, so it is never counted. The new version starts with `tailoring.edit = {fromDocumentId}`, the edited résumé as `draftResume`, and the base's `baseETag`. The documents stream starts the worker as for any version. The worker (`tailoring/edit.ts`):
+
+- scores the résumé against each job's **cached** keywords (`scoreEdited`, no model call). A job whose keywords are not cached gets no score. Each job's base score is the one the edited-from version had.
+- keeps it as the draft (`promptVersion: user-edit`) and renders it on the kept-draft path. It becomes the jobs' current version (materials), like any run.
+
+The edited text is the user's own, so there is no honesty check. The version it was edited from stays, and pruning keeps 10 per company as before.

@@ -705,6 +705,126 @@ describe('tailoring worker: a kept draft that no longer reads', () => {
   });
 });
 
+describe('tailoring worker: an edited version (#124)', () => {
+  const edited = {
+    contact: { name: 'Sam Edited', email: 'sam@example.com', links: [] },
+    summary: 'Backend developer who ships TypeScript services.',
+    skills: [{ group: 'Skills', items: ['TypeScript', 'Node.js'] }],
+    experience: [
+      {
+        id: 'e1',
+        title: 'Software Engineer',
+        employer: 'Example Logistics',
+        bullets: ['Built REST APIs in TypeScript.'],
+      },
+    ],
+    education: [],
+    certifications: [],
+    projects: [],
+  };
+  const FROM = '01J8ZQ4Y3N5W6X7Y8Z9A0B1FRM';
+  const cached = (descriptionHash = 'dh-1') => ({
+    descriptionHash,
+    promptVersion: promptVersion(jobKeywordsTask),
+    terms: [
+      { term: 'TypeScript', kind: 'hard_skill' as const, required: true },
+      { term: 'Kubernetes', kind: 'hard_skill' as const, required: true },
+    ],
+  });
+  const editedVersion = () =>
+    version({
+      status: 'queued',
+      tailoring: {
+        calls: 0,
+        attempts: 0,
+        edit: { fromDocumentId: FROM },
+        draftResume: edited as never,
+        baseETag: 'etag-1',
+      },
+    });
+
+  it('scores it against the cached keywords, keeps it, and renders it, with no model call', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached() })]) } },
+      editedVersion(),
+    );
+    ctx.runs.get.mockResolvedValue(
+      version({
+        documentId: FROM,
+        status: 'ready',
+        tailoring: {
+          calls: 3,
+          attempts: 1,
+          scores: [
+            { jobId: 'job-1', base: 40, tailored: 60, missingProven: [], missingUnproven: [] },
+          ],
+        },
+      }),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    const [, , draft, resume] = ctx.runs.saveDraft.mock.calls[0] as unknown as [
+      string,
+      string,
+      {
+        scores: {
+          jobId: string;
+          base: number | null;
+          tailored: number | null;
+          missingUnproven: string[];
+        }[];
+        promptVersion: string;
+        baseETag?: string;
+      },
+      unknown,
+    ];
+    expect(resume).toEqual(edited);
+    // TypeScript is there, Kubernetes isn't (and nothing shows it): the base score as it was.
+    expect(draft).toMatchObject({ promptVersion: 'user-edit', baseETag: 'etag-1' });
+    expect(draft.scores).toEqual([
+      expect.objectContaining({ jobId: 'job-1', base: 40, missingUnproven: ['Kubernetes'] }),
+    ]);
+    expect(draft.scores[0]?.tailored).toBeGreaterThan(0);
+    // Its files from the edited résumé, named for it.
+    expect(finished(ctx.runs).outcome).toMatchObject({ status: 'ready' });
+    expect(ctx.deps.render.pdf).toHaveBeenCalledWith(
+      expect.objectContaining({ contact: expect.objectContaining({ name: 'Sam Edited' }) }),
+    );
+  });
+
+  it('a job whose keywords are no longer cached gets no score, never a model call', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },
+      editedVersion(),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
+      scores: { base: number | null; tailored: number | null }[];
+    };
+    // The version it came from is gone too: no base score either.
+    expect(draft.scores[0]).toMatchObject({ base: null, tailored: null });
+  });
+
+  it('an edit that no longer reads ends stopped, with no model call', async () => {
+    const ctx = setup(
+      {},
+      version({
+        status: 'queued',
+        tailoring: {
+          calls: 0,
+          attempts: 0,
+          edit: { fromDocumentId: FROM },
+          draftResume: { bad: 1 } as never,
+        },
+      }),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('failed');
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    expect(finished(ctx.runs).outcome.error).toBe('stopped');
+  });
+});
+
 describe('tailoring worker: cover letters (#51 PR D)', () => {
   const LETTER = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C3A';
   const TAILORED = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C3B';
