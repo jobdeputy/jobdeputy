@@ -198,3 +198,17 @@ describe('telling the extension of a sign-in or sign-out (#120)', () => {
     expect(runtime.sendMessage).not.toHaveBeenCalled();
   });
 });
+
+describe("the extension's own sign-out, as hello says it (#120)", () => {
+  it('passes on when the person last signed out in the extension, and refuses a bad one', async () => {
+    stubChrome({ [A]: () => ({ version: '0.2.0', signedIn: false, signedOutAt: 1234 }) });
+    expect(await createExtensionLink(async () => [A]).check()).toEqual({
+      state: 'ready',
+      version: '0.2.0',
+      signedIn: false,
+      signedOutAt: 1234,
+    });
+    stubChrome({ [A]: () => ({ version: '0.2.0', signedIn: false, signedOutAt: 'soon' }) });
+    expect(await createExtensionLink(async () => [A]).check()).toEqual({ state: 'missing' });
+  });
+});

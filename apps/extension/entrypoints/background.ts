@@ -181,7 +181,12 @@ export default defineBackground(() => {
       // Only what is known now: a site asking on each page never starts a sign-in. Auto apply
       // tries a sign-in without a window first.
       const signedIn = auth ? (await auth.status()).state === 'signed-in' : false;
-      return { version: browser.runtime.getManifest().version, signedIn };
+      const signedOutAt = auth ? await auth.signedOutAt() : undefined;
+      return {
+        version: browser.runtime.getManifest().version,
+        signedIn,
+        ...(signedOutAt !== undefined ? { signedOutAt } : {}),
+      };
     }
     // #120: one sign-in and one sign-out for the site and the extension (triggers only).
     if (request.type === 'site-signed-in') {
@@ -189,7 +194,7 @@ export default defineBackground(() => {
       return null;
     }
     if (request.type === 'site-signed-out') {
-      await auth?.signOut().catch(() => undefined);
+      await auth?.siteSignedOut().catch(() => undefined);
       return null;
     }
     // A build without sign-in settings: nothing to sign in to, so not "signed out".
