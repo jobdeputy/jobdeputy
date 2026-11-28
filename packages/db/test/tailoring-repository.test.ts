@@ -61,11 +61,16 @@ describe('TailoringRepository.request', () => {
   it('starts an edit with what it was edited from and the résumé (#124)', async () => {
     const { repo, send } = setup();
     const resume = { contact: { name: 'Sam' } } as never;
-    const doc = await repo.request({ ...ask, platformRun: false }, AUDIT, LIMITS, {
-      edit: { fromDocumentId: 'D0' },
-      draftResume: resume,
-      baseETag: 'e1',
-    });
+    const doc = await repo.request(
+      { ...ask, platformRun: false },
+      AUDIT,
+      { ...LIMITS, editsPerMonth: 100 },
+      {
+        edit: { fromDocumentId: 'D0' },
+        draftResume: resume,
+        baseETag: 'e1',
+      },
+    );
     expect(doc.tailoring).toEqual({
       calls: 0,
       attempts: 0,
@@ -104,6 +109,14 @@ describe('TailoringRepository.request', () => {
         { edit: { fromDocumentId: 'D0' } },
       ),
     ).rejects.toThrow(TailoringAllowanceError);
+    // Never uncapped: an edit without its cap is refused before anything is written.
+    const uncapped = setup();
+    await expect(
+      uncapped.repo.request({ ...ask, platformRun: false }, AUDIT, LIMITS, {
+        edit: { fromDocumentId: 'D0' },
+      }),
+    ).rejects.toThrow('An edit needs its cap');
+    expect(uncapped.send).not.toHaveBeenCalled();
   });
 
   it('puts the queued version, its audit entry, the free run, and the company lock in one transaction', async () => {

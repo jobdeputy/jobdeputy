@@ -11,6 +11,7 @@ import {
   DEFAULT_CRAWL_LIMITS,
   DEFAULT_PREMIUM_LIMITS,
   type StructuredResume,
+  TAILORING_EDITS_PER_MONTH,
   TAILORING_STALE_MS,
   tailoringKeys,
 } from '@jobdeputy/shared';
@@ -437,7 +438,12 @@ describe('POST /me/tailorings/{documentId}/edits (#124)', () => {
       platformRun: false,
     });
     expect(audit.entry.name).toBe('tailoring.edited');
-    expect(limits).toMatchObject({ staleMs: expect.any(Number) });
+    // Never a free run, always its own cap.
+    expect(limits).toEqual({
+      perMonth: 0,
+      staleMs: expect.any(Number),
+      editsPerMonth: TAILORING_EDITS_PER_MONTH,
+    });
     expect(start).toEqual({
       edit: { fromDocumentId: FROM },
       draftResume: edited,

@@ -148,6 +148,7 @@ function setup(
     listLetters: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     deleteVersions: vi.fn(async (_userId: string, ids: string[]) => ids),
     claimForPruning: vi.fn(async () => true),
+    saveResumeLink: vi.fn(async () => {}),
   };
   const documents = {
     get: vi.fn(async (): Promise<Document | undefined> => base()),
@@ -831,9 +832,21 @@ describe('tailoring worker: an edited version (#124)', () => {
     };
     // Not scored, so its match isn't overwritten; and with nothing scored, never `ok`.
     expect(draft.scores).toEqual([]);
+    // It still uses the edit.
+    expect(ctx.runs.saveResumeLink).toHaveBeenCalledWith(USER, 'job-1', DOC);
     expect((ctx.runs.saveDraft.mock.calls[0] as unknown as { result: string }[])[2]?.result).toBe(
       'partial',
     );
+  });
+
+  it('with no open job left, the edit is still rendered (unscored), never lost', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ closedAt: NOW.toISOString() })]) } },
+      editedVersion(),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    expect(ctx.deps.render.pdf).toHaveBeenCalled();
+    expect(ctx.runs.saveResumeLink).not.toHaveBeenCalled();
   });
 
   it('an edit that no longer reads ends stopped, with no model call', async () => {

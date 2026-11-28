@@ -73,6 +73,7 @@ export interface TailoringWorkerDeps {
     | 'listLetters'
     | 'deleteVersions'
     | 'claimForPruning'
+    | 'saveResumeLink'
   >;
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;

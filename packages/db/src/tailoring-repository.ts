@@ -244,8 +244,9 @@ export class TailoringRepository {
     };
     const { userId, documentId } = doc;
     const lock = runLock(doc);
-    // #124: an edit counts toward its own monthly cap, never the free runs.
-    const edits = start.edit !== undefined && limits.editsPerMonth !== undefined;
+    // #124: an edit counts toward its own monthly cap, never the free runs; never uncapped.
+    const edits = start.edit !== undefined;
+    if (edits && limits.editsPerMonth === undefined) throw new Error('An edit needs its cap');
     try {
       await transactWrite(this.client, {
         TransactItems: [
@@ -728,6 +729,14 @@ export class TailoringRepository {
         },
       });
     }
+  }
+
+  /**
+   * #124: points the job at an edited résumé whose scores it has none of (its keywords aren't
+   * cached): its match stays as it was. Skipped when the job has gone.
+   */
+  async saveResumeLink(userId: string, jobId: string, documentId: string): Promise<void> {
+    await this.setMaterial(userId, jobId, 'resumeDocumentId', documentId);
   }
 
   /** #51 PR D: points the job at its newest cover letter; skipped when the job has gone. */
