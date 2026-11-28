@@ -25,10 +25,10 @@ export function SentWith({
   onDone,
 }: {
   job: JobSummary;
-  /** The words to say when a download fails (the page's alert says them). */
-  onFailed: (words: string) => void;
-  /** A download started: the words to read out (and any download failure said before is over). */
-  onDone: (words: string) => void;
+  /** The file (`jobId:file`) that didn't download, and the words for the page's alert. */
+  onFailed: (file: string, words: string) => void;
+  /** The file downloaded, and the words to read out (its failure said before is over). */
+  onDone: (file: string, words: string) => void;
 }) {
   const api = useApi();
   const [getting, setGetting] = useState<File | null>(null);
@@ -50,14 +50,19 @@ export function SentWith({
           ? await tailoringFiles(api, documentId)
           : await coverLetterFiles(api, documentId);
       const url = found.downloads?.pdf;
-      // No file to give (never ready): as gone, asking again can't help.
-      if (!url || !found.fileName) throw new ApiError('not-found', { status: 404 });
+      if (!url || !found.fileName) throw new Error('no download');
       saveFile(url, found.fileName);
-      onDone(fill(text.downloaded, { ...named, file: text.fileNames[file] }));
+      onDone(
+        `${job.jobId}:${file}`,
+        fill(text.downloaded, { ...named, file: text.fileNames[file] }),
+      );
     } catch (error) {
       // Not found: no longer kept (deleted before applications kept their versions), for good.
       const gone = error instanceof ApiError && error.kind === 'not-found';
-      onFailed(fill(gone ? text.gone : text.failed, { ...named, file: text.fileNames[file] }));
+      onFailed(
+        `${job.jobId}:${file}`,
+        fill(gone ? text.gone : text.failed, { ...named, file: text.fileNames[file] }),
+      );
     } finally {
       busy.current = false;
       setGetting(null);

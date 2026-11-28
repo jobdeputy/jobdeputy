@@ -87,7 +87,8 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const [failure, setFailure] = useState<{
     words: string;
     count: number;
-    download?: boolean;
+    /** Which file (`jobId:file`). */
+    download?: string;
   } | null>(null);
   // After More applications: where the focus goes once that read ends, however it ended.
   const firstNew = useRef<number | null>(null);
@@ -165,13 +166,13 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
    * #125: a file of the row didn't download: said in the page's alert, as a stage that failed
    * (a stage's words still waiting to be read out are left to be read).
    */
-  function downloadFailed(words: string) {
-    setFailure((was) => ({ words, count: (was?.count ?? 0) + 1, download: true }));
+  function downloadFailed(file: string, words: string) {
+    setFailure((was) => ({ words, count: (was?.count ?? 0) + 1, download: file }));
   }
-  /** Its file is saved: read out, and a download's failure said before is over. */
-  function downloaded(words: string) {
+  /** Its file is saved: read out, and that file's failure said before is over. */
+  function downloaded(file: string, words: string) {
     say(words);
-    setFailure((was) => (was?.download ? null : was));
+    setFailure((was) => (was?.download === file ? null : was));
   }
   const columns = columnsFor(saved, done, failed, downloadFailed, downloaded);
   return (
@@ -285,8 +286,8 @@ function columnsFor(
   onSaved: (job: JobSummary) => void,
   onDone: (job: JobSummary) => void,
   onFailed: (job: JobSummary, error: unknown) => void,
-  onDownloadFailed: (words: string) => void,
-  onDownloaded: (words: string) => void,
+  onDownloadFailed: (file: string, words: string) => void,
+  onDownloaded: (file: string, words: string) => void,
 ): JobsColumn<JobSummary>[] {
   return [
     {
