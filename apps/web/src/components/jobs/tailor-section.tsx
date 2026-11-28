@@ -330,8 +330,9 @@ function ReadyVersion({
               company={company}
               footer={<Downloads version={version} state={downloads} />}
             />
-            {/* #124: the user's own edit, not while a run is at work (it would wait for it). */}
-            {!working && <ResumeEditButton version={version} company={company} />}
+            {/* #124: the user's own edit; it waits while a run is at work (kept in place, so the
+                focus comes back to it after a save). */}
+            <ResumeEditButton version={version} company={company} disabled={working} />
           </>
         }
       />

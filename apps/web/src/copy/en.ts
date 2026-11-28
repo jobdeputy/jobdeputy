@@ -513,6 +513,8 @@ export const en = {
         cancel: 'Cancel',
         /** Checked here before sending. */
         unnamedGroup: 'Name each skills group, or remove it.',
+        emptyGroup: 'Add a skill to {group}, or remove it.',
+        tooLong: '“{item}” in {group} is too long: {max} characters at most.',
         tooMany: 'Too many: {what}. Remove some first.',
         invalid: 'Something here can’t be saved. Check each field and try again.',
         failed: 'Your edits didn’t save. Try again.',

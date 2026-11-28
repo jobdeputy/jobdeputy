@@ -1,7 +1,9 @@
 import { type StructuredResume, structuredResume } from '@jobdeputy/shared/resume';
+import { TAILORING_EDITS_PER_MONTH } from '@jobdeputy/shared/tailoring';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
+import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import {
@@ -41,7 +43,13 @@ const MAX = {
 /** What the form holds: the parts an edit may change, as typed. */
 interface Draft {
   summary: string;
-  skills: { key: number; group: string; items: string }[];
+  /** `original`: the group's items as read, kept unless its field changes (an item may hold a comma). */
+  skills: {
+    key: number;
+    group: string;
+    items: string;
+    original?: { text: string; items: string[] };
+  }[];
   experience: { id: string; label: string; bullets: Point[] }[];
   projects: { id: string; label: string; bullets: Point[] }[];
 }
@@ -55,15 +63,14 @@ interface Point {
 let lastKey = 0;
 const nextKey = () => ++lastKey;
 
-function draftOf(resume: StructuredResume): Draft {
+export function draftOf(resume: StructuredResume): Draft {
   const points = (list: string[]) => list.map((text) => ({ key: nextKey(), text }));
   return {
     summary: resume.summary ?? '',
-    skills: resume.skills.map((g) => ({
-      key: nextKey(),
-      group: g.group,
-      items: g.items.join(', '),
-    })),
+    skills: resume.skills.map((g) => {
+      const items = g.items.join(', ');
+      return { key: nextKey(), group: g.group, items, original: { text: items, items: g.items } };
+    }),
     experience: resume.experience.map((e) => ({
       id: e.id,
       label: `${e.title}, ${e.employer}`,
@@ -85,17 +92,33 @@ export function resumeOf(
   const skills = draft.skills
     .map((g) => ({
       group: g.group.trim(),
-      items: g.items
-        .split(',')
-        .map((item) => item.trim())
-        .filter(Boolean),
+      // Untouched: the items as read (one may hold a comma). Typed: split at the commas.
+      items:
+        g.original && g.items === g.original.text
+          ? g.original.items
+          : g.items
+              .split(',')
+              .map((item) => item.trim())
+              .filter(Boolean),
     }))
     .filter((g) => g.group !== '' || g.items.length > 0);
-  if (skills.some((g) => g.group === '' || g.items.length === 0)) {
-    return { problem: text.unnamedGroup };
-  }
+  if (skills.some((g) => g.group === '')) return { problem: text.unnamedGroup };
+  const empty = skills.find((g) => g.items.length === 0);
+  if (empty) return { problem: fill(text.emptyGroup, { group: empty.group }) };
   const tooMany = skills.find((g) => g.items.length > MAX.items);
   if (tooMany) return { problem: fill(text.tooMany, { what: tooMany.group }) };
+  for (const g of skills) {
+    const long = g.items.find((item) => item.length > MAX.item);
+    if (long) {
+      return {
+        problem: fill(text.tooLong, {
+          item: `${long.slice(0, 24)}…`,
+          group: g.group,
+          max: String(MAX.item),
+        }),
+      };
+    }
+  }
   const bullets = (list: Point[]) => list.map((b) => b.text.trim()).filter(Boolean);
   const summary = draft.summary.trim();
   const resume = {
@@ -121,7 +144,16 @@ export function resumeOf(
  * each entry's points), saved as a new version (`POST /me/tailorings/{id}/edits`) that the pane
  * then follows like a run. No AI, never a free run.
  */
-export function ResumeEditButton({ version, company }: { version: Tailoring; company: string }) {
+export function ResumeEditButton({
+  version,
+  company,
+  disabled = false,
+}: {
+  version: Tailoring;
+  company: string;
+  /** A run at work (a new version on its way): Edit waits for it, but stays where it is. */
+  disabled?: boolean;
+}) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
   return (
@@ -132,7 +164,15 @@ export function ResumeEditButton({ version, company }: { version: Tailoring; com
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">{text.open}</Button>
+        <Button
+          variant="outline"
+          aria-disabled={disabled}
+          onClick={(event) => {
+            if (disabled) event.preventDefault();
+          }}
+        >
+          {text.open}
+        </Button>
       </DialogTrigger>
       <DialogContent>
         <div className="grid gap-5 p-5 sm:p-8">
@@ -247,6 +287,11 @@ function EditorForm({
   const [error, setError] = useState<{ words: string; count: number } | null>(null);
   const say = (words: string) => setError((was) => ({ words, count: (was?.count ?? 0) + 1 }));
 
+  /** When the monthly caps start again (the server's UTC month, as the free runs show it). */
+  const resetAt = () =>
+    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt ??
+    new Date().toISOString();
+
   async function save(event: FormEvent) {
     event.preventDefault();
     if (pending) return;
@@ -265,12 +310,17 @@ function EditorForm({
       );
       onDone();
     } catch (failure) {
+      // The pane as the API has it now: a run started elsewhere, or a newer version.
+      void queries.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
       const e = failure instanceof ApiError ? failure : undefined;
       say(
         e?.code === 'tailoring_busy'
           ? fill(text.busy, { company })
           : e?.code === 'edit_limit'
-            ? fill(text.limit, { max: '100', date: nextMonth() })
+            ? fill(text.limit, {
+                max: String(TAILORING_EDITS_PER_MONTH),
+                date: momentHere(resetAt()),
+              })
             : e?.code === 'not_ready' || e?.kind === 'not-found'
               ? text.notReady
               : e?.kind === 'offline'
@@ -448,13 +498,5 @@ function EditorForm({
         </DialogClose>
       </div>
     </form>
-  );
-}
-
-/** The first day of next month, here: when the edits' monthly cap starts again. */
-function nextMonth(): string {
-  const now = new Date();
-  return new Intl.DateTimeFormat(undefined, { month: 'long', day: 'numeric' }).format(
-    new Date(now.getFullYear(), now.getMonth() + 1, 1),
   );
 }
