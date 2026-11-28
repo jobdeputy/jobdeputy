@@ -23,6 +23,7 @@ import {
   createLogger,
   createTailoringInput,
   DOWNLOAD_URL_SECONDS,
+  editTailoringBody,
   type HttpResponse,
   isTailoringStale,
   json,
@@ -31,6 +32,7 @@ import {
   problem,
   rankShown,
   structuredResume,
+  TAILORING_EDITS_PER_MONTH,
   TAILORING_ERRORS,
   TAILORING_STALE_MS,
   tailoringId,
@@ -106,6 +108,8 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
       : {}),
     ...(v.fileName ? { fileName: v.fileName } : {}),
     ...(v.sizeBytes !== undefined ? { sizeBytes: v.sizeBytes } : {}),
+    // #124: the user's own edit (no AI wrote it), and of which version.
+    ...(v.tailoring.edit ? { editedFrom: v.tailoring.edit.fromDocumentId } : {}),
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
@@ -202,6 +206,78 @@ async function request(
   }
 }
 
+/**
+ * #124: a ready version, edited by the user: a new version of the company's (the same jobs and
+ * base), taking the company's lock as a Tailor click does, but not counted toward the free
+ * runs. The worker scores and renders it with no model call.
+ */
+async function edit(
+  userId: string,
+  documentId: string,
+  body: unknown,
+  deps: TailoringDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const input = editTailoringBody.safeParse(body);
+  if (!input.success) return validationProblem(input.error, requestId);
+  const from = await deps.runs.get(userId, documentId);
+  if (from?.kind !== 'resume') return problem(404, 'Not found', { requestId });
+  if (from.status !== 'ready') {
+    return problem(409, 'Not ready', {
+      detail: 'Only a ready résumé can be edited.',
+      code: 'not_ready',
+      requestId,
+    });
+  }
+  const newId = deps.newId();
+  const name = from.companyName ?? from.companyKey;
+  try {
+    const doc = await deps.runs.request(
+      {
+        userId,
+        documentId: newId,
+        kind: 'resume',
+        title: `Résumé for ${name} (edited)`,
+        companyKey: from.companyKey,
+        ...(from.companyName ? { companyName: from.companyName } : {}),
+        jobIds: from.jobIds,
+        baseDocumentId: from.baseDocumentId,
+        aiSource: from.aiSource,
+        platformRun: false,
+      },
+      deps.audit('tailoring.edited', { type: 'document', id: newId }, `Résumé edited for ${name}`, {
+        from: documentId,
+      }),
+      // Never a free run (no model call): only the edits' own monthly cap.
+      { perMonth: 0, staleMs: TAILORING_STALE_MS, editsPerMonth: TAILORING_EDITS_PER_MONTH },
+      {
+        edit: { fromDocumentId: documentId },
+        draftResume: input.data.resume,
+        ...(from.tailoring.baseETag !== undefined ? { baseETag: from.tailoring.baseETag } : {}),
+      },
+    );
+    logger.info('Tailoring edited', { documentId: newId, from: documentId });
+    return json(202, { tailoring: tailoringView(doc, deps.now()) });
+  } catch (error) {
+    if (error instanceof TailoringAllowanceError) {
+      return problem(429, 'Edit limit reached', {
+        detail: `You can save ${TAILORING_EDITS_PER_MONTH} edits a month. Edit again next month.`,
+        code: 'edit_limit',
+        nextAt: nextUtcMonthStart(deps.now()).toISOString(),
+        requestId,
+      });
+    }
+    if (error instanceof TailoringBusyError) {
+      return problem(409, 'Already tailoring', {
+        detail: 'A résumé for this company is being made. Wait for it to finish.',
+        code: 'tailoring_busy',
+        requestId,
+      });
+    }
+    throw error;
+  }
+}
+
 export async function route(event: Event, base: TailoringDeps): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
   const caller = callerFromEvent(event);
@@ -241,6 +317,13 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
           nextAt: nextUtcMonthStart(now).toISOString(),
         },
       });
+    }
+    case 'POST /me/tailorings/{documentId}/edits': {
+      const id = tailoringId.safeParse(event.pathParameters?.documentId);
+      if (!id.success) return validationProblem(id.error, requestId);
+      const body = parseJsonBody(event.body, event.isBase64Encoded);
+      if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
+      return edit(userId, id.data, body, deps, requestId);
     }
     case 'GET /me/tailorings/{documentId}': {
       const id = tailoringId.safeParse(event.pathParameters?.documentId);

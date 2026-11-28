@@ -58,6 +58,67 @@ const ask = {
 const LIMITS = { perMonth: 10, staleMs: 20 * 60_000 };
 
 describe('TailoringRepository.request', () => {
+  it('starts an edit with what it was edited from and the résumé (#124)', async () => {
+    const { repo, send } = setup();
+    const resume = { contact: { name: 'Sam' } } as never;
+    const doc = await repo.request(
+      { ...ask, platformRun: false },
+      AUDIT,
+      { ...LIMITS, editsPerMonth: 100 },
+      {
+        edit: { fromDocumentId: 'D0' },
+        draftResume: resume,
+        baseETag: 'e1',
+      },
+    );
+    expect(doc.tailoring).toEqual({
+      calls: 0,
+      attempts: 0,
+      edit: { fromDocumentId: 'D0' },
+      draftResume: resume,
+      baseETag: 'e1',
+    });
+    expect(send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item.tailoring).toEqual(
+      doc.tailoring,
+    );
+  });
+
+  it('counts an edit toward its own monthly cap, never the free runs (#124)', async () => {
+    const { repo, send } = setup();
+    await repo.request(
+      { ...ask, platformRun: false },
+      AUDIT,
+      { ...LIMITS, editsPerMonth: 100 },
+      { edit: { fromDocumentId: 'D0' } },
+    );
+    const month = send.mock.calls[0]?.[0].input.TransactItems[2].Update;
+    expect(month.UpdateExpression).toContain('ADD tailoringEditIds :id');
+    expect(month.UpdateExpression).not.toContain('tailoringRunIds');
+    expect(month.ConditionExpression).toBe(
+      'attribute_not_exists(tailoringEditIds) OR size(tailoringEditIds) < :edits',
+    );
+    expect(month.ExpressionAttributeValues[':edits']).toBe(100);
+    const full = setup(() => {
+      throw cancelled('None', 'None', 'ConditionalCheckFailed', 'None');
+    });
+    await expect(
+      full.repo.request(
+        { ...ask, platformRun: false },
+        AUDIT,
+        { ...LIMITS, editsPerMonth: 100 },
+        { edit: { fromDocumentId: 'D0' } },
+      ),
+    ).rejects.toThrow(TailoringAllowanceError);
+    // Never uncapped: an edit without its cap is refused before anything is written.
+    const uncapped = setup();
+    await expect(
+      uncapped.repo.request({ ...ask, platformRun: false }, AUDIT, LIMITS, {
+        edit: { fromDocumentId: 'D0' },
+      }),
+    ).rejects.toThrow('An edit needs its cap');
+    expect(uncapped.send).not.toHaveBeenCalled();
+  });
+
   it('puts the queued version, its audit entry, the free run, and the company lock in one transaction', async () => {
     const { repo, send } = setup();
     const doc = await repo.request(ask, AUDIT, LIMITS);

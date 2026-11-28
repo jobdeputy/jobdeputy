@@ -90,6 +90,11 @@ export interface TailoringRun {
    * document's ID, so a cover letter uses this version only while the file is the same.
    */
   baseETag?: string;
+  /**
+   * #124: a version the user edited from another (`fromDocumentId`): its résumé is the user's
+   * (`draftResume`, set on the request), scored and rendered with no model call.
+   */
+  edit?: { fromDocumentId: string };
   /** `tailor-resume@v1`, and the score's code version. */
   promptVersion?: string;
   scoreVersion?: number;
@@ -220,7 +225,10 @@ export class TailoringRepository {
       'type' | 'origin' | 'status' | 'tailoring' | 'createdAt' | 'updatedAt' | 'schemaVersion'
     >,
     audit: AuditWrite,
-    limits: { perMonth: number; staleMs: number },
+    /** `editsPerMonth` (#124): an edit's own monthly cap (`tailoringEditIds`), never a free run. */
+    limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
+    /** #124: an edit's start: what it was edited from, its résumé, and the base's ETag. */
+    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag'> = {},
   ): Promise<GeneratedDocument> {
     const at = this.now();
     const now = at.toISOString();
@@ -229,13 +237,16 @@ export class TailoringRepository {
       type: 'document',
       origin: 'generated',
       status: 'queued',
-      tailoring: { calls: 0, attempts: 0 },
+      tailoring: { calls: 0, attempts: 0, ...start },
       createdAt: now,
       updatedAt: now,
       schemaVersion: 1,
     };
     const { userId, documentId } = doc;
     const lock = runLock(doc);
+    // #124: an edit counts toward its own monthly cap, never the free runs; never uncapped.
+    const edits = start.edit !== undefined;
+    if (edits && limits.editsPerMonth === undefined) throw new Error('An edit needs its cap');
     try {
       await transactWrite(this.client, {
         TransactItems: [
@@ -251,13 +262,18 @@ export class TailoringRepository {
             Update: {
               TableName: this.tables.usage,
               Key: { userId, sk: `MONTH#${utcMonth(at)}` },
-              UpdateExpression: `SET #type = :month, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one${doc.platformRun ? ' ADD tailoringRunIds :id' : ''}`,
+              UpdateExpression: `SET #type = :month, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one${doc.platformRun ? ' ADD tailoringRunIds :id' : edits ? ' ADD tailoringEditIds :id' : ''}`,
               ...(doc.platformRun
                 ? {
                     ConditionExpression:
                       'attribute_not_exists(tailoringRunIds) OR size(tailoringRunIds) < :perMonth',
                   }
-                : {}),
+                : edits
+                  ? {
+                      ConditionExpression:
+                        'attribute_not_exists(tailoringEditIds) OR size(tailoringEditIds) < :edits',
+                    }
+                  : {}),
               ExpressionAttributeNames: { '#type': 'type' },
               ExpressionAttributeValues: {
                 ':month': 'usage_month',
@@ -265,7 +281,9 @@ export class TailoringRepository {
                 ':one': 1,
                 ...(doc.platformRun
                   ? { ':id': new Set([documentId]), ':perMonth': limits.perMonth }
-                  : {}),
+                  : edits
+                    ? { ':id': new Set([documentId]), ':edits': limits.editsPerMonth }
+                    : {}),
               },
             },
           },

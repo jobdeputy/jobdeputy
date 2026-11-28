@@ -130,6 +130,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `test-data-reaper.ts` | dev only: requests deletion of old test users |
 | `tailoring-worker.ts` | #51: tailoring queue (documents stream): a résumé run (structure the base, keywords, tailor, render, store the files, end the version; the kept draft saved before rendering; keeps 10 versions per company), or a letter (`kind: cover_letter`) to `tailoring/letter.ts`; retries after 1 and 2 minutes, the last attempt ends the run |
 | `tailoring/run.ts` | #51: what both kinds of run share: deps, `finish`/`fail`, `modelCalls` (each call stored before the next; at most 5 a run across retries), `structuredBase` (cached per file), `jobKeywords` (cached per description), `versionFileName` |
+| `tailoring/edit.ts` | #124: a version the user edited (`tailoring.edit`): `renderEdit` scores the edited résumé against the jobs' cached keywords (`scoreEdited`, no model call), keeps it as the draft, and renders it |
 | `tailoring/letter.ts` | #51 PR D: a cover-letter run: the company's tailored résumé (else the base), the job's keywords, `writeCoverLetter`, the kept letter, `letter.{json,pdf,docx}`, the job linked, 3 letters kept per job |
 | `ai-source.ts` | `modelLoader`: an AI source's model (platform, own key through KMS, dev stub), for the relevance and tailoring workers |
 | `relevance-worker.ts` | T08d: relevance queue: scores a crawl's candidates with the LLM (stored per call with its tokens), hides low scores, ranks each company by score |

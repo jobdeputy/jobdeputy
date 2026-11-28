@@ -289,5 +289,31 @@ describe('tailored résumés (deployed)', () => {
     ok(undone, 200);
     expect(undone.body).not.toHaveProperty('appliedResumeId');
     expect(undone.body).not.toHaveProperty('appliedCoverLetterId');
+
+    // #124: the user's own edit of the ready version: a new version, scored and rendered by the
+    // worker with no model call (the AI usage doesn't move), its files from the edited text.
+    const usageBefore = (await callApi(api, 'GET', 'me/ai-usage', token)).body;
+    const edits = await callApi(api, 'POST', `me/tailorings/${documentId}/edits`, token, {
+      resume: { ...version.resume, summary: 'Backend developer who writes TypeScript APIs.' },
+    });
+    ok(edits, 202);
+    const editedId = edits.body.tailoring.documentId as string;
+    expect(editedId).not.toBe(documentId);
+    const edited = await waitFor(
+      async () => {
+        const res = await callApi(api, 'GET', `me/tailorings/${editedId}`, token);
+        return res.body.status === 'ready' || res.body.status === 'failed' ? res.body : undefined;
+      },
+      { timeoutMs: 240_000, intervalMs: 3_000 },
+    );
+    expect(edited).toMatchObject({
+      status: 'ready',
+      resume: { summary: 'Backend developer who writes TypeScript APIs.' },
+    });
+    expect(edited.scores).toHaveLength(1);
+    const editedPdf = new Uint8Array(await (await fetch(edited.downloads.pdf)).arrayBuffer());
+    expect(new TextDecoder().decode(editedPdf.slice(0, 5))).toBe('%PDF-');
+    const usageAfter = (await callApi(api, 'GET', 'me/ai-usage', token)).body;
+    expect(usageAfter.models).toEqual(usageBefore.models);
   });
 });

@@ -38,6 +38,7 @@ import {
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
+import { renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
 import { renderLetterDocx, renderResumeDocx } from './tailoring/render-docx.js';
 import { renderLetterPdf, renderResumePdf } from './tailoring/render-pdf.js';
@@ -187,6 +188,8 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
       ...(doc.tailoring.baseETag !== undefined ? { baseETag: doc.tailoring.baseETag } : {}),
     });
   }
+  // #124: a version the user edited: scored and rendered with no model call.
+  if (doc.tailoring.edit) return renderEdit(run, deps, render);
   if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
 
   const base = usableBase(await deps.documents.get(userId, doc.baseDocumentId));
@@ -306,7 +309,9 @@ async function render(
       fileName: versionFileName(resume.contact.name, company),
       tailoring: draft,
     },
-    `Tailored résumé ready for ${company}`,
+    doc.tailoring.edit
+      ? `Edited résumé ready for ${company}`
+      : `Tailored résumé ready for ${company}`,
   );
   if (!ended) return 'skipped';
   // The version is ready: pruning is best effort (a retry would find the run ended).

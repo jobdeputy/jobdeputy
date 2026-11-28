@@ -1,6 +1,7 @@
 import { z } from 'zod';
 import { type AiSource, aiSource } from './ai.js';
 import { DERIVED_PREFIX, documentId } from './documents.js';
+import { structuredResume } from './resume.js';
 
 // #51 (decision 0015): tailored résumés. One run per Tailor click makes one version for a
 // company: a `documents` item (`origin: generated`) whose files the tailoring worker writes.
@@ -35,6 +36,16 @@ export const createTailoringInput = (allowTestProvider: boolean) =>
     aiSource: aiSource(allowTestProvider).optional(),
   });
 export type CreateTailoringInput = { companyKey: string; aiSource?: AiSource };
+
+/**
+ * #124: `POST /me/tailorings/{documentId}/edits`: the user's own edit of a ready version, as a
+ * whole résumé (the section form's). It becomes a new version, scored and rendered with no
+ * model call and not counted toward the free runs.
+ */
+export const editTailoringBody = z.strictObject({ resume: structuredResume });
+
+/** #124: edits a user may make in a UTC month: no model call, but each renders two files. */
+export const TAILORING_EDITS_PER_MONTH = 100;
 
 export const tailoringsQuery = z.strictObject({
   companyKey: z.string().trim().min(1).max(MAX_COMPANY_KEY),
