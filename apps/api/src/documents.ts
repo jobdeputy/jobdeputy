@@ -1,4 +1,9 @@
-import { DeleteObjectsCommand, GetObjectCommand, S3Client } from '@aws-sdk/client-s3';
+import {
+  DeleteObjectsCommand,
+  GetObjectCommand,
+  PutObjectCommand,
+  S3Client,
+} from '@aws-sdk/client-s3';
 import { createPresignedPost } from '@aws-sdk/s3-presigned-post';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
@@ -17,12 +22,15 @@ import {
   DOWNLOAD_URL_SECONDS,
   documentId as documentIdSchema,
   documentKeys,
+  editedStructuredKey,
+  editStructuredBody,
   type HttpResponse,
   json,
   MAX_DOCUMENTS,
   MAX_UPLOAD_BYTES,
   parseJsonBody,
   problem,
+  structuredResume,
   UPLOAD_URL_SECONDS,
   updateDocumentInput,
   validationProblem,
@@ -41,7 +49,13 @@ export interface Upload {
 }
 
 export interface DocumentsDeps {
-  repo: Pick<DocumentRepository, 'list' | 'get' | 'create' | 'rename' | 'setDefault' | 'delete'>;
+  repo: Pick<
+    DocumentRepository,
+    'list' | 'get' | 'create' | 'rename' | 'setDefault' | 'delete' | 'saveEditedStructured'
+  >;
+  /** #124: a résumé's structured copy (JSON), read and written under DERIVED_PREFIX. */
+  readJson: (key: string) => Promise<unknown>;
+  writeJson: (key: string, body: unknown) => Promise<void>;
   /** A browser POST that S3 accepts only for this key, type, and size, for 5 minutes. */
   presignUpload: (key: string, contentType: string) => Promise<Upload>;
   /** A 5-minute download link, sent as an attachment. */
@@ -55,7 +69,10 @@ export interface DocumentsDeps {
 
 function s3Deps(
   bucket: string,
-): Pick<DocumentsDeps, 'presignUpload' | 'presignDownload' | 'deleteFiles'> {
+): Pick<
+  DocumentsDeps,
+  'presignUpload' | 'presignDownload' | 'deleteFiles' | 'readJson' | 'writeJson'
+> {
   const s3 = new S3Client({});
   return {
     presignUpload: async (key, contentType) =>
@@ -80,6 +97,20 @@ function s3Deps(
         }),
         { expiresIn: DOWNLOAD_URL_SECONDS },
       ),
+    readJson: async (key) => {
+      const res = await s3.send(new GetObjectCommand({ Bucket: bucket, Key: key }));
+      return JSON.parse((await res.Body?.transformToString()) ?? 'null');
+    },
+    writeJson: async (key, body) => {
+      await s3.send(
+        new PutObjectCommand({
+          Bucket: bucket,
+          Key: key,
+          Body: JSON.stringify(body),
+          ContentType: 'application/json',
+        }),
+      );
+    },
     deleteFiles: async (keys) => {
       await s3.send(
         new DeleteObjectsCommand({
@@ -165,6 +196,14 @@ function view(d: Document) {
   };
 }
 
+/** #124: no structured copy to edit yet (made on the first Tailor), or the file changed. */
+const notStructured = (requestId: string) =>
+  problem(409, 'Not structured yet', {
+    detail: 'Tailor a résumé once first: that reads this one into sections you can edit.',
+    code: 'not_structured',
+    requestId,
+  });
+
 const titleOf = (fileName: string) => fileName.replace(/\.(pdf|docx)$/i, '');
 
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
@@ -244,6 +283,49 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         const downloadUrl =
           doc.status === 'ready' ? await deps.presignDownload(doc.s3Key, doc.fileName) : undefined;
         return json(200, { ...view(doc), ...(downloadUrl ? { downloadUrl } : {}) });
+      }
+      // #124: the base résumé's structured copy (made on its first Tailor), to edit it.
+      case 'GET /me/documents/{documentId}/structured': {
+        const parsed = id();
+        if (!parsed.success) return validationProblem(parsed.error, requestId);
+        const doc = await deps.repo.get(userId, parsed.data);
+        if (!doc) return notFound();
+        const cache = doc.structured;
+        if (doc.status !== 'ready' || !cache || cache.eTag !== doc.eTag) {
+          return notStructured(requestId);
+        }
+        const resume = structuredResume.safeParse(await deps.readJson(cache.s3Key));
+        if (!resume.success) return notStructured(requestId);
+        return json(200, { resume: resume.data, edited: cache.edited === true });
+      }
+      case 'PUT /me/documents/{documentId}/structured': {
+        const parsed = id();
+        if (!parsed.success) return validationProblem(parsed.error, requestId);
+        const body = editStructuredBody.safeParse(raw());
+        if (!body.success) return validationProblem(body.error, requestId);
+        const doc = await deps.repo.get(userId, parsed.data);
+        if (!doc) return notFound();
+        const cache = doc.structured;
+        if (doc.status !== 'ready' || !cache || !doc.eTag || cache.eTag !== doc.eTag) {
+          return notStructured(requestId);
+        }
+        // Its own key (the worker never writes it), then the record, only while still this file.
+        const key = editedStructuredKey(userId, doc.documentId, doc.eTag);
+        await deps.writeJson(key, body.data.resume);
+        const saved = await deps.repo.saveEditedStructured(
+          userId,
+          doc.documentId,
+          { ...cache, s3Key: key, edited: true },
+          deps.audit(
+            'document.structured_edited',
+            { type: 'document', id: doc.documentId },
+            'Résumé edited',
+          ),
+        );
+        if (!saved) return notStructured(requestId);
+        // The model's copy it replaces is no longer read: removed (a later edit's own key stays).
+        if (cache.s3Key !== key) await deps.deleteFiles([cache.s3Key]);
+        return json(200, { resume: body.data.resume, edited: true });
       }
       case 'PUT /me/documents/{documentId}': {
         const parsed = id();

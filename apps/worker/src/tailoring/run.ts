@@ -263,7 +263,8 @@ export async function structuredBase(
   if (
     cache &&
     cache.eTag === base.eTag &&
-    cache.promptVersion === promptVersion(structureResumeTask)
+    // #124: the user's own edit stays this file's copy, whatever the prompt's version.
+    (cache.edited === true || cache.promptVersion === promptVersion(structureResumeTask))
   ) {
     const read = structuredResume.safeParse(
       await deps.files.readJson(cache.s3Key).catch(() => undefined),

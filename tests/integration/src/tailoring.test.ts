@@ -315,5 +315,23 @@ describe('tailored résumés (deployed)', () => {
     expect(new TextDecoder().decode(editedPdf.slice(0, 5))).toBe('%PDF-');
     const usageAfter = (await callApi(api, 'GET', 'me/ai-usage', token)).body;
     expect(usageAfter.models).toEqual(usageBefore.models);
+
+    // #124: the base résumé's structured copy (made by the first Tailor), read and edited: its
+    // own key in S3 (the documents API's narrow grants on real AWS), marked as the user's.
+    const structured = await callApi(api, 'GET', `me/documents/${baseId}/structured`, token);
+    ok(structured, 200);
+    expect(structured.body).toMatchObject({
+      edited: false,
+      resume: { contact: { name: 'Sam Example' } },
+    });
+    const saved = await callApi(api, 'PUT', `me/documents/${baseId}/structured`, token, {
+      resume: { ...structured.body.resume, summary: 'My own base summary.' },
+    });
+    ok(saved, 200);
+    const reread = await callApi(api, 'GET', `me/documents/${baseId}/structured`, token);
+    expect(reread.body).toMatchObject({
+      edited: true,
+      resume: { summary: 'My own base summary.' },
+    });
   });
 });

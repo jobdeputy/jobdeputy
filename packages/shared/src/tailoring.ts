@@ -44,6 +44,9 @@ export type CreateTailoringInput = { companyKey: string; aiSource?: AiSource };
  */
 export const editTailoringBody = z.strictObject({ resume: structuredResume });
 
+/** #124: `PUT /me/documents/{documentId}/structured`: the user's own edit of the base résumé. */
+export const editStructuredBody = z.strictObject({ resume: structuredResume });
+
 /** #124: edits a user may make in a UTC month: no model call, but each renders two files. */
 export const TAILORING_EDITS_PER_MONTH = 100;
 
@@ -90,6 +93,14 @@ export function tailoringKeys(userId: string, documentId: string) {
  * The S3 key of an uploaded résumé's structured copy, for the file with this ETag: a copy made
  * for one upload never overwrites, or is deleted as, the copy of a re-upload.
  */
+/**
+ * #124: the S3 key of the user's own edit of a résumé's structured copy, for the file with this
+ * ETag: a key of its own, so the worker never writes over it.
+ */
+export function editedStructuredKey(userId: string, documentId: string, eTag: string): string {
+  return structuredKey(userId, documentId, eTag).replace(/\.json$/, '-edited.json');
+}
+
 export function structuredKey(userId: string, documentId: string, eTag: string): string {
   const tag = eTag.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64) || 'none';
   return `${DERIVED_PREFIX}${userId}/documents/${documentId}/structured-${tag}.json`;

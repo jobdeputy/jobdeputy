@@ -58,6 +58,8 @@ function deps() {
     })),
     presignDownload: vi.fn(async () => 'https://download'),
     deleteFiles: vi.fn(async () => undefined),
+    readJson: vi.fn(async (): Promise<unknown> => RESUME),
+    writeJson: vi.fn(async () => undefined),
     repo: {
       list: vi.fn(async () => [] as Document[]),
       get: vi.fn(async () => doc() as Document | undefined),
@@ -65,12 +67,31 @@ function deps() {
       rename: vi.fn(async () => doc({ title: 'New', version: 2 }) as Document | undefined),
       setDefault: vi.fn(async () => doc({ version: 3 }) as Document | undefined),
       delete: vi.fn(async () => doc() as Document | undefined),
+      saveEditedStructured: vi.fn(async () => true),
     },
   };
   return d as typeof d & DocumentsDeps;
 }
 
 const body = (b: unknown) => ({ body: JSON.stringify(b) });
+
+const RESUME = {
+  contact: { name: 'Sam Example', links: [] },
+  summary: 'Backend engineer.',
+  skills: [{ group: 'Languages', items: ['TypeScript'] }],
+  experience: [],
+  education: [],
+  certifications: [],
+  projects: [],
+};
+const STRUCTURED = {
+  s3Key: `derived/users/user-a/documents/${ID}/structured-e.json`,
+  eTag: '"e"',
+  promptVersion: 'structure-resume@v1',
+  coverage: 0.9,
+  rejections: 0,
+  createdAt: '2026-09-28T00:00:00.000Z',
+};
 const path = { pathParameters: { documentId: ID } };
 
 describe('POST /me/documents', () => {
@@ -279,5 +300,67 @@ describe('the download’s file name', () => {
     expect(attachment('\ud800x.pdf')).toBe(
       `attachment; filename="_x.pdf"; filename*=UTF-8''%EF%BF%BDx.pdf`,
     );
+  });
+});
+
+describe('the base résumé’s structured copy (#124)', () => {
+  const get = event('GET /me/documents/{documentId}/structured', path);
+  const put = (b: unknown) =>
+    event('PUT /me/documents/{documentId}/structured', { ...path, ...body(b) });
+  const edited = { ...RESUME, summary: 'My own words.' };
+
+  it('reads the copy made for this file', async () => {
+    const d = deps();
+    d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
+    const res = await route(get, d);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body as string)).toEqual({ resume: RESUME, edited: false });
+    expect(d.readJson).toHaveBeenCalledWith(STRUCTURED.s3Key);
+  });
+
+  it('saves the edit at its own key, marks it, audits it, and removes the copy it replaces', async () => {
+    const d = deps();
+    d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
+    const res = await route(put({ resume: edited }), d);
+    expect(res.statusCode).toBe(200);
+    const key = `derived/users/user-a/documents/${ID}/structured-e-edited.json`;
+    expect(d.writeJson).toHaveBeenCalledWith(key, edited);
+    expect(d.repo.saveEditedStructured).toHaveBeenCalledWith(
+      'user-a',
+      ID,
+      { ...STRUCTURED, s3Key: key, edited: true },
+      expect.objectContaining({
+        entry: expect.objectContaining({ name: 'document.structured_edited' }),
+      }),
+    );
+    expect(d.deleteFiles).toHaveBeenCalledWith([STRUCTURED.s3Key]);
+  });
+
+  it('409 when there is no copy for this file yet (or the file changed meanwhile)', async () => {
+    for (const found of [
+      doc(),
+      doc({ structured: { ...STRUCTURED, eTag: '"old"' } }),
+      doc({ status: 'processing', structured: STRUCTURED }),
+    ]) {
+      const d = deps();
+      d.repo.get.mockResolvedValueOnce(found);
+      const res = await route(put({ resume: edited }), d);
+      expect(res.statusCode).toBe(409);
+      expect(JSON.parse(res.body as string).code).toBe('not_structured');
+      expect(d.writeJson).not.toHaveBeenCalled();
+    }
+    const raced = deps();
+    raced.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
+    raced.repo.saveEditedStructured.mockResolvedValueOnce(false);
+    expect((await route(put({ resume: edited }), raced)).statusCode).toBe(409);
+    expect(raced.deleteFiles).not.toHaveBeenCalled();
+  });
+
+  it('400 for a body that isn’t a résumé; 404 for none', async () => {
+    const d = deps();
+    expect((await route(put({ resume: { summary: 1 } }), d)).statusCode).toBe(400);
+    const gone = deps();
+    gone.repo.get.mockResolvedValueOnce(undefined);
+    expect((await route(put({ resume: edited }), gone)).statusCode).toBe(404);
   });
 });

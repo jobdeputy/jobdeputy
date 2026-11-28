@@ -262,6 +262,24 @@ describe('tailoring worker', () => {
     expect(runs.saveCall).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps using the user’s own edit of the structure, whatever the prompt’s version (#124)', async () => {
+    const first = setup();
+    await processRecord(record(), first.deps);
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const terms = (first.runs.saveKeywords.mock.calls[0] as any[])[2];
+    const edited = { ...cache, promptVersion: 'structure-resume@v0', edited: true };
+    const { deps, runs, files } = setup({
+      documents: { get: async () => base({ structured: edited }), saveStructured: vi.fn() },
+      jobs: { getMany: async () => [job({ keywords: terms })] },
+    });
+    files.set(cache.s3Key, first.files.get(cache.s3Key));
+    expect(await processRecord(record(), deps)).toBe('ready');
+    // Only the tailoring call: the edited structure was used, never made again.
+    expect(runs.saveCall).toHaveBeenCalledTimes(1);
+  });
+
   it('structures again when the file changed (another ETag)', async () => {
     const first = setup();
     await processRecord(record(), first.deps);
