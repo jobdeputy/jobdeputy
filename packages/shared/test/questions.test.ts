@@ -16,6 +16,10 @@ describe('questionKey (#119)', () => {
       'Why do you want to work here? (optional)',
       'Please, why do you want to work here?',
       '  Why   do you want to work  here…  ',
+      'Why do you want to work here? [Optional]',
+      'Optional: why do you want to work here?',
+      'Why do you want to work here - optional',
+      'Required: Why do you want to work here?',
     ]) {
       expect(questionKey(asked), asked).toBe(key);
     }
@@ -28,6 +32,12 @@ describe('questionKey (#119)', () => {
   });
 
   it('keeps questions that ask different things apart', () => {
+    // Devanagari's vowel signs are part of the word, not accents.
+    expect(questionKey('कम')).not.toBe(questionKey('काम'));
+    expect(questionKey('का')).not.toBe(questionKey('की'));
+    // "Required" inside a question is a word of it.
+    expect(questionKey('Is travel required?')).not.toBe(questionKey('Is travel optional?'));
+    expect(questionKey('Is a degree required for this role?')).toContain('required');
     expect(questionKey('Your notice period?')).not.toBe(
       questionKey('Your notice period in weeks?'),
     );

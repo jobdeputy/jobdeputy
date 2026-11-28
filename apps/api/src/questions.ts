@@ -47,6 +47,8 @@ export async function saveQuestions(
   requestId: string,
 ): Promise<HttpResponse> {
   const current = viewOf(await deps.questions.get(userId));
+  // A save over a version changed meanwhile is a conflict first (its entries may be gone since).
+  if (input.version !== current.version) throw new VersionConflictError(current.version);
   const byId = new Map(current.entries.map((entry) => [entry.id, entry]));
   if (input.entries.some((entry) => entry.id && !byId.has(entry.id))) {
     return problem(400, 'Unknown question', {
@@ -69,6 +71,13 @@ export async function saveQuestions(
     if (kept && kept.question === entry.question && kept.answer === entry.answer) return kept;
     return { id: kept?.id ?? ulid(), question: entry.question, answer: entry.answer, savedAt };
   });
+  // Nothing changed: no new version, so another tab's save isn't refused for nothing.
+  if (
+    entries.length === current.entries.length &&
+    entries.every((entry, index) => entry === current.entries[index])
+  ) {
+    return json(200, current);
+  }
   const saved = await deps.questions.save(
     userId,
     { entries },

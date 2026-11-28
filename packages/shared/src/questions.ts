@@ -27,20 +27,34 @@ export function entryBytes(entry: { question: string; answer: string }): number 
 const FILLER = new Set(['a', 'an', 'the', 'please', 'kindly', 'your', 'you', 'any']);
 
 /**
- * The key two questions match on: case, accents, punctuation, a trailing "(optional)" or
- * "required" mark, and a few filler words ignored (no model call, aligned 2026-11-28). Empty
- * when nothing is left to match on.
+ * Marks a form puts on a question, only when set apart as marks: bracketed ("(optional)",
+ * "[Required]"), before a colon at the start ("Optional:"), or after a dash or colon at the end
+ * ("- optional"). Inside a question they're words of it ("Is travel required?").
+ */
+const MARKS = [
+  /[([{]\s*(?:optional|required)\s*[)\]}]/gi,
+  /^\s*(?:optional|required)\s*:/i,
+  /[-–—:]\s*(?:optional|required)\s*[.?!]?\s*$/i,
+  /\*/g,
+];
+
+/**
+ * The key two questions match on: case, Latin accents, punctuation, an "optional" or "required"
+ * mark set apart as one, and a few filler words ignored (no model call, aligned 2026-11-28). Other
+ * scripts' marks are kept: in Devanagari they are vowel signs, part of the word. Empty when
+ * nothing is left to match on.
  */
 export function questionKey(question: string): string {
-  return question
+  const unmarked = MARKS.reduce((text, mark) => text.replace(mark, ' '), question);
+  const words = unmarked
     .normalize('NFKD')
-    .replace(/\p{M}+/gu, '')
+    .replace(/[\u0300-\u036f]+/g, '')
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/\((?:optional|required)\)|\*/g, ' ')
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
     .split(' ')
-    .filter((word) => word && !FILLER.has(word))
-    .join(' ');
+    .filter(Boolean);
+  return words.filter((word) => !FILLER.has(word)).join(' ');
 }
 
 const questionText = z

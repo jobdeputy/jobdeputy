@@ -748,8 +748,43 @@ describe('your questions (#119)', () => {
     ]);
   });
 
+  it('says a save over a version changed meanwhile is a conflict, before anything else', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa], 3));
+    const res = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 2,
+          entries: [{ id: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2F', question: 'Gone', answer: 'a' }],
+        }),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(409);
+    expect(d.questions.save).not.toHaveBeenCalled();
+  });
+
+  it('writes no new version when nothing changed', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa], 3));
+    const res = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 3,
+          entries: [{ id: visa.id, question: visa.question, answer: visa.answer }],
+        }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body)).toEqual({ version: 3, entries: [visa] });
+    expect(d.questions.save).not.toHaveBeenCalled();
+  });
+
   it('refuses an entry that is not saved, a question twice, and more than 200', async () => {
     const d = deps();
+    d.questions.get.mockResolvedValue(saved([], 1));
     const unknown = await route(
       event(
         'PUT /me/questions',
