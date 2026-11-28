@@ -50,6 +50,7 @@ export const sentWithBody = z
   })
   .refine((b) => b.resumeDocumentId !== undefined || b.coverLetterDocumentId !== undefined, {
     message: 'Say what to change',
+    path: ['resumeDocumentId'],
   });
 export type SentWithBody = z.infer<typeof sentWithBody>;
 

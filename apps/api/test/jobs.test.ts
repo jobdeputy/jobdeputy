@@ -7,6 +7,7 @@ import type {
   StageGuard,
   StageResult,
 } from '@jobdeputy/db';
+import { ConcurrentUpdateError } from '@jobdeputy/db';
 import { DEFAULT_CRAWL_LIMITS, MATCH_SCORE_VERSION } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
@@ -736,6 +737,18 @@ describe('PUT /me/jobs/{jobId}/sent (#125)', () => {
       }),
     );
     expect(JSON.parse(invalid.body as string)).toMatchObject({ field: 'coverLetterDocumentId' });
+  });
+
+  it('409 try again when the job stays busy past the retries', async () => {
+    const res = await put(
+      { resumeDocumentId: null },
+      deps({
+        setSentWith: vi.fn(async () => {
+          throw new ConcurrentUpdateError('busy');
+        }),
+      }),
+    );
+    expect(res.statusCode).toBe(409);
   });
 
   it("403 for the extension's token: the web app's change only", async () => {

@@ -9,6 +9,7 @@ import {
   type Job,
   JobRepository,
   type JobSummaryItem,
+  type SentResult,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
@@ -515,24 +516,32 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
       const body = sentWithBody.safeParse(raw);
       if (!body.success) return validationProblem(body.error, requestId);
       const { resumeDocumentId: resume, coverLetterDocumentId: letter } = body.data;
-      const result = await deps.repo.setSentWith(
-        caller.userId,
-        id.data,
-        {
-          ...(resume !== undefined ? { resume } : {}),
-          ...(letter !== undefined ? { letter } : {}),
-        },
-        deps.audit(
-          'job.sent_changed',
-          { type: 'job', id: id.data },
-          'Sent with changed',
-          // The versions now recorded ('none': none); never their contents.
+      let result: SentResult;
+      try {
+        result = await deps.repo.setSentWith(
+          caller.userId,
+          id.data,
           {
-            ...(resume !== undefined ? { resume: resume ?? 'none' } : {}),
-            ...(letter !== undefined ? { letter: letter ?? 'none' } : {}),
+            ...(resume !== undefined ? { resume } : {}),
+            ...(letter !== undefined ? { letter } : {}),
           },
-        ),
-      );
+          deps.audit(
+            'job.sent_changed',
+            { type: 'job', id: id.data },
+            'Sent with changed',
+            // The versions now recorded ('none': none); never their contents.
+            {
+              ...(resume !== undefined ? { resume: resume ?? 'none' } : {}),
+              ...(letter !== undefined ? { letter: letter ?? 'none' } : {}),
+            },
+          ),
+        );
+      } catch (error) {
+        // Busy past the retries (another write on the job or a version): 409, try again.
+        const busy = concurrentUpdateProblem(error, requestId);
+        if (busy) return busy;
+        throw error;
+      }
       if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
       if (result.kind === 'not-applied') {
         return problem(409, 'Not applied', {

@@ -856,6 +856,14 @@ describe('JobRepository.setStage (#52)', () => {
         'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
       );
       expect(items.slice(2)).toEqual([mark('R1', 'DELETE'), mark('L1', 'DELETE')]);
+      // Only the versions as read: a change to what it was sent with meanwhile is a conflict.
+      expect(items[0]?.Update?.ConditionExpression).toContain(
+        'appliedResumeId = :wasResume AND appliedCoverLetterId = :wasLetter',
+      );
+      expect(items[0]?.Update?.ExpressionAttributeValues).toMatchObject({
+        ':wasResume': 'R1',
+        ':wasLetter': 'L1',
+      });
     });
 
     it('a later stage marks nothing; a job with no versions marks nothing', async () => {
@@ -1035,7 +1043,7 @@ describe('JobRepository.setStage (#52)', () => {
     );
     // An undo is refused if a crawl closed, opened, hid, or showed the job since the read.
     expect(u?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
+      'attribute_exists(userId) AND #status = :from AND attribute_not_exists(appliedResumeId) AND attribute_not_exists(appliedCoverLetterId) AND attribute_not_exists(#closedAt) AND attribute_not_exists(#filter.#state) AND attribute_not_exists(#limitState)',
     );
     expect(u?.ExpressionAttributeNames).not.toHaveProperty('#ttl');
   });
@@ -1268,11 +1276,12 @@ describe('JobRepository.setSentWith (#125)', () => {
     const [job, entry, ...marks] = items(send);
     expect(job?.Update?.UpdateExpression).toBe('SET appliedResumeId = :resume, updatedAt = :now');
     // Only from the stage and the résumé as read.
+    // Still applied (whatever its stage now), and the résumé as read.
     expect(job?.Update?.ConditionExpression).toBe(
-      'attribute_exists(userId) AND #status = :status AND appliedResumeId = :wasresume',
+      'attribute_exists(userId) AND #status <> :new AND appliedResumeId = :wasresume',
     );
     expect(job?.Update?.ExpressionAttributeValues).toMatchObject({
-      ':status': 'interviewing',
+      ':new': 'new',
       ':wasresume': 'R1',
       ':resume': 'R2',
     });
@@ -1368,13 +1377,37 @@ describe('JobRepository.setSentWith (#125)', () => {
         CancellationReasons: [
           { Code: 'None' },
           { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed' },
+        ],
+      });
+    });
+    // The old version's mark failed (claimed meanwhile): the job as it is now.
+    expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).toMatchObject({
+      kind: 'conflict',
+    });
+  });
+
+  it('a version chosen and pruned since its read is refused as not the job’s', async () => {
+    const { c } = client((cmd) => {
+      if (cmd instanceof GetCommand) {
+        if (cmd.input.TableName === 'Jobs')
+          return { Item: { ...applied, appliedResumeId: undefined } };
+        return { Item: version(String(cmd.input.Key?.documentId)) };
+      }
+      // Job, audit, then the new résumé's mark.
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'None' },
+          { Code: 'None' },
           { Code: 'ConditionalCheckFailed' },
         ],
       });
     });
     expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).toEqual({
-      kind: 'conflict',
-      job: now,
+      kind: 'invalid',
+      field: 'resume',
     });
   });
 });
