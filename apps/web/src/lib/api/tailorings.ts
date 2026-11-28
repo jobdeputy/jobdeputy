@@ -38,6 +38,8 @@ export interface Tailoring {
   /** The share of the résumé's text its structured copy covers (0–1). */
   coverage?: number;
   fileName?: string;
+  /** #124: the user's own edit of this version (no AI wrote it). */
+  editedFrom?: string;
   createdAt: string;
   finishedAt?: string;
 }
@@ -108,6 +110,16 @@ export function requestTailoring(api: ApiClient, companyKey: string) {
 /** A ready version's files, read when a download is asked for (the links last 5 minutes). */
 export function tailoringFiles(api: ApiClient, documentId: string) {
   return api.request<TailoringFiles>('GET', `/me/tailorings/${documentId}`);
+}
+
+/**
+ * #124: `POST /me/tailorings/{id}/edits`: the user's own edit of a ready version, as a whole
+ * résumé. A new version (202, queued), scored and rendered with no model call, not counted.
+ */
+export function editTailoring(api: ApiClient, documentId: string, resume: StructuredResume) {
+  return api.request<{ tailoring: Tailoring }>('POST', `/me/tailorings/${documentId}/edits`, {
+    resume,
+  });
 }
 
 /** `POST /me/profile/skills` ("I have this"): the profile with the skill added. */

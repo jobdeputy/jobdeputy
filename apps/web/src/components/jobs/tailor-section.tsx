@@ -2,6 +2,7 @@ import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { momentHere } from '@/components/jobs/cooldown.ts';
+import { ResumeEditButton } from '@/components/jobs/resume-editor.tsx';
 import { ResumePreviewButton } from '@/components/jobs/resume-preview.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -152,9 +153,11 @@ export function TailorSection({
           <>
             <p className="m-0 flex items-center gap-2 font-[650] text-ink">
               <Spinner />
-              {fill(text.working, { company })}
+              {fill(newest?.editedFrom ? text.editing : text.working, { company })}
             </p>
-            <p className="m-0 text-sm text-muted-foreground">{text.workingLine}</p>
+            <p className="m-0 text-sm text-muted-foreground">
+              {newest?.editedFrom ? text.editingLine : text.workingLine}
+            </p>
           </>
         )}
         {/* Said only (the score shows below): the run seen at work here ended ready. */}
@@ -321,11 +324,15 @@ function ReadyVersion({
         version={version}
         state={downloads}
         preview={
-          <ResumePreviewButton
-            version={version}
-            company={company}
-            footer={<Downloads version={version} state={downloads} />}
-          />
+          <>
+            <ResumePreviewButton
+              version={version}
+              company={company}
+              footer={<Downloads version={version} state={downloads} />}
+            />
+            {/* #124: the user's own edit, not while a run is at work (it would wait for it). */}
+            {!working && <ResumeEditButton version={version} company={company} />}
+          </>
         }
       />
     </div>
