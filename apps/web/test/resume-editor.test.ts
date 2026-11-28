@@ -48,6 +48,17 @@ describe('resumeOf (#124)', () => {
     ]);
   });
 
+  it('keeps a comma skill whole only as a whole skill, never inside two typed ones', () => {
+    const lambda = { ...resume, skills: [{ group: 'Cloud', items: ['Lambda, S3'] }] };
+    const draft = draftOf(lambda);
+    draft.skills[0] = {
+      ...(draft.skills[0] as Draft['skills'][number]),
+      items: 'AWS Lambda, S3 Glacier',
+    };
+    const made = resumeOf(lambda, draft);
+    expect('resume' in made && made.resume.skills[0]?.items).toEqual(['AWS Lambda', 'S3 Glacier']);
+  });
+
   it('numbers entries named alike, so each control has a name of its own', () => {
     const twice = {
       ...resume,

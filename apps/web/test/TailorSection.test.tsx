@@ -559,6 +559,38 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await preview.findByText('My own summary, in my words.');
   });
 
+  it('keeps what was typed when the editor closes unsaved; Enter or no change never saves (#124)', async () => {
+    const { fake } = await setUp();
+    const spy = vi.spyOn(fake, 'request');
+    const posts = () =>
+      spy.mock.calls.filter(([m, p]) => m === 'POST' && String(p).endsWith('/edits')).length;
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    const edit = await section.findByRole('button', { name: 'Edit' });
+    fireEvent.click(edit);
+    let dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    // Unchanged: Save closes, no new version.
+    await dialog.findByRole('textbox', { name: 'Summary' });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toBe(0);
+    fireEvent.click(edit);
+    dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    const group = await dialog.findByRole('textbox', { name: 'Group 1' });
+    fireEvent.change(group, { target: { value: 'Coding languages' } });
+    // Enter in a one-line field doesn't save.
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(posts()).toBe(0);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Reopened: what was typed is still there.
+    fireEvent.click(edit);
+    dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    expect(
+      ((await dialog.findByRole('textbox', { name: 'Group 1' })) as HTMLInputElement).value,
+    ).toBe('Coding languages');
+  });
+
   it('says what to fix in the editor before sending: a skills group with no name (#124)', async () => {
     const { fake } = await setUp();
     const spy = vi.spyOn(fake, 'request');
@@ -568,7 +600,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
     await dialog.findByRole('textbox', { name: 'Summary' });
     fireEvent.click(dialog.getByRole('button', { name: 'Add a group' }));
-    const items = dialog.getAllByRole('textbox', { name: 'Skills in this group' });
+    const items = dialog.getAllByRole('textbox', { name: /^Skills in group \d+$/ });
     fireEvent.change(items[items.length - 1] as HTMLElement, { target: { value: 'Rust' } });
     fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
     await dialog.findByText('Name each skills group, or remove it.');

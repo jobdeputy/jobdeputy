@@ -1,7 +1,7 @@
 import { type StructuredResume, structuredResume } from '@jobdeputy/shared/resume';
 import { TAILORING_EDITS_PER_MONTH } from '@jobdeputy/shared/tailoring';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useState } from 'react';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -105,8 +105,13 @@ function itemsOf(typed: string, original: readonly string[]): string[] {
   const kept: string[] = [];
   let rest = typed;
   for (const item of original.filter((o) => o.includes(','))) {
-    if (!rest.includes(item)) continue;
-    rest = rest.replace(item, `\uE000${kept.length}\uE001`);
+    // Only as a whole skill: at the line's start or after a comma, and up to one or its end.
+    const escaped = item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const whole = new RegExp(`(^|,)(\\s*)${escaped}(\\s*)(?=,|$)`);
+    if (!whole.test(rest)) continue;
+    rest = rest.replace(whole, (_, start: string, space: string, end: string) => {
+      return `${start}${space}\uE000${kept.length}\uE001${end}`;
+    });
     kept.push(item);
   }
   return rest
@@ -140,7 +145,9 @@ export function resumeOf(
   const empty = skills.find((g) => g.items.length === 0);
   if (empty) return { problem: fill(text.emptyGroup, { group: empty.group }) };
   const tooMany = skills.find((g) => g.items.length > MAX.items);
-  if (tooMany) return { problem: fill(text.tooMany, { what: tooMany.group }) };
+  if (tooMany) {
+    return { problem: fill(text.tooMany, { group: tooMany.group, max: String(MAX.items) }) };
+  }
   for (const g of skills) {
     const long = g.items.find((item) => item.length > MAX.item);
     if (long) {
@@ -194,6 +201,9 @@ export function ResumeEditButton({
   const [open, setOpen] = useState(false);
   // The version the dialog opened on: a newer one ending meanwhile never swaps the form.
   const [editing, setEditing] = useState(version);
+  // What was typed, kept when the dialog closes unsaved (Escape, outside, Cancel) until it is
+  // saved: reopening the same version shows it again.
+  const [kept, setKept] = useState<{ documentId: string; draft: Draft } | null>(null);
   const [pending, setPending] = useState(false);
   return (
     <Dialog
@@ -240,7 +250,12 @@ export function ResumeEditButton({
               company={company}
               pending={pending}
               setPending={setPending}
-              onDone={() => setOpen(false)}
+              kept={kept?.documentId === editing.documentId ? kept.draft : undefined}
+              onDraft={(draft) => setKept({ documentId: editing.documentId, draft })}
+              onDone={() => {
+                setKept(null);
+                setOpen(false);
+              }}
             />
           )}
         </div>
@@ -254,12 +269,16 @@ function EditorBody({
   company,
   pending,
   setPending,
+  kept,
+  onDraft,
   onDone,
 }: {
   version: Tailoring;
   company: string;
   pending: boolean;
   setPending: (pending: boolean) => void;
+  kept: Draft | undefined;
+  onDraft: (draft: Draft) => void;
   onDone: () => void;
 }) {
   const api = useApi();
@@ -296,6 +315,8 @@ function EditorBody({
             original={data.resume}
             pending={pending}
             setPending={setPending}
+            kept={kept}
+            onDraft={onDraft}
             onDone={onDone}
           />
         ) : (
@@ -314,6 +335,8 @@ function EditorForm({
   original,
   pending,
   setPending,
+  kept,
+  onDraft,
   onDone,
 }: {
   version: Tailoring;
@@ -321,11 +344,18 @@ function EditorForm({
   original: StructuredResume;
   pending: boolean;
   setPending: (pending: boolean) => void;
+  /** What was typed before the dialog last closed unsaved. */
+  kept: Draft | undefined;
+  onDraft: (draft: Draft) => void;
   onDone: () => void;
 }) {
   const api = useApi();
   const queries = useQueryClient();
-  const [draft, setDraft] = useState<Draft>(() => draftOf(original));
+  const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
+  // Every change also kept above the dialog, so closing it unsaved loses nothing.
+  const keep = useRef(onDraft);
+  keep.current = onDraft;
+  useEffect(() => keep.current(draft), [draft]);
   const [error, setError] = useState<{ words: string; count: number } | null>(null);
   const say = (words: string) => setError((was) => ({ words, count: (was?.count ?? 0) + 1 }));
 
@@ -339,6 +369,11 @@ function EditorForm({
     const made = resumeOf(original, draft);
     if ('problem' in made) {
       say(made.problem);
+      return;
+    }
+    // Nothing changed: no new version (it would use an edit and render both files again).
+    if (JSON.stringify(made.resume) === JSON.stringify(original)) {
+      onDone();
       return;
     }
     setPending(true);
@@ -391,7 +426,17 @@ function EditorForm({
     }));
 
   return (
-    <form noValidate onSubmit={save} className="grid gap-7">
+    <form
+      noValidate
+      onSubmit={save}
+      // Enter in a one-line field never saves the whole résumé (only the Save button does).
+      onKeyDown={(event) => {
+        if (event.key === 'Enter' && (event.target as HTMLElement).tagName === 'INPUT') {
+          event.preventDefault();
+        }
+      }}
+      className="grid gap-7"
+    >
       <TextAreaField
         label={text.summary}
         value={draft.summary}
@@ -407,13 +452,13 @@ function EditorForm({
       <fieldset className="m-0 grid gap-3 border-0 p-0" disabled={pending}>
         <legend className="mb-1 p-0 font-[750]">{text.skills}</legend>
         <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.skillsHint}</p>
-        {draft.skills.map((g) => (
+        {draft.skills.map((g, n) => (
           <div
             key={g.key}
             className="grid gap-2 rounded-[14px] border border-line p-3 sm:grid-cols-[minmax(0,12rem)_1fr_auto] sm:items-end"
           >
             <Field
-              label={text.group}
+              label={fill(text.groupN, { n: String(n + 1) })}
               value={g.group}
               maxLength={MAX.group}
               onChange={(event) => {
@@ -426,7 +471,9 @@ function EditorForm({
             />
             <Field
               label={
-                g.group.trim() ? fill(text.items, { group: g.group.trim() }) : text.itemsUnnamed
+                g.group.trim()
+                  ? fill(text.items, { group: g.group.trim() })
+                  : fill(text.itemsUnnamed, { n: String(n + 1) })
               }
               value={g.items}
               onChange={(event) => {
@@ -440,7 +487,9 @@ function EditorForm({
             <Button
               type="button"
               variant="outline"
-              aria-label={fill(text.removeGroup, { group: g.group.trim() || text.group })}
+              aria-label={fill(text.removeGroup, {
+                group: g.group.trim() || fill(text.groupN, { n: String(n + 1) }),
+              })}
               onClick={() => {
                 setDraft((was) => ({ ...was, skills: was.skills.filter((x) => x.key !== g.key) }));
               }}
@@ -498,7 +547,7 @@ function EditorForm({
                         setBullets(part, index, (list) => list.filter((b) => b.key !== bullet.key));
                       }}
                     >
-                      ×
+                      {text.removeMark}
                     </Button>
                   </div>
                 ))}
