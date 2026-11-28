@@ -517,6 +517,98 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await waitFor(() => expect(document.activeElement).toBe(open));
   });
 
+  it('edits a ready version in a section form and follows the new version (#124)', async () => {
+    const { fake } = await setUp();
+    const spy = vi.spyOn(fake, 'request');
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    fireEvent.click(await section.findByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    const summary = (await dialog.findByRole('textbox', {
+      name: 'Summary',
+    })) as HTMLTextAreaElement;
+    expect(summary.value).toMatch(/Acme/);
+    fireEvent.change(summary, { target: { value: 'My own summary, in my words.' } });
+    // A point added and one removed on the first entry.
+    const entry = 'Senior Software Engineer, Example Logistics';
+    fireEvent.click(dialog.getByRole('button', { name: `Add a point to ${entry}` }));
+    const points = dialog.getAllByRole('textbox', {
+      name: new RegExp(`^Point \\d+ for ${entry}$`),
+    });
+    fireEvent.change(points[points.length - 1] as HTMLElement, {
+      target: { value: 'Wrote this point myself.' },
+    });
+    fireEvent.click(dialog.getByRole('button', { name: `Remove point 1 from ${entry}` }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const posted = spy.mock.calls.find(([m, p]) => m === 'POST' && String(p).endsWith('/edits'));
+    expect(posted).toBeDefined();
+    const sent = (
+      (posted as unknown[])[2] as {
+        resume: { summary: string; experience: { bullets: string[] }[] };
+      }
+    ).resume;
+    expect(sent.summary).toBe('My own summary, in my words.');
+    expect(sent.experience[0]?.bullets.at(-1)).toBe('Wrote this point myself.');
+    expect(sent.experience[0]?.bullets).not.toContain(
+      'Led the move of 12 services to AWS Lambda, cutting hosting costs by 40%.',
+    );
+    // The pane follows the edit like a run: its Preview is now the edited version.
+    fireEvent.click(await section.findByRole('button', { name: 'Preview' }));
+    const preview = within(await screen.findByRole('dialog', { name: 'Your résumé for Acme' }));
+    await preview.findByText('My own summary, in my words.');
+  });
+
+  it('keeps what was typed when the editor closes unsaved; Enter or no change never saves (#124)', async () => {
+    const { fake } = await setUp();
+    const spy = vi.spyOn(fake, 'request');
+    const posts = () =>
+      spy.mock.calls.filter(([m, p]) => m === 'POST' && String(p).endsWith('/edits')).length;
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    const edit = await section.findByRole('button', { name: 'Edit' });
+    fireEvent.click(edit);
+    let dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    // Unchanged: Save closes, no new version.
+    await dialog.findByRole('textbox', { name: 'Summary' });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(posts()).toBe(0);
+    fireEvent.click(edit);
+    dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    const group = await dialog.findByRole('textbox', { name: 'Group 1' });
+    fireEvent.change(group, { target: { value: 'Coding languages' } });
+    // Enter in a one-line field doesn't save.
+    fireEvent.keyDown(group, { key: 'Enter' });
+    expect(posts()).toBe(0);
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Reopened: what was typed is still there.
+    fireEvent.click(edit);
+    dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    expect(
+      ((await dialog.findByRole('textbox', { name: 'Group 1' })) as HTMLInputElement).value,
+    ).toBe('Coding languages');
+  });
+
+  it('says what to fix in the editor before sending: a skills group with no name (#124)', async () => {
+    const { fake } = await setUp();
+    const spy = vi.spyOn(fake, 'request');
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    fireEvent.click(await section.findByRole('button', { name: 'Edit' }));
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    await dialog.findByRole('textbox', { name: 'Summary' });
+    fireEvent.click(dialog.getByRole('button', { name: 'Add a group' }));
+    const items = dialog.getAllByRole('textbox', { name: /^Skills in group \d+$/ });
+    fireEvent.change(items[items.length - 1] as HTMLElement, { target: { value: 'Rust' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
+    await dialog.findByText('Name each skills group, or remove it.');
+    expect(spy.mock.calls.some(([m, p]) => m === 'POST' && String(p).endsWith('/edits'))).toBe(
+      false,
+    );
+  });
+
   it('says when the preview did not load, and reads it again on Try again (C2)', async () => {
     let fail = true;
     await setUp({

@@ -432,6 +432,9 @@ export const en = {
         'You’ve used this month’s {perMonth} free runs for résumés and cover letters. More from {date}, or use your own AI key.',
       working: 'Tailoring your résumé for {company}…',
       workingLine: 'This takes a minute or two. You can keep browsing.',
+      /** #124: an edit at work (no AI: only its files are made). */
+      editing: 'Saving your edits to the résumé for {company}…',
+      editingLine: 'This takes a few seconds.',
       /** Read out (not shown) when a run followed in the pane ends ready. */
       readyNow: 'Your résumé for {company} is ready.',
       readyNowScore: 'Your résumé for {company} is ready: {score}% match for this job.',
@@ -479,12 +482,60 @@ export const en = {
         /** A re-tailor ended while the preview was open: it shows the new version now. */
         newer: 'Your re-tailored résumé is ready. This preview switches to it.',
       },
+      /** #124: the user's own edit of a ready version, in a wide dialog. */
+      edit: {
+        open: 'Edit',
+        title: 'Edit your résumé for {company}',
+        line: 'Your words, saved as a new version: it is scored again and its PDF and DOCX are made from it. No AI is used, and it doesn’t count toward your free runs.',
+        loading: 'Loading your résumé',
+        loadFailed: 'Your résumé didn’t load.',
+        summary: 'Summary',
+        skills: 'Skills',
+        skillsHint: 'One group per line of your résumé. Separate skills with commas.',
+        groupN: 'Group {n}',
+        items: 'Skills in {group}',
+        itemsUnnamed: 'Skills in group {n}',
+        addGroup: 'Add a group',
+        removeGroup: 'Remove {group}',
+        /** Each group's remove, read out with its name (removeGroup). */
+        remove: 'Remove',
+        /** A point's remove button, shown (its name says which point). */
+        removeMark: '×',
+        close: 'Close',
+        experience: 'Experience',
+        projects: 'Projects',
+        bullet: 'Point {n} for {entry}',
+        addBullet: 'Add a point',
+        addBulletTo: 'Add a point to {entry}',
+        removeBullet: 'Remove point {n} from {entry}',
+        /** The rest of the résumé, not edited here. */
+        rest: 'Your contact details, education, and certifications stay as they are.',
+        save: 'Save as a new version',
+        saving: 'Saving…',
+        cancel: 'Cancel',
+        /** Checked here before sending. */
+        unnamedGroup: 'Name each skills group, or remove it.',
+        emptyGroup: 'Add a skill to {group}, or remove it.',
+        tooLong: '“{item}” in {group} is too long: {max} characters at most.',
+        tooMany: '{group} has too many skills: {max} at most.',
+        invalid: 'Something here can’t be saved. Check each field and try again.',
+        failed: 'Your edits didn’t save. Try again.',
+        offline: 'You’re offline, so your edits didn’t save. Try again once you’re back online.',
+        busy: 'A résumé for {company} is being made. Save again once it’s ready.',
+        limit: 'You’ve saved this month’s {max} edits. Edit again from {date}.',
+        limitNoDate: 'You’ve saved this month’s {max} edits. Edit again next month.',
+        /** A version made before its résumé was kept as data: nothing to edit. */
+        unavailable: 'This version can’t be edited. Re-tailor to make one you can edit.',
+        notReady: 'This version can’t be edited now. Close this and try the newest one.',
+      },
       downloadPdf: 'Download PDF',
       downloadDocx: 'Download DOCX',
       downloading: 'Preparing…',
       downloadFailed: 'The download didn’t start. Try again.',
       made: 'Made {date}',
       failedTitle: 'This tailoring didn’t finish.',
+      /** #124: an edit whose files weren't made (the version it came from is still there). */
+      editFailedTitle: 'Your edits weren’t saved as a new version.',
       /** POST refusals (apps/api/src/tailoring.ts codes). */
       busy: 'A tailoring for this company is already running.',
       modelNeeded:
