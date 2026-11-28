@@ -380,6 +380,13 @@ describe('the base résumé’s structured copy (#124)', () => {
     expect(res.statusCode).toBe(409);
   });
 
+  it('a passing S3 error is thrown (try again), never said as "tailor first"', async () => {
+    const d = deps();
+    d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
+    d.readJson.mockRejectedValueOnce(Object.assign(new Error('slow'), { name: 'SlowDown' }));
+    await expect(route(get, d)).rejects.toThrow('slow');
+  });
+
   it('400 for a body that isn’t a résumé; 404 for none', async () => {
     const d = deps();
     expect((await route(put({ resume: { summary: 1 } }), d)).statusCode).toBe(400);

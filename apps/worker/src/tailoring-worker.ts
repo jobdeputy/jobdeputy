@@ -186,6 +186,7 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
       // A draft kept before scores carried a version was scored by version 1.
       scoreVersion: doc.tailoring.scoreVersion ?? 1,
       ...(doc.tailoring.baseETag !== undefined ? { baseETag: doc.tailoring.baseETag } : {}),
+      ...(doc.tailoring.baseAt !== undefined ? { baseAt: doc.tailoring.baseAt } : {}),
     });
   }
   // #124: a version the user edited: scored and rendered with no model call.
@@ -211,7 +212,7 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
   // 1. The base résumé as structured data: once per uploaded file (its ETag) and prompt.
   const structuring = await structuredBase(run, deps, base, profile.name, model, calls);
   if (typeof structuring === 'string') return fail(run, deps, structuring);
-  const { resume: structured, coverage } = structuring;
+  const { resume: structured, coverage, at: baseAt } = structuring;
 
   // 2. Each job's keywords: once per description and prompt; the missing ones in one call.
   const keywords = await jobKeywords(run, deps, jobs, model, calls);
@@ -266,6 +267,8 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
     promptVersion: promptVersion(tailorResumeTask),
     scoreVersion: MATCH_SCORE_VERSION,
     baseETag: base.eTag as string,
+    // #124: the base's structured copy this draft was made from (a later edit is seen).
+    ...(baseAt !== undefined ? { baseAt } : {}),
   };
   run.stage = 'files';
   // Kept once: a duplicate delivery whose draft comes second stops here (the run is the

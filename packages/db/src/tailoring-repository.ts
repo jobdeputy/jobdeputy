@@ -653,7 +653,7 @@ export class TailoringRepository {
     documentId: string,
     draft: Pick<
       TailoringRun,
-      'result' | 'scores' | 'coverage' | 'promptVersion' | 'scoreVersion' | 'baseETag'
+      'result' | 'scores' | 'coverage' | 'promptVersion' | 'scoreVersion' | 'baseETag' | 'baseAt'
     >,
     resume: StructuredResume,
     /** The jobs' company name; absent, the item keeps none (never its key as a name). */
@@ -664,7 +664,7 @@ export class TailoringRepository {
         new UpdateCommand({
           TableName: this.tables.documents,
           Key: { userId, documentId },
-          UpdateExpression: `SET tailoring.drafted = :true, tailoring.draftResume = :resume, tailoring.#result = :result, tailoring.scores = :scores, tailoring.promptVersion = :promptVersion, tailoring.scoreVersion = :scoreVersion${draft.coverage !== undefined ? ', tailoring.coverage = :coverage' : ''}${draft.baseETag !== undefined ? ', tailoring.baseETag = :baseETag' : ''}${companyName !== undefined ? ', companyName = if_not_exists(companyName, :company)' : ''}, updatedAt = :now`,
+          UpdateExpression: `SET tailoring.drafted = :true, tailoring.draftResume = :resume, tailoring.#result = :result, tailoring.scores = :scores, tailoring.promptVersion = :promptVersion, tailoring.scoreVersion = :scoreVersion${draft.coverage !== undefined ? ', tailoring.coverage = :coverage' : ''}${draft.baseETag !== undefined ? ', tailoring.baseETag = :baseETag' : ''}${draft.baseAt !== undefined ? ', tailoring.baseAt = :baseAt' : ''}${companyName !== undefined ? ', companyName = if_not_exists(companyName, :company)' : ''}, updatedAt = :now`,
           // One draft per run: a duplicate delivery's later draft is refused.
           ConditionExpression: '#status = :processing AND attribute_not_exists(tailoring.drafted)',
           ExpressionAttributeNames: { '#status': 'status', '#result': 'result' },
@@ -677,6 +677,7 @@ export class TailoringRepository {
             ':scoreVersion': draft.scoreVersion,
             ...(draft.coverage !== undefined ? { ':coverage': draft.coverage } : {}),
             ...(draft.baseETag !== undefined ? { ':baseETag': draft.baseETag } : {}),
+            ...(draft.baseAt !== undefined ? { ':baseAt': draft.baseAt } : {}),
             ...(companyName !== undefined ? { ':company': companyName } : {}),
             ':now': this.now().toISOString(),
             ':processing': 'processing',

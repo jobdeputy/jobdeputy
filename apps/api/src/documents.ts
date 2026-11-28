@@ -294,9 +294,15 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         if (doc.status !== 'ready' || !cache || cache.eTag !== doc.eTag) {
           return notStructured(requestId);
         }
-        // Its file gone or unreadable: as no copy (never a 500).
+        // Its file gone for good or unreadable: as no copy. A passing S3 error is thrown (500,
+        // try again), never said as "tailor first".
         const resume = structuredResume.safeParse(
-          await deps.readJson(cache.s3Key).catch(() => undefined),
+          await deps.readJson(cache.s3Key).catch((error: unknown) => {
+            if (['NoSuchKey', 'AccessDenied', 'SyntaxError'].includes((error as Error).name)) {
+              return undefined;
+            }
+            throw error;
+          }),
         );
         if (!resume.success) return notStructured(requestId);
         return json(200, {
@@ -357,8 +363,15 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
             requestId,
           });
         }
-        // The copy it replaces (the model's, or an earlier edit) is no longer read: removed.
-        await deps.deleteFiles([cache.s3Key]);
+        // The copy it replaces (the model's, or an earlier edit) is no longer read: removed. The
+        // save stands even if this fails (a file left over is harmless; the account's deletion
+        // takes it).
+        await deps.deleteFiles([cache.s3Key]).catch((error: unknown) => {
+          logger.warn('Edited, but the replaced copy was not removed', {
+            documentId: doc.documentId,
+            error: (error as Error).name,
+          });
+        });
         return json(200, { resume: body.data.resume, edited: true, savedAt });
       }
       case 'PUT /me/documents/{documentId}': {

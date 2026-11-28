@@ -258,7 +258,7 @@ export async function structuredBase(
   profileName: string,
   model: ModelSource,
   calls: ModelCalls,
-): Promise<{ resume: StructuredResume; coverage?: number } | TailoringError> {
+): Promise<{ resume: StructuredResume; coverage?: number; at?: string } | TailoringError> {
   const cache = base.structured;
   if (
     cache &&
@@ -269,7 +269,9 @@ export async function structuredBase(
     let transient: unknown;
     const read = structuredResume.safeParse(
       await deps.files.readJson(cache.s3Key).catch((error: unknown) => {
-        if ((error as Error).name !== 'NoSuchKey') transient = error;
+        // Gone for good: no such key (403 AccessDenied without s3:ListBucket, as this role
+        // is), or not JSON. Anything else may pass.
+        if (!GONE_FOR_GOOD.has((error as Error).name)) transient = error;
         return undefined;
       }),
     );
@@ -277,6 +279,8 @@ export async function structuredBase(
       return {
         resume: read.data,
         ...(cache.coverage !== undefined ? { coverage: cache.coverage } : {}),
+        // #124: the copy used: a later edit of the base is seen against it.
+        at: cache.createdAt,
       };
     }
     // #124: the user's own edit is never made again over their words while it may still be
@@ -291,8 +295,8 @@ export async function structuredBase(
   await calls.store(call.result, call.grounded?.rejections ?? 0);
   if (!call.grounded) return 'model_unavailable';
   if (call.grounded.empty) return 'resume_unreadable';
-  await cacheStructured(run.doc.userId, base, call.grounded, deps, broken);
-  return { resume: call.grounded.resume, coverage: call.grounded.coverage };
+  const at = await cacheStructured(run.doc.userId, base, call.grounded, deps, broken);
+  return { resume: call.grounded.resume, coverage: call.grounded.coverage, at };
 }
 
 type KeywordJob = {
@@ -360,7 +364,7 @@ async function cacheStructured(
   deps: TailoringWorkerDeps,
   /** #124: an edit of this file that can never be read again, replaced by this copy. */
   replacing?: string,
-): Promise<void> {
+): Promise<string> {
   const key = structuredKey(userId, base.documentId, base.eTag as string);
   await deps.files.put(key, JSON.stringify(grounded.resume), 'application/json');
   const cache: StructuredCache = {
@@ -382,7 +386,11 @@ async function cacheStructured(
   } else if (base.structured && base.structured.s3Key !== key) {
     await deps.files.remove([base.structured.s3Key]);
   }
+  return cache.createdAt;
 }
+
+/** #124: S3 and parse errors that mean a structured copy can never be read (never retried). */
+const GONE_FOR_GOOD = new Set(['NoSuchKey', 'AccessDenied', 'NotFound', 'SyntaxError']);
 
 /** The uploaded base résumé, when it can be tailored from (ready, with text, an ETag). */
 export function usableBase(
