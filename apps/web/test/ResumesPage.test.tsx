@@ -746,5 +746,16 @@ describe('editing a résumé’s sections (#124)', () => {
     expect(
       ((await dialog.findByRole('textbox', { name: 'Summary' })) as HTMLTextAreaElement).value,
     ).toBe('My base summary, my words.');
+    // Saved with nothing changed: closed, and nothing said as saved again.
+    const said = screen.queryAllByText(
+      'Your changes to First are saved. New tailored résumés are made from them.',
+    ).length;
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(
+      screen.queryAllByText(
+        'Your changes to First are saved. New tailored résumés are made from them.',
+      ).length,
+    ).toBeLessThanOrEqual(said);
   });
 });

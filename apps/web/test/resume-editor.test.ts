@@ -59,6 +59,18 @@ describe('resumeOf (#124)', () => {
     expect('resume' in made && made.resume.skills[0]?.items).toEqual(['AWS Lambda', 'S3 Glacier']);
   });
 
+  it('keeps a comma skill whole each time it is typed', () => {
+    const draft = draftOf(resume);
+    const cloud = draft.skills[0] as Draft['skills'][number];
+    draft.skills[0] = { ...cloud, items: 'AWS (Lambda, S3), Go, AWS (Lambda, S3)' };
+    const made = resumeOf(resume, draft);
+    expect('resume' in made && made.resume.skills[0]?.items).toEqual([
+      'AWS (Lambda, S3)',
+      'Go',
+      'AWS (Lambda, S3)',
+    ]);
+  });
+
   it('numbers entries named alike, so each control has a name of its own', () => {
     const twice = {
       ...resume,

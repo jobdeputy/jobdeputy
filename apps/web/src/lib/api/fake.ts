@@ -324,8 +324,9 @@ export function createFakeApi({
   function platformRunsThisMonth(me: string) {
     const at = new Date(now());
     const start = Date.UTC(at.getUTCFullYear(), at.getUTCMonth());
+    // #124: an edit is never a free run.
     return [...(tailorings.get(me) ?? []), ...(letters.get(me) ?? [])].filter(
-      (t) => t.startedAt >= start,
+      (t) => t.startedAt >= start && !('editedFrom' in t && t.editedFrom),
     ).length;
   }
 
@@ -663,8 +664,6 @@ export function createFakeApi({
         myTailorings.unshift(tailoring);
         return { tailoring: tailoringView(tailoring) } as T;
       }
-      // #124: the user's own edit of a ready version: a new version, as the API makes it (its
-      // scores the edited-from version's: the fake scores nothing itself).
       // #124: a résumé's structured copy, made on the first Tailor (as the API: before one,
       // 409 not_structured); its edit kept here, with when it was saved.
       const structuredOf = /^\/me\/documents\/(\w+)\/structured$/.exec(path)?.[1];
@@ -700,6 +699,8 @@ export function createFakeApi({
           return saved as T;
         }
       }
+      // #124: the user's own edit of a ready version: a new version, as the API makes it (its
+      // scores the edited-from version's: the fake scores nothing itself).
       const editOf = /^\/me\/tailorings\/(\w+)\/edits$/.exec(path)?.[1];
       if (editOf && method === 'POST') {
         const checked = editTailoringBody.safeParse(body);

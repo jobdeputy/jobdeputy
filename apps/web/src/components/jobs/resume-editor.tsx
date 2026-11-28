@@ -109,10 +109,14 @@ function itemsOf(typed: string, original: readonly string[]): string[] {
     const escaped = item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const whole = new RegExp(`(^|,)(\\s*)${escaped}(\\s*)(?=,|$)`);
     if (!whole.test(rest)) continue;
-    rest = rest.replace(whole, (_, start: string, space: string, end: string) => {
-      return `${start}${space}\uE000${kept.length}\uE001${end}`;
-    });
+    // Every time it is there as a whole skill (it may be typed twice).
+    const at = kept.length;
     kept.push(item);
+    while (whole.test(rest)) {
+      rest = rest.replace(whole, (_, start: string, space: string, end: string) => {
+        return `${start}${space}\uE000${at}\uE001${end}`;
+      });
+    }
   }
   return rest
     .split(',')
@@ -120,6 +124,23 @@ function itemsOf(typed: string, original: readonly string[]): string[] {
       part.trim().replace(/\uE000(\d+)\uE001/g, (_, i: string) => kept[Number(i)] ?? ''),
     )
     .filter(Boolean);
+}
+
+/** Whether two résumés say the same, whatever their keys' order (both as the schema reads them). */
+function sameResume(a: StructuredResume, b: StructuredResume): boolean {
+  const canon = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canon)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value as Record<string, unknown>)
+              .filter(([, v]) => v !== undefined)
+              .sort(([x], [y]) => x.localeCompare(y))
+              .map(([k, v]) => [k, canon(v)]),
+          )
+        : value;
+  const parsed = structuredResume.safeParse(b);
+  return JSON.stringify(canon(a)) === JSON.stringify(canon(parsed.success ? parsed.data : b));
 }
 
 /**
@@ -279,7 +300,7 @@ function EditorBody({
   setPending: (pending: boolean) => void;
   kept: Draft | undefined;
   onDraft: (draft: Draft) => void;
-  onDone: () => void;
+  onDone: (saved: boolean) => void;
 }) {
   const api = useApi();
   const submit = useVersionSubmit(version, company);
@@ -394,7 +415,8 @@ export function ResumeForm({
   onDraft: (draft: Draft) => void;
   submit: (resume: StructuredResume) => Promise<string | null>;
   saveLabel?: string;
-  onDone: () => void;
+  /** Closed: `saved` when an edit was saved, not when nothing had changed. */
+  onDone: (saved: boolean) => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
   // Every change also kept above the dialog, so closing it unsaved loses nothing.
@@ -413,8 +435,8 @@ export function ResumeForm({
       return;
     }
     // Nothing changed: no new version (it would use an edit and render both files again).
-    if (JSON.stringify(made.resume) === JSON.stringify(original)) {
-      onDone();
+    if (sameResume(made.resume, original)) {
+      onDone(false);
       return;
     }
     setPending(true);
@@ -422,7 +444,7 @@ export function ResumeForm({
     try {
       const refused = await submit(made.resume);
       if (refused) say(refused);
-      else onDone();
+      else onDone(true);
     } finally {
       setPending(false);
     }

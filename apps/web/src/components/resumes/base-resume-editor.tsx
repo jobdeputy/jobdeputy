@@ -44,7 +44,9 @@ export function BaseResumeEditButton({
 }) {
   const [open, setOpen] = useState(false);
   const [pending, setPending] = useState(false);
-  const [kept, setKept] = useState<Draft | undefined>(undefined);
+  // What was typed, and against which copy (its savedAt): a newer copy (another tab saved)
+  // never gets an older draft over it.
+  const [kept, setKept] = useState<{ savedAt: string; draft: Draft } | undefined>(undefined);
   return (
     <Dialog
       open={open}
@@ -82,10 +84,10 @@ export function BaseResumeEditButton({
               setPending={setPending}
               kept={kept}
               onDraft={setKept}
-              onDone={() => {
+              onDone={(saved) => {
                 setKept(undefined);
                 setOpen(false);
-                onSaved(fill(text.saved, { title: document.title }));
+                if (saved) onSaved(fill(text.saved, { title: document.title }));
               }}
             />
           )}
@@ -106,9 +108,9 @@ function BaseBody({
   document: Document;
   pending: boolean;
   setPending: (pending: boolean) => void;
-  kept: Draft | undefined;
-  onDraft: (draft: Draft) => void;
-  onDone: () => void;
+  kept: { savedAt: string; draft: Draft } | undefined;
+  onDraft: (kept: { savedAt: string; draft: Draft }) => void;
+  onDone: (saved: boolean) => void;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -163,8 +165,8 @@ function BaseBody({
           original={data.resume}
           pending={pending}
           setPending={setPending}
-          kept={kept}
-          onDraft={onDraft}
+          kept={kept?.savedAt === data.savedAt ? kept.draft : undefined}
+          onDraft={(draft) => onDraft({ savedAt: data.savedAt, draft })}
           saveLabel={text.save}
           submit={(resume) => submit(data, resume)}
           onDone={onDone}
