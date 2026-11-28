@@ -439,7 +439,8 @@ export function createAuth(deps: AuthDeps) {
       await deps.marks.remove(SIGNED_OUT_HERE).catch(() => undefined);
       const before = await session();
       if (!before) return this.signInSilently();
-      if (signingIn) return 'signed-in';
+      // The person's own sign-in decides (it may yet be cancelled); one silent at a time.
+      if (signingIn) return 'none';
       if (silently) return silently;
       const again = (async (): Promise<SilentOutcome> => {
         try {

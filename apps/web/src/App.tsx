@@ -29,6 +29,7 @@ import { navigate, usePath } from '@/lib/router.ts';
 export function App() {
   const session = useAuth();
   const extension = useExtensionLink();
+  const queries = useQueryClient();
   // undefined: not known yet; null: nobody signed in.
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [failed, setFailed] = useState<AuthErrorKind | undefined>(undefined);
@@ -55,7 +56,12 @@ export function App() {
       if (!current) return;
       // #120: signed in here (the person, through managed login): the extension signs in too.
       // Only for a sign-in that just finished, never someone signed in before.
-      if (finished && email) void extension.tell('site-signed-in');
+      // Then the extension's state is asked again (it may say signed in now).
+      if (finished && email) {
+        void extension
+          .tell('site-signed-in')
+          .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
+      }
       // The callback's address (and its one-time code) is never kept, nor offered by Back.
       if (returning) navigate('/', { replace: true });
       setUser(email);
@@ -63,7 +69,7 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [session, extension]);
+  }, [session, extension, queries]);
   useFinishBoot(user !== undefined);
 
   if (user === undefined) return null;

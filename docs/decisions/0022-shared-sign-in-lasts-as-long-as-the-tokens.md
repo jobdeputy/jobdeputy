@@ -21,8 +21,8 @@ Sign-out was one-sided too. Signing out on the site left the extension signed in
 - **Infra (`infra/lib/constructs/auth.ts`):**
   - `AWS::Cognito::UserPoolSessionConfigurationAttachment` turns session tracking on, keeping Cognito's cap of 20 token sessions per user.
   - `AWS::Cognito::UserPoolClientSessionConfigurationAttachment` sets each managed-login client (web, extension) to `SSO_SESSION` (30 days, which is also the refresh tokens' life).
-- **Sign-in:** after the site finishes a sign-in, it tells the extension (`site-signed-in`, a message of its type alone over the existing `externally_connectable` channel). The extension then lifts its own "signed out here" mark and signs itself in without a window. The site's passive `hello` still never starts a sign-in.
-- **Sign-out, from the site:** the site tells the extension (`site-signed-out`) and waits up to 1.5 s for it. It then signs out globally (Amplify `signOut({ global: true })`), which with session tracking revokes the user's SSO session and every client's tokens.
+- **Sign-in:** after the site finishes a sign-in, it tells the extension (`site-signed-in`, a message of its type alone over the existing `externally_connectable` channel). The extension then lifts its own "signed out here" mark and signs itself in without a window, following the site's account if it held another one. The site's passive `hello` still never starts a sign-in.
+- **Sign-out, from the site:** the site tells the extension (`site-signed-out`) and waits up to 1.5 s for it, so the extension signs itself out (below). The site then signs out as before: it revokes its own refresh token and goes through managed login's `/logout`. It never signs out globally, which would end the person's sessions on every other device too.
 - **Sign-out, from the extension:** the extension revokes its refresh token with Cognito's `RevokeToken` and `RevokeAssociatedSessions: LINKED`, at the Cognito API named by its own token's issuer (only `cognito-idp.<region>.amazonaws.com`). That ends the SSO session it came through. If the call is refused, it falls back to `/oauth2/revoke`. The site keeps its own tokens until they run out or it signs out.
 
 ## Why
@@ -33,5 +33,6 @@ People sign in once a month, not once an hour, and still get two sets of tokens 
 
 - A shared session that lasts longer means a browser left signed in stays usable for longer. That's the same trade-off the refresh tokens already make.
 - After the extension's own Sign out, **Continue as {email}** asks for the password again, because managed login no longer remembers the person.
-- If the site signs in as a different account from the one the extension holds, the extension keeps its own until it's signed out.
+- If the site signs in as a different account from the one the extension holds, the extension follows it: it signs in again without a window and revokes the session it replaces.
+- The site tells the extension to sign out before its own sign-out, because `/logout` leaves the page. If the site's sign-out then fails, the extension is signed out while the site is still signed in.
 - Session tracking and the linked revoke are new in Cognito (the AWS SDK added them in late 2026). They're checked on the personal stack.

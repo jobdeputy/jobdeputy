@@ -179,9 +179,9 @@ export class Auth extends Construct {
     // #120: one sign-in for the web app and the extension. Managed login's shared (SSO) session is
     // reused by each client for as long as its refresh tokens last (Cognito's default: an hour,
     // which made the other side ask for the password again). Session tracking (pool level, on
-    // the Essentials plan) is what lets each client set it; it also makes a global sign-out end
-    // the shared session and every client's tokens: one sign-out for both. Each client still
-    // gets its own tokens and scopes (decisions 0020, 0021).
+    // the Essentials plan) is what lets each client set it, and lets the extension's Sign out
+    // end the shared session too (a linked revoke). Each client still gets its own tokens and
+    // scopes (decisions 0020, 0021, 0022).
     if (oauthClients.length > 0) {
       const tracking = new CfnResource(this, 'SessionTracking', {
         type: 'AWS::Cognito::UserPoolSessionConfigurationAttachment',
@@ -191,6 +191,8 @@ export class Auth extends Construct {
           TokenSession: { MaxPerUser: SESSIONS_PER_USER },
         },
       });
+      // One at a time (Cognito refuses concurrent changes to a pool's managed login).
+      let previous: CfnResource = tracking;
       for (const { id, client } of oauthClients) {
         const sso = new CfnResource(this, `${id.replace(/Branding$/, '')}SsoSession`, {
           type: 'AWS::Cognito::UserPoolClientSessionConfigurationAttachment',
@@ -202,6 +204,9 @@ export class Auth extends Construct {
         });
         // A client's setting needs the pool's tracking on first.
         sso.addDependency(tracking);
+        if (previous !== tracking) sso.addDependency(previous);
+        sso.node.addDependency(client);
+        previous = sso;
       }
     }
 

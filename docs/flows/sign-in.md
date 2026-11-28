@@ -32,7 +32,7 @@ sequenceDiagram
 
 ## Signing out
 
-Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. It then signs out globally, which revokes the user's tokens on every client and managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)), and goes through managed login's `/logout`, back to the site's home. After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
+Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. The extension's sign-out ends managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)). The site then forgets its tokens (revoking its refresh token) and goes through managed login's `/logout`, back to the site's home. This browser only: the person's other devices stay signed in. After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
 
 ## The extension follows
 
