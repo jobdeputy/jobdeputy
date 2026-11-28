@@ -34,7 +34,7 @@ const FILLER = new Set(['a', 'an', 'the', 'please', 'kindly', 'your', 'you', 'an
 const MARKS = [
   /[([{]\s*(?:optional|required)\s*[)\]}]/gi,
   /^\s*(?:optional|required)\s*:/i,
-  /[-–—:]\s*(?:optional|required)\s*[.?!]?\s*$/i,
+  /\s[-–—]\s*(?:optional|required)\s*[.?!]?\s*$/i,
   /\*/g,
 ];
 
@@ -45,10 +45,16 @@ const MARKS = [
  * nothing is left to match on.
  */
 export function questionKey(question: string): string {
-  const unmarked = MARKS.reduce((text, mark) => text.replace(mark, ' '), question);
+  // Compatibility forms first (fullwidth brackets and asterisks read as their ASCII).
+  const unmarked = MARKS.reduce(
+    (text, mark) => text.replace(mark, ' '),
+    question.normalize('NFKC'),
+  );
   const words = unmarked
     .normalize('NFKD')
-    .replace(/[\u0300-\u036f]+/g, '')
+    // Accents on Latin letters only (Vietnamese tones fold too, as French accents do): elsewhere
+    // (Cyrillic й, Greek tonos, Devanagari vowel signs) a mark is part of the word.
+    .replace(/([A-Za-z])[\u0300-\u036f]+/g, '$1')
     .normalize('NFC')
     .toLowerCase()
     .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
@@ -103,10 +109,22 @@ export const questionsInput = z.strictObject({
 });
 export type QuestionsInput = z.infer<typeof questionsInput>;
 
-/** `POST /me/questions/answers` (the extension's "Save N new answers"): only new questions are added. */
+/** One question and its answer as a save keeps them (each one checked on its own). */
+export const questionAnswer = z.strictObject({ question: questionText, answer: answerText });
+
+/**
+ * `POST /me/questions/answers` (the extension's "Save N new answers"): only new questions are
+ * added. Each one is checked on its own (`questionAnswer`), so one too long never loses the rest;
+ * the request itself is only bounded.
+ */
 export const newAnswersInput = z.strictObject({
   answers: z
-    .array(z.strictObject({ question: questionText, answer: answerText }))
+    .array(
+      z.strictObject({
+        question: z.string().max(QUESTION_MAX * 4),
+        answer: z.string().max(ANSWER_MAX * 4),
+      }),
+    )
     .min(1)
     .max(50),
 });
@@ -120,4 +138,6 @@ export interface NewAnswersResult {
   skipped: string[];
   /** Past `MAX_QUESTIONS` or `QUESTIONS_MAX_BYTES`: not saved. */
   full: string[];
+  /** Not one a save keeps (too long, or nothing to match on): not saved. */
+  invalid: string[];
 }

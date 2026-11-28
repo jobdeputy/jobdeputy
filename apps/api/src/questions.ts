@@ -9,6 +9,7 @@ import {
   problem,
   QUESTIONS_MAX_BYTES,
   type QuestionsInput,
+  questionAnswer,
   questionKey,
   type SavedQuestion,
 } from '@jobdeputy/shared';
@@ -99,16 +100,27 @@ export async function addAnswers(
   userId: string,
   input: NewAnswersInput,
   deps: QuestionsDeps,
+  requestId: string,
 ): Promise<HttpResponse> {
   for (let tries = 1; ; tries += 1) {
     const item = await deps.questions.get(userId);
     const current = viewOf(item);
     const known = new Set(current.entries.map((entry) => questionKey(entry.question)));
     const added: SavedQuestion[] = [];
-    const result: Omit<NewAnswersResult, 'version' | 'entries'> = { skipped: [], full: [] };
+    const result: Omit<NewAnswersResult, 'version' | 'entries'> = {
+      skipped: [],
+      full: [],
+      invalid: [],
+    };
     const savedAt = deps.now().toISOString();
     let bytes = current.entries.reduce((sum, entry) => sum + entryBytes(entry), 0);
-    for (const { question, answer } of input.answers) {
+    for (const sent of input.answers) {
+      const parsed = questionAnswer.safeParse(sent);
+      if (!parsed.success) {
+        result.invalid.push(sent.question);
+        continue;
+      }
+      const { question, answer } = parsed.data;
       const key = questionKey(question);
       const size = entryBytes({ question, answer });
       if (known.has(key)) result.skipped.push(question);
@@ -138,7 +150,16 @@ export async function addAnswers(
       );
       return json(200, { ...viewOf(saved), ...result } satisfies NewAnswersResult);
     } catch (error) {
-      if (!(error instanceof VersionConflictError) || tries >= ADD_TRIES) throw error;
+      if (!(error instanceof VersionConflictError)) throw error;
+      // Still busy: the add reads afresh itself, so the client only needs to try again.
+      if (tries >= ADD_TRIES) {
+        return problem(409, 'Try again', {
+          detail:
+            'Your questions were being saved elsewhere at the same moment. Nothing was changed; please try again.',
+          code: 'try-again',
+          requestId,
+        });
+      }
     }
   }
 }

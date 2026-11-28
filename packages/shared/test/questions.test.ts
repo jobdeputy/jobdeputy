@@ -20,6 +20,8 @@ describe('questionKey (#119)', () => {
       'Optional: why do you want to work here?',
       'Why do you want to work here - optional',
       'Required: Why do you want to work here?',
+      'Why do you want to work here?（Optional）',
+      'Why do you want to work here？＊',
     ]) {
       expect(questionKey(asked), asked).toBe(key);
     }
@@ -37,6 +39,9 @@ describe('questionKey (#119)', () => {
     expect(questionKey('का')).not.toBe(questionKey('की'));
     // "Required" inside a question is a word of it.
     expect(questionKey('Is travel required?')).not.toBe(questionKey('Is travel optional?'));
+    expect(questionKey('Travel: required?')).not.toBe(questionKey('Travel: optional?'));
+    // Only Latin letters lose their accents: in Cyrillic the mark is part of the word.
+    expect(questionKey('мой адрес')).not.toBe(questionKey('мои адрес'));
     expect(questionKey('Is a degree required for this role?')).toContain('required');
     expect(questionKey('Your notice period?')).not.toBe(
       questionKey('Your notice period in weeks?'),

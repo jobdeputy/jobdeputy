@@ -712,6 +712,18 @@ describe('your questions (#119)', () => {
     expect(d.questions.save).toHaveBeenCalledTimes(2);
   });
 
+  it('says to try again when the questions stay busy, with a code the extension can tell apart', async () => {
+    const d = deps();
+    d.questions.save.mockRejectedValue(new VersionConflictError(2));
+    const res = await route(
+      event('POST /me/questions/answers', json({ answers: [{ question: 'Q', answer: 'a' }] })),
+      d,
+    );
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body).code).toBe('try-again');
+    expect(d.questions.save).toHaveBeenCalledTimes(3);
+  });
+
   it("saves the web app's edits and deletions at the version read, keeping unchanged entries as they were", async () => {
     const d = deps();
     const other = {
@@ -819,14 +831,30 @@ describe('your questions (#119)', () => {
       d,
     );
     expect(tooMany.statusCode).toBe(400);
-    const empty = await route(
+    expect(d.questions.save).not.toHaveBeenCalled();
+    // One that a save can't keep never loses the rest of the form's answers.
+    d.questions.get.mockResolvedValue(saved([], 1));
+    const mixed = await route(
       event(
         'POST /me/questions/answers',
-        json({ answers: [{ question: '(optional) *', answer: 'a' }] }),
+        json({
+          answers: [
+            { question: '(optional) *', answer: 'a' },
+            { question: 'Essay?', answer: 'x'.repeat(1001) },
+            { question: 'Kept?', answer: 'Yes' },
+          ],
+        }),
       ),
       d,
     );
-    expect(empty.statusCode).toBe(400);
-    expect(d.questions.save).not.toHaveBeenCalled();
+    expect(mixed.statusCode).toBe(200);
+    expect(JSON.parse(mixed.body)).toMatchObject({
+      invalid: ['(optional) *', 'Essay?'],
+      skipped: [],
+    });
+    const [, kept] = d.questions.save.mock.calls[0] ?? [];
+    expect((kept as { entries: { question: string }[] }).entries.map((e) => e.question)).toEqual([
+      'Kept?',
+    ]);
   });
 });

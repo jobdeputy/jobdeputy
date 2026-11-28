@@ -87,14 +87,16 @@ function defaultDeps(): ProfileDeps {
     );
   }
   const client = documentClient();
+  /** One clock for a save's times (`savedAt`, the item's, the audit's). */
+  const now = () => new Date();
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     cell: CELL,
     profiles: new ProfileRepository(client, USERS_TABLE_NAME),
     applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
-    questions: new QuestionsRepository(client, USERS_TABLE_NAME),
-    now: () => new Date(),
+    questions: new QuestionsRepository(client, USERS_TABLE_NAME, now),
+    now,
     voluntary: kmsVoluntaryStore(
       new VoluntaryRepository(client, USERS_TABLE_NAME),
       new KMSClient({}),
@@ -221,7 +223,7 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
       case 'POST /me/questions/answers': {
         const input = body(newAnswersInput);
         if (!input.ok) return input.res;
-        return await addAnswers(userId, input.data, deps);
+        return await addAnswers(userId, input.data, deps, requestId);
       }
       // Never logged and never audited with their values (decision 0019).
       case 'GET /me/voluntary':
