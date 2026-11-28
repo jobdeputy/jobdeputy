@@ -113,6 +113,42 @@ describe('application answers (#53, deployed)', () => {
     expect((await callApi(api, 'GET', 'me/applicant', bob.accessToken)).body.version).toBe(0);
   });
 
+  it('adds new answers to your questions once each, edits them at the version read, and keeps users apart (#119)', async () => {
+    expect((await callApi(api, 'GET', 'me/questions', alice.accessToken)).body).toEqual({
+      version: 0,
+      entries: [],
+    });
+    const added = await callApi(api, 'POST', 'me/questions/answers', alice.accessToken, {
+      answers: [{ question: 'Why do you want to work here?', answer: 'The mission.' }],
+    });
+    expect(added.status).toBe(200);
+    expect(added.body).toMatchObject({ version: 1, skipped: [], full: [] });
+    // Asked again, however worded: kept as it was.
+    const again = await callApi(api, 'POST', 'me/questions/answers', alice.accessToken, {
+      answers: [{ question: 'WHY do you want to work here (optional)', answer: 'Other' }],
+    });
+    expect(again.body).toMatchObject({
+      version: 1,
+      skipped: ['WHY do you want to work here (optional)'],
+    });
+    const [entry] = added.body.entries;
+    const edited = await callApi(api, 'PUT', 'me/questions', alice.accessToken, {
+      version: 1,
+      entries: [{ id: entry.id, question: entry.question, answer: 'The team.' }],
+    });
+    expect(edited.status).toBe(200);
+    expect(edited.body.entries).toMatchObject([{ id: entry.id, answer: 'The team.' }]);
+    const stale = await callApi(api, 'PUT', 'me/questions', alice.accessToken, {
+      version: 1,
+      entries: [],
+    });
+    expect(stale.status).toBe(409);
+    expect((await callApi(api, 'GET', 'me/questions', bob.accessToken)).body).toEqual({
+      version: 0,
+      entries: [],
+    });
+  });
+
   it('saves voluntary answers through KMS and reads them back only for their user', async () => {
     expect((await callApi(api, 'GET', 'me/voluntary', alice.accessToken)).body).toEqual({
       version: 0,

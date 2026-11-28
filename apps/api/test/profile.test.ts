@@ -50,6 +50,17 @@ function deps() {
         version: v + 1,
       })),
     },
+    questions: {
+      get: vi.fn(async () => undefined as unknown),
+      save: vi.fn(async (_u: string, f: object, v: number, _audit?: unknown) => ({
+        ...stored,
+        sk: 'QUESTIONS',
+        type: 'questions',
+        ...f,
+        version: v + 1,
+      })),
+    },
+    now: () => new Date('2026-11-28T12:00:00.000Z'),
     voluntary: {
       get: vi.fn(async () => ({ version: 0, ...DECLINED_VOLUNTARY })),
       save: vi.fn(async (_u: string, a: object, v: number) => ({ ...a, version: v + 1 })),
@@ -535,12 +546,315 @@ describe('auth', () => {
     'PUT /me/applicant',
     'GET /me/voluntary',
     'PUT /me/voluntary',
+    'GET /me/questions',
+    'PUT /me/questions',
+    'POST /me/questions/answers',
   ])('%s rejects requests without verified claims', async (routeKey) => {
     const d = deps();
     expect((await route(event(routeKey, json({}), null), d)).statusCode).toBe(401);
+    expect(d.questions.get).not.toHaveBeenCalled();
     expect(d.voluntary.get).not.toHaveBeenCalled();
     expect(d.applicants.get).not.toHaveBeenCalled();
     expect(d.profiles.save).not.toHaveBeenCalled();
     expect(d.preferences.createRole).not.toHaveBeenCalled();
+  });
+});
+
+describe('your questions (#119)', () => {
+  const ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
+  const saved = (entries: object[], version = 1) => ({
+    ...stored,
+    sk: 'QUESTIONS',
+    type: 'questions',
+    version,
+    entries,
+  });
+  const visa = {
+    id: ID,
+    question: 'Why do you want to work here?',
+    answer: 'The mission.',
+    savedAt: '2026-11-01T00:00:00.000Z',
+  };
+
+  it('reads none before the first save, and the saved ones with their version after', async () => {
+    const d = deps();
+    expect(JSON.parse((await route(event('GET /me/questions'), d)).body)).toEqual({
+      version: 0,
+      entries: [],
+    });
+    d.questions.get.mockResolvedValue(saved([visa], 3));
+    const body = JSON.parse((await route(event('GET /me/questions'), d)).body);
+    expect(body).toEqual({ version: 3, entries: [visa] });
+  });
+
+  it('adds only questions not saved yet, matched however they are asked, and never overwrites', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa]));
+    const res = await route(
+      event(
+        'POST /me/questions/answers',
+        json({
+          answers: [
+            { question: 'WHY do you want to work here? (optional)', answer: 'Something else' },
+            { question: 'Your favourite tool?*', answer: 'Vim' },
+            { question: 'Favourite tool', answer: 'Emacs' },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body.skipped).toEqual(['WHY do you want to work here? (optional)', 'Favourite tool']);
+    expect(body.full).toEqual([]);
+    const [, fields, version, audit] = d.questions.save.mock.calls[0] ?? [];
+    expect(version).toBe(1);
+    expect((fields as { entries: unknown[] }).entries).toEqual([
+      visa,
+      {
+        id: expect.stringMatching(/^[0-9A-Z]{26}$/),
+        question: 'Your favourite tool?',
+        answer: 'Vim',
+        savedAt: '2026-11-28T12:00:00.000Z',
+      },
+    ]);
+    // Audited by how many, never with the answers.
+    expect(audit).toMatchObject({
+      entry: { name: 'questions.added', summary: '1 answer saved from a form' },
+    });
+    expect(JSON.stringify(audit)).not.toContain('Vim');
+  });
+
+  it('saves nothing when every question is saved already', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa]));
+    const res = await route(
+      event(
+        'POST /me/questions/answers',
+        json({ answers: [{ question: visa.question, answer: 'x' }] }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body)).toMatchObject({ version: 1, skipped: [visa.question] });
+    expect(d.questions.save).not.toHaveBeenCalled();
+  });
+
+  it('says the ones past 200 are full', async () => {
+    const d = deps();
+    const many = Array.from({ length: 199 }, (_, i) => ({
+      ...visa,
+      id: `${i}`,
+      question: `Q ${i}`,
+    }));
+    d.questions.get.mockResolvedValue(saved(many));
+    const res = await route(
+      event(
+        'POST /me/questions/answers',
+        json({
+          answers: [
+            { question: 'New one', answer: 'a' },
+            { question: 'Another', answer: 'b' },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body).full).toEqual(['Another']);
+    const [, fields] = d.questions.save.mock.calls[0] ?? [];
+    expect((fields as { entries: unknown[] }).entries).toHaveLength(200);
+  });
+
+  it('counts UTF-8 bytes, not characters: long answers in Devanagari stop at the byte cap', async () => {
+    const d = deps();
+    const long = 'क'.repeat(1000); // 1,000 characters, 3,000 bytes
+    const many = Array.from({ length: 96 }, (_, i) => ({
+      ...visa,
+      id: `${i}`,
+      question: `Q ${i}`,
+      answer: long,
+    }));
+    d.questions.get.mockResolvedValue(saved(many));
+    const res = await route(
+      event(
+        'POST /me/questions/answers',
+        json({
+          answers: [
+            { question: 'One more', answer: long },
+            { question: 'Two more', answer: long },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body).full).toEqual(['Two more']);
+    const put = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 1,
+          entries: Array.from({ length: 101 }, (_, i) => ({ question: `Q ${i}`, answer: long })),
+        }),
+      ),
+      d,
+    );
+    expect(put.statusCode).toBe(422);
+    expect(JSON.parse(put.body).code).toBe('questions-too-large');
+  });
+
+  it('tries again over a save made meanwhile', async () => {
+    const d = deps();
+    d.questions.save.mockRejectedValueOnce(new VersionConflictError(2));
+    const res = await route(
+      event('POST /me/questions/answers', json({ answers: [{ question: 'Q', answer: 'a' }] })),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(d.questions.save).toHaveBeenCalledTimes(2);
+  });
+
+  it('says to try again when the questions stay busy, with a code the extension can tell apart', async () => {
+    const d = deps();
+    d.questions.save.mockRejectedValue(new VersionConflictError(2));
+    const res = await route(
+      event('POST /me/questions/answers', json({ answers: [{ question: 'Q', answer: 'a' }] })),
+      d,
+    );
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body).code).toBe('try-again');
+    expect(d.questions.save).toHaveBeenCalledTimes(3);
+  });
+
+  it("saves the web app's edits and deletions at the version read, keeping unchanged entries as they were", async () => {
+    const d = deps();
+    const other = {
+      ...visa,
+      id: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2E',
+      question: 'Notice?',
+      answer: '2 weeks',
+    };
+    d.questions.get.mockResolvedValue(saved([visa, other], 2));
+    const res = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 2,
+          entries: [
+            { id: visa.id, question: visa.question, answer: visa.answer },
+            { question: 'Added here', answer: 'Yes' },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    const [, fields, version] = d.questions.save.mock.calls[0] ?? [];
+    expect(version).toBe(2);
+    expect((fields as { entries: unknown[] }).entries).toEqual([
+      visa,
+      {
+        id: expect.any(String),
+        question: 'Added here',
+        answer: 'Yes',
+        savedAt: '2026-11-28T12:00:00.000Z',
+      },
+    ]);
+  });
+
+  it('says a save over a version changed meanwhile is a conflict, before anything else', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa], 3));
+    const res = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 2,
+          entries: [{ id: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2F', question: 'Gone', answer: 'a' }],
+        }),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(409);
+    expect(d.questions.save).not.toHaveBeenCalled();
+  });
+
+  it('writes no new version when nothing changed', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa], 3));
+    const res = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 3,
+          entries: [{ id: visa.id, question: visa.question, answer: visa.answer }],
+        }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body)).toEqual({ version: 3, entries: [visa] });
+    expect(d.questions.save).not.toHaveBeenCalled();
+  });
+
+  it('refuses an entry that is not saved, a question twice, and more than 200', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([], 1));
+    const unknown = await route(
+      event(
+        'PUT /me/questions',
+        json({ version: 1, entries: [{ id: ID, question: 'Q', answer: 'a' }] }),
+      ),
+      d,
+    );
+    expect(unknown.statusCode).toBe(400);
+    expect(JSON.parse(unknown.body).code).toBe('unknown-question');
+    const twice = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 1,
+          entries: [
+            { question: 'Your notice?', answer: 'a' },
+            { question: 'notice', answer: 'b' },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(twice.statusCode).toBe(400);
+    const tooMany = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 1,
+          entries: Array.from({ length: 201 }, (_, i) => ({ question: `Q ${i}`, answer: 'a' })),
+        }),
+      ),
+      d,
+    );
+    expect(tooMany.statusCode).toBe(400);
+    expect(d.questions.save).not.toHaveBeenCalled();
+    // One that a save can't keep never loses the rest of the form's answers.
+    d.questions.get.mockResolvedValue(saved([], 1));
+    const mixed = await route(
+      event(
+        'POST /me/questions/answers',
+        json({
+          answers: [
+            { question: '(optional) *', answer: 'a' },
+            { question: 'Essay?', answer: 'x'.repeat(1001) },
+            { question: 'Kept?', answer: 'Yes' },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(mixed.statusCode).toBe(200);
+    expect(JSON.parse(mixed.body)).toMatchObject({
+      invalid: ['(optional) *', 'Essay?'],
+      skipped: [],
+    });
+    const [, kept] = d.questions.save.mock.calls[0] ?? [];
+    expect((kept as { entries: { question: string }[] }).entries.map((e) => e.question)).toEqual([
+      'Kept?',
+    ]);
   });
 });

@@ -919,6 +919,8 @@ export class CellStack extends Stack {
       ['/me/profile/skills', [HttpMethod.POST]],
       ['/me/applicant', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/voluntary', [HttpMethod.GET, HttpMethod.PUT]],
+      ['/me/questions', [HttpMethod.GET, HttpMethod.PUT]],
+      ['/me/questions/answers', [HttpMethod.POST]],
       ['/me/preferences/search', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/roles', [HttpMethod.GET, HttpMethod.POST]],
       ['/me/roles/{roleId}', [HttpMethod.PUT, HttpMethod.DELETE]],
