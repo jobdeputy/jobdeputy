@@ -158,6 +158,14 @@ export const SCREENS: Screen[] = [
     steps: toApplicationsEmpty,
   },
   { name: 'applications', path: '/', open: 'Get started free', still: true, steps: toApplications },
+  // #125: applied with a tailored résumé: its row says what it was sent with.
+  {
+    name: 'applications-sent',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsSent,
+  },
   {
     name: 'jobs-ai-used-up',
     path: '/',
@@ -627,6 +635,20 @@ async function toApplications(page: Page) {
     .getByRole('status')
     .filter({ hasText: 'Senior Backend Engineer at Acme: Interviewing.' })
     .waitFor({ state: 'attached' });
+}
+
+/** #125: the résumé tailored, the job applied to, then Applications: its row's Sent with. */
+async function toApplicationsSent(page: Page) {
+  await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
+  const employer = page.waitForEvent('popup');
+  await page.getByRole('link', { name: /^Manual apply/ }).click();
+  await (await employer).close();
+  await page.getByRole('button', { name: 'I applied' }).click();
+  await page.getByRole('button', { name: 'Undo' }).waitFor();
+  await openTab(page, 'Applications');
+  await page
+    .getByRole('button', { name: 'Résumé sent to Acme for Senior Backend Engineer (PDF)' })
+    .waitFor();
 }
 
 /** A link that could not be read, its reason beside it. */

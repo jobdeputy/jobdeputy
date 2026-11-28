@@ -31,6 +31,9 @@ export interface JobSummary {
   /** When it was marked applied, and when its stage last changed (#52: applied jobs only). */
   appliedAt?: string;
   stageAt?: string;
+  /** #125: the tailored résumé and cover letter the job had when applied (absent: none then). */
+  appliedResumeId?: string;
+  appliedCoverLetterId?: string;
   /** Whether the board shared the posting's text (read with the job itself). */
   hasDescription?: boolean;
   relevance?: { score: number; reasons: string[] };

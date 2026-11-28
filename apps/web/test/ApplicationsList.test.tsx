@@ -2,7 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationsPage } from '../src/components/jobs/applications-page.tsx';
-import { ApiError } from '../src/lib/api/client.ts';
+import { ApiError, type ApiMethod } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { Matches } from '../src/lib/api/jobs.ts';
@@ -105,6 +105,101 @@ describe('Applications (#52 PR D)', () => {
     ]);
     // The server's order: no header sorts a page.
     expect(table().queryAllByRole('button')).toEqual([]);
+  });
+
+  it('says what each application was sent with, and downloads it (#125)', async () => {
+    const clock = { now: Date.parse('2026-11-25T15:00:00Z') };
+    const api = createFakeApi({ delay: 0, crawlMs: 0, now: () => clock.now });
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    const { jobs } = await api.request<Matches>('GET', '/me/matches');
+    const backend = jobs.find((job) => job.title === BACKEND);
+    await api.request('POST', '/me/tailorings', { companyKey: backend?.companyKey });
+    await api.request('POST', '/me/cover-letters', { jobId: backend?.jobId });
+    clock.now += 10 * 60_000;
+    for (const job of [backend, jobs.find((each) => each.title === PLATFORM)]) {
+      await api.request('PUT', `/me/jobs/${job?.jobId}/stage`, { stage: 'applied', from: 'new' });
+    }
+    const saved = vi.fn();
+    vi.spyOn(await import('../src/lib/save-file.ts'), 'saveFile').mockImplementation(saved);
+    renderPage(api);
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    const resume = await table().findByRole('button', {
+      name: `Résumé sent to Acme for ${BACKEND} (PDF)`,
+    });
+    expect(resume.textContent).toBe('Résumé');
+    const letter = table().getByRole('button', {
+      name: `Cover letter sent to Acme for ${BACKEND} (PDF)`,
+    });
+    const platform = within(
+      table()
+        .getByRole('link', { name: `${PLATFORM} (opens in a new tab)` })
+        .closest('tr') as HTMLElement,
+    );
+    // The company's résumé covered its top jobs; the letter was written for Backend only.
+    expect(platform.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+      `Résumé sent to Acme for ${PLATFORM} (PDF)`,
+    ]);
+
+    fireEvent.click(resume);
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(1));
+    expect(saved.mock.calls[0]?.[1]).toMatch(/\.pdf$/);
+    fireEvent.click(letter);
+    await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+  });
+
+  it('says when a file didn’t download, and when it is gone for good (#125)', async () => {
+    const { api } = await setUp([BACKEND]);
+    const answers = ['offline', 'ok', 'gone'];
+    const saved = vi.fn();
+    vi.spyOn(await import('../src/lib/save-file.ts'), 'saveFile').mockImplementation(saved);
+    const real = api.request.bind(api);
+    renderPage({
+      ...api,
+      request: (async (method: ApiMethod, path: `/${string}`, body?: unknown) => {
+        if (path.startsWith('/me/applications')) {
+          const page = await real<{ jobs: Matches['jobs'] }>(method, path, body);
+          return { ...page, jobs: page.jobs.map((job) => ({ ...job, appliedResumeId: 'gone' })) };
+        }
+        if (path === '/me/tailorings/gone') {
+          // Offline, then read, then gone for good.
+          const now = answers.shift();
+          if (now === 'ok')
+            return { downloads: { pdf: 'blob:x', docx: 'blob:y' }, fileName: 'x.pdf' };
+          throw now === 'offline'
+            ? new ApiError('offline')
+            : new ApiError('not-found', { status: 404 });
+        }
+        return real(method, path, body);
+      }) as FakeApi['request'],
+    });
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    fireEvent.click(
+      await table().findByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` }),
+    );
+    await waitFor(() =>
+      expect(failure()).toBe(`The résumé for ${BACKEND} at Acme didn’t download. Try again.`),
+    );
+    // Read the next time: the file is saved and the alert is over.
+    const resume = () =>
+      table().getByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` });
+    fireEvent.click(resume());
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('blob:x', 'x.pdf'));
+    expect(failure()).toBe('');
+    await waitFor(() => expect(said()).toBe(`The résumé for ${BACKEND} at Acme downloaded.`));
+    // Gone for good (deleted before applications kept their versions): said so, no Try again.
+    fireEvent.click(
+      table().getByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` }),
+    );
+    await waitFor(() =>
+      expect(failure()).toBe(`The résumé for ${BACKEND} at Acme is no longer available.`),
+    );
+  });
+
+  it('says Not recorded for an application with no tailored résumé or letter then (#125)', async () => {
+    const { api } = await setUp([BACKEND]);
+    renderPage(api);
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    expect(table().getByText('Not recorded')).toBeTruthy();
   });
 
   it('saves a stage chosen, says so, and keeps the row in its place', async () => {

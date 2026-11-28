@@ -568,6 +568,10 @@ export function createFakeApi({
                   status: moved.stage,
                   appliedAt: moved.appliedAt,
                   stageAt: moved.stageAt,
+                  ...(moved.appliedResumeId ? { appliedResumeId: moved.appliedResumeId } : {}),
+                  ...(moved.appliedCoverLetterId
+                    ? { appliedCoverLetterId: moved.appliedCoverLetterId }
+                    : {}),
                 }
               : { ...scored, status: 'new' };
           });
@@ -822,11 +826,29 @@ export function createFakeApi({
           // Its applied date stays; a later stage moves `stageAt` only.
           const at = new Date(now()).toISOString();
           const was = myStages.get(stageOf);
+          // #125: applying records the job's newest ready résumé and letter (newest first), as
+          // the API's `materials` holds only versions that ended ready.
+          const resume = (tailorings.get(me) ?? []).find(
+            (t) => t.jobIds.includes(stageOf) && tailoringView(t).status === 'ready',
+          );
+          const letter = (letters.get(me) ?? []).find(
+            (l) => l.jobId === stageOf && letterView(l).status === 'ready',
+          );
+          const used = was
+            ? {
+                appliedResumeId: was.appliedResumeId,
+                appliedCoverLetterId: was.appliedCoverLetterId,
+              }
+            : { appliedResumeId: resume?.documentId, appliedCoverLetterId: letter?.documentId };
           myStages.set(stageOf, {
             stage,
             appliedAt: was?.appliedAt ?? at,
             stageAt: at,
             order: was?.order ?? ++stageOrder,
+            ...(used.appliedResumeId ? { appliedResumeId: used.appliedResumeId } : {}),
+            ...(used.appliedCoverLetterId
+              ? { appliedCoverLetterId: used.appliedCoverLetterId }
+              : {}),
           });
         }
         return myJobs().find((each) => each.jobId === stageOf) as T;
@@ -1150,6 +1172,9 @@ interface FakeStage {
   appliedAt: string;
   stageAt: string;
   order: number;
+  /** #125: the job's newest résumé and cover letter when applied (as the API records them). */
+  appliedResumeId?: string;
+  appliedCoverLetterId?: string;
 }
 
 interface FakeCrawl {
