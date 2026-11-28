@@ -1,21 +1,32 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthContext } from '../src/lib/auth/index.ts';
-import { ExtensionContext, type ExtensionLink, type ExtensionState } from '../src/lib/extension.ts';
 import {
+  ExtensionContext,
+  type ExtensionLink,
+  type ExtensionState,
+  useExtension,
+} from '../src/lib/extension.ts';
+import {
+  forgetSignedInHere,
   markSignedIn,
   signedInAt,
   useFollowExtensionSignOut,
 } from '../src/lib/extension-sign-out.ts';
 
 afterEach(cleanup);
-beforeEach(() => localStorage.clear());
+beforeEach(() => {
+  localStorage.clear();
+  forgetSignedInHere();
+});
 
 function Follow({ onSignedOut }: { onSignedOut: () => void }) {
   useFollowExtensionSignOut(onSignedOut);
-  return null;
+  // What the follower saw, for a test to wait on.
+  const { data } = useExtension();
+  return <p>{data?.state ?? 'asking'}</p>;
 }
 
 function renderWith(state: ExtensionState) {
@@ -60,8 +71,8 @@ describe('one sign-out for both: following the extension (#120)', () => {
       signedIn: false,
       signedOutAt: 2_000,
     });
-    await waitFor(() => expect(older.link.check).toHaveBeenCalled());
-    // The answer reaches the effect before anything is checked.
+    // The answer reached the page (and so the effect) before anything is checked.
+    await screen.findByText('ready');
     await act(async () => {});
     cleanup();
     const back = renderWith({
@@ -70,10 +81,18 @@ describe('one sign-out for both: following the extension (#120)', () => {
       signedIn: true,
       signedOutAt: 9_000,
     });
-    await waitFor(() => expect(back.link.check).toHaveBeenCalled());
+    await screen.findByText('ready');
     await act(async () => {});
     expect(older.signOut).not.toHaveBeenCalled();
     expect(back.signOut).not.toHaveBeenCalled();
+  });
+
+  it('stamps a session from before the time was kept as the page opens, so its first sign-out is followed', async () => {
+    const before = Date.now();
+    renderWith({ state: 'ready', version: '0.1.0', signedIn: true });
+    await screen.findByText('ready');
+    // Stamped before any sign-out in the extension could arrive.
+    expect(Number(localStorage.getItem('jobdeputy.signedInAt'))).toBeGreaterThanOrEqual(before);
   });
 
   it('counts a session from before it was kept as signed in now, so older sign-outs pass', () => {

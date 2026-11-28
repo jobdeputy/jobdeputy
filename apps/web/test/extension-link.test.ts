@@ -200,7 +200,7 @@ describe('telling the extension of a sign-in or sign-out (#120)', () => {
 });
 
 describe("the extension's own sign-out, as hello says it (#120)", () => {
-  it('passes on when the person last signed out in the extension, and refuses a bad one', async () => {
+  it('passes on when the person last signed out in the extension, and leaves a bad time out', async () => {
     stubChrome({ [A]: () => ({ version: '0.2.0', signedIn: false, signedOutAt: 1234 }) });
     expect(await createExtensionLink(async () => [A]).check()).toEqual({
       state: 'ready',
@@ -208,7 +208,12 @@ describe("the extension's own sign-out, as hello says it (#120)", () => {
       signedIn: false,
       signedOutAt: 1234,
     });
+    // A bad time is left out; the extension still works (Auto apply too).
     stubChrome({ [A]: () => ({ version: '0.2.0', signedIn: false, signedOutAt: 'soon' }) });
-    expect(await createExtensionLink(async () => [A]).check()).toEqual({ state: 'missing' });
+    expect(await createExtensionLink(async () => [A]).check()).toEqual({
+      state: 'ready',
+      version: '0.2.0',
+      signedIn: false,
+    });
   });
 });

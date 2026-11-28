@@ -384,6 +384,17 @@ describe('sign-out (#54)', () => {
     expect(await auth.signedIn()).toBe(true);
   });
 
+  it('keeps the Sign out for the site when a silent sign-in it waited for signed in meanwhile (#120)', async () => {
+    const { auth, stored, marked } = setup();
+    await auth.signIn();
+    stored.delete('session');
+    const silent = auth.signInSilently();
+    await auth.signOut();
+    await silent;
+    expect(marked.get('signedOutAt')).toBeTypeOf('number');
+    expect(stored.has('session')).toBe(false);
+  });
+
   it('marks the Sign out for the site first, even when forgetting the tokens fails (#120)', async () => {
     const { auth, stored } = setup();
     await auth.signIn();

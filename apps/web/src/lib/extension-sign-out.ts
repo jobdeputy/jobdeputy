@@ -17,8 +17,18 @@ export function markSignedIn(at = Date.now()): void {
   try {
     localStorage.setItem(SIGNED_IN_AT, String(at));
   } catch {
-    // Storage refused: kept for this page; the next sign-in tries again.
+    // Storage refused: kept for this page, and an older time never read back after a reload.
+    try {
+      localStorage.removeItem(SIGNED_IN_AT);
+    } catch {
+      // Nothing more to do.
+    }
   }
+}
+
+/** Tests only: this page's own record forgotten. */
+export function forgetSignedInHere(): void {
+  signedInHere = undefined;
 }
 
 /** When the site signed in; one from before this was kept counts from now (older sign-outs pass). */
@@ -49,6 +59,11 @@ export function useFollowExtensionSignOut(onSignedOut: () => void): void {
   // nothing the page can see. A local, passive message (`hello`), never a sign-in.
   const { data, dataUpdatedAt } = useExtension({ every: FOLLOW_MS });
   const signingOut = useRef(false);
+  // A session from before the time was kept counts from now: stamped as the page opens, so the
+  // first sign-out in the extension after it is followed.
+  useEffect(() => {
+    signedInAt();
+  }, []);
   const done = useRef(onSignedOut);
   done.current = onSignedOut;
   // biome-ignore lint/correctness/useExhaustiveDependencies: dataUpdatedAt runs it on each look, even one with the same answer (a sign-out that failed is tried again).

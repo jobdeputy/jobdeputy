@@ -101,11 +101,7 @@ const answerOf = (sent: Sent) => (typeof sent === 'object' ? sent.answer : undef
 
 function isHello(value: unknown): value is ExtensionHello {
   const hello = value as Partial<ExtensionHello> | null;
-  return (
-    typeof hello?.version === 'string' &&
-    typeof hello.signedIn === 'boolean' &&
-    (hello.signedOutAt === undefined || Number.isFinite(hello.signedOutAt))
-  );
+  return typeof hello?.version === 'string' && typeof hello.signedIn === 'boolean';
 }
 
 const REASONS = new Set(['signed-out', 'not-greenhouse', 'wrong-job', 'failed']);
@@ -130,7 +126,11 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
     const found = hellos.find(({ hello }) => isHello(hello));
     answering = found?.id;
     if (!found || !isHello(found.hello)) return { state: 'missing' };
-    const { version, signedIn, signedOutAt } = found.hello;
+    const { version, signedIn } = found.hello;
+    // Only a real time: anything else is left out (the extension still works).
+    const signedOutAt = Number.isFinite(found.hello.signedOutAt)
+      ? found.hello.signedOutAt
+      : undefined;
     return {
       state: 'ready',
       version,

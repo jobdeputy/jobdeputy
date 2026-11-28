@@ -436,8 +436,14 @@ export function createAuth(deps: AuthDeps) {
      * (whatever fails after), so the site signs out too when it next asks.
      */
     async signOut(): Promise<void> {
-      await deps.marks.set(SIGNED_OUT_AT, deps.now()).catch(() => undefined);
-      await signOutHere();
+      const at = deps.now();
+      await deps.marks.set(SIGNED_OUT_AT, at).catch(() => undefined);
+      try {
+        await signOutHere();
+      } finally {
+        // Again once done: a silent sign-in it waited for clears the mark as it signs in.
+        await deps.marks.set(SIGNED_OUT_AT, at).catch(() => undefined);
+      }
     },
 
     /**
@@ -445,8 +451,11 @@ export function createAuth(deps: AuthDeps) {
      * email ("Continue as"), as a sign-out of both reads. Not one for the site to follow.
      */
     async siteSignedOut(): Promise<void> {
-      await signOutHere();
-      await storage.remove(LAST_EMAIL).catch(() => undefined);
+      try {
+        await signOutHere();
+      } finally {
+        await storage.remove(LAST_EMAIL).catch(() => undefined);
+      }
     },
 
     /** Signed in now, read without touching any mark (the site asks every few seconds). */
