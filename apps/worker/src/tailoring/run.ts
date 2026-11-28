@@ -275,6 +275,9 @@ export async function structuredBase(
         ...(cache.coverage !== undefined ? { coverage: cache.coverage } : {}),
       };
     }
+    // #124: the user's own edit is never made again over their words: a failed read is
+    // thrown, so the queue tries again.
+    if (cache.edited === true) throw new Error('The edited structure could not be read');
   }
   if (!calls.canStart(structureResumeTask.limits.timeoutMs)) return 'stopped';
   const text = await deps.files.readText(base.parsed.textS3Key);

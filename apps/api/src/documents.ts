@@ -294,7 +294,10 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         if (doc.status !== 'ready' || !cache || cache.eTag !== doc.eTag) {
           return notStructured(requestId);
         }
-        const resume = structuredResume.safeParse(await deps.readJson(cache.s3Key));
+        // Its file gone or unreadable: as no copy (never a 500).
+        const resume = structuredResume.safeParse(
+          await deps.readJson(cache.s3Key).catch(() => undefined),
+        );
         if (!resume.success) return notStructured(requestId);
         return json(200, { resume: resume.data, edited: cache.edited === true });
       }
@@ -310,21 +313,39 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
           return notStructured(requestId);
         }
         // Its own key (the worker never writes it), then the record, only while still this file.
-        const key = editedStructuredKey(userId, doc.documentId, doc.eTag);
+        const key = editedStructuredKey(userId, doc.documentId, doc.eTag, deps.newId());
         await deps.writeJson(key, body.data.resume);
         const saved = await deps.repo.saveEditedStructured(
           userId,
           doc.documentId,
-          { ...cache, s3Key: key, edited: true },
+          // The user's own words: the model's reading figures don't describe them.
+          {
+            s3Key: key,
+            eTag: doc.eTag,
+            promptVersion: 'user-edit',
+            coverage: 1,
+            rejections: 0,
+            createdAt: new Date().toISOString(),
+            edited: true,
+          },
+          cache.s3Key,
           deps.audit(
             'document.structured_edited',
             { type: 'document', id: doc.documentId },
             'Résumé edited',
           ),
         );
-        if (!saved) return notStructured(requestId);
-        // The model's copy it replaces is no longer read: removed (a later edit's own key stays).
-        if (cache.s3Key !== key) await deps.deleteFiles([cache.s3Key]);
+        if (!saved) {
+          // Changed meanwhile (another edit, a new file): this save's own file is removed.
+          await deps.deleteFiles([key]);
+          return problem(409, 'Changed elsewhere', {
+            detail: 'This résumé was changed elsewhere. Reload, then try again.',
+            code: 'structured_changed',
+            requestId,
+          });
+        }
+        // The copy it replaces (the model's, or an earlier edit) is no longer read: removed.
+        await deps.deleteFiles([cache.s3Key]);
         return json(200, { resume: body.data.resume, edited: true });
       }
       case 'PUT /me/documents/{documentId}': {

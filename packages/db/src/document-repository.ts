@@ -143,7 +143,9 @@ export class DocumentRepository {
           TableName: this.tableName,
           Key: { userId, documentId },
           UpdateExpression: 'SET structured = :structured',
-          ConditionExpression: '#status = :ready AND eTag = :eTag',
+          // #124: never over the user's own edit of it.
+          ConditionExpression:
+            '#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited))',
           ExpressionAttributeNames: { '#status': 'status' },
           ExpressionAttributeValues: {
             ':structured': structured,
@@ -169,6 +171,8 @@ export class DocumentRepository {
     userId: string,
     documentId: string,
     structured: StructuredCache,
+    /** The copy the edit was made over (its key): another edit saved meanwhile is a conflict. */
+    was: string,
     audit: AuditWrite,
   ): Promise<boolean> {
     try {
@@ -179,13 +183,13 @@ export class DocumentRepository {
               TableName: this.tableName,
               Key: { userId, documentId },
               UpdateExpression: 'SET structured = :structured',
-              ConditionExpression:
-                '#status = :ready AND eTag = :eTag AND attribute_exists(structured)',
+              ConditionExpression: '#status = :ready AND eTag = :eTag AND structured.s3Key = :was',
               ExpressionAttributeNames: { '#status': 'status' },
               ExpressionAttributeValues: {
                 ':structured': structured,
                 ':ready': 'ready',
                 ':eTag': structured.eTag,
+                ':was': was,
               },
             },
           },

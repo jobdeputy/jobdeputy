@@ -323,12 +323,19 @@ describe('the base résumé’s structured copy (#124)', () => {
     d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
     const res = await route(put({ resume: edited }), d);
     expect(res.statusCode).toBe(200);
-    const key = `derived/users/user-a/documents/${ID}/structured-e-edited.json`;
+    const key = `derived/users/user-a/documents/${ID}/structured-e-edited-${ID}.json`;
     expect(d.writeJson).toHaveBeenCalledWith(key, edited);
     expect(d.repo.saveEditedStructured).toHaveBeenCalledWith(
       'user-a',
       ID,
-      { ...STRUCTURED, s3Key: key, edited: true },
+      expect.objectContaining({
+        s3Key: key,
+        eTag: '"e"',
+        edited: true,
+        promptVersion: 'user-edit',
+        coverage: 1,
+      }),
+      STRUCTURED.s3Key,
       expect.objectContaining({
         entry: expect.objectContaining({ name: 'document.structured_edited' }),
       }),
@@ -352,8 +359,21 @@ describe('the base résumé’s structured copy (#124)', () => {
     const raced = deps();
     raced.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
     raced.repo.saveEditedStructured.mockResolvedValueOnce(false);
-    expect((await route(put({ resume: edited }), raced)).statusCode).toBe(409);
-    expect(raced.deleteFiles).not.toHaveBeenCalled();
+    const res = await route(put({ resume: edited }), raced);
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body as string).code).toBe('structured_changed');
+    // Its own file is removed; the copy that stands stays.
+    expect(raced.deleteFiles).toHaveBeenCalledWith([
+      `derived/users/user-a/documents/${ID}/structured-e-edited-${ID}.json`,
+    ]);
+  });
+
+  it('a copy whose file is gone reads as none (409), never a 500', async () => {
+    const d = deps();
+    d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
+    d.readJson.mockRejectedValueOnce(Object.assign(new Error('gone'), { name: 'NoSuchKey' }));
+    const res = await route(get, d);
+    expect(res.statusCode).toBe(409);
   });
 
   it('400 for a body that isn’t a résumé; 404 for none', async () => {

@@ -280,6 +280,20 @@ describe('tailoring worker', () => {
     expect(runs.saveCall).toHaveBeenCalledTimes(1);
   });
 
+  it('never structures again over the user’s edit: a failed read is tried again (#124)', async () => {
+    const first = setup();
+    await processRecord(record(), first.deps);
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
+    const edited = { ...cache, s3Key: 'gone-edited.json', edited: true };
+    const { deps, runs, documents } = setup({
+      documents: { get: async () => base({ structured: edited }), saveStructured: vi.fn() },
+    });
+    await expect(processRecord(record(), deps)).rejects.toThrow('edited structure');
+    expect(documents.saveStructured).not.toHaveBeenCalled();
+    expect(runs.saveCall).not.toHaveBeenCalled();
+  });
+
   it('structures again when the file changed (another ETag)', async () => {
     const first = setup();
     await processRecord(record(), first.deps);
