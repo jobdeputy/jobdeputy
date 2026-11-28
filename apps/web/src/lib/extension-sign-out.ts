@@ -51,6 +51,7 @@ export function useFollowExtensionSignOut(onSignedOut: () => void): void {
   const signingOut = useRef(false);
   const done = useRef(onSignedOut);
   done.current = onSignedOut;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: dataUpdatedAt runs it on each look, even one with the same answer (a sign-out that failed is tried again).
   useEffect(() => {
     if (data?.state !== 'ready' || data.signedIn || data.signedOutAt === undefined) return;
     if (data.signedOutAt <= signedInAt() || signingOut.current) return;
