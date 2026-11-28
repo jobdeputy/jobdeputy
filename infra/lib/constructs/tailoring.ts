@@ -78,13 +78,14 @@ export class Tailoring extends Construct {
     });
     const fn = this.worker.fn;
     // The version: claim, each call, the end (UpdateItem); the base résumé (GetItem) and its
-    // structured copy recorded (UpdateItem); the company's versions (Query); old ones (BatchWriteItem).
+    // structured copy recorded (UpdateItem); the company's versions (Query); old ones (DeleteItem,
+    // one at a time, each only if not applied with: #125).
     tables.documents.grant(
       fn,
       'dynamodb:GetItem',
       'dynamodb:UpdateItem',
       'dynamodb:Query',
-      'dynamodb:BatchWriteItem',
+      'dynamodb:DeleteItem',
     );
     // The jobs (BatchGetItem); their keywords, score, and version link (UpdateItem).
     tables.jobs.grant(fn, 'dynamodb:BatchGetItem', 'dynamodb:UpdateItem');
