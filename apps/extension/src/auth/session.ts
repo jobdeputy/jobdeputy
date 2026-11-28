@@ -97,6 +97,29 @@ function isSession(value: unknown): value is Session {
   );
 }
 
+/**
+ * #120: Cognito's API for the pool that issued this access token (its `iss`), or undefined: never
+ * an address that isn't Cognito's own.
+ */
+export function cognitoApi(accessToken: string): string | undefined {
+  try {
+    const payload = accessToken.split('.')[1];
+    if (!payload) return undefined;
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
+      iss?: unknown;
+    };
+    const issuer =
+      typeof claims.iss === 'string'
+        ? /^https:\/\/cognito-idp\.([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com\/[\w-]+$/.exec(
+            claims.iss,
+          )
+        : null;
+    return issuer ? `https://cognito-idp.${issuer[1]}.amazonaws.com/` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 /** The ID token's email, for display only (the API checks the access token itself). */
 export function emailFromIdToken(idToken: unknown): string | undefined {
   if (typeof idToken !== 'string') return undefined;
@@ -239,9 +262,40 @@ export function createAuth(deps: AuthDeps) {
   }
 
   /** Forgets the tokens, remembering who it was (until the browser closes) to offer them back. */
-  /** Forgets a session here at once, then revokes its refresh token (best effort). */
-  async function revokeAndForget(current: Session): Promise<void> {
+  /**
+   * Forgets a session here at once, then revokes its refresh token (best effort). #120: the
+   * person's own Sign out (`linked`) also ends managed login's shared session, so the site's next
+   * sign-in asks again: Cognito's RevokeToken with `LINKED`, at the issuer the token names (only
+   * Cognito's own address). Anything else, or a refusal, falls back to the token alone.
+   */
+  async function revokeAndForget(current: Session, linked = false): Promise<void> {
     await forget(current);
+    const api = linked ? cognitoApi(current.accessToken) : undefined;
+    if (api) {
+      const ended = await deps
+        .fetch(api, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-amz-json-1.1',
+            'x-amz-target': 'AWSCognitoIdentityProviderService.RevokeToken',
+          },
+          body: JSON.stringify({
+            Token: current.refreshToken,
+            ClientId: settings.clientId,
+            RevokeAssociatedSessions: 'LINKED',
+          }),
+        })
+        .then(
+          (response) => response.ok,
+          () => false,
+        );
+      if (ended) return;
+    }
+    await revoke(current);
+  }
+
+  /** Revokes a session's refresh token alone (best effort), its storage untouched. */
+  async function revoke(current: Session): Promise<void> {
     await deps
       .fetch(`${settings.authDomain}/oauth2/revoke`, {
         method: 'POST',
@@ -371,7 +425,42 @@ export function createAuth(deps: AuthDeps) {
       await deps.marks.set(SIGNED_OUT_HERE, true).catch(() => undefined);
       await silently?.catch(() => undefined);
       const current = await session();
-      if (current) await revokeAndForget(current);
+      if (current) await revokeAndForget(current, true);
+    },
+
+    /**
+     * #120: the person just signed in on the site (its own sign-in through managed login): a
+     * Sign out here before is over, so the extension signs in too, without a window. Signed in
+     * here already, it signs in again silently: the site's account may be another one, and the
+     * session it replaces is revoked (one token session kept, not one more per site sign-in).
+     * Never past an account the API refused, never alongside another sign-in.
+     */
+    async siteSignedIn(): Promise<SilentOutcome> {
+      // The person's own sign-in decides (it may yet be cancelled), and an account the API
+      // refused waits for them: a Sign out here still sticks then.
+      if (signingIn) return 'none';
+      if ((await storage.get(REFUSED_BY_API)) === true) return 'none';
+      // One silent sign-in at a time: one already under way ends first (it may only have found
+      // the session here, so this one still follows the site's account).
+      await silently?.catch(() => undefined);
+      await deps.marks.remove(SIGNED_OUT_HERE).catch(() => undefined);
+      const before = await session();
+      if (!before) return this.signInSilently();
+      if (signingIn) return 'none';
+      if (silently) return silently;
+      const again = (async (): Promise<SilentOutcome> => {
+        try {
+          const outcome = await signInOnce(false, true);
+          if (outcome !== 'signed-in') return outcome === 'offline' ? 'offline' : 'none';
+          const after = await session();
+          if (after && after.refreshToken !== before.refreshToken) await revoke(before);
+          return 'signed-in';
+        } finally {
+          silently = null;
+        }
+      })();
+      silently = again;
+      return again;
     },
 
     /** The API refused even a fresh token (the account is gone): signed out. */

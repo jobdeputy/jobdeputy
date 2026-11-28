@@ -96,13 +96,20 @@ describe('the web app (#54 PR D, decision 0020)', () => {
     expect(fromSite({ origin: SITE, frameId: 0, tab: {} }, [])).toBe(false);
   });
 
-  it('knows only hello and auto-apply, exactly as sent', () => {
+  it('knows only hello, auto-apply and the sign-in triggers, exactly as sent', () => {
     expect(isExternalRequest({ type: 'hello' })).toBe(true);
+    // #120: triggers alone, never carrying a token or code.
+    expect(isExternalRequest({ type: 'site-signed-in' })).toBe(true);
+    expect(isExternalRequest({ type: 'site-signed-out' })).toBe(true);
     expect(isExternalRequest({ type: 'auto-apply', jobId: JOB, url: URL })).toBe(true);
     for (const value of [
       null,
       'hello',
       { type: 'hello', extra: 1 },
+      { type: 'site-signed-in', code: 'the-code' },
+      { type: 'site-signed-out', token: 'x' },
+      { type: 'sign-in' },
+      { type: 'sign-out' },
       { type: 'status' },
       { type: 'fill-data' },
       { type: 'auto-apply', jobId: JOB },

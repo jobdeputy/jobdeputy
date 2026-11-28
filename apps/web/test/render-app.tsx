@@ -6,6 +6,7 @@ import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { type Auth, AuthContext } from '../src/lib/auth/index.ts';
+import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
 
 /**
  * Renders the app with in-memory authentication and API (no Cognito, no network) and waits until
@@ -15,14 +16,19 @@ export async function renderApp(
   auth: Auth = createFakeAuth(),
   options: Parameters<typeof render>[1] = {},
   api: ApiClient = createFakeApi({ delay: 0 }),
-  { waitForPage = true }: { waitForPage?: boolean } = {},
+  {
+    waitForPage = true,
+    extension = null,
+  }: { waitForPage?: boolean; extension?: ExtensionLink | null } = {},
 ) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const view = render(
     <QueryClientProvider client={queries}>
       <AuthContext.Provider value={auth}>
         <ApiContext.Provider value={api}>
-          <App />
+          <ExtensionContext.Provider value={extension}>
+            <App />
+          </ExtensionContext.Provider>
         </ApiContext.Provider>
       </AuthContext.Provider>
     </QueryClientProvider>,

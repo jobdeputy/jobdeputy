@@ -232,6 +232,29 @@ describe('Cognito (T05)', () => {
     expect(extension?.Properties.LogoutURLs).toBeUndefined();
   });
 
+  it('signs the web app and the extension in once: the shared session lasts as their tokens do (#120)', () => {
+    // Session tracking on for the pool, Cognito's cap of sessions per user kept.
+    const tracking = t.findResources('AWS::Cognito::UserPoolSessionConfigurationAttachment');
+    expect(Object.values(tracking).map((r) => r.Properties)).toEqual([
+      {
+        UserPoolId: expect.anything(),
+        UserSessionTracking: 'ENABLED',
+        TokenSession: { MaxPerUser: 20 },
+      },
+    ]);
+    const [trackingId] = Object.keys(tracking);
+    // Each managed-login client reuses the shared session for 30 days (its refresh tokens' life),
+    // never before the pool's tracking is on.
+    const clients = Object.values(
+      t.findResources('AWS::Cognito::UserPoolClientSessionConfigurationAttachment'),
+    );
+    expect(clients).toHaveLength(2);
+    for (const client of clients) {
+      expect(client.Properties.SSOSession).toEqual({ MaxValidityMinutes: 43200 });
+      expect(client.DependsOn).toContain(trackingId);
+    }
+  });
+
   it('serves managed login (v2) on a domain from the stack ID, branded for the extension (#54)', () => {
     t.hasResourceProperties('AWS::Cognito::UserPoolDomain', {
       // `jobdeputy-` + the first part of the stack ID's UUID: never a word Cognito refuses.

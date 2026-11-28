@@ -174,12 +174,23 @@ export default defineBackground(() => {
   // #54 PR D (decision 0020): the web app, from its own origins only (the manifest's
   // `externally_connectable`, checked again here). Nothing it sends is trusted: the worker checks
   // the form is the job's own and opens the tab itself.
-  async function answerSite(request: ExternalRequest): Promise<HelloResponse | AutoApplyResponse> {
+  async function answerSite(
+    request: ExternalRequest,
+  ): Promise<HelloResponse | AutoApplyResponse | null> {
     if (request.type === 'hello') {
       // Only what is known now: a site asking on each page never starts a sign-in. Auto apply
       // tries a sign-in without a window first.
       const signedIn = auth ? (await auth.status()).state === 'signed-in' : false;
       return { version: browser.runtime.getManifest().version, signedIn };
+    }
+    // #120: one sign-in and one sign-out for the site and the extension (triggers only).
+    if (request.type === 'site-signed-in') {
+      await auth?.siteSignedIn().catch(() => 'none');
+      return null;
+    }
+    if (request.type === 'site-signed-out') {
+      await auth?.signOut().catch(() => undefined);
+      return null;
     }
     // A build without sign-in settings: nothing to sign in to, so not "signed out".
     if (!handoff) return { ok: false, reason: 'failed' };

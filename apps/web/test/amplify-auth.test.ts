@@ -180,9 +180,9 @@ describe('amplifyAuth', () => {
     returning('signInWithRedirect');
     const auth = await load();
     amplify.fetchAuthSession.mockResolvedValue(sessionOf('a@example.com'));
-    await expect(auth.finishSignIn()).resolves.toBe('a@example.com');
+    await expect(auth.finishSignIn()).resolves.toEqual({ email: 'a@example.com', fresh: true });
     // Once per page load, however often asked (React's strict mode asks twice).
-    await expect(auth.finishSignIn()).resolves.toBe('a@example.com');
+    await expect(auth.finishSignIn()).resolves.toEqual({ email: 'a@example.com', fresh: true });
     expect(amplify.configure).toHaveBeenCalledTimes(1);
   });
 
@@ -206,7 +206,8 @@ describe('amplifyAuth', () => {
     returning(undefined, '?code=c&state=s', false);
     const auth = await load();
     amplify.fetchAuthSession.mockResolvedValue(sessionOf('a@example.com'));
-    await expect(auth.finishSignIn()).resolves.toBe('a@example.com');
+    // A session from before (#120: the extension isn't told of a sign-in).
+    await expect(auth.finishSignIn()).resolves.toEqual({ email: 'a@example.com', fresh: false });
   });
 
   it('says a return with no exchange under way and no session did not finish, at once', async () => {
@@ -227,7 +228,7 @@ describe('amplifyAuth', () => {
       amplify.fetchAuthSession.mockResolvedValue(sessionOf('a@example.com'));
       const email = auth.finishSignIn();
       await vi.advanceTimersByTimeAsync(FINISH_LIMIT_MS);
-      await expect(email).resolves.toBe('a@example.com');
+      await expect(email).resolves.toEqual({ email: 'a@example.com', fresh: true });
     } finally {
       vi.useRealTimers();
     }

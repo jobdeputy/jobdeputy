@@ -66,7 +66,7 @@ export function createFakeAuth({
       if (pending !== 'sign-in' && pending !== 'sign-up') throw new AuthError('sign-in-failed');
       const email = FAKE_USERS[pending];
       storage.setItem(SESSION_KEY, email);
-      return email;
+      return { email, fresh: true };
     },
     async signOut() {
       storage.removeItem(SESSION_KEY);

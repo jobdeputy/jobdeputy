@@ -2,7 +2,16 @@ import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
+import type { ExtensionLink } from '../src/lib/extension.ts';
 import { renderApp } from './render-app.tsx';
+
+function fakeExtension() {
+  return {
+    check: vi.fn(async () => ({ state: 'unsupported' }) as const),
+    autoApply: vi.fn(async () => ({ ok: false, reason: 'unreachable' }) as const),
+    tell: vi.fn(async () => undefined),
+  } satisfies ExtensionLink;
+}
 
 afterEach(() => {
   cleanup();
@@ -27,11 +36,14 @@ describe('back from the secure sign-in page (#111)', () => {
         removeItem: (key) => void storage.delete(key),
       },
     });
-    await renderApp(auth);
+    const extension = fakeExtension();
+    await renderApp(auth, {}, undefined, { extension });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
     ).toBeTruthy();
     expect(screen.getByText('new@example.com')).toBeTruthy();
+    // #120: the extension hears it, and signs itself in (a trigger only).
+    expect(extension.tell.mock.calls).toEqual([['site-signed-in']]);
     // Replaced, not pushed: Back never offers the one-time code again.
     expect(window.location.pathname).toBe('/');
     expect(window.location.search).toBe('');
@@ -75,11 +87,16 @@ describe('back from the secure sign-in page (#111)', () => {
 
   it('keeps someone already signed in signed in when a return cannot be finished', async () => {
     returning('');
-    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'you@example.com' }));
+    const extension = fakeExtension();
+    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'you@example.com' }), {}, undefined, {
+      extension,
+    });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
     ).toBeTruthy();
     expect(screen.queryByRole('alert', { name: /didn’t finish/ })).toBeNull();
+    // No sign-in finished here: the extension isn't told one did (#120).
+    expect(extension.tell).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/');
   });
 
