@@ -35,4 +35,9 @@ People sign in once a month, not once an hour, and still get two sets of tokens 
 - After the extension's own Sign out, **Continue as {email}** asks for the password again, because managed login no longer remembers the person.
 - If the site signs in as a different account from the one the extension holds, the extension follows it: it signs in again without a window and revokes the session it replaces.
 - The site tells the extension to sign out before its own sign-out, because `/logout` leaves the page. If the site's sign-out then fails, the extension is signed out while the site is still signed in.
-- Session tracking and the linked revoke are new in Cognito (the AWS SDK added them in late 2026). They're checked on the personal stack.
+- Session tracking and the linked revoke are new in Cognito (the AWS SDK added them in late 2026).
+  - Checked on the personal stack: both resource types deploy.
+  - Checked by hand, in a browser with the extension:
+    - The other side signs in silently more than an hour after the first sign-in.
+    - After the extension's Sign out, the site's next sign-in asks for the password.
+    - The site's own tokens survive the extension's Sign out. If `LINKED` revokes them too, this record changes.

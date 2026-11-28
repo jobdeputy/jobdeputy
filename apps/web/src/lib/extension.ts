@@ -42,8 +42,11 @@ export interface ExtensionLink {
 /** #120: what the site tells the extension (its own message, `{ type }` alone). */
 export type SiteEvent = 'site-signed-in' | 'site-signed-out';
 
-/** How long a sign-out waits for the extension to hear it before leaving for /logout. */
-const TELL_MS = 1500;
+/**
+ * How long the site waits for the extension: a sign-out, before leaving for /logout; a sign-in,
+ * past the extension's own window-less sign-in (5 s at most), so its state is read after it.
+ */
+const TELL_MS: Record<SiteEvent, number> = { 'site-signed-out': 1500, 'site-signed-in': 7000 };
 
 /**
  * How long an extension may take to say hello, and to open a form: well past its own worst case
@@ -139,7 +142,7 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
       // Every trusted ID (a dev site trusts more than one); none may answer, and that is fine.
       // Never fails: a sign-in or sign-out here never waits on the extension's.
       const trusted = await ids().catch((): readonly string[] => []);
-      await Promise.all(trusted.map((id) => send(id, { type: event }, TELL_MS)));
+      await Promise.all(trusted.map((id) => send(id, { type: event }, TELL_MS[event])));
     },
     async autoApply(jobId, url) {
       const message = { type: 'auto-apply', jobId, url };

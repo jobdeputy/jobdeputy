@@ -182,8 +182,9 @@ export class Auth extends Construct {
     // the Essentials plan) is what lets each client set it, and lets the extension's Sign out
     // end the shared session too (a linked revoke). Each client still gets its own tokens and
     // scopes (decisions 0020, 0021, 0022).
+    let tracking: CfnResource | undefined;
     if (oauthClients.length > 0) {
-      const tracking = new CfnResource(this, 'SessionTracking', {
+      tracking = new CfnResource(this, 'SessionTracking', {
         type: 'AWS::Cognito::UserPoolSessionConfigurationAttachment',
         properties: {
           UserPoolId: this.userPool.userPoolId,
@@ -191,7 +192,9 @@ export class Auth extends Construct {
           TokenSession: { MaxPerUser: SESSIONS_PER_USER },
         },
       });
-      // One at a time (Cognito refuses concurrent changes to a pool's managed login).
+      // One at a time (Cognito refuses concurrent changes to a pool's managed login): after the
+      // clients, the domain and their look (below), then each client's setting in turn.
+      for (const { client } of oauthClients) tracking.node.addDependency(client);
       let previous: CfnResource = tracking;
       for (const { id, client } of oauthClients) {
         const sso = new CfnResource(this, `${id.replace(/Branding$/, '')}SsoSession`, {
@@ -231,6 +234,8 @@ export class Auth extends Construct {
         branding.node.addDependency(previous);
         previous = branding;
       }
+      // #120: session tracking (and so each client's setting) after the last of these.
+      tracking?.node.addDependency(previous);
     }
 
     // #74: higher limits for members; an admin adds a user by hand (runbook crawl-limits.md).

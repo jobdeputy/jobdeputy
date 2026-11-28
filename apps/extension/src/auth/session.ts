@@ -436,10 +436,16 @@ export function createAuth(deps: AuthDeps) {
      * Never past an account the API refused, never alongside another sign-in.
      */
     async siteSignedIn(): Promise<SilentOutcome> {
+      // The person's own sign-in decides (it may yet be cancelled), and an account the API
+      // refused waits for them: a Sign out here still sticks then.
+      if (signingIn) return 'none';
+      if ((await storage.get(REFUSED_BY_API)) === true) return 'none';
+      // One silent sign-in at a time: one already under way ends first (it may only have found
+      // the session here, so this one still follows the site's account).
+      await silently?.catch(() => undefined);
       await deps.marks.remove(SIGNED_OUT_HERE).catch(() => undefined);
       const before = await session();
       if (!before) return this.signInSilently();
-      // The person's own sign-in decides (it may yet be cancelled); one silent at a time.
       if (signingIn) return 'none';
       if (silently) return silently;
       const again = (async (): Promise<SilentOutcome> => {

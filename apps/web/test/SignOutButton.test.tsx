@@ -11,9 +11,10 @@ function renderSignOut(signOut?: () => Promise<void>) {
   const auth = createFakeAuth({ delay: 0 });
   const onSignedOut = vi.fn();
   const order: string[] = [];
+  const real = auth.signOut.bind(auth);
   vi.spyOn(auth, 'signOut').mockImplementation(async () => {
     order.push('signOut');
-    if (signOut) await signOut();
+    await (signOut ? signOut() : real());
   });
   const extension = {
     check: vi.fn(async () => ({ state: 'unsupported' }) as const),

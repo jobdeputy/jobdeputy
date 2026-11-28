@@ -1,6 +1,6 @@
 import { WEB_SCOPES, WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { readConfig } from '../config.ts';
-import { type Auth, AuthError, type SignInMode } from './types.ts';
+import { type Auth, AuthError, type FinishedSignIn, type SignInMode } from './types.ts';
 
 /**
  * Amplify, loaded only when needed (someone signs in, comes back from managed login, or a session
@@ -189,7 +189,7 @@ export const amplifyAuth: Auth = {
   },
 };
 
-let finishing: Promise<string> | undefined;
+let finishing: Promise<FinishedSignIn> | undefined;
 
 /** How long finishing waits for Amplify's code exchange before checking the session itself. */
 export const FINISH_LIMIT_MS = 30_000;
@@ -200,7 +200,7 @@ export const FINISH_LIMIT_MS = 30_000;
  * 5 minutes after leaving, too short for a new account's email code). An address with neither a
  * code nor an error has nothing to finish.
  */
-async function finish(): Promise<string> {
+async function finish(): Promise<FinishedSignIn> {
   const params = new URLSearchParams(window.location.search);
   // Refused or cancelled on managed login, or nothing came back: nothing to finish.
   if (!params.has('code')) throw new AuthError('sign-in-failed');
@@ -210,7 +210,8 @@ async function finish(): Promise<string> {
     const email = await within(configure().then(whoIs)).catch((error: unknown) => {
       throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
     });
-    if (email) return email;
+    // A session from before, not a sign-in made now.
+    if (email) return { email, fresh: false };
     throw new AuthError('sign-in-failed');
   }
   let stop = () => {};
@@ -233,7 +234,8 @@ async function finish(): Promise<string> {
     ]);
     if (said === 'failed') throw new AuthError('sign-in-failed');
     const email = await within(whoIs(auth));
-    if (email) return email;
+    // An exchange was under way on this page: a sign-in made now (slow ones too).
+    if (email) return { email, fresh: true };
     throw new AuthError('sign-in-failed');
   } catch (error) {
     throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });

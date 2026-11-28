@@ -41,8 +41,8 @@ export function App() {
     const found = returning
       ? session
           .finishSignIn()
-          .then((email) => {
-            finished = true;
+          .then(({ email, fresh }) => {
+            finished = fresh;
             return email;
           })
           .catch(async (error: unknown) => {
