@@ -907,18 +907,35 @@ export class JobRepository {
    * #125: changes which tailored résumé (`resume`) and cover letter (`letter`) an applied job
    * records it was sent with; a key left out stays, null records none. Each new version must
    * be the user's, ready, not being pruned, and the job's (a résumé its company's, a letter
-   * written for it). In one transaction: the job (if it is still as read), the old version's
+   * written for it). In one transaction: the job (still applied, and both versions recorded
+   * as read: a change to them meanwhile is a conflict, a stage move is not), the old version's
    * mark let go, the new one's added (both only while the version is not being pruned), and
-   * the audit entry. Needs the documents table.
+   * the audit entry. The job returned is read back after the write, so it is never stale.
+   * Needs the documents table.
    */
   async setSentWith(
     userId: string,
     jobId: string,
     change: { resume?: string | null; letter?: string | null },
     audit: AuditWrite,
-    /** Old versions found claimed by pruning at the write (never marked): let go of no mark. */
-    pruned: ReadonlySet<string> = new Set(),
   ): Promise<SentResult> {
+    // Old versions found claimed by pruning at the write (never marked): let go of no mark.
+    const pruned = new Set<string>();
+    for (let tries = 1; tries <= STAGE_GUARD_ATTEMPTS + 2; tries++) {
+      const result = await this.trySentWith(userId, jobId, change, audit, pruned);
+      if (!('skip' in result)) return result;
+      for (const id of result.skip) pruned.add(id);
+    }
+    throw new ConcurrentUpdateError('sent with');
+  }
+
+  private async trySentWith(
+    userId: string,
+    jobId: string,
+    change: { resume?: string | null; letter?: string | null },
+    audit: AuditWrite,
+    pruned: ReadonlySet<string>,
+  ): Promise<SentResult | { skip: string[] }> {
     const documents = this.options.documentsTable;
     if (!documents) throw new Error('setSentWith needs the documents table');
     const job = await this.getConsistent(userId, jobId);
@@ -930,15 +947,24 @@ export class JobRepository {
     } as const;
     const set: string[] = [];
     const remove: string[] = [];
-    // The stage as read too: the job returned is never stale (a stage moved meanwhile is a 409).
-    const conditions = ['attribute_exists(userId)', '#status = :status'];
-    const values: Record<string, unknown> = { ':status': job.status };
+    // Still applied (its stage may move meanwhile: that is no conflict here), and both versions
+    // as read, whichever this changes.
+    const conditions = ['attribute_exists(userId)', '#status <> :new'];
+    const values: Record<string, unknown> = { ':new': 'new' };
+    for (const field of ['resume', 'letter'] as const) {
+      const { attribute } = fields[field];
+      const was = job[attribute];
+      if (was === undefined) conditions.push(`attribute_not_exists(${attribute})`);
+      else {
+        conditions.push(`${attribute} = :was${field}`);
+        values[`:was${field}`] = was;
+      }
+    }
     const marks: {
       item: ReturnType<typeof versionMark>;
       added?: 'resume' | 'letter';
       old?: string;
     }[] = [];
-    const saved: Job = { ...job };
     for (const field of ['resume', 'letter'] as const) {
       const next = change[field];
       const { attribute, kind } = fields[field];
@@ -957,22 +983,12 @@ export class JobRepository {
         if (!fits) return { kind: 'invalid', field };
         set.push(`${attribute} = :${field}`);
         values[`:${field}`] = next;
-        saved[attribute] = next;
         marks.push({ item: versionMark(documents, userId, next, jobId, 'ADD'), added: field });
-      } else {
-        remove.push(attribute);
-        delete saved[attribute];
-      }
-      // As read: another change meanwhile makes this one a conflict.
-      if (was === undefined) conditions.push(`attribute_not_exists(${attribute})`);
-      else {
-        conditions.push(`${attribute} = :was${field}`);
-        values[`:was${field}`] = was;
+      } else remove.push(attribute);
+      if (was !== undefined && !pruned.has(was)) {
         // Let the old one go, if it is still there to hold a mark (one gone or being pruned
         // was never marked: applied before versions were).
-        const old = pruned.has(was)
-          ? undefined
-          : await versionFacts(this.client, documents, userId, was);
+        const old = await versionFacts(this.client, documents, userId, was);
         if (old && old.pruningAt === undefined) {
           marks.push({ item: versionMark(documents, userId, was, jobId, 'DELETE'), old: was });
         }
@@ -980,10 +996,8 @@ export class JobRepository {
     }
     if (set.length === 0 && remove.length === 0) return { kind: 'ok', job };
     const at = this.now();
-    const now = at.toISOString();
     set.push('updatedAt = :now');
-    values[':now'] = now;
-    saved.updatedAt = now;
+    values[':now'] = at.toISOString();
     try {
       await transactWrite(this.client, {
         TransactItems: [
@@ -1004,24 +1018,29 @@ export class JobRepository {
     } catch (error) {
       const codes = cancellationCodes(error);
       if (!codes?.includes('ConditionalCheckFailed')) throw error;
-      // A version chosen and pruned since its read (job and audit first, then the marks).
-      const lost = marks.find((m, i) => m.added && codes[2 + i] === 'ConditionalCheckFailed');
-      if (codes[0] !== 'ConditionalCheckFailed' && lost?.added) {
-        return { kind: 'invalid', field: lost.added };
+      const jobFailed = codes[0] === 'ConditionalCheckFailed';
+      // The job and audit first, then the marks.
+      const markFailed = (i: number) => codes[2 + i] === 'ConditionalCheckFailed';
+      if (!jobFailed) {
+        // A version chosen and pruned since its read: not the job's to record any more.
+        const lost = marks.find((m, i) => m.added && markFailed(i));
+        if (lost?.added) return { kind: 'invalid', field: lost.added };
+        // An old, never-marked version claimed by pruning since its read: nothing to let go
+        // of, so try again without its mark.
+        const claimed = marks.filter((m, i) => m.old && markFailed(i));
+        if (claimed.length > 0) return { skip: claimed.map((m) => m.old as string) };
+        // Only the audit entry's (never expected): not a change elsewhere.
+        throw error;
       }
-      // Only an old, never-marked version claimed by pruning since its read: nothing to let go
-      // of, so try again without its mark.
-      const claimed = marks.filter((m, i) => m.old && codes[2 + i] === 'ConditionalCheckFailed');
-      if (codes[0] !== 'ConditionalCheckFailed' && claimed.length > 0) {
-        // Each try skips one more of the job's (at most 2) old versions, so this ends.
-        const skip = new Set([...pruned, ...claimed.map((m) => m.old as string)]);
-        return this.setSentWith(userId, jobId, change, audit, skip);
-      }
-      // The job, or the old version, changed between the read and the write: say what it is now.
+      // What it was sent with changed (or it was undone) between the read and the write.
       const current = await this.getConsistent(userId, jobId);
-      return current ? { kind: 'conflict', job: current } : { kind: 'not-found' };
+      if (!current) return { kind: 'not-found' };
+      if (current.status === 'new') return { kind: 'not-applied', job: current };
+      return { kind: 'conflict', job: current };
     }
-    return { kind: 'ok', job: saved };
+    // As it is now (its stage may have moved meanwhile).
+    const now = await this.getConsistent(userId, jobId);
+    return now ? { kind: 'ok', job: now } : { kind: 'not-found' };
   }
 
   private async getConsistent(userId: string, jobId: string): Promise<Job | undefined> {
