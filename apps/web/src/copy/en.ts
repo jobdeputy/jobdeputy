@@ -937,6 +937,23 @@ export const en = {
   },
   /** The Résumés page: the files the deputy tailors from (#33). */
   resumesPage: {
+    /** #124: a ready résumé's Edit: the sections tailoring reads from it. */
+    edit: {
+      open: 'Edit',
+      title: 'Edit {title}',
+      line: 'The sections every tailored résumé is made from. Your file stays as it is: its download is still the original.',
+      loading: 'Loading your résumé',
+      loadFailed: 'Your résumé didn’t load.',
+      retry: 'Try again',
+      close: 'Close',
+      save: 'Save changes',
+      /** 409 not_structured: never tailored yet, so there are no sections to edit. */
+      notYet: 'Tailor a résumé once first: that reads this one into sections you can edit here.',
+      /** 409 structured_changed: saved in another tab meanwhile. */
+      changed: 'This résumé was changed elsewhere. Close this and open Edit again to see it.',
+      /** Read out once saved. */
+      saved: 'Your changes to {title} are saved. New tailored résumés are made from them.',
+    },
     eyebrow: 'Résumés',
     title: 'The résumés your deputy tailors from.',
     intro: 'Your deputy tailors each role from your default. Your originals never change.',

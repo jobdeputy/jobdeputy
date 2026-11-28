@@ -28,7 +28,11 @@ import {
   profileInput,
 } from '@jobdeputy/shared/profile';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
-import { createTailoringInput, editTailoringBody } from '@jobdeputy/shared/tailoring';
+import {
+  createTailoringInput,
+  editStructuredBody,
+  editTailoringBody,
+} from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
 
 /** Where the fake's upload forms point: nothing is sent anywhere. */
@@ -108,6 +112,11 @@ export function createFakeApi({
   const stages = new Map<string, Map<string, FakeStage>>();
   /** #51 PR C: each person's tailored résumés, newest first. */
   const tailorings = new Map<string, FakeTailoring[]>();
+  /** #124: résumés' edited structured copies, by document ID. */
+  const structuredCopies = new Map<
+    string,
+    { resume: StructuredResume; edited: boolean; savedAt: string }
+  >();
   /** #51 PR D3: each person's cover letters, newest first. */
   const letters = new Map<string, FakeLetter[]>();
   /** The order jobs were applied to in, to keep same-moment ones newest first. */
@@ -656,6 +665,41 @@ export function createFakeApi({
       }
       // #124: the user's own edit of a ready version: a new version, as the API makes it (its
       // scores the edited-from version's: the fake scores nothing itself).
+      // #124: a résumé's structured copy, made on the first Tailor (as the API: before one,
+      // 409 not_structured); its edit kept here, with when it was saved.
+      const structuredOf = /^\/me\/documents\/(\w+)\/structured$/.exec(path)?.[1];
+      if (structuredOf) {
+        const found = myDocuments.find((d) => d.view.documentId === structuredOf);
+        if (!found) throw new ApiError('not-found', { status: 404 });
+        if ((tailorings.get(me) ?? []).length === 0) {
+          throw new ApiError('conflict', { status: 409, code: 'not_structured' });
+        }
+        const copyOf = () =>
+          structuredCopies.get(structuredOf) ?? {
+            // The base résumé: no company of its own to name.
+            resume: {
+              ...fakeResume('', []),
+              summary: 'Backend engineer with 7 years building TypeScript services on AWS.',
+            },
+            edited: false,
+            savedAt: new Date(0).toISOString(),
+          };
+        if (method === 'GET') return copyOf() as T;
+        if (method === 'PUT') {
+          const checked = editStructuredBody.safeParse(body);
+          if (!checked.success) throw refused(checked.error.issues);
+          if (checked.data.savedAt !== copyOf().savedAt) {
+            throw new ApiError('conflict', { status: 409, code: 'structured_changed' });
+          }
+          const saved = {
+            resume: checked.data.resume,
+            edited: true,
+            savedAt: new Date(now()).toISOString(),
+          };
+          structuredCopies.set(structuredOf, saved);
+          return saved as T;
+        }
+      }
       const editOf = /^\/me\/tailorings\/(\w+)\/edits$/.exec(path)?.[1];
       if (editOf && method === 'POST') {
         const checked = editTailoringBody.safeParse(body);

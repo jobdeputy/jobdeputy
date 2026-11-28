@@ -41,7 +41,7 @@ const MAX = {
 } as const;
 
 /** What the form holds: the parts an edit may change, as typed. */
-interface Draft {
+export interface Draft {
   summary: string;
   /** `original`: the group's items as read, kept unless its field changes (an item may hold a comma). */
   skills: {
@@ -282,6 +282,7 @@ function EditorBody({
   onDone: () => void;
 }) {
   const api = useApi();
+  const submit = useVersionSubmit(version, company);
   // The same read as the preview's: a ready version never changes.
   const files = useQuery({
     queryKey: ['tailorings', 'resume', version.documentId],
@@ -309,9 +310,8 @@ function EditorBody({
     >
       {(data) =>
         data.resume ? (
-          <EditorForm
-            version={version}
-            company={company}
+          <ResumeForm
+            submit={submit}
             original={data.resume}
             pending={pending}
             setPending={setPending}
@@ -329,28 +329,73 @@ function EditorBody({
   );
 }
 
-function EditorForm({
-  version,
-  company,
+/**
+ * A tailored version's save (#124): a new version, followed in the pane like a run. Returns the
+ * words to say when it was refused, else nothing.
+ */
+function useVersionSubmit(version: Tailoring, company: string) {
+  const api = useApi();
+  const queries = useQueryClient();
+  /** When the monthly caps start again (the server's UTC month, as the free runs show it). */
+  const resetAt = () =>
+    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt;
+  return async (resume: StructuredResume): Promise<string | null> => {
+    try {
+      const { tailoring } = await editTailoring(api, version.documentId, resume);
+      // Shown at once and followed, as a Tailor click's run is.
+      queries.setQueryData<Tailorings>(tailoringsKey(version.companyKey), (was) =>
+        was ? { ...was, tailorings: [tailoring, ...was.tailorings] } : was,
+      );
+      return null;
+    } catch (failure) {
+      // The pane as the API has it now: a run started elsewhere, or a newer version.
+      void queries.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
+      const e = failure instanceof ApiError ? failure : undefined;
+      if (e?.code === 'tailoring_busy') return fill(text.busy, { company });
+      if (e?.code === 'edit_limit') {
+        const at = resetAt();
+        const max = String(TAILORING_EDITS_PER_MONTH);
+        return at
+          ? fill(text.limit, { max, date: momentHere(at) })
+          : fill(text.limitNoDate, { max });
+      }
+      if (e?.code === 'not_ready' || e?.kind === 'not-found') return text.notReady;
+      return refusalWords(failure);
+    }
+  };
+}
+
+/** The words for a save refused for no reason of its own: offline, invalid, or anything else. */
+export function refusalWords(failure: unknown): string {
+  const e = failure instanceof ApiError ? failure : undefined;
+  return e?.kind === 'offline' ? text.offline : e?.kind === 'invalid' ? text.invalid : text.failed;
+}
+
+/**
+ * #124: the résumé's section form (summary, skills, each entry's points), shared by the tailored
+ * version's editor and the base résumé's (Résumés). `submit` saves the edited résumé and returns
+ * the words to say when it was refused, else nothing; then `onDone`.
+ */
+export function ResumeForm({
   original,
   pending,
   setPending,
   kept,
   onDraft,
+  submit,
+  saveLabel = text.save,
   onDone,
 }: {
-  version: Tailoring;
-  company: string;
   original: StructuredResume;
   pending: boolean;
   setPending: (pending: boolean) => void;
   /** What was typed before the dialog last closed unsaved. */
   kept: Draft | undefined;
   onDraft: (draft: Draft) => void;
+  submit: (resume: StructuredResume) => Promise<string | null>;
+  saveLabel?: string;
   onDone: () => void;
 }) {
-  const api = useApi();
-  const queries = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
   // Every change also kept above the dialog, so closing it unsaved loses nothing.
   const keep = useRef(onDraft);
@@ -358,10 +403,6 @@ function EditorForm({
   useEffect(() => keep.current(draft), [draft]);
   const [error, setError] = useState<{ words: string; count: number } | null>(null);
   const say = (words: string) => setError((was) => ({ words, count: (was?.count ?? 0) + 1 }));
-
-  /** When the monthly caps start again (the server's UTC month, as the free runs show it). */
-  const resetAt = () =>
-    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -379,35 +420,9 @@ function EditorForm({
     setPending(true);
     setError(null);
     try {
-      const { tailoring } = await editTailoring(api, version.documentId, made.resume);
-      // Shown at once and followed, as a Tailor click's run is.
-      queries.setQueryData<Tailorings>(tailoringsKey(version.companyKey), (was) =>
-        was ? { ...was, tailorings: [tailoring, ...was.tailorings] } : was,
-      );
-      onDone();
-    } catch (failure) {
-      // The pane as the API has it now: a run started elsewhere, or a newer version.
-      void queries.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
-      const e = failure instanceof ApiError ? failure : undefined;
-      say(
-        e?.code === 'tailoring_busy'
-          ? fill(text.busy, { company })
-          : e?.code === 'edit_limit'
-            ? (() => {
-                const at = resetAt();
-                const max = String(TAILORING_EDITS_PER_MONTH);
-                return at
-                  ? fill(text.limit, { max, date: momentHere(at) })
-                  : fill(text.limitNoDate, { max });
-              })()
-            : e?.code === 'not_ready' || e?.kind === 'not-found'
-              ? text.notReady
-              : e?.kind === 'offline'
-                ? text.offline
-                : e?.kind === 'invalid'
-                  ? text.invalid
-                  : text.failed,
-      );
+      const refused = await submit(made.resume);
+      if (refused) say(refused);
+      else onDone();
     } finally {
       setPending(false);
     }
@@ -582,7 +597,7 @@ function EditorForm({
       </p>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" pending={pending} pendingLabel={text.saving}>
-          {text.save}
+          {saveLabel}
         </Button>
         <DialogClose asChild>
           <Button type="button" variant="outline" aria-disabled={pending}>

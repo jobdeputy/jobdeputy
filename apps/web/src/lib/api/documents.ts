@@ -6,6 +6,7 @@ import {
   type DocumentStatus,
   MAX_UPLOAD_BYTES,
 } from '@jobdeputy/shared/documents';
+import type { StructuredResume } from '@jobdeputy/shared/resume';
 import { useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, isFinal, type UploadForm, useApi } from './index.ts';
 
@@ -181,5 +182,34 @@ export function useDocument(initial: Document | null, checkEvery = CHECK_EVERY_M
     refetchInterval: ({ state }) => nextCheck(state, checkEvery),
     // Polled: a failed read is simply asked again on the next beat.
     retry: false,
+  });
+}
+
+/** #124: a base résumé's structured copy (made on its first Tailor), as the API gives it. */
+export interface StructuredCopy {
+  resume: StructuredResume;
+  edited: boolean;
+  /** Sent back with an edit: a save made since is a conflict, never overwritten. */
+  savedAt: string;
+}
+
+export const structuredKey = (documentId: string) =>
+  ['documents', 'structured', documentId] as const;
+
+/** #124: `GET /me/documents/{id}/structured` (409 `not_structured` before its first Tailor). */
+export function getStructured(api: ApiClient, documentId: string) {
+  return api.request<StructuredCopy>('GET', `/me/documents/${documentId}/structured`);
+}
+
+/** #124: `PUT /me/documents/{id}/structured`: the user's own edit (409 `structured_changed`). */
+export function saveStructured(
+  api: ApiClient,
+  documentId: string,
+  resume: StructuredResume,
+  savedAt: string,
+) {
+  return api.request<StructuredCopy>('PUT', `/me/documents/${documentId}/structured`, {
+    resume,
+    savedAt,
   });
 }

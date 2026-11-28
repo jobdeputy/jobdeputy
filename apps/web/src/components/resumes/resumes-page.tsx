@@ -20,6 +20,7 @@ import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { saveFile } from '@/lib/save-file.ts';
 import { cn } from '@/lib/utils.ts';
 import { AddResumes } from './add-resumes.tsx';
+import { BaseResumeEditButton } from './base-resume-editor.tsx';
 import { statusLine } from './document-status.ts';
 import { RenameSheet } from './rename-sheet.tsx';
 
@@ -32,6 +33,8 @@ interface RowHandlers {
   onDownload: (document: Document) => void;
   onRename: (document: Document, from: HTMLElement) => void;
   onDelete: (document: Document, from: HTMLElement) => void;
+  /** #124: a ready résumé's sections were edited: the words to read out. */
+  onEdited: (words: string) => void;
 }
 
 /**
@@ -388,6 +391,7 @@ export function ResumesPage({
               onDownload: download,
               onRename: openRename,
               onDelete: ask,
+              onEdited: say,
             }}
             onSent={sent}
             say={say}
@@ -610,6 +614,9 @@ function Row({
             {text.makeDefault}
             {named}
           </Button>
+        )}
+        {ready && (
+          <BaseResumeEditButton document={document} named={named} onSaved={handlers.onEdited} />
         )}
         {ready && (
           <Button
