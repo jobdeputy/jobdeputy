@@ -141,7 +141,7 @@ function setup(over: Partial<TailoringWorkerDeps> = {}, doc = version()) {
     saveCoverLetter: vi.fn(async () => {}),
     list: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     listLetters: vi.fn(async (): Promise<GeneratedDocument[]> => []),
-    deleteVersions: vi.fn(async () => {}),
+    deleteVersions: vi.fn(async (_userId: string, ids: string[]) => ids),
   };
   const documents = {
     get: vi.fn(async (): Promise<Document | undefined> => base()),
@@ -842,6 +842,28 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
     expect(calls(ctx.runs)).toEqual(['cover-letter', 'cover-letter', 'cover-letter']);
     expect(ctx.runs.saveLetterDraft).not.toHaveBeenCalled();
     expect(finished(ctx.runs).outcome).toMatchObject({ error: 'no_honest_draft', giveBack: false });
+  });
+
+  it('never deletes a version applied with, nor counts it; removes files only of deleted ones (#125)', async () => {
+    const { deps, runs } = setup();
+    const versions = Array.from({ length: 14 }, (_, i) =>
+      version({
+        documentId: `V${String(20 - i).padStart(25, '0')}`,
+        status: i === 0 ? 'processing' : 'ready',
+        ...(i === 2 || i === 13 ? { appliedJobIds: new Set(['job-1']) } : {}),
+      }),
+    );
+    runs.list.mockResolvedValueOnce(versions);
+    // The oldest unapplied one was applied with between the list and its delete: kept.
+    const oldest = versions[12]?.documentId as string;
+    runs.deleteVersions.mockImplementationOnce(async (_u: string, ids: string[]) =>
+      ids.filter((id) => id !== oldest),
+    );
+    await processRecord(record(), deps);
+    // 13 ended, 2 applied (one the oldest): the newest 10 unapplied are kept, so only the oldest
+    // unapplied one is a candidate, and the applied ones never are.
+    expect(runs.deleteVersions).toHaveBeenCalledWith(USER, [oldest]);
+    expect(deps.files.remove).not.toHaveBeenCalled();
   });
 
   it(`keeps the newest ${COVER_LETTER_VERSIONS_KEPT} ended letters of the job`, async () => {

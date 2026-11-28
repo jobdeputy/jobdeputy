@@ -1,5 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { BatchWriteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   type AiSource,
   type CoverLetter,
@@ -53,6 +53,11 @@ export interface GeneratedDocument {
   s3Key?: string;
   sizeBytes?: number;
   error?: TailoringError;
+  /**
+   * #125: the jobs the user applied to with this version (the jobs repository's stage change
+   * adds and removes them). Pruning never deletes a version that has any.
+   */
+  appliedJobIds?: Set<string>;
   createdAt: string;
   updatedAt: string;
   schemaVersion: 1;
@@ -785,19 +790,26 @@ export class TailoringRepository {
     }
   }
 
-  /** Deletes version items (their files are the caller's), 25 at a time. */
-  async deleteVersions(userId: string, documentIds: string[]): Promise<void> {
-    for (let i = 0; i < documentIds.length; i += 25) {
-      let requests = documentIds.slice(i, i + 25).map((documentId) => ({
-        DeleteRequest: { Key: { userId, documentId } },
-      }));
-      for (let round = 0; requests.length > 0 && round < 5; round++) {
-        const res = await this.client.send(
-          new BatchWriteCommand({ RequestItems: { [this.tables.documents]: requests } }),
+  /**
+   * Deletes version items (their files are the caller's), one conditional delete each: a
+   * version marked applied meanwhile (#125) is kept. Returns the ones deleted.
+   */
+  async deleteVersions(userId: string, documentIds: string[]): Promise<string[]> {
+    const deleted: string[] = [];
+    for (const documentId of documentIds) {
+      try {
+        await this.client.send(
+          new DeleteCommand({
+            TableName: this.tables.documents,
+            Key: { userId, documentId },
+            ConditionExpression: 'attribute_not_exists(appliedJobIds)',
+          }),
         );
-        requests = (res.UnprocessedItems?.[this.tables.documents] ?? []) as typeof requests;
+        deleted.push(documentId);
+      } catch (error) {
+        if (!isConditionFailure(error)) throw error;
       }
-      if (requests.length > 0) throw new Error('Could not delete old versions');
     }
+    return deleted;
   }
 }

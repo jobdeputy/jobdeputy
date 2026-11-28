@@ -148,7 +148,7 @@ describe('crawl pipeline (T06b)', () => {
     expect(api.flatMap((s) => [s.Action].flat()).some((a) => a.startsWith('s3:'))).toBe(false);
   });
 
-  it("lets the jobs API read the jobs it shows, and change only a job, its audit entry, and its company's applications (T07b, #49, #52)", () => {
+  it("lets the jobs API read the jobs it shows, and change only a job, its audit entry, its company's applications, and its versions' applied mark (T07b, #49, #52, #125)", () => {
     const jobs = statementsFor('JobsApiFn');
     const dynamo = jobs.filter((s) => [s.Action].flat().some((a) => a.startsWith('dynamodb:')));
     expect(dynamo.flatMap((s) => [s.Action].flat()).sort()).toEqual([
@@ -162,6 +162,7 @@ describe('crawl pipeline (T06b)', () => {
       'dynamodb:Query',
       'dynamodb:Query',
       'dynamodb:UpdateItem',
+      'dynamodb:UpdateItem',
     ]);
     expect(actionsOn(jobs, 'JobsTable')).toEqual([
       'dynamodb:BatchGetItem',
@@ -172,6 +173,8 @@ describe('crawl pipeline (T06b)', () => {
     // #52: the stage change's audit entry, and the account-deletion marker (read only).
     expect(actionsOn(jobs, 'AuditTable')).toEqual(['dynamodb:PutItem']);
     expect(actionsOn(jobs, 'UsersTable')).toEqual(['dynamodb:GetItem']);
+    // #125: the stage change marks the tailored versions it records; never reads or deletes one.
+    expect(actionsOn(jobs, 'DocumentsTable')).toEqual(['dynamodb:UpdateItem']);
     // #52 PR E: the company's applications (`APPLIED#`), read, then replaced in the stage's
     // transaction; Matches queries them.
     expect(actionsOn(jobs, 'UsageTable')).toEqual([

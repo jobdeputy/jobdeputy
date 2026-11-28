@@ -690,6 +690,134 @@ describe('JobRepository.setStage (#52)', () => {
     });
   });
 
+  describe('marking the versions it records (#125)', () => {
+    const marked = (c: DynamoDBDocumentClient) =>
+      new JobRepository(c, 'Jobs', () => NOW, { documentsTable: 'Documents' });
+    const transactions = (send: ReturnType<typeof client>['send']) =>
+      send.mock.calls
+        .map((x) => x[0])
+        .filter((x): x is TransactWriteCommand => x instanceof TransactWriteCommand);
+    const mark = (documentId: string, op: 'ADD' | 'DELETE') => ({
+      Update: {
+        TableName: 'Documents',
+        Key: { userId: USER, documentId },
+        UpdateExpression: `${op} appliedJobIds :job`,
+        ConditionExpression: 'attribute_exists(documentId)',
+        ExpressionAttributeValues: { ':job': new Set([J]) },
+      },
+    });
+    const job = {
+      jobId: J,
+      status: 'new',
+      companyKey: 'greenhouse:acme',
+      materials: { resumeDocumentId: 'R1', coverLetterDocumentId: 'L1' },
+    };
+
+    it('applying records the résumé and cover letter and marks both, after the guard', async () => {
+      const { c, send } = store([job]);
+      const guardItem = { Put: { TableName: 'Usage', Item: { sk: 'APPLIED#greenhouse:acme' } } };
+      const r = await marked(c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+        { check: async () => ({ item: guardItem }) },
+      );
+      expect(r).toMatchObject({
+        kind: 'ok',
+        job: { appliedResumeId: 'R1', appliedCoverLetterId: 'L1' },
+      });
+      const [tx] = transactions(send);
+      const items = tx?.input.TransactItems ?? [];
+      expect(items[0]?.Update?.UpdateExpression).toBe(
+        'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedResumeId = :resume, appliedCoverLetterId = :letter REMOVE #ttl',
+      );
+      expect(items[0]?.Update?.ExpressionAttributeValues).toMatchObject({
+        ':resume': 'R1',
+        ':letter': 'L1',
+      });
+      expect(items[2]).toEqual(guardItem);
+      expect(items.slice(3)).toEqual([mark('R1', 'ADD'), mark('L1', 'ADD')]);
+    });
+
+    it('a version pruned between the read and the write is left out on the next try', async () => {
+      let tries = 0;
+      const { c, send } = store([job], () => {
+        if (tries++ > 0) return {};
+        // Job, audit, then the two marks (no guard): the résumé's mark found no version.
+        throw Object.assign(new Error('cancelled'), {
+          name: 'TransactionCanceledException',
+          CancellationReasons: [
+            { Code: 'None' },
+            { Code: 'None' },
+            { Code: 'ConditionalCheckFailed' },
+            { Code: 'None' },
+          ],
+        });
+      });
+      const r = await marked(c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+      );
+      expect(r.kind).toBe('ok');
+      if (r.kind !== 'ok') return;
+      expect(r.job.appliedResumeId).toBeUndefined();
+      expect(r.job.appliedCoverLetterId).toBe('L1');
+      const [, second] = transactions(send);
+      const items = second?.input.TransactItems ?? [];
+      expect(items[0]?.Update?.UpdateExpression).not.toContain('appliedResumeId');
+      expect(items.slice(2)).toEqual([mark('L1', 'ADD')]);
+    });
+
+    it('undoing an apply removes both and lets the versions go', async () => {
+      const { c, send } = store([
+        { ...job, status: 'applied', appliedResumeId: 'R1', appliedCoverLetterId: 'L1' },
+      ]);
+      const r = await marked(c).setStage(
+        USER,
+        J,
+        { stage: 'new', from: 'applied' },
+        audit,
+        async () => 9,
+      );
+      expect(r.kind).toBe('ok');
+      if (r.kind !== 'ok') return;
+      expect(r.job).not.toHaveProperty('appliedResumeId');
+      expect(r.job).not.toHaveProperty('appliedCoverLetterId');
+      const [tx] = transactions(send);
+      const items = tx?.input.TransactItems ?? [];
+      expect(items[0]?.Update?.UpdateExpression).toBe(
+        'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
+      );
+      expect(items.slice(2)).toEqual([mark('R1', 'DELETE'), mark('L1', 'DELETE')]);
+    });
+
+    it('a later stage marks nothing; a job with no versions marks nothing', async () => {
+      const later = store([{ ...job, status: 'applied', appliedResumeId: 'R1' }]);
+      await marked(later.c).setStage(
+        USER,
+        J,
+        { stage: 'interviewing', from: 'applied' },
+        audit,
+        async () => 9,
+      );
+      expect(transactions(later.send)[0]?.input.TransactItems).toHaveLength(2);
+      const bare = store([{ jobId: J, status: 'new' }]);
+      await marked(bare.c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+      );
+      expect(transactions(bare.send)[0]?.input.TransactItems).toHaveLength(2);
+    });
+  });
+
   describe('with the company cooldown (PR E)', () => {
     const guardItem = { Put: { TableName: 'Usage', Item: { sk: 'APPLIED#greenhouse:acme' } } };
     const guard = (checks: StageGuardCheck[]) => {
@@ -841,7 +969,7 @@ describe('JobRepository.setStage (#52)', () => {
     await repo(undo.c).setStage(USER, J, { stage: 'new', from: 'applied' }, audit, async () => 999);
     const u = update(undo.send);
     expect(u?.UpdateExpression).toBe(
-      'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId',
+      'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
     );
     // An undo is refused if a crawl closed, opened, hid, or showed the job since the read.
     expect(u?.ConditionExpression).toBe(
@@ -866,7 +994,7 @@ describe('JobRepository.setStage (#52)', () => {
       );
       const u = update(undo.send);
       expect(u?.UpdateExpression).toBe(
-        'SET #status = :stage, stageAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :expires) REMOVE appliedAt, appliedResumeId',
+        'SET #status = :stage, stageAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :expires) REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
       );
       expect(u?.ExpressionAttributeNames).toMatchObject({ '#status': 'status', '#ttl': 'ttl' });
       expect(u?.ConditionExpression).toMatch(

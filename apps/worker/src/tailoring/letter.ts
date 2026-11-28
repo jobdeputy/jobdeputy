@@ -234,17 +234,20 @@ async function prune(userId: string, jobId: string, deps: TailoringWorkerDeps) {
   const ended = (await deps.runs.listLetters(userId, jobId)).filter(
     (v) => v.status === 'ready' || v.status === 'failed',
   );
-  const old = ended.slice(COVER_LETTER_VERSIONS_KEPT);
+  // #125: a version the user applied with is never deleted, and does not count toward the cap.
+  const old = ended.filter((v) => !v.appliedJobIds?.size).slice(COVER_LETTER_VERSIONS_KEPT);
   if (old.length === 0) return;
-  await deps.files.remove(
-    old.flatMap((v) => {
-      const keys = coverLetterKeys(userId, v.documentId);
-      return [keys.json, keys.pdf, keys.docx];
-    }),
-  );
-  await deps.runs.deleteVersions(
+  // The items first, each only if still not applied: a file is removed only with its item.
+  const deleted = await deps.runs.deleteVersions(
     userId,
     old.map((v) => v.documentId),
   );
-  logger.info('Old letters deleted', { jobId, count: old.length });
+  if (deleted.length === 0) return;
+  await deps.files.remove(
+    deleted.flatMap((documentId) => {
+      const keys = coverLetterKeys(userId, documentId);
+      return [keys.json, keys.pdf, keys.docx];
+    }),
+  );
+  logger.info('Old letters deleted', { jobId, count: deleted.length });
 }

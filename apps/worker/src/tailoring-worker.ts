@@ -325,19 +325,22 @@ async function prune(userId: string, companyKey: string, deps: TailoringWorkerDe
   const ended = (await deps.runs.list(userId, companyKey)).filter(
     (v) => v.status === 'ready' || v.status === 'failed',
   );
-  const old = ended.slice(TAILORING_VERSIONS_KEPT);
+  // #125: a version the user applied with is never deleted, and does not count toward the cap.
+  const old = ended.filter((v) => !v.appliedJobIds?.size).slice(TAILORING_VERSIONS_KEPT);
   if (old.length === 0) return;
-  await deps.files.remove(
-    old.flatMap((v) => {
-      const keys = tailoringKeys(userId, v.documentId);
-      return [keys.json, keys.pdf, keys.docx];
-    }),
-  );
-  await deps.runs.deleteVersions(
+  // The items first, each only if still not applied: a file is removed only with its item.
+  const deleted = await deps.runs.deleteVersions(
     userId,
     old.map((v) => v.documentId),
   );
-  logger.info('Old versions deleted', { companyKey, count: old.length });
+  if (deleted.length === 0) return;
+  await deps.files.remove(
+    deleted.flatMap((documentId) => {
+      const keys = tailoringKeys(userId, documentId);
+      return [keys.json, keys.pdf, keys.docx];
+    }),
+  );
+  logger.info('Old versions deleted', { companyKey, count: deleted.length });
 }
 
 function queueUrlFromArn(arn: string): string {

@@ -605,7 +605,12 @@ describe('GET /me/matches (#52)', () => {
 });
 
 describe('GET /me/applications (#52)', () => {
-  const applied = job({ status: 'interviewing', appliedAt: '2026-10-01T00:00:00.000Z' });
+  const applied = job({
+    status: 'interviewing',
+    appliedAt: '2026-10-01T00:00:00.000Z',
+    appliedResumeId: 'R1',
+    appliedCoverLetterId: 'L1',
+  });
   const cursorOf = (v: unknown) => Buffer.from(JSON.stringify(v)).toString('base64url');
 
   it('pages the applied jobs newest first, with an opaque cursor', async () => {
@@ -617,7 +622,13 @@ describe('GET /me/applications (#52)', () => {
       d,
     );
     const body = JSON.parse(res.body as string);
-    expect(body.jobs[0]).toMatchObject({ status: 'interviewing', appliedAt: next.appliedAt });
+    // #125: and the résumé and cover letter used.
+    expect(body.jobs[0]).toMatchObject({
+      status: 'interviewing',
+      appliedAt: next.appliedAt,
+      appliedResumeId: 'R1',
+      appliedCoverLetterId: 'L1',
+    });
     expect(body.jobs[0].description).toBeUndefined();
     expect(body.nextCursor).toBe(cursorOf(next));
     expect(listApplied).toHaveBeenCalledWith('user-a', 2, undefined);

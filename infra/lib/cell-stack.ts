@@ -740,6 +740,7 @@ export class CellStack extends Stack {
       removalPolicy,
       environment: {
         JOBS_TABLE_NAME: jobsTable.tableName,
+        DOCUMENTS_TABLE_NAME: documentsTable.tableName,
         USAGE_TABLE_NAME: usageTable.tableName,
         PREFERENCES_TABLE_NAME: preferencesTable.tableName,
         CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
@@ -767,6 +768,9 @@ export class CellStack extends Stack {
     auditTable.grant(jobsApi.fn, 'dynamodb:PutItem');
     usageTable.grant(jobsApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:PutItem');
     preferencesTable.grant(jobsApi.fn, 'dynamodb:GetItem');
+    // #125: the stage change also marks the tailored versions it records (UpdateItem in the
+    // same transaction), so pruning keeps them. It never reads or deletes a document.
+    documentsTable.grant(jobsApi.fn, 'dynamodb:UpdateItem');
     jobsApi.fn.addToRolePolicy(
       new PolicyStatement({ actions: ['ssm:GetParameter'], resources: [crawlLimits.parameterArn] }),
     );
