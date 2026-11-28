@@ -1,6 +1,11 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { APPLIED_INDEX, JOB_SUMMARY_FIELDS, type JobStage } from '@jobdeputy/shared';
+import {
+  APPLIED_INDEX,
+  JOB_SUMMARY_FIELDS,
+  type JobStage,
+  VERSION_FACT_FIELDS,
+} from '@jobdeputy/shared';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { isConditionFailure } from './client.js';
 import type { StageGuard } from './company-applications-repository.js';
@@ -190,6 +195,28 @@ export interface SaveStats {
   /** Stored before, and what the user reads changed. */
   updated: number;
 }
+
+/** #125: what may be read of a tailored version to record it (`VERSION_FACT_FIELDS`). */
+export interface VersionFacts {
+  documentId: string;
+  origin?: string;
+  kind?: string;
+  status?: string;
+  companyKey?: string;
+  jobIds?: string[];
+  pruningAt?: string;
+}
+
+/** #125: the result of changing what an applied job was sent with. */
+export type SentResult =
+  | { kind: 'ok'; job: Job }
+  | { kind: 'not-found' }
+  /** Not applied to (stage `new`): nothing was sent. */
+  | { kind: 'not-applied'; job: Job }
+  /** That version can't be recorded for this job: not the user's, not ready, another company's. */
+  | { kind: 'invalid'; field: 'resume' | 'letter' }
+  /** Changed meanwhile (the job, or a version pruned): the job as it is now. */
+  | { kind: 'conflict'; job: Job };
 
 /** #52: the result of a stage change; `conflict` carries the job as it is now. */
 export type StageResult =
@@ -882,6 +909,124 @@ export class JobRepository {
     }
     // Written exactly as read plus this change (the condition held): no read back needed.
     return { kind: 'ok', job: saved };
+  }
+
+  /**
+   * #125: changes which tailored résumé (`resume`) and cover letter (`letter`) an applied job
+   * records it was sent with; a key left out stays, null records none. Each new version must
+   * be the user's, ready, not being pruned, and the job's (a résumé its company's, a letter
+   * written for it). In one transaction: the job (if it is still as read), the old version's
+   * mark let go, the new one's added (both only while the version is not being pruned), and
+   * the audit entry. Needs the documents table.
+   */
+  async setSentWith(
+    userId: string,
+    jobId: string,
+    change: { resume?: string | null; letter?: string | null },
+    audit: AuditWrite,
+  ): Promise<SentResult> {
+    const documents = this.options.documentsTable;
+    if (!documents) throw new Error('setSentWith needs the documents table');
+    const job = await this.getConsistent(userId, jobId);
+    if (!job) return { kind: 'not-found' };
+    if (job.status === 'new') return { kind: 'not-applied', job };
+    const fields = {
+      resume: { attribute: 'appliedResumeId', kind: 'resume' },
+      letter: { attribute: 'appliedCoverLetterId', kind: 'cover_letter' },
+    } as const;
+    const set: string[] = [];
+    const remove: string[] = [];
+    const conditions = ['attribute_exists(userId)', '#status = :status'];
+    const values: Record<string, unknown> = { ':status': job.status };
+    const marks: ReturnType<typeof versionMark>[] = [];
+    const saved: Job = { ...job };
+    for (const field of ['resume', 'letter'] as const) {
+      const next = change[field];
+      const { attribute, kind } = fields[field];
+      const was = job[attribute];
+      if (next === undefined || next === (was ?? null)) continue;
+      if (next !== null) {
+        const facts = await this.versionFacts(userId, next);
+        const fits =
+          facts?.origin === 'generated' &&
+          facts.kind === kind &&
+          facts.status === 'ready' &&
+          facts.pruningAt === undefined &&
+          (field === 'resume'
+            ? facts.companyKey === job.companyKey
+            : (facts.jobIds ?? []).includes(jobId));
+        if (!fits) return { kind: 'invalid', field };
+        set.push(`${attribute} = :${field}`);
+        values[`:${field}`] = next;
+        saved[attribute] = next;
+        marks.push(versionMark(documents, userId, next, jobId, 'ADD'));
+      } else {
+        remove.push(attribute);
+        delete saved[attribute];
+      }
+      // As read: another change meanwhile makes this one a conflict.
+      if (was === undefined) conditions.push(`attribute_not_exists(${attribute})`);
+      else {
+        conditions.push(`${attribute} = :was${field}`);
+        values[`:was${field}`] = was;
+        // Let the old one go, if it is still there to hold a mark (one gone or being pruned
+        // was never marked: applied before versions were).
+        const old = await this.versionFacts(userId, was);
+        if (old && old.pruningAt === undefined) {
+          marks.push(versionMark(documents, userId, was, jobId, 'DELETE'));
+        }
+      }
+    }
+    if (set.length === 0 && remove.length === 0) return { kind: 'ok', job };
+    const at = this.now();
+    const now = at.toISOString();
+    set.push('updatedAt = :now');
+    values[':now'] = now;
+    saved.updatedAt = now;
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.table,
+              Key: { userId, jobId },
+              UpdateExpression: `SET ${set.join(', ')}${remove.length ? ` REMOVE ${remove.join(', ')}` : ''}`,
+              ConditionExpression: conditions.join(' AND '),
+              ExpressionAttributeNames: { '#status': 'status' },
+              ExpressionAttributeValues: values,
+            },
+          },
+          auditPut(audit, userId, at),
+          ...marks,
+        ],
+      });
+    } catch (error) {
+      if (!cancellationCodes(error)?.includes('ConditionalCheckFailed')) throw error;
+      // The job, or a version, changed between the read and the write: say what it is now.
+      const current = await this.getConsistent(userId, jobId);
+      return current ? { kind: 'conflict', job: current } : { kind: 'not-found' };
+    }
+    return { kind: 'ok', job: saved };
+  }
+
+  /** #125: what may be read of a version to record it (a projection IAM enforces). */
+  private async versionFacts(
+    userId: string,
+    documentId: string,
+  ): Promise<VersionFacts | undefined> {
+    const names = Object.fromEntries(VERSION_FACT_FIELDS.map((field, i) => [`#v${i}`, field]));
+    const res = await this.client.send(
+      new GetCommand({
+        TableName: this.options.documentsTable,
+        Key: { userId, documentId },
+        ProjectionExpression: Object.keys(names).join(', '),
+        ExpressionAttributeNames: names,
+        ConsistentRead: true,
+      }),
+    );
+    if (!res.Item) return undefined;
+    const item = res.Item as VersionFacts & { jobIds?: string[] | Set<string> };
+    return { ...item, jobIds: item.jobIds ? [...item.jobIds] : [] };
   }
 
   private async getConsistent(userId: string, jobId: string): Promise<Job | undefined> {

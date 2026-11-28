@@ -1,4 +1,5 @@
 import { z } from 'zod';
+import { documentId } from './documents.js';
 
 /**
  * #52: a job's stage (`jobs.status`). Matches shows `new` jobs; Applications shows the rest.
@@ -36,6 +37,36 @@ export const jobStageBody = z
     message: 'Only an applied job can go back to new',
     path: ['stage'],
   });
+
+/**
+ * #125: `PUT /me/jobs/{jobId}/sent`: change which tailored résumé and cover letter an applied
+ * job records it was sent with (recorded on applying, the job's newest then). A key left out
+ * stays as it is; null records none.
+ */
+export const sentWithBody = z
+  .strictObject({
+    resumeDocumentId: documentId.nullable().optional(),
+    coverLetterDocumentId: documentId.nullable().optional(),
+  })
+  .refine((b) => b.resumeDocumentId !== undefined || b.coverLetterDocumentId !== undefined, {
+    message: 'Say what to change',
+  });
+export type SentWithBody = z.infer<typeof sentWithBody>;
+
+/**
+ * #125: what the jobs API may read of a tailored version (IAM limits its read to these): enough
+ * to check that a version may be recorded for a job.
+ */
+export const VERSION_FACT_FIELDS = [
+  'userId',
+  'documentId',
+  'origin',
+  'kind',
+  'status',
+  'companyKey',
+  'jobIds',
+  'pruningAt',
+] as const;
 
 /**
  * #52 PR E (0013): by default, 3 applications to one company in a rolling 30 days start a

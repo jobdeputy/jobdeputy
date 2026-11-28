@@ -3,6 +3,7 @@ import type {
   CompanyShown,
   CrawlSettings,
   Job,
+  SentResult,
   StageGuard,
   StageResult,
 } from '@jobdeputy/db';
@@ -75,6 +76,12 @@ function deps(
     get: vi.fn(async (): Promise<Job | undefined> => job()),
     getSummaries: vi.fn(async (): Promise<Job[]> => []),
     setStage: vi.fn(async (): Promise<StageResult> => ({ kind: 'ok', job: job() })),
+    setSentWith: vi.fn(
+      async (): Promise<SentResult> => ({
+        kind: 'ok',
+        job: job({ status: 'applied', appliedResumeId: 'R1' }),
+      }),
+    ),
     listApplied: vi.fn(
       async (): Promise<{ items: Job[]; next?: AppliedCursor }> => ({
         items: [],
@@ -654,6 +661,87 @@ describe('GET /me/applications (#52)', () => {
       );
       expect(res.statusCode, JSON.stringify(query)).toBe(400);
     }
+  });
+});
+
+describe('PUT /me/jobs/{jobId}/sent (#125)', () => {
+  const R2 = '01JZZZZZZZZZZZZZZZZZZZZZR2';
+  const put = (body: unknown, d = deps(), scope = WEB_SCOPE) =>
+    route(
+      event(
+        'PUT /me/jobs/{jobId}/sent',
+        {
+          pathParameters: { jobId: J1 },
+          body: typeof body === 'string' ? body : JSON.stringify(body),
+        },
+        'user-a',
+        scope,
+      ),
+      d,
+    );
+
+  it('changes what the job was sent with, audited without the files', async () => {
+    const d = deps();
+    const res = await put({ resumeDocumentId: R2, coverLetterDocumentId: null }, d);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body as string)).toMatchObject({ appliedResumeId: 'R1' });
+    expect(d.repo.setSentWith).toHaveBeenCalledWith(
+      'user-a',
+      J1,
+      { resume: R2, letter: null },
+      expect.objectContaining({
+        entry: expect.objectContaining({
+          name: 'job.sent_changed',
+          detail: { resume: R2, letter: 'none' },
+        }),
+      }),
+    );
+    // Only the keys given: one left out stays as it is.
+    await put({ coverLetterDocumentId: R2 }, d);
+    expect(d.repo.setSentWith).toHaveBeenLastCalledWith(
+      'user-a',
+      J1,
+      { letter: R2 },
+      expect.anything(),
+    );
+  });
+
+  it('400 for a body with nothing to change, a bad ID, or extra keys', async () => {
+    for (const body of [{}, { resumeDocumentId: 'nope' }, { resumeDocumentId: R2, x: 1 }, 'nope']) {
+      const d = deps();
+      expect((await put(body, d)).statusCode).toBe(400);
+      expect(d.repo.setSentWith).not.toHaveBeenCalled();
+    }
+  });
+
+  it('says why a change is refused', async () => {
+    const answers: [SentResult, number, string | undefined][] = [
+      [{ kind: 'not-found' }, 404, undefined],
+      [{ kind: 'not-applied', job: job() }, 409, 'not-applied'],
+      [{ kind: 'invalid', field: 'resume' }, 400, 'invalid-version'],
+      [{ kind: 'conflict', job: job({ status: 'applied' }) }, 409, 'sent-changed'],
+    ];
+    for (const [answer, status, code] of answers) {
+      const res = await put(
+        { resumeDocumentId: R2 },
+        deps({ setSentWith: vi.fn(async () => answer) }),
+      );
+      expect(res.statusCode).toBe(status);
+      if (code) expect(JSON.parse(res.body as string).code).toBe(code);
+    }
+    const invalid = await put(
+      { coverLetterDocumentId: R2 },
+      deps({
+        setSentWith: vi.fn(async (): Promise<SentResult> => ({ kind: 'invalid', field: 'letter' })),
+      }),
+    );
+    expect(JSON.parse(invalid.body as string)).toMatchObject({ field: 'coverLetterDocumentId' });
+  });
+
+  it("403 for the extension's token: the web app's change only", async () => {
+    const d = deps();
+    expect((await put({ resumeDocumentId: null }, d, EXTENSION_SCOPE)).statusCode).toBe(403);
+    expect(d.repo.setSentWith).not.toHaveBeenCalled();
   });
 });
 
