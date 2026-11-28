@@ -723,18 +723,18 @@ export class JobRepository {
     guard?: StageGuard,
   ): Promise<StageResult> {
     // #125: versions found gone at the write (pruned between the read and the write): the
-    // next try records and marks the others only.
+    // next try records and marks the others only. Not counted as guard tries: each such try
+    // leaves out at least one more of the job's (at most 2) versions, so it ends.
     const gone = new Set<string>();
-    for (let attempt = 1; ; attempt++) {
+    for (let guardTries = 1; ; ) {
       const result = await this.trySetStage(userId, jobId, change, audit, expiresAt, guard, gone);
       if (result === 'guard-changed') {
         // The company's applications changed between the read and the write: read again.
-        if (attempt >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('stage guard');
+        if (guardTries++ >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('stage guard');
         continue;
       }
       if (typeof result === 'object' && 'gone' in result) {
         for (const id of result.gone) gone.add(id);
-        if (attempt >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('applied versions');
         continue;
       }
       return result;

@@ -769,8 +769,20 @@ export class CellStack extends Stack {
     usageTable.grant(jobsApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:PutItem');
     preferencesTable.grant(jobsApi.fn, 'dynamodb:GetItem');
     // #125: the stage change also marks the tailored versions it records (UpdateItem in the
-    // same transaction), so pruning keeps them. It never reads or deletes a document.
-    documentsTable.grant(jobsApi.fn, 'dynamodb:UpdateItem');
+    // same transaction), so pruning keeps them. Only that set (`appliedJobIds`), returning
+    // nothing: it never reads, deletes, or otherwise changes a document.
+    jobsApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [documentsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds'],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
     jobsApi.fn.addToRolePolicy(
       new PolicyStatement({ actions: ['ssm:GetParameter'], resources: [crawlLimits.parameterArn] }),
     );

@@ -8,7 +8,7 @@ const t = Template.fromStack(
   buildApp({ stage: 'dev', env: {} }).node.findChild('jobdeputy-dev-iad') as never,
 );
 
-type Statement = { Action: string | string[]; Resource: unknown };
+type Statement = { Action: string | string[]; Resource: unknown; Condition?: unknown };
 function statementsFor(logicalIdPrefix: string): Statement[] {
   const policies = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([id]) =>
     id.startsWith(logicalIdPrefix),
@@ -175,6 +175,13 @@ describe('crawl pipeline (T06b)', () => {
     expect(actionsOn(jobs, 'UsersTable')).toEqual(['dynamodb:GetItem']);
     // #125: the stage change marks the tailored versions it records; never reads or deletes one.
     expect(actionsOn(jobs, 'DocumentsTable')).toEqual(['dynamodb:UpdateItem']);
+    const marks = jobs.find((s) => JSON.stringify(s.Resource).includes('DocumentsTable'));
+    expect(marks?.Condition).toEqual({
+      'ForAllValues:StringEquals': {
+        'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds'],
+      },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
     // #52 PR E: the company's applications (`APPLIED#`), read, then replaced in the stage's
     // transaction; Matches queries them.
     expect(actionsOn(jobs, 'UsageTable')).toEqual([

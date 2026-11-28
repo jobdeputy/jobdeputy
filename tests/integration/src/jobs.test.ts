@@ -1,5 +1,10 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { scopesFromClaim } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -298,10 +303,74 @@ describe('jobs (deployed)', () => {
         { timeoutMs: 30_000, intervalMs: 1_000 },
       );
 
+    // #125: the job's tailored résumé and cover letter (seeded: a real run is tailoring's
+    // test). Applying records both and marks them in the same transaction (IAM on real AWS).
+    const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
+    const userId = userIdOf(token);
+    const documents = `${stackName()}-documents`;
+    const versions = { resume: '01JZZZZZZZZZZZZZZZZZZZZZR1', letter: '01JZZZZZZZZZZZZZZZZZZZZZL1' };
+    const now = new Date().toISOString();
+    for (const [kind, documentId] of [
+      ['resume', versions.resume],
+      ['cover_letter', versions.letter],
+    ] as const) {
+      await db.send(
+        new PutCommand({
+          TableName: documents,
+          Item: {
+            userId,
+            documentId,
+            type: 'document',
+            kind,
+            origin: 'generated',
+            status: 'ready',
+            title: 'Seeded version',
+            companyKey: backend.companyKey,
+            jobIds: [backend.jobId],
+            baseDocumentId: '01JZZZZZZZZZZZZZZZZZZZZZB1',
+            aiSource: 'platform',
+            platformRun: true,
+            tailoring: { calls: 0, attempts: 1 },
+            createdAt: now,
+            updatedAt: now,
+            schemaVersion: 1,
+          },
+        }),
+      );
+    }
+    await db.send(
+      new UpdateCommand({
+        TableName: `${stackName()}-jobs`,
+        Key: { userId, jobId: backend.jobId },
+        UpdateExpression: 'SET materials = :m',
+        ExpressionAttributeValues: {
+          ':m': { resumeDocumentId: versions.resume, coverLetterDocumentId: versions.letter },
+        },
+      }),
+    );
+    const marks = async () =>
+      Promise.all(
+        [versions.resume, versions.letter].map(async (documentId) => {
+          const res = await db.send(
+            new GetCommand({
+              TableName: documents,
+              Key: { userId, documentId },
+              ConsistentRead: true,
+            }),
+          );
+          return res.Item?.appliedJobIds ? [...res.Item.appliedJobIds] : undefined;
+        }),
+      );
+
     const applied = await stage('applied', 'new');
     expect(applied.status, JSON.stringify(applied.body)).toBe(200);
-    expect(applied.body).toMatchObject({ status: 'applied' });
+    expect(applied.body).toMatchObject({
+      status: 'applied',
+      appliedResumeId: versions.resume,
+      appliedCoverLetterId: versions.letter,
+    });
     expect(applied.body.appliedAt).toBe(applied.body.stageAt);
+    expect(await marks()).toEqual([[backend.jobId], [backend.jobId]]);
     // PR E: the apply also wrote the company's cooldown item in the same transaction (IAM and
     // the three-table transaction on real AWS); one application is under the limit.
     const after = (await callApi(api, 'GET', 'me/matches', token)).body;
@@ -343,6 +412,10 @@ describe('jobs (deployed)', () => {
     const undone = await stage('new', 'applied');
     expect(undone.body.status).toBe('new');
     expect(undone.body).not.toHaveProperty('appliedAt');
+    // #125: and lets the versions go (pruning may delete them again).
+    expect(undone.body).not.toHaveProperty('appliedResumeId');
+    expect(undone.body).not.toHaveProperty('appliedCoverLetterId');
+    expect(await marks()).toEqual([undefined, undefined]);
     expect(titlesOf((await callApi(api, 'GET', 'me/matches', token)).body)).toEqual([
       'Backend Engineer',
       'Data Engineer',

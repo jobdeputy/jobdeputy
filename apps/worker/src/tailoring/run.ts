@@ -384,3 +384,40 @@ export function versionFileName(name: string, company: string, what?: string): s
   const safe = title.replace(/[/\\"\u0000-\u001f]/g, '_').replace(/\s+/g, ' ');
   return `${safe.slice(0, 190).trim()}.pdf`;
 }
+
+/**
+ * Keeps the newest `kept` ended versions in `versions` (newest first) and deletes the rest,
+ * except any applied with (#125): one marked (`appliedJobIds`, never counted toward `kept`),
+ * or one its job records (`appliedResumeId`, `appliedCoverLetterId`: applied before versions
+ * were marked). Items first, each only if still unmarked, then the files of those deleted
+ * only, so a version applied with meanwhile keeps its files. Returns how many were deleted.
+ */
+export async function pruneVersions(
+  userId: string,
+  versions: GeneratedDocument[],
+  kept: number,
+  keysOf: (userId: string, documentId: string) => { json: string; pdf: string; docx: string },
+  deps: Pick<TailoringWorkerDeps, 'runs' | 'jobs' | 'files'>,
+): Promise<number> {
+  const old = versions
+    .filter((v) => (v.status === 'ready' || v.status === 'failed') && !v.appliedJobIds?.size)
+    .slice(kept);
+  if (old.length === 0) return 0;
+  const jobIds = [...new Set(old.flatMap((v) => v.jobIds))];
+  const jobs = jobIds.length > 0 ? await deps.jobs.getMany(userId, jobIds) : [];
+  const recorded = new Set(jobs.flatMap((j) => [j.appliedResumeId, j.appliedCoverLetterId]));
+  const unapplied = old.filter((v) => !recorded.has(v.documentId));
+  if (unapplied.length === 0) return 0;
+  const deleted = await deps.runs.deleteVersions(
+    userId,
+    unapplied.map((v) => v.documentId),
+  );
+  if (deleted.length === 0) return 0;
+  await deps.files.remove(
+    deleted.flatMap((documentId) => {
+      const keys = keysOf(userId, documentId);
+      return [keys.json, keys.pdf, keys.docx];
+    }),
+  );
+  return deleted.length;
+}

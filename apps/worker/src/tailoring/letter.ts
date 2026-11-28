@@ -23,6 +23,7 @@ import {
   logger,
   modelCalls,
   PDF,
+  pruneVersions,
   type Run,
   structuredBase,
   TAILORING_MAX_CALLS,
@@ -229,25 +230,14 @@ async function render(
   return 'ready';
 }
 
-/** Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest. */
+/** Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest (never one applied with, #125). */
 async function prune(userId: string, jobId: string, deps: TailoringWorkerDeps) {
-  const ended = (await deps.runs.listLetters(userId, jobId)).filter(
-    (v) => v.status === 'ready' || v.status === 'failed',
-  );
-  // #125: a version the user applied with is never deleted, and does not count toward the cap.
-  const old = ended.filter((v) => !v.appliedJobIds?.size).slice(COVER_LETTER_VERSIONS_KEPT);
-  if (old.length === 0) return;
-  // The items first, each only if still not applied: a file is removed only with its item.
-  const deleted = await deps.runs.deleteVersions(
+  const count = await pruneVersions(
     userId,
-    old.map((v) => v.documentId),
+    await deps.runs.listLetters(userId, jobId),
+    COVER_LETTER_VERSIONS_KEPT,
+    coverLetterKeys,
+    deps,
   );
-  if (deleted.length === 0) return;
-  await deps.files.remove(
-    deleted.flatMap((documentId) => {
-      const keys = coverLetterKeys(userId, documentId);
-      return [keys.json, keys.pdf, keys.docx];
-    }),
-  );
-  logger.info('Old letters deleted', { jobId, count: deleted.length });
+  if (count > 0) logger.info('Old letters deleted', { jobId, count });
 }

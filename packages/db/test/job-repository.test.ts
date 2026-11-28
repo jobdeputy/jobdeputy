@@ -773,6 +773,43 @@ describe('JobRepository.setStage (#52)', () => {
       expect(items.slice(2)).toEqual([mark('L1', 'ADD')]);
     });
 
+    it('a version gone does not use up a cooldown try', async () => {
+      const reasons = (...codes: string[]) =>
+        Object.assign(new Error('cancelled'), {
+          name: 'TransactionCanceledException',
+          CancellationReasons: codes.map((Code) => ({ Code })),
+        });
+      const guardItem = { Put: { TableName: 'Usage', Item: { sk: 'APPLIED#greenhouse:acme' } } };
+      const C = 'ConditionalCheckFailed';
+      // Job, audit, guard, résumé mark, letter mark.
+      const answers = [
+        reasons('None', 'None', C, 'None', 'None'),
+        reasons('None', 'None', 'None', C, 'None'),
+        reasons('None', 'None', C, 'None'),
+        reasons('None', 'None', 'None', C),
+      ];
+      const { c, send } = store([job], () => {
+        const next = answers.shift();
+        if (next) throw next;
+        return {};
+      });
+      const r = await marked(c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+        { check: async () => ({ item: guardItem }) },
+      );
+      // 2 cooldown races (under the 3 tries) and both versions pruned meanwhile: still applied.
+      expect(r).toMatchObject({ kind: 'ok', job: { status: 'applied' } });
+      if (r.kind !== 'ok') return;
+      expect(r.job).not.toHaveProperty('appliedResumeId');
+      expect(r.job).not.toHaveProperty('appliedCoverLetterId');
+      expect(transactions(send)).toHaveLength(5);
+      expect(transactions(send)[4]?.input.TransactItems).toHaveLength(3);
+    });
+
     it('undoing an apply removes both and lets the versions go', async () => {
       const { c, send } = store([
         { ...job, status: 'applied', appliedResumeId: 'R1', appliedCoverLetterId: 'L1' },

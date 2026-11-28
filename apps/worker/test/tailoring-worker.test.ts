@@ -630,6 +630,30 @@ describe('tailoring worker', () => {
     );
     expect(files.size).toBeGreaterThan(0);
   });
+  it('never deletes a version applied with, nor counts it; removes files only of deleted ones (#125)', async () => {
+    const { deps, runs } = setup();
+    const versions = Array.from({ length: 15 }, (_, i) =>
+      version({
+        documentId: `V${String(20 - i).padStart(25, '0')}`,
+        status: i === 0 ? 'processing' : 'ready',
+        jobIds: ['job-1'],
+        ...(i === 2 || i === 14 ? { appliedJobIds: new Set(['job-1']) } : {}),
+      }),
+    );
+    runs.list.mockResolvedValueOnce(versions);
+    // 14 ended, 2 marked (one the oldest): the newest 10 unmarked are kept, leaving 2 candidates.
+    const [first, second] = [versions[12]?.documentId, versions[13]?.documentId] as string[];
+    // The older candidate is recorded on its job (applied with before versions were marked).
+    const read = deps.jobs.getMany;
+    deps.jobs.getMany = vi.fn(async (userId: string, ids: string[]) =>
+      (await read(userId, ids)).map((j) => ({ ...j, appliedResumeId: second as string })),
+    );
+    // The other was applied with between the list and its delete: its delete is refused.
+    runs.deleteVersions.mockImplementationOnce(async () => []);
+    await processRecord(record(), deps);
+    expect(runs.deleteVersions).toHaveBeenCalledWith(USER, [first]);
+    expect(deps.files.remove).not.toHaveBeenCalled();
+  });
 });
 
 describe('versionFileName', () => {
@@ -844,26 +868,32 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
     expect(finished(ctx.runs).outcome).toMatchObject({ error: 'no_honest_draft', giveBack: false });
   });
 
-  it('never deletes a version applied with, nor counts it; removes files only of deleted ones (#125)', async () => {
-    const { deps, runs } = setup();
-    const versions = Array.from({ length: 14 }, (_, i) =>
-      version({
-        documentId: `V${String(20 - i).padStart(25, '0')}`,
-        status: i === 0 ? 'processing' : 'ready',
-        ...(i === 2 || i === 13 ? { appliedJobIds: new Set(['job-1']) } : {}),
-      }),
+  it('keeps a letter applied with, marked or recorded on its job, and does not count a marked one (#125)', async () => {
+    const ctx = setup({}, letterDoc());
+    const ids = ['01E', '01D', '01C', '01B', '01A'];
+    ctx.runs.listLetters.mockResolvedValue([
+      version({ documentId: '01F', status: 'processing', kind: 'cover_letter' }),
+      ...ids.map((documentId) =>
+        version({
+          documentId,
+          status: 'ready',
+          kind: 'cover_letter',
+          jobIds: ['job-1'],
+          ...(documentId === '01D' ? { appliedJobIds: new Set(['job-1']) } : {}),
+        }),
+      ),
+    ]);
+    // 01A was applied with before versions were marked: only its job records it.
+    const read = ctx.deps.jobs.getMany;
+    ctx.deps.jobs.getMany = vi.fn(async (userId: string, jobIds: string[]) =>
+      (await read(userId, jobIds)).map((j) => ({ ...j, appliedCoverLetterId: '01A' })),
     );
-    runs.list.mockResolvedValueOnce(versions);
-    // The oldest unapplied one was applied with between the list and its delete: kept.
-    const oldest = versions[12]?.documentId as string;
-    runs.deleteVersions.mockImplementationOnce(async (_u: string, ids: string[]) =>
-      ids.filter((id) => id !== oldest),
+    expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
+      'ready',
     );
-    await processRecord(record(), deps);
-    // 13 ended, 2 applied (one the oldest): the newest 10 unapplied are kept, so only the oldest
-    // unapplied one is a candidate, and the applied ones never are.
-    expect(runs.deleteVersions).toHaveBeenCalledWith(USER, [oldest]);
-    expect(deps.files.remove).not.toHaveBeenCalled();
+    // 4 unmarked ended letters (01E 01C 01B 01A): the newest 3 kept, 01A recorded: none deleted.
+    expect(ctx.runs.deleteVersions).not.toHaveBeenCalled();
+    expect(ctx.deps.jobs.getMany).toHaveBeenLastCalledWith(USER, ['job-1']);
   });
 
   it(`keeps the newest ${COVER_LETTER_VERSIONS_KEPT} ended letters of the job`, async () => {
