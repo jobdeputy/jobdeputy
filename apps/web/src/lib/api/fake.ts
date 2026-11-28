@@ -826,9 +826,14 @@ export function createFakeApi({
           // Its applied date stays; a later stage moves `stageAt` only.
           const at = new Date(now()).toISOString();
           const was = myStages.get(stageOf);
-          // #125: applying records the job's newest résumé and letter (newest first).
-          const resume = (tailorings.get(me) ?? []).find((t) => t.jobIds.includes(stageOf));
-          const letter = (letters.get(me) ?? []).find((l) => l.jobId === stageOf);
+          // #125: applying records the job's newest ready résumé and letter (newest first), as
+          // the API's `materials` holds only versions that ended ready.
+          const resume = (tailorings.get(me) ?? []).find(
+            (t) => t.jobIds.includes(stageOf) && tailoringView(t).status === 'ready',
+          );
+          const letter = (letters.get(me) ?? []).find(
+            (l) => l.jobId === stageOf && letterView(l).status === 'ready',
+          );
           const used = was
             ? {
                 appliedResumeId: was.appliedResumeId,

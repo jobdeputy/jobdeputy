@@ -655,9 +655,13 @@ export const en = {
         resumeFor: 'Résumé sent to {company} for {title} (PDF)',
         letterFor: 'Cover letter sent to {company} for {title} (PDF)',
         downloading: 'Downloading…',
-        /** Applied before a tailored résumé was made, or before #125 recorded it. */
+        /** Read out on the button while its file is read. */
+        downloadingFor: 'Downloading the {file} sent to {company} for {title}',
+        /** Applied with no ready tailored résumé or cover letter for the job then. */
         none: 'Not recorded',
         failed: 'The {file} for {title} at {company} didn’t download. Try again.',
+        /** Gone for good: applied before #125 kept these, and a newer version replaced it. */
+        gone: 'The {file} for {title} at {company} is no longer kept: it was replaced by newer ones before applications kept theirs.',
         fileNames: { resume: 'résumé', letter: 'cover letter' },
         fallbackName: 'Résumé.pdf',
         letterFallbackName: 'Cover letter.pdf',

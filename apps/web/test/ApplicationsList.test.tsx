@@ -147,8 +147,11 @@ describe('Applications (#52 PR D)', () => {
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
   });
 
-  it('says when a file didn’t download (#125)', async () => {
+  it('says when a file didn’t download, and when it is gone for good (#125)', async () => {
     const { api } = await setUp([BACKEND]);
+    const answers = ['offline', 'ok', 'gone'];
+    const saved = vi.fn();
+    vi.spyOn(await import('../src/lib/save-file.ts'), 'saveFile').mockImplementation(saved);
     const real = api.request.bind(api);
     renderPage({
       ...api,
@@ -157,7 +160,15 @@ describe('Applications (#52 PR D)', () => {
           const page = await real<{ jobs: Matches['jobs'] }>(method, path, body);
           return { ...page, jobs: page.jobs.map((job) => ({ ...job, appliedResumeId: 'gone' })) };
         }
-        if (path === '/me/tailorings/gone') throw new ApiError('not-found', { status: 404 });
+        if (path === '/me/tailorings/gone') {
+          // Offline, then read, then gone for good.
+          const now = answers.shift();
+          if (now === 'ok')
+            return { downloads: { pdf: 'blob:x', docx: 'blob:y' }, fileName: 'x.pdf' };
+          throw now === 'offline'
+            ? new ApiError('offline')
+            : new ApiError('not-found', { status: 404 });
+        }
         return real(method, path, body);
       }) as FakeApi['request'],
     });
@@ -167,6 +178,21 @@ describe('Applications (#52 PR D)', () => {
     );
     await waitFor(() =>
       expect(failure()).toBe(`The résumé for ${BACKEND} at Acme didn’t download. Try again.`),
+    );
+    // Read the next time: the file is saved and the alert is over.
+    const resume = () =>
+      table().getByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` });
+    fireEvent.click(resume());
+    await waitFor(() => expect(saved).toHaveBeenCalledWith('blob:x', 'x.pdf'));
+    expect(failure()).toBe('');
+    // Gone for good (deleted before applications kept their versions): said so, no Try again.
+    fireEvent.click(
+      table().getByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` }),
+    );
+    await waitFor(() =>
+      expect(failure()).toBe(
+        `The résumé for ${BACKEND} at Acme is no longer kept: it was replaced by newer ones before applications kept theirs.`,
+      ),
     );
   });
 

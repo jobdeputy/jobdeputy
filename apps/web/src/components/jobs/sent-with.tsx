@@ -1,8 +1,8 @@
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { DocumentIcon } from '@/components/icons.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { coverLetterFiles } from '@/lib/api/cover-letters.ts';
-import { useApi } from '@/lib/api/index.ts';
+import { ApiError, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
 import { tailoringFiles } from '@/lib/api/tailorings.ts';
 import { saveFile } from '@/lib/save-file.ts';
@@ -13,7 +13,7 @@ type File = 'resume' | 'letter';
 
 /** As the job title's link: underlined on hover, a 44px target, the brand focus ring. */
 const LINK_CLASS =
-  'inline-flex min-h-11 items-center gap-1.5 rounded-[4px] text-sm font-[650] text-ink underline decoration-line underline-offset-3 outline-none hover:decoration-green-line focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid aria-busy:cursor-progress aria-busy:text-muted-foreground';
+  'inline-flex min-h-11 items-center gap-1.5 rounded-[4px] text-sm font-[650] text-ink underline decoration-line underline-offset-3 outline-none hover:decoration-green-line focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid aria-busy:cursor-progress aria-busy:text-muted-foreground aria-disabled:cursor-not-allowed aria-disabled:opacity-60';
 
 /**
  * #125: the résumé and cover letter a job had when it was marked applied, each a PDF download
@@ -22,13 +22,18 @@ const LINK_CLASS =
 export function SentWith({
   job,
   onFailed,
+  onDone,
 }: {
   job: JobSummary;
   /** The words to say when a download fails (the page's alert says them). */
   onFailed: (words: string) => void;
+  /** A download started: any failure said before is over. */
+  onDone: () => void;
 }) {
   const api = useApi();
   const [getting, setGetting] = useState<File | null>(null);
+  // Set at once (state waits for a render): a second click never starts a second download.
+  const busy = useRef(false);
   const files: [File, string][] = [];
   if (job.appliedResumeId) files.push(['resume', job.appliedResumeId]);
   if (job.appliedCoverLetterId) files.push(['letter', job.appliedCoverLetterId]);
@@ -36,7 +41,8 @@ export function SentWith({
   const named = { title: job.title, company: companyName(job) };
 
   async function download(file: File, documentId: string) {
-    if (getting !== null) return;
+    if (busy.current) return;
+    busy.current = true;
     setGetting(file);
     try {
       const found =
@@ -49,9 +55,13 @@ export function SentWith({
         url,
         found.fileName ?? (file === 'resume' ? text.fallbackName : text.letterFallbackName),
       );
-    } catch {
-      onFailed(fill(text.failed, { ...named, file: text.fileNames[file] }));
+      onDone();
+    } catch (error) {
+      // Not found: deleted before applications kept their versions (#125), so never again.
+      const gone = error instanceof ApiError && error.kind === 'not-found';
+      onFailed(fill(gone ? text.gone : text.failed, { ...named, file: text.fileNames[file] }));
     } finally {
+      busy.current = false;
       setGetting(null);
     }
   }
@@ -64,7 +74,13 @@ export function SentWith({
           type="button"
           className={LINK_CLASS}
           aria-busy={getting === file}
-          aria-label={fill(file === 'resume' ? text.resumeFor : text.letterFor, named)}
+          // The other file waits for this one (one download at a time).
+          aria-disabled={getting !== null && getting !== file}
+          aria-label={
+            getting === file
+              ? fill(text.downloadingFor, { ...named, file: text.fileNames[file] })
+              : fill(file === 'resume' ? text.resumeFor : text.letterFor, named)
+          }
           onClick={() => void download(file, documentId)}
         >
           {/* A file, as the Résumés page marks one. */}
