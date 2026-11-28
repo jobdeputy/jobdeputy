@@ -9,6 +9,10 @@ import { SCREENSHOTS_DIR } from './screenshots-dir.ts';
  */
 for (const screen of SCREENS) {
   test(`screenshot: ${screen.name}`, async ({ page }, testInfo) => {
+    // Some screens walk a whole flow first (find jobs, tailor, apply): about 20 s alone on
+    // WebKit, so the default 30 s timed out on a loaded CI runner (2026-11-28). Generous, as
+    // the unit tests' limits are (#126): a passing screen is no slower, a hang still fails.
+    test.setTimeout(60_000);
     await showScreen(page, screen);
     await page.screenshot({
       path: join(SCREENSHOTS_DIR, `${screen.name}--${testInfo.project.name}.png`),

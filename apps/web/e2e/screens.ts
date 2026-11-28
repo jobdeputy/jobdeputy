@@ -539,7 +539,7 @@ async function toMatchesTailored(page: Page, title: string, score: string) {
   await page.getByRole('button', { name: title }).click();
   const section = page.getByRole('region', { name: 'Your résumé for Acme' });
   await section.getByRole('button', { name: 'Tailor résumé' }).click();
-  await section.getByText(score, { exact: true }).waitFor({ timeout: 15_000 });
+  await section.getByText(score, { exact: true }).waitFor({ timeout: 30_000 });
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
   if (await table.isVisible()) await table.getByText(score).waitFor();
