@@ -457,6 +457,22 @@ describe('TailoringRepository lists and jobs', () => {
     });
   });
 
+  it('treats a version being pruned as gone, except to pruning (#125)', async () => {
+    const items = [
+      { userId: USER, documentId: 'D2', origin: 'generated', kind: 'resume', pruningAt: 'x' },
+      { userId: USER, documentId: 'D1', origin: 'generated', kind: 'resume' },
+    ];
+    const { repo } = setup((cmd) =>
+      cmd.constructor.name === 'GetCommand' ? { Item: items[0] } : { Items: items },
+    );
+    expect((await repo.list(USER, 'c')).map((v) => v.documentId)).toEqual(['D1']);
+    expect((await repo.listLetters(USER, 'j')).map((v) => v.documentId)).toEqual(['D1']);
+    expect((await repo.list(USER, 'c', { includePruning: true })).map((v) => v.documentId)).toEqual(
+      ['D2', 'D1'],
+    );
+    expect(await repo.get(USER, 'D2')).toBeUndefined();
+  });
+
   it('claims a version for pruning only if it exists and is not applied with (#125)', async () => {
     let refuse = false;
     const { repo, send } = setup(() => {

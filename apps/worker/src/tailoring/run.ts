@@ -77,7 +77,7 @@ export interface TailoringWorkerDeps {
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;
   documents: Pick<DocumentRepository, 'get' | 'saveStructured'>;
-  jobs: Pick<JobRepository, 'getMany'>;
+  jobs: Pick<JobRepository, 'getMany' | 'getSummaries'>;
   /** The profile's name (the résumé's fallback) and skills (evidence the user confirmed). */
   profile: (userId: string) => Promise<{ name: string; skills: string[] }>;
   model: (
@@ -406,7 +406,8 @@ export async function pruneVersions(
     .slice(kept);
   if (old.length === 0) return 0;
   const jobIds = [...new Set(old.flatMap((v) => v.jobIds))];
-  const jobs = jobIds.length > 0 ? await deps.jobs.getMany(userId, jobIds) : [];
+  // Their summaries only (no descriptions): enough to see what each recorded.
+  const jobs = jobIds.length > 0 ? await deps.jobs.getSummaries(userId, jobIds) : [];
   const recorded = new Set(jobs.flatMap((j) => [j.appliedResumeId, j.appliedCoverLetterId]));
   let deleted = 0;
   for (const { documentId } of old) {

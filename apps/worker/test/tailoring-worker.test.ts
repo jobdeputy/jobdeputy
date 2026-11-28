@@ -127,7 +127,12 @@ function job(over: Partial<Job> = {}): Job {
   };
 }
 
-function setup(over: Partial<TailoringWorkerDeps> = {}, doc = version()) {
+function setup(
+  over: Partial<Omit<TailoringWorkerDeps, 'jobs'>> & {
+    jobs?: Partial<TailoringWorkerDeps['jobs']>;
+  } = {},
+  doc = version(),
+) {
   const files = new Map<string, unknown>([['text-key', RESUME_TEXT]]);
   const runs = {
     claim: vi.fn(async () => doc),
@@ -152,7 +157,6 @@ function setup(over: Partial<TailoringWorkerDeps> = {}, doc = version()) {
     isBeingDeleted: async () => false,
     runs,
     documents,
-    jobs: { getMany: vi.fn(async () => [job()]) },
     profile: async () => ({ name: 'Profile Name', skills: [] }),
     model: vi.fn(async () => stubTailoringSource('stub-model')),
     files: {
@@ -176,6 +180,12 @@ function setup(over: Partial<TailoringWorkerDeps> = {}, doc = version()) {
     now: () => NOW,
     remainingMs: () => 600_000,
     ...over,
+    // A test's own jobs read; pruning's summaries read unless the test gives one.
+    jobs: {
+      getMany: vi.fn(async () => [job()]),
+      getSummaries: vi.fn(async () => []),
+      ...over.jobs,
+    },
   };
   return { deps, runs, documents, files };
 }
@@ -650,10 +660,7 @@ describe('tailoring worker', () => {
     // 14 ended, 2 marked (one the oldest): the newest 10 unmarked are kept, leaving 2 candidates.
     const [first, second] = [versions[12]?.documentId, versions[13]?.documentId] as string[];
     // The older candidate is recorded on its job (applied with before versions were marked).
-    const read = deps.jobs.getMany;
-    deps.jobs.getMany = vi.fn(async (userId: string, ids: string[]) =>
-      (await read(userId, ids)).map((j) => ({ ...j, appliedResumeId: second as string })),
-    );
+    deps.jobs.getSummaries = vi.fn(async () => [{ ...job(), appliedResumeId: second as string }]);
     // The other was applied with between the list and its claim: the claim is refused.
     runs.claimForPruning.mockResolvedValueOnce(false);
     await processRecord(record(), deps);
@@ -904,16 +911,13 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
       ),
     ]);
     // 01A was applied with before versions were marked: only its job records it.
-    const read = ctx.deps.jobs.getMany;
-    ctx.deps.jobs.getMany = vi.fn(async (userId: string, jobIds: string[]) =>
-      (await read(userId, jobIds)).map((j) => ({ ...j, appliedCoverLetterId: '01A' })),
-    );
+    ctx.deps.jobs.getSummaries = vi.fn(async () => [{ ...job(), appliedCoverLetterId: '01A' }]);
     expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
       'ready',
     );
     // 4 unmarked ended letters (01E 01C 01B 01A): the newest 3 kept, 01A recorded: none deleted.
     expect(ctx.runs.deleteVersions).not.toHaveBeenCalled();
-    expect(ctx.deps.jobs.getMany).toHaveBeenLastCalledWith(USER, ['job-1']);
+    expect(ctx.deps.jobs.getSummaries).toHaveBeenLastCalledWith(USER, ['job-1']);
   });
 
   it(`keeps the newest ${COVER_LETTER_VERSIONS_KEPT} ended letters of the job`, async () => {
@@ -926,7 +930,7 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
     expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
       'ready',
     );
-    expect(ctx.runs.listLetters).toHaveBeenCalledWith(USER, 'job-1');
+    expect(ctx.runs.listLetters).toHaveBeenCalledWith(USER, 'job-1', { includePruning: true });
     expect(ctx.runs.deleteVersions.mock.calls).toEqual([
       [USER, ['01B']],
       [USER, ['01A']],

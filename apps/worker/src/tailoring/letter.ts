@@ -234,7 +234,7 @@ async function render(
 async function prune(userId: string, jobId: string, deps: TailoringWorkerDeps) {
   const count = await pruneVersions(
     userId,
-    await deps.runs.listLetters(userId, jobId),
+    await deps.runs.listLetters(userId, jobId, { includePruning: true }),
     COVER_LETTER_VERSIONS_KEPT,
     coverLetterKeys,
     deps,

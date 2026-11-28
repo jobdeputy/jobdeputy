@@ -87,7 +87,7 @@ sequenceDiagram
     W->>S3: resume.json, resume.pdf, resume.docx
     W->>DB: jobs.match, jobs.materials (idempotent, before the end)
     W->>DB: ready (scores, ok or partial) + lock freed + audit
-    W->>DB: versions past 10 for the company deleted (and their files)
+    W->>DB: versions past 10 for the company: each claimed (pruningAt, only if not applied with), its files removed, then deleted (#125: never one applied with)
   end
 ```
 
@@ -210,8 +210,8 @@ sequenceDiagram
 | Jobs per version | 3 (the company's top shown; fewer when the user shows fewer per company) |
 | Task calls per run | at most 5 |
 | Résumé text sent to structure | 10,000 characters |
-| Versions kept per company | 10 |
-| Letters kept per job (PR D) | 3 |
+| Versions kept per company | 10, plus every version applied with (#125) |
+| Letters kept per job (PR D) | 3, plus any applied with (#125) |
 | Platform runs (own-key runs are not counted; résumés and letters together) | 10 a month, premium 100 (#74); the admin sets both (`platformTailoringsPerMonth`, [runbook](../runbooks/crawl-limits.md)) |
 | Worker timeout | 12 minutes; retries after 1 and 2 minutes; a run is stale after 60 |
 | Match threshold | 80% (below: `partial`, still usable) |

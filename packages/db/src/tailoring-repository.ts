@@ -191,6 +191,17 @@ const DOC_ITEM = 0;
 const MONTH_ITEM = 2;
 const LOCK_ITEM = 3;
 
+/**
+ * #125: whether a list keeps versions being pruned (`pruningAt`: their files may be gone).
+ * Only pruning itself does, to finish them; everything else treats them as gone.
+ */
+export interface Pruning {
+  includePruning?: boolean;
+}
+
+const pruned = (versions: GeneratedDocument[], { includePruning = false }: Pruning) =>
+  includePruning ? versions : versions.filter((v) => v.pruningAt === undefined);
+
 export class TailoringRepository {
   constructor(
     private readonly client: DynamoDBDocumentClient,
@@ -325,24 +336,39 @@ export class TailoringRepository {
       }),
     );
     const item = res.Item as GeneratedDocument | undefined;
-    return item?.origin === 'generated' ? item : undefined;
+    // #125: one being pruned is gone already (its files may be).
+    return item?.origin === 'generated' && item.pruningAt === undefined ? item : undefined;
   }
 
   /** The résumé versions for one company (or every company), newest first. */
-  async list(userId: string, companyKey?: string): Promise<GeneratedDocument[]> {
-    return this.query(
-      userId,
-      companyKey ? '#kind = :kind AND companyKey = :company' : '#kind = :kind',
-      { ':kind': 'resume', ...(companyKey ? { ':company': companyKey } : {}) },
+  async list(
+    userId: string,
+    companyKey?: string,
+    options: Pruning = {},
+  ): Promise<GeneratedDocument[]> {
+    return pruned(
+      await this.query(
+        userId,
+        companyKey ? '#kind = :kind AND companyKey = :company' : '#kind = :kind',
+        { ':kind': 'resume', ...(companyKey ? { ':company': companyKey } : {}) },
+      ),
+      options,
     );
   }
 
   /** The cover-letter versions for one job, newest first. */
-  async listLetters(userId: string, jobId: string): Promise<GeneratedDocument[]> {
-    return this.query(userId, '#kind = :kind AND contains(jobIds, :job)', {
-      ':kind': 'cover_letter',
-      ':job': jobId,
-    });
+  async listLetters(
+    userId: string,
+    jobId: string,
+    options: Pruning = {},
+  ): Promise<GeneratedDocument[]> {
+    return pruned(
+      await this.query(userId, '#kind = :kind AND contains(jobIds, :job)', {
+        ':kind': 'cover_letter',
+        ':job': jobId,
+      }),
+      options,
+    );
   }
 
   /** The user's generated versions matching `filter` (besides `origin`), newest first. */

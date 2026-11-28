@@ -308,7 +308,7 @@ describe('jobs (deployed)', () => {
     const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
     const userId = userIdOf(token);
     const documents = `${stackName()}-documents`;
-    const versions = { resume: '01JZZZZZZZZZZZZZZZZZZZZZR1', letter: '01JZZZZZZZZZZZZZZZZZZZZZL1' };
+    const versions = { resume: '01JZZZZZZZZZZZZZZZZZZZZZR1', letter: '01JZZZZZZZZZZZZZZZZZZZZZC1' };
     const now = new Date().toISOString();
     for (const [kind, documentId] of [
       ['resume', versions.resume],
@@ -328,6 +328,7 @@ describe('jobs (deployed)', () => {
             companyKey: backend.companyKey,
             jobIds: [backend.jobId],
             baseDocumentId: '01JZZZZZZZZZZZZZZZZZZZZZB1',
+            // No files: this test never downloads them; deleted with the test user.
             aiSource: 'platform',
             platformRun: true,
             tailoring: { calls: 0, attempts: 1 },
