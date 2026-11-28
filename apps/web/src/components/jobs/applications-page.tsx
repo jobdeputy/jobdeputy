@@ -7,6 +7,7 @@ import {
   JobsTable,
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
+import { SentWith } from '@/components/jobs/sent-with.tsx';
 import { StageSelect } from '@/components/jobs/stage-select.tsx';
 import { HOME_TAB } from '@/components/jobs/tabs.ts';
 import { PageIntro } from '@/components/page-intro.tsx';
@@ -155,7 +156,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   }
   const refreshing = apps.isFetching && !apps.isFetchingNextPage;
   const moreFailed = apps.isFetchNextPageError && !apps.isFetchingNextPage;
-  const columns = columnsFor(saved, done, failed);
+  /** #125: a file of the row didn't download: said in the page's alert, as a stage that failed. */
+  function downloadFailed(words: string) {
+    say('');
+    setFailure((was) => ({ words, count: (was?.count ?? 0) + 1 }));
+  }
+  const columns = columnsFor(saved, done, failed, downloadFailed);
   return (
     <section
       ref={section}
@@ -259,11 +265,15 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   );
 }
 
-/** Applications' columns: the job (its posting), its company, its stage, and when applied. */
+/**
+ * Applications' columns: the job (its posting), its company, its stage, when applied, and the
+ * résumé and cover letter it was sent with (#125).
+ */
 function columnsFor(
   onSaved: (job: JobSummary) => void,
   onDone: (job: JobSummary) => void,
   onFailed: (job: JobSummary, error: unknown) => void,
+  onDownloadFailed: (words: string) => void,
 ): JobsColumn<JobSummary>[] {
   return [
     {
@@ -298,6 +308,11 @@ function columnsFor(
         const day = dayHere(job.appliedAt);
         return day ? <time dateTime={job.appliedAt}>{day}</time> : '';
       },
+    },
+    {
+      key: 'sent',
+      label: text.columns.sent,
+      cell: (job) => <SentWith job={job} onFailed={onDownloadFailed} />,
     },
   ];
 }

@@ -644,6 +644,23 @@ export const en = {
         company: 'Company',
         applied: 'Applied',
         stage: 'Stage',
+        /** #125: the résumé and cover letter the job had when applied. */
+        sent: 'Sent with',
+      },
+      /** #125: each opens that file's PDF (a fresh 5-minute link). */
+      sent: {
+        resume: 'Résumé',
+        letter: 'Cover letter',
+        /** Read out with the link: which application's file it is. */
+        resumeFor: 'Résumé sent to {company} for {title} (PDF)',
+        letterFor: 'Cover letter sent to {company} for {title} (PDF)',
+        downloading: 'Downloading…',
+        /** Applied before a tailored résumé was made, or before #125 recorded it. */
+        none: 'Not recorded',
+        failed: 'The {file} for {title} at {company} didn’t download. Try again.',
+        fileNames: { resume: 'résumé', letter: 'cover letter' },
+        fallbackName: 'Résumé.pdf',
+        letterFallbackName: 'Cover letter.pdf',
       },
     },
     /** A job's stage, set in its row. */
