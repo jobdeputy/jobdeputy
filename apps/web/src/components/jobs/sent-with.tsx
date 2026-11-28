@@ -1,11 +1,10 @@
-import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useRef, useState } from 'react';
 import { DocumentIcon } from '@/components/icons.tsx';
 import { SentWithSheet } from '@/components/jobs/sent-with-sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { coverLetterFiles } from '@/lib/api/cover-letters.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
-import { applicationsKey, companyName, type JobSummary } from '@/lib/api/jobs.ts';
+import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
 import { tailoringFiles } from '@/lib/api/tailorings.ts';
 import { saveFile } from '@/lib/save-file.ts';
 import { cn } from '@/lib/utils.ts';
@@ -28,17 +27,19 @@ export function SentWith({
   onFailed,
   onDone,
   onChanged,
+  onStale,
 }: {
   job: JobSummary;
   /** The file (`jobId:file`) that didn't download, and the words for the page's alert. */
   onFailed: (file: string, words: string) => void;
   /** The file downloaded, and the words to read out (its failure said before is over). */
   onDone: (file: string, words: string) => void;
-  /** What it was sent with changed (the sheet): the words to read out. */
-  onChanged: (words: string) => void;
+  /** What it was sent with changed (the sheet): the job as saved, and the words to read out. */
+  onChanged: (job: JobSummary, words: string) => void;
+  /** The row may not be as shown (the sheet's save met a change elsewhere): read it again. */
+  onStale: () => void;
 }) {
   const api = useApi();
-  const queries = useQueryClient();
   const [getting, setGetting] = useState<File | null>(null);
   const [changing, setChanging] = useState(false);
   // Set at once (state waits for a render): a second click never starts a second download.
@@ -48,7 +49,7 @@ export function SentWith({
   if (job.appliedCoverLetterId) files.push(['letter', job.appliedCoverLetterId]);
   const named = { title: job.title, company: companyName(job) };
 
-  /** #125: Change, and its sheet; saved, Applications is read again. */
+  /** #125: Change, and its sheet; saved, the row shows what was saved. */
   const change: ReactNode = (
     <>
       <button
@@ -63,11 +64,11 @@ export function SentWith({
         job={job}
         open={changing}
         onOpenChange={setChanging}
-        onSaved={(_, words) => {
+        onSaved={(saved, words) => {
           setChanging(false);
-          void queries.invalidateQueries({ queryKey: applicationsKey });
-          onChanged(words);
+          onChanged(saved, words);
         }}
+        onStale={onStale}
       />
     </>
   );

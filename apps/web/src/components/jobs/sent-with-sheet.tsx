@@ -1,13 +1,14 @@
+import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useState } from 'react';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { useCoverLetters } from '@/lib/api/cover-letters.ts';
+import { coverLettersKey, useCoverLetters } from '@/lib/api/cover-letters.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, setSentWith } from '@/lib/api/jobs.ts';
-import { useTailorings } from '@/lib/api/tailorings.ts';
+import { tailoringsKey, useTailorings } from '@/lib/api/tailorings.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.applicationsPage.list.sent.sheet;
@@ -26,11 +27,14 @@ export function SentWithSheet({
   open,
   onOpenChange,
   onSaved,
+  onStale,
 }: {
   job: JobSummary;
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: (job: JobSummary, words: string) => void;
+  /** The row may not be as shown (changed elsewhere, gone, or a save with no answer). */
+  onStale: () => void;
 }) {
   const [pending, setPending] = useState(false);
   const named = { title: job.title, company: companyName(job) };
@@ -60,6 +64,7 @@ export function SentWithSheet({
             pending={pending}
             setPending={setPending}
             onSaved={(saved) => onSaved(saved, fill(text.saved, named))}
+            onStale={onStale}
             onCancel={() => {
               if (!pending) onOpenChange(false);
             }}
@@ -76,15 +81,18 @@ function SentWithForm({
   pending,
   setPending,
   onSaved,
+  onStale,
   onCancel,
 }: {
   job: JobSummary;
   pending: boolean;
   setPending: (pending: boolean) => void;
   onSaved: (job: JobSummary) => void;
+  onStale: () => void;
   onCancel: () => void;
 }) {
   const api = useApi();
+  const queries = useQueryClient();
   const resumes = useTailorings(job.companyKey);
   const letters = useCoverLetters(job.jobId);
   const [resume, setResume] = useState(job.appliedResumeId ?? NONE);
@@ -115,31 +123,51 @@ function SentWithForm({
     try {
       onSaved(await setSentWith(api, job.jobId, change));
     } catch (failure) {
-      setError(
-        failure instanceof ApiError && failure.code === 'invalid-version'
-          ? text.gone
-          : failure instanceof ApiError && failure.kind === 'conflict'
-            ? text.changed
-            : text.failed,
-      );
+      const code = failure instanceof ApiError ? failure.code : undefined;
+      const kind = failure instanceof ApiError ? failure.kind : undefined;
+      if (code === 'invalid-version') {
+        // No longer ready or kept: the lists as they are now, without it.
+        void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
+        void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
+        setError(text.gone);
+      } else if (code === 'try-again') setError(text.busy);
+      else if (kind === 'conflict' || kind === 'not-found' || kind === 'unsure') {
+        // The row may not be as shown: Applications is read again.
+        onStale();
+        setError(
+          kind === 'not-found' ? text.missing : kind === 'unsure' ? text.unsure : text.changed,
+        );
+      } else setError(text.failed);
     } finally {
       setPending(false);
     }
   }
 
+  // Cancel is always there: on a phone the sheet fills the screen, with nothing else to close it.
+  const cancel = (
+    <Button type="button" variant="outline" aria-disabled={pending} onClick={onCancel}>
+      {text.cancel}
+    </Button>
+  );
   if (failed) {
     return (
-      <p role="alert" className="m-0 mt-5 text-sm font-[650] text-danger-ink">
-        {text.loadFailed}
-      </p>
+      <div className="mt-5 grid justify-items-start gap-5">
+        <p role="alert" className="m-0 text-sm font-[650] text-danger-ink">
+          {text.loadFailed}
+        </p>
+        {cancel}
+      </div>
     );
   }
   if (loading) {
     return (
-      <div role="status" aria-label={text.loading} className="mt-5 grid gap-3">
-        <Skeleton className="h-11" />
-        <Skeleton className="h-11" />
-        <Skeleton className="h-11" />
+      <div className="mt-5 grid justify-items-stretch gap-5">
+        <div role="status" aria-label={text.loading} className="grid gap-3">
+          <Skeleton className="h-11" />
+          <Skeleton className="h-11" />
+          <Skeleton className="h-11" />
+        </div>
+        <div>{cancel}</div>
       </div>
     );
   }
@@ -178,9 +206,7 @@ function SentWithForm({
         <Button type="submit" pending={pending} pendingLabel={text.saving}>
           {text.save}
         </Button>
-        <Button type="button" variant="outline" aria-disabled={pending} onClick={onCancel}>
-          {text.cancel}
-        </Button>
+        {cancel}
       </div>
     </form>
   );

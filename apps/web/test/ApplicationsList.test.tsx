@@ -183,6 +183,64 @@ describe('Applications (#52 PR D)', () => {
     expect(screen.queryByRole('dialog')).toBeNull();
   });
 
+  it('a sheet whose lists didn’t load can still be closed (#125)', async () => {
+    const { api } = await setUp([BACKEND]);
+    const real = api.request.bind(api);
+    renderPage({
+      ...api,
+      request: (async (method: ApiMethod, path: `/${string}`, body?: unknown) => {
+        if (path.startsWith('/me/cover-letters?')) throw new ApiError('offline');
+        return real(method, path, body);
+      }) as FakeApi['request'],
+    });
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    fireEvent.click(
+      table().getByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'What did you send?' });
+    await within(sheet).findByText(
+      'Your résumés and cover letters didn’t load. Close this and try again.',
+    );
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a save that meets a change elsewhere says so and reads Applications again (#125)', async () => {
+    const clock = { now: Date.parse('2026-11-25T15:00:00Z') };
+    const api = createFakeApi({ delay: 0, crawlMs: 0, now: () => clock.now });
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    const { jobs } = await api.request<Matches>('GET', '/me/matches');
+    const backend = jobs.find((job) => job.title === BACKEND);
+    await api.request('POST', '/me/tailorings', { companyKey: backend?.companyKey });
+    clock.now += 10 * 60_000;
+    await api.request('PUT', `/me/jobs/${backend?.jobId}/stage`, { stage: 'applied', from: 'new' });
+    const real = api.request.bind(api);
+    const request = vi.fn((async (method: ApiMethod, path: `/${string}`, body?: unknown) => {
+      if (path.endsWith('/sent')) {
+        throw new ApiError('conflict', { status: 409, code: 'sent-changed' });
+      }
+      return real(method, path, body);
+    }) as FakeApi['request']);
+    renderPage({ ...api, request: request as unknown as FakeApi['request'] });
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    const reads = () =>
+      request.mock.calls.filter(
+        ([method, path]) => method === 'GET' && String(path).startsWith('/me/applications'),
+      ).length;
+    const before = reads();
+    fireEvent.click(
+      table().getByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'What did you send?' });
+    const resumes = within(await within(sheet).findByRole('group', { name: 'Résumé' }));
+    fireEvent.click(resumes.getByRole('radio', { name: 'None of these' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await within(sheet).findByText(
+      'This was changed elsewhere. Close this to see it as it is now.',
+    );
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+  });
+
   it('says when a file didn’t download, and when it is gone for good (#125)', async () => {
     const { api } = await setUp([BACKEND]);
     const answers = ['offline', 'ok', 'gone'];

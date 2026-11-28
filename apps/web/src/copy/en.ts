@@ -692,8 +692,14 @@ export const en = {
           failed: 'That didn’t save. Try again.',
           /** 400 invalid-version: the chosen one is no longer ready (or no longer kept). */
           gone: 'That one is no longer available. Choose another.',
-          /** 409: changed in another tab meanwhile. */
+          /** 409: changed in another tab meanwhile (Applications is read again). */
           changed: 'This was changed elsewhere. Close this to see it as it is now.',
+          /** 409 try-again: busy for a moment, nothing changed. */
+          busy: 'That didn’t save: it was busy for a moment. Try again.',
+          /** No answer to the save: it may have saved (Applications is read again). */
+          unsure: 'We couldn’t tell whether that saved. Close this to see it as it is now.',
+          /** 404: the job is no longer here (Applications is read again). */
+          missing: 'This application is no longer here. Close this to see your applications.',
         },
       },
     },
