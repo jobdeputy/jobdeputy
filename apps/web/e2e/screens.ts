@@ -111,6 +111,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: (page) => toMatchesTailored(page, 'Senior Backend Engineer', '86%'),
   },
+  // #124: Edit on the ready version: its section form.
+  {
+    name: 'matches-tailored-edit',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toResumeEdit,
+  },
   {
     name: 'matches-tailored-below',
     path: '/',
@@ -543,6 +551,19 @@ async function toMatchesTailored(page: Page, title: string, score: string) {
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
   if (await table.isVisible()) await table.getByText(score).waitFor();
+}
+
+/** #124: the ready version's Edit opened: the summary, skills, and each entry's points. */
+async function toResumeEdit(page: Page) {
+  await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
+  await page
+    .getByRole('region', { name: 'Your résumé for Acme' })
+    .getByRole('button', { name: 'Edit' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'Edit your résumé for Acme' })
+    .getByRole('textbox', { name: 'Summary' })
+    .waitFor();
 }
 
 /** #51 PR C2: the ready version's Preview opened: the résumé laid out as its files. */
