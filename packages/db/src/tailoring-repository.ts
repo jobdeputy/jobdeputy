@@ -731,14 +731,6 @@ export class TailoringRepository {
     }
   }
 
-  /**
-   * #124: points the job at an edited résumé whose scores it has none of (its keywords aren't
-   * cached): its match stays as it was. Skipped when the job has gone.
-   */
-  async saveResumeLink(userId: string, jobId: string, documentId: string): Promise<void> {
-    await this.setMaterial(userId, jobId, 'resumeDocumentId', documentId);
-  }
-
   /** #51 PR D: points the job at its newest cover letter; skipped when the job has gone. */
   async saveCoverLetter(userId: string, jobId: string, documentId: string): Promise<void> {
     await this.setMaterial(userId, jobId, 'coverLetterDocumentId', documentId);

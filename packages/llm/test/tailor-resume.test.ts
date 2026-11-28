@@ -322,24 +322,26 @@ function perTaskCall(replies: ({ tool: TailoredParts } | { text: string })[]) {
 }
 
 describe('scoreEdited (#124)', () => {
-  it('scores the edited résumé per job, keeps the base given, and splits what is missing', () => {
+  it('scores the edit and the base against the same keywords, and splits what is missing', () => {
     const edited: StructuredResume = { ...base, summary: `${base.summary ?? ''} Kafka pipelines.` };
     const out = scoreEdited(
       edited,
       base,
       ['Docker'],
       [
-        { id: 'j1', keywords, base: 40 },
-        { id: 'j2', keywords: [], base: null },
+        { id: 'j1', keywords },
+        { id: 'j2', keywords: [] },
       ],
     );
     const [first, second] = out.scores;
-    expect(first).toMatchObject({ id: 'j1', base: 40, missingUnproven: [] });
+    // Kafka added by the edit: its score is above the base's, against the same keywords.
+    expect(first?.tailored).toBeGreaterThan(first?.base ?? 100);
     // Docker is missing from the résumé, but the profile shows it: proven.
     expect(first?.missingProven).toEqual(['Docker']);
-    expect(first?.tailored).toBeGreaterThan(0);
     // No keywords (not cached): no score, never a model call.
     expect(second).toMatchObject({ id: 'j2', base: null, tailored: null });
+    // Without the base's copy: no base score, and the edit splits what is missing.
+    expect(scoreEdited(edited, undefined, [], [{ id: 'j1', keywords }]).scores[0]?.base).toBeNull();
   });
 });
 

@@ -309,7 +309,9 @@ async function render(
       fileName: versionFileName(resume.contact.name, company),
       tailoring: draft,
     },
-    `Tailored résumé ready for ${company}`,
+    doc.tailoring.edit
+      ? `Edited résumé ready for ${company}`
+      : `Tailored résumé ready for ${company}`,
   );
   if (!ended) return 'skipped';
   // The version is ready: pruning is best effort (a retry would find the run ended).

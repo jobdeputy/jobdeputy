@@ -223,31 +223,34 @@ const reachesThreshold = (s: JobScore) => s.tailored === null || s.tailored >= M
 
 /**
  * #124: a résumé the user edited, scored as a draft is, with no model call: each job's ATS match
- * (its `base` given: the base résumé's, as the version it was edited from had it), and the
- * keywords still missing split by what the base résumé and the profile's skills show. The
- * text is the user's own: no honesty check.
+ * against its keywords, the base résumé's against the same keywords (when the base's structured
+ * copy is known: else none), and the keywords still missing split by what the base résumé (else
+ * the edit) and the profile's skills show. A job with no keywords gets no score. `ok` only when
+ * something was scored and every score reaches the threshold. The text is the user's own: no
+ * honesty check.
  */
 export function scoreEdited(
   resume: StructuredResume,
-  /** What shows the user's skills: the base résumé (structured), as a tailored draft's. */
-  base: StructuredResume,
+  base: StructuredResume | undefined,
   evidence: readonly string[],
-  jobs: readonly { id: string; keywords: readonly JobKeyword[]; base: number | null }[],
+  jobs: readonly { id: string; keywords: readonly JobKeyword[] }[],
 ): { status: 'ok' | 'partial'; scores: JobScore[] } {
-  const index = evidenceIndex({ base, evidence: [...evidence] });
+  const index = evidenceIndex({ base: base ?? resume, evidence: [...evidence] });
   const edited = new TermIndex(resumeText(resume));
+  const baseIndex = base ? new TermIndex(resumeText(base)) : undefined;
   const scores = jobs.map((job) => {
     const now = matchScore([...job.keywords], edited);
     const missing = splitByEvidence(now.missing, index);
     return {
       id: job.id,
-      base: job.base,
+      base: baseIndex ? matchScore([...job.keywords], baseIndex).score : null,
       tailored: now.score,
       missingProven: missing.proven.map((k) => k.term),
       missingUnproven: missing.unproven.map((k) => k.term),
     };
   });
-  return { status: scores.every(reachesThreshold) ? 'ok' : 'partial', scores };
+  const scored = scores.filter((s) => s.tailored !== null);
+  return { status: scored.length > 0 && scored.every(reachesThreshold) ? 'ok' : 'partial', scores };
 }
 
 /**

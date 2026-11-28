@@ -46,11 +46,11 @@ export const EDIT_PROMPT_VERSION = 'user-edit';
 
 /**
  * #124: a version the user edited (`tailoring.edit`): its résumé (set on the request) scored
- * against the jobs' cached keywords, with no model call, then kept and rendered as a draft is.
- * Each job's base score is the one the version it was edited from had, by the same score code
- * (none when it is gone or older). A job whose keywords are not cached (its description changed
- * since) is left out of the scores (its match stays as it was, rather than a model call) but
- * still uses the edit; with no open job left, it is rendered unscored.
+ * against the open jobs' cached keywords with no model call (`scoreEdited`: the base score
+ * against the same keywords, from the version's own base file), then kept and rendered as a
+ * draft is: every open job then uses the edit (its match and materials, before the run ends).
+ * A job whose keywords are not cached gets no score for it; with no open job left, the edit is
+ * rendered unscored, never lost.
  */
 export async function renderEdit(
   run: Run,
@@ -72,41 +72,27 @@ export async function renderEdit(
     .filter((j) => j.closedAt === undefined && !isHidden(j))
     .sort((a, b) => (order.get(a.jobId) ?? 0) - (order.get(b.jobId) ?? 0));
   // No open job left is no reason to lose the user's words: it is rendered, unscored.
-  const [from, profile, evidence] = await Promise.all([
-    deps.runs.get(userId, doc.tailoring.edit.fromDocumentId),
+  const [profile, base] = await Promise.all([
     deps.profile(userId),
     cachedBase(deps, userId, doc.baseDocumentId, doc.tailoring.baseETag),
   ]);
-  // A base score only from the same score code (decision 0015: never mixed with today's).
-  const sameScores = (from?.tailoring.scoreVersion ?? 1) === MATCH_SCORE_VERSION;
-  const baseOf = new Map(
-    (sameScores ? (from?.tailoring.scores ?? []) : []).map((s) => [s.jobId, s.base]),
-  );
   const keywordsVersion = promptVersion(jobKeywordsTask);
+  // Cached (for the job's description and the prompt) or none: never a model call here. A job
+  // with none gets no score for this version, consistently in its match and its materials.
   const keywordsOf = (job: (typeof jobs)[number]): JobKeyword[] =>
     job.keywords &&
     job.keywords.descriptionHash === (job.descriptionHash ?? '') &&
     job.keywords.promptVersion === keywordsVersion
       ? job.keywords.terms
       : [];
-  // Only jobs whose keywords are cached are scored: the others keep their match as it was (no
-  // model call here, and no score is better left than blanked).
-  const scorable = jobs.filter((job) => keywordsOf(job).length > 0);
   const scored = scoreEdited(
     edited.data,
-    // Missing keywords split by what the user's base résumé (as structured, cached) and profile
-    // show, as a tailored draft's are; the edit itself when the base's copy isn't cached.
-    evidence ?? edited.data,
+    base,
     profile.skills,
-    scorable.map((job) => ({
-      id: job.jobId,
-      keywords: keywordsOf(job),
-      base: baseOf.get(job.jobId) ?? null,
-    })),
+    jobs.map((job) => ({ id: job.jobId, keywords: keywordsOf(job) })),
   );
   const draft: EditDraft = {
-    // `ok` only when something was scored and every score reaches the threshold.
-    result: scorable.length > 0 && scored.status === 'ok' ? 'ok' : 'partial',
+    result: scored.status,
     scores: scored.scores.map(({ id, ...score }) => ({ jobId: id, ...score })),
     promptVersion: EDIT_PROMPT_VERSION,
     scoreVersion: MATCH_SCORE_VERSION,
@@ -118,19 +104,5 @@ export async function renderEdit(
   if (!(await deps.runs.saveDraft(userId, documentId, draft, edited.data, companyName))) {
     return 'skipped';
   }
-  const outcome = await render(run, deps, edited.data, companyName ?? doc.companyKey, draft);
-  if (outcome !== 'ready') return outcome;
-  // The jobs left unscored use the edit too (their match stays as it was): best effort, as
-  // the scored ones' links are.
-  const scoredIds = new Set(draft.scores.map((s) => s.jobId));
-  for (const job of jobs) {
-    if (scoredIds.has(job.jobId)) continue;
-    await deps.runs.saveResumeLink(userId, job.jobId, documentId).catch((error: Error) => {
-      logger.error('Edited version ready, but a job was not linked to it', {
-        documentId,
-        error: error.name,
-      });
-    });
-  }
-  return outcome;
+  return render(run, deps, edited.data, companyName ?? doc.companyKey, draft);
 }
