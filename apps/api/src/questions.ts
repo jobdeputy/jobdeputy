@@ -1,0 +1,119 @@
+import { type Questions, type QuestionsRepository, VersionConflictError } from '@jobdeputy/db';
+import {
+  type HttpResponse,
+  json,
+  MAX_QUESTIONS,
+  type NewAnswersInput,
+  type NewAnswersResult,
+  problem,
+  type QuestionsInput,
+  questionKey,
+  type SavedQuestion,
+} from '@jobdeputy/shared';
+import { ulid } from 'ulid';
+import type { UserAudit } from './audited.js';
+
+/**
+ * #119: the person's own answers to questions beyond the profile (`users` → `QUESTIONS`). Never
+ * logged, and audited only by how many: an answer may say more than the person means to keep in
+ * a history.
+ */
+export interface QuestionsDeps {
+  questions: Pick<QuestionsRepository, 'get' | 'save'>;
+  audit: UserAudit;
+  now: () => Date;
+}
+
+const ENTITY = { type: 'questions', id: 'QUESTIONS' };
+
+/** Tries of an add over a save made meanwhile (another tab, the extension). */
+const ADD_TRIES = 3;
+
+function viewOf(item: Questions | undefined): { version: number; entries: SavedQuestion[] } {
+  return item ? { version: item.version, entries: item.entries } : { version: 0, entries: [] };
+}
+
+export async function readQuestions(userId: string, deps: QuestionsDeps): Promise<HttpResponse> {
+  return json(200, viewOf(await deps.questions.get(userId)));
+}
+
+/** `PUT /me/questions`: every entry as the web app has it now; a version conflict is a 409. */
+export async function saveQuestions(
+  userId: string,
+  input: QuestionsInput,
+  deps: QuestionsDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const current = viewOf(await deps.questions.get(userId));
+  const byId = new Map(current.entries.map((entry) => [entry.id, entry]));
+  if (input.entries.some((entry) => entry.id && !byId.has(entry.id))) {
+    return problem(400, 'Unknown question', {
+      detail: 'An entry sent is not one of the saved questions.',
+      code: 'unknown-question',
+      requestId,
+    });
+  }
+  const savedAt = deps.now().toISOString();
+  const entries = input.entries.map((entry): SavedQuestion => {
+    const kept = entry.id ? byId.get(entry.id) : undefined;
+    // Unchanged keeps its time: "saved" says when the person last changed it.
+    if (kept && kept.question === entry.question && kept.answer === entry.answer) return kept;
+    return { id: kept?.id ?? ulid(), question: entry.question, answer: entry.answer, savedAt };
+  });
+  const saved = await deps.questions.save(
+    userId,
+    { entries },
+    input.version,
+    deps.audit('questions.saved', ENTITY, 'Your questions saved', {
+      version: input.version + 1,
+      count: entries.length,
+    }),
+  );
+  return json(200, viewOf(saved));
+}
+
+/**
+ * `POST /me/questions/answers`: adds the questions not saved yet (matched by `questionKey`),
+ * never changing one that is; past `MAX_QUESTIONS`, the rest are said as `full`. At the version
+ * read, tried again over a save made meanwhile.
+ */
+export async function addAnswers(
+  userId: string,
+  input: NewAnswersInput,
+  deps: QuestionsDeps,
+): Promise<HttpResponse> {
+  for (let tries = 1; ; tries += 1) {
+    const item = await deps.questions.get(userId);
+    const current = viewOf(item);
+    const known = new Set(current.entries.map((entry) => questionKey(entry.question)));
+    const added: SavedQuestion[] = [];
+    const result: Omit<NewAnswersResult, 'version' | 'entries'> = { skipped: [], full: [] };
+    const savedAt = deps.now().toISOString();
+    for (const { question, answer } of input.answers) {
+      const key = questionKey(question);
+      if (known.has(key)) result.skipped.push(question);
+      else if (current.entries.length + added.length >= MAX_QUESTIONS) result.full.push(question);
+      else {
+        known.add(key);
+        added.push({ id: ulid(), question, answer, savedAt });
+      }
+    }
+    if (added.length === 0) return json(200, { ...current, ...result } satisfies NewAnswersResult);
+    try {
+      const saved = await deps.questions.save(
+        userId,
+        { entries: [...current.entries, ...added] },
+        current.version,
+        deps.audit(
+          'questions.added',
+          ENTITY,
+          `${added.length} ${added.length === 1 ? 'answer' : 'answers'} saved from a form`,
+          { version: current.version + 1, count: added.length },
+        ),
+      );
+      return json(200, { ...viewOf(saved), ...result } satisfies NewAnswersResult);
+    } catch (error) {
+      if (!(error instanceof VersionConflictError) || tries >= ADD_TRIES) throw error;
+    }
+  }
+}

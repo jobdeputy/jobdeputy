@@ -1,0 +1,98 @@
+import { z } from 'zod';
+import { expectedVersion } from './profile.js';
+
+/**
+ * #119: the person's own answers to questions application forms ask beyond the profile
+ * (`users` → `QUESTIONS`), reused when a form asks the same question again. Saved only once
+ * answered, with the answer; editable and deletable on the Profile page. The extension may only
+ * add (`POST /me/questions/answers`), never change or delete one.
+ */
+export const MAX_QUESTIONS = 200;
+/** Sized so 200 entries stay well inside DynamoDB's 400 KB item. */
+export const QUESTION_MAX = 300;
+export const ANSWER_MAX = 1000;
+
+/** Words that change how a question is asked, not what it asks. */
+const FILLER = new Set(['a', 'an', 'the', 'please', 'kindly', 'your', 'you', 'any']);
+
+/**
+ * The key two questions match on: case, accents, punctuation, a trailing "(optional)" or
+ * "required" mark, and a few filler words ignored (no model call, aligned 2026-11-28). Empty
+ * when nothing is left to match on.
+ */
+export function questionKey(question: string): string {
+  return question
+    .normalize('NFKD')
+    .replace(/\p{M}+/gu, '')
+    .toLowerCase()
+    .replace(/\((?:optional|required)\)|\*/g, ' ')
+    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .split(' ')
+    .filter((word) => word && !FILLER.has(word))
+    .join(' ');
+}
+
+const questionText = z
+  .string()
+  .trim()
+  .min(1)
+  .max(QUESTION_MAX)
+  .refine((q) => questionKey(q) !== '', { message: 'Ask something' });
+const answerText = z.string().trim().min(1).max(ANSWER_MAX);
+
+/** An entry as saved and read. */
+export interface SavedQuestion {
+  id: string;
+  question: string;
+  answer: string;
+  /** ISO time it was last saved. */
+  savedAt: string;
+}
+
+/** `PUT /me/questions` (the web app): every entry as it is now, at the version read. */
+export const questionsInput = z.strictObject({
+  version: expectedVersion,
+  entries: z
+    .array(
+      z.strictObject({
+        /** An entry kept (its ID as read); none for one added here. */
+        id: z
+          .string()
+          .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/)
+          .optional(),
+        question: questionText,
+        answer: answerText,
+      }),
+    )
+    .max(MAX_QUESTIONS)
+    .refine((list) => new Set(list.map((e) => questionKey(e.question))).size === list.length, {
+      message: 'Each question at most once',
+    })
+    .refine(
+      (list) =>
+        new Set(list.flatMap((e) => (e.id ? [e.id] : []))).size === list.filter((e) => e.id).length,
+      {
+        message: 'Each entry at most once',
+      },
+    ),
+});
+export type QuestionsInput = z.infer<typeof questionsInput>;
+
+/** `POST /me/questions/answers` (the extension's "Save N new answers"): only new questions are added. */
+export const newAnswersInput = z.strictObject({
+  answers: z
+    .array(z.strictObject({ question: questionText, answer: answerText }))
+    .min(1)
+    .max(50),
+});
+export type NewAnswersInput = z.infer<typeof newAnswersInput>;
+
+/** What a save of new answers did, by question as sent. */
+export interface NewAnswersResult {
+  version: number;
+  entries: SavedQuestion[];
+  /** Asked already (another answer kept, never overwritten here). */
+  skipped: string[];
+  /** Past `MAX_QUESTIONS`: not saved. */
+  full: string[];
+}

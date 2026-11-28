@@ -5,6 +5,7 @@ import {
   documentClient,
   PreferencesRepository,
   ProfileRepository,
+  QuestionsRepository,
   RoleLimitError,
   VersionConflictError,
   VoluntaryRepository,
@@ -19,9 +20,11 @@ import {
   json,
   MAX_ROLES,
   MAX_SKILLS,
+  newAnswersInput,
   parseJsonBody,
   problem,
   profileInput,
+  questionsInput,
   roleId as roleIdSchema,
   searchInput,
   updateRoleInput,
@@ -35,6 +38,7 @@ import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
 import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
+import { addAnswers, readQuestions, saveQuestions } from './questions.js';
 import { kmsVoluntaryStore, type VoluntaryStore } from './voluntary.js';
 
 const logger = createLogger('api-profile');
@@ -44,6 +48,9 @@ export interface ProfileDeps {
   profiles: Pick<ProfileRepository, 'get' | 'save'>;
   /** #53: the application answers (`APPLICANT`). */
   applicants: Pick<ApplicantRepository, 'get' | 'save'>;
+  /** #119: the person's own answers to other questions (`QUESTIONS`). */
+  questions: Pick<QuestionsRepository, 'get' | 'save'>;
+  now: () => Date;
   /** #53: the voluntary self-identification answers (`VOLUNTARY`, KMS-encrypted). */
   voluntary: VoluntaryStore;
   preferences: Pick<
@@ -86,6 +93,8 @@ function defaultDeps(): ProfileDeps {
     cell: CELL,
     profiles: new ProfileRepository(client, USERS_TABLE_NAME),
     applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
+    questions: new QuestionsRepository(client, USERS_TABLE_NAME),
+    now: () => new Date(),
     voluntary: kmsVoluntaryStore(
       new VoluntaryRepository(client, USERS_TABLE_NAME),
       new KMSClient({}),
@@ -200,6 +209,19 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
           ),
         );
         return json(200, view(saved));
+      }
+      // #119: never logged, audited only by how many.
+      case 'GET /me/questions':
+        return await readQuestions(userId, deps);
+      case 'PUT /me/questions': {
+        const input = body(questionsInput);
+        if (!input.ok) return input.res;
+        return await saveQuestions(userId, input.data, deps, requestId);
+      }
+      case 'POST /me/questions/answers': {
+        const input = body(newAnswersInput);
+        if (!input.ok) return input.res;
+        return await addAnswers(userId, input.data, deps);
       }
       // Never logged and never audited with their values (decision 0019).
       case 'GET /me/voluntary':

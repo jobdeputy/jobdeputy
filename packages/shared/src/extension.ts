@@ -51,6 +51,10 @@ export const EXTENSION_API_ROUTES: readonly string[] = [
   // extension token only `EXTENSION_STAGE_CHANGE` (the web app's tokens move a job anywhere).
   'GET /me/jobs/{jobId}',
   'PUT /me/jobs/{jobId}/stage',
+  // #119: the person's own answers to other questions, to fill a form with, and "Save N new
+  // answers" after it: an add only (never a change or delete; those stay the web app's).
+  'GET /me/questions',
+  'POST /me/questions/answers',
 ];
 
 /**

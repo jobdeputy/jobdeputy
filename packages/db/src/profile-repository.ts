@@ -1,5 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import type { ApplicantAnswers, ProfileInput } from '@jobdeputy/shared';
+import type { ApplicantAnswers, ProfileInput, SavedQuestion } from '@jobdeputy/shared';
 import type { AuditWrite } from './audit-repository.js';
 import { getItem, putVersioned, type Versioned } from './versioned.js';
 
@@ -61,6 +61,41 @@ export class ApplicantRepository {
       this.client,
       this.tableName,
       { userId, sk: 'APPLICANT', type: 'applicant' },
+      fields,
+      expectedVersion,
+      this.now(),
+      audit,
+    );
+  }
+}
+
+/** `users` → `QUESTIONS` (#119): the person's own answers to questions beyond the profile. */
+export interface QuestionsFields {
+  entries: SavedQuestion[];
+}
+export type Questions = Versioned<QuestionsFields>;
+
+export class QuestionsRepository {
+  constructor(
+    private readonly client: DynamoDBDocumentClient,
+    private readonly tableName: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  get(userId: string): Promise<Questions | undefined> {
+    return getItem<QuestionsFields>(this.client, this.tableName, userId, 'QUESTIONS');
+  }
+
+  save(
+    userId: string,
+    fields: QuestionsFields,
+    expectedVersion: number,
+    audit: AuditWrite,
+  ): Promise<Questions> {
+    return putVersioned(
+      this.client,
+      this.tableName,
+      { userId, sk: 'QUESTIONS', type: 'questions' },
       fields,
       expectedVersion,
       this.now(),
