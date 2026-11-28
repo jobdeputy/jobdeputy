@@ -1,5 +1,6 @@
 import { type Questions, type QuestionsRepository, VersionConflictError } from '@jobdeputy/db';
 import {
+  cleanQuestion,
   entryBytes,
   type HttpResponse,
   json,
@@ -120,15 +121,17 @@ export async function addAnswers(
         result.invalid.push(sent.question);
         continue;
       }
-      const { question, answer } = parsed.data;
+      // Saved as asked, without the form's marks; said back as sent.
+      const { answer } = parsed.data;
+      const question = cleanQuestion(parsed.data.question);
       const key = questionKey(question);
       const size = entryBytes({ question, answer });
-      if (known.has(key)) result.skipped.push(question);
+      if (known.has(key)) result.skipped.push(sent.question);
       else if (
         current.entries.length + added.length >= MAX_QUESTIONS ||
         bytes + size > QUESTIONS_MAX_BYTES
       ) {
-        result.full.push(question);
+        result.full.push(sent.question);
       } else {
         known.add(key);
         bytes += size;
@@ -160,6 +163,8 @@ export async function addAnswers(
           requestId,
         });
       }
+      // A moment apart, so two adds at once don't keep meeting.
+      await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 80));
     }
   }
 }

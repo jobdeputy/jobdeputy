@@ -613,7 +613,7 @@ describe('your questions (#119)', () => {
       visa,
       {
         id: expect.stringMatching(/^[0-9A-Z]{26}$/),
-        question: 'Your favourite tool?*',
+        question: 'Your favourite tool?',
         answer: 'Vim',
         savedAt: '2026-11-28T12:00:00.000Z',
       },

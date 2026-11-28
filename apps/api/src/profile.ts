@@ -87,7 +87,7 @@ function defaultDeps(): ProfileDeps {
     );
   }
   const client = documentClient();
-  /** One clock for a save's times (`savedAt`, the item's, the audit's). */
+  /** One clock source for a save's times (`savedAt`, the item's, the audit's). */
   const now = () => new Date();
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {

@@ -38,6 +38,16 @@ const MARKS = [
   /\*/g,
 ];
 
+/** The question without a form's marks (compatibility forms first: fullwidth reads as ASCII). */
+function unmarkedOf(question: string): string {
+  return MARKS.reduce((text, mark) => text.replace(mark, ' '), question.normalize('NFKC'));
+}
+
+/** The question as it is saved and shown: without a form's marks, spaces tidied. */
+export function cleanQuestion(question: string): string {
+  return unmarkedOf(question).replace(/\s+/g, ' ').trim();
+}
+
 /**
  * The key two questions match on: case, Latin accents, punctuation, an "optional" or "required"
  * mark set apart as one, and a few filler words ignored (no model call, aligned 2026-11-28). Other
@@ -45,19 +55,15 @@ const MARKS = [
  * nothing is left to match on.
  */
 export function questionKey(question: string): string {
-  // Compatibility forms first (fullwidth brackets and asterisks read as their ASCII).
-  const unmarked = MARKS.reduce(
-    (text, mark) => text.replace(mark, ' '),
-    question.normalize('NFKC'),
-  );
-  const words = unmarked
+  const words = unmarkedOf(question)
     .normalize('NFKD')
     // Accents on Latin letters only (Vietnamese tones fold too, as French accents do): elsewhere
     // (Cyrillic й, Greek tonos, Devanagari vowel signs) a mark is part of the word.
     .replace(/([A-Za-z])[\u0300-\u036f]+/g, '$1')
     .normalize('NFC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    // Symbols that say what is asked stay (C++, C#, $ or £); other punctuation goes.
+    .replace(/[^\p{L}\p{M}\p{N}\p{Sc}+#]+/gu, ' ')
     .split(' ')
     .filter(Boolean);
   return words.filter((word) => !FILLER.has(word)).join(' ');
