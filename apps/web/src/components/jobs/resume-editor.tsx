@@ -41,7 +41,7 @@ const MAX = {
 } as const;
 
 /** What the form holds: the parts an edit may change, as typed. */
-interface Draft {
+export interface Draft {
   summary: string;
   /** `original`: the group's items as read, kept unless its field changes (an item may hold a comma). */
   skills: {
@@ -72,7 +72,7 @@ function distinct<T extends { label: string }>(entries: T[]): T[] {
     if ((count.get(e.label) ?? 0) < 2) return e;
     const n = (seen.get(e.label) ?? 0) + 1;
     seen.set(e.label, n);
-    return { ...e, label: `${e.label} (${n})` };
+    return { ...e, label: fill(text.sameName, { label: e.label, n: String(n) }) };
   });
 }
 
@@ -87,7 +87,7 @@ export function draftOf(resume: StructuredResume): Draft {
     experience: distinct(
       resume.experience.map((e) => ({
         id: e.id,
-        label: `${e.title}, ${e.employer}`,
+        label: fill(text.entryLabel, { title: e.title, employer: e.employer }),
         bullets: points(e.bullets),
       })),
     ),
@@ -104,15 +104,21 @@ export function draftOf(resume: StructuredResume): Draft {
 function itemsOf(typed: string, original: readonly string[]): string[] {
   const kept: string[] = [];
   let rest = typed;
-  for (const item of original.filter((o) => o.includes(','))) {
+  // Longest first: a shorter skill that starts a longer one never takes part of it.
+  const withCommas = original.filter((o) => o.includes(',')).sort((a, b) => b.length - a.length);
+  for (const item of withCommas) {
     // Only as a whole skill: at the line's start or after a comma, and up to one or its end.
     const escaped = item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const whole = new RegExp(`(^|,)(\\s*)${escaped}(\\s*)(?=,|$)`);
     if (!whole.test(rest)) continue;
-    rest = rest.replace(whole, (_, start: string, space: string, end: string) => {
-      return `${start}${space}\uE000${kept.length}\uE001${end}`;
-    });
+    // Every time it is there as a whole skill (it may be typed twice).
+    const at = kept.length;
     kept.push(item);
+    while (whole.test(rest)) {
+      rest = rest.replace(whole, (_, start: string, space: string, end: string) => {
+        return `${start}${space}\uE000${at}\uE001${end}`;
+      });
+    }
   }
   return rest
     .split(',')
@@ -120,6 +126,23 @@ function itemsOf(typed: string, original: readonly string[]): string[] {
       part.trim().replace(/\uE000(\d+)\uE001/g, (_, i: string) => kept[Number(i)] ?? ''),
     )
     .filter(Boolean);
+}
+
+/** Whether two résumés say the same, whatever their keys' order (both as the schema reads them). */
+function sameResume(a: StructuredResume, b: StructuredResume): boolean {
+  const canon = (value: unknown): unknown =>
+    Array.isArray(value)
+      ? value.map(canon)
+      : value && typeof value === 'object'
+        ? Object.fromEntries(
+            Object.entries(value as Record<string, unknown>)
+              .filter(([, v]) => v !== undefined)
+              .sort(([x], [y]) => x.localeCompare(y))
+              .map(([k, v]) => [k, canon(v)]),
+          )
+        : value;
+  const parsed = structuredResume.safeParse(b);
+  return JSON.stringify(canon(a)) === JSON.stringify(canon(parsed.success ? parsed.data : b));
 }
 
 /**
@@ -153,7 +176,7 @@ export function resumeOf(
     if (long) {
       return {
         problem: fill(text.tooLong, {
-          item: `${long.slice(0, 24)}…`,
+          item: long.slice(0, 24),
           group: g.group,
           max: String(MAX.item),
         }),
@@ -252,10 +275,9 @@ export function ResumeEditButton({
               setPending={setPending}
               kept={kept?.documentId === editing.documentId ? kept.draft : undefined}
               onDraft={(draft) => setKept({ documentId: editing.documentId, draft })}
-              onDone={() => {
-                setKept(null);
-                setOpen(false);
-              }}
+              // The draft stays with the version it was typed on until another is edited: if the
+              // new version then fails, Edit on this one brings the typing back.
+              onDone={() => setOpen(false)}
             />
           )}
         </div>
@@ -282,6 +304,7 @@ function EditorBody({
   onDone: () => void;
 }) {
   const api = useApi();
+  const submit = useVersionSubmit(version, company);
   // The same read as the preview's: a ready version never changes.
   const files = useQuery({
     queryKey: ['tailorings', 'resume', version.documentId],
@@ -309,9 +332,8 @@ function EditorBody({
     >
       {(data) =>
         data.resume ? (
-          <EditorForm
-            version={version}
-            company={company}
+          <ResumeForm
+            submit={submit}
             original={data.resume}
             pending={pending}
             setPending={setPending}
@@ -329,28 +351,74 @@ function EditorBody({
   );
 }
 
-function EditorForm({
-  version,
-  company,
+/**
+ * A tailored version's save (#124): a new version, followed in the pane like a run. Returns the
+ * words to say when it was refused, else nothing.
+ */
+function useVersionSubmit(version: Tailoring, company: string) {
+  const api = useApi();
+  const queries = useQueryClient();
+  /** When the monthly caps start again (the server's UTC month, as the free runs show it). */
+  const resetAt = () =>
+    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt;
+  return async (resume: StructuredResume): Promise<string | null> => {
+    try {
+      const { tailoring } = await editTailoring(api, version.documentId, resume);
+      // Shown at once and followed, as a Tailor click's run is.
+      queries.setQueryData<Tailorings>(tailoringsKey(version.companyKey), (was) =>
+        was ? { ...was, tailorings: [tailoring, ...was.tailorings] } : was,
+      );
+      return null;
+    } catch (failure) {
+      // The pane as the API has it now: a run started elsewhere, or a newer version.
+      void queries.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
+      const e = failure instanceof ApiError ? failure : undefined;
+      if (e?.code === 'tailoring_busy') return fill(text.busy, { company });
+      if (e?.code === 'edit_limit') {
+        const at = resetAt();
+        const max = String(TAILORING_EDITS_PER_MONTH);
+        return at
+          ? fill(text.limit, { max, date: momentHere(at) })
+          : fill(text.limitNoDate, { max });
+      }
+      if (e?.code === 'not_ready' || e?.kind === 'not-found') return text.notReady;
+      return refusalWords(failure);
+    }
+  };
+}
+
+/** The words for a save refused for no reason of its own: offline, invalid, or anything else. */
+export function refusalWords(failure: unknown): string {
+  const e = failure instanceof ApiError ? failure : undefined;
+  return e?.kind === 'offline' ? text.offline : e?.kind === 'invalid' ? text.invalid : text.failed;
+}
+
+/**
+ * #124: the résumé's section form (summary, skills, each entry's points), shared by the tailored
+ * version's editor and the base résumé's (Résumés). `submit` saves the edited résumé and returns
+ * the words to say when it was refused, else nothing; then `onDone`.
+ */
+export function ResumeForm({
   original,
   pending,
   setPending,
   kept,
   onDraft,
+  submit,
+  saveLabel = text.save,
   onDone,
 }: {
-  version: Tailoring;
-  company: string;
   original: StructuredResume;
   pending: boolean;
   setPending: (pending: boolean) => void;
   /** What was typed before the dialog last closed unsaved. */
   kept: Draft | undefined;
   onDraft: (draft: Draft) => void;
+  submit: (resume: StructuredResume) => Promise<string | null>;
+  saveLabel?: string;
+  /** Saved: the dialog closes. */
   onDone: () => void;
 }) {
-  const api = useApi();
-  const queries = useQueryClient();
   const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
   // Every change also kept above the dialog, so closing it unsaved loses nothing.
   const keep = useRef(onDraft);
@@ -358,10 +426,6 @@ function EditorForm({
   useEffect(() => keep.current(draft), [draft]);
   const [error, setError] = useState<{ words: string; count: number } | null>(null);
   const say = (words: string) => setError((was) => ({ words, count: (was?.count ?? 0) + 1 }));
-
-  /** When the monthly caps start again (the server's UTC month, as the free runs show it). */
-  const resetAt = () =>
-    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -372,42 +436,17 @@ function EditorForm({
       return;
     }
     // Nothing changed: no new version (it would use an edit and render both files again).
-    if (JSON.stringify(made.resume) === JSON.stringify(original)) {
-      onDone();
+    // Nothing changed (or only spaces that are trimmed): said, and nothing is sent.
+    if (sameResume(made.resume, original)) {
+      say(text.nothing);
       return;
     }
     setPending(true);
     setError(null);
     try {
-      const { tailoring } = await editTailoring(api, version.documentId, made.resume);
-      // Shown at once and followed, as a Tailor click's run is.
-      queries.setQueryData<Tailorings>(tailoringsKey(version.companyKey), (was) =>
-        was ? { ...was, tailorings: [tailoring, ...was.tailorings] } : was,
-      );
-      onDone();
-    } catch (failure) {
-      // The pane as the API has it now: a run started elsewhere, or a newer version.
-      void queries.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
-      const e = failure instanceof ApiError ? failure : undefined;
-      say(
-        e?.code === 'tailoring_busy'
-          ? fill(text.busy, { company })
-          : e?.code === 'edit_limit'
-            ? (() => {
-                const at = resetAt();
-                const max = String(TAILORING_EDITS_PER_MONTH);
-                return at
-                  ? fill(text.limit, { max, date: momentHere(at) })
-                  : fill(text.limitNoDate, { max });
-              })()
-            : e?.code === 'not_ready' || e?.kind === 'not-found'
-              ? text.notReady
-              : e?.kind === 'offline'
-                ? text.offline
-                : e?.kind === 'invalid'
-                  ? text.invalid
-                  : text.failed,
-      );
+      const refused = await submit(made.resume);
+      if (refused) say(refused);
+      else onDone();
     } finally {
       setPending(false);
     }
@@ -470,11 +509,8 @@ function EditorForm({
               }}
             />
             <Field
-              label={
-                g.group.trim()
-                  ? fill(text.items, { group: g.group.trim() })
-                  : fill(text.itemsUnnamed, { n: String(n + 1) })
-              }
+              // By the group's place, not its typed name: the name read out doesn't change per key.
+              label={fill(text.itemsUnnamed, { n: String(n + 1) })}
               value={g.items}
               onChange={(event) => {
                 const items = event.target.value;
@@ -488,7 +524,7 @@ function EditorForm({
               type="button"
               variant="outline"
               aria-label={fill(text.removeGroup, {
-                group: g.group.trim() || fill(text.groupN, { n: String(n + 1) }),
+                group: fill(text.groupN, { n: String(n + 1) }),
               })}
               onClick={() => {
                 setDraft((was) => ({ ...was, skills: was.skills.filter((x) => x.key !== g.key) }));
@@ -523,7 +559,8 @@ function EditorForm({
               {part === 'experience' ? text.experience : text.projects}
             </legend>
             {draft[part].map((entry, index) => (
-              <div key={entry.id} className="grid gap-3">
+              // biome-ignore lint/suspicious/noArrayIndexKey: entry IDs aren't promised unique, and the form maps back to the résumé by place too.
+              <div key={`${part}-${index}`} className="grid gap-3">
                 <h4 className="m-0 text-sm font-[700]">{entry.label}</h4>
                 {entry.bullets.map((bullet, n) => (
                   <div key={bullet.key} className="grid grid-cols-[1fr_auto] items-end gap-2">
@@ -582,7 +619,7 @@ function EditorForm({
       </p>
       <div className="flex flex-wrap gap-3">
         <Button type="submit" pending={pending} pendingLabel={text.saving}>
-          {text.save}
+          {saveLabel}
         </Button>
         <DialogClose asChild>
           <Button type="button" variant="outline" aria-disabled={pending}>

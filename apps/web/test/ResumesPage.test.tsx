@@ -275,12 +275,12 @@ describe('ResumesPage', () => {
 });
 
 describe('a résumé’s actions on the Résumés page', () => {
-  it('offers Make default and Download only on a ready one, Rename and Delete on every one', async () => {
+  it('offers Make default and Download on a ready one, Edit on the default, Rename and Delete on every one', async () => {
     await renderPage(['First.pdf', 'Second.pdf', 'malware.pdf']);
     expect(actions()).toEqual([
       ['Rename malware', 'Delete malware'],
       ['Make default Second', 'Download Second', 'Rename Second', 'Delete Second'],
-      ['Download First', 'Rename First', 'Delete First'],
+      ['Edit First', 'Download First', 'Rename First', 'Delete First'],
     ]);
   });
 
@@ -708,5 +708,47 @@ describe('the Résumés page in the app', () => {
     expect(window.location.pathname).toBe('/resumes');
     expect(document.title).toBe('Résumés · JobDeputy');
     expect(nav.getByRole('link', { name: 'Résumés' }).getAttribute('aria-current')).toBe('page');
+  });
+});
+
+describe('editing a résumé’s sections (#124)', () => {
+  const dialogOf = async () => within(await screen.findByRole('dialog', { name: 'Edit First' }));
+
+  it('says to tailor once first while there are no sections to edit', async () => {
+    await renderPage(['First.pdf']);
+    fireEvent.click(screen.getByRole('button', { name: /^Edit First/ }));
+    const dialog = await dialogOf();
+    await dialog.findByText(
+      'Tailor a résumé once first: that reads this one into sections you can edit here.',
+    );
+  });
+
+  it('edits the sections, says so, and shows the edit when opened again', async () => {
+    const api = createFakeApi({ delay: 0, checkMs: 0, crawlMs: 0 });
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    const { jobs } = await api.request<{ jobs: { companyKey: string }[] }>('GET', '/me/matches');
+    await api.request('POST', '/me/tailorings', { companyKey: jobs[0]?.companyKey });
+    await renderPage(['First.pdf'], api);
+    const edit = screen.getByRole('button', { name: /^Edit First/ });
+    fireEvent.click(edit);
+    let dialog = await dialogOf();
+    const summary = (await dialog.findByRole('textbox', {
+      name: 'Summary',
+    })) as HTMLTextAreaElement;
+    fireEvent.change(summary, { target: { value: 'My base summary, my words.' } });
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await screen.findByText(
+      'Your changes to First are saved. New tailored résumés are made from them.',
+    );
+    fireEvent.click(edit);
+    dialog = await dialogOf();
+    expect(
+      ((await dialog.findByRole('textbox', { name: 'Summary' })) as HTMLTextAreaElement).value,
+    ).toBe('My base summary, my words.');
+    // Saved with nothing changed: said so, the dialog stays, nothing is sent.
+    fireEvent.click(dialog.getByRole('button', { name: 'Save changes' }));
+    await dialog.findByText('Nothing changed, so there’s nothing to save.');
+    expect(screen.getByRole('dialog')).toBeTruthy();
   });
 });

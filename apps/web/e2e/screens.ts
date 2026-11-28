@@ -231,6 +231,14 @@ export const SCREENS: Screen[] = [
   },
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
+  // #124: after a Tailor, a résumé's Edit: its sections, the same form as a tailored version's.
+  {
+    name: 'resumes-edit',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toResumesEdit,
+  },
   {
     name: 'resumes-delete',
     path: '/',
@@ -425,6 +433,26 @@ async function uploadResume(page: Page, name: string, stage: string) {
     .getByText(stage)
     .first()
     .waitFor({ timeout: 15_000 });
+}
+
+/** #124: tailored once (so its sections exist), then the résumé's Edit on Résumés. */
+async function toResumesEdit(page: Page) {
+  await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Résumés' })
+    .click();
+  // The fake tailors from any résumé: one is added here to edit.
+  await page.locator('input[type="file"]').setInputFiles({
+    name: 'Alex_Morgan_Resume.pdf',
+    mimeType: 'application/pdf',
+    buffer: Buffer.alloc(184_320, 'a'),
+  });
+  // Its own row, once it is ready (the only one, so the default): never a row mid-upload.
+  const list = page.getByRole('list', { name: 'Your résumés' });
+  await list.getByText('Default').waitFor({ timeout: 20_000 });
+  await list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }).click();
+  await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
 }
 
 async function toResumes(page: Page) {
