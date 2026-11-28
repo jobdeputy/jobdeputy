@@ -493,7 +493,6 @@ export const en = {
         skills: 'Skills',
         skillsHint: 'One group per line of your résumé. Separate skills with commas.',
         groupN: 'Group {n}',
-        items: 'Skills in {group}',
         itemsUnnamed: 'Skills in group {n}',
         addGroup: 'Add a group',
         removeGroup: 'Remove {group}',
@@ -518,7 +517,10 @@ export const en = {
         /** Save with nothing changed: nothing is sent. */
         nothing: 'Nothing changed, so there’s nothing to save.',
         emptyGroup: 'Add a skill to {group}, or remove it.',
-        tooLong: '“{item}” in {group} is too long: {max} characters at most.',
+        tooLong: '“{item}…” in {group} is too long: {max} characters at most.',
+        /** An entry's name in the form; one named like another gets its place. */
+        entryLabel: '{title}, {employer}',
+        sameName: '{label} ({n})',
         tooMany: '{group} has too many skills: {max} at most.',
         invalid: 'Something here can’t be saved. Check each field and try again.',
         failed: 'Your edits didn’t save. Try again.',
@@ -952,7 +954,8 @@ export const en = {
       /** 409 not_structured: never tailored yet, so there are no sections to edit. */
       notYet: 'Tailor a résumé once first: that reads this one into sections you can edit here.',
       /** 409 structured_changed: saved in another tab meanwhile. */
-      changed: 'This résumé was changed elsewhere. Close this and open Edit again to see it.',
+      changed:
+        'This résumé was changed elsewhere. Close this and open Edit again to see it: what you typed here isn’t kept.',
       /** Read out once saved. */
       saved: 'Your changes to {title} are saved. New tailored résumés are made from them.',
     },

@@ -670,7 +670,8 @@ export function createFakeApi({
       if (structuredOf) {
         const found = myDocuments.find((d) => d.view.documentId === structuredOf);
         if (!found) throw new ApiError('not-found', { status: 404 });
-        if ((tailorings.get(me) ?? []).length === 0) {
+        // Tailoring reads (and makes the sections of) the default only, once it has run.
+        if ((tailorings.get(me) ?? []).length === 0 || found.view.isDefault !== true) {
           throw new ApiError('conflict', { status: 409, code: 'not_structured' });
         }
         const copyOf = () =>

@@ -72,7 +72,7 @@ function distinct<T extends { label: string }>(entries: T[]): T[] {
     if ((count.get(e.label) ?? 0) < 2) return e;
     const n = (seen.get(e.label) ?? 0) + 1;
     seen.set(e.label, n);
-    return { ...e, label: `${e.label} (${n})` };
+    return { ...e, label: fill(text.sameName, { label: e.label, n: String(n) }) };
   });
 }
 
@@ -87,7 +87,7 @@ export function draftOf(resume: StructuredResume): Draft {
     experience: distinct(
       resume.experience.map((e) => ({
         id: e.id,
-        label: `${e.title}, ${e.employer}`,
+        label: fill(text.entryLabel, { title: e.title, employer: e.employer }),
         bullets: points(e.bullets),
       })),
     ),
@@ -104,7 +104,9 @@ export function draftOf(resume: StructuredResume): Draft {
 function itemsOf(typed: string, original: readonly string[]): string[] {
   const kept: string[] = [];
   let rest = typed;
-  for (const item of original.filter((o) => o.includes(','))) {
+  // Longest first: a shorter skill that starts a longer one never takes part of it.
+  const withCommas = original.filter((o) => o.includes(',')).sort((a, b) => b.length - a.length);
+  for (const item of withCommas) {
     // Only as a whole skill: at the line's start or after a comma, and up to one or its end.
     const escaped = item.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
     const whole = new RegExp(`(^|,)(\\s*)${escaped}(\\s*)(?=,|$)`);
@@ -174,7 +176,7 @@ export function resumeOf(
     if (long) {
       return {
         problem: fill(text.tooLong, {
-          item: `${long.slice(0, 24)}…`,
+          item: long.slice(0, 24),
           group: g.group,
           max: String(MAX.item),
         }),
@@ -557,7 +559,8 @@ export function ResumeForm({
               {part === 'experience' ? text.experience : text.projects}
             </legend>
             {draft[part].map((entry, index) => (
-              <div key={entry.id} className="grid gap-3">
+              // biome-ignore lint/suspicious/noArrayIndexKey: entry IDs aren't promised unique, and the form maps back to the résumé by place too.
+              <div key={`${part}-${index}`} className="grid gap-3">
                 <h4 className="m-0 text-sm font-[700]">{entry.label}</h4>
                 {entry.bullets.map((bullet, n) => (
                   <div key={bullet.key} className="grid grid-cols-[1fr_auto] items-end gap-2">

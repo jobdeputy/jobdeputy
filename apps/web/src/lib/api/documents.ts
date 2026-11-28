@@ -193,8 +193,8 @@ export interface StructuredCopy {
   savedAt: string;
 }
 
-export const structuredKey = (documentId: string) =>
-  ['documents', 'structured', documentId] as const;
+/** Outside `['documents']`: the list's cancellations never cancel this read. */
+export const structuredKey = (documentId: string) => ['structured', documentId] as const;
 
 /** #124: `GET /me/documents/{id}/structured` (409 `not_structured` before its first Tailor). */
 export function getStructured(api: ApiClient, documentId: string) {

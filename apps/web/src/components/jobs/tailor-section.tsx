@@ -353,7 +353,8 @@ function ReadyVersion({
               version={version}
               company={company}
               disabled={working || starting}
-              describedBy={statusId}
+              // Why it waits, said by the status line, once a run is at work.
+              describedBy={working ? statusId : undefined}
             />
           </>
         }

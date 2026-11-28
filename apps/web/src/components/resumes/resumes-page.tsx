@@ -615,7 +615,8 @@ function Row({
             {named}
           </Button>
         )}
-        {ready && (
+        {/* #124: only the default: the one tailoring reads (and makes the sections of). */}
+        {ready && document.isDefault && (
           <BaseResumeEditButton document={document} named={named} onSaved={handlers.onEdited} />
         )}
         {ready && (

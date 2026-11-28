@@ -275,11 +275,11 @@ describe('ResumesPage', () => {
 });
 
 describe('a résumé’s actions on the Résumés page', () => {
-  it('offers Make default, Edit and Download only on a ready one, Rename and Delete on every one', async () => {
+  it('offers Make default and Download on a ready one, Edit on the default, Rename and Delete on every one', async () => {
     await renderPage(['First.pdf', 'Second.pdf', 'malware.pdf']);
     expect(actions()).toEqual([
       ['Rename malware', 'Delete malware'],
-      ['Make default Second', 'Edit Second', 'Download Second', 'Rename Second', 'Delete Second'],
+      ['Make default Second', 'Download Second', 'Rename Second', 'Delete Second'],
       ['Edit First', 'Download First', 'Rename First', 'Delete First'],
     ]);
   });

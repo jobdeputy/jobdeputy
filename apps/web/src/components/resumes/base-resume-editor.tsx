@@ -123,7 +123,11 @@ function BaseBody({
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });
-  const notYet = copyQuery.error instanceof ApiError && copyQuery.error.code === 'not_structured';
+  // Not while reading again (a Tailor may have made the sections since the last answer).
+  const notYet =
+    !copyQuery.isFetching &&
+    copyQuery.error instanceof ApiError &&
+    copyQuery.error.code === 'not_structured';
   if (notYet) {
     return <p className="m-0 text-sm font-[650] text-ink">{text.notYet}</p>;
   }
