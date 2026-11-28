@@ -142,6 +142,7 @@ function setup(over: Partial<TailoringWorkerDeps> = {}, doc = version()) {
     list: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     listLetters: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     deleteVersions: vi.fn(async (_userId: string, ids: string[]) => ids),
+    claimForPruning: vi.fn(async () => true),
   };
   const documents = {
     get: vi.fn(async (): Promise<Document | undefined> => base()),
@@ -624,9 +625,14 @@ describe('tailoring worker', () => {
     runs.list.mockResolvedValueOnce(versions);
     await processRecord(record(), deps);
     const old = versions.slice(11).map((v) => v.documentId);
-    expect(runs.deleteVersions).toHaveBeenCalledWith(USER, old);
-    expect(deps.files.remove).toHaveBeenCalledWith(
-      old.flatMap((id) => Object.values(tailoringKeys(USER, id))),
+    // Each one claimed, then its files, then its item (#125).
+    expect(runs.claimForPruning.mock.calls).toEqual(old.map((id) => [USER, id]));
+    expect(runs.deleteVersions.mock.calls).toEqual(old.map((id) => [USER, [id]]));
+    expect(vi.mocked(deps.files.remove).mock.calls).toEqual(
+      old.map((id) => {
+        const keys = tailoringKeys(USER, id);
+        return [[keys.json, keys.pdf, keys.docx]];
+      }),
     );
     expect(files.size).toBeGreaterThan(0);
   });
@@ -648,11 +654,25 @@ describe('tailoring worker', () => {
     deps.jobs.getMany = vi.fn(async (userId: string, ids: string[]) =>
       (await read(userId, ids)).map((j) => ({ ...j, appliedResumeId: second as string })),
     );
-    // The other was applied with between the list and its delete: its delete is refused.
-    runs.deleteVersions.mockImplementationOnce(async () => []);
+    // The other was applied with between the list and its claim: the claim is refused.
+    runs.claimForPruning.mockResolvedValueOnce(false);
     await processRecord(record(), deps);
-    expect(runs.deleteVersions).toHaveBeenCalledWith(USER, [first]);
+    expect(runs.claimForPruning.mock.calls).toEqual([[USER, first]]);
+    expect(runs.deleteVersions).not.toHaveBeenCalled();
     expect(deps.files.remove).not.toHaveBeenCalled();
+  });
+
+  it('a version whose files could not be removed keeps its claimed item for the next prune (#125)', async () => {
+    const { deps, runs } = setup();
+    const versions = Array.from({ length: 12 }, (_, i) =>
+      version({ documentId: `V${String(20 - i).padStart(25, '0')}`, status: 'ready' }),
+    );
+    runs.list.mockResolvedValueOnce(versions);
+    vi.mocked(deps.files.remove).mockRejectedValueOnce(new Error('S3 down'));
+    // Pruning is best effort: the version is still ready.
+    expect(await processRecord(record(), deps)).toBe('ready');
+    expect(runs.claimForPruning).toHaveBeenCalledTimes(1);
+    expect(runs.deleteVersions).not.toHaveBeenCalled();
   });
 });
 
@@ -907,7 +927,10 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
       'ready',
     );
     expect(ctx.runs.listLetters).toHaveBeenCalledWith(USER, 'job-1');
-    expect(ctx.runs.deleteVersions).toHaveBeenCalledWith(USER, ['01B', '01A']);
+    expect(ctx.runs.deleteVersions.mock.calls).toEqual([
+      [USER, ['01B']],
+      [USER, ['01A']],
+    ]);
     expect(ctx.deps.files.remove).toHaveBeenCalledWith(
       expect.arrayContaining([coverLetterKeys(USER, '01A').docx]),
     );

@@ -777,7 +777,8 @@ export class CellStack extends Stack {
         resources: [documentsTable.tableArn],
         conditions: {
           'ForAllValues:StringEquals': {
-            'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds'],
+            // `pruningAt` only in its condition (never marks a version being pruned).
+            'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
           },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },

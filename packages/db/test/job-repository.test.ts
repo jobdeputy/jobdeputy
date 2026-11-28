@@ -6,6 +6,7 @@ import {
   type JobPosting,
   JobRepository,
   SAVE_CONCURRENCY,
+  STAGE_GUARD_ATTEMPTS,
   type StageGuardCheck,
   SUMMARY_FIELDS,
 } from '../src/index.js';
@@ -702,7 +703,7 @@ describe('JobRepository.setStage (#52)', () => {
         TableName: 'Documents',
         Key: { userId: USER, documentId },
         UpdateExpression: `${op} appliedJobIds :job`,
-        ConditionExpression: 'attribute_exists(documentId)',
+        ConditionExpression: 'attribute_exists(documentId) AND attribute_not_exists(pruningAt)',
         ExpressionAttributeValues: { ':job': new Set([J]) },
       },
     });
@@ -808,6 +809,29 @@ describe('JobRepository.setStage (#52)', () => {
       expect(r.job).not.toHaveProperty('appliedCoverLetterId');
       expect(transactions(send)).toHaveLength(5);
       expect(transactions(send)[4]?.input.TransactItems).toHaveLength(3);
+    });
+
+    it('gives up (busy) when the versions keep changing and going', async () => {
+      // Each read finds a new résumé (another run linked it), pruned before the write.
+      const reads = Array.from({ length: 10 }, (_, i) => ({
+        jobId: J,
+        status: 'new',
+        materials: { resumeDocumentId: `R${i}` },
+      }));
+      const { c, send } = store(reads, () => {
+        throw Object.assign(new Error('cancelled'), {
+          name: 'TransactionCanceledException',
+          CancellationReasons: [
+            { Code: 'None' },
+            { Code: 'None' },
+            { Code: 'ConditionalCheckFailed' },
+          ],
+        });
+      });
+      await expect(
+        marked(c).setStage(USER, J, { stage: 'applied', from: 'new' }, audit, async () => 9),
+      ).rejects.toThrow(ConcurrentUpdateError);
+      expect(transactions(send)).toHaveLength(STAGE_GUARD_ATTEMPTS + 2);
     });
 
     it('undoing an apply removes both and lets the versions go', async () => {

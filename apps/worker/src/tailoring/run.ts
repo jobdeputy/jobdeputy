@@ -72,6 +72,7 @@ export interface TailoringWorkerDeps {
     | 'list'
     | 'listLetters'
     | 'deleteVersions'
+    | 'claimForPruning'
   >;
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;
@@ -389,8 +390,9 @@ export function versionFileName(name: string, company: string, what?: string): s
  * Keeps the newest `kept` ended versions in `versions` (newest first) and deletes the rest,
  * except any applied with (#125): one marked (`appliedJobIds`, never counted toward `kept`),
  * or one its job records (`appliedResumeId`, `appliedCoverLetterId`: applied before versions
- * were marked). Items first, each only if still unmarked, then the files of those deleted
- * only, so a version applied with meanwhile keeps its files. Returns how many were deleted.
+ * were marked; kept, but counted). Each one is claimed first (only if still unmarked; a stage
+ * change then can't mark it), then its files are removed, then its item: a failure leaves the
+ * claimed item for the next prune, never files without one. Returns how many were deleted.
  */
 export async function pruneVersions(
   userId: string,
@@ -406,18 +408,13 @@ export async function pruneVersions(
   const jobIds = [...new Set(old.flatMap((v) => v.jobIds))];
   const jobs = jobIds.length > 0 ? await deps.jobs.getMany(userId, jobIds) : [];
   const recorded = new Set(jobs.flatMap((j) => [j.appliedResumeId, j.appliedCoverLetterId]));
-  const unapplied = old.filter((v) => !recorded.has(v.documentId));
-  if (unapplied.length === 0) return 0;
-  const deleted = await deps.runs.deleteVersions(
-    userId,
-    unapplied.map((v) => v.documentId),
-  );
-  if (deleted.length === 0) return 0;
-  await deps.files.remove(
-    deleted.flatMap((documentId) => {
-      const keys = keysOf(userId, documentId);
-      return [keys.json, keys.pdf, keys.docx];
-    }),
-  );
-  return deleted.length;
+  let deleted = 0;
+  for (const { documentId } of old) {
+    if (recorded.has(documentId)) continue;
+    if (!(await deps.runs.claimForPruning(userId, documentId))) continue;
+    const keys = keysOf(userId, documentId);
+    await deps.files.remove([keys.json, keys.pdf, keys.docx]);
+    deleted += (await deps.runs.deleteVersions(userId, [documentId])).length;
+  }
+  return deleted;
 }

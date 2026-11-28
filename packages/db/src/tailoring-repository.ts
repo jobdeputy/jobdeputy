@@ -58,6 +58,8 @@ export interface GeneratedDocument {
    * adds and removes them). Pruning never deletes a version that has any.
    */
   appliedJobIds?: Set<string>;
+  /** #125: when pruning claimed it (its files are removed next, then the item). */
+  pruningAt?: string;
   createdAt: string;
   updatedAt: string;
   schemaVersion: 1;
@@ -791,8 +793,32 @@ export class TailoringRepository {
   }
 
   /**
-   * Deletes version items (their files are the caller's), one conditional delete each: a
-   * version marked applied meanwhile (#125) is kept. Returns the ones deleted.
+   * #125: claims a version for pruning, unless it is applied with. Once claimed, a stage change
+   * can no longer mark it, so its files may be removed; a prune that fails after this leaves
+   * the claimed item, and the next prune finds it again. False when it is applied with or gone.
+   */
+  async claimForPruning(userId: string, documentId: string): Promise<boolean> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.tables.documents,
+          Key: { userId, documentId },
+          UpdateExpression: 'SET pruningAt = :now',
+          ConditionExpression:
+            'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)',
+          ExpressionAttributeValues: { ':now': this.now().toISOString() },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isConditionFailure(error)) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * Deletes version items (their files are the caller's, removed first), one conditional
+   * delete each: a version marked applied (#125) is kept. Returns the ones deleted.
    */
   async deleteVersions(userId: string, documentIds: string[]): Promise<string[]> {
     const deleted: string[] = [];

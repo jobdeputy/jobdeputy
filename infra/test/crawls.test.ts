@@ -178,7 +178,7 @@ describe('crawl pipeline (T06b)', () => {
     const marks = jobs.find((s) => JSON.stringify(s.Resource).includes('DocumentsTable'));
     expect(marks?.Condition).toEqual({
       'ForAllValues:StringEquals': {
-        'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds'],
+        'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
       },
       StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
     });

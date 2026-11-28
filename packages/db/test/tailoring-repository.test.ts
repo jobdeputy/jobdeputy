@@ -457,6 +457,24 @@ describe('TailoringRepository lists and jobs', () => {
     });
   });
 
+  it('claims a version for pruning only if it exists and is not applied with (#125)', async () => {
+    let refuse = false;
+    const { repo, send } = setup(() => {
+      if (refuse) throw conditionFailed();
+      return {};
+    });
+    expect(await repo.claimForPruning(USER, 'D1')).toBe(true);
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: TABLES.documents,
+      Key: { userId: USER, documentId: 'D1' },
+      UpdateExpression: 'SET pruningAt = :now',
+      ConditionExpression: 'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)',
+      ExpressionAttributeValues: { ':now': NOW.toISOString() },
+    });
+    refuse = true;
+    expect(await repo.claimForPruning(USER, 'D1')).toBe(false);
+  });
+
   it('deletes each version only if it is not applied, returning the ones deleted (#125)', async () => {
     const { repo, send } = setup((cmd) => {
       if (cmd.input.Key.documentId === 'D2') {

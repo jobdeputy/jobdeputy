@@ -723,10 +723,12 @@ export class JobRepository {
     guard?: StageGuard,
   ): Promise<StageResult> {
     // #125: versions found gone at the write (pruned between the read and the write): the
-    // next try records and marks the others only. Not counted as guard tries: each such try
-    // leaves out at least one more of the job's (at most 2) versions, so it ends.
+    // next try records and marks the others only. Not counted as guard tries (each leaves out
+    // one more of the job's 2 versions), but all tries are capped: the job's versions can
+    // change between tries.
     const gone = new Set<string>();
-    for (let guardTries = 1; ; ) {
+    for (let guardTries = 1, tries = 1; ; tries++) {
+      if (tries > STAGE_GUARD_ATTEMPTS + 2) throw new ConcurrentUpdateError('applied versions');
       const result = await this.trySetStage(userId, jobId, change, audit, expiresAt, guard, gone);
       if (result === 'guard-changed') {
         // The company's applications changed between the read and the write: read again.
@@ -842,36 +844,35 @@ export class JobRepository {
           }))
       : [];
     if (set.some((e) => e.includes('#ttl')) || remove.includes('#ttl')) names['#ttl'] = 'ttl';
+    const items = [
+      {
+        Update: {
+          TableName: this.table,
+          Key: { userId, jobId },
+          UpdateExpression: `SET ${set.join(', ')}${remove.length ? ` REMOVE ${remove.join(', ')}` : ''}`,
+          ConditionExpression: conditions.join(' AND '),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+        },
+      },
+      auditPut(audit, userId, at),
+      // After them, so the job stays first and the audit entry second.
+      ...(checked.item ? [checked.item] : []),
+      // #125: last, after the guard (if any).
+      ...marks.map((m) => m.item),
+    ];
     try {
-      await transactWrite(this.client, {
-        TransactItems: [
-          {
-            Update: {
-              TableName: this.table,
-              Key: { userId, jobId },
-              UpdateExpression: `SET ${set.join(', ')}${remove.length ? ` REMOVE ${remove.join(', ')}` : ''}`,
-              ConditionExpression: conditions.join(' AND '),
-              ExpressionAttributeNames: names,
-              ExpressionAttributeValues: values,
-            },
-          },
-          auditPut(audit, userId, at),
-          // After them, so the job stays first and the audit entry second.
-          ...(checked.item ? [checked.item] : []),
-          // #125: last, after the guard (if any).
-          ...marks.map((m) => m.item),
-        ],
-      });
+      await transactWrite(this.client, { TransactItems: items });
     } catch (error) {
       const codes = cancellationCodes(error);
       // The job's own condition is a conflict; the guard's, a retry; a version's, a retry
       // without it (it was pruned meanwhile); anything else is thrown.
       if (codes?.[0] !== 'ConditionalCheckFailed') {
-        if (checked.item && codes?.[2] === 'ConditionalCheckFailed') return 'guard-changed';
-        const first = checked.item ? 3 : 2;
-        const lost = marks
-          .filter((_, i) => codes?.[first + i] === 'ConditionalCheckFailed')
-          .map((m) => m.documentId);
+        // Each item's code at its own place in the transaction, as built.
+        const failed = (item: unknown) =>
+          codes?.[items.indexOf(item as never)] === 'ConditionalCheckFailed';
+        if (checked.item && failed(checked.item)) return 'guard-changed';
+        const lost = marks.filter((m) => failed(m.item)).map((m) => m.documentId);
         if (lost.length > 0) return { gone: lost };
         throw error;
       }
@@ -930,8 +931,8 @@ export class JobRepository {
 
 /**
  * #125: adds the job to (or removes it from) a version's `appliedJobIds`, a string set that
- * DynamoDB drops when it empties. Only on a version that still exists: an update would
- * otherwise create a stub item.
+ * DynamoDB drops when it empties. Only on a version that still exists (an update would
+ * otherwise create a stub item) and is not being pruned.
  */
 function versionMark(
   table: string,
@@ -945,7 +946,8 @@ function versionMark(
       TableName: table,
       Key: { userId, documentId },
       UpdateExpression: `${op} appliedJobIds :job`,
-      ConditionExpression: 'attribute_exists(documentId)',
+      // Not one being pruned (its files may be gone already, #125).
+      ConditionExpression: 'attribute_exists(documentId) AND attribute_not_exists(pruningAt)',
       ExpressionAttributeValues: { ':job': new Set([jobId]) },
     },
   };
