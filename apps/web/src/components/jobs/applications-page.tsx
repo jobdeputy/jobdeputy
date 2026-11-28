@@ -83,7 +83,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     setSaid('');
     if (words) sayLater.current = window.setTimeout(() => setSaid(words), SAY_AFTER_MS);
   }
-  const [failure, setFailure] = useState<{ words: string; count: number } | null>(null);
+  // `download` (#125): a file that didn't download, which only a download that works clears.
+  const [failure, setFailure] = useState<{
+    words: string;
+    count: number;
+    download?: boolean;
+  } | null>(null);
   // After More applications: where the focus goes once that read ends, however it ended.
   const firstNew = useRef<number | null>(null);
   // Only once a read of the next page has run and ended (not on a render before it starts).
@@ -156,13 +161,17 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   }
   const refreshing = apps.isFetching && !apps.isFetchingNextPage;
   const moreFailed = apps.isFetchNextPageError && !apps.isFetchingNextPage;
-  /** #125: a file of the row didn't download: said in the page's alert, as a stage that failed. */
+  /**
+   * #125: a file of the row didn't download: said in the page's alert, as a stage that failed
+   * (a stage's words still waiting to be read out are left to be read).
+   */
   function downloadFailed(words: string) {
-    say('');
-    setFailure((was) => ({ words, count: (was?.count ?? 0) + 1 }));
+    setFailure((was) => ({ words, count: (was?.count ?? 0) + 1, download: true }));
   }
-  function downloaded() {
-    setFailure(null);
+  /** Its file is saved: read out, and a download's failure said before is over. */
+  function downloaded(words: string) {
+    say(words);
+    setFailure((was) => (was?.download ? null : was));
   }
   const columns = columnsFor(saved, done, failed, downloadFailed, downloaded);
   return (
@@ -277,7 +286,7 @@ function columnsFor(
   onDone: (job: JobSummary) => void,
   onFailed: (job: JobSummary, error: unknown) => void,
   onDownloadFailed: (words: string) => void,
-  onDownloaded: () => void,
+  onDownloaded: (words: string) => void,
 ): JobsColumn<JobSummary>[] {
   return [
     {

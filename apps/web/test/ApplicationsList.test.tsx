@@ -185,14 +185,13 @@ describe('Applications (#52 PR D)', () => {
     fireEvent.click(resume());
     await waitFor(() => expect(saved).toHaveBeenCalledWith('blob:x', 'x.pdf'));
     expect(failure()).toBe('');
+    await waitFor(() => expect(said()).toBe(`The résumé for ${BACKEND} at Acme downloaded.`));
     // Gone for good (deleted before applications kept their versions): said so, no Try again.
     fireEvent.click(
       table().getByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` }),
     );
     await waitFor(() =>
-      expect(failure()).toBe(
-        `The résumé for ${BACKEND} at Acme is no longer kept: it was replaced by newer ones before applications kept theirs.`,
-      ),
+      expect(failure()).toBe(`The résumé for ${BACKEND} at Acme is no longer available.`),
     );
   });
 
