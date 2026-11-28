@@ -457,22 +457,58 @@ describe('TailoringRepository lists and jobs', () => {
     });
   });
 
-  it('deletes versions 25 at a time, retrying unprocessed ones', async () => {
-    let first = true;
+  it('treats a version being pruned as gone, except to pruning (#125)', async () => {
+    const items = [
+      { userId: USER, documentId: 'D2', origin: 'generated', kind: 'resume', pruningAt: 'x' },
+      { userId: USER, documentId: 'D1', origin: 'generated', kind: 'resume' },
+    ];
+    const { repo } = setup((cmd) =>
+      cmd.constructor.name === 'GetCommand' ? { Item: items[0] } : { Items: items },
+    );
+    expect((await repo.list(USER, 'c')).map((v) => v.documentId)).toEqual(['D1']);
+    expect((await repo.listLetters(USER, 'j')).map((v) => v.documentId)).toEqual(['D1']);
+    expect((await repo.list(USER, 'c', { includePruning: true })).map((v) => v.documentId)).toEqual(
+      ['D2', 'D1'],
+    );
+    expect(await repo.get(USER, 'D2')).toBeUndefined();
+  });
+
+  it('claims a version for pruning only if it exists and is not applied with (#125)', async () => {
+    let refuse = false;
+    const { repo, send } = setup(() => {
+      if (refuse) throw conditionFailed();
+      return {};
+    });
+    expect(await repo.claimForPruning(USER, 'D1')).toBe(true);
+    expect(send.mock.calls[0]?.[0].input).toEqual({
+      TableName: TABLES.documents,
+      Key: { userId: USER, documentId: 'D1' },
+      UpdateExpression: 'SET pruningAt = :now',
+      ConditionExpression: 'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)',
+      ExpressionAttributeValues: { ':now': NOW.toISOString() },
+    });
+    refuse = true;
+    expect(await repo.claimForPruning(USER, 'D1')).toBe(false);
+  });
+
+  it('deletes each version only if it is not applied, returning the ones deleted (#125)', async () => {
     const { repo, send } = setup((cmd) => {
-      const items = cmd.input.RequestItems.documents;
-      if (first) {
-        first = false;
-        return { UnprocessedItems: { documents: items.slice(0, 1) } };
+      if (cmd.input.Key.documentId === 'D2') {
+        throw conditionFailed();
       }
       return {};
     });
-    await repo.deleteVersions(
-      USER,
-      Array.from({ length: 30 }, (_, i) => `D${i}`),
+    expect(await repo.deleteVersions(USER, ['D1', 'D2', 'D3'])).toEqual(['D1', 'D3']);
+    expect(send.mock.calls.map((c) => c[0].input)).toEqual(
+      ['D1', 'D2', 'D3'].map((documentId) => ({
+        TableName: TABLES.documents,
+        Key: { userId: USER, documentId },
+        ConditionExpression: 'attribute_not_exists(appliedJobIds)',
+      })),
     );
-    expect(send.mock.calls.map((c) => c[0].input.RequestItems.documents.length)).toEqual([
-      25, 1, 5,
-    ]);
+    const failing = setup(() => {
+      throw named('ThrottlingException');
+    });
+    await expect(failing.repo.deleteVersions(USER, ['D1'])).rejects.toThrow('ThrottlingException');
   });
 });

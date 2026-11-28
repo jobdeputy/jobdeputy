@@ -23,6 +23,7 @@ import {
   logger,
   modelCalls,
   PDF,
+  pruneVersions,
   type Run,
   structuredBase,
   TAILORING_MAX_CALLS,
@@ -229,22 +230,14 @@ async function render(
   return 'ready';
 }
 
-/** Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest. */
+/** Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest (never one applied with, #125). */
 async function prune(userId: string, jobId: string, deps: TailoringWorkerDeps) {
-  const ended = (await deps.runs.listLetters(userId, jobId)).filter(
-    (v) => v.status === 'ready' || v.status === 'failed',
-  );
-  const old = ended.slice(COVER_LETTER_VERSIONS_KEPT);
-  if (old.length === 0) return;
-  await deps.files.remove(
-    old.flatMap((v) => {
-      const keys = coverLetterKeys(userId, v.documentId);
-      return [keys.json, keys.pdf, keys.docx];
-    }),
-  );
-  await deps.runs.deleteVersions(
+  const count = await pruneVersions(
     userId,
-    old.map((v) => v.documentId),
+    await deps.runs.listLetters(userId, jobId, { includePruning: true }),
+    COVER_LETTER_VERSIONS_KEPT,
+    coverLetterKeys,
+    deps,
   );
-  logger.info('Old letters deleted', { jobId, count: old.length });
+  if (count > 0) logger.info('Old letters deleted', { jobId, count });
 }

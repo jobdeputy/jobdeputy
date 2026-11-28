@@ -141,6 +141,8 @@ export interface Job extends JobPosting {
   stageAt?: string;
   /** #52: the tailored résumé the job had when the user applied (`materials.resumeDocumentId`). */
   appliedResumeId?: string;
+  /** #125: the cover letter the job had when the user applied (`materials.coverLetterDocumentId`). */
+  appliedCoverLetterId?: string;
   starred: boolean;
   notes?: string;
   createdAt: string;
@@ -223,6 +225,11 @@ export class JobRepository {
     private readonly client: DynamoDBDocumentClient,
     private readonly table: string,
     private readonly now: () => Date = () => new Date(),
+    /**
+     * #125: the documents table. Set, a stage change also marks the versions it records
+     * (`appliedJobIds`), in the same transaction, so pruning keeps them.
+     */
+    private readonly options: { documentsTable?: string } = {},
   ) {}
 
   /**
@@ -699,7 +706,9 @@ export class JobRepository {
   /**
    * #52: moves a job to `stage`, if it is still at `from` (the stage the user saw), with its
    * audit entry in the same transaction. Leaving `new` records `appliedAt` and the tailored
-   * résumé the job has now; back to `new` (an undone apply) removes them. A job the user
+   * résumé and cover letter the job has now; back to `new` (an undone apply) removes them. With
+   * the documents table (#125), those versions are marked applied in the same transaction (the
+   * mark removed on undo), so pruning never deletes them. A job the user
    * applied to never expires (`ttl` removed), whatever the filter said; undone, a closed or
    * hidden job expires at `expiresAt` again, as one never acted on (T08c).
    */
@@ -713,11 +722,24 @@ export class JobRepository {
     /** #52 PR E: the company cooldown, written in the same transaction (or a refusal). */
     guard?: StageGuard,
   ): Promise<StageResult> {
-    for (let attempt = 1; ; attempt++) {
-      const result = await this.trySetStage(userId, jobId, change, audit, expiresAt, guard);
-      if (result !== 'guard-changed') return result;
-      // The company's applications changed between the read and the write: read again.
-      if (attempt >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('stage guard');
+    // #125: versions found gone at the write (pruned between the read and the write): the
+    // next try records and marks the others only. Not counted as guard tries (each leaves out
+    // one more of the job's 2 versions), but all tries are capped: the job's versions can
+    // change between tries.
+    const gone = new Set<string>();
+    for (let guardTries = 1, tries = 1; ; tries++) {
+      if (tries > STAGE_GUARD_ATTEMPTS + 2) throw new ConcurrentUpdateError('applied versions');
+      const result = await this.trySetStage(userId, jobId, change, audit, expiresAt, guard, gone);
+      if (result === 'guard-changed') {
+        // The company's applications changed between the read and the write: read again.
+        if (guardTries++ >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('stage guard');
+        continue;
+      }
+      if (typeof result === 'object' && 'gone' in result) {
+        for (const id of result.gone) gone.add(id);
+        continue;
+      }
+      return result;
     }
   }
 
@@ -728,7 +750,8 @@ export class JobRepository {
     audit: AuditWrite,
     expiresAt: () => Promise<number>,
     guard: StageGuard | undefined,
-  ): Promise<StageResult | 'guard-changed'> {
+    gone: ReadonlySet<string>,
+  ): Promise<StageResult | 'guard-changed' | { gone: string[] }> {
     const job = await this.getConsistent(userId, jobId);
     if (!job) return { kind: 'not-found' };
     if (job.status !== change.from) return { kind: 'conflict', job };
@@ -747,10 +770,16 @@ export class JobRepository {
     const saved: Job = { ...job, status: change.stage, stageAt: now, updatedAt: now };
     const names: Record<string, string> = { '#status': 'status' };
     const conditions = ['attribute_exists(userId)', '#status = :from'];
+    // #125: the versions this change records (applying) or lets go (undoing an apply).
+    let versions: string[] = [];
     if (change.stage === 'new') {
-      remove.push('appliedAt', 'appliedResumeId');
+      remove.push('appliedAt', 'appliedResumeId', 'appliedCoverLetterId');
       delete saved.appliedAt;
       delete saved.appliedResumeId;
+      delete saved.appliedCoverLetterId;
+      versions = [job.appliedResumeId, job.appliedCoverLetterId].filter(
+        (id): id is string => id !== undefined,
+      );
       // Whether it expires follows from whether it is closed or hidden, as read: a crawl that
       // changes either meanwhile fails the write (409), never leaving the wrong expiry.
       Object.assign(names, {
@@ -785,37 +814,66 @@ export class JobRepository {
         set.push('appliedAt = :now');
         saved.appliedAt = now;
         const resume = job.materials?.resumeDocumentId;
-        if (resume !== undefined) {
+        if (resume !== undefined && !gone.has(resume)) {
           set.push('appliedResumeId = :resume');
           values[':resume'] = resume;
           saved.appliedResumeId = resume;
+          versions.push(resume);
+        }
+        const letter = job.materials?.coverLetterDocumentId;
+        if (letter !== undefined && !gone.has(letter)) {
+          set.push('appliedCoverLetterId = :letter');
+          values[':letter'] = letter;
+          saved.appliedCoverLetterId = letter;
+          versions.push(letter);
         }
       }
     }
+    const marks = this.options.documentsTable
+      ? versions
+          .filter((id) => !gone.has(id))
+          .map((documentId) => ({
+            documentId,
+            item: versionMark(
+              this.options.documentsTable as string,
+              userId,
+              documentId,
+              jobId,
+              change.stage === 'new' ? 'DELETE' : 'ADD',
+            ),
+          }))
+      : [];
     if (set.some((e) => e.includes('#ttl')) || remove.includes('#ttl')) names['#ttl'] = 'ttl';
+    const items = [
+      {
+        Update: {
+          TableName: this.table,
+          Key: { userId, jobId },
+          UpdateExpression: `SET ${set.join(', ')}${remove.length ? ` REMOVE ${remove.join(', ')}` : ''}`,
+          ConditionExpression: conditions.join(' AND '),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+        },
+      },
+      auditPut(audit, userId, at),
+      // After them, so the job stays first and the audit entry second.
+      ...(checked.item ? [checked.item] : []),
+      // #125: last, after the guard (if any).
+      ...marks.map((m) => m.item),
+    ];
     try {
-      await transactWrite(this.client, {
-        TransactItems: [
-          {
-            Update: {
-              TableName: this.table,
-              Key: { userId, jobId },
-              UpdateExpression: `SET ${set.join(', ')}${remove.length ? ` REMOVE ${remove.join(', ')}` : ''}`,
-              ConditionExpression: conditions.join(' AND '),
-              ExpressionAttributeNames: names,
-              ExpressionAttributeValues: values,
-            },
-          },
-          auditPut(audit, userId, at),
-          // Last, so the job stays first and the audit entry second.
-          ...(checked.item ? [checked.item] : []),
-        ],
-      });
+      await transactWrite(this.client, { TransactItems: items });
     } catch (error) {
       const codes = cancellationCodes(error);
-      // The job's own condition is a conflict; the guard's, a retry; anything else is thrown.
+      // The job's own condition is a conflict; the guard's, a retry; a version's, a retry
+      // without it (it was pruned meanwhile); anything else is thrown.
       if (codes?.[0] !== 'ConditionalCheckFailed') {
-        if (checked.item && codes?.[2] === 'ConditionalCheckFailed') return 'guard-changed';
+        // Each item's code at its own place in the transaction, as built.
+        const failed = (item: unknown) =>
+          codes?.[items.indexOf(item as never)] === 'ConditionalCheckFailed';
+        if (checked.item && failed(checked.item)) return 'guard-changed';
+        const lost = marks.filter((m) => failed(m.item)).map((m) => m.documentId);
+        if (lost.length > 0) return { gone: lost };
         throw error;
       }
       // Changed or deleted (expired) between the read and the write: say what it is now.
@@ -869,4 +927,28 @@ export class JobRepository {
         : {}),
     };
   }
+}
+
+/**
+ * #125: adds the job to (or removes it from) a version's `appliedJobIds`, a string set that
+ * DynamoDB drops when it empties. Only on a version that still exists (an update would
+ * otherwise create a stub item) and is not being pruned.
+ */
+function versionMark(
+  table: string,
+  userId: string,
+  documentId: string,
+  jobId: string,
+  op: 'ADD' | 'DELETE',
+) {
+  return {
+    Update: {
+      TableName: table,
+      Key: { userId, documentId },
+      UpdateExpression: `${op} appliedJobIds :job`,
+      // Not one being pruned (its files may be gone already, #125).
+      ConditionExpression: 'attribute_exists(documentId) AND attribute_not_exists(pruningAt)',
+      ExpressionAttributeValues: { ':job': new Set([jobId]) },
+    },
+  };
 }

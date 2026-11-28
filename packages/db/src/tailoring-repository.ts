@@ -1,5 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { BatchWriteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   type AiSource,
   type CoverLetter,
@@ -53,6 +53,13 @@ export interface GeneratedDocument {
   s3Key?: string;
   sizeBytes?: number;
   error?: TailoringError;
+  /**
+   * #125: the jobs the user applied to with this version (the jobs repository's stage change
+   * adds and removes them). Pruning never deletes a version that has any.
+   */
+  appliedJobIds?: Set<string>;
+  /** #125: when pruning claimed it (its files are removed next, then the item). */
+  pruningAt?: string;
   createdAt: string;
   updatedAt: string;
   schemaVersion: 1;
@@ -183,6 +190,17 @@ const LETTER_LOCK_TTL_SECONDS = 24 * 60 * 60;
 const DOC_ITEM = 0;
 const MONTH_ITEM = 2;
 const LOCK_ITEM = 3;
+
+/**
+ * #125: whether a list keeps versions being pruned (`pruningAt`: their files may be gone).
+ * Only pruning itself does, to finish them; everything else treats them as gone.
+ */
+export interface Pruning {
+  includePruning?: boolean;
+}
+
+const pruned = (versions: GeneratedDocument[], { includePruning = false }: Pruning) =>
+  includePruning ? versions : versions.filter((v) => v.pruningAt === undefined);
 
 export class TailoringRepository {
   constructor(
@@ -318,24 +336,39 @@ export class TailoringRepository {
       }),
     );
     const item = res.Item as GeneratedDocument | undefined;
-    return item?.origin === 'generated' ? item : undefined;
+    // #125: one being pruned is gone already (its files may be).
+    return item?.origin === 'generated' && item.pruningAt === undefined ? item : undefined;
   }
 
   /** The résumé versions for one company (or every company), newest first. */
-  async list(userId: string, companyKey?: string): Promise<GeneratedDocument[]> {
-    return this.query(
-      userId,
-      companyKey ? '#kind = :kind AND companyKey = :company' : '#kind = :kind',
-      { ':kind': 'resume', ...(companyKey ? { ':company': companyKey } : {}) },
+  async list(
+    userId: string,
+    companyKey?: string,
+    options: Pruning = {},
+  ): Promise<GeneratedDocument[]> {
+    return pruned(
+      await this.query(
+        userId,
+        companyKey ? '#kind = :kind AND companyKey = :company' : '#kind = :kind',
+        { ':kind': 'resume', ...(companyKey ? { ':company': companyKey } : {}) },
+      ),
+      options,
     );
   }
 
   /** The cover-letter versions for one job, newest first. */
-  async listLetters(userId: string, jobId: string): Promise<GeneratedDocument[]> {
-    return this.query(userId, '#kind = :kind AND contains(jobIds, :job)', {
-      ':kind': 'cover_letter',
-      ':job': jobId,
-    });
+  async listLetters(
+    userId: string,
+    jobId: string,
+    options: Pruning = {},
+  ): Promise<GeneratedDocument[]> {
+    return pruned(
+      await this.query(userId, '#kind = :kind AND contains(jobIds, :job)', {
+        ':kind': 'cover_letter',
+        ':job': jobId,
+      }),
+      options,
+    );
   }
 
   /** The user's generated versions matching `filter` (besides `origin`), newest first. */
@@ -785,19 +818,50 @@ export class TailoringRepository {
     }
   }
 
-  /** Deletes version items (their files are the caller's), 25 at a time. */
-  async deleteVersions(userId: string, documentIds: string[]): Promise<void> {
-    for (let i = 0; i < documentIds.length; i += 25) {
-      let requests = documentIds.slice(i, i + 25).map((documentId) => ({
-        DeleteRequest: { Key: { userId, documentId } },
-      }));
-      for (let round = 0; requests.length > 0 && round < 5; round++) {
-        const res = await this.client.send(
-          new BatchWriteCommand({ RequestItems: { [this.tables.documents]: requests } }),
-        );
-        requests = (res.UnprocessedItems?.[this.tables.documents] ?? []) as typeof requests;
-      }
-      if (requests.length > 0) throw new Error('Could not delete old versions');
+  /**
+   * #125: claims a version for pruning, unless it is applied with. Once claimed, a stage change
+   * can no longer mark it, so its files may be removed; a prune that fails after this leaves
+   * the claimed item, and the next prune finds it again. False when it is applied with or gone.
+   */
+  async claimForPruning(userId: string, documentId: string): Promise<boolean> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.tables.documents,
+          Key: { userId, documentId },
+          UpdateExpression: 'SET pruningAt = :now',
+          ConditionExpression:
+            'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)',
+          ExpressionAttributeValues: { ':now': this.now().toISOString() },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isConditionFailure(error)) return false;
+      throw error;
     }
+  }
+
+  /**
+   * Deletes version items (their files are the caller's, removed first), one conditional
+   * delete each: a version marked applied (#125) is kept. Returns the ones deleted.
+   */
+  async deleteVersions(userId: string, documentIds: string[]): Promise<string[]> {
+    const deleted: string[] = [];
+    for (const documentId of documentIds) {
+      try {
+        await this.client.send(
+          new DeleteCommand({
+            TableName: this.tables.documents,
+            Key: { userId, documentId },
+            ConditionExpression: 'attribute_not_exists(appliedJobIds)',
+          }),
+        );
+        deleted.push(documentId);
+      } catch (error) {
+        if (!isConditionFailure(error)) throw error;
+      }
+    }
+    return deleted;
   }
 }

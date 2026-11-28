@@ -252,5 +252,24 @@ describe('tailored résumés (deployed)', () => {
     const stubAfter = after.body.models.find((m: { provider: string }) => m.provider === 'stub');
     expect(Object.keys(stubAfter.byTask)).toContain('cover-letter');
     expect(stubAfter.byTask['job-keywords']).toEqual(stub.byTask['job-keywords']);
+
+    // #125: applying records the job's résumé and cover letter, and marks both versions in the
+    // stage change's transaction (the jobs API's narrowed grant on documents, on real AWS: a
+    // refused mark fails the whole change). Undoing lets them go.
+    const applied = await callApi(api, 'PUT', `me/jobs/${jobId}/stage`, token, {
+      stage: 'applied',
+      from: 'new',
+    });
+    ok(applied, 200);
+    expect(applied.body.appliedResumeId).toBe(documentId);
+    // The newest ready letter (a second click may have written another).
+    expect(listed).toContain(applied.body.appliedCoverLetterId);
+    const undone = await callApi(api, 'PUT', `me/jobs/${jobId}/stage`, token, {
+      stage: 'new',
+      from: 'applied',
+    });
+    ok(undone, 200);
+    expect(undone.body).not.toHaveProperty('appliedResumeId');
+    expect(undone.body).not.toHaveProperty('appliedCoverLetterId');
   });
 });

@@ -72,11 +72,12 @@ export interface TailoringWorkerDeps {
     | 'list'
     | 'listLetters'
     | 'deleteVersions'
+    | 'claimForPruning'
   >;
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;
   documents: Pick<DocumentRepository, 'get' | 'saveStructured'>;
-  jobs: Pick<JobRepository, 'getMany'>;
+  jobs: Pick<JobRepository, 'getMany' | 'getSummaries'>;
   /** The profile's name (the résumé's fallback) and skills (evidence the user confirmed). */
   profile: (userId: string) => Promise<{ name: string; skills: string[] }>;
   model: (
@@ -383,4 +384,38 @@ export function versionFileName(name: string, company: string, what?: string): s
   // biome-ignore lint/suspicious/noControlCharactersInRegex: removing them is the point.
   const safe = title.replace(/[/\\"\u0000-\u001f]/g, '_').replace(/\s+/g, ' ');
   return `${safe.slice(0, 190).trim()}.pdf`;
+}
+
+/**
+ * Keeps the newest `kept` ended versions in `versions` (newest first) and deletes the rest,
+ * except any applied with (#125): one marked (`appliedJobIds`, never counted toward `kept`),
+ * or one its job records (`appliedResumeId`, `appliedCoverLetterId`: applied before versions
+ * were marked; kept, but counted). Each one is claimed first (only if still unmarked; a stage
+ * change then can't mark it), then its files are removed, then its item: a failure leaves the
+ * claimed item for the next prune, never files without one. Returns how many were deleted.
+ */
+export async function pruneVersions(
+  userId: string,
+  versions: GeneratedDocument[],
+  kept: number,
+  keysOf: (userId: string, documentId: string) => { json: string; pdf: string; docx: string },
+  deps: Pick<TailoringWorkerDeps, 'runs' | 'jobs' | 'files'>,
+): Promise<number> {
+  const old = versions
+    .filter((v) => (v.status === 'ready' || v.status === 'failed') && !v.appliedJobIds?.size)
+    .slice(kept);
+  if (old.length === 0) return 0;
+  const jobIds = [...new Set(old.flatMap((v) => v.jobIds))];
+  // Their summaries only (no descriptions): enough to see what each recorded.
+  const jobs = jobIds.length > 0 ? await deps.jobs.getSummaries(userId, jobIds) : [];
+  const recorded = new Set(jobs.flatMap((j) => [j.appliedResumeId, j.appliedCoverLetterId]));
+  let deleted = 0;
+  for (const { documentId } of old) {
+    if (recorded.has(documentId)) continue;
+    if (!(await deps.runs.claimForPruning(userId, documentId))) continue;
+    const keys = keysOf(userId, documentId);
+    await deps.files.remove([keys.json, keys.pdf, keys.docx]);
+    deleted += (await deps.runs.deleteVersions(userId, [documentId])).length;
+  }
+  return deleted;
 }

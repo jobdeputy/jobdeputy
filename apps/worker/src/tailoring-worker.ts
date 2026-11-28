@@ -50,6 +50,7 @@ import {
   logger,
   modelCalls,
   PDF,
+  pruneVersions,
   type Run,
   structuredBase,
   TAILORING_MAX_CALLS,
@@ -320,24 +321,16 @@ async function render(
   return 'ready';
 }
 
-/** Keeps the newest TAILORING_VERSIONS_KEPT ended versions of a company; deletes the rest. */
+/** Keeps the newest TAILORING_VERSIONS_KEPT ended versions of a company; deletes the rest (never one applied with, #125). */
 async function prune(userId: string, companyKey: string, deps: TailoringWorkerDeps) {
-  const ended = (await deps.runs.list(userId, companyKey)).filter(
-    (v) => v.status === 'ready' || v.status === 'failed',
-  );
-  const old = ended.slice(TAILORING_VERSIONS_KEPT);
-  if (old.length === 0) return;
-  await deps.files.remove(
-    old.flatMap((v) => {
-      const keys = tailoringKeys(userId, v.documentId);
-      return [keys.json, keys.pdf, keys.docx];
-    }),
-  );
-  await deps.runs.deleteVersions(
+  const count = await pruneVersions(
     userId,
-    old.map((v) => v.documentId),
+    await deps.runs.list(userId, companyKey, { includePruning: true }),
+    TAILORING_VERSIONS_KEPT,
+    tailoringKeys,
+    deps,
   );
-  logger.info('Old versions deleted', { companyKey, count: old.length });
+  if (count > 0) logger.info('Old versions deleted', { companyKey, count });
 }
 
 function queueUrlFromArn(arn: string): string {

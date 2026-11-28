@@ -89,15 +89,19 @@ describe('tailoring (#51)', () => {
 
   it('the worker never deletes or scans whole tables, and writes jobs only by update', () => {
     expect(on(worker(), 'JobsTable')).toEqual(['dynamodb:BatchGetItem', 'dynamodb:UpdateItem']);
+    // #125: old versions are deleted one at a time, each only if not applied with (DeleteItem
+    // with a condition); never in a batch, which could also put items.
     expect(on(worker(), 'DocumentsTable')).toEqual([
-      'dynamodb:BatchWriteItem',
+      'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       'dynamodb:Query',
       'dynamodb:UpdateItem',
     ]);
     const all = worker().flatMap(actions);
     expect(all).not.toContain('dynamodb:Scan');
-    expect(all).not.toContain('dynamodb:DeleteItem');
+    expect(all).not.toContain('dynamodb:BatchWriteItem');
+    // DeleteItem on the documents table only (the version items above).
+    expect(all.filter((a) => a === 'dynamodb:DeleteItem')).toHaveLength(1);
   });
 
   it('the API reads version files only (for preview and signed downloads), never decrypts a key', () => {

@@ -112,6 +112,7 @@ export const JOB_SUMMARY_FIELDS = [
   'appliedAt',
   'stageAt',
   'appliedResumeId',
+  'appliedCoverLetterId',
   'starred',
   'filter',
   'limitState',

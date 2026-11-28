@@ -69,9 +69,11 @@ function defaultDeps(): JobsDeps {
     CRAWL_LIMITS_PARAMETER,
     USERS_TABLE_NAME,
     AUDIT_TABLE_NAME,
+    DOCUMENTS_TABLE_NAME,
   } = process.env;
   if (
     !JOBS_TABLE_NAME ||
+    !DOCUMENTS_TABLE_NAME ||
     !USAGE_TABLE_NAME ||
     !PREFERENCES_TABLE_NAME ||
     !CRAWL_LIMITS_PARAMETER ||
@@ -79,7 +81,7 @@ function defaultDeps(): JobsDeps {
     !AUDIT_TABLE_NAME
   ) {
     throw new Error(
-      'JOBS_TABLE_NAME, USAGE_TABLE_NAME, PREFERENCES_TABLE_NAME, CRAWL_LIMITS_PARAMETER, USERS_TABLE_NAME and AUDIT_TABLE_NAME must be set',
+      'JOBS_TABLE_NAME, DOCUMENTS_TABLE_NAME, USAGE_TABLE_NAME, PREFERENCES_TABLE_NAME, CRAWL_LIMITS_PARAMETER, USERS_TABLE_NAME and AUDIT_TABLE_NAME must be set',
     );
   }
   const client = documentClient();
@@ -88,7 +90,10 @@ function defaultDeps(): JobsDeps {
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     audit: userAudit(AUDIT_TABLE_NAME, ulid),
     now: () => new Date(),
-    repo: new JobRepository(client, JOBS_TABLE_NAME),
+    // #125: a stage change marks the versions it records, so pruning keeps them.
+    repo: new JobRepository(client, JOBS_TABLE_NAME, undefined, {
+      documentsTable: DOCUMENTS_TABLE_NAME,
+    }),
     companies: new CompanyLimitRepository(client, USAGE_TABLE_NAME),
     applications: new CompanyApplicationsRepository(client, USAGE_TABLE_NAME),
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
@@ -119,6 +124,7 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.appliedAt ? { appliedAt: j.appliedAt } : {}),
     ...(j.stageAt ? { stageAt: j.stageAt } : {}),
     ...(j.appliedResumeId ? { appliedResumeId: j.appliedResumeId } : {}),
+    ...(j.appliedCoverLetterId ? { appliedCoverLetterId: j.appliedCoverLetterId } : {}),
     starred: j.starred,
     // T08c: whether it is shown, and why it was kept or dropped (absent before its first filter).
     ...(j.filter
