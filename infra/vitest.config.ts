@@ -7,7 +7,9 @@ export default defineConfig({
     // synth fast and deterministic on cold CI runners. `pnpm synth` and
     // deploys still bundle.
     env: { CDK_CONTEXT_JSON: JSON.stringify({ 'aws:cdk:bundling-stacks': [] }) },
-    // Buffer for synthesizing several stacks on slow runners (docs/testing.md).
-    testTimeout: 30_000,
+    // Buffer for synthesizing several stacks on slow runners (docs/testing.md). A synth that
+    // takes 3–5 s alone took 30–44 s with the machine loaded (load average 74, 2026-11-28),
+    // so a generous limit: a passing test is no slower, and a hang still fails.
+    testTimeout: 90_000,
   },
 });
