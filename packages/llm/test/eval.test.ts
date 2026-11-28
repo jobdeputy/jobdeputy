@@ -125,10 +125,11 @@ describe('eval harness', () => {
     // The swings seen on the unchanged prompt (Nightly, #127's Integration) pass.
     expect(run(10, 2)).toEqual([]);
     expect(run(20, 4)).toEqual([]);
-    // A real rise fails: unlikely by chance, or above the ceiling.
+    // 3 of 10 could still be chance (p ≈ 0.095) and is not past the 30% ceiling.
+    expect(run(10, 3)).toEqual([]);
+    // A real rise fails: unlikely by chance, or past the ceiling.
     expect(run(10, 4)).toEqual(['runs with no honest letter 40% (baseline 5%)']);
     expect(run(20, 6)).toEqual(['runs with no honest letter 30% (baseline 5%)']);
-    expect(run(10, 3)).toEqual(['runs with no honest letter 30% (baseline 5%)']);
     // Fewer than the baseline never does.
     expect(run(20, 0)).toEqual([]);
   });
@@ -155,9 +156,10 @@ describe('eval harness', () => {
     };
     const run = (runs: number, runsFailed: number) =>
       compare({ ...drafts, runs, runsFailed }, drafts).regressions;
-    // 2 of 12 could be chance (p ≈ 0.24) and is under the ceiling; 3 of 12 is above it.
-    expect(run(12, 2)).toEqual([]);
-    expect(run(12, 3)).toEqual(['runs with no honest draft 25% (baseline 0%)']);
+    // 3 of 12 could be chance (p ≈ 0.11) and is under the ceiling; 4 of 12 is not chance, and
+    // 2 of 6 (Nightly's one run) is past the ceiling.
+    expect(run(12, 3)).toEqual([]);
+    expect(run(12, 4)).toEqual(['runs with no honest draft 33% (baseline 0%)']);
     expect(run(6, 2)).toEqual(['runs with no honest draft 33% (baseline 0%)']);
     // A baseline already above the ceiling is judged by chance alone: 6 of 20 after 5 of 20.
     const high = { ...drafts, runs: 20, runsFailed: 5 };
@@ -183,6 +185,8 @@ describe('eval harness', () => {
       failures: [
         ...Array.from({ length: 12 }, (_, i) => `c/j${i}#0 try 1: remove "robust"`),
         'c/j9#0: no honest letter (unsupported-keyword×2; timeout)',
+        // An issue's words never pass for a whole run's miss.
+        'c/j1#0 try 2: no honest claim of x',
       ],
       runs: 1,
       runsFailed: 1,

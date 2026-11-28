@@ -39,7 +39,8 @@ const { values } = parseArgs({
     'summary-text': { type: 'string' },
     'update-baseline': { type: 'boolean', default: false },
     model: { type: 'string' },
-    // #128: every miss (the summaries show the first 10), one per line.
+    // #128: every miss (the summaries show the first 10), one per line. A relative path is
+    // from packages/llm (pnpm --filter runs there).
     misses: { type: 'string' },
   },
 });
@@ -81,7 +82,10 @@ const chosen = values.task === 'all' ? Object.keys(suites) : [values.task as str
 for (const name of chosen) if (!suites[name]) throw new Error(`unknown task: ${name}`);
 
 // Each run's misses only, named by task (suites share case IDs).
-if (values.misses) writeFileSync(values.misses, '');
+if (values.misses) {
+  mkdirSync(dirname(values.misses), { recursive: true });
+  writeFileSync(values.misses, '');
+}
 const markdown: string[] = [];
 const plain: string[] = [];
 let failed = false;

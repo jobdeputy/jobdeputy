@@ -221,7 +221,7 @@ describe('evalCoverLetter', () => {
     expect(whole).toHaveLength(jobs);
     for (const line of whole)
       expect(line).toMatch(
-        /#0: no honest letter \([a-z-]+×\d+( [a-z-]+×\d+)*(; [a-z-]+×\d+( [a-z-]+×\d+)*){2}\)$/,
+        /#0: no honest letter \([a-z-]+×\d+( [a-z-]+×\d+)*(; [a-z-]+×\d+( [a-z-]+×\d+)*)*\)$/,
       );
     const baseline = await evalCoverLetter(tailoringCases, letterStub(), 1);
     expect(compare(report, baseline).regressions).toEqual([

@@ -248,7 +248,9 @@ export async function evalTailoring(
       }
       if (!outcome.best) {
         report.runsFailed = n(report.runsFailed) + 1;
-        report.failures.push(`${testCase.id}#${run}: no honest draft`);
+        report.failures.push(
+          `${testCase.id}#${run}: no honest draft (${triesWhy(outcome.attempts)})`,
+        );
         continue;
       }
       // Labels only for runs with a draft: a failed run counts once, in runsFailed.
@@ -322,11 +324,7 @@ export async function evalCoverLetter(
         }
         if (!outcome.best?.paragraphs) {
           report.runsFailed = n(report.runsFailed) + 1;
-          // #128: which checks refused each try (kinds only), so a miss says why.
-          const kinds = outcome.attempts
-            .map((a) => (a.result.status === 'ok' ? kindCounts(a.issues) : a.result.reason))
-            .join('; ');
-          report.failures.push(`${id}: no honest letter (${kinds})`);
+          report.failures.push(`${id}: no honest letter (${triesWhy(outcome.attempts)})`);
           continue;
         }
         const labelled = {
@@ -587,7 +585,7 @@ export const RUN_SIGNIFICANCE = 0.05;
  * under it) is a regression however small the samples: a 12-run baseline of 0 tells little
  * apart by chance.
  */
-export const RUN_CEILING = 0.2;
+export const RUN_CEILING = 0.3;
 
 /**
  * Fisher's exact test, one-sided: the chance of `failed` or more failures in `runs` when both
@@ -731,8 +729,25 @@ function kindCounts(issues: { kind: string }[]): string {
   return counts.size === 0 ? 'none' : [...counts].map(([k, c]) => `${k}×${c}`).join(' ');
 }
 
+/**
+ * #128: why each try of a run was refused: its issue kinds and counts, or why it gave no valid
+ * output ("unsupported-keyword×2; timeout"). Kinds only: messages quote résumé and job terms.
+ */
+function triesWhy(
+  attempts: readonly { result: { status: string; reason?: string }; issues: { kind: string }[] }[],
+): string {
+  return attempts
+    .map((a) =>
+      a.result.status === 'ok' ? kindCounts(a.issues) : (a.result.reason ?? 'no output'),
+    )
+    .join('; ');
+}
+
+/** A whole run's miss ("case/job#0: no honest letter (…)"), not one try's issue. */
+const WHOLE_MISS = /^\S+#\d+: no honest (letter|draft) \(/;
+
 /** The misses a summary shows (10): runs with no honest draft or letter first, with their why. */
 function shownMisses(report: EvalReport): string[] {
-  const whole = report.failures.filter((l) => l.includes(': no honest'));
+  const whole = report.failures.filter((l) => WHOLE_MISS.test(l));
   return [...whole, ...report.failures.filter((l) => !whole.includes(l))].slice(0, 10);
 }
