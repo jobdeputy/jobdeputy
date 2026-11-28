@@ -85,7 +85,10 @@ export const isConfirmationRequest = (request: ContentRequest) =>
  */
 export type ExternalRequest =
   | { type: 'hello' }
-  | { type: 'auto-apply'; jobId: string; url: string };
+  | { type: 'auto-apply'; jobId: string; url: string }
+  // #120: the person signed in or out on the site. Triggers only: never a token or a code.
+  | { type: 'site-signed-in' }
+  | { type: 'site-signed-out' };
 
 /** Shared with the web app (`@jobdeputy/shared/extension`): one shape on both sides. */
 export type HelloResponse = ExtensionHello;
@@ -96,7 +99,13 @@ const JOB_ID = /^[0-9a-f]{32}$/;
 export function isExternalRequest(value: unknown): value is ExternalRequest {
   if (typeof value !== 'object' || value === null) return false;
   const message = value as Record<string, unknown>;
-  if (message.type === 'hello') return Object.keys(message).length === 1;
+  if (
+    message.type === 'hello' ||
+    message.type === 'site-signed-in' ||
+    message.type === 'site-signed-out'
+  ) {
+    return Object.keys(message).length === 1;
+  }
   return (
     message.type === 'auto-apply' &&
     Object.keys(message).length === 3 &&

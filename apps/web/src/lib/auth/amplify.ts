@@ -179,9 +179,10 @@ export const amplifyAuth: Auth = {
   async signOut() {
     const { signOut } = await configure();
     try {
-      // Forgets the tokens (revoking the refresh token), then goes through managed login's
-      // /logout, which comes back to the site's home.
-      await signOut();
+      // Forgets the tokens, then goes through managed login's /logout, which comes back to the
+      // site's home. #120: global, so the user's sessions everywhere end too (with session
+      // tracking on: the shared sign-in and the extension's tokens), one sign-out for both.
+      await signOut({ global: true });
     } catch (error) {
       throw inOurTerms(error);
     }

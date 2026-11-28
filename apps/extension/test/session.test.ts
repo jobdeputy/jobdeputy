@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import { challengeFor } from '../src/auth/pkce.ts';
 import {
   AuthError,
+  cognitoApi,
   createAuth,
   emailFromIdToken,
   REFRESH_EARLY_MS,
@@ -356,6 +357,62 @@ describe('a sign-in Chrome cut short (#54)', () => {
 });
 
 describe('sign-out (#54)', () => {
+  it("also ends managed login's shared session: RevokeToken with LINKED at the token's own Cognito (#120)", async () => {
+    const { auth, fetch, answerTokens } = setup();
+    const access = idToken({ iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Abc123' });
+    answerTokens(() =>
+      json(200, {
+        access_token: access,
+        refresh_token: 'refresh-1',
+        id_token: idToken({}),
+        expires_in: 3600,
+      }),
+    );
+    await auth.signIn();
+    fetch.mockClear();
+    await auth.signOut();
+    expect(fetch).toHaveBeenCalledTimes(1);
+    const [url, init] = fetch.mock.calls[0] ?? [];
+    expect(String(url)).toBe('https://cognito-idp.us-east-1.amazonaws.com/');
+    expect(new Headers(init?.headers).get('x-amz-target')).toBe(
+      'AWSCognitoIdentityProviderService.RevokeToken',
+    );
+    expect(JSON.parse(String(init?.body))).toEqual({
+      Token: 'refresh-1',
+      ClientId: settings.clientId,
+      RevokeAssociatedSessions: 'LINKED',
+    });
+
+    // Refused (or unreachable): the token alone is still revoked.
+    await auth.signIn();
+    fetch.mockClear();
+    fetch.mockResolvedValueOnce(new Response('{}', { status: 400 }));
+    await auth.signOut();
+    expect(fetch.mock.calls.map(([u]) => String(u))).toEqual([
+      'https://cognito-idp.us-east-1.amazonaws.com/',
+      'https://auth.jobdeputy.test/oauth2/revoke',
+    ]);
+  });
+
+  it("never sends a refresh token anywhere but Cognito's own API (#120)", () => {
+    const token = (iss: unknown) => idToken({ iss });
+    expect(cognitoApi(token('https://cognito-idp.eu-west-2.amazonaws.com/eu-west-2_X1'))).toBe(
+      'https://cognito-idp.eu-west-2.amazonaws.com/',
+    );
+    for (const iss of [
+      'https://cognito-idp.us-east-1.amazonaws.com.evil.test/us-east-1_X',
+      'https://evil.test/https://cognito-idp.us-east-1.amazonaws.com/x',
+      'http://cognito-idp.us-east-1.amazonaws.com/us-east-1_X',
+      'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_X/../x',
+      7,
+      undefined,
+    ]) {
+      expect(cognitoApi(token(iss)), String(iss)).toBeUndefined();
+    }
+    expect(cognitoApi('not-a-jwt')).toBeUndefined();
+    expect(cognitoApi('a.%%%.b')).toBeUndefined();
+  });
+
   it('forgets the tokens at once, revokes the refresh token, and offers the person back', async () => {
     const { auth, fetch, stored } = setup();
     await auth.signIn();
@@ -454,6 +511,25 @@ describe('signing in without a window (#111, decision 0021)', () => {
     await auth.signedOutByApi();
     // Refused by the API: no silent sign-in either, until the person signs in.
     expect(await auth.signInSilently()).toBe('none');
+  });
+
+  it('signs in without a window when the site says it signed in, even after a Sign out here (#120)', async () => {
+    const { auth, launch, stored, marked } = setup();
+    await auth.signIn();
+    await auth.signOut();
+    stored.clear();
+    launch.mockClear();
+    expect(await auth.siteSignedIn()).toBe('signed-in');
+    expect(launch).toHaveBeenCalledTimes(1);
+    expect(launch.mock.calls[0]?.[1]).toBe(false);
+    expect(marked.has('signedOutHere')).toBe(false);
+    // Already signed in: nothing more.
+    expect(await auth.siteSignedIn()).toBe('signed-in');
+    expect(launch).toHaveBeenCalledTimes(1);
+    // Refused by the API: still waits for the person.
+    await auth.signedOutByApi();
+    expect(await auth.siteSignedIn()).toBe('none');
+    expect(launch).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing when already signed in, and runs one at a time', async () => {

@@ -32,7 +32,7 @@ sequenceDiagram
 
 ## Signing out
 
-Sign out forgets the tokens (revoking the refresh token), then goes through managed login's `/logout`, which ends its session and comes back to the site's home. The extension keeps its own tokens until it signs out on its own; it can no longer sign in silently until the person signs in again.
+Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. It then signs out globally, which revokes the user's tokens on every client and managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)), and goes through managed login's `/logout`, back to the site's home. After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
 
 ## The extension follows
 
@@ -44,7 +44,7 @@ Signed in here, the person is signed in on managed login too (its cookie). The e
 |---|---|---|
 | Access, ID, refresh tokens | localStorage (Amplify's `CognitoIdentityServiceProvider.*` keys) | until sign-out or a refused refresh (refresh token: 30 days) |
 | PKCE verifier and state while away | localStorage (Amplify) | until the callback |
-| Managed login's session | a cookie on `auth.<site>` | about an hour |
+| Managed login's session | a cookie on `auth.<site>` (session tracking on) | 30 days of reuse by each client (#120) |
 
 ## Local development
 

@@ -2,6 +2,7 @@ import { useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, useAuth } from '@/lib/auth/index.ts';
+import { useExtensionLink } from '@/lib/extension.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -23,6 +24,7 @@ export function SignOutButton({
   const [pending, setPending] = useState(false);
   const [failed, setFailed] = useState<string | null>(null);
   const waiting = useDelayedPending(pending);
+  const extension = useExtensionLink();
   const text = copy.signedIn;
   return (
     <>
@@ -37,6 +39,8 @@ export function SignOutButton({
           setFailed(null);
           let signedOut = false;
           try {
+            // #120: the extension signs out too (heard before the page leaves for /logout).
+            await extension.tell('site-signed-out');
             await auth.signOut();
             signedOut = true;
           } catch (error) {

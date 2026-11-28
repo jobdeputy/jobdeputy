@@ -17,6 +17,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
+import { useExtensionLink } from '@/lib/extension.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
 /**
@@ -27,6 +28,7 @@ import { navigate, usePath } from '@/lib/router.ts';
  */
 export function App() {
   const session = useAuth();
+  const extension = useExtensionLink();
   // undefined: not known yet; null: nobody signed in.
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [failed, setFailed] = useState<AuthErrorKind | undefined>(undefined);
@@ -43,6 +45,8 @@ export function App() {
       : session.currentUser();
     found.then((email) => {
       if (!current) return;
+      // #120: signed in here (the person, through managed login): the extension signs in too.
+      if (returning && email) void extension.tell('site-signed-in');
       // The callback's address (and its one-time code) is never kept, nor offered by Back.
       if (returning) navigate('/', { replace: true });
       setUser(email);
@@ -50,7 +54,7 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [session]);
+  }, [session, extension]);
   useFinishBoot(user !== undefined);
 
   if (user === undefined) return null;

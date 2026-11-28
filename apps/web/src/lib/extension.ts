@@ -30,7 +30,19 @@ export type AutoApplyResult =
 export interface ExtensionLink {
   check(): Promise<ExtensionState>;
   autoApply(jobId: string, url: string): Promise<AutoApplyResult>;
+  /**
+   * #120: tells the extension the person signed in or out here, so one sign-in (and one sign-out)
+   * covers both. A trigger only, never a token: the extension signs itself in through managed
+   * login (a sign-in it can do silently once the site has signed in), or signs itself out.
+   */
+  tell(event: SiteEvent): Promise<void>;
 }
+
+/** #120: what the site tells the extension (its own message, `{ type }` alone). */
+export type SiteEvent = 'site-signed-in' | 'site-signed-out';
+
+/** How long a sign-out waits for the extension to hear it before leaving for /logout. */
+const TELL_MS = 1500;
 
 /**
  * How long an extension may take to say hello, and to open a form: well past its own worst case
@@ -122,6 +134,11 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
   }
   return {
     check,
+    async tell(event) {
+      // Every trusted ID (a dev site trusts more than one); none may answer, and that is fine.
+      const trusted = await ids();
+      await Promise.all(trusted.map((id) => send(id, { type: event }, TELL_MS)));
+    },
     async autoApply(jobId, url) {
       const message = { type: 'auto-apply', jobId, url };
       if (answering !== undefined) {
@@ -166,10 +183,12 @@ const deployed = createExtensionLink(readTrustedIds);
 const testBuild: ExtensionLink = {
   check: async () => ({ state: 'ready', version: '0.1.0', signedIn: true }),
   autoApply: async () => ({ ok: true }),
+  tell: async () => undefined,
 };
 const unitTests: ExtensionLink = {
   check: async () => ({ state: 'unsupported' }),
   autoApply: async () => ({ ok: false, reason: 'unreachable' }) as const,
+  tell: async () => undefined,
 };
 
 /** A tree may provide its own link (the unit tests do). */

@@ -98,6 +98,29 @@ function isSession(value: unknown): value is Session {
 }
 
 /** The ID token's email, for display only (the API checks the access token itself). */
+/**
+ * #120: Cognito's API for the pool that issued this access token (its `iss`), or undefined: never
+ * an address that isn't Cognito's own.
+ */
+export function cognitoApi(accessToken: string): string | undefined {
+  try {
+    const payload = accessToken.split('.')[1];
+    if (!payload) return undefined;
+    const claims = JSON.parse(atob(payload.replace(/-/g, '+').replace(/_/g, '/'))) as {
+      iss?: unknown;
+    };
+    const issuer =
+      typeof claims.iss === 'string'
+        ? /^https:\/\/cognito-idp\.([a-z]{2}(?:-[a-z]+)+-\d)\.amazonaws\.com\/[\w-]+$/.exec(
+            claims.iss,
+          )
+        : null;
+    return issuer ? `https://cognito-idp.${issuer[1]}.amazonaws.com/` : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
 export function emailFromIdToken(idToken: unknown): string | undefined {
   if (typeof idToken !== 'string') return undefined;
   try {
@@ -239,9 +262,35 @@ export function createAuth(deps: AuthDeps) {
   }
 
   /** Forgets the tokens, remembering who it was (until the browser closes) to offer them back. */
-  /** Forgets a session here at once, then revokes its refresh token (best effort). */
-  async function revokeAndForget(current: Session): Promise<void> {
+  /**
+   * Forgets a session here at once, then revokes its refresh token (best effort). #120: the
+   * person's own Sign out (`linked`) also ends managed login's shared session, so the site's next
+   * sign-in asks again: Cognito's RevokeToken with `LINKED`, at the issuer the token names (only
+   * Cognito's own address). Anything else, or a refusal, falls back to the token alone.
+   */
+  async function revokeAndForget(current: Session, linked = false): Promise<void> {
     await forget(current);
+    const api = linked ? cognitoApi(current.accessToken) : undefined;
+    if (api) {
+      const ended = await deps
+        .fetch(api, {
+          method: 'POST',
+          headers: {
+            'content-type': 'application/x-amz-json-1.1',
+            'x-amz-target': 'AWSCognitoIdentityProviderService.RevokeToken',
+          },
+          body: JSON.stringify({
+            Token: current.refreshToken,
+            ClientId: settings.clientId,
+            RevokeAssociatedSessions: 'LINKED',
+          }),
+        })
+        .then(
+          (response) => response.ok,
+          () => false,
+        );
+      if (ended) return;
+    }
     await deps
       .fetch(`${settings.authDomain}/oauth2/revoke`, {
         method: 'POST',
@@ -371,7 +420,18 @@ export function createAuth(deps: AuthDeps) {
       await deps.marks.set(SIGNED_OUT_HERE, true).catch(() => undefined);
       await silently?.catch(() => undefined);
       const current = await session();
-      if (current) await revokeAndForget(current);
+      if (current) await revokeAndForget(current, true);
+    },
+
+    /**
+     * #120: the person just signed in on the site (its own sign-in through managed login): a
+     * Sign out here before is over, so the extension signs in too, without a window. Never past
+     * an account the API refused, never alongside a sign-in the person started.
+     */
+    async siteSignedIn(): Promise<SilentOutcome> {
+      if (await session()) return 'signed-in';
+      await deps.marks.remove(SIGNED_OUT_HERE).catch(() => undefined);
+      return this.signInSilently();
     },
 
     /** The API refused even a fresh token (the account is gone): signed out. */

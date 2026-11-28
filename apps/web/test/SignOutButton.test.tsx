@@ -3,29 +3,43 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SignOutButton } from '../src/components/auth/sign-out-button.tsx';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthContext, AuthError } from '../src/lib/auth/index.ts';
+import { ExtensionContext, type ExtensionLink } from '../src/lib/extension.ts';
 
 afterEach(cleanup);
 
 function renderSignOut(signOut?: () => Promise<void>) {
   const auth = createFakeAuth({ delay: 0 });
-  if (signOut) vi.spyOn(auth, 'signOut').mockImplementation(signOut);
   const onSignedOut = vi.fn();
+  const order: string[] = [];
+  vi.spyOn(auth, 'signOut').mockImplementation(async () => {
+    order.push('signOut');
+    if (signOut) await signOut();
+  });
+  const extension = {
+    check: vi.fn(async () => ({ state: 'unsupported' }) as const),
+    autoApply: vi.fn(async () => ({ ok: false, reason: 'unreachable' }) as const),
+    tell: vi.fn(async (event: string) => void order.push(event)),
+  } satisfies ExtensionLink;
   render(
     <AuthContext.Provider value={auth}>
-      <SignOutButton onSignedOut={onSignedOut} />
+      <ExtensionContext.Provider value={extension}>
+        <SignOutButton onSignedOut={onSignedOut} />
+      </ExtensionContext.Provider>
     </AuthContext.Provider>,
   );
-  return { onSignedOut };
+  return { onSignedOut, order };
 }
 
 describe('SignOutButton', () => {
   it('signs out, keeping focus while it works', async () => {
-    const { onSignedOut } = renderSignOut();
+    const { onSignedOut, order } = renderSignOut();
     const button = screen.getByRole('button', { name: 'Sign out' });
     button.focus();
     fireEvent.click(button);
     expect(document.activeElement).toBe(button);
     await waitFor(() => expect(onSignedOut).toHaveBeenCalled());
+    // #120: the extension hears it first, before the page leaves for /logout.
+    expect(order).toEqual(['site-signed-out', 'signOut']);
   });
 
   it('stays signed in, and says why, when signing out fails', async () => {
