@@ -36,17 +36,26 @@ export function App() {
     let current = true;
     const returning = window.location.pathname === WEB_SIGN_IN_CALLBACK_PATH;
     // A return that could not be finished still leaves anyone already signed in signed in.
+    let finished = false;
     const found = returning
-      ? session.finishSignIn().catch(async (error: unknown) => {
-          const signedIn = await session.currentUser();
-          if (!signedIn && current) setFailed(error instanceof AuthError ? error.kind : 'unknown');
-          return signedIn;
-        })
+      ? session
+          .finishSignIn()
+          .then((email) => {
+            finished = true;
+            return email;
+          })
+          .catch(async (error: unknown) => {
+            const signedIn = await session.currentUser();
+            if (!signedIn && current)
+              setFailed(error instanceof AuthError ? error.kind : 'unknown');
+            return signedIn;
+          })
       : session.currentUser();
     found.then((email) => {
       if (!current) return;
       // #120: signed in here (the person, through managed login): the extension signs in too.
-      if (returning && email) void extension.tell('site-signed-in');
+      // Only for a sign-in that just finished, never someone signed in before.
+      if (finished && email) void extension.tell('site-signed-in');
       // The callback's address (and its one-time code) is never kept, nor offered by Back.
       if (returning) navigate('/', { replace: true });
       setUser(email);

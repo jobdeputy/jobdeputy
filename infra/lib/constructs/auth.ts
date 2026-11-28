@@ -25,7 +25,6 @@ import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
 import { loginBranding } from './login-branding.js';
 
-/** #111 (decision 0021): managed login's own address, in a zone this account holds. */
 /**
  * #120: how long one sign-in (managed login's shared session) signs in the other client too: the
  * refresh tokens' life, so either side stays signed in as long as the other could.
@@ -34,6 +33,7 @@ export const SSO_SESSION = Duration.days(30);
 /** #120: Cognito's default cap of token sessions per user, kept. */
 const SESSIONS_PER_USER = 20;
 
+/** #111 (decision 0021): managed login's own address, in a zone this account holds. */
 export interface SignInDomain {
   /** For example auth.dev.jobdeputy.com. */
   readonly name: string;

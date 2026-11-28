@@ -34,6 +34,7 @@ export interface ExtensionLink {
    * #120: tells the extension the person signed in or out here, so one sign-in (and one sign-out)
    * covers both. A trigger only, never a token: the extension signs itself in through managed
    * login (a sign-in it can do silently once the site has signed in), or signs itself out.
+   * Never rejects.
    */
   tell(event: SiteEvent): Promise<void>;
 }
@@ -136,7 +137,8 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
     check,
     async tell(event) {
       // Every trusted ID (a dev site trusts more than one); none may answer, and that is fine.
-      const trusted = await ids();
+      // Never fails: a sign-in or sign-out here never waits on the extension's.
+      const trusted = await ids().catch((): readonly string[] => []);
       await Promise.all(trusted.map((id) => send(id, { type: event }, TELL_MS)));
     },
     async autoApply(jobId, url) {

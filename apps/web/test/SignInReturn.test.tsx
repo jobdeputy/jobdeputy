@@ -87,11 +87,16 @@ describe('back from the secure sign-in page (#111)', () => {
 
   it('keeps someone already signed in signed in when a return cannot be finished', async () => {
     returning('');
-    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'you@example.com' }));
+    const extension = fakeExtension();
+    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'you@example.com' }), {}, undefined, {
+      extension,
+    });
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
     ).toBeTruthy();
     expect(screen.queryByRole('alert', { name: /didn’t finish/ })).toBeNull();
+    // No sign-in finished here: the extension isn't told one did (#120).
+    expect(extension.tell).not.toHaveBeenCalled();
     expect(window.location.pathname).toBe('/');
   });
 

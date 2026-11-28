@@ -523,13 +523,39 @@ describe('signing in without a window (#111, decision 0021)', () => {
     expect(launch).toHaveBeenCalledTimes(1);
     expect(launch.mock.calls[0]?.[1]).toBe(false);
     expect(marked.has('signedOutHere')).toBe(false);
-    // Already signed in: nothing more.
-    expect(await auth.siteSignedIn()).toBe('signed-in');
-    expect(launch).toHaveBeenCalledTimes(1);
     // Refused by the API: still waits for the person.
     await auth.signedOutByApi();
     expect(await auth.siteSignedIn()).toBe('none');
     expect(launch).toHaveBeenCalledTimes(1);
+  });
+
+  it('follows the account the site signed in, revoking the session it replaces (#120)', async () => {
+    const { auth, launch, fetch, answerTokens } = setup();
+    await auth.signIn();
+    expect(await auth.status()).toMatchObject({ email: 'ada@example.com' });
+    answerTokens(() =>
+      json(200, {
+        access_token: 'access-2',
+        refresh_token: 'refresh-2',
+        id_token: idToken({ email: 'bea@example.com' }),
+        expires_in: 3600,
+      }),
+    );
+    launch.mockClear();
+    fetch.mockClear();
+    expect(await auth.siteSignedIn()).toBe('signed-in');
+    expect(launch.mock.calls[0]?.[1]).toBe(false);
+    expect(await auth.status()).toMatchObject({ state: 'signed-in', email: 'bea@example.com' });
+    const revoked = fetch.mock.calls.find(([url]) => String(url).endsWith('/oauth2/revoke'));
+    expect(new URLSearchParams(String(revoked?.[1]?.body)).get('token')).toBe('refresh-1');
+
+    // Managed login doesn't answer: the session here is kept as it was.
+    launch.mockImplementationOnce(
+      async (url: string) =>
+        `${REDIRECT}?error=login_required&state=${new URL(url).searchParams.get('state')}`,
+    );
+    expect(await auth.siteSignedIn()).toBe('none');
+    expect(await auth.status()).toMatchObject({ state: 'signed-in', email: 'bea@example.com' });
   });
 
   it('does nothing when already signed in, and runs one at a time', async () => {
