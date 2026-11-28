@@ -10,6 +10,7 @@ import {
   useExtension,
 } from '../src/lib/extension.ts';
 import {
+  forgetSignedIn,
   forgetSignedInHere,
   markSignedIn,
   signedInAt,
@@ -100,5 +101,12 @@ describe('one sign-out for both: following the extension (#120)', () => {
     const at = signedInAt();
     expect(at).toBeGreaterThanOrEqual(before);
     expect(signedInAt()).toBe(at);
+  });
+
+  it('forgets its sign-in time on sign-out, so an old one never signs a later session out (#120)', () => {
+    markSignedIn(1_000);
+    forgetSignedIn();
+    expect(localStorage.getItem('jobdeputy.signedInAt')).toBeNull();
+    expect(signedInAt()).toBeGreaterThan(1_000);
   });
 });

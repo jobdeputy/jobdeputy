@@ -265,9 +265,9 @@ export function createAuth(deps: AuthDeps) {
     return tokens.access_token;
   }
 
-  /** Forgets the tokens, remembering who it was (until the browser closes) to offer them back. */
   /**
-   * Forgets a session here at once, then revokes its refresh token (best effort). #120: the
+   * Forgets a session here at once (remembering who it was, until the browser closes, to offer
+   * them back), then revokes its refresh token (best effort). #120: the
    * person's own Sign out (`linked`) also ends managed login's shared session, so the site's next
    * sign-in asks again: Cognito's RevokeToken with `LINKED`, at the issuer the token names (only
    * Cognito's own address). Anything else, or a refusal, falls back to the token alone.
@@ -441,8 +441,11 @@ export function createAuth(deps: AuthDeps) {
       try {
         await signOutHere();
       } finally {
-        // Again once done: a silent sign-in it waited for clears the mark as it signs in.
-        await deps.marks.set(SIGNED_OUT_AT, at).catch(() => undefined);
+        // Again once done (a silent sign-in it waited for clears the mark as it signs in), but
+        // never over a sign-in the person made meanwhile.
+        if ((await session().catch(() => null)) === null) {
+          await deps.marks.set(SIGNED_OUT_AT, at).catch(() => undefined);
+        }
       }
     },
 

@@ -229,7 +229,8 @@ export function useExtension({ every }: { every?: number } = {}) {
     staleTime: 15_000,
     refetchOnWindowFocus: true,
     // #120: also every so often while the page is in view (never in a tab behind others).
-    ...(every ? { refetchInterval: every } : {}),
+    // Only while an extension answers: none installed, nothing to ask about.
+    refetchInterval: (query) => (every && query.state.data?.state === 'ready' ? every : false),
     retry: false,
   });
 }

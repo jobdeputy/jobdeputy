@@ -38,14 +38,30 @@ export function signedInAt(): number {
     const at = Number(localStorage.getItem(SIGNED_IN_AT));
     if (Number.isFinite(at) && at > 0) stored = at;
   } catch {
-    return Number.POSITIVE_INFINITY;
+    // Storage can't be read: this page's own record, else never follow.
+    return signedInHere ?? Number.POSITIVE_INFINITY;
   }
   if (stored === undefined) {
-    stored = Date.now();
-    markSignedIn(stored);
+    // Stamped once (storage that refuses the write keeps this page's, never a newer one).
+    if (signedInHere !== undefined) return signedInHere;
+    markSignedIn(Date.now());
+    return signedInHere ?? Date.now();
   }
   // The newer of the two: a write storage refused never brings back an older sign-in.
   return Math.max(stored, signedInHere ?? 0);
+}
+
+/**
+ * #120: the site signed out: its sign-in time goes too, so a later sign-in that isn't marked
+ * (one finished some other way) counts from when its page opens, never from this old time.
+ */
+export function forgetSignedIn(): void {
+  signedInHere = undefined;
+  try {
+    localStorage.removeItem(SIGNED_IN_AT);
+  } catch {
+    // Nothing more to do.
+  }
 }
 
 /**
@@ -72,7 +88,10 @@ export function useFollowExtensionSignOut(onSignedOut: () => void): void {
     if (data.signedOutAt <= signedInAt() || signingOut.current) return;
     signingOut.current = true;
     auth.signOut().then(
-      () => done.current(),
+      () => {
+        forgetSignedIn();
+        done.current();
+      },
       () => {
         // Still signed in here (say, offline): tried again on the next look.
         signingOut.current = false;
