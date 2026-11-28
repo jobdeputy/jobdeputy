@@ -15,11 +15,14 @@ async function cachedBase(
   baseDocumentId: string,
   /** The base file the version was made from: only its copy, never a later upload's. */
   baseETag: string | undefined,
+  /** When the version's base content was read: a base edit after it is not that content. */
+  baseAt: string,
 ): Promise<StructuredResume | undefined> {
   if (baseETag === undefined) return undefined;
   const base = await deps.documents.get(userId, baseDocumentId);
   const cache = base?.structured;
   if (!cache || cache.eTag !== baseETag) return undefined;
+  if (cache.edited && cache.createdAt > baseAt) return undefined;
   const read = structuredResume.safeParse(
     await deps.files.readJson(cache.s3Key).catch(() => undefined),
   );
@@ -74,7 +77,13 @@ export async function renderEdit(
   // No open job left is no reason to lose the user's words: it is rendered, unscored.
   const [profile, base] = await Promise.all([
     deps.profile(userId),
-    cachedBase(deps, userId, doc.baseDocumentId, doc.tailoring.baseETag),
+    cachedBase(
+      deps,
+      userId,
+      doc.baseDocumentId,
+      doc.tailoring.baseETag,
+      doc.tailoring.baseAt ?? doc.createdAt,
+    ),
   ]);
   const keywordsVersion = promptVersion(jobKeywordsTask);
   // Cached (for the job's description and the prompt) or none: never a model call here. A job

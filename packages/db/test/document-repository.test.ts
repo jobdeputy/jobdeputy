@@ -574,7 +574,7 @@ describe('DocumentRepository and tailored versions (#51)', () => {
     const input = (send.mock.calls[0]?.[0] as UpdateCommand | undefined)?.input;
     // #124: and never over the user's own edit of it.
     expect(input?.ConditionExpression).toBe(
-      '#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited))',
+      '#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited) OR structured.eTag <> :eTag)',
     );
     expect(input?.ExpressionAttributeValues?.[':eTag']).toBe('e1');
     fail = true;
@@ -610,14 +610,14 @@ describe('DocumentRepository and tailored versions (#51)', () => {
       });
     });
     const repo = new DocumentRepository(c, 'Docs', () => new Date('2026-11-28T00:00:00Z'));
-    expect(await repo.saveEditedStructured('u', 'D1', edited, 'k-model', audit)).toBe(true);
+    expect(await repo.saveEditedStructured('u', 'D1', edited, 't0', audit)).toBe(true);
     // biome-ignore lint/suspicious/noExplicitAny: reading the command sent.
     const tx = (send.mock.calls[0] as any[])[0].input.TransactItems;
     expect(tx[0].Update.ConditionExpression).toBe(
-      '#status = :ready AND eTag = :eTag AND structured.s3Key = :was',
+      '#status = :ready AND eTag = :eTag AND structured.createdAt = :was',
     );
     expect(tx[0].Update.ExpressionAttributeValues[':structured']).toEqual(edited);
     expect(tx[1].Put.Item).toMatchObject({ name: 'document.structured_edited' });
-    expect(await repo.saveEditedStructured('u', 'D1', edited, 'k-model', audit)).toBe(false);
+    expect(await repo.saveEditedStructured('u', 'D1', edited, 't0', audit)).toBe(false);
   });
 });

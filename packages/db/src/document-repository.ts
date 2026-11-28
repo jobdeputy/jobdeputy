@@ -136,6 +136,8 @@ export class DocumentRepository {
     userId: string,
     documentId: string,
     structured: StructuredCache,
+    /** #124: an edit of this file that can never be read again (its key): replaced. */
+    replacing?: string,
   ): Promise<boolean> {
     try {
       await this.client.send(
@@ -143,14 +145,15 @@ export class DocumentRepository {
           TableName: this.tableName,
           Key: { userId, documentId },
           UpdateExpression: 'SET structured = :structured',
-          // #124: never over the user's own edit of it.
-          ConditionExpression:
-            '#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited))',
+          // #124: never over the user's own edit of this file (an edit of an earlier upload, or
+          // one that can never be read again, is replaced).
+          ConditionExpression: `#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited) OR structured.eTag <> :eTag${replacing ? ' OR structured.s3Key = :replacing' : ''})`,
           ExpressionAttributeNames: { '#status': 'status' },
           ExpressionAttributeValues: {
             ':structured': structured,
             ':ready': 'ready',
             ':eTag': structured.eTag,
+            ...(replacing ? { ':replacing': replacing } : {}),
           },
         }),
       );
@@ -171,7 +174,7 @@ export class DocumentRepository {
     userId: string,
     documentId: string,
     structured: StructuredCache,
-    /** The copy the edit was made over (its key): another edit saved meanwhile is a conflict. */
+    /** When the copy the edit was made over was saved (as read by the user): else a conflict. */
     was: string,
     audit: AuditWrite,
   ): Promise<boolean> {
@@ -183,7 +186,8 @@ export class DocumentRepository {
               TableName: this.tableName,
               Key: { userId, documentId },
               UpdateExpression: 'SET structured = :structured',
-              ConditionExpression: '#status = :ready AND eTag = :eTag AND structured.s3Key = :was',
+              ConditionExpression:
+                '#status = :ready AND eTag = :eTag AND structured.createdAt = :was',
               ExpressionAttributeNames: { '#status': 'status' },
               ExpressionAttributeValues: {
                 ':structured': structured,

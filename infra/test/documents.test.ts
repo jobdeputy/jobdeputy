@@ -160,6 +160,8 @@ describe('documents (T05c)', () => {
       expect(derived(action)).toHaveLength(1);
       expect(derived(action)[0]).toMatch(/derived\/users\/\*\/documents\/\*\/structured-\*/);
     }
+    // It writes only the user's edits, never the worker's own copies.
+    expect(derived('s3:PutObject')[0]).toMatch(/structured-\*-edited-\*/);
     expect(s3Scope(api, 's3:DeleteObject*')).toEqual(['derived/users', 'users']);
   });
 

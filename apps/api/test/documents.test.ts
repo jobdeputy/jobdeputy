@@ -314,14 +314,18 @@ describe('the base résumé’s structured copy (#124)', () => {
     d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
     const res = await route(get, d);
     expect(res.statusCode).toBe(200);
-    expect(JSON.parse(res.body as string)).toEqual({ resume: RESUME, edited: false });
+    expect(JSON.parse(res.body as string)).toEqual({
+      resume: RESUME,
+      edited: false,
+      savedAt: STRUCTURED.createdAt,
+    });
     expect(d.readJson).toHaveBeenCalledWith(STRUCTURED.s3Key);
   });
 
   it('saves the edit at its own key, marks it, audits it, and removes the copy it replaces', async () => {
     const d = deps();
     d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
-    const res = await route(put({ resume: edited }), d);
+    const res = await route(put({ resume: edited, savedAt: STRUCTURED.createdAt }), d);
     expect(res.statusCode).toBe(200);
     const key = `derived/users/user-a/documents/${ID}/structured-e-edited-${ID}.json`;
     expect(d.writeJson).toHaveBeenCalledWith(key, edited);
@@ -335,7 +339,7 @@ describe('the base résumé’s structured copy (#124)', () => {
         promptVersion: 'user-edit',
         coverage: 1,
       }),
-      STRUCTURED.s3Key,
+      STRUCTURED.createdAt,
       expect.objectContaining({
         entry: expect.objectContaining({ name: 'document.structured_edited' }),
       }),
@@ -351,7 +355,7 @@ describe('the base résumé’s structured copy (#124)', () => {
     ]) {
       const d = deps();
       d.repo.get.mockResolvedValueOnce(found);
-      const res = await route(put({ resume: edited }), d);
+      const res = await route(put({ resume: edited, savedAt: STRUCTURED.createdAt }), d);
       expect(res.statusCode).toBe(409);
       expect(JSON.parse(res.body as string).code).toBe('not_structured');
       expect(d.writeJson).not.toHaveBeenCalled();
@@ -359,7 +363,7 @@ describe('the base résumé’s structured copy (#124)', () => {
     const raced = deps();
     raced.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
     raced.repo.saveEditedStructured.mockResolvedValueOnce(false);
-    const res = await route(put({ resume: edited }), raced);
+    const res = await route(put({ resume: edited, savedAt: STRUCTURED.createdAt }), raced);
     expect(res.statusCode).toBe(409);
     expect(JSON.parse(res.body as string).code).toBe('structured_changed');
     // Its own file is removed; the copy that stands stays.
@@ -381,6 +385,8 @@ describe('the base résumé’s structured copy (#124)', () => {
     expect((await route(put({ resume: { summary: 1 } }), d)).statusCode).toBe(400);
     const gone = deps();
     gone.repo.get.mockResolvedValueOnce(undefined);
-    expect((await route(put({ resume: edited }), gone)).statusCode).toBe(404);
+    expect(
+      (await route(put({ resume: edited, savedAt: STRUCTURED.createdAt }), gone)).statusCode,
+    ).toBe(404);
   });
 });

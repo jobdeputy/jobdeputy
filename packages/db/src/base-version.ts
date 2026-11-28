@@ -13,5 +13,6 @@ export function madeFromCurrentBase(
   const made = version.tailoring.baseETag;
   if (!base || made === undefined || base.eTag !== made) return false;
   if (version.baseDocumentId !== base.documentId) return false;
-  return !base.structured?.edited || version.createdAt >= base.structured.createdAt;
+  const read = version.tailoring.baseAt ?? version.createdAt;
+  return !base.structured?.edited || read >= base.structured.createdAt;
 }

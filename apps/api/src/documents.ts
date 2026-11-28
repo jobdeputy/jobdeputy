@@ -299,7 +299,12 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
           await deps.readJson(cache.s3Key).catch(() => undefined),
         );
         if (!resume.success) return notStructured(requestId);
-        return json(200, { resume: resume.data, edited: cache.edited === true });
+        return json(200, {
+          resume: resume.data,
+          edited: cache.edited === true,
+          // The copy as read: sent back with an edit, so a save made since is never overwritten.
+          savedAt: cache.createdAt,
+        });
       }
       case 'PUT /me/documents/{documentId}/structured': {
         const parsed = id();
@@ -315,26 +320,34 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         // Its own key (the worker never writes it), then the record, only while still this file.
         const key = editedStructuredKey(userId, doc.documentId, doc.eTag, deps.newId());
         await deps.writeJson(key, body.data.resume);
-        const saved = await deps.repo.saveEditedStructured(
-          userId,
-          doc.documentId,
-          // The user's own words: the model's reading figures don't describe them.
-          {
-            s3Key: key,
-            eTag: doc.eTag,
-            promptVersion: 'user-edit',
-            coverage: 1,
-            rejections: 0,
-            createdAt: new Date().toISOString(),
-            edited: true,
-          },
-          cache.s3Key,
-          deps.audit(
-            'document.structured_edited',
-            { type: 'document', id: doc.documentId },
-            'Résumé edited',
-          ),
-        );
+        const savedAt = new Date().toISOString();
+        let saved: boolean;
+        try {
+          saved = await deps.repo.saveEditedStructured(
+            userId,
+            doc.documentId,
+            // The user's own words: the model's reading figures don't describe them.
+            {
+              s3Key: key,
+              eTag: doc.eTag,
+              promptVersion: 'user-edit',
+              coverage: 1,
+              rejections: 0,
+              createdAt: savedAt,
+              edited: true,
+            },
+            body.data.savedAt,
+            deps.audit(
+              'document.structured_edited',
+              { type: 'document', id: doc.documentId },
+              'Résumé edited',
+            ),
+          );
+        } catch (error) {
+          // Not saved: this save's own file goes too, never left without a record.
+          await deps.deleteFiles([key]);
+          throw error;
+        }
         if (!saved) {
           // Changed meanwhile (another edit, a new file): this save's own file is removed.
           await deps.deleteFiles([key]);
@@ -346,7 +359,7 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         }
         // The copy it replaces (the model's, or an earlier edit) is no longer read: removed.
         await deps.deleteFiles([cache.s3Key]);
-        return json(200, { resume: body.data.resume, edited: true });
+        return json(200, { resume: body.data.resume, edited: true, savedAt });
       }
       case 'PUT /me/documents/{documentId}': {
         const parsed = id();

@@ -95,6 +95,11 @@ export interface TailoringRun {
    * (`draftResume`, set on the request), scored and rendered with no model call.
    */
   edit?: { fromDocumentId: string };
+  /**
+   * #124: when the base content this version came from was read: an edit carries its source's
+   * (else the version's own `createdAt`), so a base edit after it is seen (`madeFromCurrentBase`).
+   */
+  baseAt?: string;
   /** `tailor-resume@v1`, and the score's code version. */
   promptVersion?: string;
   scoreVersion?: number;
@@ -228,7 +233,7 @@ export class TailoringRepository {
     /** `editsPerMonth` (#124): an edit's own monthly cap (`tailoringEditIds`), never a free run. */
     limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
     /** #124: an edit's start: what it was edited from, its résumé, and the base's ETag. */
-    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag'> = {},
+    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
   ): Promise<GeneratedDocument> {
     const at = this.now();
     const now = at.toISOString();

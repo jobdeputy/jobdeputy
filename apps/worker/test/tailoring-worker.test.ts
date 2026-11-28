@@ -280,18 +280,43 @@ describe('tailoring worker', () => {
     expect(runs.saveCall).toHaveBeenCalledTimes(1);
   });
 
-  it('never structures again over the user’s edit: a failed read is tried again (#124)', async () => {
+  it('never structures again over an edit that may still be read: a passing failure is thrown (#124)', async () => {
+    const first = setup();
+    await processRecord(record(), first.deps);
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
+    const edited = { ...cache, s3Key: 'edited.json', edited: true };
+    const { deps, runs, documents, files } = setup({
+      documents: { get: async () => base({ structured: edited }), saveStructured: vi.fn() },
+    });
+    deps.files.readJson = vi.fn(async () => {
+      throw Object.assign(new Error('slow down'), { name: 'SlowDown' });
+    });
+    await expect(processRecord(record(), deps)).rejects.toThrow('slow down');
+    expect(documents.saveStructured).not.toHaveBeenCalled();
+    expect(runs.saveCall).not.toHaveBeenCalled();
+    expect(files.size).toBeGreaterThan(0);
+  });
+
+  it('replaces an edit gone for good (no file) with a new structure (#124)', async () => {
     const first = setup();
     await processRecord(record(), first.deps);
     // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
     const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
     const edited = { ...cache, s3Key: 'gone-edited.json', edited: true };
-    const { deps, runs, documents } = setup({
-      documents: { get: async () => base({ structured: edited }), saveStructured: vi.fn() },
+    const saveStructured = vi.fn(async () => true);
+    const { deps } = setup({
+      documents: { get: async () => base({ structured: edited }), saveStructured },
     });
-    await expect(processRecord(record(), deps)).rejects.toThrow('edited structure');
-    expect(documents.saveStructured).not.toHaveBeenCalled();
-    expect(runs.saveCall).not.toHaveBeenCalled();
+    const read = deps.files.readJson;
+    deps.files.readJson = vi.fn(async (key: string) => {
+      if (key === 'gone-edited.json') {
+        throw Object.assign(new Error('no key'), { name: 'NoSuchKey' });
+      }
+      return read(key);
+    });
+    expect(await processRecord(record(), deps)).toBe('ready');
+    expect(saveStructured).toHaveBeenCalledWith(USER, BASE, expect.anything(), 'gone-edited.json');
   });
 
   it('structures again when the file changed (another ETag)', async () => {

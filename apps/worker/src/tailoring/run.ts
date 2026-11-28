@@ -266,8 +266,12 @@ export async function structuredBase(
     // #124: the user's own edit stays this file's copy, whatever the prompt's version.
     (cache.edited === true || cache.promptVersion === promptVersion(structureResumeTask))
   ) {
+    let transient: unknown;
     const read = structuredResume.safeParse(
-      await deps.files.readJson(cache.s3Key).catch(() => undefined),
+      await deps.files.readJson(cache.s3Key).catch((error: unknown) => {
+        if ((error as Error).name !== 'NoSuchKey') transient = error;
+        return undefined;
+      }),
     );
     if (read.success) {
       return {
@@ -275,17 +279,19 @@ export async function structuredBase(
         ...(cache.coverage !== undefined ? { coverage: cache.coverage } : {}),
       };
     }
-    // #124: the user's own edit is never made again over their words: a failed read is
-    // thrown, so the queue tries again.
-    if (cache.edited === true) throw new Error('The edited structure could not be read');
+    // #124: the user's own edit is never made again over their words while it may still be
+    // read: a passing failure is thrown, so the queue tries again. One gone for good (no file,
+    // or no longer a résumé this code reads) is replaced by a new structure below.
+    if (cache.edited === true && transient !== undefined) throw transient;
   }
+  const broken = cache?.edited === true && cache.eTag === base.eTag ? cache.s3Key : undefined;
   if (!calls.canStart(structureResumeTask.limits.timeoutMs)) return 'stopped';
   const text = await deps.files.readText(base.parsed.textS3Key);
   const call = await calls.asking(() => structureResume(text, profileName, model));
   await calls.store(call.result, call.grounded?.rejections ?? 0);
   if (!call.grounded) return 'model_unavailable';
   if (call.grounded.empty) return 'resume_unreadable';
-  await cacheStructured(run.doc.userId, base, call.grounded, deps);
+  await cacheStructured(run.doc.userId, base, call.grounded, deps, broken);
   return { resume: call.grounded.resume, coverage: call.grounded.coverage };
 }
 
@@ -352,6 +358,8 @@ async function cacheStructured(
   base: Document,
   grounded: { resume: StructuredResume; coverage: number; rejections: number },
   deps: TailoringWorkerDeps,
+  /** #124: an edit of this file that can never be read again, replaced by this copy. */
+  replacing?: string,
 ): Promise<void> {
   const key = structuredKey(userId, base.documentId, base.eTag as string);
   await deps.files.put(key, JSON.stringify(grounded.resume), 'application/json');
@@ -366,7 +374,10 @@ async function cacheStructured(
   // False when the file was replaced or deleted meanwhile: this copy (of this file version
   // only) goes too, so a deleted résumé leaves nothing behind. Recorded, it replaces the copy
   // of an earlier upload, which goes.
-  if (!(await deps.documents.saveStructured(userId, base.documentId, cache))) {
+  const saved = replacing
+    ? await deps.documents.saveStructured(userId, base.documentId, cache, replacing)
+    : await deps.documents.saveStructured(userId, base.documentId, cache);
+  if (!saved) {
     await deps.files.remove([key]);
   } else if (base.structured && base.structured.s3Key !== key) {
     await deps.files.remove([base.structured.s3Key]);

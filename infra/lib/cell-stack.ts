@@ -544,7 +544,10 @@ export class CellStack extends Stack {
     // #124: a résumé's structured copy, read and the user's edit of it written: those files
     // only (structuredKey, editedStructuredKey), never a version's or a crawl's.
     documents.bucket.grantRead(documentsApi.fn, `${DERIVED_PREFIX}*/documents/*/structured-*`);
-    documents.bucket.grantPut(documentsApi.fn, `${DERIVED_PREFIX}*/documents/*/structured-*`);
+    documents.bucket.grantPut(
+      documentsApi.fn,
+      `${DERIVED_PREFIX}*/documents/*/structured-*-edited-*`,
+    );
     if (documentsApi.fn.role) documents.denyUnscannedDownloads(documentsApi.fn.role);
 
     const crawlTablesEnv = {
