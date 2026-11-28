@@ -187,6 +187,7 @@ export function TailorSection({
           job={job}
           company={company}
           working={working}
+          starting={starting}
           statusId={ids.status}
         />
       )}
@@ -293,6 +294,7 @@ function ReadyVersion({
   company,
   working,
   statusId,
+  starting,
 }: {
   version: Tailoring;
   job: JobSummary;
@@ -301,6 +303,8 @@ function ReadyVersion({
   working: boolean;
   /** The section's status line: says why Edit waits while a run is at work. */
   statusId: string;
+  /** A Tailor click on its way: Edit waits for it too. */
+  starting: boolean;
 }) {
   const score = version.scores?.find((s) => s.jobId === job.jobId);
   const downloads = useDownloads(version);
@@ -348,7 +352,7 @@ function ReadyVersion({
             <ResumeEditButton
               version={version}
               company={company}
-              disabled={working}
+              disabled={working || starting}
               describedBy={statusId}
             />
           </>

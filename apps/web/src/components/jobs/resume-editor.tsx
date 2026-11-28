@@ -273,10 +273,9 @@ export function ResumeEditButton({
               setPending={setPending}
               kept={kept?.documentId === editing.documentId ? kept.draft : undefined}
               onDraft={(draft) => setKept({ documentId: editing.documentId, draft })}
-              onDone={() => {
-                setKept(null);
-                setOpen(false);
-              }}
+              // The draft stays with the version it was typed on until another is edited: if the
+              // new version then fails, Edit on this one brings the typing back.
+              onDone={() => setOpen(false)}
             />
           )}
         </div>
@@ -300,7 +299,7 @@ function EditorBody({
   setPending: (pending: boolean) => void;
   kept: Draft | undefined;
   onDraft: (draft: Draft) => void;
-  onDone: (saved: boolean) => void;
+  onDone: () => void;
 }) {
   const api = useApi();
   const submit = useVersionSubmit(version, company);
@@ -415,8 +414,8 @@ export function ResumeForm({
   onDraft: (draft: Draft) => void;
   submit: (resume: StructuredResume) => Promise<string | null>;
   saveLabel?: string;
-  /** Closed: `saved` when an edit was saved, not when nothing had changed. */
-  onDone: (saved: boolean) => void;
+  /** Saved: the dialog closes. */
+  onDone: () => void;
 }) {
   const [draft, setDraft] = useState<Draft>(() => kept ?? draftOf(original));
   // Every change also kept above the dialog, so closing it unsaved loses nothing.
@@ -435,8 +434,9 @@ export function ResumeForm({
       return;
     }
     // Nothing changed: no new version (it would use an edit and render both files again).
+    // Nothing changed (or only spaces that are trimmed): said, and nothing is sent.
     if (sameResume(made.resume, original)) {
-      onDone(false);
+      say(text.nothing);
       return;
     }
     setPending(true);
@@ -444,7 +444,7 @@ export function ResumeForm({
     try {
       const refused = await submit(made.resume);
       if (refused) say(refused);
-      else onDone(true);
+      else onDone();
     } finally {
       setPending(false);
     }
@@ -507,11 +507,8 @@ export function ResumeForm({
               }}
             />
             <Field
-              label={
-                g.group.trim()
-                  ? fill(text.items, { group: g.group.trim() })
-                  : fill(text.itemsUnnamed, { n: String(n + 1) })
-              }
+              // By the group's place, not its typed name: the name read out doesn't change per key.
+              label={fill(text.itemsUnnamed, { n: String(n + 1) })}
               value={g.items}
               onChange={(event) => {
                 const items = event.target.value;
@@ -525,7 +522,7 @@ export function ResumeForm({
               type="button"
               variant="outline"
               aria-label={fill(text.removeGroup, {
-                group: g.group.trim() || fill(text.groupN, { n: String(n + 1) }),
+                group: fill(text.groupN, { n: String(n + 1) }),
               })}
               onClick={() => {
                 setDraft((was) => ({ ...was, skills: was.skills.filter((x) => x.key !== g.key) }));

@@ -569,13 +569,11 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const edit = await section.findByRole('button', { name: 'Edit' });
     fireEvent.click(edit);
     let dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
-    // Unchanged: Save closes, no new version.
+    // Unchanged: Save says so, sends nothing, and stays open.
     await dialog.findByRole('textbox', { name: 'Summary' });
     fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await dialog.findByText('Nothing changed, so there’s nothing to save.');
     expect(posts()).toBe(0);
-    fireEvent.click(edit);
-    dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
     const group = await dialog.findByRole('textbox', { name: 'Group 1' });
     fireEvent.change(group, { target: { value: 'Coding languages' } });
     // Enter in a one-line field doesn't save.

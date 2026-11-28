@@ -515,6 +515,8 @@ export const en = {
         cancel: 'Cancel',
         /** Checked here before sending. */
         unnamedGroup: 'Name each skills group, or remove it.',
+        /** Save with nothing changed: nothing is sent. */
+        nothing: 'Nothing changed, so there’s nothing to save.',
         emptyGroup: 'Add a skill to {group}, or remove it.',
         tooLong: '“{item}” in {group} is too long: {max} characters at most.',
         tooMany: '{group} has too many skills: {max} at most.',

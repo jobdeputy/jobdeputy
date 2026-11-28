@@ -84,10 +84,10 @@ export function BaseResumeEditButton({
               setPending={setPending}
               kept={kept}
               onDraft={setKept}
-              onDone={(saved) => {
+              onDone={() => {
                 setKept(undefined);
                 setOpen(false);
-                if (saved) onSaved(fill(text.saved, { title: document.title }));
+                onSaved(fill(text.saved, { title: document.title }));
               }}
             />
           )}
@@ -110,7 +110,7 @@ function BaseBody({
   setPending: (pending: boolean) => void;
   kept: { savedAt: string; draft: Draft } | undefined;
   onDraft: (kept: { savedAt: string; draft: Draft }) => void;
-  onDone: (saved: boolean) => void;
+  onDone: () => void;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -134,10 +134,9 @@ function BaseBody({
       queries.setQueryData(structuredKey(document.documentId), saved);
       return null;
     } catch (failure) {
-      if (failure instanceof ApiError && failure.code === 'structured_changed') {
-        void queries.invalidateQueries({ queryKey: structuredKey(document.documentId) });
-        return text.changed;
-      }
+      // Not read again while the dialog is open (that would swap the form and its message
+      // away): opened again, it reads the newer copy.
+      if (failure instanceof ApiError && failure.code === 'structured_changed') return text.changed;
       if (failure instanceof ApiError && failure.code === 'not_structured') return text.notYet;
       return refusalWords(failure);
     }

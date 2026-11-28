@@ -448,11 +448,10 @@ async function toResumesEdit(page: Page) {
     mimeType: 'application/pdf',
     buffer: Buffer.alloc(184_320, 'a'),
   });
-  await page
-    .getByRole('list', { name: 'Your résumés' })
-    .getByRole('button', { name: /^Edit / })
-    .first()
-    .click({ timeout: 20_000 });
+  // Its own row, once it is ready (the only one, so the default): never a row mid-upload.
+  const list = page.getByRole('list', { name: 'Your résumés' });
+  await list.getByText('Default').waitFor({ timeout: 20_000 });
+  await list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
 }
 
