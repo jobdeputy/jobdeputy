@@ -664,6 +664,43 @@ describe('your questions (#119)', () => {
     expect((fields as { entries: unknown[] }).entries).toHaveLength(200);
   });
 
+  it('counts UTF-8 bytes, not characters: long answers in Devanagari stop at the byte cap', async () => {
+    const d = deps();
+    const long = 'क'.repeat(1000); // 1,000 characters, 3,000 bytes
+    const many = Array.from({ length: 96 }, (_, i) => ({
+      ...visa,
+      id: `${i}`,
+      question: `Q ${i}`,
+      answer: long,
+    }));
+    d.questions.get.mockResolvedValue(saved(many));
+    const res = await route(
+      event(
+        'POST /me/questions/answers',
+        json({
+          answers: [
+            { question: 'One more', answer: long },
+            { question: 'Two more', answer: long },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body).full).toEqual(['Two more']);
+    const put = await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 1,
+          entries: Array.from({ length: 101 }, (_, i) => ({ question: `Q ${i}`, answer: long })),
+        }),
+      ),
+      d,
+    );
+    expect(put.statusCode).toBe(422);
+    expect(JSON.parse(put.body).code).toBe('questions-too-large');
+  });
+
   it('tries again over a save made meanwhile', async () => {
     const d = deps();
     d.questions.save.mockRejectedValueOnce(new VersionConflictError(2));

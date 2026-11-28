@@ -8,9 +8,20 @@ import { expectedVersion } from './profile.js';
  * add (`POST /me/questions/answers`), never change or delete one.
  */
 export const MAX_QUESTIONS = 200;
-/** Sized so 200 entries stay well inside DynamoDB's 400 KB item. */
+/** Characters (UTF-16 code units), each field. */
 export const QUESTION_MAX = 300;
 export const ANSWER_MAX = 1000;
+/**
+ * The saved entries' text, in UTF-8 bytes (DynamoDB's measure, not characters: Devanagari or CJK
+ * is 3 bytes a character), at most: well inside the 400 KB item with the keys and IDs.
+ */
+export const QUESTIONS_MAX_BYTES = 300_000;
+
+const utf8 = new TextEncoder();
+/** An entry's size as stored, near enough (its text and its fixed fields). */
+export function entryBytes(entry: { question: string; answer: string }): number {
+  return utf8.encode(entry.question).length + utf8.encode(entry.answer).length + 80;
+}
 
 /** Words that change how a question is asked, not what it asks. */
 const FILLER = new Set(['a', 'an', 'the', 'please', 'kindly', 'your', 'you', 'any']);
@@ -93,6 +104,6 @@ export interface NewAnswersResult {
   entries: SavedQuestion[];
   /** Asked already (another answer kept, never overwritten here). */
   skipped: string[];
-  /** Past `MAX_QUESTIONS`: not saved. */
+  /** Past `MAX_QUESTIONS` or `QUESTIONS_MAX_BYTES`: not saved. */
   full: string[];
 }

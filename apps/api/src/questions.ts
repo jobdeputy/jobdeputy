@@ -1,11 +1,13 @@
 import { type Questions, type QuestionsRepository, VersionConflictError } from '@jobdeputy/db';
 import {
+  entryBytes,
   type HttpResponse,
   json,
   MAX_QUESTIONS,
   type NewAnswersInput,
   type NewAnswersResult,
   problem,
+  QUESTIONS_MAX_BYTES,
   type QuestionsInput,
   questionKey,
   type SavedQuestion,
@@ -53,6 +55,13 @@ export async function saveQuestions(
       requestId,
     });
   }
+  if (input.entries.reduce((sum, entry) => sum + entryBytes(entry), 0) > QUESTIONS_MAX_BYTES) {
+    return problem(422, 'Questions too long', {
+      detail: 'Your questions and answers are too long to save together. Shorten or remove some.',
+      code: 'questions-too-large',
+      requestId,
+    });
+  }
   const savedAt = deps.now().toISOString();
   const entries = input.entries.map((entry): SavedQuestion => {
     const kept = entry.id ? byId.get(entry.id) : undefined;
@@ -89,12 +98,19 @@ export async function addAnswers(
     const added: SavedQuestion[] = [];
     const result: Omit<NewAnswersResult, 'version' | 'entries'> = { skipped: [], full: [] };
     const savedAt = deps.now().toISOString();
+    let bytes = current.entries.reduce((sum, entry) => sum + entryBytes(entry), 0);
     for (const { question, answer } of input.answers) {
       const key = questionKey(question);
+      const size = entryBytes({ question, answer });
       if (known.has(key)) result.skipped.push(question);
-      else if (current.entries.length + added.length >= MAX_QUESTIONS) result.full.push(question);
-      else {
+      else if (
+        current.entries.length + added.length >= MAX_QUESTIONS ||
+        bytes + size > QUESTIONS_MAX_BYTES
+      ) {
+        result.full.push(question);
+      } else {
         known.add(key);
+        bytes += size;
         added.push({ id: ulid(), question, answer, savedAt });
       }
     }

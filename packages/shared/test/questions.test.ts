@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   ANSWER_MAX,
-  MAX_QUESTIONS,
+  entryBytes,
   newAnswersInput,
-  QUESTION_MAX,
+  QUESTIONS_MAX_BYTES,
   questionKey,
 } from '../src/questions.js';
 
@@ -20,6 +20,11 @@ describe('questionKey (#119)', () => {
       expect(questionKey(asked), asked).toBe(key);
     }
     expect(questionKey('Café résumé?')).toBe(questionKey('cafe resume'));
+    // Other scripts keep their words.
+    expect(questionKey('आप यहाँ क्यों काम करना चाहते हैं?')).not.toBe('');
+    expect(questionKey('आप यहाँ क्यों काम करना चाहते हैं?')).toBe(
+      questionKey('आप यहाँ क्यों काम करना चाहते हैं'),
+    );
   });
 
   it('keeps questions that ask different things apart', () => {
@@ -34,13 +39,11 @@ describe('questionKey (#119)', () => {
     expect(questionKey('Your?')).toBe('');
   });
 
-  it('keeps the limits that hold 200 entries well inside one item', () => {
-    expect(MAX_QUESTIONS * (QUESTION_MAX + ANSWER_MAX)).toBeLessThan(300_000);
-    expect(
-      newAnswersInput.safeParse({
-        answers: [{ question: 'Q', answer: 'x'.repeat(ANSWER_MAX + 1) }],
-      }).success,
-    ).toBe(false);
+  it('measures entries in UTF-8 bytes, as DynamoDB does, and caps them well inside one item', () => {
+    // Devanagari and CJK are 3 bytes a character: a character count would let them past 400 KB.
+    expect(entryBytes({ question: 'क्या', answer: '日本' })).toBe(12 + 6 + 80);
+    expect(entryBytes({ question: 'Why?', answer: 'Yes' })).toBe(4 + 3 + 80);
+    expect(QUESTIONS_MAX_BYTES + 200 * 200).toBeLessThan(400_000);
     expect(newAnswersInput.safeParse({ answers: [] }).success).toBe(false);
   });
 });
