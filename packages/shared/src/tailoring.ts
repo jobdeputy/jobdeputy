@@ -44,6 +44,13 @@ export type CreateTailoringInput = { companyKey: string; aiSource?: AiSource };
  */
 export const editTailoringBody = z.strictObject({ resume: structuredResume });
 
+/** #124: `PUT /me/documents/{documentId}/structured`: the user's own edit of the base résumé. */
+export const editStructuredBody = z.strictObject({
+  resume: structuredResume,
+  /** The copy's `savedAt` as read (GET): another save since is a conflict, never overwritten. */
+  savedAt: z.string().min(1).max(40),
+});
+
 /** #124: edits a user may make in a UTC month: no model call, but each renders two files. */
 export const TAILORING_EDITS_PER_MONTH = 100;
 
@@ -93,4 +100,18 @@ export function tailoringKeys(userId: string, documentId: string) {
 export function structuredKey(userId: string, documentId: string, eTag: string): string {
   const tag = eTag.replace(/[^A-Za-z0-9-]/g, '').slice(0, 64) || 'none';
   return `${DERIVED_PREFIX}${userId}/documents/${documentId}/structured-${tag}.json`;
+}
+
+/**
+ * #124: the S3 key of one of the user's edits of a résumé's structured copy (`editId`, new per
+ * save), for the file with this ETag: a key of its own, so neither the worker nor another save
+ * writes over it.
+ */
+export function editedStructuredKey(
+  userId: string,
+  documentId: string,
+  eTag: string,
+  editId: string,
+): string {
+  return structuredKey(userId, documentId, eTag).replace(/\.json$/, `-edited-${editId}.json`);
 }

@@ -1,4 +1,4 @@
-import { type Document, isHidden, type LetterDraft } from '@jobdeputy/db';
+import { type Document, isHidden, type LetterDraft, madeFromCurrentBase } from '@jobdeputy/db';
 import { coverLetterTask, promptVersion, writeCoverLetter } from '@jobdeputy/llm';
 import {
   COVER_LETTER_VERSIONS_KEPT,
@@ -53,10 +53,8 @@ async function letterResume(
   if (!resumeDocumentId) return undefined;
   const version = await deps.runs.get(userId, resumeDocumentId);
   if (version?.kind !== 'resume' || version.status !== 'ready') return undefined;
-  const made = version.tailoring.baseETag;
-  if (made === undefined || base?.eTag !== made || version.baseDocumentId !== base.documentId) {
-    return undefined;
-  }
+  // Made from the base as it is now (#124: after the user's last edit of its structure too).
+  if (!madeFromCurrentBase(version, base)) return undefined;
   const read = structuredResume.safeParse(
     await deps.files.readJson(tailoringKeys(userId, resumeDocumentId).json).catch(() => undefined),
   );

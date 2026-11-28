@@ -3,7 +3,7 @@ import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import type { DocumentFormat, DocumentStatus } from '@jobdeputy/shared';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt, isConditionFailure } from './client.js';
-import { ConcurrentUpdateError, transactWrite } from './transact.js';
+import { ConcurrentUpdateError, cancellationCodes, transactWrite } from './transact.js';
 import {
   countDown,
   countUp,
@@ -62,6 +62,11 @@ export interface StructuredCache {
   /** Fields and lines dropped for not being in the text. */
   rejections: number;
   createdAt: string;
+  /**
+   * #124: the user edited it (its JSON at `editedStructuredKey`): tailoring keeps using it for
+   * this file, whatever the structuring prompt's version.
+   */
+  edited?: boolean;
 }
 
 const PENDING_TTL_SECONDS = 24 * 60 * 60;
@@ -131,6 +136,8 @@ export class DocumentRepository {
     userId: string,
     documentId: string,
     structured: StructuredCache,
+    /** #124: an edit of this file that can never be read again (its key): replaced. */
+    replacing?: string,
   ): Promise<boolean> {
     try {
       await this.client.send(
@@ -138,18 +145,64 @@ export class DocumentRepository {
           TableName: this.tableName,
           Key: { userId, documentId },
           UpdateExpression: 'SET structured = :structured',
-          ConditionExpression: '#status = :ready AND eTag = :eTag',
+          // #124: never over the user's own edit of this file (an edit of an earlier upload, or
+          // one that can never be read again, is replaced).
+          ConditionExpression: `#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited) OR structured.eTag <> :eTag${replacing ? ' OR structured.s3Key = :replacing' : ''})`,
           ExpressionAttributeNames: { '#status': 'status' },
           ExpressionAttributeValues: {
             ':structured': structured,
             ':ready': 'ready',
             ':eTag': structured.eTag,
+            ...(replacing ? { ':replacing': replacing } : {}),
           },
         }),
       );
       return true;
     } catch (error) {
       if (isConditionFailure(error)) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * #124: the user's own edit of the structured copy, only while the résumé is ready, still the
+   * file it was made from (same ETag), and already has a copy (`attribute_exists(structured)`:
+   * one is made on the first Tailor). False when that no longer holds. Audited in the same
+   * transaction.
+   */
+  async saveEditedStructured(
+    userId: string,
+    documentId: string,
+    structured: StructuredCache,
+    /** When the copy the edit was made over was saved (as read by the user): else a conflict. */
+    was: string,
+    audit: AuditWrite,
+  ): Promise<boolean> {
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.tableName,
+              Key: { userId, documentId },
+              UpdateExpression: 'SET structured = :structured',
+              ConditionExpression:
+                '#status = :ready AND eTag = :eTag AND structured.createdAt = :was',
+              ExpressionAttributeNames: { '#status': 'status' },
+              ExpressionAttributeValues: {
+                ':structured': structured,
+                ':ready': 'ready',
+                ':eTag': structured.eTag,
+                ':was': was,
+              },
+            },
+          },
+          auditPut(audit, userId, this.now()),
+        ],
+      });
+      return true;
+    } catch (error) {
+      if (cancellationCodes(error)?.[0] === 'ConditionalCheckFailed') return false;
       throw error;
     }
   }

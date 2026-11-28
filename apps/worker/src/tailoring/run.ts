@@ -258,31 +258,45 @@ export async function structuredBase(
   profileName: string,
   model: ModelSource,
   calls: ModelCalls,
-): Promise<{ resume: StructuredResume; coverage?: number } | TailoringError> {
+): Promise<{ resume: StructuredResume; coverage?: number; at?: string } | TailoringError> {
   const cache = base.structured;
   if (
     cache &&
     cache.eTag === base.eTag &&
-    cache.promptVersion === promptVersion(structureResumeTask)
+    // #124: the user's own edit stays this file's copy, whatever the prompt's version.
+    (cache.edited === true || cache.promptVersion === promptVersion(structureResumeTask))
   ) {
+    let transient: unknown;
     const read = structuredResume.safeParse(
-      await deps.files.readJson(cache.s3Key).catch(() => undefined),
+      await deps.files.readJson(cache.s3Key).catch((error: unknown) => {
+        // Gone for good: no such key (403 AccessDenied without s3:ListBucket, as this role
+        // is), or not JSON. Anything else may pass.
+        if (!GONE_FOR_GOOD.has((error as Error).name)) transient = error;
+        return undefined;
+      }),
     );
     if (read.success) {
       return {
         resume: read.data,
         ...(cache.coverage !== undefined ? { coverage: cache.coverage } : {}),
+        // #124: the copy used: a later edit of the base is seen against it.
+        at: cache.createdAt,
       };
     }
+    // #124: the user's own edit is never made again over their words while it may still be
+    // read: a passing failure is thrown, so the queue tries again. One gone for good (no file,
+    // or no longer a résumé this code reads) is replaced by a new structure below.
+    if (cache.edited === true && transient !== undefined) throw transient;
   }
+  const broken = cache?.edited === true && cache.eTag === base.eTag ? cache.s3Key : undefined;
   if (!calls.canStart(structureResumeTask.limits.timeoutMs)) return 'stopped';
   const text = await deps.files.readText(base.parsed.textS3Key);
   const call = await calls.asking(() => structureResume(text, profileName, model));
   await calls.store(call.result, call.grounded?.rejections ?? 0);
   if (!call.grounded) return 'model_unavailable';
   if (call.grounded.empty) return 'resume_unreadable';
-  await cacheStructured(run.doc.userId, base, call.grounded, deps);
-  return { resume: call.grounded.resume, coverage: call.grounded.coverage };
+  const at = await cacheStructured(run.doc.userId, base, call.grounded, deps, broken);
+  return { resume: call.grounded.resume, coverage: call.grounded.coverage, at };
 }
 
 type KeywordJob = {
@@ -348,7 +362,9 @@ async function cacheStructured(
   base: Document,
   grounded: { resume: StructuredResume; coverage: number; rejections: number },
   deps: TailoringWorkerDeps,
-): Promise<void> {
+  /** #124: an edit of this file that can never be read again, replaced by this copy. */
+  replacing?: string,
+): Promise<string> {
   const key = structuredKey(userId, base.documentId, base.eTag as string);
   await deps.files.put(key, JSON.stringify(grounded.resume), 'application/json');
   const cache: StructuredCache = {
@@ -362,12 +378,19 @@ async function cacheStructured(
   // False when the file was replaced or deleted meanwhile: this copy (of this file version
   // only) goes too, so a deleted résumé leaves nothing behind. Recorded, it replaces the copy
   // of an earlier upload, which goes.
-  if (!(await deps.documents.saveStructured(userId, base.documentId, cache))) {
+  const saved = replacing
+    ? await deps.documents.saveStructured(userId, base.documentId, cache, replacing)
+    : await deps.documents.saveStructured(userId, base.documentId, cache);
+  if (!saved) {
     await deps.files.remove([key]);
   } else if (base.structured && base.structured.s3Key !== key) {
     await deps.files.remove([base.structured.s3Key]);
   }
+  return cache.createdAt;
 }
+
+/** #124: S3 and parse errors that mean a structured copy can never be read (never retried). */
+const GONE_FOR_GOOD = new Set(['NoSuchKey', 'AccessDenied', 'NotFound', 'SyntaxError']);
 
 /** The uploaded base résumé, when it can be tailored from (ready, with text, an ETag). */
 export function usableBase(

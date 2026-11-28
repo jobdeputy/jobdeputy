@@ -262,6 +262,79 @@ describe('tailoring worker', () => {
     expect(runs.saveCall).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps using the user’s own edit of the structure, whatever the prompt’s version (#124)', async () => {
+    const first = setup();
+    await processRecord(record(), first.deps);
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const terms = (first.runs.saveKeywords.mock.calls[0] as any[])[2];
+    const edited = { ...cache, promptVersion: 'structure-resume@v0', edited: true };
+    const { deps, runs, files } = setup({
+      documents: { get: async () => base({ structured: edited }), saveStructured: vi.fn() },
+      jobs: { getMany: async () => [job({ keywords: terms })] },
+    });
+    files.set(cache.s3Key, first.files.get(cache.s3Key));
+    expect(await processRecord(record(), deps)).toBe('ready');
+    // Only the tailoring call: the edited structure was used, never made again.
+    expect(runs.saveCall).toHaveBeenCalledTimes(1);
+  });
+
+  it('never structures again over an edit that may still be read: a passing failure is thrown (#124)', async () => {
+    const first = setup();
+    await processRecord(record(), first.deps);
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
+    const edited = { ...cache, s3Key: 'edited.json', edited: true };
+    const { deps, runs, documents, files } = setup({
+      documents: { get: async () => base({ structured: edited }), saveStructured: vi.fn() },
+    });
+    deps.files.readJson = vi.fn(async () => {
+      throw Object.assign(new Error('slow down'), { name: 'SlowDown' });
+    });
+    await expect(processRecord(record(), deps)).rejects.toThrow('slow down');
+    expect(documents.saveStructured).not.toHaveBeenCalled();
+    expect(runs.saveCall).not.toHaveBeenCalled();
+    expect(files.size).toBeGreaterThan(0);
+  });
+
+  it.each(['NoSuchKey', 'AccessDenied', 'SyntaxError'])(
+    'replaces an edit gone for good (%s) with a new structure (#124)',
+    async (name) => {
+      const first = setup();
+      await processRecord(record(), first.deps);
+      // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+      const cache = (first.documents.saveStructured.mock.calls[0] as any[])[2];
+      const edited = { ...cache, s3Key: 'gone-edited.json', edited: true };
+      const saveStructured = vi.fn(async () => true);
+      const { deps } = setup({
+        documents: { get: async () => base({ structured: edited }), saveStructured },
+      });
+      const read = deps.files.readJson;
+      deps.files.readJson = vi.fn(async (key: string) => {
+        if (key === 'gone-edited.json') {
+          throw Object.assign(new Error('gone'), { name });
+        }
+        return read(key);
+      });
+      expect(await processRecord(record(), deps)).toBe('ready');
+      expect(saveStructured).toHaveBeenCalledWith(
+        USER,
+        BASE,
+        expect.anything(),
+        'gone-edited.json',
+      );
+      // The draft records the copy it was made from (its time), so a later base edit is seen.
+      const draft = (deps.runs.saveDraft as ReturnType<typeof vi.fn>).mock.calls[0]?.[2] as {
+        baseAt?: string;
+      };
+      expect(draft.baseAt).toBe(
+        (saveStructured.mock.calls[0] as unknown as [string, string, { createdAt: string }])[2]
+          .createdAt,
+      );
+    },
+  );
+
   it('structures again when the file changed (another ETag)', async () => {
     const first = setup();
     await processRecord(record(), first.deps);

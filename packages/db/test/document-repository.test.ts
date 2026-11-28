@@ -572,9 +572,52 @@ describe('DocumentRepository and tailored versions (#51)', () => {
     };
     expect(await repo.saveStructured('u', 'D1', cache)).toBe(true);
     const input = (send.mock.calls[0]?.[0] as UpdateCommand | undefined)?.input;
-    expect(input?.ConditionExpression).toBe('#status = :ready AND eTag = :eTag');
+    // #124: and never over the user's own edit of it.
+    expect(input?.ConditionExpression).toBe(
+      '#status = :ready AND eTag = :eTag AND (attribute_not_exists(structured) OR attribute_not_exists(structured.edited) OR structured.eTag <> :eTag)',
+    );
     expect(input?.ExpressionAttributeValues?.[':eTag']).toBe('e1');
     fail = true;
     expect(await repo.saveStructured('u', 'D1', cache)).toBe(false);
+  });
+
+  it('saves the user’s edit of the structure with its audit entry, only while it is this file’s copy (#124)', async () => {
+    const audit = {
+      table: 'Audit',
+      entry: {
+        auditId: 'A',
+        name: 'document.structured_edited',
+        entity: { type: 'document', id: 'D1' },
+        actor: 'user' as const,
+        summary: 's',
+      },
+    };
+    const edited = {
+      s3Key: 'k-edited',
+      eTag: '"e"',
+      promptVersion: 'p',
+      coverage: 1,
+      rejections: 0,
+      createdAt: 't',
+      edited: true,
+    };
+    let calls = 0;
+    const { c, send } = client(() => {
+      if (calls++ === 0) return {};
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [{ Code: 'ConditionalCheckFailed' }, { Code: 'None' }],
+      });
+    });
+    const repo = new DocumentRepository(c, 'Docs', () => new Date('2026-11-28T00:00:00Z'));
+    expect(await repo.saveEditedStructured('u', 'D1', edited, 't0', audit)).toBe(true);
+    // biome-ignore lint/suspicious/noExplicitAny: reading the command sent.
+    const tx = (send.mock.calls[0] as any[])[0].input.TransactItems;
+    expect(tx[0].Update.ConditionExpression).toBe(
+      '#status = :ready AND eTag = :eTag AND structured.createdAt = :was',
+    );
+    expect(tx[0].Update.ExpressionAttributeValues[':structured']).toEqual(edited);
+    expect(tx[1].Put.Item).toMatchObject({ name: 'document.structured_edited' });
+    expect(await repo.saveEditedStructured('u', 'D1', edited, 't0', audit)).toBe(false);
   });
 });

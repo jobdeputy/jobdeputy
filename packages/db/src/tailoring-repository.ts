@@ -95,6 +95,11 @@ export interface TailoringRun {
    * (`draftResume`, set on the request), scored and rendered with no model call.
    */
   edit?: { fromDocumentId: string };
+  /**
+   * #124: when the base content this version came from was read: an edit carries its source's
+   * (else the version's own `createdAt`), so a base edit after it is seen (`madeFromCurrentBase`).
+   */
+  baseAt?: string;
   /** `tailor-resume@v1`, and the score's code version. */
   promptVersion?: string;
   scoreVersion?: number;
@@ -228,7 +233,7 @@ export class TailoringRepository {
     /** `editsPerMonth` (#124): an edit's own monthly cap (`tailoringEditIds`), never a free run. */
     limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
     /** #124: an edit's start: what it was edited from, its résumé, and the base's ETag. */
-    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag'> = {},
+    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
   ): Promise<GeneratedDocument> {
     const at = this.now();
     const now = at.toISOString();
@@ -648,7 +653,7 @@ export class TailoringRepository {
     documentId: string,
     draft: Pick<
       TailoringRun,
-      'result' | 'scores' | 'coverage' | 'promptVersion' | 'scoreVersion' | 'baseETag'
+      'result' | 'scores' | 'coverage' | 'promptVersion' | 'scoreVersion' | 'baseETag' | 'baseAt'
     >,
     resume: StructuredResume,
     /** The jobs' company name; absent, the item keeps none (never its key as a name). */
@@ -659,7 +664,7 @@ export class TailoringRepository {
         new UpdateCommand({
           TableName: this.tables.documents,
           Key: { userId, documentId },
-          UpdateExpression: `SET tailoring.drafted = :true, tailoring.draftResume = :resume, tailoring.#result = :result, tailoring.scores = :scores, tailoring.promptVersion = :promptVersion, tailoring.scoreVersion = :scoreVersion${draft.coverage !== undefined ? ', tailoring.coverage = :coverage' : ''}${draft.baseETag !== undefined ? ', tailoring.baseETag = :baseETag' : ''}${companyName !== undefined ? ', companyName = if_not_exists(companyName, :company)' : ''}, updatedAt = :now`,
+          UpdateExpression: `SET tailoring.drafted = :true, tailoring.draftResume = :resume, tailoring.#result = :result, tailoring.scores = :scores, tailoring.promptVersion = :promptVersion, tailoring.scoreVersion = :scoreVersion${draft.coverage !== undefined ? ', tailoring.coverage = :coverage' : ''}${draft.baseETag !== undefined ? ', tailoring.baseETag = :baseETag' : ''}${draft.baseAt !== undefined ? ', tailoring.baseAt = :baseAt' : ''}${companyName !== undefined ? ', companyName = if_not_exists(companyName, :company)' : ''}, updatedAt = :now`,
           // One draft per run: a duplicate delivery's later draft is refused.
           ConditionExpression: '#status = :processing AND attribute_not_exists(tailoring.drafted)',
           ExpressionAttributeNames: { '#status': 'status', '#result': 'result' },
@@ -672,6 +677,7 @@ export class TailoringRepository {
             ':scoreVersion': draft.scoreVersion,
             ...(draft.coverage !== undefined ? { ':coverage': draft.coverage } : {}),
             ...(draft.baseETag !== undefined ? { ':baseETag': draft.baseETag } : {}),
+            ...(draft.baseAt !== undefined ? { ':baseAt': draft.baseAt } : {}),
             ...(companyName !== undefined ? { ':company': companyName } : {}),
             ':now': this.now().toISOString(),
             ':processing': 'processing',

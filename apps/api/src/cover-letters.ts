@@ -1,6 +1,7 @@
 import {
   type GeneratedDocument,
   isHidden,
+  madeFromCurrentBase,
   TailoringAllowanceError,
   TailoringBusyError,
 } from '@jobdeputy/db';
@@ -126,13 +127,8 @@ async function request(
     deps.runs.list(userId, job.companyKey),
     deps.limits(),
   ]);
-  const from = tailored.find(
-    (v) =>
-      v.status === 'ready' &&
-      v.baseDocumentId === base.documentId &&
-      v.tailoring.baseETag !== undefined &&
-      v.tailoring.baseETag === base.eTag,
-  );
+  // #124: made from the base as it is now, after the user's last edit of its structure too.
+  const from = tailored.find((v) => v.status === 'ready' && madeFromCurrentBase(v, base));
   const perMonth = limits.platformTailoringsPerMonth;
   const documentId = deps.newId();
   try {

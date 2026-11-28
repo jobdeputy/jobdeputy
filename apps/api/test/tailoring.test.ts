@@ -448,6 +448,8 @@ describe('POST /me/tailorings/{documentId}/edits (#124)', () => {
       edit: { fromDocumentId: FROM },
       draftResume: edited,
       baseETag: 'etag-1',
+      // #124: the base content it came from is its source's.
+      baseAt: ready().createdAt,
     });
   });
 

@@ -254,6 +254,8 @@ async function edit(
         edit: { fromDocumentId: documentId },
         draftResume: input.data.resume,
         ...(from.tailoring.baseETag !== undefined ? { baseETag: from.tailoring.baseETag } : {}),
+        // #124: the base content it came from is its source's.
+        baseAt: from.tailoring.baseAt ?? from.createdAt,
       },
     );
     logger.info('Tailoring edited', { documentId: newId, from: documentId });
