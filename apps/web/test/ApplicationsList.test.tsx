@@ -104,7 +104,9 @@ describe('Applications (#52 PR D)', () => {
       'Withdrawn',
     ]);
     // The server's order: no header sorts a page.
-    expect(table().queryAllByRole('button')).toEqual([]);
+    for (const header of table().getAllByRole('columnheader')) {
+      expect(within(header).queryAllByRole('button')).toEqual([]);
+    }
   });
 
   it('says what each application was sent with, and downloads it (#125)', async () => {
@@ -138,6 +140,7 @@ describe('Applications (#52 PR D)', () => {
     // The company's résumé covered its top jobs; the letter was written for Backend only.
     expect(platform.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
       `Résumé sent to Acme for ${PLATFORM} (PDF)`,
+      `Change what you sent to Acme for ${PLATFORM}`,
     ]);
 
     fireEvent.click(resume);
@@ -145,6 +148,109 @@ describe('Applications (#52 PR D)', () => {
     expect(saved.mock.calls[0]?.[1]).toMatch(/\.pdf$/);
     fireEvent.click(letter);
     await waitFor(() => expect(saved).toHaveBeenCalledTimes(2));
+  });
+
+  it('changes what an application was sent with in its sheet, and says so (#125)', async () => {
+    const clock = { now: Date.parse('2026-11-25T15:00:00Z') };
+    const api = createFakeApi({ delay: 0, crawlMs: 0, now: () => clock.now });
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    const { jobs } = await api.request<Matches>('GET', '/me/matches');
+    const backend = jobs.find((job) => job.title === BACKEND);
+    await api.request('POST', '/me/tailorings', { companyKey: backend?.companyKey });
+    clock.now += 10 * 60_000;
+    await api.request('PUT', `/me/jobs/${backend?.jobId}/stage`, { stage: 'applied', from: 'new' });
+    const spy = vi.spyOn(api, 'request');
+    renderPage(api);
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    fireEvent.click(
+      await table().findByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'What did you send?' });
+    // The company's ready résumé, recorded; no letter for this job yet.
+    const resumes = within(await within(sheet).findByRole('group', { name: 'Résumé' }));
+    const recorded = await resumes.findByRole('radio', { name: /^Tailored .* Recorded$/ });
+    expect((recorded as HTMLInputElement).checked).toBe(true);
+    expect(within(sheet).getByText('No cover letter for this job is ready.')).toBeTruthy();
+    // Sent another résumé, not this one: None of these.
+    fireEvent.click(resumes.getByRole('radio', { name: 'None of these' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() => expect(said()).toBe(`Saved what you sent to Acme for ${BACKEND}.`));
+    expect(spy).toHaveBeenCalledWith('PUT', `/me/jobs/${backend?.jobId}/sent`, {
+      resumeDocumentId: null,
+    });
+    // Only what changed was sent; the row is read again and says so.
+    await waitFor(() => expect(table().getByText('Not recorded')).toBeTruthy());
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('a sheet whose lists didn’t load can still be closed (#125)', async () => {
+    const { api } = await setUp([BACKEND]);
+    const real = api.request.bind(api);
+    renderPage({
+      ...api,
+      request: (async (method: ApiMethod, path: `/${string}`, body?: unknown) => {
+        if (path.startsWith('/me/cover-letters?')) throw new ApiError('offline');
+        return real(method, path, body);
+      }) as FakeApi['request'],
+    });
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    fireEvent.click(
+      table().getByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'What did you send?' });
+    await within(sheet).findByText(
+      'Your résumés and cover letters didn’t load. Close this and try again.',
+    );
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+  });
+
+  it('a save that meets a change elsewhere says so and reads Applications again (#125)', async () => {
+    const clock = { now: Date.parse('2026-11-25T15:00:00Z') };
+    const api = createFakeApi({ delay: 0, crawlMs: 0, now: () => clock.now });
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    const { jobs } = await api.request<Matches>('GET', '/me/matches');
+    const backend = jobs.find((job) => job.title === BACKEND);
+    await api.request('POST', '/me/tailorings', { companyKey: backend?.companyKey });
+    clock.now += 10 * 60_000;
+    await api.request('PUT', `/me/jobs/${backend?.jobId}/stage`, { stage: 'applied', from: 'new' });
+    const real = api.request.bind(api);
+    const request = vi.fn((async (method: ApiMethod, path: `/${string}`, body?: unknown) => {
+      if (path.endsWith('/sent')) {
+        throw new ApiError('conflict', { status: 409, code: 'sent-changed' });
+      }
+      return real(method, path, body);
+    }) as FakeApi['request']);
+    renderPage({ ...api, request: request as unknown as FakeApi['request'] });
+    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    const reads = () =>
+      request.mock.calls.filter(
+        ([method, path]) => method === 'GET' && String(path).startsWith('/me/applications'),
+      ).length;
+    const before = reads();
+    fireEvent.click(
+      table().getByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
+    );
+    const sheet = await screen.findByRole('dialog', { name: 'What did you send?' });
+    const resumes = within(await within(sheet).findByRole('group', { name: 'Résumé' }));
+    fireEvent.click(resumes.getByRole('radio', { name: 'None of these' }));
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await within(sheet).findByText(
+      'This was changed elsewhere. Close this to see it as it is now.',
+    );
+    await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // Save again: only the file chosen here is sent, never the other one as first read.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(request.mock.calls.filter(([, path]) => String(path).endsWith('/sent'))).toHaveLength(
+        2,
+      ),
+    );
+    for (const [, , body] of request.mock.calls.filter(([, path]) =>
+      String(path).endsWith('/sent'),
+    )) {
+      expect(body).toEqual({ resumeDocumentId: null });
+    }
   });
 
   it('says when a file didn’t download, and when it is gone for good (#125)', async () => {

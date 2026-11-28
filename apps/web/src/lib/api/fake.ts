@@ -803,6 +803,49 @@ export function createFakeApi({
           ...(rest.length > limit && last ? { nextCursor: btoa(JSON.stringify(key(last))) } : {}),
         } as T;
       }
+      // #125: what an applied job was sent with, by the API's rules (its company's ready
+      // résumé, a ready letter for the job, or none).
+      const sentOf = /^\/me\/jobs\/([0-9a-f]{32})\/sent$/.exec(path)?.[1];
+      if (sentOf && method === 'PUT') {
+        const job = myJobs().find((each) => each.jobId === sentOf);
+        const moved = myStages.get(sentOf);
+        if (!job) throw new ApiError('not-found', { status: 404 });
+        if (!moved) throw new ApiError('conflict', { status: 409, code: 'not-applied' });
+        const change = (body ?? {}) as {
+          resumeDocumentId?: string | null;
+          coverLetterDocumentId?: string | null;
+        };
+        if (change.resumeDocumentId) {
+          const fits = (tailorings.get(me) ?? []).some(
+            (t) =>
+              t.documentId === change.resumeDocumentId &&
+              t.companyKey === job.companyKey &&
+              tailoringView(t).status === 'ready',
+          );
+          if (!fits) throw new ApiError('invalid', { status: 400, code: 'invalid-version' });
+        }
+        if (change.coverLetterDocumentId) {
+          const fits = (letters.get(me) ?? []).some(
+            (l) =>
+              l.documentId === change.coverLetterDocumentId &&
+              l.jobId === sentOf &&
+              letterView(l).status === 'ready',
+          );
+          if (!fits) throw new ApiError('invalid', { status: 400, code: 'invalid-version' });
+        }
+        const next: FakeStage = { ...moved };
+        if (change.resumeDocumentId !== undefined) {
+          if (change.resumeDocumentId) next.appliedResumeId = change.resumeDocumentId;
+          else delete next.appliedResumeId;
+        }
+        if (change.coverLetterDocumentId !== undefined) {
+          if (change.coverLetterDocumentId)
+            next.appliedCoverLetterId = change.coverLetterDocumentId;
+          else delete next.appliedCoverLetterId;
+        }
+        myStages.set(sentOf, next);
+        return myJobs().find((each) => each.jobId === sentOf) as T;
+      }
       const stageOf = /^\/me\/jobs\/([0-9a-f]{32})\/stage$/.exec(path)?.[1];
       if (stageOf && method === 'PUT') {
         const job = myJobs().find((each) => each.jobId === stageOf);

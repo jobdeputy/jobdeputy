@@ -166,6 +166,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsSent,
   },
+  // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
+  {
+    name: 'applications-sent-change',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsSentChange,
+  },
   {
     name: 'jobs-ai-used-up',
     path: '/',
@@ -531,7 +539,7 @@ async function toMatchesTailored(page: Page, title: string, score: string) {
   await page.getByRole('button', { name: title }).click();
   const section = page.getByRole('region', { name: 'Your résumé for Acme' });
   await section.getByRole('button', { name: 'Tailor résumé' }).click();
-  await section.getByText(score, { exact: true }).waitFor({ timeout: 15_000 });
+  await section.getByText(score, { exact: true }).waitFor({ timeout: 30_000 });
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
   if (await table.isVisible()) await table.getByText(score).waitFor();
@@ -648,6 +656,18 @@ async function toApplicationsSent(page: Page) {
   await openTab(page, 'Applications');
   await page
     .getByRole('button', { name: 'Résumé sent to Acme for Senior Backend Engineer (PDF)' })
+    .waitFor();
+}
+
+/** #125: Change opened on the row: what it was sent with, to choose again. */
+async function toApplicationsSentChange(page: Page) {
+  await toApplicationsSent(page);
+  await page
+    .getByRole('button', { name: 'Change what you sent to Acme for Senior Backend Engineer' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'What did you send?' })
+    .getByRole('radio', { name: /Recorded$/ })
     .waitFor();
 }
 

@@ -174,7 +174,34 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     say(words);
     setFailure((was) => (was?.download === file ? null : was));
   }
-  const columns = columnsFor(saved, done, failed, downloadFailed, downloaded);
+  /** #125: what a row was sent with, as saved: in place at once (never over a read on its way). */
+  function sentSaved(job: JobSummary, words: string) {
+    queries.setQueriesData<Pages>({ queryKey: applicationsKey }, (was) =>
+      was
+        ? {
+            ...was,
+            pages: was.pages.map((each) => ({
+              ...each,
+              jobs: each.jobs.map((row) => (row.jobId === job.jobId ? withSent(row, job) : row)),
+            })),
+          }
+        : was,
+    );
+    say(words);
+    // A read on its way (More applications) may write back pages read before the save: read
+    // again after it, so the row keeps what was saved.
+    sentStale();
+  }
+  /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
+  function sentStale(words?: string) {
+    // Gone from Applications (the sheet with it): why, in the page's alert.
+    if (words) setFailure((was) => ({ words, count: (was?.count ?? 0) + 1 }));
+    const again = { queryKey: applicationsKey };
+    void queries
+      .invalidateQueries(again, { cancelRefetch: false })
+      .then(() => queries.refetchQueries(again, { cancelRefetch: false }));
+  }
+  const columns = columnsFor(saved, done, failed, downloadFailed, downloaded, sentSaved, sentStale);
   return (
     <section
       ref={section}
@@ -288,6 +315,8 @@ function columnsFor(
   onFailed: (job: JobSummary, error: unknown) => void,
   onDownloadFailed: (file: string, words: string) => void,
   onDownloaded: (file: string, words: string) => void,
+  onSentChanged: (job: JobSummary, words: string) => void,
+  onSentStale: (words?: string) => void,
 ): JobsColumn<JobSummary>[] {
   return [
     {
@@ -326,7 +355,15 @@ function columnsFor(
     {
       key: 'sent',
       label: text.columns.sent,
-      cell: (job) => <SentWith job={job} onFailed={onDownloadFailed} onDone={onDownloaded} />,
+      cell: (job) => (
+        <SentWith
+          job={job}
+          onFailed={onDownloadFailed}
+          onDone={onDownloaded}
+          onChanged={onSentChanged}
+          onStale={onSentStale}
+        />
+      ),
     },
   ];
 }
@@ -335,6 +372,16 @@ function columnsFor(
 const SAY_AFTER_MS = 100;
 
 type Pages = InfiniteData<{ jobs: JobSummary[]; nextCursor?: string }>;
+
+/** #125: a row with what it was sent with as saved (a file not recorded is left out). */
+export function withSent(row: JobSummary, saved: JobSummary): JobSummary {
+  const { appliedResumeId: _r, appliedCoverLetterId: _l, ...rest } = row;
+  return {
+    ...rest,
+    ...(saved.appliedResumeId ? { appliedResumeId: saved.appliedResumeId } : {}),
+    ...(saved.appliedCoverLetterId ? { appliedCoverLetterId: saved.appliedCoverLetterId } : {}),
+  };
+}
 
 /**
  * A row as shown: the stage saved here when it is as new as the row's own or newer (by
