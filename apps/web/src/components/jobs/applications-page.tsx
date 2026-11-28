@@ -174,7 +174,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     say(words);
     setFailure((was) => (was?.download === file ? null : was));
   }
-  /** #125: what a row was sent with, as saved: in place (no read over More applications). */
+  /** #125: what a row was sent with, as saved: in place at once (never over a read on its way). */
   function sentSaved(job: JobSummary, words: string) {
     queries.setQueriesData<Pages>({ queryKey: applicationsKey }, (was) =>
       was
@@ -188,6 +188,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
         : was,
     );
     say(words);
+    // A read on its way (More applications) may write back pages read before the save: read
+    // again after it, so the row keeps what was saved.
+    sentStale();
   }
   /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
   function sentStale() {

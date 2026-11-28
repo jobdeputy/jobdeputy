@@ -19,7 +19,7 @@ const NONE = '';
 /**
  * #125: what an applied job was sent with, as the user says: the company's ready tailored
  * résumés and the job's ready cover letters, newest first (the one recorded marked), or none.
- * The sign-in sheet from the right, as Rename; it stays open while it saves, and says why a
+ * A sheet from the right, as Rename; it stays open while it saves, and says why a
  * save failed. Saved, it hands the job back (`onSaved`) and closes.
  */
 export function SentWithSheet({
@@ -115,7 +115,9 @@ function SentWithForm({
         : {}),
     };
     if (Object.keys(change).length === 0) {
-      onCancel();
+      // After a change elsewhere, the choice may already be what is saved: say so.
+      if (error !== null) onSaved(job);
+      else onCancel();
       return;
     }
     setPending(true);

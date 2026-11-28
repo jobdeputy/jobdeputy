@@ -72,14 +72,6 @@ export function SentWith({
       />
     </>
   );
-  if (files.length === 0) {
-    return (
-      <span className="flex flex-wrap items-center gap-x-4">
-        <span className="text-sm text-muted-foreground">{text.none}</span>
-        {change}
-      </span>
-    );
-  }
 
   async function download(file: File, documentId: string) {
     if (busy.current) return;
@@ -110,8 +102,11 @@ export function SentWith({
     }
   }
 
+  // One wrapper whatever it holds: Change and its sheet keep their place, so the focus comes
+  // back to Change after a save that adds the first file or takes the last away.
   return (
-    <span className="flex flex-wrap gap-x-4">
+    <span className="flex flex-wrap items-center gap-x-4">
+      {files.length === 0 && <span className="text-sm text-muted-foreground">{text.none}</span>}
       {files.map(([file, documentId]) => (
         <button
           key={file}
