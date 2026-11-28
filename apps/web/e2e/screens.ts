@@ -229,6 +229,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileAnswers,
   },
+  // #119: Your questions, one saved, then its form open with a second being added.
+  {
+    name: 'profile-questions',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toProfileQuestions,
+  },
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
   // #124: after a Tailor, a résumé's Edit: its sections, the same form as a tailored version's.
@@ -482,6 +490,24 @@ async function toProfileAnswers(page: Page) {
   await page.getByText('Work authorization saved.').waitFor();
   await page.getByRole('button', { name: 'Edit Voluntary self-identification' }).click();
   await page.getByLabel('Race').waitFor();
+}
+
+async function toProfileQuestions(page: Page) {
+  await toSignedIn(page);
+  await page.getByRole('button', { name: 'Edit Your questions' }).click();
+  await page.getByRole('button', { name: 'Add a question' }).click();
+  await page
+    .getByLabel('Question 1', { exact: true })
+    .fill('Why do you want to work at this company?');
+  await page
+    .getByLabel('Your answer, Question 1')
+    .fill('I want to build tools that help people find work they love.');
+  await page.getByRole('button', { name: 'Save' }).click();
+  await page.getByText('Your questions saved.').waitFor();
+  await page.getByRole('button', { name: 'Edit Your questions' }).click();
+  await page.getByRole('button', { name: 'Add a question' }).click();
+  await page.getByLabel('Question 2', { exact: true }).fill('What is your notice period?');
+  await page.getByLabel('Question 2', { exact: true }).waitFor();
 }
 
 async function toProfileEdit(page: Page) {

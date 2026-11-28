@@ -334,3 +334,89 @@ describe('Application answers (#53)', () => {
     expect((await applicant(api)).expectedSalary).toMatchObject({ currency: 'GBP', min: 60000 });
   });
 });
+
+describe('Your questions (#119)', () => {
+  const questions = (api: Api) =>
+    api.request<{ version: number; entries: { question: string; answer: string }[] }>(
+      'GET',
+      '/me/questions',
+    );
+
+  it('says none are saved yet, then adds, edits and removes them, saved at the version read', async () => {
+    const api = await onProfile();
+    expect(
+      await within(groupOf('Your questions')).findByText(/None yet\. When a form asks something/),
+    ).toBeTruthy();
+
+    let form = await edit('Your questions');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a question' }));
+    // The new question takes the focus.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(within(form).getByLabelText('Question 1')),
+    );
+    choose(form, 'Question 1', 'Why do you want to work here?');
+    choose(form, 'Your answer, Question 1', 'The mission.');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a question' }));
+    choose(form, 'Question 2', 'Favourite tool?');
+    choose(form, 'Your answer, Question 2', 'Vim');
+    save(form);
+    expect(await facts('Your questions')).toEqual([
+      'Why do you want to work here?: The mission.',
+      'Favourite tool?: Vim',
+    ]);
+    expect((await questions(api)).version).toBe(1);
+
+    form = await edit('Your questions');
+    choose(form, 'Your answer, Question 1', 'The team.');
+    fireEvent.click(within(form).getByRole('button', { name: 'Remove question 2' }));
+    save(form);
+    expect(await facts('Your questions')).toEqual(['Why do you want to work here?: The team.']);
+    expect((await questions(api)).entries).toHaveLength(1);
+  });
+
+  it('says what to fix before sending: no answer, the same question twice however worded', async () => {
+    const api = await onProfile();
+    const form = await edit('Your questions');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a question' }));
+    choose(form, 'Question 1', 'Your notice period?');
+    save(form);
+    expect(await within(form).findByText('Enter your answer.')).toBeTruthy();
+    choose(form, 'Your answer, Question 1', '2 weeks');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a question' }));
+    choose(form, 'Question 2', 'NOTICE PERIOD (optional)');
+    choose(form, 'Your answer, Question 2', 'a month');
+    save(form);
+    expect(await within(form).findByText('You have this question already.')).toBeTruthy();
+    expect(document.activeElement).toBe(within(form).getByLabelText('Question 2'));
+    expect((await questions(api)).version).toBe(0);
+  });
+
+  it('shows what is saved now when they changed elsewhere, and saves nothing over it', async () => {
+    const api = await onProfile();
+    const form = await edit('Your questions');
+    // The extension saves an answer meanwhile.
+    await api.request('PUT', '/me/questions', {
+      version: 0,
+      entries: [{ question: 'Saved elsewhere?', answer: 'Yes' }],
+    });
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a question' }));
+    choose(form, 'Question 1', 'Typed here?');
+    choose(form, 'Your answer, Question 1', 'No');
+    save(form);
+    expect((await within(form).findByRole('alert')).textContent).toBe(
+      'Your questions changed somewhere else. They show here now: check them, then save again.',
+    );
+    expect((within(form).getByLabelText('Question 1') as HTMLInputElement).value).toBe(
+      'Saved elsewhere?',
+    );
+    expect((await questions(api)).entries.map((e) => e.question)).toEqual(['Saved elsewhere?']);
+  });
+
+  it('closes without saving when nothing changed', async () => {
+    const api = await onProfile();
+    const form = await edit('Your questions');
+    save(form);
+    await screen.findByRole('button', { name: 'Edit Your questions' });
+    expect((await questions(api)).version).toBe(0);
+  });
+});

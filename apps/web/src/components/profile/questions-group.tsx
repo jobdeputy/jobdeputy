@@ -1,0 +1,375 @@
+import {
+  ANSWER_MAX,
+  entryBytes,
+  MAX_QUESTIONS,
+  QUESTION_MAX,
+  QUESTIONS_MAX_BYTES,
+  questionKey,
+} from '@jobdeputy/shared/questions';
+import { useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
+import { Field, TextAreaField } from '@/components/auth/fields.tsx';
+import { LoadFailed } from '@/components/setup/parts.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import { QueryRegion } from '@/components/ui/query-region.tsx';
+import { copy, fill } from '@/copy/index.ts';
+import { ApiError, useApi } from '@/lib/api/index.ts';
+import {
+  QUESTIONS_KEY,
+  type SavedQuestions,
+  saveQuestions,
+  useQuestions,
+} from '@/lib/api/questions.ts';
+import { type Done, EDITOR_BOX, Group, useOpenAtFirstField } from './group.tsx';
+
+/**
+ * #119: Profile → Application answers → Your questions: the person's own answers to questions
+ * forms ask beyond the profile, as the extension saved them ("Save N new answers") or as typed
+ * here. Each one can be edited or removed; the list is saved whole at the version read.
+ */
+export function QuestionsGroup({ say }: { say: (words: string) => void }) {
+  const text = copy.profilePage.answers;
+  const questions = useQuestions();
+  return (
+    <Group
+      id="answers-questions"
+      title={text.questions.title}
+      say={say}
+      editable={questions.data !== undefined}
+      view={
+        <QueryRegion
+          query={questions}
+          skeleton={{ kind: 'block', rows: 2 }}
+          label={text.loading}
+          error={
+            <LoadFailed
+              error={questions.error}
+              message={text.loadFailed}
+              retry={text.retry}
+              onRetry={() => questions.refetch()}
+            />
+          }
+        >
+          {(saved) => <QuestionFacts saved={saved} />}
+        </QueryRegion>
+      }
+      editor={(done) =>
+        questions.data && <QuestionsForm saved={questions.data} say={say} {...done} />
+      }
+    />
+  );
+}
+
+/** What is saved: each question over its answer (a question is too long for a label column). */
+function QuestionFacts({ saved }: { saved: SavedQuestions }) {
+  const text = copy.profilePage.answers.questions;
+  if (saved.entries.length === 0) {
+    return <p className="m-0 text-[0.9375rem] text-muted-foreground">{text.empty}</p>;
+  }
+  return (
+    <div className="grid gap-[13px]">
+      <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.why}</p>
+      <dl className="m-0 grid">
+        {saved.entries.map((entry) => (
+          <div
+            key={entry.id}
+            className="grid gap-1 border-b border-line-soft py-[13px] last:border-b-0"
+          >
+            <dt className="text-[0.8125rem] font-[650] text-pretty text-muted-foreground">
+              {entry.question}
+            </dt>
+            <dd className="m-0 min-w-0 text-[0.9375rem] whitespace-pre-line wrap-anywhere text-ink">
+              {entry.answer}
+            </dd>
+          </div>
+        ))}
+      </dl>
+    </div>
+  );
+}
+
+/** A row as typed: `key` places it on the page, `id` is the saved entry's (none for a new one). */
+interface Row {
+  key: string;
+  id?: string;
+  question: string;
+  answer: string;
+}
+
+type RowErrors = Record<string, { question?: string; answer?: string }>;
+
+let rowCount = 0;
+const newKey = () => {
+  rowCount += 1;
+  return `question-${rowCount}`;
+};
+
+function rowsOf(saved: SavedQuestions): Row[] {
+  return saved.entries.map((entry) => ({
+    key: entry.id,
+    id: entry.id,
+    question: entry.question,
+    answer: entry.answer,
+  }));
+}
+
+/** The rows to send: a row left wholly empty is dropped; the rest as typed, trimmed. */
+function entriesOf(rows: Row[]) {
+  return rows
+    .map((row) => ({ ...row, question: row.question.trim(), answer: row.answer.trim() }))
+    .filter((row) => row.question !== '' || row.answer !== '');
+}
+
+/** What would be wrong with saving these, by row, before anything is sent. */
+function check(rows: ReturnType<typeof entriesOf>): { rows: RowErrors; form?: string } {
+  const errors = copy.profilePage.answers.questions.errors;
+  const found: RowErrors = {};
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const wrong: RowErrors[string] = {};
+    const key = questionKey(row.question);
+    if (row.question === '') wrong.question = errors.questionMissing;
+    else if (row.question.length > QUESTION_MAX) {
+      wrong.question = fill(errors.tooLong, { max: String(QUESTION_MAX) });
+    } else if (key === '') wrong.question = errors.noWords;
+    else if (seen.has(key)) wrong.question = errors.same;
+    if (row.answer === '') wrong.answer = errors.answerMissing;
+    else if (row.answer.length > ANSWER_MAX) {
+      wrong.answer = fill(errors.tooLong, { max: String(ANSWER_MAX) });
+    }
+    seen.add(key);
+    if (wrong.question || wrong.answer) found[row.key] = wrong;
+  }
+  if (rows.length > MAX_QUESTIONS) {
+    return { rows: found, form: fill(errors.full, { max: String(MAX_QUESTIONS) }) };
+  }
+  if (rows.reduce((sum, row) => sum + entryBytes(row), 0) > QUESTIONS_MAX_BYTES) {
+    return { rows: found, form: errors.tooBig };
+  }
+  return { rows: found };
+}
+
+function unchanged(saved: SavedQuestions, rows: ReturnType<typeof entriesOf>): boolean {
+  return (
+    rows.length === saved.entries.length &&
+    rows.every((row, at) => {
+      const entry = saved.entries[at];
+      return (
+        entry !== undefined &&
+        entry.id === row.id &&
+        entry.question === row.question &&
+        entry.answer === row.answer
+      );
+    })
+  );
+}
+
+function QuestionsForm({
+  saved,
+  say,
+  labelledBy,
+  onSaved,
+  onCancel,
+}: Done & { saved: SavedQuestions; say: (words: string) => void }) {
+  const text = copy.profilePage.answers.questions;
+  const errorsText = copy.setUp.errors;
+  const api = useApi();
+  const queries = useQueryClient();
+  const [rows, setRows] = useState<Row[]>(() => rowsOf(saved));
+  // The version this form's rows were read at (a conflict reads them again).
+  const [version, setVersion] = useState(saved.version);
+  const [errors, setErrors] = useState<RowErrors>({});
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const form = useRef<HTMLFormElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
+  const here = useRef(true);
+  // The row to focus once drawn (one just added, or the one after a removed one).
+  const [focusKey, setFocusKey] = useState<string | null>(null);
+  useOpenAtFirstField(form);
+  useEffect(
+    () => () => {
+      here.current = false;
+    },
+    [],
+  );
+  useEffect(() => {
+    if (!focusKey) return;
+    form.current?.querySelector<HTMLInputElement>(`[data-row="${focusKey}"] input`)?.focus();
+    setFocusKey(null);
+  }, [focusKey]);
+
+  function change(key: string, field: 'question' | 'answer', value: string) {
+    setRows((list) => list.map((row) => (row.key === key ? { ...row, [field]: value } : row)));
+  }
+
+  function add() {
+    const key = newKey();
+    setRows((list) => [...list, { key, question: '', answer: '' }]);
+    setFocusKey(key);
+  }
+
+  function remove(key: string) {
+    const at = rows.findIndex((row) => row.key === key);
+    const next = rows[at + 1] ?? rows[at - 1];
+    flushSync(() => setRows((list) => list.filter((row) => row.key !== key)));
+    if (next) setFocusKey(next.key);
+    else addButton.current?.focus();
+    say(text.removed);
+  }
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (pending) return;
+    setRefusal(null);
+    const entries = entriesOf(rows);
+    const found = check(entries);
+    flushSync(() => setErrors(found.rows));
+    const first = entries.find((row) => found.rows[row.key]);
+    if (first) {
+      const field = found.rows[first.key]?.question ? 'input' : 'textarea';
+      form.current?.querySelector<HTMLElement>(`[data-row="${first.key}"] ${field}`)?.focus();
+      return;
+    }
+    if (found.form) {
+      setRefusal(found.form);
+      return;
+    }
+    if (version === saved.version && unchanged(saved, entries)) {
+      say(text.nothing);
+      onCancel();
+      return;
+    }
+    setPending(true);
+    try {
+      const next = await saveQuestions(api, {
+        version,
+        entries: entries.map(({ id, question, answer }) => ({
+          ...(id ? { id } : {}),
+          question,
+          answer,
+        })),
+      });
+      if (!here.current) return;
+      queries.setQueryData(QUESTIONS_KEY, next);
+      onSaved();
+    } catch (error) {
+      if (!here.current) return;
+      await refused(error);
+    } finally {
+      if (here.current) setPending(false);
+    }
+  }
+
+  /** Says why a save was refused, and what to do; changed elsewhere, shows what is saved now. */
+  async function refused(error: unknown) {
+    const kind = error instanceof ApiError ? error.kind : 'server';
+    const code = error instanceof ApiError ? error.code : undefined;
+    if (kind === 'conflict' && code === 'try-again') setRefusal(errorsText.tryLater);
+    else if (kind === 'conflict') {
+      try {
+        const fresh = await api.request<SavedQuestions>('GET', '/me/questions');
+        if (!here.current) return;
+        queries.setQueryData(QUESTIONS_KEY, fresh);
+        setRows(rowsOf(fresh));
+        setVersion(fresh.version);
+        setErrors({});
+        setRefusal(text.changed);
+      } catch {
+        if (here.current) setRefusal(errorsText.saveFailed);
+      }
+    } else if (code === 'questions-too-large') setRefusal(text.errors.tooBig);
+    else if (kind === 'signed-out') setRefusal(errorsText.signedOut);
+    else setRefusal(errorsText.saveFailed);
+  }
+
+  return (
+    <form
+      ref={form}
+      onSubmit={submit}
+      noValidate
+      aria-labelledby={labelledBy}
+      aria-busy={pending || undefined}
+      className={EDITOR_BOX}
+    >
+      {rows.length === 0 && (
+        <p className="m-0 text-[0.9375rem] text-muted-foreground">{text.empty}</p>
+      )}
+      {rows.map((row, at) => {
+        const n = at + 1;
+        const wrong = errors[row.key];
+        return (
+          <div
+            key={row.key}
+            data-row={row.key}
+            className="grid min-w-0 gap-[13px] border-b border-line-soft pb-[21px] last-of-type:border-b-0"
+          >
+            <Field
+              label={fill(text.question, { n: String(n) })}
+              value={row.question}
+              maxLength={QUESTION_MAX + 50}
+              readOnly={pending}
+              error={wrong?.question ?? null}
+              onChange={(event) => {
+                const value = event.target.value;
+                change(row.key, 'question', value);
+              }}
+            />
+            <TextAreaField
+              label={text.answer}
+              aria-label={`${text.answer}, ${fill(text.question, { n: String(n) })}`}
+              value={row.answer}
+              maxLength={ANSWER_MAX + 50}
+              readOnly={pending}
+              error={wrong?.answer ?? null}
+              onChange={(event) => {
+                const value = event.target.value;
+                change(row.key, 'answer', value);
+              }}
+            />
+            <div>
+              <Button
+                type="button"
+                variant="outline"
+                aria-label={fill(text.removeNamed, { n: String(n) })}
+                disabled={pending}
+                onClick={() => {
+                  remove(row.key);
+                }}
+              >
+                {text.remove}
+              </Button>
+            </div>
+          </div>
+        );
+      })}
+      <div>
+        <Button
+          ref={addButton}
+          type="button"
+          variant="outline"
+          disabled={pending || rows.length >= MAX_QUESTIONS}
+          onClick={() => {
+            add();
+          }}
+        >
+          {text.add}
+        </Button>
+      </div>
+      {refusal && (
+        <p role="alert" className="m-0 text-[0.875rem] font-[650] text-danger-ink">
+          {refusal}
+        </p>
+      )}
+      <div className="flex flex-wrap items-center gap-x-[13px] gap-y-2">
+        <Button type="submit" pending={pending} pendingLabel={copy.setUp.saving}>
+          {copy.profilePage.save}
+        </Button>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
+          {copy.profilePage.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}
