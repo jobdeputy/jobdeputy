@@ -23,7 +23,11 @@ Sign-out was one-sided too. Signing out on the site left the extension signed in
   - `AWS::Cognito::UserPoolClientSessionConfigurationAttachment` sets each managed-login client (web, extension) to `SSO_SESSION` (30 days, which is also the refresh tokens' life).
 - **Sign-in:** after the site finishes a sign-in, it tells the extension (`site-signed-in`, a message of its type alone over the existing `externally_connectable` channel). The extension then lifts its own "signed out here" mark and signs itself in without a window, following the site's account if it held another one. The site's passive `hello` still never starts a sign-in.
 - **Sign-out, from the site:** the site tells the extension (`site-signed-out`) and waits up to 1.5 s for it, so the extension signs itself out (below). The site then signs out as before: it revokes its own refresh token and goes through managed login's `/logout`. It never signs out globally, which would end the person's sessions on every other device too.
-- **Sign-out, from the extension:** the extension revokes its refresh token with Cognito's `RevokeToken` and `RevokeAssociatedSessions: LINKED`, at the Cognito API named by its own token's issuer (only `cognito-idp.<region>.amazonaws.com`). That ends the SSO session it came through. If the call is refused, it falls back to `/oauth2/revoke`. The site keeps its own tokens until they run out or it signs out.
+- **Sign-out, from the extension, amended 2026-11-28 after trying it** (the user: one sign-out signs out both, both ways):
+  - The extension records when the person signs out there themselves (`signedOutAt`, `storage.local`; never for a sign-out the site made), and `hello` reports it, still passive.
+  - The site keeps when it last signed in itself (`jobdeputy.signedInAt`). When it next asks the extension (on focus, and every 10 s while the page is in view) and the extension's sign-out is newer, the site signs itself out.
+  - After the site's sign-out, the extension also forgets the last email, so its popup offers plain Sign in rather than "Continue as".
+- **Sign-out, from the extension (as first built):** the extension revokes its refresh token with Cognito's `RevokeToken` and `RevokeAssociatedSessions: LINKED`, at the Cognito API named by its own token's issuer (only `cognito-idp.<region>.amazonaws.com`). That ends the SSO session it came through. If the call is refused, it falls back to `/oauth2/revoke`. The site keeps its own tokens until they run out or it signs out.
 
 ## Why
 

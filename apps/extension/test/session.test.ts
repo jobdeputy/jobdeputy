@@ -357,6 +357,56 @@ describe('a sign-in Chrome cut short (#54)', () => {
 });
 
 describe('sign-out (#54)', () => {
+  it("records the person's own Sign out for the site, but not one the site made (#120)", async () => {
+    const { auth, marked, stored } = setup();
+    await auth.signIn();
+    await auth.signOut();
+    const at = await auth.signedOutAt();
+    expect(typeof at).toBe('number');
+    expect(marked.get('signedOutAt')).toBe(at);
+    // Signed out from the site: no new time, and no "Continue as" either.
+    await auth.signIn();
+    marked.delete('signedOutAt');
+    await auth.siteSignedOut();
+    expect(await auth.signedOutAt()).toBeUndefined();
+    expect(stored.has('session')).toBe(false);
+    expect(await auth.status()).toEqual({ state: 'signed-out' });
+    expect(marked.get('signedOutHere')).toBe(true);
+  });
+
+  it('forgets an earlier Sign out here once signed in again, so the site never follows it later (#120)', async () => {
+    const { auth } = setup();
+    await auth.signIn();
+    await auth.signOut();
+    expect(await auth.signedOutAt()).toBeTypeOf('number');
+    await auth.signIn();
+    expect(await auth.signedOutAt()).toBeUndefined();
+    expect(await auth.signedIn()).toBe(true);
+  });
+
+  it('keeps the Sign out for the site when a silent sign-in it waited for signed in meanwhile (#120)', async () => {
+    const { auth, stored, marked } = setup();
+    await auth.signIn();
+    stored.delete('session');
+    const silent = auth.signInSilently();
+    await auth.signOut();
+    await silent;
+    expect(marked.get('signedOutAt')).toBeTypeOf('number');
+    expect(stored.has('session')).toBe(false);
+  });
+
+  it('marks the Sign out for the site first, even when forgetting the tokens fails (#120)', async () => {
+    const { auth, stored } = setup();
+    await auth.signIn();
+    const set = stored.set.bind(stored);
+    stored.set = ((key: string, value: unknown) => {
+      if (key === 'lastEmail') throw new Error('storage gone');
+      return set(key, value);
+    }) as typeof stored.set;
+    await auth.signOut().catch(() => undefined);
+    expect(await auth.signedOutAt()).toBeTypeOf('number');
+  });
+
   it("also ends managed login's shared session: RevokeToken with LINKED at the token's own Cognito (#120)", async () => {
     const { auth, fetch, answerTokens } = setup();
     const access = idToken({ iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Abc123' });

@@ -126,7 +126,17 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
     const found = hellos.find(({ hello }) => isHello(hello));
     answering = found?.id;
     if (!found || !isHello(found.hello)) return { state: 'missing' };
-    return { state: 'ready', version: found.hello.version, signedIn: found.hello.signedIn };
+    const { version, signedIn } = found.hello;
+    // Only a real time: anything else is left out (the extension still works).
+    const signedOutAt = Number.isFinite(found.hello.signedOutAt)
+      ? found.hello.signedOutAt
+      : undefined;
+    return {
+      state: 'ready',
+      version,
+      signedIn,
+      ...(signedOutAt !== undefined ? { signedOutAt } : {}),
+    };
   }
   /** One send; reached but silent is `no-answer`, never sent again (a tab may be open). */
   async function handOver(id: string, message: unknown): Promise<AutoApplyResult | 'gone'> {
@@ -211,13 +221,16 @@ export function useExtensionLink(): ExtensionLink {
  * The extension's state, asked again when the page has the focus back: the person may have just
  * installed it, or signed in to it.
  */
-export function useExtension() {
+export function useExtension({ every }: { every?: number } = {}) {
   const link = useExtensionLink();
   return useQuery({
     queryKey: ['extension'],
     queryFn: () => link.check(),
     staleTime: 15_000,
     refetchOnWindowFocus: true,
+    // #120: also every so often while the page is in view (never in a tab behind others).
+    // Only while an extension answers: none installed, nothing to ask about.
+    refetchInterval: (query) => (every && query.state.data?.state === 'ready' ? every : false),
     retry: false,
   });
 }

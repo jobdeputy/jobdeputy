@@ -75,6 +75,8 @@ const LAST_EMAIL = 'lastEmail';
  * stick, across a browser restart too (`marks`).
  */
 const SIGNED_OUT_HERE = 'signedOutHere';
+/** #120: when the person last signed out here themselves (`storage.local`, ms), for the site. */
+const SIGNED_OUT_AT = 'signedOutAt';
 /**
  * #111: the API refused even a fresh token. No silent sign-in until the person signs in, for this
  * browser session only (it may be passing: an authorizer change, say).
@@ -221,6 +223,8 @@ export function createAuth(deps: AuthDeps) {
         ...(email ? { email } : {}),
       } satisfies Session);
       await storage.remove(LAST_EMAIL);
+      // #120: signed in again: an earlier Sign out here is no longer one for the site to follow.
+      await deps.marks.remove(SIGNED_OUT_AT).catch(() => undefined);
       if (!silent) {
         // Signed in already: a mark left behind must not turn that into a failure.
         await deps.marks.remove(SIGNED_OUT_HERE).catch(() => undefined);
@@ -261,9 +265,9 @@ export function createAuth(deps: AuthDeps) {
     return tokens.access_token;
   }
 
-  /** Forgets the tokens, remembering who it was (until the browser closes) to offer them back. */
   /**
-   * Forgets a session here at once, then revokes its refresh token (best effort). #120: the
+   * Forgets a session here at once (remembering who it was, until the browser closes, to offer
+   * them back), then revokes its refresh token (best effort). #120: the
    * person's own Sign out (`linked`) also ends managed login's shared session, so the site's next
    * sign-in asks again: Cognito's RevokeToken with `LINKED`, at the issuer the token names (only
    * Cognito's own address). Anything else, or a refusal, falls back to the token alone.
@@ -292,6 +296,17 @@ export function createAuth(deps: AuthDeps) {
       if (ended) return;
     }
     await revoke(current);
+  }
+
+  /**
+   * Signs out here: marked first (never in the way: forgetting the tokens matters most), then any
+   * silent sign-in already under way is let finish, and whatever it made is signed out too.
+   */
+  async function signOutHere(): Promise<void> {
+    await deps.marks.set(SIGNED_OUT_HERE, true).catch(() => undefined);
+    await silently?.catch(() => undefined);
+    const current = await session();
+    if (current) await revokeAndForget(current, true);
   }
 
   /** Revokes a session's refresh token alone (best effort), its storage untouched. */
@@ -416,16 +431,45 @@ export function createAuth(deps: AuthDeps) {
     },
 
     /**
-     * Signs out here at once; revoking the refresh token is best effort. Silent sign-in waits for
-     * the next sign-in the person starts (#111); the site's own sign-in is not touched.
+     * The person's own Sign out here, at once; revoking the refresh token is best effort. Silent
+     * sign-in waits for the next sign-in the person starts (#111). #120: the time is marked first
+     * (whatever fails after), so the site signs out too when it next asks.
      */
     async signOut(): Promise<void> {
-      // Marked first (never in the way: forgetting the tokens matters most), then any silent
-      // sign-in already under way is let finish, and whatever it made is signed out too.
-      await deps.marks.set(SIGNED_OUT_HERE, true).catch(() => undefined);
-      await silently?.catch(() => undefined);
-      const current = await session();
-      if (current) await revokeAndForget(current, true);
+      const at = deps.now();
+      await deps.marks.set(SIGNED_OUT_AT, at).catch(() => undefined);
+      try {
+        await signOutHere();
+      } finally {
+        // Again once done (a silent sign-in it waited for clears the mark as it signs in), but
+        // never over a sign-in the person made meanwhile.
+        if ((await session().catch(() => null)) === null) {
+          await deps.marks.set(SIGNED_OUT_AT, at).catch(() => undefined);
+        }
+      }
+    },
+
+    /**
+     * #120: the person signed out on the site: signed out here too, and not offered back by
+     * email ("Continue as"), as a sign-out of both reads. Not one for the site to follow.
+     */
+    async siteSignedOut(): Promise<void> {
+      try {
+        await signOutHere();
+      } finally {
+        await storage.remove(LAST_EMAIL).catch(() => undefined);
+      }
+    },
+
+    /** Signed in now, read without touching any mark (the site asks every few seconds). */
+    async signedIn(): Promise<boolean> {
+      return (await session()) !== null;
+    },
+
+    /** #120: when the person last signed out here themselves, if ever (for the site's hello). */
+    async signedOutAt(): Promise<number | undefined> {
+      const at = await deps.marks.get(SIGNED_OUT_AT).catch(() => undefined);
+      return typeof at === 'number' ? at : undefined;
     },
 
     /**

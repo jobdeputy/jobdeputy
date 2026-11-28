@@ -3,6 +3,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, useAuth } from '@/lib/auth/index.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
+import { forgetSignedIn } from '@/lib/extension-sign-out.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
@@ -42,6 +43,7 @@ export function SignOutButton({
             // #120: the extension signs out too (heard before the page leaves for /logout).
             await extension.tell('site-signed-out');
             await auth.signOut();
+            forgetSignedIn();
             signedOut = true;
           } catch (error) {
             // Still signed in (the session is still stored): say so, rather than pretend.
