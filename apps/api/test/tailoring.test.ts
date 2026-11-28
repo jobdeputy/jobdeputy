@@ -463,6 +463,15 @@ describe('POST /me/tailorings/{documentId}/edits (#124)', () => {
     expect(body(res).code).toBe('not_ready');
   });
 
+  it('429 past the month’s edits', async () => {
+    const full = setup();
+    full.runs.get.mockResolvedValueOnce(ready());
+    full.runs.request.mockRejectedValueOnce(new TailoringAllowanceError());
+    const res = await route(post({ resume: edited }), full.deps);
+    expect(res.statusCode).toBe(429);
+    expect(body(res).code).toBe('edit_limit');
+  });
+
   it('409 while a run for the company holds its lock', async () => {
     const busy = setup();
     busy.runs.get.mockResolvedValueOnce(ready());

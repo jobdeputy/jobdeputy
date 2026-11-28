@@ -32,6 +32,7 @@ import {
   problem,
   rankShown,
   structuredResume,
+  TAILORING_EDITS_PER_MONTH,
   TAILORING_ERRORS,
   TAILORING_STALE_MS,
   tailoringId,
@@ -107,6 +108,8 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
       : {}),
     ...(v.fileName ? { fileName: v.fileName } : {}),
     ...(v.sizeBytes !== undefined ? { sizeBytes: v.sizeBytes } : {}),
+    // #124: the user's own edit (no AI wrote it), and of which version.
+    ...(v.tailoring.edit ? { editedFrom: v.tailoring.edit.fromDocumentId } : {}),
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
@@ -226,7 +229,6 @@ async function edit(
       requestId,
     });
   }
-  const limits = await deps.limits();
   const newId = deps.newId();
   const name = from.companyName ?? from.companyKey;
   try {
@@ -246,7 +248,8 @@ async function edit(
       deps.audit('tailoring.edited', { type: 'document', id: newId }, `Résumé edited for ${name}`, {
         from: documentId,
       }),
-      { perMonth: limits.platformTailoringsPerMonth, staleMs: TAILORING_STALE_MS },
+      // Never a free run (no model call): only the edits' own monthly cap.
+      { perMonth: 0, staleMs: TAILORING_STALE_MS, editsPerMonth: TAILORING_EDITS_PER_MONTH },
       {
         edit: { fromDocumentId: documentId },
         draftResume: input.data.resume,
@@ -256,6 +259,14 @@ async function edit(
     logger.info('Tailoring edited', { documentId: newId, from: documentId });
     return json(202, { tailoring: tailoringView(doc, deps.now()) });
   } catch (error) {
+    if (error instanceof TailoringAllowanceError) {
+      return problem(429, 'Edit limit reached', {
+        detail: `You can save ${TAILORING_EDITS_PER_MONTH} edits a month. Edit again next month.`,
+        code: 'edit_limit',
+        nextAt: nextUtcMonthStart(deps.now()).toISOString(),
+        requestId,
+      });
+    }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
         detail: 'A résumé for this company is being made. Wait for it to finish.',

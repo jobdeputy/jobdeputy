@@ -44,6 +44,9 @@ export type CreateTailoringInput = { companyKey: string; aiSource?: AiSource };
  */
 export const editTailoringBody = z.strictObject({ resume: structuredResume });
 
+/** #124: edits a user may make in a UTC month: no model call, but each renders two files. */
+export const TAILORING_EDITS_PER_MONTH = 100;
+
 export const tailoringsQuery = z.strictObject({
   companyKey: z.string().trim().min(1).max(MAX_COMPANY_KEY),
 });

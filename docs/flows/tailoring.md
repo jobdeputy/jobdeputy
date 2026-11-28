@@ -220,7 +220,7 @@ sequenceDiagram
 
 `POST /me/tailorings/{documentId}/edits {resume}` takes a ready version and the user's own edit of it, a whole `StructuredResume`. It creates a **new version** through the same request transaction as a Tailor click: the company's lock and the audit entry `tailoring.edited`, but `platformRun: false`, so it is never counted. The new version starts with `tailoring.edit = {fromDocumentId}`, the edited résumé as `draftResume`, and the base's `baseETag`. The documents stream starts the worker as for any version. The worker (`tailoring/edit.ts`):
 
-- scores the résumé against each job's **cached** keywords (`scoreEdited`, no model call). A job whose keywords are not cached gets no score. Each job's base score is the one the edited-from version had.
+- scores the résumé against each job's **cached** keywords (`scoreEdited`, no model call).
 - keeps it as the draft (`promptVersion: user-edit`) and renders it on the kept-draft path. It becomes the jobs' current version (materials), like any run.
 
-The edited text is the user's own, so there is no honesty check. The version it was edited from stays, and pruning keeps 10 per company as before.
+The edited text is the user's own, so there is no honesty check. An edit is a version like any other: the newest 10 per company are kept (plus any applied with), so an older version, the one edited from included, can be pruned after enough newer ones. Edits are never free runs, but they have their own cap: `TAILORING_EDITS_PER_MONTH` (100, `MONTH#` `tailoringEditIds`, 429 `edit_limit`). Missing keywords are split by the base résumé's cached structured copy (else the edit), and a job whose keywords are not cached is left out, its match unchanged. A base score is carried over only from the same `MATCH_SCORE_VERSION`. The view marks an edit with `editedFrom`.

@@ -8,6 +8,21 @@ import {
 } from '@jobdeputy/shared';
 import { fail, type Run, type TailoringOutcome, type TailoringWorkerDeps } from './run.js';
 
+/** The base résumé's structured copy, if cached (never made here: that is a model call). */
+async function cachedBase(
+  deps: TailoringWorkerDeps,
+  userId: string,
+  baseDocumentId: string,
+): Promise<StructuredResume | undefined> {
+  const base = await deps.documents.get(userId, baseDocumentId);
+  const cache = base?.structured;
+  if (!cache || cache.eTag !== base?.eTag) return undefined;
+  const read = structuredResume.safeParse(
+    await deps.files.readJson(cache.s3Key).catch(() => undefined),
+  );
+  return read.success ? read.data : undefined;
+}
+
 /** What a kept draft carries: its result and scores (the render step's input). */
 export interface EditDraft {
   result: 'ok' | 'partial';
@@ -29,9 +44,9 @@ export const EDIT_PROMPT_VERSION = 'user-edit';
 /**
  * #124: a version the user edited (`tailoring.edit`): its résumé (set on the request) scored
  * against the jobs' cached keywords, with no model call, then kept and rendered as a draft is.
- * Each job's base score is the one the version it was edited from had (none when it is gone).
- * A job whose keywords are not cached (its description changed since) gets no score rather
- * than a model call.
+ * Each job's base score is the one the version it was edited from had, by the same score code
+ * (none when it is gone or older). A job whose keywords are not cached (its description changed
+ * since) is left out: its match stays as it was, rather than a model call.
  */
 export async function renderEdit(
   run: Run,
@@ -53,11 +68,16 @@ export async function renderEdit(
     .filter((j) => j.closedAt === undefined && !isHidden(j))
     .sort((a, b) => (order.get(a.jobId) ?? 0) - (order.get(b.jobId) ?? 0));
   if (jobs.length === 0) return fail(run, deps, 'no_jobs');
-  const [from, profile] = await Promise.all([
+  const [from, profile, evidence] = await Promise.all([
     deps.runs.get(userId, doc.tailoring.edit.fromDocumentId),
     deps.profile(userId),
+    cachedBase(deps, userId, doc.baseDocumentId),
   ]);
-  const baseOf = new Map((from?.tailoring.scores ?? []).map((s) => [s.jobId, s.base]));
+  // A base score only from the same score code (decision 0015: never mixed with today's).
+  const sameScores = (from?.tailoring.scoreVersion ?? 1) === MATCH_SCORE_VERSION;
+  const baseOf = new Map(
+    (sameScores ? (from?.tailoring.scores ?? []) : []).map((s) => [s.jobId, s.base]),
+  );
   const keywordsVersion = promptVersion(jobKeywordsTask);
   const keywordsOf = (job: (typeof jobs)[number]): JobKeyword[] =>
     job.keywords &&
@@ -65,17 +85,24 @@ export async function renderEdit(
     job.keywords.promptVersion === keywordsVersion
       ? job.keywords.terms
       : [];
+  // Only jobs whose keywords are cached are scored: the others keep their match as it was (no
+  // model call here, and no score is better left than blanked).
+  const scorable = jobs.filter((job) => keywordsOf(job).length > 0);
   const scored = scoreEdited(
     edited.data,
+    // Missing keywords split by what the user's base résumé (as structured, cached) and profile
+    // show, as a tailored draft's are; the edit itself when the base's copy isn't cached.
+    evidence ?? edited.data,
     profile.skills,
-    jobs.map((job) => ({
+    scorable.map((job) => ({
       id: job.jobId,
       keywords: keywordsOf(job),
       base: baseOf.get(job.jobId) ?? null,
     })),
   );
   const draft: EditDraft = {
-    result: scored.status,
+    // `ok` only when something was scored and every score reaches the threshold.
+    result: scorable.length > 0 && scored.status === 'ok' ? 'ok' : 'partial',
     scores: scored.scores.map(({ id, ...score }) => ({ jobId: id, ...score })),
     promptVersion: EDIT_PROMPT_VERSION,
     scoreVersion: MATCH_SCORE_VERSION,

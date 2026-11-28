@@ -326,6 +326,7 @@ describe('scoreEdited (#124)', () => {
     const edited: StructuredResume = { ...base, summary: `${base.summary ?? ''} Kafka pipelines.` };
     const out = scoreEdited(
       edited,
+      base,
       ['Docker'],
       [
         { id: 'j1', keywords, base: 40 },

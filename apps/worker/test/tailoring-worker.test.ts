@@ -755,6 +755,7 @@ describe('tailoring worker: an edited version (#124)', () => {
         tailoring: {
           calls: 3,
           attempts: 1,
+          scoreVersion: MATCH_SCORE_VERSION,
           scores: [
             { jobId: 'job-1', base: 40, tailored: 60, missingProven: [], missingUnproven: [] },
           ],
@@ -792,7 +793,33 @@ describe('tailoring worker: an edited version (#124)', () => {
     );
   });
 
-  it('a job whose keywords are no longer cached gets no score, never a model call', async () => {
+  it('a base score from older score code is never carried over (decision 0015)', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached() })]) } },
+      editedVersion(),
+    );
+    ctx.runs.get.mockResolvedValue(
+      version({
+        documentId: FROM,
+        status: 'ready',
+        tailoring: {
+          calls: 3,
+          attempts: 1,
+          scoreVersion: 1,
+          scores: [
+            { jobId: 'job-1', base: 40, tailored: 60, missingProven: [], missingUnproven: [] },
+          ],
+        },
+      }),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
+      scores: { base: number | null }[];
+    };
+    expect(draft.scores[0]?.base).toBeNull();
+  });
+
+  it('a job whose keywords are no longer cached is left out (its match unchanged), never a model call', async () => {
     const ctx = setup(
       { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },
       editedVersion(),
@@ -802,8 +829,11 @@ describe('tailoring worker: an edited version (#124)', () => {
     const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
       scores: { base: number | null; tailored: number | null }[];
     };
-    // The version it came from is gone too: no base score either.
-    expect(draft.scores[0]).toMatchObject({ base: null, tailored: null });
+    // Not scored, so its match isn't overwritten; and with nothing scored, never `ok`.
+    expect(draft.scores).toEqual([]);
+    expect((ctx.runs.saveDraft.mock.calls[0] as unknown as { result: string }[])[2]?.result).toBe(
+      'partial',
+    );
   });
 
   it('an edit that no longer reads ends stopped, with no model call', async () => {
