@@ -521,6 +521,9 @@ export const en = {
         offline: 'You’re offline, so your edits didn’t save. Try again once you’re back online.',
         busy: 'A résumé for {company} is being made. Save again once it’s ready.',
         limit: 'You’ve saved this month’s {max} edits. Edit again from {date}.',
+        limitNoDate: 'You’ve saved this month’s {max} edits. Edit again next month.',
+        /** A version made before its résumé was kept as data: nothing to edit. */
+        unavailable: 'This version can’t be edited. Re-tailor to make one you can edit.',
         notReady: 'This version can’t be edited now. Close this and try the newest one.',
       },
       downloadPdf: 'Download PDF',
@@ -529,6 +532,8 @@ export const en = {
       downloadFailed: 'The download didn’t start. Try again.',
       made: 'Made {date}',
       failedTitle: 'This tailoring didn’t finish.',
+      /** #124: an edit whose files weren't made (the version it came from is still there). */
+      editFailedTitle: 'Your edits weren’t saved as a new version.',
       /** POST refusals (apps/api/src/tailoring.ts codes). */
       busy: 'A tailoring for this company is already running.',
       modelNeeded:

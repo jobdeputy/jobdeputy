@@ -63,6 +63,19 @@ interface Point {
 let lastKey = 0;
 const nextKey = () => ++lastKey;
 
+/** Entries named alike (a role held twice) get their place in the name, so each control's name is its own. */
+function distinct<T extends { label: string }>(entries: T[]): T[] {
+  const count = new Map<string, number>();
+  for (const e of entries) count.set(e.label, (count.get(e.label) ?? 0) + 1);
+  const seen = new Map<string, number>();
+  return entries.map((e) => {
+    if ((count.get(e.label) ?? 0) < 2) return e;
+    const n = (seen.get(e.label) ?? 0) + 1;
+    seen.set(e.label, n);
+    return { ...e, label: `${e.label} (${n})` };
+  });
+}
+
 export function draftOf(resume: StructuredResume): Draft {
   const points = (list: string[]) => list.map((text) => ({ key: nextKey(), text }));
   return {
@@ -71,13 +84,37 @@ export function draftOf(resume: StructuredResume): Draft {
       const items = g.items.join(', ');
       return { key: nextKey(), group: g.group, items, original: { text: items, items: g.items } };
     }),
-    experience: resume.experience.map((e) => ({
-      id: e.id,
-      label: `${e.title}, ${e.employer}`,
-      bullets: points(e.bullets),
-    })),
-    projects: resume.projects.map((p) => ({ id: p.id, label: p.name, bullets: points(p.bullets) })),
+    experience: distinct(
+      resume.experience.map((e) => ({
+        id: e.id,
+        label: `${e.title}, ${e.employer}`,
+        bullets: points(e.bullets),
+      })),
+    ),
+    projects: distinct(
+      resume.projects.map((p) => ({ id: p.id, label: p.name, bullets: points(p.bullets) })),
+    ),
   };
+}
+
+/**
+ * A group's typed skills, split at the commas, but each original skill that holds a comma kept
+ * whole while it is still there as read ("AWS (Lambda, S3)" stays one skill).
+ */
+function itemsOf(typed: string, original: readonly string[]): string[] {
+  const kept: string[] = [];
+  let rest = typed;
+  for (const item of original.filter((o) => o.includes(','))) {
+    if (!rest.includes(item)) continue;
+    rest = rest.replace(item, `\uE000${kept.length}\uE001`);
+    kept.push(item);
+  }
+  return rest
+    .split(',')
+    .map((part) =>
+      part.trim().replace(/\uE000(\d+)\uE001/g, (_, i: string) => kept[Number(i)] ?? ''),
+    )
+    .filter(Boolean);
 }
 
 /**
@@ -96,10 +133,7 @@ export function resumeOf(
       items:
         g.original && g.items === g.original.text
           ? g.original.items
-          : g.items
-              .split(',')
-              .map((item) => item.trim())
-              .filter(Boolean),
+          : itemsOf(g.items, g.original?.items ?? []),
     }))
     .filter((g) => g.group !== '' || g.items.length > 0);
   if (skills.some((g) => g.group === '')) return { problem: text.unnamedGroup };
@@ -148,25 +182,33 @@ export function ResumeEditButton({
   version,
   company,
   disabled = false,
+  describedBy,
 }: {
   version: Tailoring;
   company: string;
   /** A run at work (a new version on its way): Edit waits for it, but stays where it is. */
   disabled?: boolean;
+  /** What says why it waits (the section's status line). */
+  describedBy?: string | undefined;
 }) {
   const [open, setOpen] = useState(false);
+  // The version the dialog opened on: a newer one ending meanwhile never swaps the form.
+  const [editing, setEditing] = useState(version);
   const [pending, setPending] = useState(false);
   return (
     <Dialog
       open={open}
       onOpenChange={(next) => {
-        if (!pending) setOpen(next);
+        if (pending) return;
+        if (next) setEditing(version);
+        setOpen(next);
       }}
     >
       <DialogTrigger asChild>
         <Button
           variant="outline"
           aria-disabled={disabled}
+          aria-describedby={disabled ? describedBy : undefined}
           onClick={(event) => {
             if (disabled) event.preventDefault();
           }}
@@ -194,7 +236,7 @@ export function ResumeEditButton({
           </div>
           {open && (
             <EditorBody
-              version={version}
+              version={editing}
               company={company}
               pending={pending}
               setPending={setPending}
@@ -258,7 +300,7 @@ function EditorBody({
           />
         ) : (
           <p role="alert" className="m-0 text-sm font-[650] text-danger-ink">
-            {text.loadFailed}
+            {text.unavailable}
           </p>
         )
       }
@@ -289,8 +331,7 @@ function EditorForm({
 
   /** When the monthly caps start again (the server's UTC month, as the free runs show it). */
   const resetAt = () =>
-    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt ??
-    new Date().toISOString();
+    queries.getQueryData<Tailorings>(tailoringsKey(version.companyKey))?.allowance.nextAt;
 
   async function save(event: FormEvent) {
     event.preventDefault();
@@ -317,10 +358,13 @@ function EditorForm({
         e?.code === 'tailoring_busy'
           ? fill(text.busy, { company })
           : e?.code === 'edit_limit'
-            ? fill(text.limit, {
-                max: String(TAILORING_EDITS_PER_MONTH),
-                date: momentHere(resetAt()),
-              })
+            ? (() => {
+                const at = resetAt();
+                const max = String(TAILORING_EDITS_PER_MONTH);
+                return at
+                  ? fill(text.limit, { max, date: momentHere(at) })
+                  : fill(text.limitNoDate, { max });
+              })()
             : e?.code === 'not_ready' || e?.kind === 'not-found'
               ? text.notReady
               : e?.kind === 'offline'

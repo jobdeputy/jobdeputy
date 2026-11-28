@@ -36,6 +36,32 @@ describe('resumeOf (#124)', () => {
     expect('resume' in made && made.resume.experience[0]?.bullets).toEqual(['Built APIs.']);
   });
 
+  it('keeps a skill with a comma whole when the user types elsewhere in its group', () => {
+    const draft = draftOf(resume);
+    const cloud = draft.skills[0] as Draft['skills'][number];
+    draft.skills[0] = { ...cloud, items: `${cloud.items}, Go` };
+    const made = resumeOf(resume, draft);
+    expect('resume' in made && made.resume.skills[0]?.items).toEqual([
+      'AWS (Lambda, S3)',
+      'DynamoDB',
+      'Go',
+    ]);
+  });
+
+  it('numbers entries named alike, so each control has a name of its own', () => {
+    const twice = {
+      ...resume,
+      experience: [
+        { id: 'e1', employer: 'Acme', title: 'Engineer', bullets: [] },
+        { id: 'e2', employer: 'Acme', title: 'Engineer', bullets: [] },
+      ],
+    };
+    expect(draftOf(twice).experience.map((e) => e.label)).toEqual([
+      'Engineer, Acme (1)',
+      'Engineer, Acme (2)',
+    ]);
+  });
+
   it('says what to fix: a group with no name, one with no skills, a skill too long', () => {
     const unnamed = draftOf(resume);
     unnamed.skills.push({ key: -2, group: '', items: 'Rust' });
