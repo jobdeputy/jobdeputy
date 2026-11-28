@@ -326,6 +326,7 @@ describe('tailored résumés (deployed)', () => {
     });
     const saved = await callApi(api, 'PUT', `me/documents/${baseId}/structured`, token, {
       resume: { ...structured.body.resume, summary: 'My own base summary.' },
+      savedAt: structured.body.savedAt,
     });
     ok(saved, 200);
     const reread = await callApi(api, 'GET', `me/documents/${baseId}/structured`, token);
@@ -333,5 +334,11 @@ describe('tailored résumés (deployed)', () => {
       edited: true,
       resume: { summary: 'My own base summary.' },
     });
+    // Saved over a copy that is no longer the one read: refused, never overwritten.
+    const stale = await callApi(api, 'PUT', `me/documents/${baseId}/structured`, token, {
+      resume: structured.body.resume,
+      savedAt: structured.body.savedAt,
+    });
+    expect(stale.status).toBe(409);
   });
 });
