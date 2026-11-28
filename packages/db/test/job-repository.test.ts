@@ -694,6 +694,30 @@ describe('JobRepository.setStage (#52)', () => {
     });
   });
 
+  it('tries again when something but the stage changed meanwhile (#125: what it was sent with)', async () => {
+    let tries = 0;
+    const { c, send } = store(
+      [
+        { jobId: J, status: 'applied', appliedResumeId: 'R1' },
+        { jobId: J, status: 'applied', appliedResumeId: 'R2' },
+      ],
+      () => {
+        if (tries++ > 0) return {};
+        throw cancelled('ConditionalCheckFailed');
+      },
+    );
+    const r = await repo(c).setStage(
+      USER,
+      J,
+      { stage: 'interviewing', from: 'applied' },
+      audit,
+      async () => 9,
+    );
+    // Written on the job as it is now: never a 409 for a stage that didn't move.
+    expect(r).toMatchObject({ kind: 'ok', job: { status: 'interviewing', appliedResumeId: 'R2' } });
+    expect(send.mock.calls.filter((x) => x[0] instanceof TransactWriteCommand)).toHaveLength(2);
+  });
+
   describe('marking the versions it records (#125)', () => {
     const marked = (c: DynamoDBDocumentClient) =>
       new JobRepository(c, 'Jobs', () => NOW, { documentsTable: 'Documents' });
@@ -1366,7 +1390,7 @@ describe('JobRepository.setSentWith (#125)', () => {
     for (const { send } of [fresh, missing, same]) expect(items(send)).toEqual([]);
   });
 
-  it('a change meanwhile (the job, or a version pruned) is a conflict with the job as it is now', async () => {
+  it('a change to the job meanwhile is a conflict with the job as it is now', async () => {
     let reads = 0;
     const now = { ...applied, appliedResumeId: 'R3' };
     const { c } = client((cmd) => {
@@ -1377,14 +1401,14 @@ describe('JobRepository.setSentWith (#125)', () => {
       throw Object.assign(new Error('cancelled'), {
         name: 'TransactionCanceledException',
         CancellationReasons: [
-          { Code: 'None' },
-          { Code: 'None' },
-          { Code: 'None' },
           { Code: 'ConditionalCheckFailed' },
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'None' },
         ],
       });
     });
-    // The old version's mark failed (claimed meanwhile): the job as it is now.
+    // The job's own condition failed (changed meanwhile): the job as it is now.
     expect(await repoWith(c).setSentWith(USER, J, { resume: 'R2' }, audit)).toMatchObject({
       kind: 'conflict',
     });

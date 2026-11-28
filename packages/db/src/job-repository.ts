@@ -740,6 +740,9 @@ export class JobRepository {
         for (const id of result.gone) gone.add(id);
         continue;
       }
+      // Something else on the job changed meanwhile (what it was sent with, its closed or
+      // hidden state), not its stage: read it again (capped with the other tries).
+      if (result === 'read-again') continue;
       return result;
     }
   }
@@ -752,7 +755,7 @@ export class JobRepository {
     expiresAt: () => Promise<number>,
     guard: StageGuard | undefined,
     gone: ReadonlySet<string>,
-  ): Promise<StageResult | 'guard-changed' | { gone: string[] }> {
+  ): Promise<StageResult | 'guard-changed' | 'read-again' | { gone: string[] }> {
     const job = await this.getConsistent(userId, jobId);
     if (!job) return { kind: 'not-found' };
     if (job.status !== change.from) return { kind: 'conflict', job };
@@ -890,8 +893,10 @@ export class JobRepository {
         if (lost.length > 0) return { gone: lost };
         throw error;
       }
-      // Changed or deleted (expired) between the read and the write: say what it is now.
+      // Changed or deleted (expired) between the read and the write: say what it is now, or,
+      // when its stage is still the one the user saw, try again on the job as it is now.
       const current = await this.getConsistent(userId, jobId);
+      if (current?.status === change.from) return 'read-again';
       return current ? { kind: 'conflict', job: current } : { kind: 'not-found' };
     }
     // Written exactly as read plus this change (the condition held): no read back needed.
@@ -965,8 +970,10 @@ export class JobRepository {
         values[`:was${field}`] = was;
         // Let the old one go, if it is still there to hold a mark (one gone or being pruned
         // was never marked: applied before versions were).
-        const old = await versionFacts(this.client, documents, userId, was);
-        if (old && old.pruningAt === undefined && !pruned.has(was)) {
+        const old = pruned.has(was)
+          ? undefined
+          : await versionFacts(this.client, documents, userId, was);
+        if (old && old.pruningAt === undefined) {
           marks.push({ item: versionMark(documents, userId, was, jobId, 'DELETE'), old: was });
         }
       }
@@ -1003,10 +1010,11 @@ export class JobRepository {
         return { kind: 'invalid', field: lost.added };
       }
       // Only an old, never-marked version claimed by pruning since its read: nothing to let go
-      // of, so try once more without its mark.
+      // of, so try again without its mark.
       const claimed = marks.filter((m, i) => m.old && codes[2 + i] === 'ConditionalCheckFailed');
-      if (codes[0] !== 'ConditionalCheckFailed' && claimed.length > 0 && pruned.size === 0) {
-        const skip = new Set(claimed.map((m) => m.old as string));
+      if (codes[0] !== 'ConditionalCheckFailed' && claimed.length > 0) {
+        // Each try skips one more of the job's (at most 2) old versions, so this ends.
+        const skip = new Set([...pruned, ...claimed.map((m) => m.old as string)]);
         return this.setSentWith(userId, jobId, change, audit, skip);
       }
       // The job, or the old version, changed between the read and the write: say what it is now.
