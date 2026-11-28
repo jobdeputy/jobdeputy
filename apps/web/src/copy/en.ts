@@ -665,6 +665,36 @@ export const en = {
         /** Gone for good (for example replaced by newer ones before #125 kept applied ones). */
         gone: 'The {file} for {title} at {company} is no longer available.',
         fileNames: { resume: 'résumé', letter: 'cover letter' },
+        /** Opens the sheet to choose what it was really sent with. */
+        change: 'Change',
+        changeFor: 'Change what you sent to {company} for {title}',
+        /** The sheet (#125): what was recorded on applying, changed by the user. */
+        sheet: {
+          eyebrow: 'Sent with',
+          title: 'What did you send?',
+          line: 'For {title} at {company}. We recorded the newest of each when you applied: choose another if you sent a different one.',
+          resume: 'Résumé',
+          letter: 'Cover letter',
+          /** A version, by when it was made; the one recorded says so. */
+          made: 'Tailored {moment}',
+          written: 'Written {moment}',
+          recorded: 'Recorded',
+          none: 'None of these',
+          noResumes: 'No tailored résumé for {company} is ready.',
+          noLetters: 'No cover letter for this job is ready.',
+          loading: 'Loading your résumés and cover letters',
+          loadFailed: 'Your résumés and cover letters didn’t load. Close this and try again.',
+          save: 'Save',
+          saving: 'Saving…',
+          cancel: 'Cancel',
+          /** Read out once saved. */
+          saved: 'Saved what you sent to {company} for {title}.',
+          failed: 'That didn’t save. Try again.',
+          /** 400 invalid-version: the chosen one is no longer ready (or no longer kept). */
+          gone: 'That one is no longer available. Choose another.',
+          /** 409: changed in another tab meanwhile. */
+          changed: 'This was changed elsewhere. Close this to see it as it is now.',
+        },
       },
     },
     /** A job's stage, set in its row. */

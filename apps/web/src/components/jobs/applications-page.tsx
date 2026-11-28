@@ -174,7 +174,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     say(words);
     setFailure((was) => (was?.download === file ? null : was));
   }
-  const columns = columnsFor(saved, done, failed, downloadFailed, downloaded);
+  const columns = columnsFor(saved, done, failed, downloadFailed, downloaded, say);
   return (
     <section
       ref={section}
@@ -288,6 +288,7 @@ function columnsFor(
   onFailed: (job: JobSummary, error: unknown) => void,
   onDownloadFailed: (file: string, words: string) => void,
   onDownloaded: (file: string, words: string) => void,
+  onSentChanged: (words: string) => void,
 ): JobsColumn<JobSummary>[] {
   return [
     {
@@ -326,7 +327,14 @@ function columnsFor(
     {
       key: 'sent',
       label: text.columns.sent,
-      cell: (job) => <SentWith job={job} onFailed={onDownloadFailed} onDone={onDownloaded} />,
+      cell: (job) => (
+        <SentWith
+          job={job}
+          onFailed={onDownloadFailed}
+          onDone={onDownloaded}
+          onChanged={onSentChanged}
+        />
+      ),
     },
   ];
 }

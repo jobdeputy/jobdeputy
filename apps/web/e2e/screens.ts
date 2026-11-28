@@ -166,6 +166,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsSent,
   },
+  // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
+  {
+    name: 'applications-sent-change',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsSentChange,
+  },
   {
     name: 'jobs-ai-used-up',
     path: '/',
@@ -648,6 +656,18 @@ async function toApplicationsSent(page: Page) {
   await openTab(page, 'Applications');
   await page
     .getByRole('button', { name: 'Résumé sent to Acme for Senior Backend Engineer (PDF)' })
+    .waitFor();
+}
+
+/** #125: Change opened on the row: what it was sent with, to choose again. */
+async function toApplicationsSentChange(page: Page) {
+  await toApplicationsSent(page);
+  await page
+    .getByRole('button', { name: 'Change what you sent to Acme for Senior Backend Engineer' })
+    .click();
+  await page
+    .getByRole('dialog', { name: 'What did you send?' })
+    .getByRole('radio', { name: /Recorded$/ })
     .waitFor();
 }
 

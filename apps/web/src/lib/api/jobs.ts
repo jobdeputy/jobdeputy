@@ -139,6 +139,18 @@ export function setStage(api: ApiClient, jobId: string, stage: JobStage, from: J
   return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/stage`, { stage, from });
 }
 
+/**
+ * `PUT /me/jobs/{jobId}/sent` (#125): which tailored résumé and cover letter an applied job was
+ * sent with. A key left out stays; null records none.
+ */
+export function setSentWith(
+  api: ApiClient,
+  jobId: string,
+  change: { resumeDocumentId?: string | null; coverLetterDocumentId?: string | null },
+) {
+  return api.request<JobSummary>('PUT', `/me/jobs/${jobId}/sent`, change);
+}
+
 /** #52 PR E: applying was refused because the company cools down (409 `cooling-down`). */
 export function coolingDown(error: unknown): boolean {
   return error instanceof ApiError && error.kind === 'conflict' && error.code === 'cooling-down';
