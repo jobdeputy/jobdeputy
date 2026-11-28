@@ -223,6 +223,8 @@ export function createAuth(deps: AuthDeps) {
         ...(email ? { email } : {}),
       } satisfies Session);
       await storage.remove(LAST_EMAIL);
+      // #120: signed in again: an earlier Sign out here is no longer one for the site to follow.
+      await deps.marks.remove(SIGNED_OUT_AT).catch(() => undefined);
       if (!silent) {
         // Signed in already: a mark left behind must not turn that into a failure.
         await deps.marks.remove(SIGNED_OUT_HERE).catch(() => undefined);
@@ -429,13 +431,13 @@ export function createAuth(deps: AuthDeps) {
     },
 
     /**
-     * Signs out here at once; revoking the refresh token is best effort. Silent sign-in waits for
-     * the next sign-in the person starts (#111); the site's own sign-in is not touched.
+     * The person's own Sign out here, at once; revoking the refresh token is best effort. Silent
+     * sign-in waits for the next sign-in the person starts (#111). #120: the time is marked first
+     * (whatever fails after), so the site signs out too when it next asks.
      */
-    /** The person's own Sign out here: the site signs out too when it next asks (#120). */
     async signOut(): Promise<void> {
-      await signOutHere();
       await deps.marks.set(SIGNED_OUT_AT, deps.now()).catch(() => undefined);
+      await signOutHere();
     },
 
     /**
@@ -445,6 +447,11 @@ export function createAuth(deps: AuthDeps) {
     async siteSignedOut(): Promise<void> {
       await signOutHere();
       await storage.remove(LAST_EMAIL).catch(() => undefined);
+    },
+
+    /** Signed in now, read without touching any mark (the site asks every few seconds). */
+    async signedIn(): Promise<boolean> {
+      return (await session()) !== null;
     },
 
     /** #120: when the person last signed out here themselves, if ever (for the site's hello). */

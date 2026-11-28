@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, render, waitFor } from '@testing-library/react';
+import { act, cleanup, render, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthContext } from '../src/lib/auth/index.ts';
@@ -61,6 +61,8 @@ describe('one sign-out for both: following the extension (#120)', () => {
       signedOutAt: 2_000,
     });
     await waitFor(() => expect(older.link.check).toHaveBeenCalled());
+    // The answer reaches the effect before anything is checked.
+    await act(async () => {});
     cleanup();
     const back = renderWith({
       state: 'ready',
@@ -69,6 +71,7 @@ describe('one sign-out for both: following the extension (#120)', () => {
       signedOutAt: 9_000,
     });
     await waitFor(() => expect(back.link.check).toHaveBeenCalled());
+    await act(async () => {});
     expect(older.signOut).not.toHaveBeenCalled();
     expect(back.signOut).not.toHaveBeenCalled();
   });

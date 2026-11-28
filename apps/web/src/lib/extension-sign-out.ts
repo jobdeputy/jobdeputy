@@ -8,26 +8,34 @@ const FOLLOW_MS = 10_000;
 /** When this browser last signed in to the site itself (ms), kept beside the session. */
 const SIGNED_IN_AT = 'jobdeputy.signedInAt';
 
+/** This page's own record, read first: storage that refuses a write never loses a sign-in. */
+let signedInHere: number | undefined;
+
 /** #120: a sign-in just made here. */
 export function markSignedIn(at = Date.now()): void {
+  signedInHere = at;
   try {
     localStorage.setItem(SIGNED_IN_AT, String(at));
   } catch {
-    // Storage refused: the next sign-in here marks it.
+    // Storage refused: kept for this page; the next sign-in tries again.
   }
 }
 
 /** When the site signed in; one from before this was kept counts from now (older sign-outs pass). */
 export function signedInAt(): number {
+  let stored: number | undefined;
   try {
     const at = Number(localStorage.getItem(SIGNED_IN_AT));
-    if (Number.isFinite(at) && at > 0) return at;
+    if (Number.isFinite(at) && at > 0) stored = at;
   } catch {
     return Number.POSITIVE_INFINITY;
   }
-  const now = Date.now();
-  markSignedIn(now);
-  return now;
+  if (stored === undefined) {
+    stored = Date.now();
+    markSignedIn(stored);
+  }
+  // The newer of the two: a write storage refused never brings back an older sign-in.
+  return Math.max(stored, signedInHere ?? 0);
 }
 
 /**
@@ -39,7 +47,7 @@ export function useFollowExtensionSignOut(onSignedOut: () => void): void {
   const auth = useAuth();
   // Asked every 10 s while the page is in view: signing out in the popup over this tab changes
   // nothing the page can see. A local, passive message (`hello`), never a sign-in.
-  const { data } = useExtension({ every: FOLLOW_MS });
+  const { data, dataUpdatedAt } = useExtension({ every: FOLLOW_MS });
   const signingOut = useRef(false);
   const done = useRef(onSignedOut);
   done.current = onSignedOut;
@@ -50,9 +58,10 @@ export function useFollowExtensionSignOut(onSignedOut: () => void): void {
     auth.signOut().then(
       () => done.current(),
       () => {
-        // Still signed in here (say, offline): asked again on the next look.
+        // Still signed in here (say, offline): tried again on the next look.
         signingOut.current = false;
       },
     );
-  }, [data, auth]);
+    // Each look, even one with the same answer (TanStack keeps equal data as it was).
+  }, [data, dataUpdatedAt, auth]);
 }

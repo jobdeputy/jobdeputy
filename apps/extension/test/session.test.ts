@@ -374,6 +374,28 @@ describe('sign-out (#54)', () => {
     expect(marked.get('signedOutHere')).toBe(true);
   });
 
+  it('forgets an earlier Sign out here once signed in again, so the site never follows it later (#120)', async () => {
+    const { auth } = setup();
+    await auth.signIn();
+    await auth.signOut();
+    expect(await auth.signedOutAt()).toBeTypeOf('number');
+    await auth.signIn();
+    expect(await auth.signedOutAt()).toBeUndefined();
+    expect(await auth.signedIn()).toBe(true);
+  });
+
+  it('marks the Sign out for the site first, even when forgetting the tokens fails (#120)', async () => {
+    const { auth, stored } = setup();
+    await auth.signIn();
+    const set = stored.set.bind(stored);
+    stored.set = ((key: string, value: unknown) => {
+      if (key === 'lastEmail') throw new Error('storage gone');
+      return set(key, value);
+    }) as typeof stored.set;
+    await auth.signOut().catch(() => undefined);
+    expect(await auth.signedOutAt()).toBeTypeOf('number');
+  });
+
   it("also ends managed login's shared session: RevokeToken with LINKED at the token's own Cognito (#120)", async () => {
     const { auth, fetch, answerTokens } = setup();
     const access = idToken({ iss: 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_Abc123' });

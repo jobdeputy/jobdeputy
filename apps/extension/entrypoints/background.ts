@@ -180,7 +180,8 @@ export default defineBackground(() => {
     if (request.type === 'hello') {
       // Only what is known now: a site asking on each page never starts a sign-in. Auto apply
       // tries a sign-in without a window first.
-      const signedIn = auth ? (await auth.status()).state === 'signed-in' : false;
+      // Read without side effects: `status()` uses up the popup's "interrupted" notice.
+      const signedIn = auth ? await auth.signedIn() : false;
       const signedOutAt = auth ? await auth.signedOutAt() : undefined;
       return {
         version: browser.runtime.getManifest().version,
