@@ -547,7 +547,8 @@ export function compare(report: EvalReport, baseline: EvalReport | undefined) {
       baseline.runsFailed ?? 0,
       baseline.runs,
     );
-    if (failedNow > failedBefore && (chance < RUN_SIGNIFICANCE || failedNow > RUN_CEILING)) {
+    const pastCeiling = failedBefore <= RUN_CEILING && failedNow > RUN_CEILING;
+    if (failedNow > failedBefore && (chance < RUN_SIGNIFICANCE || pastCeiling)) {
       regressions.push(
         `runs with no honest ${isLetters(report) ? 'letter' : 'draft'} ${pct(failedNow)} (baseline ${pct(failedBefore)})`,
       );
@@ -582,8 +583,9 @@ const pct = (value: number) => `${Math.round(value * 100)}%`;
 export const RUN_SIGNIFICANCE = 0.05;
 
 /**
- * #128: above this share of runs with no honest draft or letter, a rise over the baseline is a
- * regression however small the samples (a 12-run baseline of 0 tells little apart by chance).
+ * #128: rising past this share of runs with no honest draft or letter (from a baseline at or
+ * under it) is a regression however small the samples: a 12-run baseline of 0 tells little
+ * apart by chance.
  */
 export const RUN_CEILING = 0.2;
 

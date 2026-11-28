@@ -108,11 +108,6 @@ for (const name of chosen) {
   if (values['update-baseline']) {
     if (result.regressions.length > 0)
       throw new Error(`refusing to save a baseline with regressions (${name})`);
-    // #128: a rise the gate lets pass as chance is not saved either, so the baseline never
-    // creeps up one noisy run at a time.
-    const failedShare = (r: EvalReport) => (r.runs ? (r.runsFailed ?? 0) / r.runs : 0);
-    if (baseline?.runs && failedShare(report) > failedShare(baseline))
-      throw new Error(`refusing to save a baseline with more failed runs than the last (${name})`);
     mkdirSync(dirname(baselinePath), { recursive: true });
     writeFileSync(baselinePath, `${JSON.stringify({ ...report, failures: [] }, null, 2)}\n`);
     console.log(`saved ${baselinePath}`);

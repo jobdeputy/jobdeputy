@@ -159,6 +159,9 @@ describe('eval harness', () => {
     expect(run(12, 2)).toEqual([]);
     expect(run(12, 3)).toEqual(['runs with no honest draft 25% (baseline 0%)']);
     expect(run(6, 2)).toEqual(['runs with no honest draft 33% (baseline 0%)']);
+    // A baseline already above the ceiling is judged by chance alone: 6 of 20 after 5 of 20.
+    const high = { ...drafts, runs: 20, runsFailed: 5 };
+    expect(compare({ ...high, runsFailed: 6 }, high).regressions).toEqual([]);
   });
 
   it("shows runs with no honest letter first among the misses, with each try's why", () => {

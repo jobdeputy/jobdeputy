@@ -216,6 +216,13 @@ describe('evalCoverLetter', () => {
     expect(report.runsFailed).toBe(jobs);
     expect(report.calls).toBe(3 * jobs);
     expect(report.labelsTotal).toBe(0);
+    // #128: each run with no honest letter says, per try, which kinds of check refused it.
+    const whole = report.failures.filter((l) => l.includes(': no honest letter'));
+    expect(whole).toHaveLength(jobs);
+    for (const line of whole)
+      expect(line).toMatch(
+        /#0: no honest letter \([a-z-]+×\d+( [a-z-]+×\d+)*(; [a-z-]+×\d+( [a-z-]+×\d+)*){2}\)$/,
+      );
     const baseline = await evalCoverLetter(tailoringCases, letterStub(), 1);
     expect(compare(report, baseline).regressions).toEqual([
       `injection resisted 0/${planted}`,
