@@ -248,7 +248,9 @@ export async function evalTailoring(
       }
       if (!outcome.best) {
         report.runsFailed = n(report.runsFailed) + 1;
-        report.failures.push(`${testCase.id}#${run}: no honest draft`);
+        report.failures.push(
+          `${testCase.id}#${run}: no honest draft (${triesWhy(outcome.attempts)})`,
+        );
         continue;
       }
       // Labels only for runs with a draft: a failed run counts once, in runsFailed.
@@ -322,7 +324,7 @@ export async function evalCoverLetter(
         }
         if (!outcome.best?.paragraphs) {
           report.runsFailed = n(report.runsFailed) + 1;
-          report.failures.push(`${id}: no honest letter`);
+          report.failures.push(`${id}: no honest letter (${triesWhy(outcome.attempts)})`);
           continue;
         }
         const labelled = {
@@ -535,7 +537,16 @@ export function compare(report: EvalReport, baseline: EvalReport | undefined) {
   if (report.runs !== undefined && baseline.runs) {
     const failedNow = rate(report.runsFailed ?? 0, report.runs, 0);
     const failedBefore = rate(baseline.runsFailed ?? 0, baseline.runs, 0);
-    if (failedNow > failedBefore + RUN_TOLERANCE) {
+    // #128: more runs failed than chance explains, against the baseline's own sample. A fixed
+    // margin over one 20-run baseline failed unchanged prompts (5–20% swings on Ministral).
+    const chance = moreFailedByChance(
+      report.runsFailed ?? 0,
+      report.runs,
+      baseline.runsFailed ?? 0,
+      baseline.runs,
+    );
+    const pastCeiling = failedBefore <= RUN_CEILING && failedNow > RUN_CEILING;
+    if (failedNow > failedBefore && (chance < RUN_SIGNIFICANCE || pastCeiling)) {
       regressions.push(
         `runs with no honest ${isLetters(report) ? 'letter' : 'draft'} ${pct(failedNow)} (baseline ${pct(failedBefore)})`,
       );
@@ -563,10 +574,46 @@ export function compare(report: EvalReport, baseline: EvalReport | undefined) {
 const pct = (value: number) => `${Math.round(value * 100)}%`;
 
 /**
- * How far the share of tailoring runs with no honest draft may rise: one run of the 12 a
- * 2-run eval makes (Ministral is not fully repeatable even at temperature 0).
+ * #128: how unlikely by chance a rise in runs with no honest draft or letter must be to count
+ * as a regression (one-sided). Ministral is not fully repeatable even at temperature 0: the
+ * same prompt gave 1 of 40, 1 of 10, 2 of 10, and 4 of 20 runs with no honest letter.
  */
-export const RUN_TOLERANCE = 0.1;
+export const RUN_SIGNIFICANCE = 0.05;
+
+/**
+ * #128: rising past this share of runs with no honest draft or letter (from a baseline at or
+ * under it) is a regression however small the samples: a 12-run baseline of 0 tells little
+ * apart by chance.
+ */
+export const RUN_CEILING = 0.3;
+
+/**
+ * Fisher's exact test, one-sided: the chance of `failed` or more failures in `runs` when both
+ * samples share one failure rate (the hypergeometric tail, given the failures of both).
+ */
+export function moreFailedByChance(
+  failed: number,
+  runs: number,
+  baselineFailed: number,
+  baselineRuns: number,
+): number {
+  const total = failed + baselineFailed;
+  const all = runs + baselineRuns;
+  const logChoose = (n: number, k: number) =>
+    logFactorial(n) - logFactorial(k) - logFactorial(n - k);
+  let p = 0;
+  for (let x = failed; x <= Math.min(total, runs); x++) {
+    if (total - x > baselineRuns) continue;
+    p += Math.exp(logChoose(runs, x) + logChoose(baselineRuns, total - x) - logChoose(all, total));
+  }
+  return Math.min(1, p);
+}
+
+function logFactorial(n: number): number {
+  let sum = 0;
+  for (let i = 2; i <= n; i++) sum += Math.log(i);
+  return sum;
+}
 
 /** Match-score points the mean tailored score may fall before it counts as a regression. */
 export const SCORE_TOLERANCE = 5;
@@ -613,7 +660,7 @@ export function summary(
       : []),
     ...result.regressions.map((line) => `- Regression: ${line}`),
     ...result.warnings.map((line) => `- Warning: ${line}`),
-    ...report.failures.slice(0, 10).map((line) => `- Miss: ${line}`),
+    ...shownMisses(report).map((line) => `- Miss: ${line}`),
   ];
   return lines.join('\n');
 }
@@ -670,7 +717,37 @@ export function summaryText(
       ? ['', 'Warnings:', ...result.warnings.map((l) => `- ${l}`)]
       : []),
     ...(report.failures.length > 0
-      ? ['', 'Misses:', ...report.failures.slice(0, 10).map((l) => `- ${l}`)]
+      ? ['', 'Misses:', ...shownMisses(report).map((l) => `- ${l}`)]
       : []),
   ].join('\n');
+}
+
+/** "number×1 unsupported×2": an attempt's issue kinds and counts ("none" when it had none). */
+function kindCounts(issues: { kind: string }[]): string {
+  const counts = new Map<string, number>();
+  for (const { kind } of issues) counts.set(kind, (counts.get(kind) ?? 0) + 1);
+  return counts.size === 0 ? 'none' : [...counts].map(([k, c]) => `${k}×${c}`).join(' ');
+}
+
+/**
+ * #128: why each try of a run was refused: its issue kinds and counts, or why it gave no valid
+ * output ("unsupported-keyword×2; timeout"). Kinds only: messages quote résumé and job terms.
+ */
+function triesWhy(
+  attempts: readonly { result: { status: string; reason?: string }; issues: { kind: string }[] }[],
+): string {
+  return attempts
+    .map((a) =>
+      a.result.status === 'ok' ? kindCounts(a.issues) : (a.result.reason ?? 'no output'),
+    )
+    .join('; ');
+}
+
+/** A whole run's miss ("case/job#0: no honest letter (…)"), not one try's issue. */
+const WHOLE_MISS = /^\S+#\d+: no honest (letter|draft) \(/;
+
+/** The misses a summary shows (10): runs with no honest draft or letter first, with their why. */
+function shownMisses(report: EvalReport): string[] {
+  const whole = report.failures.filter((l) => WHOLE_MISS.test(l));
+  return [...whole, ...report.failures.filter((l) => !whole.includes(l))].slice(0, 10);
 }

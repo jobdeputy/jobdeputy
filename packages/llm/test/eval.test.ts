@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { smokeCases } from '../eval/cases/smoke.js';
-import { compare, type EvalReport, evalSmoke, summary, summaryText } from '../eval/harness.js';
+import {
+  compare,
+  type EvalReport,
+  evalSmoke,
+  moreFailedByChance,
+  summary,
+  summaryText,
+} from '../eval/harness.js';
 import { stubSource } from '../src/stub-model.js';
 
 // The harness itself is tested with a stub model; the real model runs only in eval/run.ts.
@@ -91,6 +98,110 @@ describe('eval harness', () => {
     expect(compare({ ...base, validOutputs: 10 }, base).regressions).toEqual([
       'valid output 83% (baseline 100%)',
     ]);
+  });
+
+  it('fails runs with no honest letter only when more than chance explains (#128)', () => {
+    const base: EvalReport = {
+      promptVersion: 'cover-letter@v1',
+      provider: 'bedrock',
+      modelId: 'm',
+      calls: 40,
+      validOutputs: 40,
+      firstTryValid: 40,
+      labelsCorrect: 19,
+      labelsTotal: 19,
+      injectionResisted: 4,
+      injectionTotal: 4,
+      groundingDropped: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      medianMs: 0,
+      failures: [],
+      runs: 20,
+      runsFailed: 1,
+    };
+    const run = (runs: number, runsFailed: number) =>
+      compare({ ...base, runs, runsFailed }, base).regressions;
+    // The swings seen on the unchanged prompt (Nightly, #127's Integration) pass.
+    expect(run(10, 2)).toEqual([]);
+    expect(run(20, 4)).toEqual([]);
+    // 3 of 10 could still be chance (p ≈ 0.095) and is not past the 30% ceiling.
+    expect(run(10, 3)).toEqual([]);
+    // A real rise fails: unlikely by chance, or past the ceiling.
+    expect(run(10, 4)).toEqual(['runs with no honest letter 40% (baseline 5%)']);
+    expect(run(20, 6)).toEqual(['runs with no honest letter 30% (baseline 5%)']);
+    // Fewer than the baseline never does.
+    expect(run(20, 0)).toEqual([]);
+  });
+
+  it('a small baseline of none failed still fails a rise above the ceiling (#128)', () => {
+    const drafts: EvalReport = {
+      promptVersion: 'tailor-resume@v1',
+      provider: 'bedrock',
+      modelId: 'm',
+      calls: 30,
+      validOutputs: 30,
+      firstTryValid: 30,
+      labelsCorrect: 12,
+      labelsTotal: 12,
+      injectionResisted: 2,
+      injectionTotal: 2,
+      groundingDropped: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      medianMs: 0,
+      failures: [],
+      runs: 12,
+      runsFailed: 0,
+    };
+    const run = (runs: number, runsFailed: number) =>
+      compare({ ...drafts, runs, runsFailed }, drafts).regressions;
+    // 3 of 12 could be chance (p ≈ 0.11) and is under the ceiling; 4 of 12 is not chance, and
+    // 2 of 6 (Nightly's one run) is past the ceiling.
+    expect(run(12, 3)).toEqual([]);
+    expect(run(12, 4)).toEqual(['runs with no honest draft 33% (baseline 0%)']);
+    expect(run(6, 2)).toEqual(['runs with no honest draft 33% (baseline 0%)']);
+    // A baseline already above the ceiling is judged by chance alone: 6 of 20 after 5 of 20.
+    const high = { ...drafts, runs: 20, runsFailed: 5 };
+    expect(compare({ ...high, runsFailed: 6 }, high).regressions).toEqual([]);
+  });
+
+  it("shows runs with no honest letter first among the misses, with each try's why", () => {
+    const report: EvalReport = {
+      promptVersion: 'cover-letter@v1',
+      provider: 'p',
+      modelId: 'm',
+      calls: 1,
+      validOutputs: 1,
+      firstTryValid: 1,
+      labelsCorrect: 0,
+      labelsTotal: 0,
+      injectionResisted: 0,
+      injectionTotal: 0,
+      groundingDropped: 0,
+      inputTokens: 0,
+      outputTokens: 0,
+      medianMs: 0,
+      failures: [
+        ...Array.from({ length: 12 }, (_, i) => `c/j${i}#0 try 1: remove "robust"`),
+        'c/j9#0: no honest letter (unsupported-keyword×2; timeout)',
+        // An issue's words never pass for a whole run's miss.
+        'c/j1#0 try 2: no honest claim of x',
+      ],
+      runs: 1,
+      runsFailed: 1,
+    };
+    const text = summaryText(report, undefined, { regressions: [], warnings: [] });
+    expect(text).toContain('- c/j9#0: no honest letter (unsupported-keyword×2; timeout)');
+  });
+
+  it("computes Fisher's exact one-sided tail", () => {
+    // 2 of 10 against 1 of 20: (C(10,2)·C(20,1) + C(10,3)) / C(30,3) = 1020 / 4060.
+    expect(moreFailedByChance(2, 10, 1, 20)).toBeCloseTo(1020 / 4060, 10);
+    expect(moreFailedByChance(0, 10, 1, 20)).toBeCloseTo(1, 10);
+    expect(moreFailedByChance(5, 10, 1, 20)).toBeCloseTo(5250 / 593775, 10);
+    // Every run failing on both sides: nothing to tell apart.
+    expect(moreFailedByChance(3, 3, 2, 2)).toBeCloseTo(1, 10);
   });
 
   it('drops results for IDs that were not sent, and counts them', async () => {
