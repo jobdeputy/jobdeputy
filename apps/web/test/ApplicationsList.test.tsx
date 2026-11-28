@@ -239,6 +239,18 @@ describe('Applications (#52 PR D)', () => {
       'This was changed elsewhere. Close this to see it as it is now.',
     );
     await waitFor(() => expect(reads()).toBeGreaterThan(before));
+    // Save again: only the file chosen here is sent, never the other one as first read.
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Save' }));
+    await waitFor(() =>
+      expect(request.mock.calls.filter(([, path]) => String(path).endsWith('/sent'))).toHaveLength(
+        2,
+      ),
+    );
+    for (const [, , body] of request.mock.calls.filter(([, path]) =>
+      String(path).endsWith('/sent'),
+    )) {
+      expect(body).toEqual({ resumeDocumentId: null });
+    }
   });
 
   it('says when a file didn’t download, and when it is gone for good (#125)', async () => {

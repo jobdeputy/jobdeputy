@@ -36,8 +36,9 @@ export function SentWith({
   onDone: (file: string, words: string) => void;
   /** What it was sent with changed (the sheet): the job as saved, and the words to read out. */
   onChanged: (job: JobSummary, words: string) => void;
-  /** The row may not be as shown (the sheet's save met a change elsewhere): read it again. */
-  onStale: () => void;
+  /** The row may not be as shown (the sheet's save met a change elsewhere): read it again;
+   * `words` to say on the page when it has left Applications. */
+  onStale: (words?: string) => void;
 }) {
   const api = useApi();
   const [getting, setGetting] = useState<File | null>(null);
@@ -68,7 +69,7 @@ export function SentWith({
           setChanging(false);
           onChanged(saved, words);
         }}
-        onStale={onStale}
+        onStale={(words) => onStale(words ? fill(words, named) : undefined)}
       />
     </>
   );

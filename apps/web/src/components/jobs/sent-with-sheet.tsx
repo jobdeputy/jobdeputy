@@ -33,8 +33,11 @@ export function SentWithSheet({
   open: boolean;
   onOpenChange: (open: boolean) => void;
   onSaved: (job: JobSummary, words: string) => void;
-  /** The row may not be as shown (changed elsewhere, gone, or a save with no answer). */
-  onStale: () => void;
+  /**
+   * The row may not be as shown (changed elsewhere, gone, or a save with no answer); `words`,
+   * when the row leaves Applications (and the sheet with it), to say on the page.
+   */
+  onStale: (words?: string) => void;
 }) {
   const [pending, setPending] = useState(false);
   const named = { title: job.title, company: companyName(job) };
@@ -88,35 +91,47 @@ function SentWithForm({
   pending: boolean;
   setPending: (pending: boolean) => void;
   onSaved: (job: JobSummary) => void;
-  onStale: () => void;
+  onStale: (words?: string) => void;
   onCancel: () => void;
 }) {
   const api = useApi();
   const queries = useQueryClient();
   const resumes = useTailorings(job.companyKey);
   const letters = useCoverLetters(job.jobId);
-  const [resume, setResume] = useState(job.appliedResumeId ?? NONE);
-  const [letter, setLetter] = useState(job.appliedCoverLetterId ?? NONE);
+  // Only the files the user chose here: the others follow what is recorded, even once it is
+  // read again after a change elsewhere (so a save never puts back what another tab changed).
+  const [chosen, setChosen] = useState<{ resume?: string; letter?: string }>({});
+  const recorded = {
+    resume: job.appliedResumeId ?? NONE,
+    letter: job.appliedCoverLetterId ?? NONE,
+  };
+  const resume = chosen.resume ?? recorded.resume;
+  const letter = chosen.letter ?? recorded.letter;
   const [error, setError] = useState<string | null>(null);
+  // A save met a change elsewhere, or had no answer: the choice may already be what is saved.
+  const [maybeSaved, setMaybeSaved] = useState(false);
 
   const readyResumes = (resumes.data?.tailorings ?? []).filter((t) => t.status === 'ready');
   const readyLetters = (letters.data?.coverLetters ?? []).filter((l) => l.status === 'ready');
   const loading = resumes.isPending || letters.isPending;
-  const failed = resumes.isError || letters.isError;
+  // Only with nothing to show: a background read that fails keeps the lists already read.
+  const failed = (resumes.isError && !resumes.data) || (letters.isError && !letters.data);
 
   async function save(event: FormEvent) {
     event.preventDefault();
     if (pending) return;
-    // Only what changed: a key left out stays as it is.
+    // Only what the user chose and differs from what is recorded: a key left out stays.
     const change = {
-      ...(resume !== (job.appliedResumeId ?? NONE) ? { resumeDocumentId: resume || null } : {}),
-      ...(letter !== (job.appliedCoverLetterId ?? NONE)
+      ...(chosen.resume !== undefined && resume !== recorded.resume
+        ? { resumeDocumentId: resume || null }
+        : {}),
+      ...(chosen.letter !== undefined && letter !== recorded.letter
         ? { coverLetterDocumentId: letter || null }
         : {}),
     };
     if (Object.keys(change).length === 0) {
-      // After a change elsewhere, the choice may already be what is saved: say so.
-      if (error !== null) onSaved(job);
+      // After a change elsewhere (or no answer), the choice is already what is saved: say so.
+      if (maybeSaved) onSaved(job);
       else onCancel();
       return;
     }
@@ -128,17 +143,21 @@ function SentWithForm({
       const code = failure instanceof ApiError ? failure.code : undefined;
       const kind = failure instanceof ApiError ? failure.kind : undefined;
       if (code === 'invalid-version') {
-        // No longer ready or kept: the lists as they are now, without it.
+        // No longer ready or kept: the lists as they are now, without it, and the choices back
+        // to what is recorded (the gone one is no longer listed to stay chosen).
         void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
         void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
+        setChosen({});
         setError(text.gone);
       } else if (code === 'try-again') setError(text.busy);
-      else if (kind === 'conflict' || kind === 'not-found' || kind === 'unsure') {
-        // The row may not be as shown: Applications is read again.
+      else if (kind === 'not-found' || code === 'not-applied') {
+        // The row leaves Applications (and the sheet with it): said on the page.
+        onStale(kind === 'not-found' ? text.missing : text.undone);
+      } else if (kind === 'conflict' || kind === 'unsure' || kind === 'server') {
+        // The row may not be as shown (or it may have saved): Applications is read again.
         onStale();
-        setError(
-          kind === 'not-found' ? text.missing : kind === 'unsure' ? text.unsure : text.changed,
-        );
+        setMaybeSaved(true);
+        setError(kind === 'conflict' ? text.changed : text.unsure);
       } else setError(text.failed);
     } finally {
       setPending(false);
@@ -179,7 +198,7 @@ function SentWithForm({
         legend={text.resume}
         name="sent-resume"
         value={resume}
-        onChange={setResume}
+        onChange={(value) => setChosen((was) => ({ ...was, resume: value }))}
         recorded={job.appliedResumeId}
         disabled={pending}
         empty={fill(text.noResumes, { company: companyName(job) })}
@@ -192,7 +211,7 @@ function SentWithForm({
         legend={text.letter}
         name="sent-letter"
         value={letter}
-        onChange={setLetter}
+        onChange={(value) => setChosen((was) => ({ ...was, letter: value }))}
         recorded={job.appliedCoverLetterId}
         disabled={pending}
         empty={text.noLetters}

@@ -193,7 +193,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     sentStale();
   }
   /** #125: a row may not be as shown: Applications as it is now, after any read on its way. */
-  function sentStale() {
+  function sentStale(words?: string) {
+    // Gone from Applications (the sheet with it): why, in the page's alert.
+    if (words) setFailure((was) => ({ words, count: (was?.count ?? 0) + 1 }));
     const again = { queryKey: applicationsKey };
     void queries
       .invalidateQueries(again, { cancelRefetch: false })
@@ -314,7 +316,7 @@ function columnsFor(
   onDownloadFailed: (file: string, words: string) => void,
   onDownloaded: (file: string, words: string) => void,
   onSentChanged: (job: JobSummary, words: string) => void,
-  onSentStale: () => void,
+  onSentStale: (words?: string) => void,
 ): JobsColumn<JobSummary>[] {
   return [
     {

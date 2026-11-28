@@ -699,7 +699,9 @@ export const en = {
           /** No answer to the save: it may have saved (Applications is read again). */
           unsure: 'We couldn’t tell whether that saved. Close this to see it as it is now.',
           /** 404: the job is no longer here (Applications is read again). */
-          missing: 'This application is no longer here. Close this to see your applications.',
+          missing: 'The application for {title} at {company} is no longer here.',
+          /** 409 not-applied: moved back to Matches elsewhere. */
+          undone: '{title} at {company} was moved back to Matches elsewhere.',
         },
       },
     },
