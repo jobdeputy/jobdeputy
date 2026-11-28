@@ -5,7 +5,7 @@ import {
   WEB_SIGN_IN_CALLBACK_PATH,
 } from '@jobdeputy/shared';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
-import { Aws, Duration, Fn, type RemovalPolicy, Stack } from 'aws-cdk-lib';
+import { Aws, CfnResource, Duration, Fn, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import {
   AccountRecovery,
@@ -24,6 +24,14 @@ import { AaaaRecord, ARecord, type IHostedZone, RecordTarget } from 'aws-cdk-lib
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
 import { Construct } from 'constructs';
 import { loginBranding } from './login-branding.js';
+
+/**
+ * #120: how long one sign-in (managed login's shared session) signs in the other client too: the
+ * refresh tokens' life, so either side stays signed in as long as the other could.
+ */
+export const SSO_SESSION = Duration.days(30);
+/** #120: Cognito's default cap of token sessions per user, kept. */
+const SESSIONS_PER_USER = 20;
 
 /** #111 (decision 0021): managed login's own address, in a zone this account holds. */
 export interface SignInDomain {
@@ -113,7 +121,7 @@ export class Auth extends Construct {
     const tokenValidity = {
       accessTokenValidity: Duration.hours(1),
       idTokenValidity: Duration.hours(1),
-      refreshTokenValidity: Duration.days(30),
+      refreshTokenValidity: SSO_SESSION,
     };
 
     // The browser app, a public client (no secret). It signs in only through managed login (#111):
@@ -168,6 +176,43 @@ export class Auth extends Construct {
       this.extension = { client };
     }
 
+    // #120: one sign-in for the web app and the extension. Managed login's shared (SSO) session is
+    // reused by each client for as long as its refresh tokens last (Cognito's default: an hour,
+    // which made the other side ask for the password again). Session tracking (pool level, on
+    // the Essentials plan) is what lets each client set it, and lets the extension's Sign out
+    // end the shared session too (a linked revoke). Each client still gets its own tokens and
+    // scopes (decisions 0020, 0021, 0022).
+    let tracking: CfnResource | undefined;
+    if (oauthClients.length > 0) {
+      tracking = new CfnResource(this, 'SessionTracking', {
+        type: 'AWS::Cognito::UserPoolSessionConfigurationAttachment',
+        properties: {
+          UserPoolId: this.userPool.userPoolId,
+          UserSessionTracking: 'ENABLED',
+          TokenSession: { MaxPerUser: SESSIONS_PER_USER },
+        },
+      });
+      // One at a time (Cognito refuses concurrent changes to a pool's managed login): after the
+      // clients, the domain and their look (below), then each client's setting in turn.
+      for (const { client } of oauthClients) tracking.node.addDependency(client);
+      let previous: CfnResource = tracking;
+      for (const { id, client } of oauthClients) {
+        const sso = new CfnResource(this, `${id.replace(/Branding$/, '')}SsoSession`, {
+          type: 'AWS::Cognito::UserPoolClientSessionConfigurationAttachment',
+          properties: {
+            UserPoolId: this.userPool.userPoolId,
+            ClientId: client.userPoolClientId,
+            SSOSession: { MaxValidityMinutes: SSO_SESSION.toMinutes() },
+          },
+        });
+        // A client's setting needs the pool's tracking on first.
+        sso.addDependency(tracking);
+        if (previous !== tracking) sso.addDependency(previous);
+        sso.node.addDependency(client);
+        previous = sso;
+      }
+    }
+
     if (props.signInDomain && oauthClients.length === 0) {
       throw new Error('signInDomain needs a client that signs in through managed login.');
     }
@@ -189,6 +234,8 @@ export class Auth extends Construct {
         branding.node.addDependency(previous);
         previous = branding;
       }
+      // #120: session tracking (and so each client's setting) after the last of these.
+      tracking?.node.addDependency(previous);
     }
 
     // #74: higher limits for members; an admin adds a user by hand (runbook crawl-limits.md).

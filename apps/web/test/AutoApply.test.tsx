@@ -41,6 +41,7 @@ function fakeLink(state: ExtensionState, answer: AutoApplyResult = { ok: true })
   return {
     check: vi.fn(async () => state),
     autoApply: vi.fn(async (_jobId: string, _url: string): Promise<AutoApplyResult> => answer),
+    tell: vi.fn(async () => undefined),
   } satisfies ExtensionLink;
 }
 

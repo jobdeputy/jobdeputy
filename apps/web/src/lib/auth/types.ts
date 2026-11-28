@@ -5,6 +5,12 @@
  * it and finishes the sign-in it returns with. `amplify.ts` implements it against Cognito;
  * `fake.ts` is the test build's stand-in.
  */
+/** What a return from managed login finished (#120). */
+export interface FinishedSignIn {
+  email: string;
+  fresh: boolean;
+}
+
 export type Auth = {
   /** The signed-in person's email, or null. */
   currentUser(): Promise<string | null>;
@@ -24,8 +30,10 @@ export type Auth = {
    * On the return address (`/auth/callback`): finishes the sign-in managed login came back with,
    * and gives the person's email. Fails `sign-in-failed` when there is none to finish (cancelled,
    * refused, or the page opened by itself), `offline` when the exchange could not be made.
+   * `fresh` (#120): a sign-in made just now, not a session from before (Back to an old return
+   * address): only then is the extension told.
    */
-  finishSignIn(): Promise<string>;
+  finishSignIn(): Promise<FinishedSignIn>;
   /**
    * Signs out here, then of managed login too (its `/logout`, which comes back to the site), so
    * the next sign-in asks again. The extension's own sign-in is not touched.

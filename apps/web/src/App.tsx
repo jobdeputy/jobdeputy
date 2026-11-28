@@ -17,6 +17,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
+import { useExtensionLink } from '@/lib/extension.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
 /**
@@ -27,6 +28,8 @@ import { navigate, usePath } from '@/lib/router.ts';
  */
 export function App() {
   const session = useAuth();
+  const extension = useExtensionLink();
+  const queries = useQueryClient();
   // undefined: not known yet; null: nobody signed in.
   const [user, setUser] = useState<string | null | undefined>(undefined);
   const [failed, setFailed] = useState<AuthErrorKind | undefined>(undefined);
@@ -34,15 +37,31 @@ export function App() {
     let current = true;
     const returning = window.location.pathname === WEB_SIGN_IN_CALLBACK_PATH;
     // A return that could not be finished still leaves anyone already signed in signed in.
+    let finished = false;
     const found = returning
-      ? session.finishSignIn().catch(async (error: unknown) => {
-          const signedIn = await session.currentUser();
-          if (!signedIn && current) setFailed(error instanceof AuthError ? error.kind : 'unknown');
-          return signedIn;
-        })
+      ? session
+          .finishSignIn()
+          .then(({ email, fresh }) => {
+            finished = fresh;
+            return email;
+          })
+          .catch(async (error: unknown) => {
+            const signedIn = await session.currentUser();
+            if (!signedIn && current)
+              setFailed(error instanceof AuthError ? error.kind : 'unknown');
+            return signedIn;
+          })
       : session.currentUser();
     found.then((email) => {
       if (!current) return;
+      // #120: signed in here (the person, through managed login): the extension signs in too.
+      // Only for a sign-in that just finished, never someone signed in before.
+      // Then the extension's state is asked again (it may say signed in now).
+      if (finished && email) {
+        void extension
+          .tell('site-signed-in')
+          .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
+      }
       // The callback's address (and its one-time code) is never kept, nor offered by Back.
       if (returning) navigate('/', { replace: true });
       setUser(email);
@@ -50,7 +69,7 @@ export function App() {
     return () => {
       current = false;
     };
-  }, [session]);
+  }, [session, extension, queries]);
   useFinishBoot(user !== undefined);
 
   if (user === undefined) return null;

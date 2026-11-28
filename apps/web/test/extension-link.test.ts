@@ -177,3 +177,24 @@ describe('the extension, as the page reaches it (#54 PR D3)', () => {
     }
   });
 });
+
+describe('telling the extension of a sign-in or sign-out (#120)', () => {
+  it('sends the event alone to every trusted extension, and none answering is fine', async () => {
+    const runtime = stubChrome({ [A]: () => null });
+    await createExtensionLink(async () => [A, B]).tell('site-signed-out');
+    expect(runtime.sendMessage.mock.calls.map(([id, message]) => [id, message])).toEqual([
+      [A, { type: 'site-signed-out' }],
+      [B, { type: 'site-signed-out' }],
+    ]);
+  });
+
+  it('never fails, even when the trusted IDs cannot be read', async () => {
+    const runtime = stubChrome({});
+    await expect(
+      createExtensionLink(async () => {
+        throw new Error('config unreachable');
+      }).tell('site-signed-in'),
+    ).resolves.toBeUndefined();
+    expect(runtime.sendMessage).not.toHaveBeenCalled();
+  });
+});
