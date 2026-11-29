@@ -141,6 +141,7 @@ describe('the MCP server (#122)', () => {
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
       'find_jobs',
+      'get_ai_key_link',
       'get_overview',
       'get_profile',
       'get_search',
@@ -365,6 +366,8 @@ describe('get_overview and links (#122)', () => {
       searches: { running: 1 },
       links: { matches: 'https://app.example/matches', profile: 'https://app.example/profile' },
     });
+    // #197: the AI model page too, where a person adds their own key (get_ai_key_link).
+    expect(view.links.ai).toBe('https://app.example/settings/ai');
     expect(view.nextSteps.map((s: { step: string }) => s.step)).toEqual([
       'Fill in the profile: phone, location, LinkedIn, skills.',
       'Prepare for the interviews under way.',
@@ -914,5 +917,49 @@ describe('seeing what was started (#122)', () => {
     for (const name of ['get_search', 'list_tailorings', 'get_tailoring']) {
       expect(tools.find((t) => t.name === name)?.annotations.readOnlyHint, name).toBe(true);
     }
+  });
+});
+
+describe('get_ai_key_link (#122: keys are never typed into an assistant)', () => {
+  it('links to the AI model page, reading nothing, and is read-only', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', { name: 'get_ai_key_link', arguments: {} });
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text).steps).toMatch(/Keys you own/);
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/settings/ai');
+    expect(seen).toHaveLength(0);
+    const list = await rpc(d, 'tools/list');
+    const tool = (
+      list.body.result.tools as { name: string; annotations: { readOnlyHint: boolean } }[]
+    ).find((t) => t.name === 'get_ai_key_link');
+    expect(tool?.annotations.readOnlyHint).toBe(true);
+  });
+
+  it('isn’t offered where the stack has no web app to link to', async () => {
+    const { d: withSite } = deps();
+    const { site: _site, ...d } = withSite;
+    const list = await rpc(d, 'tools/list');
+    expect(list.body.result.tools.map((t: { name: string }) => t.name)).not.toContain(
+      'get_ai_key_link',
+    );
+    // And the assistant isn't sent to a page that isn't there, nor ever to ask for a key.
+    const init = await rpc(d, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.body.result.instructions).toMatch(/Never ask for an AI key/);
+    expect(init.body.result.instructions).not.toMatch(/get_ai_key_link/);
+  });
+
+  it('tells the assistant never to ask for a key', async () => {
+    const { d } = deps();
+    const init = await rpc(d, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.body.result.instructions).toMatch(/Never ask for an AI key/);
+    expect(init.body.result.instructions).toMatch(/get_ai_key_link gives the page/);
   });
 });

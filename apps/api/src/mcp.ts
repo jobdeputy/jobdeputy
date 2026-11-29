@@ -107,12 +107,17 @@ export interface McpDeps {
 /** The server as Claude sees it (`initialize`). */
 const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 
-const INSTRUCTIONS =
+/** What the assistant is told (`initialize`); the AI-key line only where there is a page for it. */
+const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs or start_tailoring, get_search and get_tailoring show how it went. ' +
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
+  'Never ask for an AI key in the conversation' +
+  (pageUrl(site, 'ai')
+    ? ': get_ai_key_link gives the page where the person adds or fixes it, also when a tool says their key is missing or doesn’t work. '
+    : '. ') +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
 /**
@@ -266,7 +271,7 @@ function toolsFor(
   requestId: string,
   deps: McpDeps,
 ): { server: McpServer; faulted: () => boolean; called: () => number } {
-  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
+  const server = new McpServer(SERVER_INFO, { instructions: instructions(deps.site) });
   const userId = typeof claims.sub === 'string' ? claims.sub : '';
   let fault = false;
   let calls = 0;
@@ -459,6 +464,30 @@ function toolsFor(
         { documentId },
       ),
   );
+  // #122 (decided: keys are never typed into an assistant): the page where the person adds one,
+  // offered only where there is one (a stack with no web app has none).
+  if (pageUrl(deps.site, 'ai')) {
+    server.registerTool(
+      'get_ai_key_link',
+      {
+        title: 'Use your own AI key',
+        description:
+          'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model. Use it when they want their own model, or when a tool said a key is missing or doesn’t work. It takes no key: never ask for one in the conversation.',
+        annotations: readOnly,
+      },
+      () =>
+        answer(
+          'get_ai_key_link',
+          'get_ai_key_link',
+          async () =>
+            json(200, {
+              steps:
+                'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key (the model is filled in; change it only to use another), tick the consent and save. Once the key says Ready, choose it under Your AI model, at the top of the page.',
+            }),
+          'ai',
+        ),
+    );
+  }
   // #122 write tools (aligned 2026-11-28): each changes only the person's own data, and the
   // assistant asks the person to confirm it first (not read-only). Nothing here applies to a job.
   server.registerTool(
