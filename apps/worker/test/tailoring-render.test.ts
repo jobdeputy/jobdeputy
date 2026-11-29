@@ -92,7 +92,9 @@ function expectInOrder(text: string, lines: string[] = expectedLines) {
   }
 }
 
-describe('renderResumePdf', () => {
+// #144: rendering, then reading back with pdf.js, takes under 0.2 s alone but well past vitest's
+// default 5 s while every package's tests run at once.
+describe('renderResumePdf', { timeout: 20_000 }, () => {
   it('is a PDF whose text layer reads every line in order, accents and Greek included', async () => {
     const pdf = await renderResumePdf(resume);
     const read = await extractDocumentText(new Uint8Array(pdf), 'pdf');
@@ -137,7 +139,8 @@ describe('renderResumePdf', () => {
   });
 });
 
-describe('renderResumeDocx', () => {
+// #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
+describe('renderResumeDocx', { timeout: 20_000 }, () => {
   it('is a DOCX whose text reads every line in order', async () => {
     const docx = await renderResumeDocx(resume);
     const read = await extractDocumentText(new Uint8Array(docx), 'docx');
@@ -168,7 +171,8 @@ const letter: CoverLetter = {
 };
 const letterLines = letterBlocks(letter).map((b) => b.text);
 
-describe('renderLetterPdf and renderLetterDocx', () => {
+// #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
+describe('renderLetterPdf and renderLetterDocx', { timeout: 20_000 }, () => {
   it('lays out the header, greeting, body, sign-off, and name, in order', () => {
     expect(letterBlocks(letter).map((b) => b.kind)).toEqual([
       'name',

@@ -31,6 +31,8 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 3. **Each test creates its own data** (new IDs) and never depends on another test or on leftover data.
 4. **Clean up what you read from shared queues** (for example, delete the dead-letter message you found).
 5. **A flaky test is a bug.** Fix it or delete it in the next PR; never retry a whole suite to make it pass.
+6. **Size a unit test's limit to its work under load.** `pnpm verify` runs every package's tests at once, so a test doing real work (real renders, a PDF read back) can run tens of times slower than alone. Give it its own limit with the reason (#144); never raise it to hide a test that waits for something that doesn't come.
+7. **Integration calls wait out API Gateway's throttle** (dev stacks: 5 requests a second, burst 10): `callApi` sends again after a gateway 429, never after the app's own limits (#118).
 
 ## Regressions
 
