@@ -540,6 +540,24 @@ describe('set_application_stage (#122 write tools)', () => {
     expect(body.result.content).toHaveLength(1);
   });
 
+  it('refuses a change to the same stage, and a token the routes wouldn’t take', async () => {
+    const same = deps();
+    const { body } = await rpc(same.d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'applied', from: 'applied' },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('nothing changed');
+    expect(same.d.setStage).not.toHaveBeenCalled();
+    const nameless = deps({ verify: async () => ({ sub: 'user-1', client_id: 'mcp-client' }) });
+    const refused = await rpc(nameless.d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'applied', from: 'new' },
+    });
+    expect(refused.body.result.isError).toBe(true);
+    expect(nameless.d.setStage).not.toHaveBeenCalled();
+  });
+
   it('refuses a change the app never makes, without calling it', async () => {
     const { d } = deps();
     const { body } = await rpc(d, 'tools/call', {
@@ -567,7 +585,11 @@ describe('set_application_stage (#122 write tools)', () => {
       arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     });
     expect(body.result.isError).toBeUndefined();
-    expect(JSON.parse(body.result.content[0].text)).toEqual({ jobId: JOB, status: 'interviewing' });
+    expect(JSON.parse(body.result.content[0].text)).toEqual({
+      jobId: JOB,
+      status: 'interviewing',
+      unchanged: 'It was already interviewing: nothing was changed now.',
+    });
   });
 
   it('gives the app’s own refusal (a job changed meanwhile) as the tool’s error', async () => {

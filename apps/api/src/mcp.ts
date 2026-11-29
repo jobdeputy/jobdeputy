@@ -1,4 +1,5 @@
 import {
+  callerFromEvent,
   createLogger,
   type HttpResponse,
   type JobStage,
@@ -6,6 +7,7 @@ import {
   jobStage,
   jobStageBody,
   json,
+  problem,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
@@ -355,28 +357,39 @@ function toolsFor(
       },
     },
     async ({ jobId, stage, from }) => {
-      // A token without its person (as the routes refuse one without verified claims).
-      if (!userId) {
-        return { isError: true, content: [{ type: 'text', text: 'Not signed in' }] };
-      }
+      const refuse = (status: number, title: string, detail: string) =>
+        answer('set_application_stage', 'set_application_stage', async () =>
+          problem(status, title, { detail, requestId }),
+        );
+      // Exactly the tokens the routes take (a person and a username), as route() would check.
+      const caller = callerFromEvent(apiEvent('PUT /me/jobs/{jobId}/stage', asMcp, requestId));
+      if (!caller) return refuse(401, 'Unauthorized', 'Not signed in');
       // The app's own rules for a change (a new job only to applied, undo only from applied).
       const change = jobStageBody.safeParse({ stage, from });
       if (!change.success) {
-        return {
-          isError: true,
-          content: [{ type: 'text', text: change.error.issues.map((i) => i.message).join('; ') }],
-        };
+        return refuse(400, 'Invalid change', change.error.issues.map((i) => i.message).join('; '));
+      }
+      if (change.data.stage === change.data.from) {
+        return refuse(400, 'Nothing to change', `The job is already ${stage}: nothing changed.`);
       }
       return answer(
         'set_application_stage',
         'set_application_stage',
         async () => {
-          const res = await deps.setStage(userId, jobId, change.data, requestId);
-          // A retry of a change that went through: the job is already where it was asked to be.
+          const res = await deps.setStage(caller.userId, jobId, change.data, requestId);
+          // The job is already where it was asked to be (a retry of a change that went
+          // through, or one made elsewhere): not an error, and said as nothing changed here.
           if (res.statusCode === 409) {
-            const problem = JSON.parse(res.body) as { code?: string; job?: { status?: string } };
-            if (problem.code === 'stage-changed' && problem.job?.status === change.data.stage) {
-              return { ...res, statusCode: 200, body: JSON.stringify(problem.job) };
+            const found = JSON.parse(res.body) as { code?: string; job?: { status?: string } };
+            if (found.code === 'stage-changed' && found.job?.status === change.data.stage) {
+              return {
+                ...res,
+                statusCode: 200,
+                body: JSON.stringify({
+                  ...found.job,
+                  unchanged: `It was already ${change.data.stage}: nothing was changed now.`,
+                }),
+              };
             }
           }
           return res;
