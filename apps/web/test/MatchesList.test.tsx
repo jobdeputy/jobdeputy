@@ -268,6 +268,37 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(pane.getByText('Good fit')).toBeTruthy();
   });
 
+  it('goes Back once however many times it is closed before Back lands (#121 review)', async () => {
+    await renderList();
+    openJob('Senior Backend Engineer');
+    // A browser's Back lands later (popstate); here it doesn't land at all.
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    fireEvent.click(preview().getByRole('button', { name: /Close/ }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(preview().getByRole('button', { name: /Close/ }));
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+  });
+
+  it('closes, saying why, a job reopened by Forward after it left (#121 review)', async () => {
+    await renderList();
+    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
+    const path = `/matches/${row.getAttribute('data-job-id')}`;
+    openJob('Senior Backend Engineer');
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
+    await waitFor(() => expect(window.location.pathname).toBe('/matches'));
+    // Forward to the job's address: it is no longer in Matches.
+    act(() => {
+      window.history.pushState(null, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/matches'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByText(/is no longer in Matches/)).toBeTruthy();
+  });
+
   it('opens the job a link names (#121); a link to a job not in Matches shows Matches', async () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     await renderList(api);

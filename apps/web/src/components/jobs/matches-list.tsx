@@ -137,9 +137,11 @@ export function MatchesList({
   // #52 PR E: a cooldown that ends turns applying back on, with nothing else changing.
   useRedrawAt(nextCoolingEnd(rows));
   const open = (openId !== null && rows?.find((job) => job.jobId === openId)) || null;
-  // The job open as last seen (named by the line if it leaves); its row is read again.
-  const opened = useRef<JobSummary | null>(null);
-  if (open) opened.current = open;
+  // The job open as last seen: named by the line if it leaves, and shown while its sheet slides
+  // out (the address has moved on by then). Its row is read again.
+  const [lastOpen, setLastOpen] = useState<JobSummary | null>(null);
+  if (open && open !== lastOpen) setLastOpen(open);
+  const shown = open ?? lastOpen;
   // The address names a job the list doesn't have: it left without this page's doing (another
   // tab, a crawl), and the pane closes and says why; or a link to a job not in Matches, which
   // just shows Matches.
@@ -150,21 +152,26 @@ export function MatchesList({
   const noticeLine = useRef<HTMLParagraphElement>(null);
   // Whether the next notice takes the focus (see `focusFreed`).
   const noticeTakesFocus = useRef(false);
-  // The job this page closed: Back is on its way (`leaveTo` is asynchronous), so a list that
-  // already left it out (it was applied to here) must not leave again.
+  // The job this page closed: Back is on its way (`leaveTo` is asynchronous), so a second close,
+  // or a list that already left it out (it was applied to here), must not go Back again. Done
+  // once the address has moved on.
   const closed = useRef<string | null>(null);
   useEffect(() => {
+    if (closed.current !== openId) closed.current = null;
+  }, [openId]);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the job is found left; `close` and `lastOpen` are read as they are then.
+  useEffect(() => {
     if (!left || closed.current === openId) return;
-    const was = opened.current;
-    opened.current = null;
-    leaveTo(HOME_TAB.path);
-    if (was?.jobId !== openId) return;
-    // Its pane is already gone: the focus it had is lost.
-    noticeTakesFocus.current = focusFreed(null);
-    setNotice({ kind: 'left', job: was });
+    // Its pane is already gone (the sheet may still hold the focus): the line takes it.
+    noticeTakesFocus.current = focusFreed(...jobLayers());
+    close();
+    if (lastOpen?.jobId === openId) setNotice({ kind: 'left', job: lastOpen });
   }, [left, openId]);
   useEffect(() => {
     if (!notice || !noticeTakesFocus.current) return;
+    // While the sheet slides out the page is hidden from screen readers: the line takes the
+    // focus once it's gone (`focusAfterClose`).
+    if (sheetPanel()) return;
     noticeTakesFocus.current = false;
     noticeLine.current?.focus();
   }, [notice]);
@@ -184,17 +191,24 @@ export function MatchesList({
   const tablePart = useRef<HTMLDivElement>(null);
   /** Back to Matches' own address: the sheet closes (Back, when a row opened it). */
   function close() {
+    if (openId === null || closed.current === openId) return;
     closed.current = openId;
     leaveTo(HOME_TAB.path);
   }
   /**
-   * The sheet gone: the focus goes back to the row that opened it, or to the heading if a list
-   * read again left it out. Not if it went somewhere meanwhile (the line saying a job left).
+   * The sheet gone: a line saying a job left takes the focus if it was waiting for it; else the
+   * row that opened it, or the heading if a list read again left it out. Not if the focus went
+   * somewhere meanwhile.
    */
   function focusAfterClose(event: Event) {
     event.preventDefault();
-    if (!focusFreed(document.getElementById('job-preview'))) return;
-    const jobId = opened.current?.jobId;
+    if (noticeTakesFocus.current && noticeLine.current) {
+      noticeTakesFocus.current = false;
+      noticeLine.current.focus();
+      return;
+    }
+    if (!focusFreed(sheetPanel())) return;
+    const jobId = lastOpen?.jobId;
     const row =
       jobId === undefined
         ? null
@@ -216,11 +230,10 @@ export function MatchesList({
   function leave(job: JobSummary, said: Notice) {
     const stillOpen = openNow.current === job.jobId;
     // Before its row goes: the focus may be there (the pane closed, and handed it back).
-    const row = section.current?.querySelector(`[data-job-id="${job.jobId}"]`)?.closest('tr');
-    noticeTakesFocus.current = focusFreed(
-      stillOpen ? document.getElementById('job-preview') : null,
-      row ?? null,
-    );
+    const row = section.current
+      ?.querySelector(`[data-job-id="${CSS.escape(job.jobId)}"]`)
+      ?.closest('tr');
+    noticeTakesFocus.current = focusFreed(...(stillOpen ? jobLayers() : []), row ?? null);
     queries.setQueriesData<Matches>({ queryKey: matchesKey }, (was) =>
       was ? { ...was, jobs: was.jobs.filter((each) => each.jobId !== job.jobId) } : was,
     );
@@ -352,28 +365,29 @@ export function MatchesList({
           <SheetContent
             aria-labelledby="job-preview-title"
             aria-describedby={undefined}
-            className="w-[min(560px,100vw)]"
+            // It fills the screen below `sm`, where its button says Back to Matches.
+            className="w-screen sm:w-[560px]"
             // The list stays readable beside it: dimmed, not blurred.
             overlayClassName="bg-ink/16 backdrop-blur-none"
             onOpenAutoFocus={(event) => event.preventDefault()}
             onCloseAutoFocus={focusAfterClose}
           >
-            {open && (
+            {shown && (
               <JobPreview
-                key={open.jobId}
-                summary={open}
+                key={shown.jobId}
+                summary={shown}
                 onClose={close}
                 actions={
                   <>
-                    <TailorSection job={open} onWorking={watch} />
-                    <CoverLetterSection job={open} />
+                    <TailorSection job={shown} onWorking={watch} />
+                    <CoverLetterSection job={shown} />
                     <ApplyActions
-                      job={open}
+                      job={shown}
                       {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
                       onApplied={() =>
-                        leave(open, { kind: 'applied', job: open, undo: 'ready', tries: 0 })
+                        leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
                       }
-                      onGone={() => leave(open, { kind: 'left', job: open })}
+                      onGone={() => leave(shown, { kind: 'left', job: shown })}
                       onFailed={() => void refetch()}
                       onReturn={() => void refetch()}
                     />
@@ -539,6 +553,19 @@ function NoticeLine({
  * Whether a line replacing what just went (`gone`: a job's pane and row, Undo's line) may take the
  * focus: only if the focus was in it, or is lost. Never from where the person has moved on to.
  */
+/** The job's sheet, while it is in the page (open, or sliding out). */
+function sheetPanel(): Element | null {
+  return document.querySelector('[data-slot="sheet-content"]');
+}
+
+/**
+ * The job's sheet and the dialogs opened from it (a résumé's Preview or Edit, portaled outside
+ * it): focus in any of them goes when the job does.
+ */
+function jobLayers(): Element[] {
+  return [...document.querySelectorAll('[data-slot="sheet-content"], [role="dialog"]')];
+}
+
 function focusFreed(...gone: (Element | null)[]): boolean {
   const at = document.activeElement;
   return (
