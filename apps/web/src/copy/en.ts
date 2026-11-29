@@ -470,7 +470,6 @@ export const en = {
       showFewer: 'Show fewer',
       /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
       download: 'Download',
-      /** The menu's name: the visible word first, then what it saves. */
       /** Read after Download (not shown), naming it apart from the letter's. */
       downloadOf: 'the résumé',
       pdf: 'PDF',
@@ -606,8 +605,7 @@ export const en = {
       /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
       downloadPdfName: 'Download PDF of the cover letter',
       downloadDocxName: 'Download DOCX of the cover letter',
-      /** #121: the pane's Download menu, named apart from the résumé's (visible words first). */
-      /** Read after Download (not shown), naming it apart from the résumé's. */
+      /** #121: read after the Download menu's word (not shown), naming it apart from the résumé's. */
       downloadOf: 'the cover letter',
       /** The company's résumé is being tailored now: a letter asked for now won't use it. */
       tailoringNow:

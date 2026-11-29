@@ -254,7 +254,11 @@ export function RunsLeft({ job }: { job: JobSummary }) {
   const list = useTailorings(job.companyKey);
   // The letters' list has the same count: said from it when the résumés' didn't load.
   const letters = useCoverLetters(job.jobId);
-  const allowance = list.data?.allowance ?? letters.data?.allowance;
+  // The newer of the two reads: a list kept after a failed read again may be behind the other.
+  const allowance =
+    (letters.dataUpdatedAt > list.dataUpdatedAt ? letters.data?.allowance : undefined) ??
+    list.data?.allowance ??
+    letters.data?.allowance;
   if (!allowance) return null;
   const left = Math.max(0, allowance.perMonth - allowance.used);
   return (
@@ -269,7 +273,7 @@ export function RunsLeft({ job }: { job: JobSummary }) {
   );
 }
 
-// A plain section of the pane, as Why it fits: the score's panel is the one box in it.
+// A plain section of the pane, as About the job: the score block holds its boxes.
 const SECTION_CLASS = 'grid gap-4';
 
 function Heading({ id, company }: { id: string; company: string }) {
@@ -490,9 +494,14 @@ function DownloadMenu({ state }: { state: DownloadsState }) {
         <Button
           variant="outline"
           pending={getting !== null}
-          pendingLabel={text.downloading}
+          pendingLabel={
+            <>
+              {text.downloading}
+              <span className="sr-only"> {text.downloadOf}</span>
+            </>
+          }
           // Named apart from the letter's Download in the same pane by words read, not seen,
-          // so the name always holds the words shown (also "Preparing…").
+          // so the name always holds the words shown (also while "Preparing…").
         >
           {text.download}
           <span className="sr-only"> {text.downloadOf}</span>

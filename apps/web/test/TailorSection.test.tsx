@@ -201,7 +201,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     ).toHaveLength(2);
   });
 
-  it('names a pending Download by the words it shows (review, #121 slice 4)', async () => {
+  it('names a pending Download by the words it shows, and what it saves (review, #121 slice 4)', async () => {
     let answer: (() => void) | undefined;
     const held = new Promise<void>((done) => {
       answer = done;
@@ -218,8 +218,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     // Its name holds the words shown ("Download", then words read only).
     expect(trigger.getAttribute('aria-label')).toBeNull();
     await choose(section, 'Download the résumé', 'PDF');
-    // While its link is read, the name is the "Preparing…" seen, once it shows.
-    expect(await section.findByRole('button', { name: 'Preparing…' })).toBe(trigger);
+    // While its link is read, the name is the "Preparing…" seen, still named apart (round 3).
+    expect(await section.findByRole('button', { name: 'Preparing… the résumé' })).toBe(trigger);
     answer?.();
     await section.findByText('The download didn’t start. Try again.');
     expect(await section.findByRole('button', { name: 'Download the résumé' })).toBe(trigger);

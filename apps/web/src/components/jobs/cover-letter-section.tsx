@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
 import { Alert, type Said } from '@/components/jobs/tailor-section.tsx';
@@ -59,6 +59,24 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
   // The free runs used up: said by Write (a run with the user's own AI key still starts).
   const allowance = list.data?.allowance;
   const noRuns = allowance !== undefined && allowance.used >= allowance.perMonth;
+
+  // Write sits in the header until a letter is written, then as Rewrite in the letter's actions:
+  // a different button. When the first letter arrives while Write has the focus, Rewrite takes it
+  // (the focus would otherwise fall to the page, and the place in the sheet be lost).
+  const writeButton = useRef<HTMLButtonElement>(null);
+  const carryFocus = useRef(false);
+  const [hadReady, setHadReady] = useState(ready !== undefined);
+  if ((ready !== undefined) !== hadReady) {
+    setHadReady(ready !== undefined);
+    // Read as drawn before this change: the old button is still the one in the page.
+    carryFocus.current =
+      writeButton.current !== null && writeButton.current === document.activeElement;
+  }
+  useLayoutEffect(() => {
+    if (!carryFocus.current) return;
+    carryFocus.current = false;
+    writeButton.current?.focus();
+  });
 
   // A run seen at work here that ends ready is said (the letter shows outside the status region).
   // Seen only from the first read after the section opens: a cached list from before (the pane
@@ -137,6 +155,7 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
   const write = (
     // Outline either way: Manual apply stays the pane's one main action.
     <Button
+      ref={writeButton}
       variant="outline"
       pending={starting}
       pendingLabel={text.starting}
@@ -388,9 +407,14 @@ function Actions({
               <Button
                 variant="outline"
                 pending={getting !== null}
-                pendingLabel={shared.downloading}
+                pendingLabel={
+                  <>
+                    {shared.downloading}
+                    <span className="sr-only"> {text.downloadOf}</span>
+                  </>
+                }
                 // Named apart from the résumé's Download in the same pane by words read, not
-                // seen, so the name always holds the words shown (also "Preparing…").
+                // seen, so the name always holds the words shown (also while "Preparing…").
               >
                 {shared.download}
                 <span className="sr-only"> {text.downloadOf}</span>

@@ -125,7 +125,9 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     expect(section.getByText('Optional. Not written yet.')).toBeTruthy();
     expect(pane().getByText(/10 of 10 free runs left this month/)).toBeTruthy();
     // Outline: Manual apply stays the pane's one main action.
-    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    const write = section.getByRole('button', { name: 'Write cover letter' });
+    write.focus();
+    fireEvent.click(write);
     expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
     expect(
       section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-disabled'),
@@ -133,7 +135,9 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     expect(await pane().findByText(/9 of 10 free runs left this month/)).toBeTruthy();
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    expect(await section.findByRole('button', { name: 'Rewrite' })).toBeTruthy();
+    const rewrite = await section.findByRole('button', { name: 'Rewrite' });
+    // Write had the focus: Rewrite, a new button in the letter's actions, takes it (round 3).
+    expect(document.activeElement).toBe(rewrite);
     expect(section.queryByText('Writing your cover letter…')).toBeNull();
     expect(section.getByText(/^Written .+, from your base résumé\.$/)).toBeTruthy();
     // Said once ready (the letter shows outside the status region).
