@@ -1,4 +1,9 @@
-import { WEB_SCOPES, WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
+import {
+  groupsFromClaim,
+  PREMIUM_GROUP,
+  WEB_SCOPES,
+  WEB_SIGN_IN_CALLBACK_PATH,
+} from '@jobdeputy/shared/auth';
 import { readConfig } from '../config.ts';
 import { type Auth, AuthError, type FinishedSignIn, type SignInMode } from './types.ts';
 
@@ -131,6 +136,17 @@ export const amplifyAuth: Auth = {
       const name = (error as { name?: string } | null)?.name ?? '';
       if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession()) return null;
       throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
+    }
+  },
+  async tier() {
+    if (!hasStoredSession()) return 'free';
+    try {
+      const session = await within(configure().then(({ fetchAuthSession }) => fetchAuthSession()));
+      const groups = groupsFromClaim(session.tokens?.accessToken.payload['cognito:groups']);
+      return groups.includes(PREMIUM_GROUP) ? 'premium' : 'free';
+    } catch {
+      // Only for showing: a token that can't be read now shows the free tier, never an error.
+      return 'free';
     }
   },
   async signIn(mode: SignInMode) {

@@ -71,6 +71,19 @@ export const SCREENS: Screen[] = [
   // #52: Matches, where the app opens (empty, pointing to Search), and Search before any link.
   { name: 'jobs', path: '/', open: 'Get started free', still: true, steps: toJobs },
   { name: 'search', path: '/', open: 'Get started free', still: true, steps: toSearch },
+  // #153: the same page for the premium tier: Premium in the header, beside Sign out.
+  {
+    name: 'search-premium',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      // The test build's fake reads its tier from its storage (sessionStorage).
+      await page.evaluate(() => sessionStorage.setItem('fake:premium', '1'));
+      await toSearch(page);
+      await page.getByRole('banner').getByText('Premium').locator('visible=true').waitFor();
+    },
+  },
   // Search (#49 Find jobs): the deputy at work, done (its run in the history), a failed link.
   // Matches with the jobs a link found, and a job open in its pane.
   { name: 'jobs-working', path: '/', open: 'Get started free', still: true, steps: toJobsWorking },

@@ -277,6 +277,27 @@ describe('amplifyAuth', () => {
     await expect(auth.currentUser()).resolves.toBeNull();
   });
 
+  it('reads the tier from the access token’s groups, free whenever it can’t (#153)', async () => {
+    const auth = await load();
+    // Nobody signed in: free, and Amplify need not load.
+    await expect(auth.tier()).resolves.toBe('free');
+    expect(amplify.configure).not.toHaveBeenCalled();
+    localStorage.setItem('CognitoIdentityServiceProvider.client.LastAuthUser', 'abc');
+    const groups = (claim: unknown) => ({
+      tokens: { accessToken: { payload: { 'cognito:groups': claim } } },
+    });
+    amplify.fetchAuthSession.mockResolvedValue(groups(['premium']));
+    await expect(auth.tier()).resolves.toBe('premium');
+    amplify.fetchAuthSession.mockResolvedValue(groups(['beta']));
+    await expect(auth.tier()).resolves.toBe('free');
+    amplify.fetchAuthSession.mockResolvedValue({ tokens: undefined });
+    await expect(auth.tier()).resolves.toBe('free');
+    amplify.fetchAuthSession.mockRejectedValue(
+      Object.assign(new Error('x'), { name: 'NetworkError' }),
+    );
+    await expect(auth.tier()).resolves.toBe('free');
+  });
+
   it('signs out through Amplify (which goes on to managed login’s /logout), or says it could not', async () => {
     const auth = await load();
     amplify.signOut.mockResolvedValue(undefined);

@@ -23,6 +23,7 @@ export function createFakeAuth({
   storage = memoryStorage(),
   go = (url: string) => window.location.assign(url),
   signedInAs,
+  premium = false,
 }: {
   delay?: number;
   /** The test build passes sessionStorage; unit tests keep each fake's own. */
@@ -31,6 +32,8 @@ export function createFakeAuth({
   go?: (url: string) => void;
   /** Starts signed in as this person (unit tests). */
   signedInAs?: string;
+  /** #153: the person is in the `premium` group. */
+  premium?: boolean;
 } = {}): Auth {
   if (signedInAs) storage.setItem(SESSION_KEY, signedInAs);
   const settle = () => new Promise((resolve) => setTimeout(resolve, delay));
@@ -49,6 +52,12 @@ export function createFakeAuth({
     async accessToken() {
       const user = read(SESSION_KEY);
       return user ? `fake-token:${user}` : null;
+    },
+    async tier() {
+      // The test build turns it on with `fake:premium` = '1' in its storage (screenshots, e2e).
+      return (premium || storage.getItem('fake:premium') === '1') && read(SESSION_KEY)
+        ? 'premium'
+        : 'free';
     },
     async signIn(mode) {
       await settle();
