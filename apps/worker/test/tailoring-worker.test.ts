@@ -884,11 +884,8 @@ describe('tailoring worker: an edited version (#124)', () => {
   });
 
   it('counts unscored jobs only from the delivery that ended the run (#165)', async () => {
-    const ctx = setup(
-      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },
-      editedVersion(),
-    );
-    // Another delivery ended it first.
+    // A tailored run (not an edit, which is never counted), ended first by another delivery.
+    const ctx = setup();
     ctx.runs.finish.mockResolvedValue(false);
     const info = vi.spyOn(logger, 'info');
     try {

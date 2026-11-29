@@ -125,8 +125,9 @@ const letter = (run: Run) => run.doc.kind === 'cover_letter';
 type RunEndedExtra = {
   issueKinds?: Record<string, number>[];
   /**
-   * #165: how many of a ready version's jobs have no Résumé match (nothing in their posting
-   * counts toward one: copy `matchesPage.tailor.scoreNone`). A count only, logged only by the
+   * #165: how many of a ready tailored version's jobs have no Résumé match (copy
+   * `matchesPage.tailor.scoreNone`): an upper bound on postings with nothing to score, since a
+   * job whose keywords the model didn't return counts too. A count only, logged only by the
    * delivery that ended the run, so a retry or duplicate never counts a version twice.
    */
   jobsUnscored?: number;

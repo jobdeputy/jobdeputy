@@ -465,10 +465,11 @@ export const en = {
       scoreDash: '—',
       /** #165: nothing in the posting counts toward a match (no keywords, or only optional ones). */
       scoreNone: 'Not scored',
-      /** Why, in the pane: the posting gave nothing that counts toward a match. */
-      scoreNoKeywords: 'This posting lists nothing that counts toward a match.',
-      /** Why, in the pane: an edited version whose job's keywords had changed since. */
-      scoreStale: 'This edited version wasn’t scored for this job. Re-tailor to score it.',
+      /**
+       * In the pane, for any unscored job: true whatever the cause (no keywords read, an edit
+       * made after they changed, or none that count), which the score doesn't record (#165).
+       */
+      scoreNoKeywords: 'This version has no match score for this job.',
       /** With scoreNoKeywords, when the job has a Job fit. */
       scoreFitStill: 'Its Job fit still shows how well it suits you.',
       scoreNotYet: 'Tailor your résumé below to see it.',

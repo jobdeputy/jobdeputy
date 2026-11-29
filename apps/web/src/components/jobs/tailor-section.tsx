@@ -659,14 +659,12 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
               {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
             </p>
           )}
-          {/* Nothing to measure: neither ready nor short of it. #165: why (an edit made after the
-              job's keywords changed, or a posting with nothing that counts), and what still tells
-              how well it fits (when the job has a fit). */}
+          {/* Nothing to measure: neither ready nor short of it. #165: said plainly, with what
+              still tells how well it fits (when the job has a fit). */}
           {tailored === null ? (
             <p className="m-0 text-sm text-ink-soft">
-              {ready?.editedFrom
-                ? text.scoreStale
-                : `${text.scoreNoKeywords}${job.relevance ? ` ${text.scoreFitStill}` : ''}`}
+              {text.scoreNoKeywords}
+              {job.relevance ? ` ${text.scoreFitStill}` : ''}
             </p>
           ) : (
             <p

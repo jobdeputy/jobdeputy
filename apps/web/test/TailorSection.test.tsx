@@ -410,31 +410,6 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     expect(section.getByRole('button', { name: 'I have this: Terraform' })).toBeTruthy();
   });
 
-  it('says an edited version unscored for the job needs a Re-tailor, not that the posting lacks skills (#165)', async () => {
-    await setUp({
-      wrap: (api) => ({
-        ...api,
-        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
-          const answer = await api.request<T>(m, p, body);
-          if (m === 'GET' && p.startsWith('/me/tailorings?')) {
-            const list = answer as {
-              tailorings: { editedFrom?: string; scores?: { tailored: number | null }[] }[];
-            };
-            for (const t of list.tailorings) {
-              t.editedFrom = 'earlier-version';
-              for (const score of t.scores ?? []) score.tailored = null;
-            }
-          }
-          return answer;
-        },
-      }),
-    });
-    const section = await openSection(BACKEND);
-    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    await waitFor(() => expect(match().getByText(/wasn’t scored for this job/)).toBeTruthy());
-    expect(match().queryByText(/lists nothing that counts/)).toBeNull();
-  });
-
   it('says a job tailored with no keyword to count has nothing to score, in the table and the pane', async () => {
     await setUp({
       wrap: (api) => ({
@@ -465,7 +440,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     await waitFor(() => expect(match().getByText('Not scored')).toBeTruthy());
     // #165: and why, with what still tells the fit.
-    expect(match().getByText(/This posting lists nothing that counts toward a match/)).toBeTruthy();
+    expect(match().getByText(/This version has no match score for this job/)).toBeTruthy();
     expect(match().queryByText(/Below 80%/)).toBeNull();
     expect(match().queryByText(/Ready to apply/)).toBeNull();
   });
