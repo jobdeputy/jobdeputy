@@ -35,6 +35,8 @@ const ALL_UNREADABLE = Object.keys(DECLINED_VOLUNTARY) as (keyof VoluntaryAnswer
 export interface VoluntaryStore {
   /** Every answer `decline` (version 0) until the user saves. */
   get(userId: string): Promise<VoluntaryView>;
+  /** #118: the saved version (0: never saved), read without decrypting anything. */
+  version(userId: string): Promise<number>;
   save(
     userId: string,
     answers: VoluntaryAnswers,
@@ -49,6 +51,9 @@ export function kmsVoluntaryStore(
   keyArn: string,
 ): VoluntaryStore {
   return {
+    async version(userId) {
+      return (await repo.get(userId))?.version ?? 0;
+    },
     async get(userId) {
       const item = await repo.get(userId);
       if (!item) return { version: 0, ...DECLINED_VOLUNTARY };

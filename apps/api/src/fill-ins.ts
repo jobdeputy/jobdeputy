@@ -51,19 +51,36 @@ async function retried<T>(attempt: () => Promise<T>): Promise<T> {
 export async function fillIn(
   userId: string,
   input: FillIns,
-  deps: Pick<ProfileDeps, 'profiles' | 'applicants' | 'voluntary' | 'audit'>,
+  deps: Pick<ProfileDeps, 'profiles' | 'applicants' | 'voluntary' | 'audit' | 'cell'> & {
+    /** The account's email now (a profile save refreshes it, as the web app's does). */
+    email: () => Promise<string | undefined>;
+  },
 ): Promise<HttpResponse> {
   const sent = FILL_IN_FIELDS.filter((field) => valueAt(input, field) !== undefined);
   const saved = new Set<FillInField>();
+  const needsProfile = new Set<FillInField>();
+  const failed = new Set<FillInField>();
+  /** One part at a time: a part that fails is said as such, never the others' saves undone. */
+  async function part(fields: readonly FillInField[], run: () => Promise<void>) {
+    if (fields.length === 0) return;
+    try {
+      await run();
+    } catch {
+      for (const field of fields) if (!saved.has(field)) failed.add(field);
+    }
+  }
 
   // The profile: only once one is saved (it needs a name the form doesn't give it here).
   const profileFields = sent.filter(
     (field) => field === 'preferredName' || field.startsWith('links.'),
   );
-  if (profileFields.length > 0) {
-    await retried(async () => {
+  await part(profileFields, () =>
+    retried(async () => {
       const profile = await deps.profiles.get(userId);
-      if (!profile) return;
+      if (!profile) {
+        for (const field of profileFields) needsProfile.add(field);
+        return;
+      }
       const fields = fieldsOf(profile);
       const links = { ...((fields.links as Record<string, unknown> | undefined) ?? { other: [] }) };
       const now: FillInField[] = [];
@@ -82,9 +99,15 @@ export async function fillIn(
         }
       }
       if (now.length === 0) return;
+      const email = await deps.email();
       await deps.profiles.save(
         userId,
-        { ...fields, links } as Parameters<ProfileDeps['profiles']['save']>[1],
+        {
+          ...fields,
+          links,
+          ...(email ? { email } : {}),
+          homeCell: deps.cell,
+        } as Parameters<ProfileDeps['profiles']['save']>[1],
         profile.version,
         deps.audit(
           'profile.filled_in',
@@ -97,16 +120,16 @@ export async function fillIn(
         ),
       );
       for (const field of now) saved.add(field);
-    });
-  }
+    }),
+  );
 
   // The application answers: created when none are saved yet.
   const applicantFields = sent.filter(
     (field): field is 'pronouns' | 'willingToRelocate' | 'over18' =>
       field === 'pronouns' || field === 'willingToRelocate' || field === 'over18',
   );
-  if (applicantFields.length > 0) {
-    await retried(async () => {
+  await part(applicantFields, () =>
+    retried(async () => {
       const applicant = await deps.applicants.get(userId);
       const fields: Record<string, unknown> = applicant
         ? fieldsOf(applicant)
@@ -127,23 +150,26 @@ export async function fillIn(
         ),
       );
       for (const field of now) saved.add(field);
-    });
-  }
+    }),
+  );
 
   // Self-ID: only while the person never saved theirs (their own choice, even "decline", stays).
-  const voluntaryFields = sent.filter((field) => field.startsWith('voluntary.'));
-  if (voluntaryFields.length > 0 && input.voluntary) {
-    const chosen = input.voluntary;
-    await retried(async () => {
-      const current = await deps.voluntary.get(userId);
-      if (current.version !== 0) return;
-      const given = Object.fromEntries(
-        Object.entries(chosen).filter(([, value]) => value !== undefined),
-      ) as Partial<VoluntaryAnswers>;
-      const answers: VoluntaryAnswers = { ...DECLINED_VOLUNTARY, ...given };
+  // A "decline" is never saved as the person's answer (it would close self-ID to later forms).
+  const chosen = Object.fromEntries(
+    Object.entries(input.voluntary ?? {}).filter(
+      ([, value]) => value !== undefined && value !== 'decline',
+    ),
+  ) as Partial<VoluntaryAnswers>;
+  const voluntaryFields = sent.filter(
+    (field) => field.startsWith('voluntary.') && field.slice('voluntary.'.length) in chosen,
+  );
+  await part(voluntaryFields, () =>
+    retried(async () => {
+      // Only whether one was ever saved: nothing is decrypted to know.
+      if ((await deps.voluntary.version(userId)) !== 0) return;
       await deps.voluntary.save(
         userId,
-        answers,
+        { ...DECLINED_VOLUNTARY, ...chosen },
         0,
         // Never with which answers, nor their values (decision 0019).
         deps.audit(
@@ -154,12 +180,16 @@ export async function fillIn(
         ),
       );
       for (const field of voluntaryFields) saved.add(field);
-    });
-  }
+    }),
+  );
 
   const result: FillInsResult = {
     saved: sent.filter((field) => saved.has(field)),
-    kept: sent.filter((field) => !saved.has(field)),
+    kept: sent.filter(
+      (field) => !saved.has(field) && !needsProfile.has(field) && !failed.has(field),
+    ),
+    needsProfile: sent.filter((field) => needsProfile.has(field)),
+    failed: sent.filter((field) => failed.has(field)),
   };
   return json(200, result);
 }

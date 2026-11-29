@@ -218,7 +218,10 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
       case 'POST /me/profile/fill-ins': {
         const input = body(fillInsInput);
         if (!input.ok) return input.res;
-        return await fillIn(userId, input.data, deps);
+        return await fillIn(userId, input.data, {
+          ...deps,
+          email: () => deps.emailOf(caller.username),
+        });
       }
       // #119: never logged, audited only by how many.
       case 'GET /me/questions':

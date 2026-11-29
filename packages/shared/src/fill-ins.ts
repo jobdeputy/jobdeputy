@@ -59,8 +59,14 @@ export function valueAt(source: unknown, field: string): unknown {
     );
 }
 
-/** What a fill-in did: the details saved, and those kept as they were (or not saved). */
+/**
+ * What a fill-in did, by detail: saved; kept as the profile has it (or self-ID saved before, or
+ * a "decline", never saved as an answer); not saved because no profile is saved yet; or not
+ * saved because that part failed just now (trying again is safe: what was saved is then kept).
+ */
 export interface FillInsResult {
   saved: FillInField[];
   kept: FillInField[];
+  needsProfile: FillInField[];
+  failed: FillInField[];
 }

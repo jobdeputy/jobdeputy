@@ -63,6 +63,7 @@ function deps() {
     now: () => new Date('2026-11-28T12:00:00.000Z'),
     voluntary: {
       get: vi.fn(async () => ({ version: 0, ...DECLINED_VOLUNTARY })),
+      version: vi.fn(async () => 0),
       save: vi.fn(async (_u: string, a: object, v: number, _audit?: unknown) => ({
         ...a,
         version: v + 1,
@@ -903,6 +904,8 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     expect(JSON.parse(res.body)).toEqual({
       saved: ['preferredName', 'links.github', 'over18'],
       kept: ['links.linkedin', 'pronouns'],
+      needsProfile: [],
+      failed: [],
     });
     const [, fields, version, audit] = d.profiles.save.mock.calls[0] ?? [];
     expect(version).toBe(1);
@@ -914,6 +917,9 @@ describe('POST /me/profile/fill-ins (#118)', () => {
         github: 'https://github.com/ada',
         other: [],
       },
+      // Refreshed as the web app's save does.
+      email: 'a@example.com',
+      homeCell: 'iad',
     });
     expect(fields).not.toHaveProperty('userId');
     // Audited by which details, never their values.
@@ -924,7 +930,7 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     });
   });
 
-  it('keeps profile details when no profile is saved yet, but creates the application answers', async () => {
+  it('says profile details need a profile first, and still creates the application answers', async () => {
     const d = deps();
     const res = await route(
       event(
@@ -933,7 +939,12 @@ describe('POST /me/profile/fill-ins (#118)', () => {
       ),
       d,
     );
-    expect(JSON.parse(res.body)).toEqual({ saved: ['willingToRelocate'], kept: ['preferredName'] });
+    expect(JSON.parse(res.body)).toEqual({
+      saved: ['willingToRelocate'],
+      kept: [],
+      needsProfile: ['preferredName'],
+      failed: [],
+    });
     expect(d.profiles.save).not.toHaveBeenCalled();
     expect(d.applicants.save.mock.calls[0]?.slice(1, 3)).toEqual([
       { workAuthorization: [], workSetups: [], willingToRelocate: false },
@@ -947,19 +958,52 @@ describe('POST /me/profile/fill-ins (#118)', () => {
       event('POST /me/profile/fill-ins', json({ voluntary: { gender: 'female' } })),
       d,
     );
-    expect(JSON.parse(res.body)).toEqual({ saved: ['voluntary.gender'], kept: [] });
+    expect(JSON.parse(res.body)).toEqual({
+      saved: ['voluntary.gender'],
+      kept: [],
+      needsProfile: [],
+      failed: [],
+    });
+    // Nothing was decrypted to know it was never saved.
+    expect(d.voluntary.get).not.toHaveBeenCalled();
     const [, answers, version, audit] = d.voluntary.save.mock.calls[0] ?? [];
     expect(answers).toEqual({ ...DECLINED_VOLUNTARY, gender: 'female' });
     expect(version).toBe(0);
     expect(JSON.stringify(audit)).not.toContain('female');
     expect(JSON.stringify(audit)).not.toContain('gender');
     // Saved once: their own answers (even "decline") stay.
-    d.voluntary.get.mockResolvedValue({ version: 1, ...DECLINED_VOLUNTARY });
+    d.voluntary.version.mockResolvedValue(1);
     const again = await route(
       event('POST /me/profile/fill-ins', json({ voluntary: { race: 'asian' } })),
       d,
     );
-    expect(JSON.parse(again.body)).toEqual({ saved: [], kept: ['voluntary.race'] });
+    expect(JSON.parse(again.body)).toMatchObject({ saved: [], kept: ['voluntary.race'] });
+    // A "decline" is never saved as an answer (it would close self-ID to later forms).
+    d.voluntary.version.mockResolvedValue(0);
+    d.voluntary.save.mockClear();
+    const declined = await route(
+      event('POST /me/profile/fill-ins', json({ voluntary: { veteran: 'decline' } })),
+      d,
+    );
+    expect(JSON.parse(declined.body)).toMatchObject({ saved: [], kept: ['voluntary.veteran'] });
+    expect(d.voluntary.save).not.toHaveBeenCalled();
+  });
+
+  it('says a part that failed as failed, keeping what the others saved', async () => {
+    const d = deps();
+    d.profiles.get.mockResolvedValue(profile);
+    d.applicants.save.mockRejectedValue(new VersionConflictError(5));
+    const res = await route(
+      event('POST /me/profile/fill-ins', json({ preferredName: 'Addie', pronouns: 'they/them' })),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      saved: ['preferredName'],
+      kept: [],
+      needsProfile: [],
+      failed: ['pronouns'],
+    });
   });
 
   it('tries again over a save made meanwhile, and refuses an empty or odd body', async () => {
