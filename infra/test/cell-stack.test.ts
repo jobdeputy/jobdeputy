@@ -597,11 +597,8 @@ describe('least privilege (T04)', () => {
     // Usage: the day's count alone, never another allowance.
     const update = statements.find((st) => [st.Action].flat().includes('dynamodb:UpdateItem'));
     expect(JSON.stringify(update?.Resource)).toContain('UsageTable');
-    expect(
-      (update?.Condition as Record<string, Record<string, string[]>>)[
-        'ForAllValues:StringEquals'
-      ]?.['dynamodb:Attributes'],
-    ).toEqual([
+    const held = update?.Condition as Record<string, Record<string, string[]>> | undefined;
+    expect(held?.['ForAllValues:StringEquals']?.['dynamodb:Attributes']).toEqual([
       'userId',
       'sk',
       'reports',
