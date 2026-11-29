@@ -188,9 +188,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     const read = vi.spyOn(fake, 'request');
-    await choose(section, 'Download', 'PDF');
+    await choose(section, 'Download the résumé', 'PDF');
     await waitFor(() => expect(pressed).toEqual([expect.stringMatching(/^data:application\/pdf/)]));
-    await choose(section, 'Download', 'DOCX (Word)');
+    await choose(section, 'Download the résumé', 'DOCX (Word)');
     await waitFor(() => expect(pressed).toHaveLength(2));
     expect(pressed[1]).toMatch(/^data:application\/vnd\.openxmlformats/);
     expect(savedAs).toEqual(['Sam Example – Acme.pdf', 'Sam Example – Acme.docx']);
@@ -207,7 +207,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     });
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    await choose(section, 'Download', 'PDF');
+    await choose(section, 'Download the résumé', 'PDF');
     expect(await section.findByText('The download didn’t start. Try again.')).toBeTruthy();
     expect(pressed).toEqual([]);
   });
@@ -784,7 +784,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await match().findByText('86%');
     await choose(section, MORE, 'Re-tailor');
     await section.findByText('Tailoring your résumé for Acme…');
-    await choose(section, 'Download', 'PDF');
+    await choose(section, 'Download the résumé', 'PDF');
     await waitFor(() => expect(release).toBeDefined());
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
@@ -910,14 +910,19 @@ describe('the résumé card (#121 slice 3)', () => {
     for (const name of ['Edit', 'Re-tailor']) {
       const item = await screen.findByRole('menuitem', { name });
       expect(item.getAttribute('aria-disabled')).toBe('true');
-      // Why it waits: the status line.
+      // Why it waits: the status line. Not `disabled`, so the arrow keys still reach it.
       expect(item.getAttribute('aria-describedby')).toBe(status.id);
+      expect(item.hasAttribute('data-disabled')).toBe(false);
     }
+    // Chosen anyway: nothing opens, and the menu stays.
+    fireEvent.click(screen.getByRole('menuitem', { name: 'Edit' }));
+    expect(screen.queryByRole('dialog', { name: 'Edit your résumé for Acme' })).toBeNull();
+    expect(screen.getByRole('menuitem', { name: 'Re-tailor' })).toBeTruthy();
   });
 });
 
 describe('the skill gaps, collapsed (#121 slice 3, review round 1)', () => {
-  it('opens again when an I have this ends, so what it says is seen', async () => {
+  it('says what an I have this did outside the folded gaps, so it is seen', async () => {
     const { fake } = await setUp({ wrap: readyWith([], ['Kafka']) });
     await fake.request('PUT', '/me/profile', { version: 0, firstName: 'Sam', lastName: 'Example' });
     const section = await openSection(BACKEND);
@@ -929,10 +934,9 @@ describe('the skill gaps, collapsed (#121 slice 3, review round 1)', () => {
     // Closed while the add is on its way.
     fireEvent.click(summary);
     await waitFor(() => expect(details.open).toBe(false));
-    expect(
-      await section.findByText('Kafka was added to your profile. Re-tailor to use it.'),
-    ).toBeTruthy();
-    await waitFor(() => expect(details.open).toBe(true));
+    const said = await section.findByText('Kafka was added to your profile. Re-tailor to use it.');
+    expect(details.contains(said)).toBe(false);
+    expect(details.open).toBe(false);
   });
 });
 
@@ -945,7 +949,9 @@ describe('the Résumé match box (#121 slice 3, review round 1)', () => {
       })),
     });
     await openSection(BACKEND);
-    expect(match().getByText('No free runs left this month.')).toBeTruthy();
+    expect(
+      match().getByText('No free runs left this month. Your own AI key still works.'),
+    ).toBeTruthy();
   });
 
   it('says a re-tailor is at work, not to re-tailor, for a job the ready version missed', async () => {

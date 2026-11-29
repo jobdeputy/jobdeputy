@@ -69,14 +69,16 @@ export function TailorSection({
   const ids = { title: useId(), status: useId() };
   const company = companyName(job);
   const [starting, setStarting] = useState(false);
-  // Re-tailor's start, said in the status line on the shared loading timing (never a flash).
-  const startingShown = useDelayedPending(starting);
   const [refusal, setRefusal] = useState<Said | null>(null);
+  // Re-tailor's start, said in the status line on the shared loading timing (never a flash).
+  const startingShown = useDelayedPending(starting, { hideNow: refusal !== null });
   const versions = list.data?.tailorings ?? [];
   const newest = versions[0];
   const working = isTailoring(newest);
   const ready = versions.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
+  // Never beside a failure, or a refusal (its alert says it).
+  const startingSaid = startingShown && !!ready && !working && !failed && refusal === null;
 
   useEffect(() => {
     if (working) onWorking?.(job.companyKey);
@@ -166,7 +168,7 @@ export function TailorSection({
       <div
         id={ids.status}
         role="status"
-        className={working || failed || (startingShown && ready) ? 'grid gap-1' : 'sr-only'}
+        className={working || failed || startingSaid ? 'grid gap-1' : 'sr-only'}
       >
         {working && (
           <>
@@ -180,7 +182,7 @@ export function TailorSection({
           </>
         )}
         {/* Re-tailor is in the ⋯ menu, which has closed: its start is said here. */}
-        {!working && startingShown && ready && (
+        {startingSaid && (
           <p className="m-0 flex items-center gap-2 text-sm text-ink-soft">
             <Spinner />
             {text.startingLine}
@@ -343,8 +345,6 @@ function ReadyVersion({
   const score = version.scores?.find((s) => s.jobId === job.jobId);
   const downloads = useDownloads(version);
   const gaps = score ? score.missingProven.length + score.missingUnproven.length : 0;
-  // Opened again when an I have this ends, so what it says (added, or why not) is seen.
-  const [gapsOpen, setGapsOpen] = useState(false);
   return (
     <div className="grid gap-4">
       {version.coverage !== undefined && version.coverage < COVERAGE_WARNING && (
@@ -368,47 +368,66 @@ function ReadyVersion({
         </div>
         <Alert said={downloads.said} />
       </div>
-      {score && gaps > 0 && (
-        <details
-          open={gapsOpen}
-          onToggle={(event) => setGapsOpen(event.currentTarget.open)}
-          className="group rounded-[14px] border border-line"
-        >
-          <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-[14px] px-3 py-2 text-sm font-[650] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
-            <span
-              aria-hidden="true"
-              className="text-ink-soft transition-transform duration-180 group-open:rotate-90 motion-reduce:transition-none"
-            >
-              ▸
-            </span>
-            <span>{gaps === 1 ? text.gapsOne : fill(text.gaps, { count: String(gaps) })}</span>
-          </summary>
-          <div className="grid gap-4 px-3 pt-1 pb-3">
-            <p className="m-0 text-sm text-muted-foreground">{text.gapsLine}</p>
-            {score.missingProven.length > 0 && (
-              <div className="grid gap-2">
-                <h4 className="m-0 text-sm font-[700]">{text.missingProven}</h4>
-                <Chips items={score.missingProven}>
-                  {(keyword) => (
-                    <li key={keyword} className={CHIP_CLASS}>
-                      {keyword}
-                    </li>
-                  )}
-                </Chips>
-              </div>
+      {score &&
+        gaps > 0 &&
+        (score.missingUnproven.length > 0 ? (
+          // What an I have this says (added, or why not) sits under the collapsible part, so it
+          // is seen and read out even if the user folds it meanwhile.
+          <MissingSkills
+            key={version.documentId}
+            keywords={score.missingUnproven}
+            working={working}
+            frame={(unproven) => (
+              <Gaps count={gaps} proven={score.missingProven}>
+                {unproven}
+              </Gaps>
             )}
-            {score.missingUnproven.length > 0 && (
-              <MissingSkills
-                key={version.documentId}
-                keywords={score.missingUnproven}
-                working={working}
-                onResult={() => setGapsOpen(true)}
-              />
-            )}
-          </div>
-        </details>
-      )}
+          />
+        ) : (
+          <Gaps count={gaps} proven={score.missingProven} />
+        ))}
     </div>
+  );
+}
+
+/** The skill gaps, collapsed under one line: the keywords the résumé backs, then `children`. */
+function Gaps({
+  count,
+  proven,
+  children,
+}: {
+  count: number;
+  proven: string[];
+  children?: ReactNode;
+}) {
+  return (
+    <details className="group rounded-[14px] border border-line">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-[14px] px-3 py-2 text-sm font-[650] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <span
+          aria-hidden="true"
+          className="text-ink-soft transition-transform duration-180 group-open:rotate-90 motion-reduce:transition-none"
+        >
+          ▸
+        </span>
+        <span>{count === 1 ? text.gapsOne : fill(text.gaps, { count: String(count) })}</span>
+      </summary>
+      <div className="grid gap-4 px-3 pt-1 pb-3">
+        <p className="m-0 text-sm text-muted-foreground">{text.gapsLine}</p>
+        {proven.length > 0 && (
+          <div className="grid gap-2">
+            <h4 className="m-0 text-sm font-[700]">{text.missingProven}</h4>
+            <Chips items={proven}>
+              {(keyword) => (
+                <li key={keyword} className={CHIP_CLASS}>
+                  {keyword}
+                </li>
+              )}
+            </Chips>
+          </div>
+        )}
+        {children}
+      </div>
+    </details>
   );
 }
 
@@ -447,7 +466,13 @@ function DownloadMenu({ state }: { state: DownloadsState }) {
     // Not modal: the sheet under it stays as it is (no second focus trap or scroll lock).
     <DropdownMenu modal={false}>
       <DropdownMenuTrigger asChild>
-        <Button variant="outline" pending={getting !== null} pendingLabel={text.downloading}>
+        <Button
+          variant="outline"
+          pending={getting !== null}
+          pendingLabel={text.downloading}
+          // Named apart from the cover letter's Download in the same pane (visible words first).
+          aria-label={getting === null ? text.downloadName : undefined}
+        >
           {text.download}
           <span aria-hidden="true" className="text-xs text-ink-soft">
             ▾
@@ -500,10 +525,16 @@ function MoreMenu({
           }}
         >
           <DropdownMenuItem
-            disabled={busy}
+            // Not `disabled`: Radix would skip it, so why it waits would never be read.
+            aria-disabled={busy || undefined}
+            data-unavailable={busy || undefined}
             // Why it waits: the section's status line (a run at work, or starting).
             aria-describedby={busy ? statusId : undefined}
-            onSelect={() => {
+            onSelect={(event) => {
+              if (busy) {
+                event.preventDefault();
+                return;
+              }
               toDialog.current = true;
               setEditing(true);
             }}
@@ -511,9 +542,16 @@ function MoreMenu({
             {text.editItem}
           </DropdownMenuItem>
           <DropdownMenuItem
-            disabled={busy}
+            aria-disabled={busy || undefined}
+            data-unavailable={busy || undefined}
             aria-describedby={busy ? statusId : undefined}
-            onSelect={onRetailor}
+            onSelect={(event) => {
+              if (busy) {
+                event.preventDefault();
+                return;
+              }
+              onRetailor();
+            }}
           >
             {text.again}
           </DropdownMenuItem>
@@ -611,12 +649,12 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
 function MissingSkills({
   keywords,
   working,
-  onResult,
+  frame,
 }: {
   keywords: string[];
   working: boolean;
-  /** An I have this ended (added, or refused): its words are about to show. */
-  onResult: () => void;
+  /** #121: what holds the list (the collapsible gaps); what an add says follows it, outside. */
+  frame: (list: ReactNode) => ReactNode;
 }) {
   const api = useApi();
   const queries = useQueryClient();
@@ -640,50 +678,54 @@ function MissingSkills({
       await addSkill(api, skill);
       setAdded((was) => new Set(was).add(skill));
       setDone(fill(text.added, { skill }));
-      onResult();
       void queries.invalidateQueries({ queryKey: ['profile'] });
     } catch (error) {
       setDone(null);
       setSaid((was) => ({ ...skillRefusal(error, skill), count: (was?.count ?? 0) + 1 }));
-      onResult();
     } finally {
       setAdding(null);
     }
   }
   return (
     <div className="grid gap-2">
-      <h4 className="m-0 text-sm font-[700]">{text.missingUnproven}</h4>
-      <p id={lineId} className="m-0 text-sm text-muted-foreground">
-        {text.missingUnprovenLine}
-      </p>
-      {/* #121: chips, not a row each, so a long posting's list stays short. */}
-      <Chips items={keywords}>
-        {(skill) => (
-          <li
-            key={skill}
-            className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-paper py-1 ps-3 pe-1"
-          >
-            <span className="text-[0.8125rem] font-[650] [overflow-wrap:anywhere]">{skill}</span>
-            {added(skill) ? (
-              <span className="pe-2 text-[0.8125rem] font-[650] text-green-ink">
-                {text.addedShort}
-              </span>
-            ) : (
-              <Button
-                variant="outline"
-                pending={adding === skill}
-                pendingLabel={text.adding}
-                aria-disabled={(adding !== null && adding !== skill) || undefined}
-                aria-describedby={lineId}
-                aria-label={fill(text.haveName, { skill })}
-                onClick={() => void have(skill)}
+      {frame(
+        <div className="grid gap-2">
+          <h4 className="m-0 text-sm font-[700]">{text.missingUnproven}</h4>
+          <p id={lineId} className="m-0 text-sm text-muted-foreground">
+            {text.missingUnprovenLine}
+          </p>
+          {/* #121: chips, not a row each, so a long posting's list stays short. */}
+          <Chips items={keywords}>
+            {(skill) => (
+              <li
+                key={skill}
+                className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-paper py-1 ps-3 pe-1"
               >
-                {text.have}
-              </Button>
+                <span className="text-[0.8125rem] font-[650] [overflow-wrap:anywhere]">
+                  {skill}
+                </span>
+                {added(skill) ? (
+                  <span className="pe-2 text-[0.8125rem] font-[650] text-green-ink">
+                    {text.addedShort}
+                  </span>
+                ) : (
+                  <Button
+                    variant="outline"
+                    pending={adding === skill}
+                    pendingLabel={text.adding}
+                    aria-disabled={(adding !== null && adding !== skill) || undefined}
+                    aria-describedby={lineId}
+                    aria-label={fill(text.haveName, { skill })}
+                    onClick={() => void have(skill)}
+                  >
+                    {text.have}
+                  </Button>
+                )}
+              </li>
             )}
-          </li>
-        )}
-      </Chips>
+          </Chips>
+        </div>,
+      )}
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
       <p role="status" className={done && !working ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
         {working ? '' : (done ?? '')}

@@ -43,7 +43,7 @@ function DropdownMenuItem({
       data-slot="dropdown-menu-item"
       className={cn(
         // At least 40px tall, as every button, so it is easy to tap on a phone.
-        'flex min-h-10 cursor-pointer items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-[620] outline-none select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-highlighted:bg-green-wash data-highlighted:text-ink',
+        'flex min-h-10 cursor-pointer items-center gap-2 rounded-[10px] px-3 py-2 text-sm font-[620] outline-none select-none data-disabled:cursor-not-allowed data-disabled:opacity-50 data-unavailable:cursor-not-allowed data-unavailable:opacity-50 data-highlighted:bg-green-wash data-highlighted:text-ink',
         className,
       )}
       {...props}

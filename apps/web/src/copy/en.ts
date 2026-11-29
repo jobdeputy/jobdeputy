@@ -451,7 +451,7 @@ export const en = {
       scoreNone: 'No keywords to score',
       scoreNotYet: 'Tailor your résumé below to see it.',
       scoreWorking: 'Tailoring…',
-      scoreNoRuns: 'No free runs left this month.',
+      scoreNoRuns: 'No free runs left this month. Your own AI key still works.',
       scoreFailed: 'Not read yet.',
       base: 'Base résumé {score}%',
       baseNone: 'Base résumé not scored',
@@ -467,6 +467,8 @@ export const en = {
       showFewer: 'Show fewer',
       /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
       download: 'Download',
+      /** The menu's name: the visible word first, then what it saves. */
+      downloadName: 'Download the résumé',
       pdf: 'PDF',
       docx: 'DOCX (Word)',
       moreName: 'More for this résumé',
