@@ -15,12 +15,13 @@ export function PageIntro({
   compact = false,
 }: {
   id: string;
-  /** Not drawn when `compact`. */
-  eyebrow?: string;
   title: string;
   intro: string;
-  compact?: boolean;
-}) {
+} & (
+  | { eyebrow: string; compact?: false }
+  // Compact: no eyebrow (the jobs tabs, where the tab names the page).
+  | { eyebrow?: never; compact: true }
+)) {
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => {
     heading.current?.focus();

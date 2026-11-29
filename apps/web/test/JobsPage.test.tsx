@@ -59,6 +59,8 @@ async function renderPage(api: FakeApi = heldApi()) {
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+  // #121: Search draws once its first answer says which header it has.
+  await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' });
   return { api, queries, invalidate };
 }
 
@@ -778,8 +780,10 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
     await renderPage(api);
     // The tab already names Matches.
     expect(eyebrowOf('The best jobs at each company.')).toBeUndefined();
-    // Search, with no run yet: the large welcome, its eyebrow first.
-    await waitFor(() => expect(eyebrowOf('Point your deputy at a company.')).toBe('Search'));
+    // Search, with no run yet: the large welcome from its first draw (the page waits for the
+    // answer rather than drawing compact, then growing).
+    await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' });
+    expect(eyebrowOf('Point your deputy at a company.')).toBe('Search');
     // Find jobs says what it takes once (the page's line and the field's hint), not a third time.
     expect(screen.queryByText(/careers page or job board/)).toBeNull();
     // A first search: no jump under the pointer; it stays until the next visit.
@@ -793,6 +797,7 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
     const api = heldApi();
     await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
     await renderPage(api);
+    await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' });
     expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
     await screen.findByRole('table', { name: 'Your searches' });
     expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
