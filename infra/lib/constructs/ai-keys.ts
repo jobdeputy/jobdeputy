@@ -140,7 +140,6 @@ export class AiKeys extends Construct {
     });
   }
 
-  /** T08d: lets a worker decrypt keys, only with the user and provider as encryption context. */
   /**
    * #122 (decision 0023): whether a user's key works, and nothing else of it
    * (`AiKeyRepository.status`). Only a Query that sets Select to SPECIFIC_ATTRIBUTES
@@ -162,6 +161,7 @@ export class AiKeys extends Construct {
     );
   }
 
+  /** T08d: lets a worker decrypt keys, only with the user and provider as encryption context. */
   grantDecrypt(fn: IFunction): void {
     fn.addToRolePolicy(this.kmsStatement('kms:Decrypt'));
   }

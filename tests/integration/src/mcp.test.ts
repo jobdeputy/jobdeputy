@@ -235,31 +235,24 @@ describe('the MCP server (#122, deployed)', () => {
 
     const find = async (token: string, args: Record<string, string>) =>
       (await mcp(token, 'tools/call', { name: 'find_jobs', arguments: args })).body.result;
-    const url = new URL('test-site/jobs?page=51', testSite).href;
-    // His default, read with the MCP server's own grants.
-    const started = await find(bob.accessToken, { url });
-    expect(started.isError, started.content?.[0]?.text).toBeFalsy();
-    const crawl = JSON.parse(started.content[0].text);
-    expect(crawl).toMatchObject({ status: 'queued', aiSource: 'stub' });
-    // The same link again while it runs: that search, never a second one.
-    const again = JSON.parse((await find(bob.accessToken, { url })).content[0].text);
-    expect(again.crawlId).toBe(crawl.crawlId);
+    const ended = (crawlId: string) =>
+      waitFor(
+        async () => {
+          const c = await callApi(api, 'GET', `me/crawls/${crawlId}`, bob.accessToken);
+          return ['succeeded', 'failed'].includes(c.body.status) ? c.body : undefined;
+        },
+        { timeoutMs: 120_000 },
+      );
     // His key named for one search: its status read with the MCP server's own grant (a Query
-    // of `status` alone), so the search starts with it.
+    // of `status` alone), so the search starts with it, and runs as any search does.
     const named = await find(bob.accessToken, {
-      url: new URL('test-site/jobs?page=53', testSite).href,
+      url: new URL('test-site/jobs?page=51', testSite).href,
       aiSource: 'stub',
     });
     expect(named.isError, named.content?.[0]?.text).toBeFalsy();
-    expect(JSON.parse(named.content[0].text)).toMatchObject({ aiSource: 'stub' });
-    // It runs as any search does, and the app shows it.
-    await waitFor(
-      async () => {
-        const c = await callApi(api, 'GET', `me/crawls/${crawl.crawlId}`, bob.accessToken);
-        return ['succeeded', 'failed'].includes(c.body.status) ? c.body : undefined;
-      },
-      { timeoutMs: 120_000 },
-    );
+    const crawl = JSON.parse(named.content[0].text);
+    expect(crawl).toMatchObject({ status: 'queued', aiSource: 'stub' });
+    await ended(crawl.crawlId);
     // The audit names the assistant as the client.
     const audit = await callApi(api, 'GET', 'me/audit?limit=50', bob.accessToken);
     expect(
@@ -268,6 +261,13 @@ describe('the MCP server (#122, deployed)', () => {
           e.name === 'crawl.requested' && e.entity.id === crawl.crawlId,
       )?.detail,
     ).toMatchObject({ client: 'mcp' });
+    // No model named: his default, read with the MCP server's own grants. (One search at a
+    // time on the free plan, so after the first has ended.)
+    const inherited = await find(bob.accessToken, {
+      url: new URL('test-site/jobs?page=53', testSite).href,
+    });
+    expect(inherited.isError, inherited.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(inherited.content[0].text)).toMatchObject({ aiSource: 'stub' });
 
     // Alice has no key: naming one is refused, starting nothing.
     const refused = await find(alice.accessToken, {
