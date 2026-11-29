@@ -33,17 +33,18 @@ const text = copy.matchesPage.letter;
 const shared = copy.matchesPage.tailor;
 
 /**
- * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter for this job", below the
- * résumé. Write cover letter starts one run (1 free run, shared with tailoring); a run at work is
- * followed every 5 s. A ready letter has Preview (a dialog laid out as its files), Copy text (the
- * body, for a form's box), the PDF and DOCX downloads (their 5-minute links read on the click),
- * and Rewrite. The newest ready letter stays shown while a rewrite works.
+ * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter", below the résumé. Until one
+ * is written, one line (#121 slice 4): optional, or no free runs left, and Write cover letter,
+ * which starts one run (1 free run, shared with tailoring); a run at work is followed every 5 s.
+ * A ready letter has Preview (a dialog laid out as its files), Copy text (the body, for a form's
+ * box), a Download menu (PDF, DOCX; their 5-minute links read on the click), and Rewrite. The
+ * newest ready letter stays shown while a rewrite works.
  */
 export function CoverLetterSection({ job }: { job: JobSummary }) {
   const api = useApi();
   const queries = useQueryClient();
   const list = useCoverLetters(job.jobId);
-  const ids = { title: useId(), status: useId(), tailoring: useId() };
+  const ids = { title: useId(), status: useId(), tailoring: useId(), none: useId() };
   // The company's résumé being tailored now (the section above's list, shared): a letter asked
   // for meanwhile is written from the résumé ready before it.
   const tailoring = isTailoring(useTailorings(job.companyKey).data?.tailorings[0]);
@@ -55,6 +56,9 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
   const working = isWriting(newest);
   const ready = letters.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
+  // The free runs used up: said by Write (a run with the user's own AI key still starts).
+  const allowance = list.data?.allowance;
+  const noRuns = allowance !== undefined && allowance.used >= allowance.perMonth;
 
   // A run seen at work here that ends ready is said (the letter shows outside the status region).
   // Seen only from the first read after the section opens: a cached list from before (the pane
@@ -138,7 +142,9 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       pendingLabel={text.starting}
       aria-disabled={working || undefined}
       data-unavailable={working || undefined}
-      aria-describedby={working ? ids.status : tailoring ? ids.tailoring : undefined}
+      aria-describedby={
+        working ? ids.status : tailoring ? ids.tailoring : !ready && noRuns ? ids.none : undefined
+      }
       onClick={() => {
         if (!working) void start();
       }}
@@ -151,7 +157,12 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="grid gap-1">
           <Heading id={ids.title} />
-          {!ready && !working && <p className="m-0 text-sm text-muted-foreground">{text.none}</p>}
+          {/* A failed run says so below; this line would read as nothing tried. */}
+          {!ready && !working && (noRuns || !failed) && (
+            <p id={ids.none} className="m-0 text-sm text-muted-foreground">
+              {noRuns ? text.noRuns : text.none}
+            </p>
+          )}
         </div>
         {!ready && write}
       </div>
@@ -371,8 +382,9 @@ function Actions({
                 variant="outline"
                 pending={getting !== null}
                 pendingLabel={shared.downloading}
-                // Named apart from the résumé's Download in the same pane (visible words first).
-                aria-label={text.downloadName}
+                // Named apart from the résumé's Download in the same pane; while pending, by the
+                // "Preparing…" it shows (a spoken name holds the words seen).
+                aria-label={getting !== null ? undefined : text.downloadName}
               >
                 {shared.download}
                 <span aria-hidden="true" className="text-xs text-ink-soft">

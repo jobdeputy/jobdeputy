@@ -201,6 +201,28 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     ).toHaveLength(2);
   });
 
+  it('names a pending Download by the words it shows (review, #121 slice 4)', async () => {
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    await setUp({
+      wrap: answering('GET', '/me/tailorings/', async () => {
+        await held;
+        throw new ApiError('server', { status: 500 });
+      }),
+    });
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    const trigger = await section.findByRole('button', { name: 'Download the résumé' });
+    await choose(section, 'Download the résumé', 'PDF');
+    // While its link is read, the label goes: the name is the "Preparing…" seen.
+    await waitFor(() => expect(trigger.getAttribute('aria-label')).toBeNull());
+    answer?.();
+    await section.findByText('The download didn’t start. Try again.');
+    expect(trigger.getAttribute('aria-label')).toBe('Download the résumé');
+  });
+
   it('says when a download could not start', async () => {
     await setUp({
       wrap: answering('GET', '/me/tailorings/', () => {

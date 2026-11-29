@@ -461,8 +461,36 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     const section = await openSection();
     expect(section.getByText('This cover letter wasn’t written.')).toBeTruthy();
     expect(section.getByText(/Every draft said something your résumé does not show/)).toBeTruthy();
+    const write = section.getByRole('button', { name: 'Write cover letter' });
+    expect(write.getAttribute('aria-disabled')).toBeNull();
+    // The month's runs are used: said by Write, which still starts a run on the user's own key.
+    const noRuns = section.getByText(
+      'Optional. No free runs left this month, unless you use your own AI key.',
+    );
+    expect(write.getAttribute('aria-describedby')).toBe(noRuns.id);
+  });
+
+  it('a failed run with runs left drops "Not written yet" (review round 1, #121 slice 4)', async () => {
+    await setUp({
+      wrap: answering('GET', '/me/cover-letters?', () => ({
+        coverLetters: [
+          {
+            documentId: '1'.padStart(26, '0'),
+            jobId: 'x',
+            companyKey: 'greenhouse:acme',
+            status: 'failed',
+            error: 'no_honest_draft',
+            createdAt: '2026-11-25T14:00:00.000Z',
+          },
+        ],
+        allowance: { used: 1, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+      })),
+    });
+    const section = await openSection();
+    expect(section.getByText('This cover letter wasn’t written.')).toBeTruthy();
+    expect(section.queryByText('Optional. Not written yet.')).toBeNull();
     expect(
-      section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-disabled'),
+      section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-describedby'),
     ).toBeNull();
   });
 
@@ -505,6 +533,22 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     await waitFor(() => expect(section.queryByText('Writing your cover letter…')).toBeNull());
     expect(await pane().findByText(/8 of 10 free runs left/)).toBeTruthy();
   });
+
+  it('says the free runs left from the letters when the résumés didn’t load (#121 slice 4)', async () => {
+    await setUp({
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          if (m === 'GET' && p.startsWith('/me/tailorings?')) {
+            throw new ApiError('server', { status: 500 });
+          }
+          return api.request<T>(m, p, body);
+        },
+      }),
+    });
+    await openSection();
+    expect(await pane().findByText(/10 of 10 free runs left this month/)).toBeTruthy();
+  });
 });
 
 /**
@@ -519,22 +563,6 @@ function heldLetterRead() {
   const reads = letterReads(async (read) => {
     await opened;
     return read();
-
-    it('says the free runs left from the letters when the résumés didn’t load (#121 slice 4)', async () => {
-      await setUp({
-        wrap: (api) => ({
-          ...api,
-          async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
-            if (m === 'GET' && p.startsWith('/me/tailorings?')) {
-              throw new ApiError('server', { status: 500 });
-            }
-            return api.request<T>(m, p, body);
-          },
-        }),
-      });
-      await openSection();
-      expect(await pane().findByText(/10 of 10 free runs left this month/)).toBeTruthy();
-    });
   });
   return {
     wrap: reads.wrap,

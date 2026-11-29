@@ -1,6 +1,6 @@
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
-import { isLong, postedDay, whereText } from '@/components/jobs/job-text.ts';
+import { postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -207,29 +207,53 @@ export function JobPreview({
 /** The posting's own words: plain text as text (never markup), its lines kept. */
 function Posting({ job }: { job: Job }) {
   const [whole, setWhole] = useState(false);
+  // #121: shown to 10 lines; the toggle only when that really hides some (measured as drawn,
+  // so the sheet's width counts), checked again when the width changes.
+  const [cut, setCut] = useState(false);
+  const words = useRef<HTMLParagraphElement>(null);
+  // Set by Show less: once drawn shorter, the posting's start is brought into view.
+  const back = useRef(false);
   const id = useId();
-  if (job.description === undefined) {
+  const description = job.description;
+  useLayoutEffect(() => {
+    const shown = words.current;
+    if (!shown || whole || description === undefined) return;
+    if (back.current) {
+      back.current = false;
+      shown.scrollIntoView?.({ block: 'nearest' });
+    }
+    const check = () => setCut(shown.scrollHeight > shown.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(check);
+    watch.observe(shown);
+    return () => watch.disconnect();
+  }, [whole, description]);
+  if (description === undefined) {
     return <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>;
   }
-  // #121: a long posting shows its first lines (the steps above stay near), the rest on request.
-  const long = isLong(job.description);
   return (
     <div className="grid justify-items-start gap-2">
       <p
         id={id}
+        ref={words}
         className={cn(
           'm-0 text-sm whitespace-pre-line text-ink-soft [overflow-wrap:anywhere]',
-          long && !whole && 'line-clamp-10',
+          !whole && 'line-clamp-10',
         )}
       >
-        {job.description}
+        {description}
       </p>
-      {long && (
+      {(cut || whole) && (
         <button
           type="button"
           aria-expanded={whole}
           aria-controls={id}
-          onClick={() => setWhole((was) => !was)}
+          onClick={() => {
+            // Shown less: back to the posting's start, not left far below it.
+            back.current = whole;
+            setWhole((was) => !was);
+          }}
           className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
           {whole ? text.postingLess : text.postingMore}

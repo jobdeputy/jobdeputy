@@ -585,6 +585,8 @@ export const en = {
       title: 'Cover letter',
       /** #121: one line until a letter is written (optional; the free runs are said once, at the foot). */
       none: 'Optional. Not written yet.',
+      /** In its place when the month's free runs are used. */
+      noRuns: 'Optional. No free runs left this month, unless you use your own AI key.',
       start: 'Write cover letter',
       again: 'Rewrite',
       starting: 'Starting…',
