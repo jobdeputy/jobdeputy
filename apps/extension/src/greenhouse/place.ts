@@ -35,7 +35,7 @@ const MORE_PLACES = /^(?:\s*(?:,|\/)\s*[a-z]|\s+or\s+(?!(?:are|would|willing|ope
  * add nothing.
  */
 const MORE_ASKED =
-  /^\s+(?:and|while|with|but|plus)\b|^\s+(?:for|at)\s+(?!(?:this|the) (?:role|position|job|opportunity)\b|(?:the |this )?(?:time|moment)\b|present\b)/;
+  /^\s+(?:and|while|with|but|plus)\b|^\s+(?:for|at)\s+(?!(?:this|the) (?:role|position|job|opportunity)\b|(?:the |this )?(?:present )?(?:time|moment)\b|present\b)/;
 
 function placeAfter(label: string, lead: RegExp): string | null | undefined {
   const match = new RegExp(`${lead.source} ${PLACE}`).exec(label);
@@ -60,7 +60,11 @@ export function placeQuestion(label: string): PlaceQuestion | null {
   const toPlace = placeAfter(label, /\b(?:relocat\w*|move|moving) to/);
   // A list of places, or a place this can't read: the person answers. An "are you there?" that
   // can't be read is never judged against the place they'd move to.
-  if (inPlace === null || toPlace === null || (where && inPlace === undefined)) return null;
+  // "located in, or willing to relocate to, X?": no place after "in" at all, so X is both.
+  const inOr = new RegExp(`${ASKS_WHERE.source}\\s*,?\\s*or\\b`).test(label);
+  if (inPlace === null || toPlace === null || (where && inPlace === undefined && !inOr)) {
+    return null;
+  }
   const place = inPlace ?? toPlace;
   if (!place) return null;
   return { place, where, relocate };
@@ -121,7 +125,6 @@ const US_STATES: Record<string, string> = {
   WY: 'wyoming',
 };
 
-/** How forms name a country, by its code (beyond its English name). */
 /**
  * Other names forms use for a country here, beyond its English name (Intl). Never "america"
  * (some forms mean the Americas), nor England, Scotland or Wales (only part of the UK).
@@ -147,6 +150,11 @@ function countryOf(named: string): string | undefined {
     }
     for (const [code, names] of Object.entries(COUNTRY_ALIASES)) {
       for (const name of names) countries.set(name, code);
+    }
+    // Groupings that aren't countries (Intl names them too).
+    for (const code of ['EU', 'EZ', 'UN', 'QO', 'ZZ', 'XA', 'XB']) {
+      const name = display.of(code);
+      if (name) countries.delete(clean(name));
     }
     // Names that are also US states, or only part of a country: never a country here.
     for (const name of ['georgia', 'england', 'scotland', 'wales', 'northern ireland']) {

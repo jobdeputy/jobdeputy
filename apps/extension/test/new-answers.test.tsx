@@ -394,6 +394,13 @@ describe('profile details from a form (#118)', () => {
       field: 'willingToRelocate',
       value: true,
     });
+    // #159: "another city" or "a different state" is still the general willingness.
+    expect(
+      profileDetailOf(q('question_10', 'Are you willing to relocate to another city?'), 'Yes'),
+    ).toEqual({
+      field: 'willingToRelocate',
+      value: true,
+    });
     // #159: moving to one named place is not the general willingness.
     expect(
       profileDetailOf(q('question_9', 'Would you be willing to relocate to Austin, TX?'), 'No'),

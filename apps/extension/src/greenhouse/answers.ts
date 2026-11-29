@@ -186,7 +186,7 @@ const HEARD: Record<string, RegExp> = {
 
 /** #159: a question about help with a move, not willingness to make one. */
 const NEEDS_HELP =
-  /\b(require|need|expect|request|want|looking for)\b[^?]{0,40}(assistance|\bpackage|stipend|reimburs|\bsupport\b|\bhelp\b)|\b(will|would|do) (you|the company) (cover|pay)\b/;
+  /\b(requir\w*|need\w*|expect\w*|request\w*|want\w*|seek\w*|looking for|like|interested in|anticipat\w*)\b[^?]{0,40}(assistance|\bpackage|stipend|reimburs|\bsupport\b|\bhelp\b)|(assistance|\bpackage|stipend|\bsupport)\b[^?]{0,20}\b(required|needed|requested)\b|\b(will|would|do) (you|the company) (cover|pay)\b/;
 
 /**
  * #159: the rule that answers a label: the first that names it, the place rule only for a place
@@ -196,14 +196,21 @@ function ruleFor(label: string) {
   // A location question that mentions sponsorship only in passing ("Are you located in the US?
   // (We can't sponsor visas)") is about the location.
   const aboutWhere =
-    ASKS_WHERE.test(label) && !ASKS_AUTHORIZED.test(label) && !ASKS_NEED.test(label);
+    ASKS_WHERE.test(label) &&
+    !ASKS_AUTHORIZED.test(label) &&
+    !ASKS_NEED.test(label) &&
+    placeAnswers(label);
   return RULES.find(({ asks, want }) => {
     if (!asks.test(label)) return false;
     if (want === authorizationWant && aboutWhere) return false;
-    if (want !== placeWant) return true;
-    const asked = placeQuestion(label);
-    return asked !== null && knownPlace(asked.place);
+    return want !== placeWant || placeAnswers(label);
   });
+}
+
+/** #159: whether the place rule can answer a label: a place it knows, read as one. */
+function placeAnswers(label: string): boolean {
+  const asked = placeQuestion(label);
+  return asked !== null && knownPlace(asked.place);
 }
 
 /** #159: each "how did you hear" answer as typed into a text box (none for a referral). */
@@ -391,7 +398,7 @@ const RULES: {
       // #159: a text box gets the source in words (a referral names a person: the job's own),
       // never a follow-up box ("If Other, please specify").
       if (
-        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|please (provide|enter|share|include)|\burl\b|\blink\b|\bdetails?\b|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
+        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\burl\b|\blink\b|(please (provide|enter|share|include)|\bdetails?\b)[^?]*\b(if|other|referr\w*)\b|\b(if|other|referr\w*)\b[^?]*(please (provide|enter|share|include)|\bdetails?\b)|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
           label,
         )
       ) {
@@ -559,7 +566,7 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   // Moving to one named place ("relocate to Austin, TX?") is not the general willingness.
   if (
     rule.detail.field === 'willingToRelocate' &&
-    /\b(relocat\w*|move|moving) to (?!(one of |any of )?(our|an?|the company'?s?) (offices?|locations?|sites?|hubs?)\b)[a-z]/.test(
+    /\b(relocat\w*|move|moving) to (?!(one of |any of )?(our|an?|the company'?s?) (offices?|locations?|sites?|hubs?)\b|another\b|(a |an )?(new|different|other)\b)[a-z]/.test(
       label,
     )
   ) {
@@ -584,9 +591,11 @@ export function answerFor(question: Question, data: FillData): Want | null {
   const label = norm(question.label);
   const rule = ruleFor(label);
   if (!rule) return savedWant(question, data);
+  // A location question that names sponsorship is never answered from one saved elsewhere.
+  const final = rule.final || (rule.want === placeWant && NAMES_SPONSORSHIP.test(label));
   // The profile first; a question it has no answer for may still have a saved one (a choice
   // the profile's answer can't be picked from stays the profile's: left for the person).
-  return rule.want(question, data, label) ?? (rule.final ? null : savedWant(question, data));
+  return rule.want(question, data, label) ?? (final ? null : savedWant(question, data));
 }
 
 /**
