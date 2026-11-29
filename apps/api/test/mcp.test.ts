@@ -45,6 +45,7 @@ function deps(over: Partial<McpDeps> = {}) {
   const d: McpDeps = {
     verify: async (token) => (token === 'good' ? CLAIMS : undefined),
     issuer: () => 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool',
+    resource: `https://${DOMAIN}/mcp`,
     profile: api({ version: 1, firstName: 'Ada' }),
     jobs: api({ companies: [] }),
     documents: api({ documents: [] }),
@@ -238,5 +239,47 @@ describe('refusedToolCall (#122: every tool call audited)', () => {
     });
     expect(body.result?.isError ?? body.error).toBeTruthy();
     expect(seen).toHaveLength(0);
+  });
+});
+
+describe('a token bound to a resource (#122, Cognito resource binding)', () => {
+  it('takes a token bound to this server or to none, and refuses one bound elsewhere', async () => {
+    const bound = (aud: string | undefined) => ({
+      verify: async () => ({
+        sub: 'user-1',
+        username: 'u',
+        client_id: 'mcp-client',
+        ...(aud ? { aud } : {}),
+      }),
+      issuer: () => 'https://issuer',
+      resource: 'https://abc.example/mcp',
+      profile: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      jobs: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      documents: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      now: () => 0,
+    });
+    const send = (d: McpDeps) =>
+      route(
+        {
+          routeKey: 'POST /mcp',
+          rawPath: '/mcp',
+          headers: {
+            authorization: 'Bearer t',
+            'content-type': 'application/json',
+            accept: 'application/json, text/event-stream',
+          },
+          body: JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'tools/list', params: {} }),
+          isBase64Encoded: false,
+          requestContext: { domainName: 'abc.example', requestId: 'r' },
+        } as unknown as APIGatewayProxyEventV2,
+        d,
+      );
+    expect((await send(bound('https://abc.example/mcp'))).statusCode).toBe(200);
+    expect((await send(bound(undefined))).statusCode).toBe(200);
+    const elsewhere = await send(bound('https://other.example/api'));
+    expect(elsewhere.statusCode).toBe(401);
+    expect(elsewhere.headers['www-authenticate']).toBe(
+      'Bearer resource_metadata="https://abc.example/.well-known/oauth-protected-resource/mcp", error="invalid_token"',
+    );
   });
 });

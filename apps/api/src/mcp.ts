@@ -36,6 +36,11 @@ export interface McpDeps {
   verify: (token: string) => Promise<Record<string, unknown> | undefined>;
   /** The pool's issuer: the authorization server the resource metadata names. */
   issuer: () => string;
+  /**
+   * The server's own URL, as its Cognito resource server names it (the stack sets both from one
+   * value, MCP_RESOURCE): what the metadata advertises, and the `aud` a bound token must carry.
+   */
+  resource: string;
   profile: ApiRoute;
   jobs: ApiRoute;
   documents: ApiRoute;
@@ -58,9 +63,8 @@ const INSTRUCTIONS =
  * data, the account being deleted, what a view shows) holds unchanged. Read-only for now.
  */
 export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promise<HttpResponse> {
-  const origin = `https://${event.requestContext.domainName}`;
-  const resource = origin + MCP_PATH;
-  const metadataUrl = origin + MCP_RESOURCE_METADATA_PATH + MCP_PATH;
+  const resource = deps.resource;
+  const metadataUrl = new URL(MCP_RESOURCE_METADATA_PATH + MCP_PATH, resource).toString();
   switch (event.routeKey) {
     // Only the document for /mcp (RFC 9728: a root document would have to name the origin).
     case `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`:
@@ -97,6 +101,9 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
       body: JSON.stringify({ error: 'temporarily_unavailable' }),
     };
   }
+  // A token bound to another resource (its `aud`) is not for this server; one with no `aud` (a
+  // client that sends no `resource`) is bound by its client ID alone.
+  if (claims && claims.aud !== undefined && claims.aud !== resource) claims = undefined;
   if (!claims) {
     const challenge = [`resource_metadata="${metadataUrl}"`];
     if (token) challenge.push('error="invalid_token"');
@@ -315,9 +322,9 @@ export function isTokenFault(error: unknown): boolean {
 let deps: McpDeps | undefined;
 
 function defaultDeps(): McpDeps {
-  const { USER_POOL_ID, MCP_CLIENT_IDS } = process.env;
-  if (!USER_POOL_ID || !MCP_CLIENT_IDS) {
-    throw new Error('USER_POOL_ID and MCP_CLIENT_IDS must be set');
+  const { USER_POOL_ID, MCP_CLIENT_IDS, MCP_RESOURCE } = process.env;
+  if (!USER_POOL_ID || !MCP_CLIENT_IDS || !MCP_RESOURCE) {
+    throw new Error('USER_POOL_ID, MCP_CLIENT_IDS and MCP_RESOURCE must be set');
   }
   const verifier = CognitoJwtVerifier.create({
     userPoolId: USER_POOL_ID,
@@ -337,6 +344,7 @@ function defaultDeps(): McpDeps {
         throw error;
       }
     },
+    resource: MCP_RESOURCE,
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
     profile: (event) => profile.route(event, profileDeps),
     jobs: (event) => jobs.route(event, jobsDeps),

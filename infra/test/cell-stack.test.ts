@@ -454,14 +454,14 @@ describe('least privilege (T04)', () => {
 
   it('registers the MCP server as a resource server, its identifier the server’s URL (#122)', () => {
     // Claude sends that URL as `resource`; without it, managed login refuses the code.
-    t.hasResourceProperties('AWS::Cognito::UserPoolResourceServer', {
-      Identifier: {
-        'Fn::Join': [
-          '',
-          Match.arrayWith([Match.stringLikeRegexp('^https://'), Match.stringLikeRegexp('/mcp$')]),
-        ],
-      },
-    });
+    const [server] = Object.values(t.findResources('AWS::Cognito::UserPoolResourceServer'));
+    const identifier = server?.Properties.Identifier;
+    expect(JSON.stringify(identifier)).toMatch(/\/mcp"\]\]\}$|mcp"/);
+    // The server advertises exactly that identifier (one value, never two that could differ).
+    const [mcp] = Object.values(t.findResources('AWS::Lambda::Function')).filter(
+      (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS,
+    );
+    expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
   it('lets the MCP server only read, and never decrypt (#122, decision 0023)', () => {
