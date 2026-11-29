@@ -153,6 +153,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await row.click();
   const job = page.getByRole('region', { name: 'Senior Backend Engineer' });
   await expect(job.getByRole('heading', { level: 2 })).toBeFocused();
+  // #121: in a sheet, at the job's own address.
+  await expect(page.getByRole('dialog', { name: 'Senior Backend Engineer' })).toBeVisible();
+  await expect(page).toHaveURL(/\/matches\/[^/]+$/);
   await expect(job.getByText(/Design and run TypeScript services on AWS/)).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
@@ -166,6 +169,8 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoAccessibilityViolations(page);
   await job.getByRole('button', { name: 'I applied' }).click();
   await expect(page.getByText(/^Marked as applied: Senior Backend Engineer/)).toBeFocused();
+  // Back to Matches' address once (#121), not past it to the page before.
+  await expect(page).toHaveURL(/\/matches$/);
   await expect(table.getByRole('row')).toHaveCount(3);
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
@@ -175,6 +180,17 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await row.click();
   await job.getByRole('button', { name: /Close|Back to Matches/ }).click();
   await expect(row).toBeFocused();
+  await expect(page).toHaveURL(/\/matches$/);
+  // The browser's Back closes it too, and Forward opens it again (#121).
+  await row.click();
+  await expect(job).toBeVisible();
+  await page.goBack();
+  await expect(job).toBeHidden();
+  await expect(page).toHaveURL(/\/matches$/);
+  await page.goForward();
+  await expect(job).toBeVisible();
+  await page.keyboard.press('Escape');
+  await expect(job).toBeHidden();
   await expectNoHorizontalScroll(page);
   await page
     .getByRole('navigation', { name: 'Primary' })

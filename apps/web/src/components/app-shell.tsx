@@ -1,6 +1,6 @@
 import { useEffect, useRef } from 'react';
 import { BriefcaseIcon, DocumentIcon, PersonIcon } from '@/components/icons.tsx';
-import { HOME_TAB, JOBS_TABS } from '@/components/jobs/tabs.ts';
+import { HOME_TAB, JOBS_TABS, withoutJob } from '@/components/jobs/tabs.ts';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
@@ -28,7 +28,8 @@ export const HOME_PAGE = PAGES[0];
 
 /** Whether `path` is one of `page`'s addresses. */
 export function isPageAt(page: AppPage, path: string): boolean {
-  return (page.paths as readonly string[]).includes(path);
+  // A job open in a tab (#121) is at its tab's page.
+  return (page.paths as readonly string[]).includes(withoutJob(path));
 }
 
 /** The page at this path; Matches at an address that is no page. */

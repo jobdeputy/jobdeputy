@@ -18,12 +18,13 @@ import {
   ROW_BUTTON_CLASS,
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
-import { SEARCH_TAB } from '@/components/jobs/tabs.ts';
+import { HOME_TAB, jobAt, jobPath, SEARCH_TAB } from '@/components/jobs/tabs.ts';
 import { RunWatcher, TailorSection } from '@/components/jobs/tailor-section.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
+import { Sheet, SheetContent } from '@/components/ui/sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useApi } from '@/lib/api/index.ts';
 import {
@@ -37,8 +38,7 @@ import {
   useMatches,
 } from '@/lib/api/jobs.ts';
 import { companiesTailoring } from '@/lib/api/tailorings.ts';
-import { followLink } from '@/lib/router.ts';
-import { useWide } from '@/lib/use-wide.ts';
+import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.matchesPage.list;
@@ -63,9 +63,10 @@ type Notice =
 /**
  * Matches (#52 PR C): every job not applied to yet, in the jobs area's table, best fit first
  * (each column sorts in the browser: every row is loaded). A row opens its job in the pane
- * (JobPreview, as #49 PR D: beside the table on a wide screen, else a view of its own), where
- * the job is applied to (ApplyActions); once marked applied, it leaves the table, and the list
- * says so with Undo. `version` is what the list reflects (useMatches).
+ * (JobPreview, in a sheet over the table since #121, at the job's own address, `/matches/<id>`:
+ * Back closes it, and a link opens it), where the job is applied to (ApplyActions); once marked
+ * applied, it leaves the table, and the list says so with Undo. `version` is what the list
+ * reflects (useMatches).
  *
  * Focus is never dropped: closing the pane hands it back to the job's row; a job that left
  * hands it to the line saying so (never taken from another job opened meanwhile); a list read
@@ -121,10 +122,8 @@ export function MatchesList({
     due.current = false;
     void refetch();
   }, [progress, isFetching, refetch]);
-  const wide = useWide();
-  // The job open: as it was when opened (named by the line if it leaves); its row is read again.
-  const [opened, setOpened] = useState<JobSummary | null>(null);
-  const openId = opened?.jobId ?? null;
+  // The job open is the one at this address (#121).
+  const openId = jobAt(usePath());
   const [notice, setNotice] = useState<Notice | null>(null);
   // As they are now, for a save that ends after the person moved on.
   const openNow = useRef(openId);
@@ -138,22 +137,32 @@ export function MatchesList({
   // #52 PR E: a cooldown that ends turns applying back on, with nothing else changing.
   useRedrawAt(nextCoolingEnd(rows));
   const open = (openId !== null && rows?.find((job) => job.jobId === openId)) || null;
-  // The job open left the list without this page's doing (another tab, a crawl): the pane
-  // closes and says why.
-  const left = opened !== null && rows !== undefined && !open;
+  // The job open as last seen (named by the line if it leaves); its row is read again.
+  const opened = useRef<JobSummary | null>(null);
+  if (open) opened.current = open;
+  // The address names a job the list doesn't have: it left without this page's doing (another
+  // tab, a crawl), and the pane closes and says why; or a link to a job not in Matches, which
+  // just shows Matches.
+  const left = openId !== null && rows !== undefined && !open;
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   const noticeBox = useRef<HTMLDivElement>(null);
   const noticeLine = useRef<HTMLParagraphElement>(null);
   // Whether the next notice takes the focus (see `focusFreed`).
   const noticeTakesFocus = useRef(false);
+  // The job this page closed: Back is on its way (`leaveTo` is asynchronous), so a list that
+  // already left it out (it was applied to here) must not leave again.
+  const closed = useRef<string | null>(null);
   useEffect(() => {
-    if (!left) return;
+    if (!left || closed.current === openId) return;
+    const was = opened.current;
+    opened.current = null;
+    leaveTo(HOME_TAB.path);
+    if (was?.jobId !== openId) return;
     // Its pane is already gone: the focus it had is lost.
     noticeTakesFocus.current = focusFreed(null);
-    setNotice({ kind: 'left', job: opened });
-    setOpened(null);
-  }, [left, opened]);
+    setNotice({ kind: 'left', job: was });
+  }, [left, openId]);
   useEffect(() => {
     if (!notice || !noticeTakesFocus.current) return;
     noticeTakesFocus.current = false;
@@ -172,32 +181,31 @@ export function MatchesList({
       heading.current?.focus();
     }
   }, [rows, left]);
-  // A screen that narrows with a job open hides the table: focus in it goes to the job's title.
   const tablePart = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    if (!wide && open && tablePart.current?.contains(document.activeElement)) {
-      document.getElementById('job-preview-title')?.focus();
-    }
-  }, [wide, open]);
+  /** Back to Matches' own address: the sheet closes (Back, when a row opened it). */
   function close() {
-    const jobId = openId;
-    const pane = document.getElementById('job-preview');
-    setOpened(null);
-    // Back to the row that opened it, once the table shows again; to the heading if a list read
-    // again left it out. Not if the focus went somewhere meanwhile.
-    requestAnimationFrame(() => {
-      if (!focusFreed(pane)) return;
-      const row = section.current?.querySelector<HTMLElement>(`[data-job-id="${jobId}"]`);
-      (row ?? heading.current)?.focus();
-    });
+    closed.current = openId;
+    leaveTo(HOME_TAB.path);
   }
-  /** A row: opens its job, or closes it when it is the one open (it toggles). */
-  function toggle(job: JobSummary) {
-    if (openId === job.jobId) close();
-    else {
-      setNotice(null);
-      setOpened(job);
-    }
+  /**
+   * The sheet gone: the focus goes back to the row that opened it, or to the heading if a list
+   * read again left it out. Not if it went somewhere meanwhile (the line saying a job left).
+   */
+  function focusAfterClose(event: Event) {
+    event.preventDefault();
+    if (!focusFreed(document.getElementById('job-preview'))) return;
+    const jobId = opened.current?.jobId;
+    const row =
+      jobId === undefined
+        ? null
+        : section.current?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(jobId)}"]`);
+    (row ?? heading.current)?.focus();
+  }
+  /** A row: opens its job, at its own address, over Matches. */
+  function show(job: JobSummary) {
+    setNotice(null);
+    closed.current = null;
+    navigate(jobPath(HOME_TAB.path, job.jobId), { stacked: true });
   }
   /**
    * A job out of Matches: marked applied here, or found applied elsewhere (or gone) when this
@@ -216,7 +224,7 @@ export function MatchesList({
     queries.setQueriesData<Matches>({ queryKey: matchesKey }, (was) =>
       was ? { ...was, jobs: was.jobs.filter((each) => each.jobId !== job.jobId) } : was,
     );
-    if (stillOpen) setOpened(null);
+    if (stillOpen) close();
     setNotice(said);
     void queries.invalidateQueries({ queryKey: matchesKey });
   }
@@ -255,7 +263,7 @@ export function MatchesList({
       );
     }
   }
-  const columns = columnsFor(openId, toggle);
+  const columns = columnsFor(openId, show);
   return (
     <section
       ref={section}
@@ -277,16 +285,8 @@ export function MatchesList({
         {text.title}
       </h2>
       {notice && <NoticeLine notice={notice} box={noticeBox} line={noticeLine} onUndo={undo} />}
-      {/* Beside a job's pane the table takes the larger part (its rows stack when narrow). */}
-      <div
-        className={cn(
-          'grid gap-5',
-          open && wide && 'grid-cols-[minmax(0,3fr)_minmax(0,2fr)] items-start',
-        )}
-      >
-        {/* On a narrower screen the job's pane is a view of its own: the table waits behind
-            it, hidden (neither seen nor read). */}
-        <div ref={tablePart} hidden={open !== null && !wide} className="min-w-0">
+      <div className="grid gap-5">
+        <div ref={tablePart} className="min-w-0">
           <QueryRegion
             query={{
               data: matches.data,
@@ -346,30 +346,43 @@ export function MatchesList({
             )}
           </QueryRegion>
         </div>
-        {open && (
-          <JobPreview
-            key={open.jobId}
-            summary={open}
-            wide={wide}
-            onClose={close}
-            actions={
-              <>
-                <TailorSection job={open} onWorking={watch} />
-                <CoverLetterSection job={open} />
-                <ApplyActions
-                  job={open}
-                  {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
-                  onApplied={() =>
-                    leave(open, { kind: 'applied', job: open, undo: 'ready', tries: 0 })
-                  }
-                  onGone={() => leave(open, { kind: 'left', job: open })}
-                  onFailed={() => void refetch()}
-                  onReturn={() => void refetch()}
-                />
-              </>
-            }
-          />
-        )}
+        {/* #121: the job in a sheet over the table (filling a phone), one scroll; the table
+            keeps its columns under it. Escape, a click outside, and Back close it. */}
+        <Sheet open={open !== null} onOpenChange={(isOpen) => !isOpen && close()}>
+          <SheetContent
+            aria-labelledby="job-preview-title"
+            aria-describedby={undefined}
+            className="w-[min(560px,100vw)]"
+            // The list stays readable beside it: dimmed, not blurred.
+            overlayClassName="bg-ink/16 backdrop-blur-none"
+            onOpenAutoFocus={(event) => event.preventDefault()}
+            onCloseAutoFocus={focusAfterClose}
+          >
+            {open && (
+              <JobPreview
+                key={open.jobId}
+                summary={open}
+                onClose={close}
+                actions={
+                  <>
+                    <TailorSection job={open} onWorking={watch} />
+                    <CoverLetterSection job={open} />
+                    <ApplyActions
+                      job={open}
+                      {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
+                      onApplied={() =>
+                        leave(open, { kind: 'applied', job: open, undo: 'ready', tries: 0 })
+                      }
+                      onGone={() => leave(open, { kind: 'left', job: open })}
+                      onFailed={() => void refetch()}
+                      onReturn={() => void refetch()}
+                    />
+                  </>
+                }
+              />
+            )}
+          </SheetContent>
+        </Sheet>
       </div>
     </section>
   );
@@ -387,7 +400,7 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
         <button
           type="button"
           data-job-id={job.jobId}
-          aria-controls="job-preview"
+          aria-haspopup="dialog"
           aria-expanded={job.jobId === openId}
           onClick={() => onOpen(job)}
           className={cn(ROW_BUTTON_CLASS, 'font-[680] [overflow-wrap:anywhere]')}

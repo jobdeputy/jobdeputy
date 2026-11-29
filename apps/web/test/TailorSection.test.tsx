@@ -20,6 +20,8 @@ function stayHere(event: MouseEvent) {
 }
 
 beforeEach(() => {
+  // #121: an open job is in the address; each test starts on Matches with none open.
+  window.history.replaceState(null, '', '/matches');
   pressed = [];
   savedAs = [];
   document.addEventListener('click', stayHere, true);
@@ -70,6 +72,8 @@ async function setUp({
   /** Matches left (another tab), then opened again, with the same cache. */
   const remount = async () => {
     view.rerender(tree(false));
+    // Matches opened anew (from another tab): at its own address, no job open (#121).
+    window.history.replaceState(null, '', '/matches');
     view.rerender(tree(true));
     await screen.findByRole('button', { name: BACKEND });
   };
@@ -87,7 +91,8 @@ async function openSection(title: string) {
 
 /** The Matches table's cell for a job, in a column. */
 function cell(title: string, column: number) {
-  const row = screen.getByRole('button', { name: title }).closest('tr');
+  // The table may be under the job's sheet (#121), hidden from the reader but there.
+  const row = screen.getByRole('button', { name: title, hidden: true }).closest('tr');
   return row?.querySelectorAll('td')[column]?.textContent;
 }
 
@@ -319,7 +324,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     expect(await section.findByText('Tailoring your résumé for Acme…')).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // The job's sheet (#121): closed once its address is Matches' again.
+    fireEvent.click(screen.getByRole('button', { name: /Back to Matches/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(screen.queryByRole('region', { name: 'Your résumé for Acme' })).toBeNull();
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
@@ -335,7 +342,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     expect(
       await section.findByText('Kafka was added to your profile. Re-tailor to use it.'),
     ).toBeTruthy();
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // The job's sheet (#121): closed once its address is Matches' again.
+    fireEvent.click(screen.getByRole('button', { name: /Back to Matches/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     section = await openSection(PLATFORM);
     await waitFor(() =>
       expect(section.queryByRole('button', { name: 'I have this: Kafka' })).toBeNull(),
@@ -513,7 +522,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Download PDF' }));
     await waitFor(() => expect(pressed).toEqual([expect.stringMatching(/^data:application\/pdf/)]));
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Only the job's own sheet (#121) is left open.
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     await waitFor(() => expect(document.activeElement).toBe(open));
   });
 
@@ -540,7 +550,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     });
     fireEvent.click(dialog.getByRole('button', { name: `Remove point 1 from ${entry}` }));
     fireEvent.click(dialog.getByRole('button', { name: 'Save as a new version' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // The editor closes; the job's own sheet (#121) stays.
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     const posted = spy.mock.calls.find(([m, p]) => m === 'POST' && String(p).endsWith('/edits'));
     expect(posted).toBeDefined();
     const sent = (
@@ -580,7 +591,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     fireEvent.keyDown(group, { key: 'Enter' });
     expect(posts()).toBe(0);
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Only the job's own sheet (#121) is left open.
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     // Reopened: what was typed is still there.
     fireEvent.click(edit);
     dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
@@ -703,7 +715,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     fail = true;
     fireEvent.click(dialog.getByRole('button', { name: 'Download PDF' }));
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Only the job's own sheet (#121) is left open.
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     expect(await section.findByText('The download didn’t start. Try again.')).toBeTruthy();
     expect(pressed).toEqual([]);
   });
