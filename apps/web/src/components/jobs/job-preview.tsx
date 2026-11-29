@@ -93,6 +93,16 @@ export function JobPreview({
             >
               {text.fitTitle}
             </h3>
+            {/* #121: a number, as Résumé match beside it, so the two read as one score block. */}
+            <p className="m-0 font-display text-[1.75rem] leading-none font-medium tracking-[-0.03em]">
+              {summary.relevance ? (
+                String(summary.relevance.score)
+              ) : (
+                <span aria-hidden="true" className="text-ink-soft">
+                  —
+                </span>
+              )}
+            </p>
             <FitLabel fit={fit} />
             {summary.relevance && (
               <p className="m-0 text-sm text-muted-foreground">
@@ -102,7 +112,7 @@ export function JobPreview({
                       score: String(summary.relevance.score),
                       match: String(summary.relevance.cap.match),
                     })
-                  : fill(text.score, { score: String(summary.relevance.score) })}
+                  : text.score}
               </p>
             )}
           </section>

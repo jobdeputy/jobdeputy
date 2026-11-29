@@ -51,6 +51,6 @@ describe('a job’s fit, capped by its ATS match (#170)', () => {
   it('says only the score when nothing lowered it', () => {
     show(summary({ score: 85, reasons: [] }));
     expect(screen.getByText('Strong fit')).toBeTruthy();
-    expect(screen.getByText('Scored 85 of 100 against your roles.')).toBeTruthy();
+    expect(screen.getByText('Out of 100, against your roles.')).toBeTruthy();
   });
 });

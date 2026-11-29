@@ -903,7 +903,8 @@ export const en = {
       fitTitle: 'Job fit',
       close: 'Close',
       posted: 'Posted {date}',
-      score: 'Scored {score} of 100 against your roles.',
+      /** Under the score's number (#121): what it is out of, and against what. */
+      score: 'Out of 100, against your roles.',
       /** #170: the ATS match lowered the AI's score. */
       capped:
         'Scored {from} of 100 against your roles, lowered to {score}: your résumé has {match}% of this job’s keywords.',

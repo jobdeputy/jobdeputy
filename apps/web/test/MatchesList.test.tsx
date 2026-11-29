@@ -90,7 +90,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     );
     expect(pane.getByText('Acme · New York, NY · Hybrid · Posted Nov 20, 2026')).toBeTruthy();
     expect(pane.getByText('Strong fit')).toBeTruthy();
-    expect(pane.getByText('Scored 86 of 100 against your roles.')).toBeTruthy();
+    expect(pane.getByText('Out of 100, against your roles.')).toBeTruthy();
     // #121: how to apply comes first, in the header, before its Job fit and the résumé.
     const apply = pane.getByRole('link', { name: /^Manual apply/ });
     const fitBox = pane.getByRole('region', { name: 'Job fit' });
@@ -201,7 +201,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     });
     openJob('Senior Backend Engineer');
     expect(await preview().findByText(/Design and run TypeScript services on AWS/)).toBeTruthy();
-    expect(preview().getByText('Scored 86 of 100 against your roles.')).toBeTruthy();
+    expect(preview().getByText('Out of 100, against your roles.')).toBeTruthy();
     expect(preview().queryByText('An older score')).toBeNull();
   });
 
