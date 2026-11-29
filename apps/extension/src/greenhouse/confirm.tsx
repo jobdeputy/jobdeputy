@@ -1,7 +1,8 @@
-import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import { type ComponentProps, type MouseEvent, useCallback, useEffect, useState } from 'react';
 import { copy, fill } from '../copy.ts';
 import { DevTag } from '../dev-tag.tsx';
 import type { Application } from '../record.ts';
+import { NewAnswersSection } from './new-answers-section.tsx';
 import { primary, quiet } from './styles.ts';
 
 const text = copy.confirm;
@@ -48,8 +49,11 @@ function line(application: Application): string {
 export function ConfirmPanel({
   read,
   record,
+  answers,
   trusted = (event) => event.nativeEvent.isTrusted,
 }: {
+  /** #119: "Save N new answers?" for the form this page confirms. */
+  answers?: ComponentProps<typeof NewAnswersSection>;
   /** Is there an application to record (null: the worker failed)? */
   read: () => Promise<Application | null>;
   record: () => Promise<Application | null>;
@@ -60,8 +64,16 @@ export function ConfirmPanel({
   trusted?: (event: MouseEvent<HTMLButtonElement>) => boolean;
 }) {
   const [shown, setShown] = useState(true);
+  const [markHidden, setMarkHidden] = useState(false);
+  /** Whether "Save N new answers" is showing below (Not now then hides only this question). */
+  const [answersShown, setAnswersShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [application, setApplication] = useState<Application | null>(null);
+  // Both parts put away (Not now, then Don't save or a save): the panel closes.
+  const state0 = application?.state;
+  useEffect(() => {
+    if (markHidden && state0 === 'ask' && !answersShown) setShown(false);
+  }, [markHidden, state0, answersShown]);
   /** The last step that failed, to try again: the read, or the record. */
   const [failedStep, setFailedStep] = useState<'read' | 'record'>('read');
 
@@ -133,7 +145,7 @@ export function ConfirmPanel({
         <p role="status" className="m-0 text-sm text-muted-foreground">
           {text.checking}
         </p>
-      ) : (
+      ) : markHidden && state === 'ask' ? null : (
         <p
           role={problem ? 'alert' : 'status'}
           className={`m-0 text-sm ${problem ? 'text-destructive' : state === 'saved' || state === 'ask' ? 'text-ink' : 'text-muted-foreground'} ${state === 'saved' ? 'font-[650]' : ''}`}
@@ -142,7 +154,7 @@ export function ConfirmPanel({
         </p>
       )}
 
-      {state === 'ask' && (
+      {state === 'ask' && !markHidden && (
         <div className="grid gap-2">
           <button
             type="button"
@@ -155,7 +167,8 @@ export function ConfirmPanel({
           <button
             type="button"
             className={`${quiet} justify-self-center`}
-            onClick={() => setShown(false)}
+            // With answers to save below, Not now hides only this question.
+            onClick={() => (answersShown ? setMarkHidden(true) : setShown(false))}
           >
             {text.notNow}
           </button>
@@ -170,6 +183,13 @@ export function ConfirmPanel({
         >
           {text.retry}
         </button>
+      )}
+      {answers && (
+        <NewAnswersSection
+          {...answers}
+          muted={state === 'signed-out' || state === 'offline'}
+          onShown={setAnswersShown}
+        />
       )}
     </section>
   );

@@ -1,8 +1,10 @@
 import type { AutoApplyAnswer, ExtensionHello } from '@jobdeputy/shared/extension';
+import { ANSWER_MAX, cleanQuestion, QUESTION_MAX } from '@jobdeputy/shared/questions';
 import type { ApiResult } from './api.ts';
 import type { AuthStatus, SignInOutcome } from './auth/session.ts';
 import type { FillData } from './fill/data.ts';
 import { greenhouseConfirmation, greenhousePosting, type Posting } from './fill/posting.ts';
+import { MAX_NEW_ANSWERS, type NewAnswer } from './greenhouse/new-answers.ts';
 import type { Readiness } from './readiness.ts';
 
 /**
@@ -64,19 +66,71 @@ export type ContentRequest =
   /** #54 PR D, on a confirmation page: is there an application to record? */
   | { type: 'application' }
   /** #54 PR D, on a confirmation page: record it (`new` → `applied`). */
-  | { type: 'record-application' };
+  | { type: 'record-application' }
+  /** #119, from a form as it is submitted: the questions the person answered themselves. */
+  | { type: 'form-answers'; answers: NewAnswer[] }
+  /** #119, on a confirmation page: which of those are new ("Save N new answers?"). */
+  | { type: 'new-answers' }
+  /** #119, on a confirmation page: save these (by question; their text is the form's). */
+  | { type: 'save-answers'; questions: string[] }
+  /** #119, on a confirmation page: Don't save (nothing waits any more). */
+  | { type: 'forget-answers' };
 export type FillDataResponse = ApiResult<FillData> | null;
 
-const CONTENT_TYPES = new Set(['fill-data', 'auto-fill', 'application', 'record-application']);
+const CONTENT_TYPES = new Set([
+  'fill-data',
+  'auto-fill',
+  'application',
+  'record-application',
+  'new-answers',
+  'forget-answers',
+]);
+
+/** A string a save could keep (the API's limits; a question as kept, without its marks). */
+const fits = (value: unknown, max: number, question = false) =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= max * 2 &&
+  (question ? cleanQuestion(value) : value).length <= max;
 
 export function isContentRequest(value: unknown): value is ContentRequest {
-  const type = (value as { type?: unknown } | null)?.type;
-  return typeof type === 'string' && CONTENT_TYPES.has(type);
+  if (typeof value !== 'object' || value === null) return false;
+  const message = value as Record<string, unknown>;
+  const keys = Object.keys(message).length;
+  if (message.type === 'form-answers') {
+    return (
+      keys === 2 &&
+      Array.isArray(message.answers) &&
+      message.answers.length <= MAX_NEW_ANSWERS &&
+      message.answers.every(
+        (answer) =>
+          typeof answer === 'object' &&
+          answer !== null &&
+          Object.keys(answer).length === 2 &&
+          fits((answer as NewAnswer).question, QUESTION_MAX, true) &&
+          fits((answer as NewAnswer).answer, ANSWER_MAX),
+      )
+    );
+  }
+  if (message.type === 'save-answers') {
+    return (
+      keys === 2 &&
+      Array.isArray(message.questions) &&
+      message.questions.length > 0 &&
+      message.questions.length <= MAX_NEW_ANSWERS &&
+      message.questions.every((question) => fits(question, QUESTION_MAX, true))
+    );
+  }
+  return typeof message.type === 'string' && CONTENT_TYPES.has(message.type) && keys === 1;
 }
 
 /** The requests a confirmation page makes; every other one comes from an application form. */
 export const isConfirmationRequest = (request: ContentRequest) =>
-  request.type === 'application' || request.type === 'record-application';
+  request.type === 'application' ||
+  request.type === 'record-application' ||
+  request.type === 'new-answers' ||
+  request.type === 'save-answers' ||
+  request.type === 'forget-answers';
 
 /**
  * #54 PR D (decision 0020): what the web app may ask, from the origins in the manifest's

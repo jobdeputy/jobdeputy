@@ -12,9 +12,11 @@ import {
 } from '../../src/fill/posting.ts';
 import { ConfirmPanel } from '../../src/greenhouse/confirm.tsx';
 import { watchProgress } from '../../src/greenhouse/fill.ts';
+import { collectNewAnswers } from '../../src/greenhouse/new-answers.ts';
 import { Panel } from '../../src/greenhouse/panel.tsx';
 import { runFill } from '../../src/greenhouse/run.ts';
 import type { ContentRequest } from '../../src/messages.ts';
+import type { NewAnswersState, SaveAnswersResult } from '../../src/new-answers.ts';
 import type { Application } from '../../src/record.ts';
 // Built into the script and set in the shadow root: no file the page could load (no
 // web_accessible_resources, which the manifest check refuses).
@@ -95,6 +97,13 @@ export default defineContentScript({
     const recordApplication = () =>
       ask({ type: 'record-application' }) as Promise<Application | null>;
     const autoFill = async () => (await ask({ type: 'auto-fill' })) === true;
+    // #119: "Save N new answers?" on the confirmation page.
+    const newAnswers = {
+      read: () => ask({ type: 'new-answers' }) as Promise<NewAnswersState | null>,
+      save: (questions: string[]) =>
+        ask({ type: 'save-answers', questions }) as Promise<SaveAnswersResult | null>,
+      forget: () => void ask({ type: 'forget-answers' }),
+    };
 
     /** #54 PR D: Greenhouse's confirmation page, in the board's own tab: "Mark as applied?". */
     async function showConfirmation(at: number) {
@@ -107,7 +116,9 @@ export default defineContentScript({
         append: 'last',
         onMount(container) {
           const root = createRoot(container);
-          root.render(<ConfirmPanel read={readApplication} record={recordApplication} />);
+          root.render(
+            <ConfirmPanel read={readApplication} record={recordApplication} answers={newAnswers} />,
+          );
           return root;
         },
         onRemove(root) {
@@ -184,6 +195,26 @@ export default defineContentScript({
       ui = next;
       ui.mount();
     }
+
+    // #119: as the form is submitted (the person's own click), the questions they answered
+    // themselves wait for its confirmation page, which offers to save the new ones. Read in the
+    // capture phase, before the page's own handler sends the form on.
+    ctx.addEventListener(
+      document,
+      'submit',
+      (event) => {
+        const form = event.target;
+        // A submit the browser made (a page's dispatched event is ignored). A page's script can
+        // still submit with `requestSubmit()`: what protects the person is that nothing is saved
+        // without their own click on Save, seeing each answer.
+        // Only Greenhouse's own board has a confirmation page to ask on: an embed keeps nothing.
+        if (!event.isTrusted || embedded) return;
+        if (!(form instanceof HTMLFormElement) || on === null || on.startsWith('confirm:')) return;
+        if (form !== onForm && form !== findForm()) return;
+        void ask({ type: 'form-answers', answers: collectNewAnswers(form) });
+      },
+      { capture: true },
+    );
 
     // The board's navigation is announced before it happens, and some never do (a download
     // link, a stopped load): acted on only once the page's address is the new one.
