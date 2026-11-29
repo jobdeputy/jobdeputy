@@ -161,6 +161,8 @@ export const copy = {
       'voluntary.veteran': 'Veteran status',
       'voluntary.disability': 'Disability',
     } as Record<string, string>,
+    unchecked:
+      'Some of your profile details couldn’t be checked just now: they’ll be offered again.',
     retry: 'Try again',
   },
 };

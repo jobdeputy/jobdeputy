@@ -88,12 +88,12 @@ export function NewAnswersSection({
         setFound(state ?? { state: 'failed' });
         // Each ticked, but self-ID (#118: saved only if the person ticks it).
         if (state?.state === 'ready') {
-          setTicked(
-            new Set(
-              itemsOf(state)
-                .filter((item) => !item.selfId)
-                .map((item) => item.key),
-            ),
+          const offered = itemsOf(state);
+          setTicked((was) =>
+            // Read again (Try again): the person's ticks stay on what is still offered.
+            was.size > 0
+              ? new Set(offered.filter((item) => was.has(item.key)).map((item) => item.key))
+              : new Set(offered.filter((item) => !item.selfId).map((item) => item.key)),
           );
         }
       },
@@ -222,13 +222,16 @@ export function NewAnswersSection({
           })}
         </div>
       )}
+      {!done && found.unchecked && (
+        <p className="m-0 text-xs text-muted-foreground">{text.unchecked}</p>
+      )}
       {result && (
         <p
           role={problem ? 'alert' : 'status'}
           className={`m-0 text-sm ${problem ? 'text-destructive' : 'font-[650] text-ink'}`}
         >
           {result.state === 'partial'
-            ? `${counted(text.saved, result.saved)} ${counted(text.waiting, result.waiting)}`
+            ? `${counted(text.saved, result.saved)}${result.left ? ` ${counted(text.left, result.left)}` : ''} ${counted(text.waiting, result.waiting)}`
             : result.state === 'saved'
               ? result.saved > 0
                 ? `${counted(text.saved, result.saved)}${result.left ? ` ${counted(text.left, result.left)}` : ''}`

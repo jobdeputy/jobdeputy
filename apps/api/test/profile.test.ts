@@ -1021,7 +1021,9 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     // The whole part waits: re-saving would save the unreadable answer as decline.
     expect(JSON.parse(res.body)).toMatchObject({
       saved: [],
-      failed: ['voluntary.gender', 'voluntary.race'],
+      // Kept as they are (a retry can't read them back either).
+      kept: ['voluntary.gender', 'voluntary.race'],
+      failed: [],
     });
     expect(d.voluntary.save).not.toHaveBeenCalled();
   });

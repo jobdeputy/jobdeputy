@@ -15,7 +15,8 @@ export interface PendingStore {
 
 /** What the confirmation page offers to save: the new ones, none, or why it can't say. */
 export type NewAnswersState =
-  | { state: 'ready'; answers: NewAnswer[]; details: NewDetail[] }
+  /** `unchecked`: profile details that couldn't be checked now (they wait; Try again reads). */
+  | { state: 'ready'; answers: NewAnswer[]; details: NewDetail[]; unchecked?: true }
   | { state: 'none' }
   | { state: 'signed-out' | 'offline' | 'failed' };
 
@@ -26,7 +27,7 @@ export type SaveAnswersResult =
   | { state: 'full' }
   | { state: 'expired' }
   /** Some saved; the rest failed just now and wait again, for Try again. */
-  | { state: 'partial'; saved: number; waiting: number }
+  | { state: 'partial'; saved: number; waiting: number; left?: number }
   /** The API kept none of them as they are (trying again can't change that). */
   | { state: 'rejected' }
   | { state: 'signed-out' | 'offline' | 'failed' };
@@ -178,6 +179,14 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       const { answers: waiting, details } = await pending(posting);
       if (waiting.length === 0 && details.length === 0) return { state: 'none' };
       const { offered, failure } = await missing(details);
+      // Some details couldn't be checked: they wait past a save of the rest (`unchecked`).
+      if (failure && offered.length < details.length) {
+        const kept = (await deps.store.get(keyOf(posting)).catch(() => undefined)) as
+          | Record<string, unknown>
+          | undefined;
+        if (kept)
+          await deps.store.set(keyOf(posting), { ...kept, unchecked: true }).catch(() => undefined);
+      }
       if (waiting.length === 0) {
         if (offered.length > 0) return { state: 'ready', answers: [], details: offered };
         // Nothing could be read: said (signed out, offline), never quietly nothing.
@@ -202,9 +211,14 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
         }),
       );
       const fresh = waiting.filter((answer) => !known.has(questionKey(answer.question)));
-      return fresh.length + offered.length === 0
-        ? { state: 'none' }
-        : { state: 'ready', answers: fresh, details: offered };
+      if (fresh.length + offered.length === 0)
+        return failure ? { state: failure } : { state: 'none' };
+      return {
+        state: 'ready',
+        answers: fresh,
+        details: offered,
+        ...(failure && offered.length < details.length ? { unchecked: true as const } : {}),
+      };
     },
 
     /**
@@ -219,6 +233,14 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       const chosen = new Set(questions.map(questionKey));
       const waiting = await pending(posting);
       const answers = waiting.answers.filter((answer) => chosen.has(questionKey(answer.question)));
+      const kept = (await deps.store.get(keyOf(posting)).catch(() => undefined)) as
+        | { unchecked?: unknown }
+        | undefined;
+      // Details that couldn't be checked (and so weren't offered) still wait after this save.
+      const unchecked =
+        kept?.unchecked === true
+          ? waiting.details.filter((detail) => !fields.includes(detail.field))
+          : [];
       const details = waiting.details.filter((detail) => fields.includes(detail.field));
       // Kept no longer (30 minutes, or saved from another tab): trying again can't help.
       if (answers.length + details.length === 0) return { state: 'expired' };
@@ -228,6 +250,7 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       let refused = 0;
       /** Details a part failed to save just now: they wait again, for Try again. */
       let retry: NewDetail[] = [];
+      let detailsReason: 'signed-out' | 'offline' | 'failed' | undefined;
       if (answers.length > 0) {
         const res = await deps.api.answer('/me/questions/answers', { answers }, 'POST');
         if (!res.ok) return { state: why(res.reason) };
@@ -254,6 +277,7 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
         if (!result) {
           // Nothing saved of these: they wait again (Try again sends them).
           if (answers.length === 0) return { state: res.ok ? 'failed' : why(res.reason) };
+          detailsReason = res.ok ? 'failed' : why(res.reason);
           retry = details;
         } else {
           saved += result.saved?.length ?? 0;
@@ -262,15 +286,20 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
           retry = details.filter((detail) => failed.has(detail.field));
         }
       }
-      if (retry.length > 0) {
+      const still = [...retry, ...unchecked];
+      if (still.length > 0) {
         await deps.store
-          .set(keyOf(posting), { at: deps.now(), answers: [], details: retry })
+          .set(keyOf(posting), { at: deps.now(), answers: [], details: still })
           .catch(() => undefined);
       } else await deps.store.remove(keyOf(posting)).catch(() => undefined);
-      if (saved > 0 && retry.length > 0) return { state: 'partial', saved, waiting: retry.length };
+      if (saved > 0 && retry.length > 0) {
+        return refused > 0
+          ? { state: 'partial', saved, waiting: retry.length, left: refused }
+          : { state: 'partial', saved, waiting: retry.length };
+      }
       const left = refused + retry.length;
       if (saved === 0 && full > 0 && left === full) return { state: 'full' };
-      if (saved === 0 && retry.length > 0) return { state: 'failed' };
+      if (saved === 0 && retry.length > 0) return { state: detailsReason ?? 'failed' };
       if (saved === 0 && refused > 0) return { state: 'rejected' };
       return left > 0 ? { state: 'saved', saved, left } : { state: 'saved', saved };
     },

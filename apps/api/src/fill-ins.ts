@@ -231,7 +231,7 @@ export async function fillIn(
   if (unreadableSeen) {
     // Once per request (never once per try).
     logger.warn('Fill-in part failed', { part: 'voluntary', error: 'Unreadable' });
-    for (const field of voluntaryFields) failed.add(field);
+    // Kept as they are: a retry can't read them back either (never `failed`, which invites one).
   }
 
   const result: FillInsResult = {

@@ -466,8 +466,25 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   const label = norm(question.label);
   // A label naming more than one kind of link ("LinkedIn or GitHub"): never one detail.
   if ((label.match(/linkedin|github|portfolio|website/g) ?? []).length > 1) return null;
+  // Someone else's link, or help with a move: never the person's own detail.
+  if (
+    /\breferr|\bemployer|company'?s|assistance|package|\bsupport|located in|based in/.test(label)
+  ) {
+    return null;
+  }
   const rule = RULES.find(({ asks }) => asks.test(label));
   if (!rule?.detail) return null;
+  // Relocation only as a willingness ("willing to relocate", "open to relocation").
+  if (
+    rule.detail.field === 'willingToRelocate' &&
+    !/(willing|open|able) to relocat|open to relocation/.test(label)
+  ) {
+    return null;
+  }
+  // A pronoun option only as pronouns ("they/them"), never "Prefer to self-describe".
+  if (rule.detail.field === 'pronouns' && question.kind === 'choice' && !answer.includes('/')) {
+    return null;
+  }
   const value = rule.detail.read(answer);
   if (value === undefined) return null;
   const detail = { field: rule.detail.field, value };

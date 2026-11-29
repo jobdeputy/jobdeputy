@@ -419,6 +419,23 @@ describe('profile details from a form (#118)', () => {
       profileDetailOf(q('question_6', 'LinkedIn or GitHub profile'), 'https://github.com/sam'),
     ).toBeNull();
     // Placeholders and declines are no answer.
+    // Someone else's link, help with a move, or a pronoun option that isn't pronouns: none.
+    expect(
+      profileDetailOf(q('question_8', 'Will you require relocation assistance?'), 'No'),
+    ).toBeNull();
+    expect(
+      profileDetailOf(
+        q('question_9', 'LinkedIn of your referrer'),
+        'https://www.linkedin.com/in/x',
+      ),
+    ).toBeNull();
+    expect(
+      profileDetailOf(q('question_10', 'Your pronouns', 'choice'), 'Prefer to self-describe'),
+    ).toBeNull();
+    expect(profileDetailOf(q('question_10', 'Your pronouns', 'choice'), 'they/them')).toEqual({
+      field: 'pronouns',
+      value: 'they/them',
+    });
     for (const none of ['N/A', 'Same', 'Prefer not to say', '-']) {
       expect(
         profileDetailOf(q('question_7', 'Preferred name (if different)'), none),
@@ -546,6 +563,27 @@ describe('profile details from a form (#118)', () => {
       ],
     );
     expect(await answers.read(posting)).toEqual({ state: 'none' });
+  });
+
+  it('says profile details it couldn’t check, and keeps them waiting past a save of the rest', async () => {
+    const { answers } = withProfile({
+      '/me/questions': { version: 0, entries: [] },
+      '/me/profile': { version: 2, links: { other: [] } },
+    });
+    await answers.keep(
+      posting,
+      [{ question: 'Favourite language?', answer: 'TS' }],
+      [details[1] as NewDetail, details[3] as NewDetail],
+    );
+    expect(await answers.read(posting)).toEqual({
+      state: 'ready',
+      answers: [{ question: 'Favourite language?', answer: 'TS' }],
+      details: [details[1]],
+      unchecked: true,
+    });
+    await answers.save(posting, ['Favourite language?'], ['links.github']);
+    // Self-ID couldn't be checked: still waiting.
+    expect(await answers.read(posting)).toMatchObject({ state: 'failed' });
   });
 
   it('keeps a detail whose part failed waiting, for Try again', async () => {
