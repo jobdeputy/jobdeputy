@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AiPage } from '../src/components/settings/ai-page.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
@@ -156,23 +156,35 @@ describe('the AI model page (#197)', () => {
   it('offers Check again for a check that never finished, and blocks it while one runs', async () => {
     const button = () =>
       within(card('OpenAI')).getByRole('button', { name: 'Check again for OpenAI' });
-    // A check asked for just now, still running: Check again waits for it.
-    await renderPage(createFakeApi({ delay: 0, checkMs: 60 * 60_000 }));
+    // A check that never answers: it runs while the page watches, then has stalled.
+    await renderPage(createFakeApi({ delay: 0, checkMs: 24 * 60 * 60_000 }));
     await addKey('OpenAI', OPENAI_KEY);
     await waitFor(() => expect(within(card('OpenAI')).getByText('Being checked now')).toBeTruthy());
     expect(button().getAttribute('aria-disabled')).toBe('true');
-    cleanup();
-    // One asked for 3 minutes ago and never answered: it stopped; it can be asked again.
-    const stalled = createFakeApi({
-      delay: 0,
-      checkMs: 60 * 60_000,
-      now: () => Date.now() - 3 * 60_000,
+    // 11 minutes later by the page's own clock (past the queue's retries).
+    const later = Date.now() + 11 * 60_000;
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(later);
+    try {
+      await waitFor(() =>
+        expect(within(card('OpenAI')).getByText(/The check didn’t finish/)).toBeTruthy(),
+      );
+      expect(within(card('OpenAI')).getByText('Check didn’t finish')).toBeTruthy();
+      expect(button().getAttribute('aria-disabled')).toBeNull();
+    } finally {
+      clock.mockRestore();
+    }
+  });
+
+  it('saves only the newest of picks made while one saves (arrow keys through the group)', async () => {
+    const api = await renderPage(createFakeApi({ delay: 30, checkMs: 0 }));
+    fireEvent.click(option(/Keyword filtering/));
+    // Moved on before that one is saved: to the free model, then back to keyword filtering.
+    fireEvent.click(option(/JobDeputy’s free model/));
+    fireEvent.click(option(/Keyword filtering/));
+    expect(await screen.findByText(/now uses keyword filtering/)).toBeTruthy();
+    expect(await api.request('GET', '/me/ai-settings')).toEqual({
+      defaultSource: 'none',
+      version: 1,
     });
-    await renderPage(stalled);
-    await addKey('OpenAI', OPENAI_KEY);
-    await waitFor(() =>
-      expect(within(card('OpenAI')).getByText(/The check didn’t finish/)).toBeTruthy(),
-    );
-    expect(button().getAttribute('aria-disabled')).toBeNull();
   });
 });

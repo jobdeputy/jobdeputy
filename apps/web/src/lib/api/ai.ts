@@ -45,15 +45,26 @@ export interface AiModel {
 export const KEY_CHECK_EVERY_MS = 2000;
 
 /**
- * A check takes seconds (one test request to the provider); one still going after this has
- * stopped (its worker failed), so the page stops asking and offers Check again.
+ * A check takes seconds (one test request to the provider), but its worker is retried: up to 3
+ * attempts, each after the queue's 3-minute visibility timeout (infra: workerTimeout 30 s × 6,
+ * MAX_RECEIVES 3), so about 9 minutes at worst. One still going after this has stopped, so the
+ * page stops asking and offers Check again.
  */
-export const KEY_CHECK_STALLED_MS = 2 * 60 * 1000;
+export const KEY_CHECK_STALLED_MS = 10 * 60 * 1000;
 
-/** Whether a key's check has stopped without an answer (by when it was asked for). */
+/**
+ * When this page first saw each check running, by its own clock (never the device's against the
+ * server's: a fast clock would call a new check stalled). A check is its key and `updatedAt`.
+ */
+const checkSeen = new Map<string, number>();
+
+/** Whether a key's check has stopped without an answer, timed from when this page saw it start. */
 export function isStalledCheck(key: AiKey, now: number): boolean {
-  const asked = Date.parse(key.updatedAt);
-  return key.status === 'checking' && !(now - asked < KEY_CHECK_STALLED_MS);
+  if (key.status !== 'checking') return false;
+  const id = `${key.provider}:${key.updatedAt}`;
+  const seen = checkSeen.get(id) ?? now;
+  checkSeen.set(id, seen);
+  return now - seen >= KEY_CHECK_STALLED_MS;
 }
 
 export const AI_QUERY_KEY = ['ai-model'] as const;

@@ -5,7 +5,7 @@ import { Field } from '@/components/auth/fields.tsx';
 import { KeyIcon, SparkIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
-import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
+import { LoadFailed, refusalText, useSaying, waitText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -23,7 +23,7 @@ import {
   RECOMMENDED_MODEL,
   useAiModel,
 } from '@/lib/api/ai.ts';
-import { ApiError, useApi } from '@/lib/api/index.ts';
+import { ApiError, DEFAULT_RETRY_AFTER_SECONDS, useApi } from '@/lib/api/index.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** Where a key of each provider starts, as the API checks it (`saveAiKeyInput`). */
@@ -85,8 +85,7 @@ function sourceName(source: AiSource): string {
 function keyState(key: AiKey | undefined, now: number): string {
   const choice = copy.aiPage.choice;
   if (!key) return choice.notConnected;
-  if (key.status === 'checking')
-    return isStalledCheck(key, now) ? choice.notWorking : choice.checking;
+  if (key.status === 'checking') return isStalledCheck(key, now) ? choice.stalled : choice.checking;
   return key.status === 'valid' ? choice.ready : choice.notWorking;
 }
 
@@ -114,32 +113,57 @@ function ModelChoice({ model, say }: { model: AiModel; say: (words: string) => v
     { source: 'none', label: text.none, note: text.noneNote },
   ];
 
+  // A pick made while one saves (arrow keys move through the group): only the newest is saved,
+  // once the one on its way is done.
+  const next = useRef<AiSource | null>(null);
+
   async function choose(source: AiSource) {
-    if (saving || source === model.settings.defaultSource) return;
+    if (saving) {
+      next.current = source;
+      setSaving(source);
+      return;
+    }
+    if (source === model.settings.defaultSource) return;
     setSaving(source);
     setMessage(null);
-    try {
-      // A read already on its way (a key being checked) would land after this and undo it.
-      await queryClient.cancelQueries({ queryKey: AI_QUERY_KEY });
-      const settings = await api.request<AiModel['settings']>('PUT', '/me/ai-settings', {
-        defaultSource: source,
-        version: model.settings.version,
-      });
-      queryClient.setQueryData<AiModel>(AI_QUERY_KEY, (old) => old && { ...old, settings });
-      const words = fill(text.saved, { source: sourceName(source) });
-      setMessage({ words, error: false, source });
-      say(words);
-    } catch (error) {
-      // Changed in another tab, or the key stopped working meanwhile: show what is saved now.
-      const changed = error instanceof ApiError && error.kind === 'conflict';
-      const unusable = error instanceof ApiError && error.code === 'ai-key-not-usable';
-      if (changed || unusable) await queryClient.invalidateQueries({ queryKey: AI_QUERY_KEY });
-      const words = changed ? text.changed : unusable ? text.notUsable : refusalText(error);
-      setMessage({ words, error: true, source });
-      say(words);
-    } finally {
-      setSaving(null);
+    let wanted: AiSource | null = source;
+    let version = model.settings.version;
+    while (wanted) {
+      const current: AiSource = wanted;
+      try {
+        // A read on its way (a key being checked) would land after this and undo it.
+        await queryClient.cancelQueries({ queryKey: AI_QUERY_KEY });
+        const settings = await api.request<AiModel['settings']>('PUT', '/me/ai-settings', {
+          defaultSource: wanted,
+          version,
+        });
+        version = settings.version;
+        // And one that started while this was saving.
+        await queryClient.cancelQueries({ queryKey: AI_QUERY_KEY });
+        queryClient.setQueryData<AiModel>(AI_QUERY_KEY, (old) => old && { ...old, settings });
+        const queued = next.current;
+        next.current = null;
+        if (queued && queued !== wanted) {
+          wanted = queued;
+          continue;
+        }
+        const words = fill(text.saved, { source: sourceName(wanted) });
+        setMessage({ words, error: false, source: wanted });
+        say(words);
+        wanted = null;
+      } catch (error) {
+        next.current = null;
+        // Changed in another tab, or the key stopped working meanwhile: show what is saved now.
+        const changed = error instanceof ApiError && error.kind === 'conflict';
+        const unusable = error instanceof ApiError && error.code === 'ai-key-not-usable';
+        if (changed || unusable) await queryClient.invalidateQueries({ queryKey: AI_QUERY_KEY });
+        const words = changed ? text.changed : unusable ? text.notUsable : refusalText(error);
+        setMessage({ words, error: true, source: current });
+        say(words);
+        wanted = null;
+      }
     }
+    setSaving(null);
   }
 
   return (
@@ -258,7 +282,10 @@ function KeyCard({
 
   function failed(caught: unknown): string {
     if (caught instanceof ApiError && caught.code === 'key-check-limit-reached') {
-      return fill(text.checkLimit, { count: String(model.checksPerDay) });
+      return fill(text.checkLimit, {
+        count: String(model.checksPerDay),
+        wait: waitText(caught.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS),
+      });
     }
     return refusalText(caught);
   }
@@ -328,7 +355,7 @@ function KeyCard({
           aria-hidden="true"
           className="grid size-10 place-items-center rounded-full bg-paper-deep text-[0.75rem] font-[750] text-ink-soft"
         >
-          {provider === 'openai' ? 'OA' : 'AN'}
+          {text.badges[provider]}
         </span>
         <div className="grid gap-1">
           <h3
@@ -366,12 +393,22 @@ function KeyCard({
           provider={provider}
           replacing={saved !== undefined}
           initialModel={saved?.modelId ?? RECOMMENDED_MODEL[provider]}
-          onDone={async (savedNow) => {
+          onDone={async (savedKey) => {
             setEditing(false);
             requestAnimationFrame(() => editButton.current?.focus());
-            if (savedNow) {
-              await refresh();
+            if (savedKey) {
+              // The new key at once (the API's answer), whether or not the read after lands.
+              await queryClient.cancelQueries({ queryKey: AI_QUERY_KEY });
+              queryClient.setQueryData<AiModel>(
+                AI_QUERY_KEY,
+                (old) =>
+                  old && {
+                    ...old,
+                    keys: [...old.keys.filter((k) => k.provider !== provider), savedKey],
+                  },
+              );
               say(fill(text.form.saved, { provider: providerName }));
+              void refresh();
             }
           }}
           failed={failed}
@@ -450,7 +487,8 @@ function KeyForm({
   provider: OwnKeyProvider;
   replacing: boolean;
   initialModel: string;
-  onDone: (saved: boolean) => void;
+  /** The key as saved (the API's answer), or nothing when the form was left. */
+  onDone: (saved?: AiKey) => void;
   failed: (caught: unknown) => string;
 }) {
   const text = copy.aiPage.keys.form;
@@ -490,8 +528,7 @@ function KeyForm({
     setSaving(true);
     setError(null);
     try {
-      await api.request('PUT', `/me/ai-keys/${provider}`, checked.data);
-      onDone(true);
+      onDone(await api.request<AiKey>('PUT', `/me/ai-keys/${provider}`, checked.data));
     } catch (caught) {
       setError(failed(caught));
       setSaving(false);
@@ -557,7 +594,7 @@ function KeyForm({
         <Button type="submit" pending={saving} pendingLabel={text.saving}>
           {text.save}
         </Button>
-        <Button type="button" variant="outline" onClick={() => onDone(false)} disabled={saving}>
+        <Button type="button" variant="outline" onClick={() => onDone()} disabled={saving}>
           {text.cancel}
         </Button>
       </div>

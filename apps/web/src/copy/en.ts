@@ -1021,6 +1021,8 @@ export const en = {
       /** A key option with no key saved: where to add one. */
       addBelow: 'Not connected · add a key below',
       notWorking: 'Doesn’t work',
+      /** A check that didn't finish: the key may well work; check it again. */
+      stalled: 'Check didn’t finish',
       /** Read out, and shown, once saved: "Saved. Your deputy now uses your OpenAI key." */
       saved: 'Saved. Your deputy now uses {source}.',
       /** Each source as `saved` names it, mid-sentence. */
@@ -1038,6 +1040,8 @@ export const en = {
       line: 'Stored encrypted. Only the last 4 characters are ever shown.',
       label: 'Your keys',
       names: { openai: 'OpenAI', anthropic: 'Anthropic' },
+      /** Each provider's mark on its card (the prototype's initials). */
+      badges: { openai: 'OA', anthropic: 'AN' },
       optional: 'Optional',
       ending: 'Ending {last4}',
       checkedOn: 'checked {date}',
@@ -1098,7 +1102,7 @@ export const en = {
         keep: 'Keep key',
       },
       /** 429 key-check-limit-reached. */
-      checkLimit: 'You can save or check keys {count} times a day. Try again tomorrow.',
+      checkLimit: 'You can save or check keys {count} times a day. Try again in {wait}.',
     },
   },
   /** The Résumés page: the files the deputy tailors from (#33). */
