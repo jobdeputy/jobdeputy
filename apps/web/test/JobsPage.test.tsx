@@ -767,3 +767,31 @@ describe('how a link went, in words', () => {
     ).toBeTruthy();
   });
 });
+
+describe('the jobs tabs’ headers (#121 slice 6)', () => {
+  it('Matches says its title compact, with no eyebrow; Search, large until a first search', async () => {
+    const api = heldApi();
+    await renderPage(api);
+    const matches = screen.getByRole('heading', {
+      level: 1,
+      name: 'The best jobs at each company.',
+    });
+    const search = screen.getByRole('heading', {
+      level: 1,
+      name: 'Point your deputy at a company.',
+    });
+    // No eyebrow on Matches: the tab already names it.
+    expect(matches.parentElement?.textContent).not.toMatch(/^Matches/);
+    expect(matches.className).toContain('text-[1.75rem]');
+    // Search, before any run: the large welcome, its eyebrow first.
+    await waitFor(() => expect(search.className).not.toContain('text-[1.75rem]'));
+    expect(search.parentElement?.firstElementChild?.textContent).toBe('Search');
+    // Find jobs says what it takes once (the page's line and the field's hint), not a third time.
+    expect(screen.queryByText(/careers page or job board/)).toBeNull();
+    // A first search: Search turns compact, as the other tabs.
+    type('https://boards.greenhouse.io/acme');
+    findJobs();
+    await waitFor(() => expect(search.className).toContain('text-[1.75rem]'));
+    expect(search.parentElement?.textContent).not.toMatch(/^Search/);
+  });
+});

@@ -824,7 +824,6 @@ export const en = {
   jobsPage: {
     find: {
       title: 'Find jobs',
-      line: 'A company’s careers page or job board, or a GitHub list of open roles.',
       label: 'Careers page link',
       placeholder: 'boards.greenhouse.io/acme',
       hint: 'Public pages only, not LinkedIn. From a list, your deputy reads the 20 companies that fit you best.',

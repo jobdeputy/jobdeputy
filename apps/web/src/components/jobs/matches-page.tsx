@@ -22,6 +22,8 @@ export function MatchesPage({ checkEvery }: { checkEvery?: number }) {
       <div className="max-w-[880px]">
         <PageIntro
           id="matches-title"
+          // #121: the tab names the page; the list starts higher.
+          compact
           eyebrow={text.eyebrow}
           title={text.title}
           intro={text.intro}

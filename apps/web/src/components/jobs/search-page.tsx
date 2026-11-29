@@ -47,13 +47,10 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
         eyebrow={searchText.eyebrow}
         title={searchText.title}
         intro={searchText.intro}
+        // #121: the large header welcomes a first search only; with runs, as the other tabs.
+        compact={latest.data !== null}
       />
-      <Section
-        id="find-jobs"
-        icon={<LinkIcon className="size-[22px]" />}
-        title={text.find.title}
-        line={text.find.line}
-      >
+      <Section id="find-jobs" icon={<LinkIcon className="size-[22px]" />} title={text.find.title}>
         <div className="mt-6 grid gap-6">
           <FindJobs />
           {latest.isError && latest.data === undefined ? (
