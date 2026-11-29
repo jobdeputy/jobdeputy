@@ -318,7 +318,7 @@ function coolingLine(job: JobSummary, until: string, cooldown: Cooldown | undefi
 
 /**
  * Auto apply: available, its words, whether it says Soon (#54 PR D), and whether its words are
- * shown (#121: when they say why it is off, or to sign in first; never while checking).
+ * shown (#121: when they say why it is off, still checking, or to sign in first).
  */
 function autoState(
   extension: ExtensionState | undefined,
@@ -328,12 +328,12 @@ function autoState(
   jobRead: 'loading' | 'failed' | 'read' | 'other',
 ): { available: boolean; hint: string; soon: boolean; shown: boolean } {
   const off = (hint: string) => ({ available: false, hint, soon: false, shown: true });
-  if (!extension) return { ...off(text.autoChecking), shown: false };
+  if (!extension) return off(text.autoChecking);
   if (extension.state === 'unsupported')
     return { available: false, hint: text.autoHint, soon: true, shown: false };
   if (cooling) return off(text.autoCooling);
   if (!formUrl) {
-    if (jobRead === 'loading') return { ...off(text.autoChecking), shown: false };
+    if (jobRead === 'loading') return off(text.autoChecking);
     return off(
       jobRead === 'failed'
         ? text.autoJobFailed
