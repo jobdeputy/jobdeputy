@@ -11,5 +11,7 @@ export default defineConfig({
     // takes 3–5 s alone took 30–44 s with the machine loaded (load average 74, 2026-11-28),
     // so a generous limit: a passing test is no slower, and a hang still fails.
     testTimeout: 90_000,
+    // #194: each test file's temp folder of its own, removed when the file ends (CDK's cdk.out*).
+    setupFiles: ['./test/setup-temp.ts'],
   },
 });

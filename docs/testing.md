@@ -51,6 +51,7 @@ Every feature PR adds integration tests for its own feature, and the **whole** s
 
 - Each test user is deleted through `DELETE /me`, which erases all of its data. If that fails, the login is still removed and the run fails (`tests/integration/src/cleanup.ts`).
 - PR stacks are deleted whole. The shared dev and personal stacks also run a daily reaper that requests deletion of stale test logins and orphaned data ([runbook](runbooks/account-deletion.md)).
+- Infra tests leave no files: `infra/test/setup-temp.ts` gives each test file a temp folder of its own (CDK synthesizes every `App` without an `outdir` into a new `cdk.out*` folder there) and removes it when the file ends (#194).
 
 ## Running
 
