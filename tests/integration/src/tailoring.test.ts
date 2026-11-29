@@ -422,6 +422,24 @@ describe('tailored résumés (deployed)', () => {
       { timeoutMs: 240_000, intervalMs: 3_000 },
     );
     expect(madeViaMcp.status).toBe('ready');
+    // And read back from the assistant (get_tailoring, list_tailorings): the version with its
+    // résumé, and a download link signed with the MCP server's own grant that works.
+    const tool = async (name: string, args: Record<string, string>) => {
+      const result = (await callMcp(api, token, 'tools/call', { name, arguments: args })).body
+        .result;
+      expect(result.isError, `${name}: ${result.content?.[0]?.text}`).toBeFalsy();
+      return JSON.parse(result.content[0].text);
+    };
+    const seen = await tool('get_tailoring', { documentId: viaMcp.documentId });
+    expect(seen).toMatchObject({ status: 'ready', resume: { contact: { name: 'Sam Example' } } });
+    const download = await fetch(seen.downloads.pdf);
+    expect(download.status, await download.clone().text()).toBe(200);
+    const fromLink = new Uint8Array(await download.arrayBuffer());
+    expect(new TextDecoder().decode(fromLink.slice(0, 5))).toBe('%PDF-');
+    const versions = await tool('list_tailorings', { companyKey: company.companyKey });
+    expect(versions.tailorings.map((t: { documentId: string }) => t.documentId)).toContain(
+      viaMcp.documentId,
+    );
     const history = await callApi(api, 'GET', 'me/audit?limit=50', token);
     expect(
       history.body.entries.find(

@@ -52,6 +52,7 @@ function deps(over: Partial<McpDeps> = {}) {
     jobs: api({ companies: [] }),
     documents: api({ documents: [] }),
     crawls: api({ crawls: [] }),
+    tailoring: api({ tailorings: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
     startTailoring: vi.fn(async () => ({
@@ -142,9 +143,12 @@ describe('the MCP server (#122)', () => {
       'find_jobs',
       'get_overview',
       'get_profile',
+      'get_search',
+      'get_tailoring',
       'list_applications',
       'list_matches',
       'list_resumes',
+      'list_tailorings',
       'set_application_stage',
       'start_tailoring',
     ]);
@@ -277,6 +281,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       jobs: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       documents: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       crawls: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      tailoring: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       setStage: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       startCrawl: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
       startTailoring: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
@@ -403,19 +408,56 @@ describe('overview (#122 review)', () => {
   const ago = (ms: number) => new Date(NOW - ms).toISOString();
   const steps = (view: ReturnType<typeof overview>) => view.nextSteps.map((s) => s.step);
 
-  it('never calls a search that stopped long ago running, and suggests finding jobs', () => {
+  it('marks a recent search whose scoring stopped, as get_search does', () => {
     const view = overview(
       {
         matches: { jobs: [] },
         crawls: {
-          crawls: [{ status: 'running', createdAt: ago(60 * 60_000), updatedAt: ago(60 * 60_000) }],
+          crawls: [
+            {
+              crawlId: 'c2',
+              status: 'succeeded',
+              createdAt: ago(60 * 60_000),
+              finishedAt: ago(59 * 60_000),
+              relevance: { status: 'running' },
+            },
+          ],
         },
       },
       'free',
       undefined,
       NOW,
     );
-    expect(view.searches).toMatchObject({ running: 0, recent: [{ status: 'stalled' }] });
+    expect(view.searches).toMatchObject({
+      running: 0,
+      recent: [{ crawlId: 'c2', status: 'succeeded', scoring: 'stalled' }],
+    });
+  });
+
+  it('never calls a search that stopped long ago running, and suggests finding jobs', () => {
+    const view = overview(
+      {
+        matches: { jobs: [] },
+        crawls: {
+          crawls: [
+            {
+              crawlId: 'c1',
+              status: 'running',
+              createdAt: ago(60 * 60_000),
+              updatedAt: ago(60 * 60_000),
+            },
+          ],
+        },
+      },
+      'free',
+      undefined,
+      NOW,
+    );
+    // With its ID, for get_search.
+    expect(view.searches).toMatchObject({
+      running: 0,
+      recent: [{ crawlId: 'c1', status: 'stalled' }],
+    });
     expect(steps(view)[0]).toMatch(/^Find jobs/);
   });
 
@@ -774,5 +816,103 @@ describe('a write that collided (#122)', () => {
     expect(res.statusCode).toBe(200);
     expect(body.result.isError).toBe(true);
     expect(JSON.parse(body.result.content[0].text).code).toBe('try-again');
+  });
+});
+
+describe('seeing what was started (#122)', () => {
+  const CRAWL = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
+  it('reads a search as the app’s route does, by its ID, with a link to Search', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(body.result.isError).toBeUndefined();
+    expect(seen[0]?.routeKey).toBe('GET /me/crawls/{crawlId}');
+    expect(seen[0]?.pathParameters).toEqual({ crawlId: CRAWL });
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/search');
+  });
+
+  it('lists a company’s versions and reads one, as the tailoring routes do', async () => {
+    const { d, seen } = deps();
+    await rpc(d, 'tools/call', {
+      name: 'list_tailorings',
+      arguments: { companyKey: 'greenhouse:acme' },
+    });
+    expect(seen[0]?.routeKey).toBe('GET /me/tailorings');
+    expect(seen[0]?.queryStringParameters).toEqual({ companyKey: 'greenhouse:acme' });
+    await rpc(d, 'tools/call', { name: 'get_tailoring', arguments: { documentId: CRAWL } });
+    expect(seen[1]?.routeKey).toBe('GET /me/tailorings/{documentId}');
+    expect(seen[1]?.pathParameters).toEqual({ documentId: CRAWL });
+  });
+
+  it('says a search stuck reading its link has stalled, as get_overview does', async () => {
+    const stuck = { crawlId: CRAWL, status: 'running', createdAt: '2026-01-01T00:00:00.000Z' };
+    const { d } = deps({
+      crawls: vi.fn(async () => ok(stuck)),
+      now: () => Date.parse('2026-01-02'),
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      crawlId: CRAWL,
+      status: 'stalled',
+    });
+  });
+
+  it('says a search whose scoring stopped has stalled scoring, its jobs kept', async () => {
+    const scored = {
+      crawlId: CRAWL,
+      status: 'succeeded',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      finishedAt: '2026-01-01T00:01:00.000Z',
+      relevance: { status: 'running' },
+    };
+    const { d } = deps({
+      crawls: vi.fn(async () => ok(scored)),
+      now: () => Date.parse('2026-01-02'),
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      status: 'succeeded',
+      scoring: 'stalled',
+    });
+    // Still scoring within its time: no such mark.
+    const fresh = deps({
+      crawls: vi.fn(async () => ok(scored)),
+      now: () => Date.parse('2026-01-01T00:02:00.000Z'),
+    });
+    const now = await rpc(fresh.d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(JSON.parse(now.body.result.content[0].text).scoring).toBeUndefined();
+  });
+
+  it('refuses an ID that isn’t one before reading anything', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: '../me/profile' },
+    });
+    expect(body.result?.isError ?? body.error).toBeTruthy();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('are read-only', async () => {
+    const { d } = deps();
+    const list = await rpc(d, 'tools/list');
+    const tools = list.body.result.tools as {
+      name: string;
+      annotations: { readOnlyHint: boolean };
+    }[];
+    for (const name of ['get_search', 'list_tailorings', 'get_tailoring']) {
+      expect(tools.find((t) => t.name === name)?.annotations.readOnlyHint, name).toBe(true);
+    }
   });
 });

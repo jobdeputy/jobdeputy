@@ -482,6 +482,8 @@ describe('least privilege (T04)', () => {
       'dynamodb:PutItem',
       'dynamodb:Query',
       'dynamodb:UpdateItem',
+      // get_tailoring (#122): a version's own files, below.
+      's3:GetObject',
       'ssm:GetParameter',
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
@@ -533,6 +535,17 @@ describe('least privilege (T04)', () => {
     });
     // No other write on documents (an unconditioned put or update would undo both limits).
     expect(documentWrites).toHaveLength(2);
+    // S3: a tailored version's résumé JSON, PDF and DOCX, read only; never an upload or a letter.
+    const reads = statements.filter((st) =>
+      ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),
+    );
+    // Every S3 statement: GetObject alone, on a version's own files alone.
+    expect(reads.flatMap((st) => [st.Action].flat())).toEqual(['s3:GetObject']);
+    const files = JSON.stringify(reads.map((st) => st.Resource));
+    for (const file of ['/resume.json', '/resume.pdf', '/resume.docx']) {
+      expect(files).toContain(file);
+    }
+    expect(files).not.toMatch(/letter|original|structured/);
     // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
     // must set Select (never a GetItem, which a policy can't hold to a projection), never the
     // encrypted key (0023 amended 2026-11-29: a run started from an assistant uses their key as

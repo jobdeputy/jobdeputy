@@ -46,6 +46,8 @@ export const TAILORING_WORKER_TIMEOUT = Duration.minutes(12);
  */
 export class Tailoring extends Construct {
   readonly api: AppFunction;
+  /** A tailored version's own files (its résumé JSON, PDF and DOCX), for reads elsewhere (#122). */
+  readonly versionFiles: string[];
   readonly worker: AppFunction;
 
   constructor(scope: Construct, id: string, props: TailoringProps) {
@@ -54,6 +56,7 @@ export class Tailoring extends Construct {
     const derived = (file: string) =>
       bucket.arnForObjects(`${DERIVED_PREFIX}*/documents/*/${file}`);
     const versionFiles = ['resume.json', 'resume.pdf', 'resume.docx'].map(derived);
+    this.versionFiles = versionFiles;
     // PR D: a cover letter's files.
     const letterFiles = ['letter.json', 'letter.pdf', 'letter.docx'].map(derived);
 
