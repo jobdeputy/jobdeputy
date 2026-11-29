@@ -3,7 +3,7 @@ import { type FillInField, fillInFits } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
-import { ASKS_RELOCATE, ASKS_WHERE, isIn, placeQuestion } from './place.ts';
+import { ASKS_WHERE, isIn, knownPlace, placeQuestion } from './place.ts';
 
 /**
  * #54 PR C: which saved answer a Greenhouse question gets, from its field ID (the form's own
@@ -184,6 +184,23 @@ const HEARD: Record<string, RegExp> = {
   other: /^other\b/,
 };
 
+/** #159: a question about help with a move, not willingness to make one. */
+const NEEDS_HELP =
+  /assistance|\bpackage|\bsupport|stipend|reimburs|\bcover(ed)? (the )?(cost|expense)/;
+
+/**
+ * #159: the rule that answers a label: the first that names it, the place rule only for a place
+ * it can ever place someone in (else the next rule, or the person's own saved answer).
+ */
+function ruleFor(label: string) {
+  return RULES.find(({ asks, want }) => {
+    if (!asks.test(label)) return false;
+    if (want !== placeWant) return true;
+    const asked = placeQuestion(label);
+    return asked !== null && knownPlace(asked.place);
+  });
+}
+
 /** #159: each "how did you hear" answer as typed into a text box (none for a referral). */
 const HEARD_TEXT: Record<string, string | undefined> = {
   company_website: 'Company website',
@@ -202,11 +219,8 @@ const HEARD_TEXT: Record<string, string | undefined> = {
 function placeWant(q: Question, d: FillData, label: string): Want | null {
   const asked = placeQuestion(label);
   const willing = d.applicant?.willingToRelocate;
-  if (!asked) {
-    // Relocation with no place this can read ("open to relocating to one of our offices?"):
-    // willingness alone, as before #159.
-    return /relocat/.test(label) && !ASKS_WHERE.test(label) ? yesNoWant(q, willing) : null;
-  }
+  // Never reached without a place it knows (`ruleFor`), nor for relocation help.
+  if (!asked || NEEDS_HELP.test(label)) return null;
   const there = isIn(d.person, asked.place);
   if (!asked.relocate) return yesNoWant(q, there);
   // "Move to <something>" that isn't a known place (night shifts, a team): not relocation.
@@ -372,7 +386,7 @@ const RULES: {
       // #159: a text box gets the source in words (a referral names a person: the job's own),
       // never a follow-up box ("If Other, please specify").
       if (
-        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\b(who|whom) referred|referred by|\bwhich employee|\b(their|the|your referr(er|al)'?s?) name\b|\bname of\b|\blist (their|the|a) name/.test(
+        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
           label,
         )
       ) {
@@ -431,7 +445,9 @@ const RULES: {
   },
   {
     asks: /relocat/,
-    want: (q, d) => yesNoWant(q, d.applicant?.willingToRelocate),
+    // Relocation help ("Will you require relocation assistance?") is not willingness to move.
+    want: (q, d, label) =>
+      NEEDS_HELP.test(label) ? null : yesNoWant(q, d.applicant?.willingToRelocate),
     detail: { field: 'willingToRelocate', read: plainYesNo },
   },
   {
@@ -526,7 +542,7 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   ) {
     return null;
   }
-  const rule = RULES.find(({ asks }) => asks.test(label));
+  const rule = ruleFor(label);
   if (!rule?.detail) return null;
   // Relocation only as a willingness ("willing to relocate", "open to relocation").
   if (
@@ -552,7 +568,7 @@ export function answerFor(question: Question, data: FillData): Want | null {
   if (known !== undefined) return known;
   if (question.kind === 'file') return null;
   const label = norm(question.label);
-  const rule = RULES.find(({ asks }) => asks.test(label));
+  const rule = ruleFor(label);
   if (!rule) return savedWant(question, data);
   // The profile first; a question it has no answer for may still have a saved one (a choice
   // the profile's answer can't be picked from stays the profile's: left for the person).
@@ -635,13 +651,7 @@ export function savable(question: Question): boolean {
   const label = norm(question.label);
   // #159: a place question names a rule only when it names a place ("What city do you live
   // in?" is the person's own to save).
-  if (
-    RULES.some(
-      ({ asks, want }) => asks.test(label) && (want !== placeWant || placeQuestion(label) !== null),
-    )
-  ) {
-    return false;
-  }
+  if (ruleFor(label)) return false;
   if (/\b(security|verification|confirmation) code\b/.test(label) || SELF_ID.test(label))
     return false;
   return !NEVER_ANSWERED.test(label) && !ABOUT_THIS_COMPANY.test(label);

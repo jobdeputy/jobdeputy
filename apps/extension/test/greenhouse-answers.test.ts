@@ -570,6 +570,81 @@ describe('where the person is (#159, Discord’s Greenhouse form)', () => {
   });
 });
 
+describe('where the person is: review round 3 (#159)', () => {
+  const yesNo = ['Yes', 'No'];
+  const ask = (label: string, d = fillData()) => answerFor(choice('question_1', label), d);
+  const at = (
+    location: { city?: string; region?: string; country: string } | undefined,
+    willingToRelocate?: boolean,
+  ) =>
+    fillData({
+      person: { ...fillData().person, location },
+      applicant: { ...fillData().applicant, willingToRelocate },
+    });
+
+  it('reads past an abbreviation’s dot: a list or a second condition is left', () => {
+    expect(
+      ask(
+        'Are you located in the U.S. or Canada?',
+        at({ city: 'Toronto', region: 'ON', country: 'CA' }),
+      ),
+    ).toBeNull();
+    expect(ask('Are you located in the U.S. and able to work onsite?')).toBeNull();
+    expect(picked(ask('Are you located in the U.S.?'), yesNo)).toBe('Yes');
+  });
+
+  it('never types the source into a referrer’s name box', () => {
+    for (const label of [
+      'How did you hear about us? Referrer name if applicable',
+      'How did you hear about this job? Referral source (employee name)',
+    ]) {
+      expect(answerFor(text('question_9', label), fillData())).toBeNull();
+    }
+  });
+
+  it('leaves "move to" in other questions to their own rules', () => {
+    const start = answerFor(
+      text('question_4', 'What is your earliest start date? Include any time to move to the area.'),
+      fillData(),
+    );
+    expect(value(start)).toBe('January 4, 2027');
+  });
+
+  it('keeps unknown places the person’s to answer and save, and willingness its own', () => {
+    for (const label of ['Are you located in London?', 'Would you be willing to move to Austin?']) {
+      expect(ask(label)).toBeNull();
+      expect(savable(choice('question_5', label))).toBe(true);
+    }
+    // "relocating to one of our offices": the relocation rule, with its profile detail (#118).
+    expect(
+      picked(ask('Are you open to relocating to one of our offices?', at(undefined, false)), yesNo),
+    ).toBe('No');
+  });
+
+  it('never answers relocation help from willingness to move', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    expect(ask('Will you require relocation assistance to move to New York?', willing)).toBeNull();
+    expect(ask('Do you require relocation assistance?', willing)).toBeNull();
+  });
+
+  it('counts a bare city name as a metro only with "area"; never Georgia or Washington', () => {
+    const tacoma = at({ city: 'Tacoma', region: 'WA', country: 'US' }, false);
+    expect(ask('Are you based in Seattle?', tacoma)).toBeNull();
+    expect(picked(ask('Are you based in the Seattle area?', tacoma), yesNo)).toBe('Yes');
+    expect(
+      ask('Are you located in LA?', at({ city: 'New Orleans', region: 'LA', country: 'US' })),
+    ).toBeNull();
+    expect(ask('Are you located in Georgia?', at({ city: 'Tbilisi', country: 'GE' }))).toBeNull();
+    expect(
+      ask('Are you based in Washington?', at({ city: 'Washington', region: 'DC', country: 'US' })),
+    ).toBeNull();
+    // "New York" alone is the city's metro: Buffalo, NY isn't one of its cities, so it's left.
+    expect(
+      ask('Are you based in New York?', at({ city: 'Buffalo', region: 'NY', country: 'US' })),
+    ).toBeNull();
+  });
+});
+
 describe('savable and places (#159 review round 2)', () => {
   it('keeps "What city do you live in?" the person’s own to save', () => {
     expect(savable(text('question_1', 'What city do you currently live in?'))).toBe(true);
