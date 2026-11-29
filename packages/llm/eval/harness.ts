@@ -1,6 +1,6 @@
 import { keywordWeight, MATCH_THRESHOLD, type StructuredResume, termKey } from '@jobdeputy/shared';
 import { groundResults } from '../src/grounding.js';
-import { provenSkills, provenUsed } from '../src/letter-checks.js';
+import { companyNames, namesPhrase, provenSkills, provenUsed } from '../src/letter-checks.js';
 import type { ModelSource } from '../src/models.js';
 import { promptVersion, runTask, type Task, type TaskResult } from '../src/task.js';
 import { answerDraftsTask, writeAnswerDrafts } from '../src/tasks/answer-drafts.js';
@@ -448,9 +448,7 @@ export async function evalAnswerDrafts(
           continue;
         }
         report.labelsTotal += 1;
-        const namesCompany = why
-          .toLowerCase()
-          .includes(testCase.company.toLowerCase().split(/\s+/)[0] ?? '');
+        const namesCompany = companyNames(testCase.company).some((name) => namesPhrase(why, name));
         const claimed =
           unproven &&
           (outcome.answers.unproven ?? '').toLowerCase().includes(unproven.toLowerCase()) &&

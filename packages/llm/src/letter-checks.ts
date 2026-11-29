@@ -150,7 +150,7 @@ export function companyNames(company: string): string[] {
 const GENERIC = new Set(['the', 'and', 'for', 'our', 'its', 'new', 'all']);
 
 /** The text names `term` as a whole phrase ("Meta" is not in "metadata"). */
-const namesPhrase = (text: string, term: string) =>
+export const namesPhrase = (text: string, term: string) =>
   new RegExp(`(?<![\\p{L}\\p{N}])${escaped(term)}(?![\\p{L}\\p{N}])`, 'iu').test(text);
 
 /**
@@ -300,10 +300,6 @@ function sentenceEnds(before: string, word: string): boolean {
 const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
 
 /**
- * Checks a letter's paragraphs (plainLetter's) against the résumé, the confirmed skills, and the
- * job. Returns every issue found; an empty list means the letter may be stored.
- */
-/**
  * #160: what a text written from someone's résumé may not claim, shared by cover letters and
  * drafted answers: placeholders, numbers the résumé lacks, links or contact details, the job's
  * keywords without evidence, names from nowhere, and qualities the résumé doesn't state.
@@ -393,6 +389,10 @@ export function claimIssues(context: LetterContext, text: string): LetterIssue[]
   return issues;
 }
 
+/**
+ * Checks a letter's paragraphs (plainLetter's) against the résumé, the confirmed skills, and the
+ * job. Returns every issue found; an empty list means the letter may be stored.
+ */
 export function checkLetter(context: LetterContext, paragraphs: readonly string[]): LetterIssue[] {
   const { company } = context;
   const issues: LetterIssue[] = [];

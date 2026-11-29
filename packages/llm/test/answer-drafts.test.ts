@@ -163,13 +163,58 @@ describe('writeAnswerDrafts (#160)', () => {
     expect(prompt).toMatch(/never claim: Kafka/);
   });
 
-  it('accepts at most 10 answers, each a string or null', () => {
+  it('answers the questions past the limit with null, and says the run is partial', async () => {
+    const many = Array.from({ length: 10 }, (_, i) => ({
+      id: `q${i}`,
+      question: `Question ${i}?`,
+    }));
+    const { source } = perCall([reply(many.slice(0, 8).map((q) => ({ id: q.id, answer: null })))]);
+    const run = await writeAnswerDrafts({ ...context, questions: many, voice: [] }, source);
+    expect(run.status).toBe('partial');
+    expect(run.answers.q8).toBeNull();
+    expect(run.answers.q9).toBeNull();
+  });
+
+  it('keeps the first answer to a question given twice, and reads an empty one as null', async () => {
+    const { source } = perCall([
+      reply([
+        { id: 'q_why', answer: WHY },
+        { id: 'q_why', answer: null },
+        { id: 'q_apis', answer: '' },
+      ]),
+    ]);
+    const run = await writeAnswerDrafts(input, source);
+    expect(run.answers).toEqual({ q_why: WHY, q_apis: null });
+  });
+
+  it('sends a too-long answer back for repair rather than refusing the reply', async () => {
+    const long = `${APIS} ${'Steady delivery matters. '.repeat(30)}`;
+    const { source } = perCall([
+      reply([
+        { id: 'q_why', answer: WHY },
+        { id: 'q_apis', answer: long },
+      ]),
+      reply([{ id: 'q_apis', answer: APIS }]),
+    ]);
+    const run = await writeAnswerDrafts(input, source);
+    expect(source.model.calls).toBe(2);
+    expect(run.answers.q_apis).toBe(APIS);
+  });
+
+  it('ignores a form limit that isn’t a positive whole number', () => {
+    expect(checkAnswer(context, { id: 'q', question: 'Why?', maxChars: 0 }, WHY)).toEqual([]);
+    expect(checkAnswer(context, { id: 'q', question: 'Why?', maxChars: Number.NaN }, WHY)).toEqual(
+      [],
+    );
+  });
+
+  it('accepts at most 8 answers, each a string or null', () => {
     expect(answerDraftsOutput.safeParse({ answers: [{ id: 'a', answer: null }] }).success).toBe(
       true,
     );
     expect(
       answerDraftsOutput.safeParse({
-        answers: Array.from({ length: 11 }, (_, i) => ({ id: `q${i}`, answer: 'A.' })),
+        answers: Array.from({ length: 9 }, (_, i) => ({ id: `q${i}`, answer: 'A.' })),
       }).success,
     ).toBe(false);
   });

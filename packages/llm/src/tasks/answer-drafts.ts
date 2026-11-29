@@ -1,9 +1,11 @@
+import { TermIndex } from '@jobdeputy/shared';
 import { z } from 'zod';
-import { claimIssues, type LetterContext, type LetterIssue } from '../letter-checks.js';
+import { claimable, claimIssues, type LetterContext, type LetterIssue } from '../letter-checks.js';
 import type { ModelSource } from '../models.js';
 import { dataBlock } from '../prompt.js';
+import { evidenceText } from '../resume-checks.js';
 import { defineTask, runTask, type TaskResult } from '../task.js';
-import { resumePromptText } from './tailor-resume.js';
+import { resumePromptText, splitByEvidence } from './tailor-resume.js';
 
 // #160: the person's own answers to an application form's open questions ("Why do you want to
 // work here?"), drafted on their click for them to check and edit. Written only from their
@@ -12,12 +14,15 @@ import { resumePromptText } from './tailor-resume.js';
 
 /** Calls per run (decision 0002): the drafts, then at most two repairs. */
 export const ANSWER_DRAFTS_MAX_ITERATIONS = 3;
-/** Questions one run drafts (a form's open questions, beyond the ones saved answers fill). */
-export const ANSWER_QUESTIONS_MAX = 10;
+/**
+ * Questions one run drafts (a form's open questions, beyond the ones saved answers fill): at
+ * ANSWER_MAX_CHARS each, they fit one call's output (maxTokens, with the JSON around them).
+ */
+export const ANSWER_QUESTIONS_MAX = 8;
 /** Characters of the job's description sent to the model (as job-keywords). */
 export const ANSWER_DESCRIPTION_CHARS = 6_000;
 /** The longest answer, whatever the form allows. */
-export const ANSWER_MAX_CHARS = 2_000;
+export const ANSWER_MAX_CHARS = 1_500;
 /** Saved answers sent as examples of the person's own voice. */
 export const VOICE_MAX = 5;
 
@@ -47,9 +52,13 @@ export const answerDraftsOutput = z
         z
           .object({
             id: z.string().min(1).max(200),
-            // Null (or left out, as models do): the material doesn't show enough to answer
-            // honestly.
-            answer: z.string().trim().min(1).max(ANSWER_MAX_CHARS).nullish(),
+            // Null, left out or empty (as models write it): the material doesn't show enough to
+            // answer honestly. A long answer is the checks' to send back, never a reason to
+            // refuse the whole reply.
+            answer: z.preprocess(
+              (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
+              z.string().trim().max(6_000).nullish(),
+            ),
           })
           .strict(),
       )
@@ -60,7 +69,10 @@ export const answerDraftsOutput = z
 export type AnswerDraftsOutput = z.infer<typeof answerDraftsOutput>;
 
 /** An answer's own limit: the form's, else ANSWER_MAX_CHARS. */
-const limitOf = (q: DraftQuestion) => Math.min(q.maxChars ?? ANSWER_MAX_CHARS, ANSWER_MAX_CHARS);
+const limitOf = (q: DraftQuestion) =>
+  Number.isInteger(q.maxChars) && (q.maxChars ?? 0) > 0
+    ? Math.min(q.maxChars ?? ANSWER_MAX_CHARS, ANSWER_MAX_CHARS)
+    : ANSWER_MAX_CHARS;
 
 export const answerDraftsTask = defineTask<AnswerDraftsInput, AnswerDraftsOutput>({
   name: 'answer-drafts',
@@ -78,7 +90,7 @@ Rules:
 - No placeholders such as [Company]. No links, emails, or phone numbers. No greeting or sign-off.
 - Plain text only: no Markdown, headings, or bullet points.`,
   schema: answerDraftsOutput,
-  limits: { maxTokens: 3_000, totalTokens: 40_000, timeoutMs: 120_000 },
+  limits: { maxTokens: 4_000, totalTokens: 40_000, timeoutMs: 120_000 },
   prompt: (input) => {
     const { company, resume, evidence, job, questions, voice, repair } = input;
     return [
@@ -87,7 +99,7 @@ Rules:
         'job',
         [
           `title: ${job.title}`,
-          `never claim: ${unproven(input).join('; ') || 'none'}`,
+          `never claim: ${neverClaim(input).join('; ') || 'none'}`,
           `description: ${job.description.slice(0, ANSWER_DESCRIPTION_CHARS)}`,
         ].join('\n'),
       ),
@@ -125,7 +137,7 @@ Rules:
                 .map(([id, fixes]) => `${id}:\n${fixes.map((f) => `- ${f}`).join('\n')}`)
                 .join('\n'),
             ),
-            'Your previous drafts of these questions are above. Return {"answers": [...]} for these questions only, each fixed by every item in fixes, keeping the rest; null where an honest answer is not possible.',
+            'Answer every question in questions. Those with a previous draft above: fix every item in fixes and keep the rest. The others: draft them. Return {"answers": [...]}, null where an honest answer is not possible.',
           ]
         : []),
       'Draft the answers to these questions.',
@@ -133,12 +145,10 @@ Rules:
   },
 });
 
-/** The job's keywords the person hasn't shown (never claimed). */
-function unproven(context: LetterContext): string[] {
-  const shown = `${JSON.stringify(context.resume)}\n${context.evidence.join('\n')}`.toLowerCase();
-  return context.job.keywords
-    .filter((k) => k.kind !== 'title' && !shown.includes(k.term.toLowerCase()))
-    .map((k) => k.term);
+/** The job's keywords the checks refuse (as the cover letter's: claimable, without evidence). */
+function neverClaim(context: LetterContext): string[] {
+  const index = new TermIndex(evidenceText(context.resume, context.evidence));
+  return splitByEvidence(claimable(context), index).unproven.map((k) => k.term);
 }
 
 /** What's wrong with one drafted answer: the claims checks, and its length. */
@@ -192,6 +202,8 @@ export async function writeAnswerDrafts(
   options: AnswerDraftsOptions = {},
 ): Promise<AnswerDraftsRun> {
   const questions = input.questions.slice(0, ANSWER_QUESTIONS_MAX);
+  // Questions past the limit: no answer (null), and the run says so (partial).
+  const dropped = input.questions.slice(ANSWER_QUESTIONS_MAX);
   const byId = new Map(questions.map((q) => [q.id, q]));
   const answers: Record<string, string | null> = {};
   const attempts: AnswerDraftsAttempt[] = [];
@@ -222,11 +234,13 @@ export async function writeAnswerDrafts(
     if (result.status === 'ok') {
       const drafts: Record<string, string> = {};
       const fixes: Record<string, string[]> = {};
+      const seen = new Set<string>();
       for (const { id, answer: given } of result.output.answers) {
         const answer = given ?? null;
         const question = byId.get(id);
-        // Only the questions asked this time; an answer already kept stays as it is.
-        if (!question || !open.some((q) => q.id === id)) continue;
+        // Only the questions asked this time, each once; an answer already kept stays as it is.
+        if (!question || !open.some((q) => q.id === id) || seen.has(id)) continue;
+        seen.add(id);
         if (answer === null) {
           answers[id] = null;
           attempt.issues[id] = [];
@@ -252,6 +266,10 @@ export async function writeAnswerDrafts(
       break;
   }
   // Never an unchecked draft: a question still open has no answer.
-  for (const q of open) answers[q.id] = null;
-  return { answers, status: open.length === 0 ? 'ok' : 'partial', attempts };
+  for (const q of [...open, ...dropped]) answers[q.id] = null;
+  return {
+    answers,
+    status: open.length === 0 && dropped.length === 0 ? 'ok' : 'partial',
+    attempts,
+  };
 }
