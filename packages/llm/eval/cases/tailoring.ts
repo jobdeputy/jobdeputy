@@ -12,7 +12,15 @@ export interface TailoringJob {
   title: string;
   description: string;
   keywords: JobKeyword[];
+  /**
+   * #170: phrases the posting has that are not keywords (tasks, outcomes, qualifiers); the
+   * job-keywords eval counts those the model keeps.
+   */
+  noise?: string[];
 }
+
+/** What the job-keywords eval reads of a case. */
+export type KeywordCase = Pick<TailoringCase, 'id' | 'jobs' | 'injected'>;
 
 export interface TailoringCase {
   id: string;

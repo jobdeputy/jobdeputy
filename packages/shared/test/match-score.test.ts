@@ -258,3 +258,182 @@ describe('structured résumé', () => {
     expect(text).not.toContain('sam@example.com');
   });
 });
+
+describe('TermIndex.matches (#170)', () => {
+  const degree = (term: string): JobKeyword => ({ term, kind: 'education', required: true });
+  const title = (term: string): JobKeyword => ({ term, kind: 'title', required: true });
+
+  it.each([
+    ["Master's degree in Computer Science", 'Master of Science in Computer Science'],
+    [
+      "Master's degree in Computer Science",
+      'Master of Science\nComputer Science\nExample University',
+    ],
+    ["Master's degree in Computer Science or a related field", 'M.S. in Computer Science'],
+    ["Master's in CS", 'MS in Computer Science'],
+    ["Bachelor's degree", 'Master of Science in Physics'],
+    ["Bachelor's degree in Computer Science, Engineering, or Mathematics", 'BS in Mathematics'],
+    ['BS/MS in Computer Science', 'B.Tech, Computer Science'],
+    ["Bachelor's degree or equivalent experience", 'BSc Economics'],
+    ['PhD in Machine Learning', 'Ph.D. in ML'],
+    ['a degree in Physics', 'BA in Physics'],
+    ["Bachelor's degree in Computer Science", 'Bachelor of Technology in Computer Science'],
+  ])('finds the degree %s in %j', (term, text) => {
+    expect(new TermIndex(text).matches(degree(term))).toBe(true);
+  });
+
+  it.each([
+    ["Master's degree in Computer Science", 'Bachelor of Science in Computer Science'],
+    ["Master's degree in Computer Science", 'Master of Business Administration'],
+    ['PhD', 'Master of Science in Physics'],
+    ["Master's degree", 'Certified Scrum Master'],
+    ["Master's degree", 'Merged fixes into the master branch'],
+    ["Master's degree", 'Ran master data management for 3 teams'],
+    ["Master's degree", 'MS Office and MS Teams'],
+    ['a degree in Physics', 'Physics simulations in Python'],
+    ['BS/MS in Computer Science', 'Boston, MA\nComputer Science club'],
+  ])('does not find the degree %s in %j', (term, text) => {
+    expect(new TermIndex(text).matches(degree(term))).toBe(false);
+  });
+
+  it.each([
+    ['Staff Software Engineer', 'Sr. Software Development Engineer'],
+    ['Senior Software Engineer', 'Software Engineer II'],
+    ['Software Engineer', 'SDE I at Example'],
+    ['Principal Product Manager', 'Product Manager'],
+    ['Machine Learning Engineer', 'Senior ML Engineer'],
+  ])('finds the title %s in %j, whatever the level', (term, text) => {
+    expect(new TermIndex(text).matches(title(term))).toBe(true);
+  });
+
+  it.each([
+    ['Staff Software Engineer', 'Staff Data Scientist'],
+    ['Machine Learning Engineer', 'Software Engineer'],
+    ['Lead', 'Team member'],
+  ])('does not find the title %s in %j', (term, text) => {
+    expect(new TermIndex(text).matches(title(term))).toBe(false);
+  });
+
+  it('matches other kinds as written, seniority words included', () => {
+    expect(new TermIndex('Python').matches(hard('Senior Python'))).toBe(false);
+    expect(new TermIndex('Kubernetes').matches(hard('k8s'))).toBe(true);
+  });
+});
+
+// #170: two real Discord postings, with the keywords the model listed for them (job-keywords
+// v1), against a résumé like the person's: an AI-first backend engineer with no ML stack.
+describe('the #170 postings', () => {
+  const k = (kind: JobKeyword['kind'], required: boolean, ...terms: string[]) =>
+    terms.map((term): JobKeyword => ({ term, kind, required }));
+  const mlJob = [
+    ...k('title', true, 'Machine Learning Engineer'),
+    ...k('hard_skill', true, 'Machine Learning', 'deep learning', 'transformer-based models'),
+    ...k('hard_skill', true, 'multi-task learning', 'PyTorch', 'JAX', 'TensorFlow', 'Python'),
+    ...k('hard_skill', true, 'recommendation systems', 'distributed training', 'PyTorch on GPU'),
+    ...k('hard_skill', true, 'Ray', 'Anyscale', 'large-scale data processing pipelines'),
+    ...k('hard_skill', true, 'ML systems'),
+    ...k('soft_skill', true, 'product and business intuition'),
+    ...k('soft_skill', true, 'cross-functional technical initiatives'),
+    ...k('education', true, "Master's degree in Computer Science"),
+    ...k('hard_skill', false, 'experiment results'),
+    ...k('soft_skill', false, 'roadmap decisions'),
+    ...k('hard_skill', false, 'personalized marketing systems', 'lifecycle targeting'),
+    ...k('hard_skill', false, 'audience segmentation', 'campaign optimization'),
+    ...k('hard_skill', false, 'ML platform/tooling', 'shared data standards'),
+    ...k('hard_skill', false, 'targeting endpoints', 'recommender libraries'),
+  ];
+  const safetyJob = [
+    ...k('hard_skill', true, 'Python', 'backend systems', 'system design', 'scalable systems'),
+    ...k('hard_skill', true, 'content moderation'),
+    ...k('hard_skill', false, 'ML/AI models'),
+    ...k('hard_skill', true, 'automation'),
+    ...k('soft_skill', true, 'adversarial mindset'),
+    ...k('hard_skill', true, 'on-call experience', '24/7 on-call rotation'),
+    ...k('soft_skill', true, 'cross-functional teams', 'leadership in execution'),
+    ...k('hard_skill', false, 'Typescript', 'Javascript', 'React', 'Rust', 'trust and safety'),
+    ...k('hard_skill', false, 'security', 'privacy'),
+  ];
+  const resume: StructuredResume = {
+    contact: {
+      name: 'Alex Example',
+      headline: 'AI-first Software Development Engineer',
+      email: 'alex@example.com',
+      links: [],
+    },
+    summary:
+      'Software engineer with 6+ years building distributed systems, enterprise automation, and production-grade AI applications with LLMs and agent orchestration.',
+    skills: [
+      { group: 'Languages', items: ['Python', 'Go', 'TypeScript', 'Java'] },
+      { group: 'Frontend', items: ['React', 'HTML5', 'CSS3'] },
+      { group: 'Security', items: ['Security Remediation', 'Authentication'] },
+    ],
+    experience: [
+      {
+        id: 'e1',
+        employer: 'Example Cloud',
+        title: 'Sr. Software Development Engineer',
+        bullets: ['Built cross-functional tooling for 40 teams.'],
+      },
+    ],
+    education: [
+      {
+        id: 'd1',
+        school: 'Example University',
+        degree: 'Master of Science in Computer Science',
+        field: 'Computer Science',
+        details: [],
+      },
+    ],
+    certifications: [],
+    projects: [],
+  };
+  const index = new TermIndex(resumeText(resume));
+
+  it('scores the ML job low, honestly: the résumé has none of its ML stack', () => {
+    const { score, matched } = matchScore(mlJob, index);
+    expect(matched.map((m) => m.term)).toEqual(['Python', "Master's degree in Computer Science"]);
+    // Was 4 before the degree matched: 5 of 68.5.
+    expect(score).toBe(7);
+  });
+
+  it('scores the safety job on the skills the résumé shows', () => {
+    const { score, matched } = matchScore(safetyJob, index);
+    expect(matched.map((m) => m.term)).toEqual([
+      'Python',
+      'automation',
+      'Typescript',
+      'React',
+      'security',
+    ]);
+    expect(score).toBe(29);
+  });
+
+  it('matches the posting title once it is a keyword', () => {
+    expect(index.matches({ term: 'Staff Software Engineer', kind: 'title', required: true })).toBe(
+      true,
+    );
+  });
+
+  it('drops long soft skills and what work produces when grounding, and keeps skills', () => {
+    const posting =
+      'You bring product and business intuition and an adversarial mindset, lead cross-functional technical initiatives, turn experiment results into roadmap decisions with cross-functional teams, and own A/B testing, Results Pipelines, and data insights tooling.';
+    const { kept, dropped } = groundKeywords(
+      [
+        ...k('soft_skill', true, 'product and business intuition', 'adversarial mindset'),
+        ...k('soft_skill', true, 'cross-functional technical initiatives', 'roadmap decisions'),
+        ...k('soft_skill', true, 'cross-functional teams'),
+        ...k('hard_skill', true, 'experiment results', 'A/B testing', 'Results Pipelines'),
+        ...k('hard_skill', true, 'data insights tooling'),
+      ],
+      posting,
+    );
+    expect(kept.map((x) => x.term)).toEqual([
+      'adversarial mindset',
+      'cross-functional teams',
+      'A/B testing',
+      'Results Pipelines',
+      'data insights tooling',
+    ]);
+    expect(dropped).toBe(4);
+  });
+});

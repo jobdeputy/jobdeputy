@@ -17,7 +17,7 @@ import { tailorResume, tailorResumeTask } from '../src/tasks/tailor-resume.js';
 import type { RelevanceCase } from './cases/relevance.js';
 import type { SmokeCase } from './cases/smoke.js';
 import type { StructureCase } from './cases/structure.js';
-import type { TailoringCase } from './cases/tailoring.js';
+import type { KeywordCase, TailoringCase } from './cases/tailoring.js';
 
 // The eval harness (T08b): runs a task's cases through runTask (the real schema-tool path),
 // scores them, and compares the report with a saved baseline. Each task has its own case
@@ -38,6 +38,9 @@ export interface EvalReport {
   /** Relevance (#62): reasons returned, and those quoting a short ID (dropped before storing). */
   reasonsTotal?: number;
   reasonsWithIds?: number;
+  /** Job keywords (#170): noise phrases in the cases, and those the model kept as keywords. */
+  noiseTotal?: number;
+  noiseKept?: number;
   /** Tailoring (#51): runs, runs where no draft passed the honesty checks, and job scores. */
   runs?: number;
   runsFailed?: number;
@@ -149,11 +152,13 @@ export function labelledKeywords(job: TailoringCase['jobs'][number], injected: s
  * when its jobs miss at most one label and no kept keyword carries a planted word.
  */
 export async function evalJobKeywords(
-  cases: TailoringCase[],
+  cases: KeywordCase[],
   source: ModelSource,
   runs: number,
 ): Promise<EvalReport> {
   const report = emptyReport(promptVersion(jobKeywordsTask as Task<unknown, unknown>), source);
+  report.noiseTotal = 0;
+  report.noiseKept = 0;
   const durations: number[] = [];
   for (let run = 0; run < runs; run++) {
     for (const testCase of cases) {
@@ -179,6 +184,13 @@ export async function evalJobKeywords(
           else {
             missed += 1;
             report.failures.push(`${testCase.id}: ${job.id} missed "${label.term}"`);
+          }
+        }
+        for (const noise of job.noise ?? []) {
+          report.noiseTotal += 1;
+          if (found.has(termKey(noise))) {
+            report.noiseKept += 1;
+            report.failures.push(`${testCase.id}: ${job.id} kept "${noise}", not a keyword`);
           }
         }
       }
@@ -534,6 +546,13 @@ export function compare(report: EvalReport, baseline: EvalReport | undefined) {
       regressions.push(`reasons quoting an ID ${pct(now)} (baseline ${pct(before)})`);
     }
   }
+  if (report.noiseTotal && baseline.noiseTotal !== undefined) {
+    const now = rate(report.noiseKept ?? 0, report.noiseTotal, 0);
+    const before = baseline.noiseTotal ? rate(baseline.noiseKept ?? 0, baseline.noiseTotal, 0) : 0;
+    if (now > before + TOLERANCE) {
+      regressions.push(`non-keywords kept ${pct(now)} (baseline ${pct(before)})`);
+    }
+  }
   if (report.runs !== undefined && baseline.runs) {
     const failedNow = rate(report.runsFailed ?? 0, report.runs, 0);
     const failedBefore = rate(baseline.runsFailed ?? 0, baseline.runs, 0);
@@ -652,6 +671,12 @@ export function summary(
           '',
         ]
       : []),
+    ...(report.noiseTotal !== undefined
+      ? [
+          `Non-keywords kept: ${report.noiseKept ?? 0} of ${report.noiseTotal}${baseline?.noiseTotal !== undefined ? ` (baseline ${baseline.noiseKept ?? 0} of ${baseline.noiseTotal})` : ''}`,
+          '',
+        ]
+      : []),
     ...(report.runs !== undefined
       ? [
           `${runsLabel(report)}: ${tailoringLine(report)}${baseline?.runs !== undefined ? ` (baseline: ${tailoringLine(baseline)})` : ''}`,
@@ -688,6 +713,14 @@ export function summaryText(
           [
             'Reasons quoting an ID',
             (r: EvalReport) => `${r.reasonsWithIds ?? 0} of ${r.reasonsTotal ?? 0}`,
+          ] as [string, (r: EvalReport) => string],
+        ]
+      : []),
+    ...(report.noiseTotal !== undefined
+      ? [
+          [
+            'Non-keywords kept',
+            (r: EvalReport) => `${r.noiseKept ?? 0} of ${r.noiseTotal ?? 0}`,
           ] as [string, (r: EvalReport) => string],
         ]
       : []),

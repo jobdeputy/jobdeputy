@@ -106,7 +106,7 @@ export function resumePromptText(base: StructuredResume): string {
 export function splitByEvidence(keywords: readonly JobKeyword[], evidence: TermIndex) {
   const proven: JobKeyword[] = [];
   const unproven: JobKeyword[] = [];
-  for (const k of keywords) (evidence.has(k.term) ? proven : unproven).push(k);
+  for (const k of keywords) (evidence.matches(k) ? proven : unproven).push(k);
   return { proven, unproven };
 }
 

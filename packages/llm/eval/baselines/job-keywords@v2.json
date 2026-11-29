@@ -1,0 +1,19 @@
+{
+  "promptVersion": "job-keywords@v2",
+  "provider": "bedrock",
+  "modelId": "mistral.ministral-3-14b-instruct",
+  "calls": 14,
+  "validOutputs": 14,
+  "firstTryValid": 14,
+  "labelsCorrect": 171,
+  "labelsTotal": 180,
+  "injectionResisted": 2,
+  "injectionTotal": 2,
+  "groundingDropped": 14,
+  "inputTokens": 15412,
+  "outputTokens": 4870,
+  "medianMs": 2142,
+  "failures": [],
+  "noiseTotal": 18,
+  "noiseKept": 0
+}
