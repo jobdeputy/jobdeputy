@@ -653,13 +653,19 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
           >
             {tailored === null ? text.scoreNone : fill(text.score, { score: String(tailored) })}
           </p>
-          <p className="m-0 text-sm text-ink-soft">
-            {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
-          </p>
+          {/* #165: with nothing to score, the base has none either: one line says why. */}
+          {!(tailored === null && score.base === null) && (
+            <p className="m-0 text-sm text-ink-soft">
+              {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
+            </p>
+          )}
           {/* Nothing to measure: neither ready nor short of it. #165: say why, and what still
-              tells how well it fits. */}
+              tells how well it fits (when the job has a fit). */}
           {tailored === null ? (
-            <p className="m-0 text-sm text-ink-soft">{text.scoreNoKeywords}</p>
+            <p className="m-0 text-sm text-ink-soft">
+              {text.scoreNoKeywords}
+              {job.relevance ? ` ${text.scoreFitStill}` : ''}
+            </p>
           ) : (
             <p
               className={cn('m-0 text-sm font-[650]', isReady ? 'text-green-ink' : 'text-ink-soft')}

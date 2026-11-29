@@ -883,6 +883,24 @@ describe('tailoring worker: an edited version (#124)', () => {
     );
   });
 
+  it('counts unscored jobs only from the delivery that ended the run (#165)', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },
+      editedVersion(),
+    );
+    // Another delivery ended it first.
+    ctx.runs.finish.mockResolvedValue(false);
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), ctx.deps)).toBe('skipped');
+      const ended = info.mock.calls.find(([message]) => message === 'Run ended');
+      expect(ended?.[1]).toMatchObject({ ended: false });
+      expect(ended?.[1]).not.toHaveProperty('jobsUnscored');
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it('a job whose keywords are no longer cached gets no score for the edit, never a model call', async () => {
     const ctx = setup(
       { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },

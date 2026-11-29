@@ -461,10 +461,11 @@ export const en = {
       score: '{score}%',
       /** #121: the match box beside Job fit, before there is a number. */
       scoreDash: '—',
-      /** #165: the posting gave no keywords, so there is nothing to score against. */
-      scoreNone: 'No skills listed to score',
-      scoreNoKeywords:
-        'This posting lists no skills to match. Its Job fit still shows how well it suits you.',
+      /** #165: nothing in the posting counts toward a match (no keywords, or only optional ones). */
+      scoreNone: 'Nothing to score',
+      scoreNoKeywords: 'Nothing in this posting counts toward a Résumé match.',
+      /** With scoreNoKeywords, when the job has a Job fit. */
+      scoreFitStill: 'Its Job fit still shows how well it suits you.',
       scoreNotYet: 'Tailor your résumé below to see it.',
       scoreWorking: 'Tailoring…',
       scoreNoRuns: 'No free runs left this month, unless you use your own AI key.',

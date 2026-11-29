@@ -125,8 +125,9 @@ const letter = (run: Run) => run.doc.kind === 'cover_letter';
 type RunEndedExtra = {
   issueKinds?: Record<string, number>[];
   /**
-   * #165: how many of a ready version's jobs have no Résumé match (their posting gave no
-   * keywords to score: "No keywords to score"). A count only.
+   * #165: how many of a ready version's jobs have no Résumé match (nothing in their posting
+   * counts toward one: copy `matchesPage.tailor.scoreNone`). A count only, logged only by the
+   * delivery that ended the run, so a retry or duplicate never counts a version twice.
    */
   jobsUnscored?: number;
 };
@@ -163,9 +164,11 @@ export async function finish(
       },
     },
   });
+  const { jobsUnscored, ...extras } = logged;
   logger.info('Run ended', {
     // Extras first: they never replace the run's own fields below.
-    ...logged,
+    ...extras,
+    ...(ended && jobsUnscored !== undefined ? { jobsUnscored } : {}),
     documentId: doc.documentId,
     kind: doc.kind,
     status: outcome.status,
