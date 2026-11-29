@@ -489,6 +489,7 @@ describe('least privilege (T04)', () => {
       id.startsWith('AiKeysTable'),
     );
     expect(aiKeys).toBeDefined();
+    expect(policies.length).toBeGreaterThan(0);
     expect(JSON.stringify(policies)).not.toContain(aiKeys);
   });
 

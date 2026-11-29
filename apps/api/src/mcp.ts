@@ -323,10 +323,13 @@ function toolsFor(
       let outcome = 'error';
       try {
         // Each read as the app's own route; one that can't be read is said, never a guess.
+        const unread: string[] = [];
         const read = async (api: ApiRoute, routeKey: string, query?: Record<string, string>) => {
           const res = await api(apiEvent(routeKey, asMcp, requestId, query));
           if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
-          return res.statusCode >= 200 && res.statusCode < 300 ? JSON.parse(res.body) : undefined;
+          if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(res.body);
+          unread.push(`${routeKey} ${res.statusCode}`);
+          return undefined;
         };
         const [p, m, a, d, c] = await Promise.all([
           read(deps.profile, 'GET /me/profile'),
@@ -346,7 +349,8 @@ function toolsFor(
         const tier = groupsFromClaim(claims['cognito:groups']).includes(PREMIUM_GROUP)
           ? 'premium'
           : 'free';
-        outcome = '200';
+        // The audit says which reads weren't there (routes and statuses only, never values).
+        outcome = unread.length > 0 ? `200 partial: ${unread.join(', ')}` : '200';
         return {
           content: [
             { type: 'text', text: JSON.stringify(overview(reads, tier, deps.site, deps.now())) },

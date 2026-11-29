@@ -406,7 +406,12 @@ describe('overview (#122 review)', () => {
         matches: { jobs: [] },
         crawls: {
           crawls: [
-            { status: 'succeeded', relevance: { status: 'running' }, updatedAt: ago(60_000) },
+            {
+              status: 'succeeded',
+              relevance: { status: 'running' },
+              createdAt: ago(3 * 60_000),
+              finishedAt: ago(60_000),
+            },
           ],
         },
       },
@@ -418,6 +423,35 @@ describe('overview (#122 review)', () => {
     expect(steps(view).some((s) => s.startsWith('Find jobs'))).toBe(false);
     // Searches unread: never "find jobs" on a guess.
     expect(steps(overview({ matches: { jobs: [] } }, 'free', undefined, NOW))).toEqual([]);
+  });
+
+  it('counts a finished search whose scoring hasn’t started yet as under way (the web app’s rule)', () => {
+    const waiting = {
+      status: 'succeeded',
+      aiSource: 'platform',
+      stats: { jobsRelevant: 4 },
+      createdAt: ago(4 * 60_000),
+      finishedAt: ago(60_000),
+    };
+    const view = overview(
+      { matches: { jobs: [] }, crawls: { crawls: [waiting] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({ running: 1 });
+    // A list stuck before queuing any company has stopped after 15 minutes, as the API says.
+    const stuck = {
+      status: 'running',
+      kind: 'list',
+      createdAt: ago(30 * 60_000),
+      updatedAt: ago(30 * 60_000),
+    };
+    expect(
+      overview({ crawls: { crawls: [stuck] } }, 'free', undefined, NOW).searches,
+    ).toMatchObject({
+      running: 0,
+    });
   });
 
   it('knows a résumé still being read from none, and an unusable one', () => {

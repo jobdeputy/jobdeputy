@@ -4,10 +4,7 @@
  * reads, so Claude starts from the person's real state instead of many calls.
  */
 
-import { STALE_LIST_MS } from '@jobdeputy/shared';
-
-/** How long a company search may stay queued or running before it has stopped (crawls.ts). */
-const STALE_CRAWL_MS = 15 * 60 * 1000;
+import { type CrawlWork, isCrawling } from '@jobdeputy/shared/crawl-work';
 
 /** The app's pages a tool answer may link to (the web app's own paths). */
 export const PAGES = {
@@ -36,16 +33,7 @@ export interface OverviewReads {
   matches?: { jobs?: { status?: string }[]; truncated?: boolean };
   applications?: { jobs?: { status?: string }[]; nextCursor?: string };
   documents?: { documents?: { status?: string; isDefault?: boolean }[] };
-  crawls?: {
-    crawls?: {
-      status?: string;
-      url?: string;
-      kind?: string;
-      createdAt?: string;
-      updatedAt?: string;
-      relevance?: { status?: string };
-    }[];
-  };
+  crawls?: { crawls?: (CrawlWork & { url?: string })[] };
 }
 
 /** The profile fields a form most often asks for: missing ones are worth filling. */
@@ -56,25 +44,6 @@ const PROFILE_FIELDS: [string, (p: Record<string, unknown>) => boolean][] = [
   ['LinkedIn', (p) => Boolean((p.links as { linkedin?: unknown } | undefined)?.linkedin)],
   ['skills', (p) => Array.isArray(p.skills) && p.skills.length > 0],
 ];
-
-const ACTIVE = new Set(['queued', 'running']);
-
-type CrawlRead = NonNullable<NonNullable<OverviewReads['crawls']>['crawls']>[number];
-
-/**
- * Whether a search is still under way: fetching (queued or running) and still moving, as the
- * crawls API judges it (a list by its last progress, a company search by its start), or fetched
- * and still being scored for fit. One that stopped long ago is never "running".
- */
-function underWay(c: CrawlRead, now: number): boolean {
-  const since = (at: string | undefined) => (at ? now - Date.parse(at) : Number.POSITIVE_INFINITY);
-  if (ACTIVE.has(c.status ?? '')) {
-    return c.kind === 'list'
-      ? since(c.updatedAt) <= STALE_LIST_MS
-      : since(c.createdAt) <= STALE_CRAWL_MS;
-  }
-  return c.relevance?.status === 'running' && since(c.updatedAt) <= STALE_CRAWL_MS;
-}
 
 /** The overview: counts, what needs attention, next steps, and where each lives in the app. */
 export function overview(
@@ -104,7 +73,8 @@ export function overview(
     byStage[stage] = (byStage[stage] ?? 0) + 1;
   }
   const crawls = reads.crawls?.crawls;
-  const running = crawls?.filter((c) => underWay(c, now)).length;
+  // At work as the web app and the API judge it: reading the link, or scoring (or about to).
+  const running = crawls?.filter((c) => isCrawling(c, now)).length;
 
   const next: { step: string; link?: string }[] = [];
   const step = (text: string, page: Page) => {
