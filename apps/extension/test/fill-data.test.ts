@@ -373,4 +373,16 @@ describe('readFillDataSigningIn (#111)', () => {
     // The skipped ones are said.
     expect(odd.ok && odd.body.unread).toContain('questions');
   });
+
+  it('leaves self-ID made from forms at decline for the person, never a decline they chose (#118)', async () => {
+    const made = await readFillData(
+      routes({
+        '/me/voluntary': ok({ ...VOLUNTARY, gender: 'female', race: 'decline', fromForm: true }),
+      }).api,
+      fakeFiles().files,
+      posting,
+    );
+    expect(made.ok && made.body.voluntary).toMatchObject({ gender: 'female' });
+    expect(made.ok && made.body.voluntary).not.toHaveProperty('race');
+  });
 });

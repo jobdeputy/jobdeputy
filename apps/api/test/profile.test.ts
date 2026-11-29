@@ -1010,7 +1010,7 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     expect(fromForm).toBe(true);
   });
 
-  it('never writes over a self-ID answer it can’t read back, saying it failed, and still fills the rest', async () => {
+  it('never re-saves self-ID with an answer it can’t read back, saying the part failed', async () => {
     const d = deps();
     d.voluntary.state.mockResolvedValue({ version: 1, fromForm: true });
     d.voluntary.get.mockResolvedValue({ version: 1, ...DECLINED_VOLUNTARY, unreadable: ['race'] });
@@ -1018,11 +1018,14 @@ describe('POST /me/profile/fill-ins (#118)', () => {
       event('POST /me/profile/fill-ins', json({ voluntary: { race: 'asian', gender: 'male' } })),
       d,
     );
+    // The whole part waits: re-saving would save the unreadable answer as decline.
     expect(JSON.parse(res.body)).toMatchObject({
-      saved: ['voluntary.gender'],
-      failed: ['voluntary.race'],
+      saved: [],
+      // Kept as they are (a retry can't read them back either).
+      kept: ['voluntary.gender', 'voluntary.race'],
+      failed: [],
     });
-    expect(d.voluntary.save.mock.calls[0]?.[1]).toMatchObject({ gender: 'male', race: 'decline' });
+    expect(d.voluntary.save).not.toHaveBeenCalled();
   });
 
   it('says a part that failed as failed, keeping what the others saved', async () => {

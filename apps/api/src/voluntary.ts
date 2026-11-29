@@ -22,6 +22,11 @@ export interface VoluntaryView extends VoluntaryAnswers {
    * leaves those questions empty. Only present when there are any.
    */
   unreadable?: (keyof VoluntaryAnswers)[];
+  /**
+   * #118: made from forms only (never saved by the person here): an answer it holds as
+   * `decline` may still be filled from a form. Only present when so.
+   */
+  fromForm?: true;
 }
 
 const ALL_UNREADABLE = Object.keys(DECLINED_VOLUNTARY) as (keyof VoluntaryAnswers)[];
@@ -82,7 +87,12 @@ export function kmsVoluntaryStore(
         logger.warn('Stored voluntary answers cannot be decrypted; reading them as decline', {
           reason: (error as Error).name,
         });
-        return { version: item.version, ...DECLINED_VOLUNTARY, unreadable: [...ALL_UNREADABLE] };
+        return {
+          version: item.version,
+          ...DECLINED_VOLUNTARY,
+          unreadable: [...ALL_UNREADABLE],
+          ...(item.fromForm ? { fromForm: true as const } : {}),
+        };
       }
       if (!plaintext) throw new Error('KMS returned no plaintext');
       const { answers, unreadable } = readable(parsed(plaintext));
@@ -90,6 +100,7 @@ export function kmsVoluntaryStore(
         version: item.version,
         ...answers,
         ...(unreadable.length > 0 ? { unreadable } : {}),
+        ...(item.fromForm ? { fromForm: true as const } : {}),
       };
     },
     async save(userId, answers, expectedVersion, audit, fromForm = false) {

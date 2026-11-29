@@ -131,6 +131,7 @@ export const copy = {
     },
     /** After `saved`: some couldn't be (the profile full, or one too long). */
     left: { one: '1 couldn’t be saved.', other: '{count} couldn’t be saved.' },
+    waiting: { one: '1 couldn’t be saved just now.', other: '{count} couldn’t be saved just now.' },
     savedNone: 'Those are in your profile already.',
     full: 'Your profile holds as many questions as it can. Remove some in JobDeputy first.',
     signedOut: 'Sign in from the JobDeputy button in your toolbar to save these.',
@@ -139,6 +140,29 @@ export const copy = {
     expired: 'These answers are no longer kept. Submit a form again to save its answers.',
     readFailed: 'Couldn’t check which of your answers are new. Try again.',
     rejected: 'JobDeputy couldn’t keep these answers as they are.',
+    questionsTitle: 'Your questions',
+    profileTitle: 'Your profile',
+    selfIdNote: 'Self-identification is saved, encrypted, only if you tick it.',
+    yes: 'Yes',
+    no: 'No',
+    /** #118: each profile detail's name. */
+    details: {
+      preferredName: 'Preferred name',
+      'links.linkedin': 'LinkedIn',
+      'links.github': 'GitHub',
+      'links.portfolio': 'Portfolio',
+      'links.website': 'Website',
+      pronouns: 'Pronouns',
+      willingToRelocate: 'Willing to relocate',
+      over18: '18 or older',
+      'voluntary.gender': 'Gender',
+      'voluntary.hispanicLatino': 'Hispanic or Latino',
+      'voluntary.race': 'Race',
+      'voluntary.veteran': 'Veteran status',
+      'voluntary.disability': 'Disability',
+    } as Record<string, string>,
+    unchecked:
+      'Some of your profile details couldn’t be checked just now: they’ll be offered again.',
     retry: 'Try again',
   },
 };

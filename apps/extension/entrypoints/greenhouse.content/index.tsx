@@ -1,3 +1,4 @@
+import type { FillInField } from '@jobdeputy/shared/fill-ins';
 import { createRoot, type Root } from 'react-dom/client';
 import { browser } from 'wxt/browser';
 import {
@@ -12,7 +13,7 @@ import {
 } from '../../src/fill/posting.ts';
 import { ConfirmPanel } from '../../src/greenhouse/confirm.tsx';
 import { watchProgress } from '../../src/greenhouse/fill.ts';
-import { collectNewAnswers } from '../../src/greenhouse/new-answers.ts';
+import { collectNewAnswers, collectProfileDetails } from '../../src/greenhouse/new-answers.ts';
 import { Panel } from '../../src/greenhouse/panel.tsx';
 import { runFill } from '../../src/greenhouse/run.ts';
 import type { ContentRequest } from '../../src/messages.ts';
@@ -100,8 +101,8 @@ export default defineContentScript({
     // #119: "Save N new answers?" on the confirmation page.
     const newAnswers = {
       read: () => ask({ type: 'new-answers' }) as Promise<NewAnswersState | null>,
-      save: (questions: string[]) =>
-        ask({ type: 'save-answers', questions }) as Promise<SaveAnswersResult | null>,
+      save: (questions: string[], fields: FillInField[]) =>
+        ask({ type: 'save-answers', questions, fields }) as Promise<SaveAnswersResult | null>,
       forget: () => void ask({ type: 'forget-answers' }),
     };
 
@@ -211,7 +212,11 @@ export default defineContentScript({
         if (!event.isTrusted || embedded) return;
         if (!(form instanceof HTMLFormElement) || on === null || on.startsWith('confirm:')) return;
         if (form !== onForm && form !== findForm()) return;
-        void ask({ type: 'form-answers', answers: collectNewAnswers(form) });
+        void ask({
+          type: 'form-answers',
+          answers: collectNewAnswers(form),
+          details: collectProfileDetails(form),
+        });
       },
       { capture: true },
     );

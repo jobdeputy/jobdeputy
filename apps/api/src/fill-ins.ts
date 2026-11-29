@@ -178,6 +178,7 @@ export async function fillIn(
   const voluntaryFields = sent.filter(
     (field) => field.startsWith('voluntary.') && field.slice('voluntary.'.length) in chosen,
   );
+  let unreadableSeen = false;
   await part('voluntary', voluntaryFields, () =>
     retried(async () => {
       // Only whether one was saved, and by whom: nothing is decrypted to know.
@@ -190,18 +191,15 @@ export async function fillIn(
       } else if (fromForm) {
         // Made from forms only: an answer still `decline` was never the person's choice here.
         const current = await deps.voluntary.get(userId);
-        const { version: _v, unreadable = [], ...stored } = current;
-        // An answer that can't be read back is never written over: said as failed, logged.
-        const unread = voluntaryFields.filter((field) =>
-          unreadable.includes(field.slice('voluntary.'.length) as keyof VoluntaryAnswers),
-        );
-        if (unread.length > 0) {
-          logger.warn('Fill-in part failed', { part: 'voluntary', error: 'Unreadable' });
-          for (const field of unread) failed.add(field);
+        const { version: _v, unreadable = [], fromForm: _f, ...stored } = current;
+        // An answer that can't be read back is never re-saved (it would be saved as decline):
+        // the whole part waits, said as failed.
+        if (unreadable.length > 0) {
+          unreadableSeen = true;
+          return;
         }
         now = voluntaryFields.filter(
           (field) =>
-            !unread.includes(field) &&
             stored[field.slice('voluntary.'.length) as keyof VoluntaryAnswers] === 'decline',
         );
         if (now.length === 0) return;
@@ -229,6 +227,12 @@ export async function fillIn(
       for (const field of now) saved.add(field);
     }),
   );
+
+  if (unreadableSeen) {
+    // Once per request (never once per try).
+    logger.warn('Fill-in part failed', { part: 'voluntary', error: 'Unreadable' });
+    // Kept as they are: a retry can't read them back either (never `failed`, which invites one).
+  }
 
   const result: FillInsResult = {
     saved: sent.filter((field) => saved.has(field)),

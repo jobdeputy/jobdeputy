@@ -1,4 +1,5 @@
 import type { VoluntaryAnswers } from '@jobdeputy/shared/applicant';
+import { type FillInField, fillInFits } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
@@ -317,6 +318,11 @@ const RULES: {
    * depends on the job (work authorization: where the role is), so one saved elsewhere is a guess.
    */
   final?: true;
+  /**
+   * #118: the profile detail this question asks for, and how a typed answer reads back as its
+   * value (undefined: not one the profile could keep as it is, never a guess).
+   */
+  detail?: { field: FillInField; read: (answer: string) => string | boolean | undefined };
 }[] = [
   // First: a "how did you hear" question may name LinkedIn as an example, and isn't a link.
   {
@@ -331,21 +337,36 @@ const RULES: {
     // A referral (by whom) is the job's, never one saved at another company.
     final: true,
   },
-  { asks: /linkedin/, want: (q, d) => textWant(q, d.person.links.linkedin) },
-  { asks: /github/, want: (q, d) => textWant(q, d.person.links.github) },
+  {
+    asks: /linkedin/,
+    want: (q, d) => textWant(q, d.person.links.linkedin),
+    detail: { field: 'links.linkedin', read: onSite(/(^|\.)linkedin\.com$/) },
+  },
+  {
+    asks: /github/,
+    want: (q, d) => textWant(q, d.person.links.github),
+    detail: { field: 'links.github', read: onSite(/(^|\.)github\.com$/) },
+  },
   {
     asks: /portfolio/,
     want: (q, d) => textWant(q, d.person.links.portfolio ?? d.person.links.website),
+    detail: { field: 'links.portfolio', read: link },
   },
   {
     asks: /\bwebsite\b|personal (site|page)/,
     want: (q, d) => textWant(q, d.person.links.website ?? d.person.links.portfolio),
+    detail: { field: 'links.website', read: link },
   },
   {
     asks: /preferred (first )?name|name you('d| would) (prefer|like)|prefer to be called/,
     want: (q, d) => textWant(q, d.person.preferredName),
+    detail: { field: 'preferredName', read: (answer) => shortText(answer, 100) },
   },
-  { asks: /pronoun/, want: (q, d) => textWant(q, d.applicant?.pronouns) },
+  {
+    asks: /pronoun/,
+    want: (q, d) => textWant(q, d.applicant?.pronouns),
+    detail: { field: 'pronouns', read: (answer) => shortText(answer, 40) },
+  },
   // After the link, name and pronoun rules: their labels may mention sponsorship in passing.
   {
     asks: new RegExp(
@@ -354,10 +375,15 @@ const RULES: {
     want: authorizationWant,
     final: true,
   },
-  { asks: /relocat/, want: (q, d) => yesNoWant(q, d.applicant?.willingToRelocate) },
+  {
+    asks: /relocat/,
+    want: (q, d) => yesNoWant(q, d.applicant?.willingToRelocate),
+    detail: { field: 'willingToRelocate', read: plainYesNo },
+  },
   {
     asks: /\b18 years|at least 18|over (the age of )?18|age of 18|18 or older/,
     want: (q, d) => yesNoWant(q, d.applicant?.over18),
+    detail: { field: 'over18', read: plainYesNo },
   },
   {
     asks: /(salary|compensation|pay) (expectation|requirement|range)|(expected|desired) (salary|compensation|pay)/,
@@ -369,6 +395,102 @@ const RULES: {
     want: (q, d) => textWant(q, dateText(d.applicant?.earliestStartDate)),
   },
 ];
+
+/** #118: a web address the profile keeps (https only, as the API checks). */
+function link(answer: string): string | undefined {
+  const value = answer.trim();
+  if (value.length > 500) return undefined;
+  try {
+    const url = new URL(value);
+    return url.protocol === 'https:' && url.hostname.includes('.') ? value : undefined;
+  } catch {
+    return undefined;
+  }
+}
+
+/** Not an answer at all: a placeholder or a decline ("N/A", "Same", "Prefer not to say"). */
+const NO_ANSWER = /^(n\/?a|none|same|no|nil|-+|\.+|not applicable)$/;
+
+/** #118: text the profile keeps, at most `max` characters (never a placeholder). */
+function shortText(answer: string, max: number): string | undefined {
+  const value = answer.trim().replace(/\s+/g, ' ');
+  const plain = norm(value).replace(/[.!]+$/, '');
+  if (NO_ANSWER.test(plain) || DECLINE.test(plain)) return undefined;
+  return value && value.length <= max ? value : undefined;
+}
+
+/** #118: a link on the site it names (a LinkedIn answer that's a GitHub address is none). */
+function onSite(host: RegExp): (answer: string) => string | undefined {
+  return (answer) => {
+    const value = link(answer);
+    return value && host.test(new URL(value).hostname) ? value : undefined;
+  };
+}
+
+/** #118: a plain Yes or No (a trailing full stop allowed), never "Yes, with a visa". */
+function plainYesNo(answer: string): boolean | undefined {
+  const value = norm(answer).replace(/\.$/, '');
+  return value === 'yes' ? true : value === 'no' ? false : undefined;
+}
+
+/** #118: one detail for the profile, as a form gave it. */
+export interface ProfileDetail {
+  field: FillInField;
+  value: string | boolean;
+}
+
+/**
+ * #118: the profile detail a question on a form asks for, read from the person's answer, or null:
+ * only what maps exactly (a link, a name, pronouns, a plain yes or no; a self-ID choice the
+ * person picked, never a decline), never free text parsed into numbers or dates (0019).
+ */
+export function profileDetailOf(question: Question, answer: string): ProfileDetail | null {
+  if (!answer.trim()) return null;
+  const voluntary = VOLUNTARY_IDS[question.id];
+  if (voluntary) {
+    const chosen = norm(answer);
+    const values = Object.entries(VOLUNTARY[voluntary] as Record<string, (o: string) => boolean>)
+      .filter(([, matches]) => matches(chosen))
+      .map(([value]) => value);
+    const [value] = values;
+    return values.length === 1 && value && value !== 'decline'
+      ? { field: `voluntary.${voluntary}` as FillInField, value }
+      : null;
+  }
+  // Greenhouse's own preferred-name field.
+  if (question.id === 'preferred_name') {
+    const value = shortText(answer, 100);
+    return value ? { field: 'preferredName', value } : null;
+  }
+  if (question.kind === 'file' || byId(question, NOTHING) !== undefined) return null;
+  const label = norm(question.label);
+  // A label naming more than one kind of link ("LinkedIn or GitHub"): never one detail.
+  if ((label.match(/linkedin|github|portfolio|website/g) ?? []).length > 1) return null;
+  // Someone else's link, or help with a move: never the person's own detail.
+  if (
+    /\breferr|\bemployer|company'?s|assistance|package|\bsupport|located in|based in/.test(label)
+  ) {
+    return null;
+  }
+  const rule = RULES.find(({ asks }) => asks.test(label));
+  if (!rule?.detail) return null;
+  // Relocation only as a willingness ("willing to relocate", "open to relocation").
+  if (
+    rule.detail.field === 'willingToRelocate' &&
+    !/(willing|open|able) to relocat|open to relocation/.test(label)
+  ) {
+    return null;
+  }
+  // A pronoun option only as pronouns ("they/them"), never "Prefer to self-describe".
+  if (rule.detail.field === 'pronouns' && question.kind === 'choice' && !answer.includes('/')) {
+    return null;
+  }
+  const value = rule.detail.read(answer);
+  if (value === undefined) return null;
+  const detail = { field: rule.detail.field, value };
+  // Only what the API takes as it is (one it refuses would fail the whole save).
+  return fillInFits(detail) ? detail : null;
+}
 
 /** What a question gets, or null to leave it for the person. */
 export function answerFor(question: Question, data: FillData): Want | null {
