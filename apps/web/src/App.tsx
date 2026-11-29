@@ -69,9 +69,12 @@ export function App() {
       // Then the extension's state is asked again (it may say signed in now).
       if (finished && email) {
         markSignedIn();
-        void extension
-          .tell('site-signed-in')
-          .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
+        // A sign-in that followed the extension isn't told back to it (it started it).
+        if (!quietReturn) {
+          void extension
+            .tell('site-signed-in')
+            .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
+        }
       }
       // The callback's address (and its one-time code) is never kept, nor offered by Back.
       if (returning) navigate('/', { replace: true });

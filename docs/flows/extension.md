@@ -19,7 +19,7 @@ sequenceDiagram
   L-->>W: https://<extension ID>.chromiumapp.org/?code&state (only Chrome opens it, for this extension)
   W->>L: POST /oauth2/token (code + verifier; managed login answers the extension's origin)
   L-->>W: access (1 h), ID, refresh (30 days) tokens
-  W->>S: session {accessToken, refreshToken, expiresAt, email}
+  W->>S: session {accessToken, refreshToken, expiresAt, email, signedInAt}
   Note over S: only the extension's pages and worker can read it;<br/>gone when the browser closes
 ```
 
@@ -141,7 +141,7 @@ sequenceDiagram
 
 | What | Where | For how long |
 |---|---|---|
-| Access, ID, refresh tokens; email | `chrome.storage.session` (`session`) | until sign-out, a refused refresh, or the browser closes |
+| Access, ID, refresh tokens; email; when the sign-in began (`signedInAt`, #152) | `chrome.storage.session` (`session`) | until sign-out, a refused refresh, or the browser closes |
 | The last person's email after sign-out | `chrome.storage.session` (`lastEmail`) | until the next sign-in or the browser closes |
 | A sign-in at work | `chrome.storage.session` (`signInPending`) | until it ends, or the next popup after Chrome stopped the worker |
 | Signed out here: no silent sign-in (#111) | `chrome.storage.local` (`signedOutHere`, a flag) | until the person signs in again |

@@ -31,7 +31,7 @@ function Follow({ paused = false }: { paused?: boolean }) {
 
 function renderWith(state: ExtensionState, paused = false) {
   const auth = createFakeAuth({ delay: 0 });
-  const quietly = vi.spyOn(auth, 'signInQuietly').mockResolvedValue(undefined);
+  const quietly = vi.spyOn(auth, 'signInQuietly').mockResolvedValue(true);
   const link = {
     check: vi.fn(async () => state),
     autoApply: vi.fn(async () => ({ ok: true }) as const),
