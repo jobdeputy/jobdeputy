@@ -345,9 +345,11 @@ function toolsFor(
       description:
         'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job.',
       inputSchema: { jobId: jobIdSchema, stage: jobStage, from: jobStage },
+      // Destructive: undoing an apply erases its date and what it was sent with. Idempotent: the
+      // same change again finds the job where it was asked to be, and says so.
       annotations: {
         readOnlyHint: false,
-        destructiveHint: false,
+        destructiveHint: true,
         idempotentHint: true,
         openWorldHint: false,
       },
@@ -368,9 +370,19 @@ function toolsFor(
       return answer(
         'set_application_stage',
         'set_application_stage',
-        () => deps.setStage(userId, jobId, change.data, requestId),
-        // Back to new (an apply undone): the job is in Matches again.
-        change.data.stage === 'new' ? 'matches' : 'applications',
+        async () => {
+          const res = await deps.setStage(userId, jobId, change.data, requestId);
+          // A retry of a change that went through: the job is already where it was asked to be.
+          if (res.statusCode === 409) {
+            const problem = JSON.parse(res.body) as { code?: string; job?: { status?: string } };
+            if (problem.code === 'stage-changed' && problem.job?.status === change.data.stage) {
+              return { ...res, statusCode: 200, body: JSON.stringify(problem.job) };
+            }
+          }
+          return res;
+        },
+        // An apply undone: the job may be back in Matches, hidden or closed, so no page is named.
+        change.data.stage === 'new' ? undefined : 'applications',
       );
     },
   );

@@ -585,6 +585,10 @@ export async function handler(event: Event, context: Context): Promise<HttpRespo
  * client: the web app, the extension (only New to Applied, checked by the route) or (#122) an
  * MCP client on the person's confirmation in it. The extension's and MCP's answers show the
  * job's narrow view.
+ *
+ * Precondition: a `web` or `extension` caller comes through `route()`, which refuses every write
+ * while the account is being deleted; an `mcp` caller is checked here. A new direct caller adds
+ * its own check (or comes as `mcp`).
  */
 export async function changeStage(
   userId: string,

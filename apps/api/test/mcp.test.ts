@@ -531,13 +531,13 @@ describe('set_application_stage (#122 write tools)', () => {
     expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/applications');
   });
 
-  it('links an undone apply to Matches, where the job is again', async () => {
+  it('names no page for an undone apply (the job may be in Matches, hidden or closed)', async () => {
     const { d } = deps();
     const { body } = await rpc(d, 'tools/call', {
       name: 'set_application_stage',
       arguments: { jobId: JOB, stage: 'new', from: 'applied' },
     });
-    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    expect(body.result.content).toHaveLength(1);
   });
 
   it('refuses a change the app never makes, without calling it', async () => {
@@ -551,12 +551,35 @@ describe('set_application_stage (#122 write tools)', () => {
     expect(d.setStage).not.toHaveBeenCalled();
   });
 
+  it('says a retried change that went through as done, not as changed elsewhere', async () => {
+    const { d } = deps({
+      setStage: vi.fn(async () => ({
+        statusCode: 409,
+        headers: {},
+        body: JSON.stringify({
+          code: 'stage-changed',
+          job: { jobId: JOB, status: 'interviewing' },
+        }),
+      })),
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ jobId: JOB, status: 'interviewing' });
+  });
+
   it('gives the app’s own refusal (a job changed meanwhile) as the tool’s error', async () => {
     const { d } = deps({
       setStage: vi.fn(async () => ({
         statusCode: 409,
         headers: {},
-        body: JSON.stringify({ code: 'stage-changed', detail: 'This job was changed elsewhere.' }),
+        body: JSON.stringify({
+          code: 'stage-changed',
+          detail: 'This job was changed elsewhere.',
+          job: { jobId: JOB, status: 'offer' },
+        }),
       })),
     });
     const { body } = await rpc(d, 'tools/call', {
