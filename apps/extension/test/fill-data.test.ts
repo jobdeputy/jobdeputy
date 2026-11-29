@@ -48,6 +48,12 @@ function routes(overrides: Record<string, ApiResult<unknown>> = {}) {
     '/me/profile': ok(PROFILE),
     '/me/applicant': ok(APPLICANT),
     '/me/voluntary': ok(VOLUNTARY),
+    '/me/questions': ok({
+      version: 1,
+      entries: [
+        { id: 'q1', question: 'Why us?', answer: 'The mission.', savedAt: '2026-11-28T00:00:00Z' },
+      ],
+    }),
     '/me/tailorings?companyKey=greenhouse%3Aacme': ok({
       tailorings: [
         version('t-old', '2026-11-01T00:00:00Z'),
@@ -109,6 +115,8 @@ describe('readFillData (#54 PR C)', () => {
           veteran: 'not_protected',
           disability: 'decline',
         },
+        // #119: only each saved question and its answer.
+        questions: [{ question: 'Why us?', answer: 'The mission.' }],
         resume: {
           name: 't-new.pdf',
           type: 'application/pdf',

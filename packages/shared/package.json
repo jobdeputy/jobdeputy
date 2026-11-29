@@ -17,6 +17,7 @@
     "./lists": "./src/lists.ts",
     "./match-score": "./src/match-score.ts",
     "./profile": "./src/profile.ts",
+    "./questions": "./src/questions.ts",
     "./resume": "./src/resume.ts",
     "./tailoring": "./src/tailoring.ts",
     "./text": "./src/text.ts"

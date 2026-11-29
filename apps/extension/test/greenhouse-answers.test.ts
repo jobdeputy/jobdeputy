@@ -227,3 +227,32 @@ describe('answerFor (#54 PR C)', () => {
     expect(answerFor(choice('question_10', 'LinkedIn'), data)).toBeNull();
   });
 });
+
+describe('your own saved answers (#119)', () => {
+  const data = fillData({
+    questions: [
+      { question: 'Why do you want to work here?', answer: 'The mission.' },
+      { question: 'Do you have a driving licence?', answer: 'Yes' },
+      { question: 'Have you ever been convicted of a crime?', answer: 'No' },
+      { question: 'What is your notice period?', answer: 'Saved, but the profile rules first' },
+    ],
+  });
+  const ask = (label: string) => answerFor(text('question_9', label), data);
+
+  it('fills a question no rule names from the saved answer, however it is worded', () => {
+    expect(value(ask('Why do you want to work here? *'))).toBe('The mission.');
+    expect(value(ask('WHY do you want to work here (optional)'))).toBe('The mission.');
+    expect(ask('Why do you want to work at Acme?')).toBeNull();
+  });
+
+  it('chooses the one option that is the saved answer, else leaves it', () => {
+    const licence = answerFor(choice('question_10', 'Do you have a driving licence?'), data);
+    expect(picked(licence, ['No', 'Yes'])).toBe('Yes');
+    expect(picked(licence, ['Yes, a full one', 'No'])).toBeNull();
+  });
+
+  it('never answers what the deputy never answers, even when saved; the profile rules come first', () => {
+    expect(ask('Have you ever been convicted of a crime?')).toBeNull();
+    expect(value(ask('What is your notice period?'))).toBe('2 weeks');
+  });
+});

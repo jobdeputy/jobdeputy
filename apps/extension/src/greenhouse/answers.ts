@@ -1,4 +1,5 @@
 import type { VoluntaryAnswers } from '@jobdeputy/shared/applicant';
+import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
 
@@ -365,5 +366,30 @@ export function answerFor(question: Question, data: FillData): Want | null {
   if (question.kind === 'file') return null;
   const label = norm(question.label);
   const rule = RULES.find(({ asks }) => asks.test(label));
-  return rule ? rule.want(question, data, label) : null;
+  if (rule) return rule.want(question, data, label);
+  return savedWant(question, data);
+}
+
+/**
+ * Questions the deputy never answers, even with an answer the person saved (the Profile page says
+ * so): legal statements and signatures, consents, criminal history, and whether they worked
+ * somewhere before. Left for the person, and never offered to save.
+ */
+export const NEVER_ANSWERED =
+  /signature|\bsign(ed)?\b|consent|authori[sz]e .*(check|release)|background check|criminal|convict|felon|offen[cs]e|arrest|(worked|employed) (for|at|with|here)|(former|previous(ly)?|ever been) employ|attest|certify|acknowledge|i (agree|understand|confirm)|terms|privacy|declar/;
+
+/**
+ * #119: a question no rule names, answered from the person's own saved answers ("Your
+ * questions"), matched as the API matches them (`questionKey`: case, accents, punctuation, a
+ * form's marks and filler words ignored). A choice takes the one option that is the answer.
+ */
+function savedWant(question: Question, data: FillData): Want | null {
+  if (NEVER_ANSWERED.test(norm(question.label))) return null;
+  const key = questionKey(question.label);
+  if (!key) return null;
+  const saved = data.questions.find((entry) => questionKey(entry.question) === key);
+  if (!saved) return null;
+  if (question.kind === 'text') return { kind: 'text', value: saved.answer };
+  const answer = norm(saved.answer);
+  return choice((options) => only(options, (option) => norm(option) === answer));
 }

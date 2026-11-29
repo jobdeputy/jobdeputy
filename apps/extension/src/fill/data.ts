@@ -4,6 +4,7 @@ import {
   type VoluntaryAnswers,
   voluntaryInput,
 } from '@jobdeputy/shared/applicant';
+import { ANSWER_MAX, MAX_QUESTIONS, QUESTION_MAX } from '@jobdeputy/shared/questions';
 import { z } from 'zod';
 import type { Api, ApiResult } from '../api.ts';
 import type { SilentOutcome } from '../auth/session.ts';
@@ -25,6 +26,8 @@ export interface FillData {
    * the API could read back: one it read as `decline` for that reason is left out (unread).
    */
   voluntary: Partial<VoluntaryAnswers> | null;
+  /** #119: the person's own answers to questions beyond the profile ("Your questions"). */
+  questions: { question: string; answer: string }[];
   /** The company's newest ready tailored résumé, else the default résumé. */
   resume: (FileData & { from: 'tailored' | 'default' }) | null;
   /** This job's newest ready cover letter; never one written for the page. */
@@ -32,7 +35,7 @@ export interface FillData {
   /** What couldn't be read just now: the rest still fills, and the panel says so. */
   unread: Unread[];
 }
-export type Unread = 'answers' | 'voluntary' | 'resume' | 'cover-letter';
+export type Unread = 'answers' | 'voluntary' | 'questions' | 'resume' | 'cover-letter';
 
 // Read defensively: an odd shape counts as not there (or unread), never as a crash. Unknown
 // fields (version, updatedAt) are dropped.
@@ -144,6 +147,13 @@ function newestReady(list: z.infer<typeof generated>[]) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 
+/** #119: `GET /me/questions`, only what the filler uses (each entry's question and answer). */
+const yourQuestions = z.object({
+  entries: z
+    .array(z.object({ question: z.string().max(QUESTION_MAX), answer: z.string().max(ANSWER_MAX) }))
+    .max(MAX_QUESTIONS),
+});
+
 export async function readFillData(
   api: Api,
   files: Files,
@@ -183,12 +193,13 @@ export async function readFillData(
   const company = encodeURIComponent(posting.companyKey);
   // The profile's own reason, if it fails: another read being offline says nothing about it.
   let profileFailure = 'failed' as Failure;
-  const [profile, answers, selfId, tailored, letters, docs] = await Promise.all([
+  const [profile, answers, selfId, saved119, tailored, letters, docs] = await Promise.all([
     read('/me/profile', person, (reason) => {
       profileFailure = reason;
     }),
     read('/me/applicant', applicant),
     read('/me/voluntary', voluntary),
+    read('/me/questions', yourQuestions),
     read(`/me/tailorings?companyKey=${company}`, tailorings),
     read(`/me/cover-letters?jobId=${jobId}`, coverLetters),
     read('/me/documents', documents),
@@ -232,6 +243,7 @@ export async function readFillData(
           Object.entries(selfId.values).filter(([key]) => !selfId.unreadable.includes(key)),
         ) as Partial<VoluntaryAnswers>);
   if (selfId === FAILED || selfId.dropped || selfId.unreadable.length > 0) unread.push('voluntary');
+  if (saved119 === FAILED) unread.push('questions');
   if (resume === FAILED) unread.push('resume');
   if (letterFile === FAILED) unread.push('cover-letter');
   return {
@@ -241,6 +253,7 @@ export async function readFillData(
       applicant: answers !== FAILED && answers.version > 0 ? answers.values : null,
       voluntary:
         selfId !== FAILED && selfId.version > 0 && Object.keys(saved).length > 0 ? saved : null,
+      questions: saved119 === FAILED ? [] : saved119.entries,
       resume: resume === FAILED ? null : resume,
       coverLetter: letterFile === FAILED ? null : (letterFile ?? null),
       unread,

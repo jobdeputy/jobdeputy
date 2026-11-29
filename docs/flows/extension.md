@@ -63,7 +63,7 @@ sequenceDiagram
   participant F as Documents origin (S3)
   C->>W: fill-data (a message)
   Note over W: answered only for a tab of ours on job-boards.greenhouse.io;<br/>the posting comes from Chrome's address for the sender (the tab's in the top frame,<br/>which follows the board's in-page navigation; the frame's in an embed):<br/>companyKey greenhouse:<board>, jobId = sha256("ats:greenhouse:<board>:<id>")[0:32]
-  W->>A: GET /me/profile, /me/applicant, /me/voluntary,<br/>/me/tailorings?companyKey, /me/cover-letters?jobId, /me/documents
+  W->>A: GET /me/profile, /me/applicant, /me/voluntary, /me/questions (#119),<br/>/me/tailorings?companyKey, /me/cover-letters?jobId, /me/documents
   W->>A: GET the newest ready tailored résumé (else the default résumé's document) and letter
   A-->>W: 5-minute download links
   W->>F: GET each link (only this origin, the manifest's host; at most 10 MB; no cookies)
