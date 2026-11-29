@@ -1,7 +1,9 @@
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isAppPage } from '../src/components/app-shell.tsx';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
+import { RETURN_TO_MS, takeReturnTo } from '../src/lib/auth/return-to.ts';
 import type { ExtensionLink } from '../src/lib/extension.ts';
 import { forgetQuietReturn } from '../src/lib/extension-sign-out.ts';
 import { renderApp } from './render-app.tsx';
@@ -146,7 +148,9 @@ describe('the page asked for while signed out (#180)', () => {
     await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
     // The landing at its own address; the job's kept for the tab.
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(sessionStorage.getItem('jobdeputy.return-to')).toBe('/matches/job-1?from=email#about');
+    expect(JSON.parse(sessionStorage.getItem('jobdeputy.return-to') ?? '{}').address).toBe(
+      '/matches/job-1?from=email#about',
+    );
     cleanup();
     returning('?code=fake&state=sign-in');
     await renderApp(fakeAuth([['jobdeputy.fake-auth.pending', 'sign-in']]), {}, undefined, {
@@ -166,7 +170,10 @@ describe('the page asked for while signed out (#180)', () => {
     ['a path that is no page', '/nowhere'],
     ['the callback itself', '/auth/callback'],
   ])('never lands on %s', async (_name, kept) => {
-    sessionStorage.setItem('jobdeputy.return-to', kept);
+    sessionStorage.setItem(
+      'jobdeputy.return-to',
+      JSON.stringify({ address: kept, at: Date.now() }),
+    );
     returning('?code=fake&state=sign-in');
     await renderApp(fakeAuth([['jobdeputy.fake-auth.pending', 'sign-in']]), {}, undefined, {
       extension: fakeExtension(),
@@ -177,15 +184,23 @@ describe('the page asked for while signed out (#180)', () => {
   });
 
   it('keeps what was kept through a reload of the landing (#180 round 2)', async () => {
-    sessionStorage.setItem('jobdeputy.return-to', '/matches/job-1');
+    sessionStorage.setItem(
+      'jobdeputy.return-to',
+      JSON.stringify({ address: '/matches/job-1', at: Date.now() }),
+    );
     window.history.replaceState(null, '', '/');
     await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
     await screen.findByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' });
-    expect(sessionStorage.getItem('jobdeputy.return-to')).toBe('/matches/job-1');
+    expect(JSON.parse(sessionStorage.getItem('jobdeputy.return-to') ?? '{}').address).toBe(
+      '/matches/job-1',
+    );
   });
 
   it('forgets what was kept once signed in', async () => {
-    sessionStorage.setItem('jobdeputy.return-to', '/matches/job-1');
+    sessionStorage.setItem(
+      'jobdeputy.return-to',
+      JSON.stringify({ address: '/matches/job-1', at: Date.now() }),
+    );
     window.history.replaceState(null, '', '/');
     await renderApp(fakeAuth([['jobdeputy.fake-auth.user', 'you@example.com']]), {}, undefined, {
       extension: fakeExtension(),
@@ -195,10 +210,40 @@ describe('the page asked for while signed out (#180)', () => {
   });
 
   it('keeps nothing for a page that isn’t the app’s, and forgets what was kept before', async () => {
-    sessionStorage.setItem('jobdeputy.return-to', '/matches/job-1');
+    sessionStorage.setItem(
+      'jobdeputy.return-to',
+      JSON.stringify({ address: '/matches/job-1', at: Date.now() }),
+    );
     window.history.replaceState(null, '', '/nowhere');
     await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
     await waitFor(() => expect(window.location.pathname).toBe('/'));
     expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
+  });
+});
+
+describe('takeReturnTo (#180)', () => {
+  const keep = (address: string, at = Date.now()) =>
+    sessionStorage.setItem('jobdeputy.return-to', JSON.stringify({ address, at }));
+
+  it('gives back an app page, once', () => {
+    keep('/applications/job-1?x=1#y');
+    expect(takeReturnTo(isAppPage)).toBe('/applications/job-1?x=1#y');
+    expect(takeReturnTo(isAppPage)).toBeNull();
+  });
+
+  it.each([
+    '/nowhere',
+    '//evil.example/matches',
+    '/\\evil.example',
+    'https://evil.example/matches',
+    '/\t/evil.example',
+  ])('never gives back %s', (address) => {
+    keep(address);
+    expect(takeReturnTo(isAppPage)).toBeNull();
+  });
+
+  it('forgets it after a while', () => {
+    keep('/matches/job-1', Date.now() - RETURN_TO_MS - 1);
+    expect(takeReturnTo(isAppPage)).toBeNull();
   });
 });

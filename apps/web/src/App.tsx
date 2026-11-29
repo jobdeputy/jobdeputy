@@ -1,7 +1,7 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { AppNav, HOME_PAGE, isAppPage, isPageAt, PAGES, pageAt } from '@/components/app-shell.tsx';
+import { AppNav, HOME_PAGE, isAppPage, pageAt } from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
@@ -186,7 +186,7 @@ function usePageAddress(pages: boolean, path: string, label: string) {
   useEffect(() => {
     if (!pages || arrived.current) return;
     arrived.current = true;
-    if (!PAGES.some((page) => isPageAt(page, path))) navigate(HOME_PAGE.path, { replace: true });
+    if (!isAppPage(path)) navigate(HOME_PAGE.path, { replace: true });
   }, [pages, path]);
   useEffect(() => {
     if (!pages) return;

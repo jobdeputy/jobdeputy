@@ -4,13 +4,16 @@
  */
 const KEY = 'jobdeputy.return-to';
 
+/** How long it is kept: a sign-in soon after the link; a later one lands on Matches. */
+export const RETURN_TO_MS = 30 * 60 * 1000;
+
 /**
  * Kept for the tab: the app's own address (path, query and fragment; the caller checks its path
  * is one of its pages).
  */
 export function rememberReturnTo(address: string): void {
   try {
-    sessionStorage.setItem(KEY, address);
+    sessionStorage.setItem(KEY, JSON.stringify({ address, at: Date.now() }));
   } catch {
     // Storage unavailable: the sign-in lands on Matches.
   }
@@ -29,11 +32,26 @@ export function forgetReturnTo(): void {
  * The address kept, once (it is forgotten as it is read), if `isAppPage` takes its path: never
  * another site's address (no open redirect), nor a path that isn't a page.
  */
-export function takeReturnTo(isAppPage: (path: string) => boolean): string | null {
+export function takeReturnTo(
+  isAppPage: (path: string) => boolean,
+  now = Date.now(),
+): string | null {
   let kept: string | null = null;
   try {
-    kept = sessionStorage.getItem(KEY);
+    const raw = sessionStorage.getItem(KEY);
     sessionStorage.removeItem(KEY);
+    const saved: unknown = raw ? JSON.parse(raw) : null;
+    if (
+      typeof saved === 'object' &&
+      saved !== null &&
+      'address' in saved &&
+      'at' in saved &&
+      typeof saved.address === 'string' &&
+      typeof saved.at === 'number' &&
+      now - saved.at <= RETURN_TO_MS
+    ) {
+      kept = saved.address;
+    }
   } catch {
     return null;
   }

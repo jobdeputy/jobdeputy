@@ -305,7 +305,8 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
     .click();
   await page.getByRole('dialog').getByRole('button', { name: 'Continue to sign in' }).click();
   await expect(page.getByText('you@example.com')).toBeVisible();
-  // Back at the job's address (its set-up first, for this new test account), the code gone.
+  // Back at the job's address (the test build's account has no profile yet, so its set-up
+  // shows first), the sign-in's code gone.
   await expect(page).toHaveURL(/\/matches\/job-from-a-link$/);
 });
 
