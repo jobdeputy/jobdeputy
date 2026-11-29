@@ -10,6 +10,7 @@ import {
   useExtension,
 } from '../src/lib/extension.ts';
 import {
+  forgetQuietReturn,
   forgetSignedIn,
   signedOutAt,
   takeQuietReturn,
@@ -67,9 +68,10 @@ describe('one sign-in for both, both ways: following the extension (#152)', () =
     const { quietly } = renderWith(ready(2_000));
     await settle();
     expect(quietly).toHaveBeenCalledTimes(1);
-    // The way back is said as quiet, once.
+    // The way back is said as quiet, and the mark is used up.
+    forgetQuietReturn();
     expect(takeQuietReturn()).toBe(true);
-    expect(takeQuietReturn()).toBe(false);
+    expect(sessionStorage.getItem('jobdeputy.quietReturn')).toBeNull();
   });
 
   it('follows each extension sign-in once only, in any tab', async () => {
@@ -99,6 +101,16 @@ describe('one sign-in for both, both ways: following the extension (#152)', () =
     const paused = renderWith(ready(2_000), true);
     await settle();
     expect(paused.quietly).not.toHaveBeenCalled();
+  });
+
+  it('undoes a try that never left the page, so a later look tries again', async () => {
+    forgetSignedIn(1_000);
+    const failing = renderWith(ready(2_000));
+    failing.quietly.mockRejectedValueOnce(new Error('offline'));
+    await settle();
+    expect(failing.quietly).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem('jobdeputy.followedSignIn')).toBeNull();
+    expect(sessionStorage.getItem('jobdeputy.quietReturn')).toBeNull();
   });
 
   it('does nothing while the extension is signed out', async () => {

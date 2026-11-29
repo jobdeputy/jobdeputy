@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
 import type { ExtensionLink } from '../src/lib/extension.ts';
+import { forgetQuietReturn } from '../src/lib/extension-sign-out.ts';
 import { renderApp } from './render-app.tsx';
 
 function fakeExtension() {
@@ -15,6 +16,7 @@ function fakeExtension() {
 
 afterEach(() => {
   cleanup();
+  forgetQuietReturn();
   window.history.replaceState(null, '', '/');
   sessionStorage.clear();
 });

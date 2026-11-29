@@ -230,8 +230,8 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   // Said only the first time the drawer opens.
   const [failure, setFailure] = useState(failed);
   // #152: signed in to the extension more recently than signed out here: the site follows,
-  // never while the person is using the drawer or reading why a sign-in failed.
-  useFollowExtensionSignIn(authOpen || failure !== undefined);
+  // never while the person is using the drawer (where a failed sign-in is said).
+  useFollowExtensionSignIn(authOpen);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
   useEffect(() => navigate('/', { replace: true }), []);
