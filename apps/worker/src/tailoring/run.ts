@@ -122,7 +122,14 @@ const letter = (run: Run) => run.doc.kind === 'cover_letter';
  * Added to the "Run ended" log line (#117): issue kinds and counts only, never an issue's
  * message, which names résumé and job terms.
  */
-type RunEndedExtra = { issueKinds?: Record<string, number>[] };
+type RunEndedExtra = {
+  issueKinds?: Record<string, number>[];
+  /**
+   * #165: how many of a ready version's jobs have no Résumé match (their posting gave no
+   * keywords to score: "No keywords to score"). A count only.
+   */
+  jobsUnscored?: number;
+};
 
 /** Ends the run; false when it had ended already (another delivery ended it). */
 export async function finish(

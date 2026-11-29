@@ -319,6 +319,8 @@ async function render(
     doc.tailoring.edit
       ? `Edited résumé ready for ${company}`
       : `Tailored résumé ready for ${company}`,
+    // #165: how often a posting gives nothing to score, measured.
+    { jobsUnscored: (draft.scores ?? []).filter((s) => s.tailored === null).length },
   );
   if (!ended) return 'skipped';
   // The version is ready: pruning is best effort (a retry would find the run ended).

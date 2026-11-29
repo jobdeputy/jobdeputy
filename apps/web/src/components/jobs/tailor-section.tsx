@@ -656,8 +656,11 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
           <p className="m-0 text-sm text-ink-soft">
             {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
           </p>
-          {/* Nothing to measure: neither ready nor short of it. */}
-          {tailored !== null && (
+          {/* Nothing to measure: neither ready nor short of it. #165: say why, and what still
+              tells how well it fits. */}
+          {tailored === null ? (
+            <p className="m-0 text-sm text-ink-soft">{text.scoreNoKeywords}</p>
+          ) : (
             <p
               className={cn('m-0 text-sm font-[650]', isReady ? 'text-green-ink' : 'text-ink-soft')}
             >

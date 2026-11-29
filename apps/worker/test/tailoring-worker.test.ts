@@ -204,7 +204,16 @@ const finished = (runs: ReturnType<typeof setup>['runs']) =>
 describe('tailoring worker', () => {
   it('structures, lists keywords, tailors, renders, and ends ready (3 calls, each stored)', async () => {
     const { deps, runs, documents, files } = setup();
-    expect(await processRecord(record(), deps)).toBe('ready');
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), deps)).toBe('ready');
+      // #165: every job scored.
+      expect(info.mock.calls.find(([m]) => m === 'Run ended')?.[1]).toMatchObject({
+        jobsUnscored: 0,
+      });
+    } finally {
+      info.mockRestore();
+    }
     expect(
       runs.saveCall.mock.calls.map(
         (c) => (c as unknown as [{ callsBefore: number }])[0].callsBefore,
@@ -879,7 +888,15 @@ describe('tailoring worker: an edited version (#124)', () => {
       { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },
       editedVersion(),
     );
-    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), ctx.deps)).toBe('ready');
+      // #165: counted in the run's log line, so how often it happens can be measured.
+      const ended = info.mock.calls.find(([message]) => message === 'Run ended');
+      expect(ended?.[1]).toMatchObject({ status: 'ready', jobsUnscored: 1 });
+    } finally {
+      info.mockRestore();
+    }
     expect(ctx.deps.model).not.toHaveBeenCalled();
     const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
       result: string;
