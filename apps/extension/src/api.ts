@@ -16,14 +16,19 @@ export interface Answer {
 }
 
 export function createApi(deps: { settings: Settings; auth: Auth; fetch: typeof fetch }) {
-  async function call(token: string, path: string, body?: unknown): Promise<Response | null> {
+  async function call(
+    token: string,
+    path: string,
+    body?: unknown,
+    method: 'PUT' | 'POST' = 'PUT',
+  ): Promise<Response | null> {
     try {
       return await deps.fetch(`${deps.settings.apiUrl}${path}`, {
         headers: {
           authorization: `Bearer ${token}`,
           ...(body === undefined ? {} : { 'content-type': 'application/json' }),
         },
-        ...(body === undefined ? {} : { method: 'PUT', body: JSON.stringify(body) }),
+        ...(body === undefined ? {} : { method, body: JSON.stringify(body) }),
       });
     } catch {
       return null;
@@ -31,12 +36,16 @@ export function createApi(deps: { settings: Settings; auth: Auth; fetch: typeof 
   }
 
   /** The answer to a call, a refused token renewed once (then signed out), or why there's none. */
-  async function send(path: string, body?: unknown): Promise<Response | ApiResult<never>> {
+  async function send(
+    path: string,
+    body?: unknown,
+    method?: 'PUT' | 'POST',
+  ): Promise<Response | ApiResult<never>> {
     let refused: string | undefined;
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await tokenOr(refused);
       if (typeof token !== 'string') return token;
-      const res = await call(token, path, body);
+      const res = await call(token, path, body, method);
       if (!res) return { ok: false, reason: 'offline' };
       if (res.status !== 401) return res;
       refused = token;
@@ -67,11 +76,15 @@ export function createApi(deps: { settings: Settings; auth: Auth; fetch: typeof 
       }
     },
     /**
-     * #54 PR D: GET (no body) or PUT a JSON body (the extension's one write, decision 0020). Any
-     * answer but 401 comes back with its status and body (a problem's `code` says why).
+     * #54 PR D: GET (no body), or PUT a JSON body (decision 0020's writes: #119 POSTs new answers).
+     * Any answer but 401 comes back with its status and body (a problem's `code` says why).
      */
-    async answer(path: string, body?: unknown): Promise<ApiResult<Answer>> {
-      const res = await send(path, body);
+    async answer(
+      path: string,
+      body?: unknown,
+      method?: 'PUT' | 'POST',
+    ): Promise<ApiResult<Answer>> {
+      const res = await send(path, body, method);
       if (!('status' in res)) return res;
       let parsed: unknown = null;
       try {

@@ -425,6 +425,45 @@ export const ABOUT_THIS_COMPANY = new RegExp(
 );
 
 /**
+ * Self-identification asked as a company's own question: never offered to save as one of the
+ * person's own (plain text), since only the encrypted self-ID answers (0019) are theirs to keep.
+ */
+const SELF_ID =
+  /\bgender\b|\bsex\b|\brace\b|\bethnicit|\bhispanic|\blatin[oax]\b|\bveteran|\bsexual orientation|\btransgender|\blgbt|\bdisabled\b|\bhave a disability\b|\bdisability status\b/;
+
+const GREENHOUSE_OWN =
+  /^(school|degree|discipline|start-(year|month)|end-(year|month)|company-name|title|employment-[\w-]+|education-[\w-]+)(--?\d+)?$|^candidate-location$|^security-input/;
+
+/** Nothing saved: what the profile's own fields would answer, by the field's ID alone. */
+const NOTHING: FillData = {
+  person: { links: {} },
+  applicant: null,
+  voluntary: null,
+  questions: [],
+  resume: null,
+  coverLetter: null,
+  unread: [],
+};
+
+/**
+ * #119: whether a question is one of the person's own to save ("Save N new answers"): never one
+ * the profile's fields answer (by its ID, or a rule naming it: #118 offers those), never one the
+ * deputy never answers or one about this company, never a file or the box beside one.
+ */
+export function savable(question: Question): boolean {
+  if (question.kind === 'file' || /^(resume|cover_letter)[_-]text$/.test(question.id)) return false;
+  // Greenhouse's own fields that aren't questions: education and employment rows, the
+  // location, a security code. A saved one would fill the wrong row, or go stale.
+  if (GREENHOUSE_OWN.test(question.id)) return false;
+  if (byId(question, NOTHING) !== undefined) return false;
+  const label = norm(question.label);
+  if (RULES.some(({ asks }) => asks.test(label))) return false;
+  if (/\b(security|verification|confirmation) code\b/.test(label) || SELF_ID.test(label))
+    return false;
+  return !NEVER_ANSWERED.test(label) && !ABOUT_THIS_COMPANY.test(label);
+}
+
+/**
  * #119: a question no rule names, answered from the person's own saved answers ("Your
  * questions"), matched as the API matches them (`questionKey`: case, accents, punctuation, a
  * form's marks and filler words ignored). A choice takes the one option that is the answer.
