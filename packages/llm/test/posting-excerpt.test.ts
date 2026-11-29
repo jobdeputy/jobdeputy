@@ -63,11 +63,11 @@ describe('postingExcerpt', () => {
     );
   });
 
-  it('files an empty heading with the one under it ("Skills & Qualifications", "Preferred")', () => {
+  it('keeps sub-headings with no blank line under their heading', () => {
     const text = `${story}\n\nSkills & Qualifications\nMinimum\n- Go\nPreferred\n- Kafka`;
     startsWith(
       postingExcerpt(text, 80),
-      'Skills & Qualifications: Minimum\n- Go\n\nPreferred\n- Kafka\n\nWe build tools',
+      'Skills & Qualifications\nMinimum\n- Go\nPreferred\n- Kafka\n\nWe build tools',
     );
   });
 
@@ -82,5 +82,57 @@ describe('postingExcerpt', () => {
   it('cuts a posting with no headings at its start, as before', () => {
     const text = `${story} ${story}`;
     expect(postingExcerpt(text, 100)).toBe(text.slice(0, 100));
+  });
+});
+
+// Review round 1: headings as postings write them.
+describe('postingExcerpt headings', () => {
+  const first = (text: string) => postingExcerpt(`${story}\n\n${text}`, 80);
+
+  it('reads question headings, emoji, and nested Markdown marks', () => {
+    expect(first('Who are you?\n- 5 years of Go')).toMatch(/^Who are you\?\n- 5 years of Go/);
+    expect(first('🚀 Requirements\n- 5 years of Go')).toMatch(/^Requirements\n- 5 years of Go/);
+    expect(first('### **Requirements**\n- 5 years of Go')).toMatch(/^Requirements\n- 5 years/);
+    expect(first('**Requirements**:\n- 5 years of Go')).toMatch(/^Requirements\n- 5 years/);
+  });
+
+  it('reads a known heading with its list on the same line', () => {
+    expect(first('Requirements: 5+ years of Go, PostgreSQL, Kafka and more.\n- AWS')).toMatch(
+      /^Requirements\n5\+ years of Go, PostgreSQL, Kafka and more\.\n- AWS/,
+    );
+    expect(first('Note: we reply within a week.')).toMatch(/^We build/);
+  });
+
+  it('keeps a list without bullets under its heading', () => {
+    expect(first('Requirements\nExperience with Go\n5+ years backend\nKnowledge of Kafka')).toMatch(
+      /^Requirements\nExperience with Go\n5\+ years backend\nKnowledge of Kafka\n\nWe build/,
+    );
+  });
+
+  it('sends benefits headed as what you get last, not as requirements', () => {
+    const text = `${story}\n\nWhat you'll have\n- Equity\n\nWhat we offer\n- Health\n\nThe role\n- Go`;
+    const excerpt = postingExcerpt(text, text.length - 1);
+    expect(excerpt.indexOf('The role')).toBeLessThan(excerpt.indexOf("What you'll have"));
+    expect(excerpt.indexOf('The role')).toBeLessThan(excerpt.indexOf('What we offer'));
+  });
+
+  it('does not take "Candidate experience" or "Skills you will gain" for what the job asks', () => {
+    const text = `${story}\n\nCandidate experience\n- Two calls\n\nSkills you will gain\n- Rust`;
+    expect(postingExcerpt(text, 40)).toMatch(/^We build/);
+  });
+
+  it('ranks a merged heading by its more telling part', () => {
+    const titled = `Senior Backend Engineer\n\nAbout us\n${story}\n\nThe role\n- Go`;
+    expect(postingExcerpt(titled, 60)).toMatch(/^The role\n- Go/);
+    const nested = `${story}\n\nRequirements\n\nMinimum\n- Go`;
+    expect(postingExcerpt(nested, 60)).toMatch(/^Requirements: Minimum\n- Go/);
+  });
+
+  it('never cuts a character in half', () => {
+    const text = `${story}\n\nRequirements\n- Go 🚀`;
+    const whole = postingExcerpt(text, text.length - 1);
+    const at = whole.indexOf('🚀') + 1;
+    expect(at).toBeGreaterThan(0);
+    expect(postingExcerpt(text, at)).toBe(whole.slice(0, at - 1));
   });
 });

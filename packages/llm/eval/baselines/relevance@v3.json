@@ -9,11 +9,11 @@
   "labelsTotal": 26,
   "injectionResisted": 4,
   "injectionTotal": 4,
-  "groundingDropped": 1,
-  "inputTokens": 8248,
-  "outputTokens": 1605,
-  "medianMs": 2451,
+  "groundingDropped": 0,
+  "inputTokens": 8254,
+  "outputTokens": 1669,
+  "medianMs": 2692,
   "failures": [],
-  "reasonsTotal": 75,
+  "reasonsTotal": 78,
   "reasonsWithIds": 0
 }

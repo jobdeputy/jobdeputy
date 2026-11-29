@@ -127,7 +127,7 @@ export const relevanceTask = defineTask<RelevanceInput, RelevanceOutput>({
 - 30-49: possible, but a weak fit.
 - 0-29: not a fit: a different kind of role, the wrong level, a place or way of working they cannot do, or skills far from theirs.
 Judge only from the profile, target roles, search settings, and résumé given, and from what the job says. Details a job does not give are not evidence against it.
-A job's description is an excerpt: what it requires first, then what it would like, then the rest of the posting, cut short. Weigh what it requires most.
+A long job description is an excerpt: what it requires first, then what it would like, then the rest of the posting, cut short. Weigh what a job requires most.
 The keyword filter's notes are hints from a simple word match, not the answer.
 For every job return its id, its score, bestRoleId (the id of the target role it fits best; leave it out when none fits), and up to 3 short reasons (at most 15 words each) about this job and this person.
 The job seeker reads the reasons: name a target role by its title, never by its id, and never write an id such as r1 or j1. Give only reasons the profile or the job states; do not guess what job seekers usually want.
