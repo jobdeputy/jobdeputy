@@ -8,6 +8,7 @@ import {
   extensionRedirectUrl,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
+import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CfnUserPool } from 'aws-cdk-lib/aws-cognito';
@@ -471,7 +472,7 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server read, change a stage, start a search, and never decrypt (#122, decision 0023)', () => {
+  it('lets the MCP server read, change a stage, start a search or a tailoring, and never decrypt (#122, decision 0023)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
@@ -485,7 +486,8 @@ describe('least privilege (T04)', () => {
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
     // Its writes reach only the stage change's tables (the job, its audit entry, the APPLIED#
-    // usage item, the versions it was applied with), a document only in `appliedJobIds`, and
+    // usage item, the versions it was applied with), a document only in `appliedJobIds` or a
+    // queued version's own attributes (start_tailoring), and
     // (find_jobs, 0023 amended 2026-11-29) a search's own (the crawl and the page it claims).
     const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))
@@ -506,15 +508,31 @@ describe('least privilege (T04)', () => {
       'Sources',
       'Usage',
     ]);
-    const documentWrite = writes.find((st) =>
+    // Documents: an update only in `appliedJobIds` (a stage change), and a put with a queued
+    // version's attributes alone (start_tailoring, as the tailoring API puts it; that it is a new
+    // item is the transaction's condition). Never a delete.
+    const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),
     );
-    expect(documentWrite?.Condition).toEqual({
-      'ForAllValues:StringEquals': {
-        'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
-      },
+    expect(documentWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual(
+      expect.arrayContaining([
+        {
+          action: 'dynamodb:UpdateItem',
+          condition: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        },
+      ]),
+    );
+    expect(documentWrites.find((st) => st.Action === 'dynamodb:PutItem')?.Condition).toEqual({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES] },
       StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
     });
+    // No other write on documents (an unconditioned put or update would undo both limits).
+    expect(documentWrites).toHaveLength(2);
     // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
     // must set Select (never a GetItem, which a policy can't hold to a projection), never the
     // encrypted key (0023 amended 2026-11-29: a run started from an assistant uses their key as

@@ -464,3 +464,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-11-29 | `documents` `kind: answers` (`questions`, `posting`, `aiRun`, `answers`, `answersResult`, `ttl`); `usage` `ANSWERS#<jobId>` lock, `DAY#` `answerDrafts`; `AIWEEK#` and `MONTH#` `platformRunIds` also count answer drafts | #160 |
 | 2026-11-29 | Audit `job.stage_changed` `client` may be `mcp`: an assistant moved the job, on the person's confirmation (`set_application_stage`) | #122 |
 | 2026-11-29 | Audit `crawl.requested` detail gains `client` (`web` or `mcp`): an assistant started the search, on the person's confirmation (`find_jobs`) | #122 |
+| 2026-11-29 | Audit `tailoring.requested` detail gains `client` (`web` or `mcp`): an assistant asked for the version, on the person's confirmation (`start_tailoring`) | #122 |

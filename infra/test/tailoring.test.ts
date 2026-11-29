@@ -124,5 +124,7 @@ describe('tailoring (#51)', () => {
       'dynamodb:Query',
     ]);
     expect(on(api(), 'JobsTable')).toEqual(['dynamodb:BatchGetItem']);
+    // #122: a key's status only, a Query that must set Select (AiKeys.grantStatusRead).
+    expect(on(api(), 'AiKeysTable')).toEqual(['dynamodb:Query']);
   });
 });

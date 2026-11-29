@@ -28,8 +28,9 @@ export async function sourceFor(
   }
   const provider = aiProvider(source, deps.allowTestProvider);
   if (source !== 'platform') {
-    const key = provider ? await deps.keys.get(userId, provider) : undefined;
-    if (!key || key.status === 'invalid') {
+    // Its status only (#122: the MCP server shares this, and may read nothing else of a key).
+    const status = provider ? await deps.keys.status(userId, provider) : undefined;
+    if (status === undefined || status === 'invalid') {
       return problem(422, 'Validation failed', {
         errors: [
           { path: 'aiSource', message: 'Use platform or a provider you saved a working key for' },

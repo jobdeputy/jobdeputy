@@ -1,3 +1,4 @@
+import { ConcurrentUpdateError } from '@jobdeputy/db';
 import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -53,6 +54,10 @@ function deps(over: Partial<McpDeps> = {}) {
     crawls: api({ crawls: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
+    startTailoring: vi.fn(async () => ({
+      ...ok({ tailoring: { documentId: 'd', status: 'queued' } }),
+      statusCode: 202,
+    })),
     site: 'https://app.example',
     now: () => 1_000,
     ...over,
@@ -141,6 +146,7 @@ describe('the MCP server (#122)', () => {
       'list_matches',
       'list_resumes',
       'set_application_stage',
+      'start_tailoring',
     ]);
     // Every tool reads, but the writes (#122), which the assistant asks the person to confirm.
     expect(
@@ -148,7 +154,7 @@ describe('the MCP server (#122)', () => {
         .filter((t) => !t.annotations.readOnlyHint)
         .map((t) => t.name)
         .sort(),
-    ).toEqual(['find_jobs', 'set_application_stage']);
+    ).toEqual(['find_jobs', 'set_application_stage', 'start_tailoring']);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -273,6 +279,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       crawls: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       setStage: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       startCrawl: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
+      startTailoring: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -698,5 +705,74 @@ describe('find_jobs (#122 write tools)', () => {
       idempotentHint: false,
       openWorldHint: true,
     });
+  });
+});
+
+describe('start_tailoring (#122 write tools)', () => {
+  it('asks for a version as the app does, with the caller’s tier, and links to Matches', async () => {
+    const premium = deps({
+      verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }),
+    });
+    const { body } = await rpc(premium.d, 'tools/call', {
+      name: 'start_tailoring',
+      arguments: { companyKey: 'greenhouse:acme' },
+    });
+    // The person's own AI setting unless they named one: no aiSource is passed on.
+    expect(premium.d.startTailoring).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', tier: 'premium' }),
+      { companyKey: 'greenhouse:acme' },
+      'req-1',
+    );
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text).tailoring.status).toBe('queued');
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+  });
+
+  it('passes a model the person named, and gives the app’s refusal with when to try again', async () => {
+    const usedUp = {
+      statusCode: 429,
+      headers: { 'retry-after': '3600' },
+      body: JSON.stringify({ code: 'tailoring_allowance' }),
+    };
+    const { d } = deps({ startTailoring: vi.fn(async () => usedUp) });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'start_tailoring',
+      arguments: { companyKey: 'greenhouse:acme', aiSource: 'platform' },
+    });
+    expect(d.startTailoring).toHaveBeenCalledWith(
+      expect.objectContaining({ tier: 'free' }),
+      { companyKey: 'greenhouse:acme', aiSource: 'platform' },
+      'req-1',
+    );
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text).code).toBe('tailoring_allowance');
+    expect(body.result.content[1].text).toBe('Try again in 3600 seconds.');
+  });
+
+  it('refuses a token the routes wouldn’t take, before asking for anything', async () => {
+    const nameless = deps({ verify: async () => ({ sub: 'user-1', client_id: 'mcp-client' }) });
+    const { body } = await rpc(nameless.d, 'tools/call', {
+      name: 'start_tailoring',
+      arguments: { companyKey: 'greenhouse:acme' },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(nameless.d.startTailoring).not.toHaveBeenCalled();
+  });
+});
+
+describe('a write that collided (#122)', () => {
+  it('is the app’s 409 "try again", never a fault', async () => {
+    const { d } = deps({
+      startTailoring: vi.fn(async () => {
+        throw new ConcurrentUpdateError();
+      }),
+    });
+    const { res, body } = await rpc(d, 'tools/call', {
+      name: 'start_tailoring',
+      arguments: { companyKey: 'greenhouse:acme' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text).code).toBe('try-again');
   });
 });

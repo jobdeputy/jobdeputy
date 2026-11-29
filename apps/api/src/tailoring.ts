@@ -19,6 +19,7 @@ import {
 } from '@jobdeputy/db';
 import {
   type AiSource,
+  type Caller,
   type CrawlLimitsConfig,
   callerFromEvent,
   createLogger,
@@ -76,7 +77,7 @@ export interface TailoringDeps {
   /** The jobs the user sees per company now (company-jobs-limit.ts). */
   companyJobsLimit: (userId: string) => Promise<number>;
   jobs: Pick<JobRepository, 'getSummaries'>;
-  keys: Pick<AiKeyRepository, 'get' | 'getSettings'>;
+  keys: Pick<AiKeyRepository, 'status' | 'getSettings'>;
   /** A stored file's text (a version's résumé JSON). */
   readFile: (key: string) => Promise<string>;
   presignDownload: (key: string, fileName: string) => Promise<string>;
@@ -119,9 +120,34 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
   };
 }
 
+/**
+ * #122: a tailored résumé asked for by an MCP client, on the person's confirmation in it, as
+ * the app's route asks for one: their AI setting unless they name a model, the month's free
+ * runs, the company's lock, the audit entry naming the client `mcp`. It doesn't come through
+ * `route()`, so the caller's tier and the refusal while the account is being deleted are here.
+ */
+export async function startTailoring(
+  caller: Pick<Caller, 'userId' | 'tier'>,
+  body: { companyKey: string; aiSource?: string },
+  base: TailoringDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const deps: TailoringDeps = { ...base, limits: tieredLimits(base.limits, caller.tier) };
+  const blocked = await refuseWritesWhileDeleting(
+    'POST /me/tailorings',
+    caller.userId,
+    deps.isBeingDeleted,
+    requestId,
+  );
+  if (blocked) return blocked;
+  return request(caller.userId, body, 'mcp', deps, requestId);
+}
+
+/** Precondition: the caller's tier is applied and writes are refused while deleting. */
 async function request(
   userId: string,
   body: unknown,
+  client: 'web' | 'mcp',
   deps: TailoringDeps,
   requestId: string,
 ): Promise<HttpResponse> {
@@ -190,6 +216,8 @@ async function request(
         'tailoring.requested',
         { type: 'document', id: documentId },
         `Tailored résumé asked for ${companyName ?? companyKey}`,
+        // #122: which client asked (an assistant, on the person's confirmation).
+        { client },
       ),
       { perMonth, staleMs: TAILORING_STALE_MS },
     );
@@ -304,7 +332,8 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
     case 'POST /me/tailorings': {
       const body = parseJsonBody(event.body, event.isBase64Encoded);
       if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
-      return request(userId, body, deps, requestId);
+      // Only the web app's tokens reach this route (not in EXTENSION_API_ROUTES).
+      return request(userId, body, 'web', deps, requestId);
     }
     case 'GET /me/tailorings': {
       const query = tailoringsQuery.safeParse(event.queryStringParameters ?? {});
@@ -355,7 +384,8 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
   }
 }
 
-function defaultDeps(): TailoringDeps {
+/** Also the MCP server's (#122), which asks for a version in-process (start_tailoring). */
+export function defaultDeps(): TailoringDeps {
   const {
     DOCUMENTS_TABLE_NAME,
     DOCUMENTS_BUCKET_NAME,

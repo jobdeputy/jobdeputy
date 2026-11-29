@@ -26,7 +26,7 @@ export function isTailoringStale(createdAt: string, now: Date): boolean {
 }
 
 /** The longest company key we accept (`workday:<host>/<site>` is the longest kind). */
-const MAX_COMPANY_KEY = 300;
+export const MAX_COMPANY_KEY = 300;
 
 export const createTailoringInput = (allowTestProvider: boolean) =>
   z.strictObject({
@@ -115,3 +115,30 @@ export function editedStructuredKey(
 ): string {
   return structuredKey(userId, documentId, eTag).replace(/\.json$/, `-edited-${editId}.json`);
 }
+
+/**
+ * #122: the attributes a tailored version is put with when it's asked for (the queued item,
+ * `TailoringRepository.request` for a company's résumé). The MCP server's role may put a
+ * document with these alone, so no item it puts carries an upload's text or default flag (that
+ * the item is new is the transaction's condition: a policy can't check it); a test keeps the
+ * repository's item within them.
+ */
+export const TAILORING_REQUEST_ATTRIBUTES = [
+  'userId',
+  'documentId',
+  'type',
+  'kind',
+  'origin',
+  'status',
+  'title',
+  'companyKey',
+  'companyName',
+  'jobIds',
+  'baseDocumentId',
+  'aiSource',
+  'platformRun',
+  'tailoring',
+  'createdAt',
+  'updatedAt',
+  'schemaVersion',
+] as const;

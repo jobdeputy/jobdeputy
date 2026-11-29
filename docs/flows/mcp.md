@@ -89,6 +89,10 @@ sequenceDiagram
   C->>M: later: list_matches / get_overview
 ```
 
+## Tailoring a résumé (#122)
+
+`start_tailoring` asks for a version of the person's default résumé tailored to one company's best jobs in Matches (at most 3), after they confirm it. It goes through the same code as the Tailor button (`tailoring.startTailoring`): their AI setting or a model they name (its key's status read alone), the month's free runs when it's the free model, one at a time per company. The documents stream starts the tailoring worker, as for the app; the version is ready in the job's pane in Matches. The answer links there, and a refusal (`tailoring_allowance`, `tailoring_busy`, `no_resume`, `no_jobs`, `model_needed` when their setting is no model, or a 422 on `aiSource` for a key that isn't saved or doesn't work) is the tool's error, with when to try again where the app says.
+
 ## Stored
 
-Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl, its source, the day's counts, `crawl.requested` with `client` `mcp`).
+Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `start_tailoring` only what the Tailor button writes (the queued version, the company's lock and the month's count, `tailoring.requested` with `client` `mcp`).

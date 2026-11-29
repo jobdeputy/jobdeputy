@@ -7,6 +7,7 @@ import {
   jobStage,
   jobStageBody,
   json,
+  MAX_COMPANY_KEY,
   MAX_URL_LENGTH,
   problem,
   type Tier,
@@ -33,9 +34,11 @@ import type {
 import { z } from 'zod';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
+import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
 import { type OverviewReads, overview, type Page, pageUrl } from './mcp-overview.js';
 import * as profile from './profile.js';
+import * as tailoring from './tailoring.js';
 
 const logger = createLogger('api-mcp');
 
@@ -80,6 +83,15 @@ export interface McpDeps {
     input: { url: string; aiSource?: string },
     requestId: string,
   ) => Promise<HttpResponse>;
+  /**
+   * #122: a tailored résumé asked for as the app's route asks (`startTailoring`), with the
+   * person's AI setting and their tier's monthly allowance, the audit naming the client `mcp`.
+   */
+  startTailoring: (
+    caller: { userId: string; tier: Tier },
+    input: { companyKey: string; aiSource?: string },
+    requestId: string,
+  ) => Promise<HttpResponse>;
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
   /** Milliseconds now (a tool call's duration in its audit line). */
@@ -92,7 +104,7 @@ const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 const INSTRUCTIONS =
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Nothing here applies to a job. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
@@ -276,7 +288,16 @@ function toolsFor(
     const started = deps.now();
     let outcome = 'error';
     try {
-      const res = await run();
+      // A write that still collided after its retries: the app's 409 "try again" (as each
+      // route's handler answers it), never a fault of ours.
+      const res = await run().catch((error: unknown) => {
+        const conflict = concurrentUpdateProblem(error, requestId);
+        if (conflict) {
+          logger.warn('Concurrent update after retries', { tool });
+          return conflict;
+        }
+        throw error;
+      });
       outcome = String(res.statusCode);
       if (res.statusCode >= 500) throw new Error(`${what} answered ${res.statusCode}`);
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -470,6 +491,54 @@ function toolsFor(
     },
   );
   server.registerTool(
+    'start_tailoring',
+    {
+      title: 'Tailor the résumé for a company',
+      description:
+        'Asks JobDeputy, after the person confirms it, for a version of their default résumé tailored to one company’s best jobs JobDeputy shows them (at most 3, open and not hidden). `companyKey` is the company’s, as list_matches shows it. It is written from their résumé only, never inventing experience, and scored for how well it matches the jobs; it is ready in about a minute, in Matches (open one of the company’s jobs). It uses the person’s AI setting (their own key, or the free model) unless `aiSource` names another: `platform`, or a provider they saved a working key for. With the free model it counts toward the month’s free tailored résumés and cover letters (one allowance). One at a time per company. Nothing here applies to a job.',
+      inputSchema: {
+        companyKey: z
+          .string()
+          .max(MAX_COMPANY_KEY)
+          .describe('The company, as list_matches shows it (its companyKey).'),
+        aiSource: z
+          .string()
+          .max(20)
+          .optional()
+          .describe(
+            'Only when the person asks for a model other than their setting: `platform` or a provider.',
+          ),
+      },
+      // Not read-only (it starts work and counts toward an allowance); nothing outside JobDeputy.
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      },
+    },
+    async ({ companyKey, aiSource }) => {
+      // Exactly the tokens the routes take, as route() would check, and the caller's tier.
+      const caller = callerFromEvent(apiEvent('POST /me/tailorings', asMcp, requestId));
+      if (!caller) {
+        return answer('start_tailoring', 'start_tailoring', async () =>
+          problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+        );
+      }
+      return answer(
+        'start_tailoring',
+        'start_tailoring',
+        () =>
+          deps.startTailoring(
+            caller,
+            { companyKey, ...(aiSource !== undefined ? { aiSource } : {}) },
+            requestId,
+          ),
+        'matches',
+      );
+    },
+  );
+  server.registerTool(
     'get_overview',
     {
       title: 'Where you stand',
@@ -578,6 +647,7 @@ function defaultDeps(): McpDeps {
   const jobsDeps = jobs.defaultDeps();
   const documentsDeps = documents.defaultDeps();
   const crawlsDeps = crawls.defaultDeps();
+  const tailoringDeps = tailoring.defaultDeps();
   return {
     verify: async (token) => {
       try {
@@ -596,6 +666,8 @@ function defaultDeps(): McpDeps {
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId),
     startCrawl: (caller, input, requestId) =>
       crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId),
+    startTailoring: (caller, input, requestId) =>
+      tailoring.startTailoring(caller, input, tailoringDeps, requestId),
     documents: (event) => documents.route(event, documentsDeps),
     crawls: (event) => crawls.route(event, crawlsDeps),
     ...(process.env.SITE_URL ? { site: process.env.SITE_URL } : {}),

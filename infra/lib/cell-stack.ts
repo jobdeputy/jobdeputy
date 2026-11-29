@@ -15,6 +15,7 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
+import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
   CfnOutput,
@@ -1112,10 +1113,10 @@ export class CellStack extends Stack {
     // #122 (decision 0023): the MCP server, where people sign in through managed login. Open at
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
-    // the web app's or the extension's. Its tools call the app's own routes in-process: reads,
-    // and (#122) the write tools' own transactions (a stage change, a search started), whose
-    // writes alone are granted below; of the AI-keys table, a key's status only; no KMS
-    // (self-identification and keys are never read).
+    // the web app's or the extension's. Its tools call the app's own code in-process: reads, and
+    // the write tools' own transactions (a stage change, a search, a tailored version), whose
+    // writes alone are granted below. Of the AI-keys table, a key's status only; no KMS
+    // (self-identification answers and keys are never read).
     if (auth.mcpClient) {
       // The server's URL: its resource server's identifier and what its metadata advertises,
       // from one value so the two never differ (Cognito matches `resource` exactly).
@@ -1181,6 +1182,25 @@ export class CellStack extends Stack {
       // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
       // its audit entry (PutItem, above).
       crawlsTable.grant(mcpApi.fn, 'dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      // start_tailoring: asking for a version is the tailoring API's own transaction
+      // (tailoring.startTailoring): the queued version (documents PutItem, which starts the
+      // worker as the app's does), the company's lock and the month's count (usage UpdateItem,
+      // above), its audit entry (PutItem, above).
+      // Only with a queued version's own attributes, so no item it puts carries an upload's text
+      // or default flag. (A policy can't stop a put from replacing an item: the transaction's
+      // attribute_not_exists condition, in TailoringRepository.request, does that.)
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem'],
+          resources: [documentsTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       // The person's own key (BYOT), decision 0023 amended 2026-11-29: whether it works, and

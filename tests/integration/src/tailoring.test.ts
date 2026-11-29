@@ -2,6 +2,7 @@ import { makeDocx } from '@jobdeputy/test-fixtures';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   callApi,
+  callMcp,
   createTestUser,
   stackOutputs,
   type TestUser,
@@ -387,5 +388,46 @@ describe('tailored résumés (deployed)', () => {
       savedAt: structured.body.savedAt,
     });
     expect(stale.status).toBe(409);
-  });
+
+    // #122: the same company's résumé asked for from an assistant (start_tailoring; this test's
+    // own time limit is raised for it), with the
+    // person's own key as their default: its status read with the MCP server's own grant, the
+    // version put with its writes, and made as any version is.
+    const current = await callApi(api, 'GET', 'me/ai-settings', token);
+    ok(
+      await callApi(api, 'PUT', 'me/ai-settings', token, {
+        defaultSource: 'stub',
+        version: current.body.version,
+      }),
+      200,
+    );
+    const fromAssistant = (
+      await callMcp(api, token, 'tools/call', {
+        name: 'start_tailoring',
+        arguments: { companyKey: company.companyKey },
+      })
+    ).body.result;
+    expect(fromAssistant.isError, fromAssistant.content?.[0]?.text).toBeFalsy();
+    const viaMcp = JSON.parse(fromAssistant.content[0].text).tailoring;
+    expect(viaMcp).toMatchObject({
+      status: 'queued',
+      aiSource: 'stub',
+      baseDocumentId: baseId,
+    });
+    const madeViaMcp = await waitFor(
+      async () => {
+        const res = await callApi(api, 'GET', `me/tailorings/${viaMcp.documentId}`, token);
+        return res.body.status === 'ready' || res.body.status === 'failed' ? res.body : undefined;
+      },
+      { timeoutMs: 240_000, intervalMs: 3_000 },
+    );
+    expect(madeViaMcp.status).toBe('ready');
+    const history = await callApi(api, 'GET', 'me/audit?limit=50', token);
+    expect(
+      history.body.entries.find(
+        (e: { name: string; entity: { id: string } }) =>
+          e.name === 'tailoring.requested' && e.entity.id === viaMcp.documentId,
+      )?.detail,
+    ).toEqual({ client: 'mcp' });
+  }, 900_000);
 });

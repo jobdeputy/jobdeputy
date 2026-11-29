@@ -243,3 +243,35 @@ export async function waitFor<T>(
   }
   throw new Error(`Timed out after ${timeoutMs} ms`);
 }
+
+/** #122: one JSON-RPC call to the MCP server's /mcp, as Claude sends it (JSON, and it takes an event stream too). */
+export async function callMcp(
+  api: string,
+  token: string | undefined,
+  method: string,
+  params: unknown = {},
+) {
+  for (let attempt = 1; ; attempt += 1) {
+    const res = await fetch(new URL('mcp', api), {
+      method: 'POST',
+      headers: {
+        'content-type': 'application/json',
+        accept: 'application/json, text/event-stream',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
+      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
+    });
+    const text = await res.text();
+    // API Gateway's own throttle (dev stacks): send again, as callApi does.
+    if (res.status === 429 && attempt < 5) {
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+      continue;
+    }
+    let body: unknown;
+    try {
+      body = JSON.parse(text);
+    } catch {}
+    // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON-RPC answers.
+    return { status: res.status, headers: res.headers, body: body as any };
+  }
+}
