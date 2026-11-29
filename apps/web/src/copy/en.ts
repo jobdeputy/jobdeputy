@@ -883,6 +883,9 @@ export const en = {
       close: 'Close',
       posted: 'Posted {date}',
       score: 'Scored {score} of 100 against your roles.',
+      /** #170: the ATS match lowered the AI's score. */
+      capped:
+        'Scored {from} of 100 against your roles, lowered to {score}: your résumé has {match}% of this job’s keywords.',
       whyTitle: 'Why it fits',
       whyNone: 'Your deputy ranked this one by keywords only: it has no AI reasons yet.',
       /** The AI scored it, and gave no reasons. */

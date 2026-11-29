@@ -226,6 +226,46 @@ describe('GET /me/jobs: relevance (T08d)', () => {
     });
     expect(unscored).not.toHaveProperty('relevance');
   });
+
+  it("#170: caps the score by today's ATS match, with the AI's own score in cap", async () => {
+    const relevance = {
+      score: 85,
+      reasons: ['Same role'],
+      model: 'mistral.ministral-3-14b-instruct',
+      promptVersion: 'relevance@v2',
+      inputsHash: 'h'.repeat(32),
+      scoredAt: '2026-11-29T03:05:19.594Z',
+    };
+    const match = (version: number) => ({
+      resumeDocumentId: 'R'.repeat(26),
+      score: 4,
+      base: 4,
+      missing: ['PyTorch'],
+      version,
+      scoredAt: '2026-11-29T06:07:39.723Z',
+    });
+    const d = deps({
+      list: vi.fn(async () => ({
+        items: [
+          job({ relevance, match: match(MATCH_SCORE_VERSION) }),
+          job({ relevance, match: match(-1) }),
+        ],
+      })),
+    });
+    const [today, old] = JSON.parse((await route(event('GET /me/jobs'), d)).body as string).jobs;
+    expect(today.relevance).toEqual({
+      score: 49,
+      cap: { from: 85, match: 4 },
+      reasons: ['Same role'],
+      scoredAt: '2026-11-29T03:05:19.594Z',
+    });
+    // A match from other score code is not shown, so it caps nothing.
+    expect(old.relevance).toEqual({
+      score: 85,
+      reasons: ['Same role'],
+      scoredAt: '2026-11-29T03:05:19.594Z',
+    });
+  });
 });
 
 describe('GET /me/jobs/{jobId}', () => {
@@ -476,6 +516,47 @@ describe('GET /me/matches (#52)', () => {
     const r = await call(stored());
     expect(r.titles).toEqual(['C', 'A', 'B', 'E', 'D']);
     expect(r.truncated).toBe(false);
+  });
+
+  it('#170: ranks by the fit shown, capped by the ATS match', async () => {
+    const scored = (score: number) => ({
+      score,
+      reasons: [],
+      model: 'm',
+      promptVersion: 'relevance@v2',
+      inputsHash: 'h'.repeat(32),
+      scoredAt: recent,
+    });
+    const low = {
+      resumeDocumentId: 'R'.repeat(26),
+      score: 4,
+      base: 4,
+      missing: ['PyTorch'],
+      version: MATCH_SCORE_VERSION,
+      scoredAt: recent,
+    };
+    // C (95) has a 4% match: shown as 49, below A (90), B (70) and E (50).
+    const r = await call(
+      stored({
+        a: { relevance: scored(90) },
+        b: { relevance: scored(70) },
+        c: { relevance: scored(95), match: low },
+        e: { relevance: scored(50) },
+      }),
+    );
+    expect(r.titles).toEqual(['A', 'B', 'E', 'C', 'D']);
+    // A company's slots go by the fit shown too: Acme's A (90, a 4% match: 49) loses its place
+    // to E (50) when Acme shows 2.
+    const two = await call(
+      stored({
+        a: { relevance: scored(90), match: low },
+        b: { relevance: scored(70) },
+        c: { relevance: scored(95) },
+        e: { relevance: scored(50) },
+      }),
+      2,
+    );
+    expect(two.titles).toEqual(['C', 'B', 'E', 'D']);
   });
 
   it("gives each job its tailored résumé's score, only when made by today's score code (#51)", async () => {

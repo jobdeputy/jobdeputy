@@ -21,6 +21,7 @@ import {
   compareRank,
   cooldownUntil,
   createLogger,
+  fitScore,
   type HttpResponse,
   jobId as jobIdSchema,
   jobStageBody,
@@ -107,8 +108,24 @@ export function defaultDeps(): JobsDeps {
   };
 }
 
+/** #51 PR C: the job's ATS match, when made by today's score code (MATCH_SCORE_VERSION). */
+function currentMatch(j: Pick<JobSummaryItem, 'match'>) {
+  return j.match && j.match.version === MATCH_SCORE_VERSION ? j.match : undefined;
+}
+
+/**
+ * #170: a job's rank by the fit shown (its AI score capped by today's ATS match), so a company's
+ * slots and the order agree with the fit on screen.
+ */
+function shownRank(rank: RankedJob, job: Pick<JobSummaryItem, 'relevance' | 'match'>): RankedJob {
+  return job.relevance
+    ? { ...rank, s: fitScore(job.relevance.score, currentMatch(job)).score }
+    : rank;
+}
+
 /** What a list shows: everything but the description (which can be long) and internal fields. */
 export function jobSummary(j: JobSummaryItem) {
+  const match = currentMatch(j);
   return {
     jobId: j.jobId,
     title: j.title,
@@ -143,11 +160,12 @@ export function jobSummary(j: JobSummaryItem) {
           },
         }
       : {}),
-    // T08d: the LLM's score and why (absent until it has scored the job).
+    // T08d: the LLM's score and why (absent until it has scored the job); #170: capped by the
+    // job's ATS match once known (fitScore), with the AI's own score in `cap`.
     ...(j.relevance
       ? {
           relevance: {
-            score: j.relevance.score,
+            ...fitScore(j.relevance.score, match),
             ...(j.relevance.bestRoleId ? { bestRoleId: j.relevance.bestRoleId } : {}),
             reasons: j.relevance.reasons,
             scoredAt: j.relevance.scoredAt,
@@ -156,12 +174,12 @@ export function jobSummary(j: JobSummaryItem) {
       : {}),
     // #51 PR C: the tailored résumé's score and the base one's, when made by today's score code
     // (scores from other code are never compared, MATCH_SCORE_VERSION).
-    ...(j.match && j.match.version === MATCH_SCORE_VERSION
+    ...(match
       ? {
           match: {
-            score: j.match.score,
-            base: j.match.base,
-            resumeDocumentId: j.match.resumeDocumentId,
+            score: match.score,
+            base: match.base,
+            resumeDocumentId: match.resumeDocumentId,
           },
         }
       : {}),
@@ -261,9 +279,12 @@ async function companiesPage(
     for (const c of slice) {
       last = c.best;
       const jobs = c.jobs
-        .map((r) => found.get(r.jobId))
-        .filter((j): j is JobSummaryItem => j !== undefined && j.closedAt === undefined)
-        .map(jobSummary)
+        .flatMap((rank) => {
+          const job = found.get(rank.jobId);
+          return job && job.closedAt === undefined ? [{ rank: shownRank(rank, job), job }] : [];
+        })
+        .sort((a, b) => compareRank(a.rank, b.rank))
+        .map(({ job }) => jobSummary(job))
         .filter((j) => !j.hidden)
         .slice(0, perCompany);
       if (jobs.length === 0) continue;
@@ -341,14 +362,14 @@ async function matches(userId: string, deps: JobsDeps) {
           p.job.closedAt === undefined &&
           (p.job.status !== 'new' || !isHidden(p.job)),
       )
+      .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
+      .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, perCompany);
     for (const { rank, job } of places) {
       if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
         const until = cooling(job);
-        rows.push({
-          rank,
-          view: { ...jobSummary(job), ...(until ? { coolingDownUntil: until } : {}) },
-        });
+        const view = { ...jobSummary(job), ...(until ? { coolingDownUntil: until } : {}) };
+        rows.push({ rank, view });
       }
     }
   }
