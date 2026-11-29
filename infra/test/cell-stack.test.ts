@@ -539,10 +539,12 @@ describe('least privilege (T04)', () => {
     const reads = statements.filter((st) =>
       ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),
     );
-    expect(reads.map((st) => st.Action)).toEqual(['s3:GetObject']);
-    const files = JSON.stringify(reads[0]?.Resource);
-    for (const file of ['/resume.json', '/resume.pdf', '/resume.docx'])
+    // Every S3 statement: GetObject alone, on a version's own files alone.
+    expect(reads.flatMap((st) => [st.Action].flat())).toEqual(['s3:GetObject']);
+    const files = JSON.stringify(reads.map((st) => st.Resource));
+    for (const file of ['/resume.json', '/resume.pdf', '/resume.docx']) {
       expect(files).toContain(file);
+    }
     expect(files).not.toMatch(/letter|original|structured/);
     // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
     // must set Select (never a GetItem, which a policy can't hold to a projection), never the

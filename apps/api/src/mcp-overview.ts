@@ -15,14 +15,20 @@ export function searchStatus(c: CrawlWork, now: number): string {
 }
 
 /**
- * A search as get_search tells it: stalled where it stopped (searchStatus), and a search that
- * succeeded but whose AI scoring stopped, or never started, in its time has `scoring: 'stalled'`
- * (as the Search page shows it), so the assistant never waits on either.
+ * A search as the assistant is told it (get_overview, get_search): stalled where it stopped
+ * (searchStatus), and a search that succeeded but whose AI scoring started and stopped in its
+ * time has `scoring: 'stalled'`, by the Search page's rule (`isStalled` in the web app), so the
+ * assistant never waits on either. An unreadable date never counts as stalled.
  */
 export function searchView<T extends CrawlWork>(c: T, now: number): T & { scoring?: 'stalled' } {
   const status = searchStatus(c, now);
+  const deadline = workDeadline(c);
   const scoringStalled =
-    c.status === 'succeeded' && workDeadline(c) !== null && !isCrawling(c, now);
+    c.status === 'succeeded' &&
+    c.relevance?.status === 'running' &&
+    deadline !== null &&
+    Number.isFinite(deadline) &&
+    now >= deadline;
   return { ...c, status, ...(scoringStalled ? { scoring: 'stalled' as const } : {}) };
 }
 
@@ -152,11 +158,10 @@ export function overview(
       ? {
           running,
           // Each with its ID, for get_search.
-          recent: crawls.slice(0, 3).map((c) => ({
-            crawlId: c.crawlId,
-            url: c.url,
-            status: searchStatus(c, now),
-          })),
+          recent: crawls.slice(0, 3).map((c) => {
+            const { status, scoring } = searchView(c, now);
+            return { crawlId: c.crawlId, url: c.url, status, ...(scoring ? { scoring } : {}) };
+          }),
         }
       : 'unread',
     nextSteps: next,
