@@ -8,6 +8,8 @@ import {
   coverLetterTask,
   jobKeywordsTask,
   promptVersion,
+  stubKeywords,
+  stubStructure,
   stubTailoringSource,
 } from '@jobdeputy/llm';
 import { stubSource } from '@jobdeputy/llm/testing';
@@ -153,9 +155,14 @@ function setup(
     get: vi.fn(async (): Promise<Document | undefined> => base()),
     saveStructured: vi.fn(async () => true),
   };
+  const answers = {
+    save: vi.fn(async () => true),
+    end: vi.fn(async () => true),
+  };
   const deps: TailoringWorkerDeps = {
     isBeingDeleted: async () => false,
     runs,
+    answers,
     documents,
     profile: async () => ({ name: 'Profile Name', skills: [] }),
     model: vi.fn(async () => stubTailoringSource('stub-model')),
@@ -187,7 +194,7 @@ function setup(
       ...over.jobs,
     },
   };
-  return { deps, runs, documents, files };
+  return { deps, runs, documents, files, answers };
 }
 
 const finished = (runs: ReturnType<typeof setup>['runs']) =>
@@ -1281,5 +1288,163 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
     expect(await processRecord(record({ userId: USER, documentId: LETTER }), linked.deps)).toBe(
       'ready',
     );
+  });
+});
+
+describe('tailoring worker: answer drafts (#160)', () => {
+  const ANSWERS = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C4A';
+  const questions = [
+    { id: 'question_1', question: 'Why do you want to work here?' },
+    { id: 'question_2', question: 'Anything else?', maxChars: 100 },
+  ];
+  const answersDoc = (over: Partial<GeneratedDocument> = {}) =>
+    version({
+      documentId: ANSWERS,
+      kind: 'answers',
+      jobIds: ['job-1'],
+      title: 'Answers for Backend Engineer at Example Test Co',
+      questions,
+      ...over,
+    });
+  const ended = (answers: ReturnType<typeof setup>['answers']) =>
+    // biome-ignore lint/suspicious/noExplicitAny: reading the mock's argument.
+    (answers.end.mock.calls[0] as any[] | undefined)?.[0];
+  const tasks = (runs: ReturnType<typeof setup>['runs']) =>
+    runs.saveCall.mock.calls.map(
+      (c) => (c as unknown as [{ usage: { task: string } }])[0].usage.task,
+    );
+
+  it('drafts a listed job’s questions from the base résumé and the job’s keywords', async () => {
+    const ctx = setup({}, answersDoc());
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(tasks(ctx.runs)).toEqual(['structure-resume', 'job-keywords', 'answer-drafts']);
+    const end = ended(ctx.answers);
+    expect(end).toMatchObject({
+      documentId: ANSWERS,
+      jobId: 'job-1',
+      outcome: { status: 'ready' },
+    });
+    expect(end.audit.entry.name).toBe('answers.ready');
+    const [, , answers, result] = ctx.answers.save.mock.calls[0] as unknown as [
+      string,
+      string,
+      Record<string, string>,
+      string,
+    ];
+    expect(answers.question_1).toContain('Example Test Co');
+    expect(answers.question_2?.length).toBeLessThanOrEqual(100);
+    expect(result).toBe('ok');
+    expect(ctx.runs.finish).not.toHaveBeenCalled();
+  });
+
+  it('drafts a posting not in the list from the page’s text, without a keywords call', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => []) } },
+      answersDoc({ posting: { title: 'Data Engineer', description: 'Pipelines in Python.' } }),
+    );
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(tasks(ctx.runs)).toEqual(['structure-resume', 'answer-drafts']);
+  });
+
+  it('drafts a listed job without a description from the page’s text, without a keywords call', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ description: undefined as never })]) } },
+      answersDoc({ posting: { title: 'Backend Engineer', description: 'APIs in TypeScript.' } }),
+    );
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(tasks(ctx.runs)).toEqual(['structure-resume', 'answer-drafts']);
+  });
+
+  it('fails as no honest draft when no answer was kept', async () => {
+    // The stub's replies, but every answer null (as when each draft failed its checks).
+    const nulls = stubSource((_, messages) => {
+      const text = (messages[0]?.content ?? [])
+        .map((b) => ('text' in b && typeof b.text === 'string' ? b.text : ''))
+        .join('\n');
+      if (text.includes('Draft the answers to these questions')) {
+        return { tool: { answers: questions.map((q) => ({ id: q.id, answer: null })) } };
+      }
+      if (text.includes('List the keywords of all')) return { tool: stubKeywords(text) };
+      return { tool: stubStructure(text) };
+    });
+    const ctx = setup({ model: async () => nulls }, answersDoc());
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'failed',
+    );
+    expect(ended(ctx.answers).outcome).toMatchObject({
+      status: 'failed',
+      error: 'no_honest_draft',
+    });
+    expect(ctx.answers.save).not.toHaveBeenCalled();
+  });
+
+  it('ends ready on the last attempt when the answers were kept before it failed', async () => {
+    const ctx = setup({}, answersDoc());
+    ctx.answers.end.mockRejectedValueOnce(new Error('ThrottlingException'));
+    const last = record({ userId: USER, documentId: ANSWERS }, 3);
+    expect(await processRecord(last, ctx.deps)).toBe('ready');
+    expect((ctx.answers.end.mock.calls[1] as unknown[] | undefined)?.[0]).toMatchObject({
+      outcome: { status: 'ready' },
+    });
+  });
+
+  it('fails a listed job that has gone, giving the free AI run back (no model call made)', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => []) } },
+      answersDoc({ aiSource: 'platform', platformRun: true }),
+    );
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'failed',
+    );
+    expect(ended(ctx.answers).outcome).toEqual({
+      status: 'failed',
+      error: 'no_jobs',
+      giveBack: true,
+    });
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+  });
+
+  it('ends a retry whose answers were kept with them, without a model call', async () => {
+    const ctx = setup({}, answersDoc({ answers: { question_1: 'Kept.' }, answersResult: 'ok' }));
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+    expect(ctx.answers.save).not.toHaveBeenCalled();
+    expect(ended(ctx.answers).outcome).toEqual({ status: 'ready' });
+  });
+
+  it('ends the run with the first delivery’s answers when this one’s come second', async () => {
+    const ctx = setup({}, answersDoc());
+    ctx.answers.save.mockResolvedValueOnce(false);
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(ended(ctx.answers).outcome).toEqual({ status: 'ready' });
+    // The first had ended it already: this delivery is skipped.
+    const late = setup({}, answersDoc());
+    late.answers.save.mockResolvedValueOnce(false);
+    late.answers.end.mockResolvedValueOnce(false);
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), late.deps)).toBe(
+      'skipped',
+    );
+  });
+
+  it('ends a run that went stale without a model call', async () => {
+    const ctx = setup(
+      {},
+      answersDoc({ createdAt: new Date(NOW.getTime() - TAILORING_STALE_MS - 1).toISOString() }),
+    );
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'failed',
+    );
+    expect(ended(ctx.answers).outcome.error).toBe('stopped');
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
   });
 });

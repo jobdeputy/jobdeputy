@@ -603,10 +603,13 @@ describe('HTTP API (T04)', () => {
     // EXTENSION_STAGE_CHANGE from an extension token). #119's adds new answers only (aligned
     // 2026-11-28: "Save N new answers", never a change or delete).
     // #118's adds details only where the profile has none (aligned 2026-11-28).
+    // #160's asks for AI drafts on the person's click (aligned 2026-11-28: one AI run a click):
+    // it writes only the run, never the profile or the person's saved answers.
     const writes: string[] = [
       'PUT /me/jobs/{jobId}/stage',
       'POST /me/questions/answers',
       'POST /me/profile/fill-ins',
+      'POST /me/answer-drafts',
     ];
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });
@@ -636,6 +639,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/ai-keys',
       'GET /me/ai-settings',
       'GET /me/ai-usage',
+      'GET /me/answer-drafts/{documentId}',
       'GET /me/applicant',
       'GET /me/applications',
       'GET /me/audit',
@@ -662,6 +666,7 @@ describe('HTTP API (T04)', () => {
       'GET /ping-jobs/{id}',
       'POST /mcp',
       'POST /me/ai-keys/{provider}/check',
+      'POST /me/answer-drafts',
       'POST /me/cover-letters',
       'POST /me/crawls',
       'POST /me/documents',

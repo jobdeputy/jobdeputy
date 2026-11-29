@@ -3,6 +3,7 @@ import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
 import {
   AccountRepository,
   AiKeyRepository,
+  AnswerDraftsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
   DocumentRepository,
@@ -43,6 +44,7 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
+import { answerDraftsRoute } from './answer-drafts.js';
 import { type UserAudit, userAudit } from './audited.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
 import { coverLetterRoute } from './cover-letters.js';
@@ -65,6 +67,8 @@ export const TAILORING_JOBS = 3;
 
 export interface TailoringDeps {
   runs: Pick<TailoringRepository, 'request' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed'>;
+  /** #160: answer-drafting runs. */
+  answers: Pick<AnswerDraftsRepository, 'request'>;
   documents: Pick<DocumentRepository, 'list'>;
   shown: Pick<CompanyLimitRepository, 'get'>;
   /** The admin limits (#74: the caller's tier's), for the monthly tailoring allowance. */
@@ -343,7 +347,11 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       return json(200, { ...view, resume, downloads: { pdf, docx } });
     }
     default:
-      return (await coverLetterRoute(event, userId, deps, requestId)) ?? notFound();
+      return (
+        (await coverLetterRoute(event, userId, deps, requestId)) ??
+        (await answerDraftsRoute(event, userId, deps, requestId)) ??
+        notFound()
+      );
   }
 }
 
@@ -377,14 +385,17 @@ function defaultDeps(): TailoringDeps {
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   const s3 = new S3Client({});
   const limits = ssmCrawlLimits(CRAWL_LIMITS_PARAMETER);
+  const tables = {
+    documents: DOCUMENTS_TABLE_NAME,
+    usage: USAGE_TABLE_NAME,
+    audit: AUDIT_TABLE_NAME,
+    jobs: JOBS_TABLE_NAME,
+  };
+  const runs = new TailoringRepository(client, tables);
   return {
     limits,
-    runs: new TailoringRepository(client, {
-      documents: DOCUMENTS_TABLE_NAME,
-      usage: USAGE_TABLE_NAME,
-      audit: AUDIT_TABLE_NAME,
-      jobs: JOBS_TABLE_NAME,
-    }),
+    runs,
+    answers: new AnswerDraftsRepository(client, tables, runs),
     documents: new DocumentRepository(client, DOCUMENTS_TABLE_NAME),
     shown: new CompanyLimitRepository(client, USAGE_TABLE_NAME),
     companyJobsLimit: companyJobsLimit({

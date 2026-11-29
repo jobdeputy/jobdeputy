@@ -10,6 +10,7 @@ import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
   AccountRepository,
   AiKeyRepository,
+  AnswerDraftsRepository,
   DocumentRepository,
   documentClient,
   isHidden,
@@ -38,6 +39,7 @@ import {
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
+import { writeAnswers } from './tailoring/answers.js';
 import { renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
 import { renderLetterDocx, renderResumeDocx } from './tailoring/render-docx.js';
@@ -116,7 +118,9 @@ export async function processRecord(
     stage: 'setup',
   };
   try {
-    return doc.kind === 'cover_letter' ? await writeLetter(run, deps) : await tailor(run, deps);
+    if (doc.kind === 'cover_letter') return await writeLetter(run, deps);
+    if (doc.kind === 'answers') return await writeAnswers(run, deps);
+    return await tailor(run, deps);
   } catch (error) {
     const { calls } = run;
     // Another delivery of this message stored a call first: this one never ends the run. Its
@@ -395,14 +399,17 @@ function defaultDeps(): TailoringWorkerDeps {
     const res = await s3.send(new GetObjectCommand({ Bucket, Key: key }));
     return (await res.Body?.transformToString('utf8')) ?? '';
   };
+  const tables = {
+    documents: DOCUMENTS_TABLE_NAME,
+    usage: USAGE_TABLE_NAME,
+    audit: AUDIT_TABLE_NAME,
+    jobs: JOBS_TABLE_NAME,
+  };
+  const runs = new TailoringRepository(client, tables);
   return {
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
-    runs: new TailoringRepository(client, {
-      documents: DOCUMENTS_TABLE_NAME,
-      usage: USAGE_TABLE_NAME,
-      audit: AUDIT_TABLE_NAME,
-      jobs: JOBS_TABLE_NAME,
-    }),
+    runs,
+    answers: new AnswerDraftsRepository(client, tables, runs),
     documents: new DocumentRepository(client, DOCUMENTS_TABLE_NAME),
     jobs: new JobRepository(client, JOBS_TABLE_NAME),
     profile: async (userId) => {

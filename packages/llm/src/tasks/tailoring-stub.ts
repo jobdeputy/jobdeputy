@@ -1,6 +1,7 @@
 import type { Message } from '@strands-agents/sdk';
 import type { ModelSource } from '../models.js';
 import { StubModel } from '../stub-model.js';
+import type { AnswerDraftsOutput } from './answer-drafts.js';
 import type { CoverLetterOutput } from './cover-letter.js';
 import type { JobKeywordsOutput } from './job-keywords.js';
 import type { StructureResumeOutput } from './structure-resume.js';
@@ -19,6 +20,8 @@ import type { TailorResumeOutput } from './tailor-resume.js';
  *   unchanged: honest by construction.
  * - cover-letter (PR D): the job's title and the company, the résumé's own bullets and skills,
  *   and fixed plain sentences that name nothing: honest by construction, 200–400 words.
+ * - answer-drafts (#160): each question answered with the company's name and plain sentences
+ *   that name nothing (honest by construction, within any limit the form gives).
  */
 export function stubTailoringSource(modelId: string): ModelSource {
   return {
@@ -32,6 +35,9 @@ export function stubTailoringSource(modelId: string): ModelSource {
         if (prompt.includes('List the keywords of all')) return { tool: stubKeywords(prompt) };
         if (prompt.includes('Tailor the résumé for these')) return { tool: stubTailor(prompt) };
         if (prompt.includes('Write the cover letter body')) return { tool: stubLetter(prompt) };
+        if (prompt.includes('Draft the answers to these questions')) {
+          return { tool: stubAnswers(prompt) };
+        }
         return { text: 'The stub provider has no answer for this prompt.' };
       }),
   };
@@ -152,4 +158,25 @@ export function stubLetter(prompt: string): CoverLetterOutput {
     filler.push(line);
   }
   return { paragraphs: [...paragraphs, filler.join(' '), close].filter(Boolean) };
+}
+
+/** #160: every question answered in plain sentences that name nothing but the company. */
+export function stubAnswers(prompt: string): AnswerDraftsOutput {
+  const company = block(prompt, 'company').trim();
+  let questions: { id: string; limit?: number }[] = [];
+  try {
+    questions = JSON.parse(block(prompt, 'questions'));
+  } catch {
+    questions = [];
+  }
+  const text = [`I would like to bring my work to ${company}.`, ...LETTER_FILLER.slice(0, 4)].join(
+    ' ',
+  );
+  return {
+    answers: questions.map((q) => ({
+      id: q.id,
+      answer:
+        q.limit && text.length > q.limit ? text.slice(0, q.limit).replace(/\s+\S*$/, '') : text,
+    })),
+  };
 }

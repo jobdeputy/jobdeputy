@@ -5,6 +5,7 @@
   "exports": {
     ".": "./src/index.ts",
     "./ai": "./src/ai.ts",
+    "./answer-drafts": "./src/answer-drafts.ts",
     "./applicant": "./src/applicant.ts",
     "./applications": "./src/applications.ts",
     "./auth": "./src/auth.ts",

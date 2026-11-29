@@ -2,6 +2,7 @@ import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   type AiSource,
+  type AnswerDraftQuestion,
   type CoverLetter,
   type JobKeyword,
   type StructuredResume,
@@ -12,6 +13,7 @@ import { decodeTime } from 'ulid';
 import { type AiUsageRecord, aiUsageUpdate } from './ai-usage-repository.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt, isConditionFailure } from './client.js';
+import type { PlatformRun } from './crawl-repository.js';
 import { transactWrite } from './transact.js';
 
 /**
@@ -49,6 +51,19 @@ export interface GeneratedDocument {
   platformRun: boolean;
   tailoring: TailoringRun;
   generation?: Generation;
+  /**
+   * #160, `kind: answers`: the posting as the page showed it (for a job not in the list), the
+   * questions asked (by the form's field IDs), and, once ready, each one's checked draft or null.
+   */
+  posting?: { title: string; description: string };
+  questions?: AnswerDraftQuestion[];
+  answers?: Record<string, string | null>;
+  /** ok: every question settled; partial: some ran out of tries or past the limit. */
+  answersResult?: 'ok' | 'partial';
+  /** #160, `kind: answers` only: the free AI run's week and month, to give it back to. */
+  aiRun?: PlatformRun;
+  /** #160, `kind: answers` only: deleted (DynamoDB TTL) a month after it was asked for. */
+  ttl?: number;
   /** The PDF (the default download); set when ready. */
   s3Key?: string;
   sizeBytes?: number;
@@ -105,7 +120,7 @@ export interface TailoringRun {
   scoreVersion?: number;
 }
 
-export type GeneratedKind = 'resume' | 'cover_letter';
+export type GeneratedKind = 'resume' | 'cover_letter' | 'answers';
 
 /** A letter as checked (its header, its body), and which résumé it was written from. */
 export interface LetterDraft extends CoverLetter {
@@ -189,14 +204,18 @@ export class TailoringConflictError extends Error {
  * per job (`LETTER#<jobId>`), so a letter can run beside its company's résumé.
  */
 export function runLock(doc: Pick<GeneratedDocument, 'kind' | 'companyKey' | 'jobIds'>): string {
-  return doc.kind === 'cover_letter'
-    ? `${LETTER_LOCK}${doc.jobIds[0]}`
-    : `TAILOR#${doc.companyKey}`;
+  if (doc.kind === 'cover_letter') return `${LETTER_LOCK}${doc.jobIds[0]}`;
+  // #160: one drafting run per job at a time.
+  if (doc.kind === 'answers') return `${ANSWERS_LOCK}${doc.jobIds[0]}`;
+  return `TAILOR#${doc.companyKey}`;
 }
+
+/** #160: the job's lock of an answer-drafting run (answer-drafts-repository.ts). */
+export const ANSWERS_LOCK = 'ANSWERS#';
 
 const LETTER_LOCK = 'LETTER#';
 /** A freed letter lock expires (DynamoDB TTL) this long after its run ends. */
-const LETTER_LOCK_TTL_SECONDS = 24 * 60 * 60;
+export const LETTER_LOCK_TTL_SECONDS = 24 * 60 * 60;
 const DOC_ITEM = 0;
 const MONTH_ITEM = 2;
 const LOCK_ITEM = 3;

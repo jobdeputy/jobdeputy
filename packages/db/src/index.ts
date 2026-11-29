@@ -1,6 +1,7 @@
 export * from './account-repository.js';
 export * from './ai-key-repository.js';
 export * from './ai-usage-repository.js';
+export * from './answer-drafts-repository.js';
 export * from './applied-versions.js';
 export * from './audit-repository.js';
 export * from './base-version.js';

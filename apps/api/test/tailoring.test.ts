@@ -113,6 +113,7 @@ function setup(over: Partial<TailoringDeps> = {}) {
   };
   const deps: TailoringDeps = {
     runs,
+    answers: { request: vi.fn() },
     documents: { list: vi.fn(async () => [uploaded()]) },
     shown: {
       get: vi.fn(async () => ({
