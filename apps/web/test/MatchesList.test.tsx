@@ -413,18 +413,41 @@ describe('Matches’ table (#52 PR C)', () => {
   });
 
   it('says a row’s columns in one line under its title, for phones (#121 slice 5)', async () => {
-    await renderList();
-    const table = screen.getByRole('table', { name: 'Your matches' });
-    const first = within(table).getAllByRole('row')[1] as HTMLElement;
-    const title = within(first).getAllByRole('cell')[0] as HTMLElement;
-    // Every hidden cell's words are in the line: fit, company, where, posted.
-    expect(title.textContent).toContain('Strong fit');
-    expect(title.textContent).toContain('Acme · New York, NY · Hybrid · Posted Nov 20, 2026');
-    // Its other headers go with their cells there: one column, as each row has.
-    const heads = within(table).getAllByRole('columnheader');
-    expect(heads.filter((h) => h.className.includes('@max-[694px]:hidden'))).toHaveLength(
-      heads.length - 1,
-    );
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      if (path !== '/me/matches') return answer;
+      const jobs = (answer as { jobs: object[] }).jobs;
+      const scored = [{ score: 86 }, { score: null }, undefined];
+      return {
+        ...(answer as object),
+        jobs: jobs.map((job, i) => ({
+          ...job,
+          ...(i === 0 ? { coolingDownUntil: soon } : {}),
+          ...(scored[i] ? { match: { ...scored[i], base: 50, documentId: 'd' } } : {}),
+        })),
+      } as never;
+    });
+    await renderList(api);
+    /** A row's line: its parts, as read out (the marks between them are not). */
+    const line = (title: string) => {
+      const row = screen.getByRole('button', { name: title }).closest('td') as HTMLElement;
+      const read = row.cloneNode(true) as HTMLElement;
+      for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+      return [...read.querySelectorAll('div span span')].map((part) => part.textContent);
+    };
+    expect(line('Senior Backend Engineer')).toEqual([
+      'Strong fit',
+      'Acme',
+      `Cooling down until ${momentHere(soon)}`,
+      'New York, NY · Hybrid',
+      '86% résumé match',
+      'Posted Nov 20, 2026',
+    ]);
+    expect(line('Platform Engineer, Developer Experience')).toContain('No keywords to score');
+    expect(line('Staff Software Engineer, Payments')).toContain('Not tailored');
   });
 
   it('sorts by when a job was posted, newest first, a job with no date last', async () => {
@@ -847,8 +870,10 @@ describe('the company cooldown (#52 PR E)', () => {
     const api = await renderList(undefined, COOLING);
     const day = await untilDay(api);
     expect(day).toBeTruthy();
-    // Every job of the company says it, in the Company column.
-    expect(screen.getAllByText(`Cooling down until ${day}`)).toHaveLength(3);
+    // Every job of the company says it, in the Company column (and, #121, in its phone line).
+    const said = screen.getAllByText(`Cooling down until ${day}`);
+    expect(said.filter((s) => !s.closest('td')?.querySelector('button'))).toHaveLength(3);
+    expect(said).toHaveLength(6);
     openJob('Senior Backend Engineer');
     // Unavailable: nothing to open (no address), and no "opens in a new tab".
     const manual = preview().getByRole('link', { name: 'Manual apply' });

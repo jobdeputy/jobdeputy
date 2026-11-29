@@ -1,5 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { ApplyActions } from '@/components/jobs/apply-actions.tsx';
 import {
   coolingUntil,
@@ -530,7 +538,7 @@ function compactLine(job: JobSummary) {
     until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
     whereText(job) || null,
     !job.match
-      ? null
+      ? text.scoreNone
       : job.match.score === null
         ? copy.matchesPage.tailor.scoreNone
         : fill(text.compactScore, { score: String(job.match.score) }),
@@ -539,10 +547,13 @@ function compactLine(job: JobSummary) {
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <FitLabel fit={fitOf(job)} />
-      <span aria-hidden="true">{copy.jobsTable.separator}</span>
-      <span className="[overflow-wrap:anywhere]">
-        {parts.join(` ${copy.jobsTable.separator} `)}
-      </span>
+      {/* Each part its own words; the marks between them are seen, not read out. */}
+      {parts.map((part) => (
+        <Fragment key={part}>
+          <span aria-hidden="true">{copy.jobsTable.separator}</span>
+          <span className="[overflow-wrap:anywhere]">{part}</span>
+        </Fragment>
+      ))}
     </span>
   );
 }

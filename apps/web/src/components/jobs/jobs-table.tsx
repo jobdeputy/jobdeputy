@@ -105,9 +105,6 @@ export function JobsTable<Row>({
                     HEAD_CLASS,
                     column.sortValue ? 'p-0' : 'p-[13px]',
                     column.numeric && 'text-end',
-                    // #121: a phone's row is its title cell alone (the line under it says the
-                    // rest), so its other headers go too: one column, as each row has.
-                    compact && !column.title && '@max-[694px]:hidden',
                   )}
                 >
                   {column.sortValue ? (
@@ -120,14 +117,14 @@ export function JobsTable<Row>({
                       )}
                     >
                       {column.label}
-                      {/* #121: the arrow strong on the sorted column; faint on the others (a cue
-                          for touch, with no hover), full on hover or focus. */}
+                      {/* #121: the arrow in ink on the sorted column; muted on the others (still a
+                          cue on touch, with no hover), in ink on hover or focus. */}
                       <span
                         aria-hidden="true"
                         className={cn(
                           'tracking-normal',
                           !sorted &&
-                            'opacity-35 transition-opacity duration-180 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100 motion-reduce:transition-none',
+                            'text-muted-foreground transition-colors duration-180 group-hover/sort:text-ink group-focus-visible/sort:text-ink motion-reduce:transition-none',
                         )}
                       >
                         {sorted === 'ascending' ? '↑' : sorted === 'descending' ? '↓' : '↑↓'}
