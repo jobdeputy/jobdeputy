@@ -32,7 +32,7 @@ sequenceDiagram
 
 ## Signing out
 
-Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. The extension's sign-out ends managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)). The site then forgets its tokens (revoking its refresh token) and goes through managed login's `/logout`, back to the site's home. This browser only: the person's other devices stay signed in. Signing out in the extension signs the site out too, the next time the site asks the extension (on focus, and every 10 s while in view, `useFollowExtensionSignOut`). After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
+Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. The extension's sign-out ends managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)). The site then forgets its tokens (revoking its refresh token) and goes through managed login's `/logout`, back to the site's home. This browser only: the person's other devices stay signed in. Signing in to the extension signs the site in too (#152): while signed out, the site asks the extension (on focus, and every 10 s while in view), and when its `signedInAt` is newer than the site's own last sign-out and last sign-in, signs in without a page (`prompt=none`; each extension sign-in followed once, by any tab, one tab at a time; never while the sign-in drawer is open; a way back that can't sign in is said nowhere). Signing out in the extension signs the site out too, the next time the site asks the extension (on focus, and every 10 s while in view, `useFollowExtensionSignOut`). After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
 
 ## The extension follows
 
@@ -44,6 +44,9 @@ Signed in here, the person is signed in on managed login too (its cookie). The e
 |---|---|---|
 | Access, ID, refresh tokens | localStorage (Amplify's `CognitoIdentityServiceProvider.*` keys) | until sign-out or a refused refresh (refresh token: 30 days) |
 | PKCE verifier and state while away | localStorage (Amplify) | until the callback |
+| The site's last sign-out (#152) | localStorage (`jobdeputy.signedOutAt`) | until the next sign-out |
+| The extension sign-in the site last followed (#152) | localStorage (`jobdeputy.followedSignIn`) | until a newer one |
+| A sign-in without a page under way (#152) | sessionStorage (`jobdeputy.quietReturn`) | read once on the way back (2 minutes at most) |
 | Managed login's session | a cookie on `auth.<site>` (session tracking on) | 30 days of reuse by each client (#120) |
 
 ## Local development

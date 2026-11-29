@@ -18,7 +18,12 @@ import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
-import { markSignedIn, useFollowExtensionSignOut } from '@/lib/extension-sign-out.ts';
+import {
+  markSignedIn,
+  takeQuietReturn,
+  useFollowExtensionSignIn,
+  useFollowExtensionSignOut,
+} from '@/lib/extension-sign-out.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
 /**
@@ -37,6 +42,8 @@ export function App() {
   useEffect(() => {
     let current = true;
     const returning = window.location.pathname === WEB_SIGN_IN_CALLBACK_PATH;
+    // #152: back from a sign-in without a page (following the extension): never said as failed.
+    const quietReturn = returning && takeQuietReturn();
     // A return that could not be finished still leaves anyone already signed in signed in.
     let finished = false;
     const found = returning
@@ -48,8 +55,10 @@ export function App() {
           })
           .catch(async (error: unknown) => {
             const signedIn = await session.currentUser();
-            if (!signedIn && current)
+            // #152: a sign-in without a page that couldn't sign in comes back quietly.
+            if (!signedIn && current && !quietReturn) {
               setFailed(error instanceof AuthError ? error.kind : 'unknown');
+            }
             return signedIn;
           })
       : session.currentUser();
@@ -60,9 +69,12 @@ export function App() {
       // Then the extension's state is asked again (it may say signed in now).
       if (finished && email) {
         markSignedIn();
-        void extension
-          .tell('site-signed-in')
-          .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
+        // A sign-in that followed the extension isn't told back to it (it started it).
+        if (!quietReturn) {
+          void extension
+            .tell('site-signed-in')
+            .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
+        }
       }
       // The callback's address (and its one-time code) is never kept, nor offered by Back.
       if (returning) navigate('/', { replace: true });
@@ -220,6 +232,9 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   const [authOpen, setAuthOpen] = useState(failed !== undefined);
   // Said only the first time the drawer opens.
   const [failure, setFailure] = useState(failed);
+  // #152: signed in to the extension more recently than signed out here: the site follows,
+  // never while the person is using the drawer (where a failed sign-in is said).
+  useFollowExtensionSignIn(authOpen);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
   useEffect(() => navigate('/', { replace: true }), []);

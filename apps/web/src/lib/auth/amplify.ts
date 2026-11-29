@@ -133,6 +133,17 @@ export const amplifyAuth: Auth = {
       throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
     }
   },
+  async signInQuietly(stillWanted = () => true) {
+    const { signInWithRedirect } = await configure();
+    // Loading Amplify takes a moment: the person may have started a sign-in of their own.
+    if (!stillWanted()) return false;
+    try {
+      await signInWithRedirect({ options: { prompt: 'NONE' } });
+      return true;
+    } catch (error) {
+      throw inOurTerms(error);
+    }
+  },
   async signIn(mode: SignInMode) {
     const auth = await configure();
     const { signInWithRedirect } = auth;

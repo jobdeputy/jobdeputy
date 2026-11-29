@@ -120,6 +120,8 @@ describe('sign-in (#54, decision 0020)', () => {
       refreshToken: 'refresh-1',
       expiresAt: 1_000_000 + 3_600_000,
       email: 'ada@example.com',
+      // #152: when this sign-in happened, for the site to follow it.
+      signedInAt: 1_000_000,
     });
     expect(await auth.status()).toEqual({ state: 'signed-in', email: 'ada@example.com' });
   });
@@ -353,6 +355,23 @@ describe('a sign-in Chrome cut short (#54)', () => {
     expect(stored.has('signInPending')).toBe(false);
     await auth.signIn();
     expect(stored.has('signInPending')).toBe(false);
+  });
+});
+
+describe('when the sign-in began, for the site to follow it (#152)', () => {
+  it('stamps a sign-in, keeps it through a refresh, and has none once signed out', async () => {
+    const { auth, tick, fetch } = setup();
+    await auth.signIn();
+    const at = await auth.signedInAt();
+    expect(at).toBe(1_000_000);
+    // Past the access token's life: the next call refreshes it, keeping when the sign-in began.
+    tick(3_600_000);
+    fetch.mockClear();
+    await auth.accessToken();
+    expect(fetch.mock.calls.some(([url]) => String(url).endsWith('/oauth2/token'))).toBe(true);
+    expect(await auth.signedInAt()).toBe(1_000_000);
+    await auth.signOut();
+    expect(await auth.signedInAt()).toBeUndefined();
   });
 });
 

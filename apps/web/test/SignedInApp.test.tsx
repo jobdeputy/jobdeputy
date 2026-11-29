@@ -75,7 +75,13 @@ describe('the signed-in app', () => {
       ).toBeTruthy(),
     );
     // The next person in this tab starts clean.
-    expect(queries.getQueryCache().getAll()).toEqual([]);
+    // Nothing of the person's is kept; the landing page asks the extension again (#152).
+    expect(
+      queries
+        .getQueryCache()
+        .getAll()
+        .filter((query) => query.queryKey[0] !== 'extension'),
+    ).toEqual([]);
   });
 
   it('keeps the page when a later refresh of the profile fails', async () => {

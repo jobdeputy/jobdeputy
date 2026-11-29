@@ -215,10 +215,12 @@ export default defineBackground(() => {
       // Read without side effects: `status()` uses up the popup's "interrupted" notice.
       const signedIn = auth ? await auth.signedIn() : false;
       const signedOutAt = auth ? await auth.signedOutAt() : undefined;
+      const signedInAt = signedIn && auth ? await auth.signedInAt() : undefined;
       return {
         version: browser.runtime.getManifest().version,
         signedIn,
         ...(signedOutAt !== undefined ? { signedOutAt } : {}),
+        ...(signedInAt !== undefined ? { signedInAt } : {}),
       };
     }
     // #120: one sign-in and one sign-out for the site and the extension (triggers only).
