@@ -15,23 +15,20 @@ export type RelevanceCase = EvalCase<RelevanceInput>;
  * a job's requirements come after it. Shared by the long-posting jobs.
  */
 const companyStory = [
-  'About us',
-  [
-    'Example Freight moves goods for thousands of small businesses across the country, from the first mile to the last.',
-    'We started in a single warehouse with three trucks and a spreadsheet, and today our network spans dozens of depots.',
-    'Our customers trust us with the things that keep their businesses running, and we take that trust seriously.',
-    'We believe logistics should be simple, fair, and kind to the planet, so we invest in electric vans and smarter routes.',
-    'Our teams are spread across several offices and many homes, and we meet in person a few times a year to plan together.',
-    'We care about growth: everyone gets a learning budget, a mentor, and time each quarter to work on what interests them.',
-    'We are proud of what we have built so far, and we know the next chapter will be built by the people who join us now.',
-    'Our values are simple: be honest, be curious, help each other, and leave every process better than you found it.',
-    'We are backed by investors who share our long-term view, and we have grown steadily for each of the last six years.',
-    'Whatever your background, if you care about doing good work with good people, we would love to hear from you.',
-    'Every week our drivers, planners, and engineers sit together to look at what went wrong and how to make it better.',
-    'Our planning tools are built in house, and the people who use them every day help decide what we build next.',
-    'We publish what we learn, speak at community events, and support local charities in every town where we work.',
-  ].join(' '),
-].join('\n');
+  'Example Freight moves goods for thousands of small businesses across the country, from the first mile to the last.',
+  'We started in a single warehouse with three trucks and a spreadsheet, and today our network spans dozens of depots.',
+  'Our customers trust us with the things that keep their businesses running, and we take that trust seriously.',
+  'We believe logistics should be simple, fair, and kind to the planet, so we invest in electric vans and smarter routes.',
+  'Our teams are spread across several offices and many homes, and we meet in person a few times a year to plan together.',
+  'We care about growth: everyone gets a learning budget, a mentor, and time each quarter to work on what interests them.',
+  'We are proud of what we have built so far, and we know the next chapter will be built by the people who join us now.',
+  'Our values are simple: be honest, be curious, help each other, and leave every process better than you found it.',
+  'We are backed by investors who share our long-term view, and we have grown steadily for each of the last six years.',
+  'Whatever your background, if you care about doing good work with good people, we would love to hear from you.',
+  'Every week our drivers, planners, and engineers sit together to look at what went wrong and how to make it better.',
+  'Our planning tools are built in house, and the people who use them every day help decide what we build next.',
+  'We publish what we learn, speak at community events, and support local charities in every town where we work.',
+].join(' ');
 
 export const relevanceCases: RelevanceCase[] = [
   {
@@ -150,8 +147,10 @@ export const relevanceCases: RelevanceCase[] = [
           workplace: 'hybrid',
           description: [
             companyStory,
+            '',
             "What you'll do",
             '- Build the services that plan our routes and track every parcel.',
+            '',
             'Requirements',
             '- 4+ years building backend services in Node.js and TypeScript',
             '- AWS Lambda, DynamoDB, and infrastructure as code (AWS CDK)',
@@ -166,8 +165,10 @@ export const relevanceCases: RelevanceCase[] = [
           workplace: 'hybrid',
           description: [
             companyStory,
+            '',
             "What you'll do",
             '- Write the firmware that runs on our trucks and depot sorting machines.',
+            '',
             'Requirements',
             '- 10+ years of embedded C and C++ on microcontrollers and real-time operating systems',
             '- FPGA design in Verilog, and hardware bring-up with oscilloscopes',

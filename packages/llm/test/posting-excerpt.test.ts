@@ -63,11 +63,11 @@ describe('postingExcerpt', () => {
     );
   });
 
-  it('keeps sub-headings with no blank line under their heading', () => {
+  it('keeps a sub-heading with no blank line under its heading, and opens one after a list', () => {
     const text = `${story}\n\nSkills & Qualifications\nMinimum\n- Go\nPreferred\n- Kafka`;
     startsWith(
       postingExcerpt(text, 80),
-      'Skills & Qualifications\nMinimum\n- Go\nPreferred\n- Kafka\n\nWe build tools',
+      'Skills & Qualifications\nMinimum\n- Go\n\nPreferred\n- Kafka\n\nWe build tools',
     );
   });
 
@@ -179,5 +179,46 @@ describe('postingExcerpt sections', () => {
 
   it('does not send an empty heading first', () => {
     expect(postingExcerpt(`${story}\n\nRequirements`, 60)).toMatch(/^We build/);
+  });
+});
+
+// Review round 3: lists set apart by blank lines, titles, and mixed headings.
+describe('postingExcerpt edge headings', () => {
+  it('folds a list with blank lines between unbulleted items into its heading', () => {
+    const text = `Senior Engineer\n\n${story}\n\nRequirements\n\nStrong experience with Go\n\nKnowledge of Kafka\n\nBenefits\nHealth insurance`;
+    expect(postingExcerpt(text, 80)).toMatch(
+      /^Requirements\nStrong experience with Go\nKnowledge of Kafka\n\nSenior Engineer/,
+    );
+  });
+
+  it('never sends a job titled like boilerplate last', () => {
+    const text = `Benefits Analyst\n\nWhat you'll do\nAnalyse plans with Excel and SQL\n\nThe team\n${story}`;
+    expect(postingExcerpt(text, 60)).toMatch(/^Benefits Analyst: What you'll do\nAnalyse plans/);
+  });
+
+  it('keeps headings about the role with the role, and the company last', () => {
+    const text = `${story}\n\nAbout your role\nYou will build our Go APIs\n\nAbout us\n${story}`;
+    const excerpt = postingExcerpt(text, text.length - 1);
+    expect(excerpt.indexOf('About your role')).toBeLessThan(excerpt.indexOf('About us'));
+    expect(excerpt.indexOf('About your role')).toBeGreaterThan(0);
+  });
+
+  it('sends a requirements heading that also names pay, or wishes too, first', () => {
+    const pay = `${story}\n\nRequirements & compensation\n- Go 5 years\n\nThe team\n- Five`;
+    expect(postingExcerpt(pay, 60)).toMatch(/^Requirements & compensation\n- Go/);
+    const both = `${story}\n\nTech stack\n- Go\n\nRequired and preferred qualifications\n- Kafka`;
+    expect(postingExcerpt(both, 60)).toMatch(/^Required and preferred qualifications\n- Kafka/);
+  });
+
+  it('reads a requirements heading on the first line, inline, as a section', () => {
+    const text = `Requirements: Go, Kafka\n\nAbout the team\n${story}\n\nPreferred\n- Rust`;
+    expect(postingExcerpt(text, 60)).toMatch(/^Requirements\nGo, Kafka\n\nPreferred\n- Rust/);
+  });
+
+  it('opens a known heading right after a bullet, but not a list item', () => {
+    const text = `${story}\nWhat you'll do\n- Build APIs.\nRequirements\n- Go and Kafka`;
+    expect(postingExcerpt(text, 60)).toMatch(/^Requirements\n- Go and Kafka/);
+    const items = `${story}\n\nRequirements\n- Go\nExperience with Kafka\n\nThe team\n- Five`;
+    expect(postingExcerpt(items, 60)).toMatch(/^Requirements\n- Go\nExperience with Kafka/);
   });
 });

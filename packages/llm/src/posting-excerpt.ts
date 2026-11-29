@@ -9,18 +9,20 @@ interface Section {
   rank: number;
 }
 
-/** Benefits and the company's story: the same for every job there, so sent last. */
-/** Pay and benefits, wherever the heading says so ("Minimum salary", "Our benefits"). */
-const PAY =
-  /salary|compensation|benefit|\bpay\b|\bperks?\b|total rewards|equity|401k|paid time off/i;
+/**
+ * Pay and benefits, wherever the heading says so ("Minimum salary", "Our benefits"), unless it
+ * leads with what the job asks for ("Requirements & compensation").
+ */
+const PAY = /salary|compensation|benefit|\bpay\b|\bperks?\b|total rewards|401k|paid time off/i;
+const LEADS_WITH_NEEDS = /^(?:\w+ )?(?:requirements|qualifications)\b/i;
 /** The company's story and the posting's small print: the same for every job there. */
 const BOILERPLATE =
-  /^(?:what we offer|what you(?:['’]ll| will) (?:get|have|gain)|life at\b|why join|why work|about (?!you\b|the (?:role|team|job|position)\b|this (?:role|team|job|position)\b)|our (?:mission|principles|values|culture)|equal (?:employment )?opportunit|eeo|diversity|accommodation|privacy|(?:how )?to apply|application deadline|offer deadline)/i;
-/** A wish, whatever else the heading says: "Preferred qualifications" is not a requirement. */
+  /^(?:what we offer|what you(?:['’]ll| will) (?:get|have|gain)|life at\b|why join|why work|about us\b|about (?:the|our) company|about (?!you\b|your\b|the\b|this\b|our\b|a\b|an\b)|our (?:mission|principles|values|culture)|equal (?:employment )?opportunit|eeo|diversity|accommodation|privacy|(?:how )?to apply|application deadline|offer deadline)/i;
+/** A wish: "Preferred qualifications" is not a requirement, "Required and preferred" is. */
 const WISH = /prefer|desired|bonus|nice[- ]to[- ]have|\bplus\b/i;
 /** What the job asks for, sent first. */
 const MUST =
-  /require|qualification|minimum|basic|must[- ]?have|what you(?:['’]ll| will)? ?(?:need|bring)|what you have|^you have|should have|who you are|who are you|about you|looking for/i;
+  /require|qualification|minimum|basic|must[- ]?have|what you(?:['’]ll| will)? ?(?:need|bring)|what you have|^you have|should have|who you are|who are you|about you\b|looking for/i;
 /** What it uses or values, sent after the requirements ("Technologies we use"). */
 const NICE =
   /^(?:(?:key |core |technical )?skills\b(?! you)|(?:relevant )?experience\b(?! at)|technolog|tech stack|our stack|what we value)/i;
@@ -28,8 +30,8 @@ const NICE =
 /** 0: what the job asks for, 1: what it would like, 2: the rest, 3: boilerplate. */
 function rank(heading: string | undefined): number {
   if (heading === undefined) return 2;
-  if (PAY.test(heading) || BOILERPLATE.test(heading)) return 3;
-  if (WISH.test(heading)) return 1;
+  if ((PAY.test(heading) && !LEADS_WITH_NEEDS.test(heading)) || BOILERPLATE.test(heading)) return 3;
+  if (WISH.test(heading)) return /require|minimum|basic|must/i.test(heading) ? 0 : 1;
   if (MUST.test(heading)) return 0;
   return NICE.test(heading) ? 1 : 2;
 }
@@ -70,37 +72,71 @@ function inlineHeading(line: string): { heading: string; body: string } | undefi
   const found = /^([^:：]{3,40})[:：]\s+(\S.*)$/.exec(line.trim());
   if (!found) return undefined;
   const heading = plain(found[1] as string);
-  const asks = rank(heading) === 0 || (rank(heading) === 1 && !/bonus/i.test(heading));
-  return asks ? { heading, body: found[2] as string } : undefined;
+  const at = rank(heading);
+  const wanted = at === 0 || (at === 1 && !/bonus/i.test(heading));
+  return wanted ? { heading, body: found[2] as string } : undefined;
+}
+
+/**
+ * A heading that says what the job asks for or would like, by name ("Requirements",
+ * "Preferred"), not a list item that happens to start like one ("Experience with Go").
+ */
+function asks(heading: string): boolean {
+  const at = rank(heading);
+  return (at === 0 || at === 1) && !NICE.test(heading) && !/bonus/i.test(heading);
+}
+
+const COMPANY = /^(?:about (?!you\b|your\b|the (?:role|team|job|position)\b)|life at\b|why join)/i;
+
+/** The first line's rank: the rest, or boilerplate when it is about the company. */
+function titleRank(heading: string | undefined): number {
+  return heading !== undefined && COMPANY.test(heading) ? 3 : 2;
 }
 
 function sections(text: string): Section[] {
-  const out: { heading?: string; lines: string[] }[] = [{ lines: [] }];
+  const out: { heading?: string; lines: string[]; inline?: boolean }[] = [{ lines: [] }];
   let previous = '';
   for (const line of text.split('\n')) {
     // A heading starts a paragraph: after a blank line or a long finished paragraph, or marked
     // in Markdown. So a list without bullets ("Experience with Go" under "Requirements:") stays
     // one section. In the dev catalog, 1,475 of 1,484 headings follow a blank line, and the
     // rest a paragraph.
+    // A known heading right after a bullet opens too: a list ended there ("- Build APIs.",
+    // then "Requirements").
     const opens =
       previous.trim() === '' ||
       (/[.!?]$/.test(previous.trim()) && previous.trim().length > 80) ||
-      /^\s*(?:#+\s|\*\*)/.test(line);
+      /^\s*(?:#+\s|\*\*)/.test(line) ||
+      (BULLET.test(previous.trim()) && isHeading(line) && asks(plain(line)));
     const inline = opens ? inlineHeading(line) : undefined;
-    if (inline) out.push({ heading: inline.heading, lines: [inline.body] });
+    if (inline) out.push({ heading: inline.heading, lines: [inline.body], inline: true });
     else if (opens && isHeading(line)) out.push({ heading: plain(line), lines: [] });
     else out.at(-1)?.lines.push(line);
     previous = line;
   }
   const untitled = out[0]?.lines.join('').trim() === '';
   const kept = out
-    .map(({ heading, lines }, at) => ({
+    .map(({ heading, lines, inline }, at) => ({
       heading,
       body: lines.join('\n').trim(),
-      // A posting's first line is its job's title ("Requirements Engineer"), not a section.
-      rank: at === 1 && untitled ? Math.max(2, rank(heading)) : rank(heading),
+      // A posting's first line is its job's title ("Requirements Engineer", "Benefits Analyst"),
+      // not a section, unless it is the company's ("About Example Co").
+      rank: at === 1 && untitled && !inline ? titleRank(heading) : rank(heading),
     }))
     .filter((s) => s.heading !== undefined || s.body !== '');
+  // A list with blank lines between unbulleted items ("Requirements", "Strong Go", "Kafka")
+  // reads as headings with nothing under them: they are the first one's body.
+  for (let i = 1; i < kept.length; i++) {
+    const list = kept[i - 1] as Section & { folded?: boolean };
+    const item = kept[i] as Section;
+    const fold = list.body === '' || list.folded === true;
+    if (list.heading !== undefined && fold && item.heading !== undefined && item.body === '') {
+      list.body = list.body === '' ? item.heading : `${list.body}\n${item.heading}`;
+      list.folded = true;
+      kept.splice(i, 1);
+      i -= 1;
+    }
+  }
   // A heading with nothing under it heads the next one ("Skills & Qualifications", "Minimum").
   // The higher rank wins ("Requirements" lifts "Experience"), but boilerplate stays last
   // ("About us" under a job's title is still the company's story).
