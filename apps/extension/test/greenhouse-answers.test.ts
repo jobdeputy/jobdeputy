@@ -4,6 +4,7 @@ import {
   answerFor,
   NEVER_ANSWERED,
   type Question,
+  savable,
   type Want,
 } from '../src/greenhouse/answers.ts';
 import { fillData } from './greenhouse-data.ts';
@@ -457,7 +458,8 @@ describe('where the person is (#159, Discord’s Greenhouse form)', () => {
     expect(picked(ask('Are you based in the UK?', london), yesNo)).toBe('Yes');
     expect(picked(ask('Do you live in Texas?'), yesNo)).toBe('Yes');
     expect(picked(ask('Are you located in California?'), yesNo)).toBe('No');
-    expect(picked(ask('Are you based in Austin?'), yesNo)).toBe('Yes');
+    // A city alone: the same name is in other states (review round 2).
+    expect(ask('Are you based in Austin?')).toBeNull();
   });
 
   it('still answers plain willingness to relocate', () => {
@@ -531,7 +533,8 @@ describe('where the person is (#159, Discord’s Greenhouse form)', () => {
     );
     expect(picked(ask('Would you relocate to Seattle?', unwilling), yesNo)).toBe('No');
     // Already there: yes.
-    expect(picked(ask('Would you relocate to Austin?', unwilling), yesNo)).toBe('Yes');
+    // A city alone is never placed: unwilling is a no.
+    expect(picked(ask('Would you relocate to Austin?', unwilling), yesNo)).toBe('No');
   });
 
   it('never fills a follow-up box with how they heard (review)', () => {
@@ -541,5 +544,35 @@ describe('where the person is (#159, Discord’s Greenhouse form)', () => {
         fillData(),
       ),
     ).toBeNull();
+  });
+
+  it('review round 2: moving to things, second conditions, metros, names, aliases', () => {
+    const willing = at({ city: 'Hoboken', region: 'NJ', country: 'US' }, true);
+    expect(ask('Are you willing to move to night shifts?', willing)).toBeNull();
+    expect(ask('Would you be willing to move to a different team?', willing)).toBeNull();
+    const ny = at({ city: 'New York', region: 'NY', country: 'US' }, false);
+    expect(
+      ask('Are you located in New York and able to work onsite 5 days a week?', ny),
+    ).toBeNull();
+    expect(ask('Are you based in the US and able to commute to our Austin office?')).toBeNull();
+    expect(picked(ask('Are you based in the New York area?', willing), yesNo)).toBe('Yes');
+    expect(picked(ask('Are you based in New York?', ny), yesNo)).toBe('Yes');
+    expect(ask('Are you located in England?', at({ city: 'Edinburgh', country: 'GB' }))).toBeNull();
+    expect(
+      answerFor(
+        text(
+          'question_9',
+          'How did you hear about us? If you were referred by an employee, please list their name.',
+        ),
+        fillData(),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('savable and places (#159 review round 2)', () => {
+  it('keeps "What city do you live in?" the person’s own to save', () => {
+    expect(savable(text('question_1', 'What city do you currently live in?'))).toBe(true);
+    expect(savable(choice('question_2', 'Are you currently located in the US?'))).toBe(false);
   });
 });

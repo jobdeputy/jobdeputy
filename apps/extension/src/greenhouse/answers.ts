@@ -205,10 +205,12 @@ function placeWant(q: Question, d: FillData, label: string): Want | null {
   if (!asked) {
     // Relocation with no place this can read ("open to relocating to one of our offices?"):
     // willingness alone, as before #159.
-    return ASKS_RELOCATE.test(label) && !ASKS_WHERE.test(label) ? yesNoWant(q, willing) : null;
+    return /relocat/.test(label) && !ASKS_WHERE.test(label) ? yesNoWant(q, willing) : null;
   }
   const there = isIn(d.person, asked.place);
   if (!asked.relocate) return yesNoWant(q, there);
+  // "Move to <something>" that isn't a known place (night shifts, a team): not relocation.
+  if (there === undefined && !/relocat/.test(label)) return null;
   if (there === true || willing === true) return yesNoWant(q, true);
   // Only "would you move there?": not willing is a no.
   if (!asked.where) return yesNoWant(q, willing);
@@ -370,7 +372,7 @@ const RULES: {
       // #159: a text box gets the source in words (a referral names a person: the job's own),
       // never a follow-up box ("If Other, please specify").
       if (
-        /\bif (you )?(selected|chose|answered|other|referred)|please specify|\bwho referred|\bname of\b/.test(
+        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\b(who|whom) referred|referred by|\bwhich employee|\b(their|the|your referr(er|al)'?s?) name\b|\bname of\b|\blist (their|the|a) name/.test(
           label,
         )
       ) {
@@ -631,7 +633,15 @@ export function savable(question: Question): boolean {
   if (GREENHOUSE_OWN.test(question.id)) return false;
   if (byId(question, NOTHING) !== undefined) return false;
   const label = norm(question.label);
-  if (RULES.some(({ asks }) => asks.test(label))) return false;
+  // #159: a place question names a rule only when it names a place ("What city do you live
+  // in?" is the person's own to save).
+  if (
+    RULES.some(
+      ({ asks, want }) => asks.test(label) && (want !== placeWant || placeQuestion(label) !== null),
+    )
+  ) {
+    return false;
+  }
   if (/\b(security|verification|confirmation) code\b/.test(label) || SELF_ID.test(label))
     return false;
   return !NEVER_ANSWERED.test(label) && !ABOUT_THIS_COMPANY.test(label);
