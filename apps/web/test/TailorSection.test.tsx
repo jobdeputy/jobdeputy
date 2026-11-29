@@ -315,23 +315,23 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       },
     });
     const tailorings = answering('GET', '/me/tailorings?', () => ({
-        tailorings: [
-          {
-            documentId: '1'.padStart(26, '0'),
-            companyKey: 'greenhouse:acme',
-            jobIds: ['other'],
-            status: 'ready',
-            result: 'ok',
-            scores: [
-              { jobId: 'other', base: 50, tailored: 90, missingProven: [], missingUnproven: [] },
-            ],
-            coverage: 0.6,
-            createdAt: '2026-11-25T14:00:00.000Z',
-            finishedAt: '2026-11-25T14:02:00.000Z',
-          },
-        ],
-        allowance: used,
-      }));
+      tailorings: [
+        {
+          documentId: '1'.padStart(26, '0'),
+          companyKey: 'greenhouse:acme',
+          jobIds: ['other'],
+          status: 'ready',
+          result: 'ok',
+          scores: [
+            { jobId: 'other', base: 50, tailored: 90, missingProven: [], missingUnproven: [] },
+          ],
+          coverage: 0.6,
+          createdAt: '2026-11-25T14:00:00.000Z',
+          finishedAt: '2026-11-25T14:02:00.000Z',
+        },
+      ],
+      allowance: used,
+    }));
     await setUp({ wrap: (api) => tailorings(sameCount(api)) });
     const section = await openSection(BACKEND);
     expect(match().getByText('Made before this job showed. Re-tailor to include it.')).toBeTruthy();
