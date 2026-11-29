@@ -89,12 +89,13 @@ function answersOf<S extends Record<string, z.ZodType>>(shape: S) {
           if (field.data !== undefined) values[key] = field.data;
         } else if (fields[key] !== undefined) dropped = true;
       }
-      const { unreadable } = fields;
+      const { unreadable, fromForm } = fields;
       return {
         version: raw.version,
         values: values as Partial<{ [K in keyof S]: z.infer<S[K]> }>,
         dropped,
         unreadable: Array.isArray(unreadable) ? unreadable.map(String) : [],
+        fromForm: fromForm === true,
       };
     });
 }
@@ -246,7 +247,12 @@ export async function readFillData(
     selfId === FAILED
       ? {}
       : (Object.fromEntries(
-          Object.entries(selfId.values).filter(([key]) => !selfId.unreadable.includes(key)),
+          Object.entries(selfId.values).filter(
+            ([key, value]) =>
+              !selfId.unreadable.includes(key) &&
+              // #118: made from forms only, a decline is no answer the person gave: left for them.
+              !(selfId.fromForm && value === 'decline'),
+          ),
         ) as Partial<VoluntaryAnswers>);
   if (selfId === FAILED || selfId.dropped || selfId.unreadable.length > 0) unread.push('voluntary');
   if (saved119 === FAILED || saved119.dropped) unread.push('questions');

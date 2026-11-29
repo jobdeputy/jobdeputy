@@ -131,6 +131,7 @@ export const copy = {
     },
     /** After `saved`: some couldn't be (the profile full, or one too long). */
     left: { one: '1 couldn’t be saved.', other: '{count} couldn’t be saved.' },
+    waiting: { one: '1 couldn’t be saved just now.', other: '{count} couldn’t be saved just now.' },
     savedNone: 'Those are in your profile already.',
     full: 'Your profile holds as many questions as it can. Remove some in JobDeputy first.',
     signedOut: 'Sign in from the JobDeputy button in your toolbar to save these.',

@@ -406,6 +406,25 @@ describe('profile details from a form (#118)', () => {
     expect(
       profileDetailOf(q('question_4', 'What are your salary expectations?'), '$150k'),
     ).toBeNull();
+    // Greenhouse's own preferred-name field.
+    expect(profileDetailOf(q('preferred_name', 'Preferred First Name'), 'Sam')).toEqual({
+      field: 'preferredName',
+      value: 'Sam',
+    });
+    // A link on another site, or a label naming two kinds: none.
+    expect(
+      profileDetailOf(q('question_5', 'LinkedIn Profile'), 'https://github.com/sam'),
+    ).toBeNull();
+    expect(
+      profileDetailOf(q('question_6', 'LinkedIn or GitHub profile'), 'https://github.com/sam'),
+    ).toBeNull();
+    // Placeholders and declines are no answer.
+    for (const none of ['N/A', 'Same', 'Prefer not to say', '-']) {
+      expect(
+        profileDetailOf(q('question_7', 'Preferred name (if different)'), none),
+        none,
+      ).toBeNull();
+    }
   });
 
   it('collects them from the form as it is sent, each once', () => {
@@ -543,9 +562,9 @@ describe('profile details from a form (#118)', () => {
     } as never);
     await answers.keep(posting, [], [details[1] as NewDetail, details[3] as NewDetail]);
     expect(await answers.save(posting, [], ['links.github', 'voluntary.gender'])).toEqual({
-      state: 'saved',
+      state: 'partial',
       saved: 1,
-      left: 1,
+      waiting: 1,
     });
     expect(await answers.save(posting, [], ['voluntary.gender'])).toMatchObject({ state: 'saved' });
   });

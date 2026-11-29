@@ -227,13 +227,15 @@ export function NewAnswersSection({
           role={problem ? 'alert' : 'status'}
           className={`m-0 text-sm ${problem ? 'text-destructive' : 'font-[650] text-ink'}`}
         >
-          {result.state === 'saved'
-            ? result.saved > 0
-              ? `${counted(text.saved, result.saved)}${result.left ? ` ${counted(text.left, result.left)}` : ''}`
-              : text.savedNone
-            : result.state === 'signed-out'
-              ? text.signedOut
-              : text[result.state]}
+          {result.state === 'partial'
+            ? `${counted(text.saved, result.saved)} ${counted(text.waiting, result.waiting)}`
+            : result.state === 'saved'
+              ? result.saved > 0
+                ? `${counted(text.saved, result.saved)}${result.left ? ` ${counted(text.left, result.left)}` : ''}`
+                : text.savedNone
+              : result.state === 'signed-out'
+                ? text.signedOut
+                : text[result.state]}
         </p>
       )}
       {!done && (
@@ -242,7 +244,17 @@ export function NewAnswersSection({
             type="button"
             className={secondary}
             disabled={busy || chosen.length === 0}
-            onClick={(event) => void saveOn(event)}
+            onClick={(event) => {
+              if (result?.state === 'partial') {
+                // The ones still waiting, read again (the saved ones are no longer offered).
+                if (!trusted(event)) return;
+                setResult(null);
+                setFound(null);
+                setReading((count) => count + 1);
+                return;
+              }
+              void saveOn(event);
+            }}
           >
             {busy ? text.saving : problem ? text.retry : counted(text.save, chosen.length)}
           </button>

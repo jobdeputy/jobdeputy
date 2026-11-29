@@ -340,12 +340,12 @@ const RULES: {
   {
     asks: /linkedin/,
     want: (q, d) => textWant(q, d.person.links.linkedin),
-    detail: { field: 'links.linkedin', read: link },
+    detail: { field: 'links.linkedin', read: onSite(/(^|\.)linkedin\.com$/) },
   },
   {
     asks: /github/,
     want: (q, d) => textWant(q, d.person.links.github),
-    detail: { field: 'links.github', read: link },
+    detail: { field: 'links.github', read: onSite(/(^|\.)github\.com$/) },
   },
   {
     asks: /portfolio/,
@@ -408,10 +408,23 @@ function link(answer: string): string | undefined {
   }
 }
 
-/** #118: text the profile keeps, at most `max` characters. */
+/** Not an answer at all: a placeholder or a decline ("N/A", "Same", "Prefer not to say"). */
+const NO_ANSWER = /^(n\/?a|none|same|no|nil|-+|\.+|not applicable)$/;
+
+/** #118: text the profile keeps, at most `max` characters (never a placeholder). */
 function shortText(answer: string, max: number): string | undefined {
   const value = answer.trim().replace(/\s+/g, ' ');
+  const plain = norm(value).replace(/[.!]+$/, '');
+  if (NO_ANSWER.test(plain) || DECLINE.test(plain)) return undefined;
   return value && value.length <= max ? value : undefined;
+}
+
+/** #118: a link on the site it names (a LinkedIn answer that's a GitHub address is none). */
+function onSite(host: RegExp): (answer: string) => string | undefined {
+  return (answer) => {
+    const value = link(answer);
+    return value && host.test(new URL(value).hostname) ? value : undefined;
+  };
 }
 
 /** #118: a plain Yes or No (a trailing full stop allowed), never "Yes, with a visa". */
@@ -444,8 +457,16 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
       ? { field: `voluntary.${voluntary}` as FillInField, value }
       : null;
   }
+  // Greenhouse's own preferred-name field.
+  if (question.id === 'preferred_name') {
+    const value = shortText(answer, 100);
+    return value ? { field: 'preferredName', value } : null;
+  }
   if (question.kind === 'file' || byId(question, NOTHING) !== undefined) return null;
-  const rule = RULES.find(({ asks }) => asks.test(norm(question.label)));
+  const label = norm(question.label);
+  // A label naming more than one kind of link ("LinkedIn or GitHub"): never one detail.
+  if ((label.match(/linkedin|github|portfolio|website/g) ?? []).length > 1) return null;
+  const rule = RULES.find(({ asks }) => asks.test(label));
   if (!rule?.detail) return null;
   const value = rule.detail.read(answer);
   if (value === undefined) return null;

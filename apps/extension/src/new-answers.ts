@@ -25,6 +25,8 @@ export type SaveAnswersResult =
   | { state: 'saved'; saved: number; left?: number }
   | { state: 'full' }
   | { state: 'expired' }
+  /** Some saved; the rest failed just now and wait again, for Try again. */
+  | { state: 'partial'; saved: number; waiting: number }
   /** The API kept none of them as they are (trying again can't change that). */
   | { state: 'rejected' }
   | { state: 'signed-out' | 'offline' | 'failed' };
@@ -112,7 +114,9 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
         // website): never offered as a new one.
         if (
           detail.field.startsWith('links.') &&
-          Object.values(saved.links ?? {}).includes(detail.value)
+          Object.values(saved.links ?? {})
+            .flat()
+            .includes(detail.value)
         ) {
           return false;
         }
@@ -263,6 +267,7 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
           .set(keyOf(posting), { at: deps.now(), answers: [], details: retry })
           .catch(() => undefined);
       } else await deps.store.remove(keyOf(posting)).catch(() => undefined);
+      if (saved > 0 && retry.length > 0) return { state: 'partial', saved, waiting: retry.length };
       const left = refused + retry.length;
       if (saved === 0 && full > 0 && left === full) return { state: 'full' };
       if (saved === 0 && retry.length > 0) return { state: 'failed' };
