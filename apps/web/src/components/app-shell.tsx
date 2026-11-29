@@ -5,14 +5,14 @@ import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
+/** #197: the AI model page, where a person brings their own key (also linked from refusals). */
+export const AI_MODEL_PATH = '/settings/ai';
+
 /**
  * The app's pages, in the sidebar's order. Only pages that exist are listed (#33). `paths` are
  * the addresses it shows at; its link goes to `path` (#52: Jobs is at each of its tabs, and its
  * link goes to Matches).
  */
-/** #197: the AI model page, where a person brings their own key (also linked from refusals). */
-export const AI_MODEL_PATH = '/settings/ai';
-
 export const PAGES = [
   {
     path: HOME_TAB.path,

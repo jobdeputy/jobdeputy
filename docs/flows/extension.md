@@ -118,7 +118,7 @@ sequenceDiagram
   C->>C: the open questions (field ID, label, maxlength) and the job as the page shows it<br/>(.job__title h1, "… at {company}" in the title, .job__description)
   C->>W: draft-answers {job, questions}
   W->>A: POST /me/answer-drafts {jobId (jobIdFor the frame's posting), posting, questions}
-  A-->>W: 202 {documentId} (or 429 ai_runs / answer_drafts_daily, 422;<br/>409 answers_busy with the run under way's documentId: followed, never repeated)
+  A-->>W: 202 {documentId} (or 429 ai_runs / answer_drafts_daily, 422 model_needed / ai-key-not-usable / no_resume;<br/>409 answers_busy with the run under way's documentId: followed, never repeated)
   W-->>C: started (or why not)
   loop every 3 s, at most 5 minutes
     C->>W: draft-status {documentId}

@@ -34,7 +34,8 @@ export async function sourceFor(
       // `ai-key-not-usable`, as the searches API says it: the app and assistants can point the
       // person to the AI model page.
       return problem(422, 'Validation failed', {
-        code: 'ai-key-not-usable',
+        // Only for a real provider: a source that names none is no key problem.
+        ...(provider ? { code: 'ai-key-not-usable' } : {}),
         errors: [
           { path: 'aiSource', message: 'Use platform or a provider you saved a working key for' },
         ],
