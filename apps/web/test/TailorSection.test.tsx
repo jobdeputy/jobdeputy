@@ -852,9 +852,16 @@ describe('the résumé card (#121 slice 3)', () => {
     expect(section.getByText('GraphQL')).toBeTruthy();
     const have = () => section.getAllByRole('button', { name: /^I have this: / });
     expect(have()).toHaveLength(8);
-    fireEvent.click(section.getByRole('button', { name: 'Show all 10' }));
+    const more = section.getByRole('button', { name: 'Show all 10' });
+    more.focus();
+    fireEvent.click(more);
     expect(have()).toHaveLength(10);
-    expect(section.queryByRole('button', { name: /^Show all/ })).toBeNull();
+    // The same button, its words changed: the focus stays on it.
+    expect(more.textContent).toBe('Show fewer');
+    expect(more.getAttribute('aria-expanded')).toBe('true');
+    expect(document.activeElement).toBe(more);
+    fireEvent.click(more);
+    expect(have()).toHaveLength(8);
   });
 
   it('says one skill to check, and shows no gaps line when nothing is missing', async () => {
@@ -897,10 +904,79 @@ describe('the résumé card (#121 slice 3)', () => {
     // The old version's score stays while the new one is made.
     expect(match().getByText('86%')).toBeTruthy();
     fireEvent.keyDown(section.getByRole('button', { name: MORE }), { key: 'Enter' });
+    const status = section
+      .getByText('Tailoring your résumé for Acme…')
+      .closest('[role="status"]') as HTMLElement;
     for (const name of ['Edit', 'Re-tailor']) {
-      expect((await screen.findByRole('menuitem', { name })).getAttribute('aria-disabled')).toBe(
-        'true',
-      );
+      const item = await screen.findByRole('menuitem', { name });
+      expect(item.getAttribute('aria-disabled')).toBe('true');
+      // Why it waits: the status line.
+      expect(item.getAttribute('aria-describedby')).toBe(status.id);
     }
+  });
+});
+
+describe('the skill gaps, collapsed (#121 slice 3, review round 1)', () => {
+  it('opens again when an I have this ends, so what it says is seen', async () => {
+    const { fake } = await setUp({ wrap: readyWith([], ['Kafka']) });
+    await fake.request('PUT', '/me/profile', { version: 0, firstName: 'Sam', lastName: 'Example' });
+    const section = await openSection(BACKEND);
+    const summary = section.getByText('Raise your score: 1 skill to check');
+    const details = summary.closest('details') as HTMLDetailsElement;
+    fireEvent.click(summary);
+    await waitFor(() => expect(details.open).toBe(true));
+    fireEvent.click(section.getByRole('button', { name: 'I have this: Kafka' }));
+    // Closed while the add is on its way.
+    fireEvent.click(summary);
+    await waitFor(() => expect(details.open).toBe(false));
+    expect(
+      await section.findByText('Kafka was added to your profile. Re-tailor to use it.'),
+    ).toBeTruthy();
+    await waitFor(() => expect(details.open).toBe(true));
+  });
+});
+
+describe('the Résumé match box (#121 slice 3, review round 1)', () => {
+  it('says no free runs are left, not to tailor, when none are', async () => {
+    await setUp({
+      wrap: answering('GET', '/me/tailorings?', () => ({
+        tailorings: [],
+        allowance: { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+      })),
+    });
+    await openSection(BACKEND);
+    expect(match().getByText('No free runs left this month.')).toBeTruthy();
+  });
+
+  it('says a re-tailor is at work, not to re-tailor, for a job the ready version missed', async () => {
+    await setUp({
+      wrap: answering('GET', '/me/tailorings?', () => ({
+        tailorings: [
+          {
+            documentId: '2'.padStart(26, '0'),
+            companyKey: 'greenhouse:acme',
+            jobIds: [],
+            status: 'processing',
+            createdAt: '2026-11-25T14:30:00.000Z',
+          },
+          {
+            documentId: '1'.padStart(26, '0'),
+            companyKey: 'greenhouse:acme',
+            jobIds: ['other'],
+            status: 'ready',
+            result: 'ok',
+            scores: [
+              { jobId: 'other', base: 50, tailored: 90, missingProven: [], missingUnproven: [] },
+            ],
+            createdAt: '2026-11-25T14:00:00.000Z',
+            finishedAt: '2026-11-25T14:02:00.000Z',
+          },
+        ],
+        allowance: { used: 1, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+      })),
+    });
+    await openSection(BACKEND);
+    expect(match().getByText('Tailoring…')).toBeTruthy();
+    expect(match().queryByText(/Re-tailor to include it/)).toBeNull();
   });
 });

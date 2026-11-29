@@ -32,6 +32,7 @@ import {
 } from '@/lib/api/tailorings.ts';
 import { followLink } from '@/lib/router.ts';
 import { saveFile } from '@/lib/save-file.ts';
+import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.matchesPage.tailor;
@@ -68,6 +69,8 @@ export function TailorSection({
   const ids = { title: useId(), status: useId() };
   const company = companyName(job);
   const [starting, setStarting] = useState(false);
+  // Re-tailor's start, said in the status line on the shared loading timing (never a flash).
+  const startingShown = useDelayedPending(starting);
   const [refusal, setRefusal] = useState<Said | null>(null);
   const versions = list.data?.tailorings ?? [];
   const newest = versions[0];
@@ -163,7 +166,7 @@ export function TailorSection({
       <div
         id={ids.status}
         role="status"
-        className={working || failed || (starting && ready) ? 'grid gap-1' : 'sr-only'}
+        className={working || failed || (startingShown && ready) ? 'grid gap-1' : 'sr-only'}
       >
         {working && (
           <>
@@ -177,14 +180,14 @@ export function TailorSection({
           </>
         )}
         {/* Re-tailor is in the ⋯ menu, which has closed: its start is said here. */}
-        {!working && starting && ready && (
+        {!working && startingShown && ready && (
           <p className="m-0 flex items-center gap-2 text-sm text-ink-soft">
             <Spinner />
             {text.startingLine}
           </p>
         )}
         {/* Said only (the score shows beside Job fit): the run seen at work here ended ready. */}
-        {!working && !failed && !starting && justReady && (
+        {!working && !failed && !startingShown && justReady && (
           <p className="m-0">
             {justReady.score === null
               ? fill(text.readyNow, { company })
@@ -210,6 +213,8 @@ export function TailorSection({
           job={job}
           company={company}
           busy={working || starting}
+          working={working}
+          statusId={ids.status}
           onRetailor={() => {
             if (!working && !starting) void start();
           }}
@@ -320,6 +325,8 @@ function ReadyVersion({
   job,
   company,
   busy,
+  working,
+  statusId,
   onRetailor,
 }: {
   version: Tailoring;
@@ -327,11 +334,17 @@ function ReadyVersion({
   company: string;
   /** A run at work or on its way: Edit and Re-tailor wait for it. */
   busy: boolean;
+  /** A run at work (not only asked for): "Re-tailor to use it" is being done. */
+  working: boolean;
+  /** The section's status line: says why Edit and Re-tailor wait. */
+  statusId: string;
   onRetailor: () => void;
 }) {
   const score = version.scores?.find((s) => s.jobId === job.jobId);
   const downloads = useDownloads(version);
   const gaps = score ? score.missingProven.length + score.missingUnproven.length : 0;
+  // Opened again when an I have this ends, so what it says (added, or why not) is seen.
+  const [gapsOpen, setGapsOpen] = useState(false);
   return (
     <div className="grid gap-4">
       {version.coverage !== undefined && version.coverage < COVERAGE_WARNING && (
@@ -345,12 +358,22 @@ function ReadyVersion({
             footer={<Downloads version={version} state={downloads} />}
           />
           <DownloadMenu state={downloads} />
-          <MoreMenu version={version} company={company} busy={busy} onRetailor={onRetailor} />
+          <MoreMenu
+            version={version}
+            company={company}
+            busy={busy}
+            statusId={statusId}
+            onRetailor={onRetailor}
+          />
         </div>
         <Alert said={downloads.said} />
       </div>
       {score && gaps > 0 && (
-        <details className="group rounded-[14px] border border-line">
+        <details
+          open={gapsOpen}
+          onToggle={(event) => setGapsOpen(event.currentTarget.open)}
+          className="group rounded-[14px] border border-line"
+        >
           <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-[14px] px-3 py-2 text-sm font-[650] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
             <span
               aria-hidden="true"
@@ -378,7 +401,8 @@ function ReadyVersion({
               <MissingSkills
                 key={version.documentId}
                 keywords={score.missingUnproven}
-                working={busy}
+                working={working}
+                onResult={() => setGapsOpen(true)}
               />
             )}
           </div>
@@ -392,22 +416,24 @@ const CHIP_CLASS =
   'rounded-full border border-line bg-paper px-3 py-1 text-[0.8125rem] font-[620] text-ink-soft [overflow-wrap:anywhere]';
 
 /** At most this many chips show before "Show all" (#121: a long posting's list stays short). */
-export const CHIPS_SHOWN = 8;
+const CHIPS_SHOWN = 8;
 
-/** A wrapped row of chips: the first `CHIPS_SHOWN`, then Show all for the rest. */
+/** A wrapped row of chips: the first `CHIPS_SHOWN`, then Show all (and Show fewer) for the rest. */
 function Chips({ items, children }: { items: string[]; children: (item: string) => ReactNode }) {
   const [all, setAll] = useState(false);
   const shown = all ? items : items.slice(0, CHIPS_SHOWN);
   return (
     <div className="grid justify-items-start gap-2">
       <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{shown.map(children)}</ul>
-      {!all && items.length > CHIPS_SHOWN && (
+      {/* Kept (its words change), so the focus stays on it. */}
+      {items.length > CHIPS_SHOWN && (
         <button
           type="button"
-          onClick={() => setAll(true)}
+          aria-expanded={all}
+          onClick={() => setAll((was) => !was)}
           className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
         >
-          {fill(text.showAll, { count: String(items.length) })}
+          {all ? text.showFewer : fill(text.showAll, { count: String(items.length) })}
         </button>
       )}
     </div>
@@ -444,11 +470,13 @@ function MoreMenu({
   version,
   company,
   busy,
+  statusId,
   onRetailor,
 }: {
   version: Tailoring;
   company: string;
   busy: boolean;
+  statusId: string;
   onRetailor: () => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -473,6 +501,8 @@ function MoreMenu({
         >
           <DropdownMenuItem
             disabled={busy}
+            // Why it waits: the section's status line (a run at work, or starting).
+            aria-describedby={busy ? statusId : undefined}
             onSelect={() => {
               toDialog.current = true;
               setEditing(true);
@@ -480,7 +510,11 @@ function MoreMenu({
           >
             {text.editItem}
           </DropdownMenuItem>
-          <DropdownMenuItem disabled={busy} onSelect={onRetailor}>
+          <DropdownMenuItem
+            disabled={busy}
+            aria-describedby={busy ? statusId : undefined}
+            onSelect={onRetailor}
+          >
             {text.again}
           </DropdownMenuItem>
         </DropdownMenuContent>
@@ -512,8 +546,11 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
   let line: string | null = null;
   if (list.isPending) line = null;
   else if (!list.data) line = text.scoreFailed;
-  else if (!ready) line = isTailoring(versions[0]) ? text.scoreWorking : text.scoreNotYet;
-  else if (!score) line = text.notIncludedShort;
+  else if (!score && isTailoring(versions[0])) line = text.scoreWorking;
+  else if (!ready) {
+    const { used, perMonth } = list.data.allowance;
+    line = used >= perMonth ? text.scoreNoRuns : text.scoreNotYet;
+  } else if (!score) line = text.notIncludedShort;
   return (
     <section
       aria-labelledby={id}
@@ -571,7 +608,16 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
  * The keywords the résumé doesn't show, each with I have this: it saves the skill to the profile
  * (`POST /me/profile/skills`), so the next run may use it; once added, the chip says so.
  */
-function MissingSkills({ keywords, working }: { keywords: string[]; working: boolean }) {
+function MissingSkills({
+  keywords,
+  working,
+  onResult,
+}: {
+  keywords: string[];
+  working: boolean;
+  /** An I have this ended (added, or refused): its words are about to show. */
+  onResult: () => void;
+}) {
   const api = useApi();
   const queries = useQueryClient();
   const profile = useProfile();
@@ -594,10 +640,12 @@ function MissingSkills({ keywords, working }: { keywords: string[]; working: boo
       await addSkill(api, skill);
       setAdded((was) => new Set(was).add(skill));
       setDone(fill(text.added, { skill }));
+      onResult();
       void queries.invalidateQueries({ queryKey: ['profile'] });
     } catch (error) {
       setDone(null);
       setSaid((was) => ({ ...skillRefusal(error, skill), count: (was?.count ?? 0) + 1 }));
+      onResult();
     } finally {
       setAdding(null);
     }
