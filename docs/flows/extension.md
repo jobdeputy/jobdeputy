@@ -132,7 +132,7 @@ sequenceDiagram
 - **The posting comes from Chrome**, never the message: the worker takes it from the frame's address (`contentPosting`), as for the fill. The page's own text (title, company, description, questions) is sent as data; the API caps it and the model's checks never take its words as the person's evidence.
 - **At most six a click** (one run drafts six); the rest wait for the next click. Questions a run found no honest answer for (a ready run's nulls, or every question when it failed `no_honest_draft`) aren't offered again in that panel; a partial run's unsettled ones are.
 - **A run is followed, never repeated:** one still going after five minutes is followed on the next click; one a reload lost track of comes back with the 409 and is followed; a run gone (404) is forgotten. Polling stops once the panel that asked is gone, so drafts never go into another posting's form.
-- **Nothing is saved by the extension:** the drafts live in the page's fields. When the person submits, #119's "Save N new answers" never offers a draft still outlined (unchanged); one the person edited is theirs, and about-this-company ones never.
+- **Nothing is saved by the extension:** the drafts live in the page's fields. When the person submits, #119's "Save N new answers" never offers a field whose value is still its draft (kept by field key and text, so a redraw or the page's own events change nothing); one the person edited is theirs, and about-this-company ones never.
 
 ## Auto apply and recording the application (#54 PR D)
 

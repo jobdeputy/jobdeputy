@@ -135,7 +135,14 @@ describe('asking for drafts, in the service worker (#160)', () => {
       ok: true,
       state: 'gone',
     });
+    // A ready run it can't read is over, never waited on.
     expect(await at({ answerDrafts: { status: 'ready', answers: { q: 3 } } })).toEqual({
+      ok: true,
+      state: 'failed',
+    });
+    expect(await at({})).toEqual({ ok: true, state: 'failed' });
+    // Any other refusal is a blip: the run goes on.
+    expect(await draftStatus(apiAnswering(503, {}).api, DOC)).toEqual({
       ok: false,
       reason: 'failed',
     });

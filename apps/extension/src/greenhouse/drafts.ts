@@ -7,6 +7,7 @@ import {
 import type { ContentRequest, DraftJob, DraftQuestion, DraftsAnswer } from '../messages.ts';
 import { draftable } from './answers.ts';
 import { setText } from './dom.ts';
+import { rememberDraft } from './drafted.ts';
 import { DRAFT_MARK, isEmpty, scan, wrapperOf } from './fill.ts';
 
 export { DRAFT_MARK };
@@ -105,10 +106,17 @@ export function placeDrafts(
     if (!draft || !(element instanceof HTMLTextAreaElement) || !isEmpty(field)) continue;
     if (!setText(element, draft)) continue;
     placed += 1;
+    // Unchanged, it's the AI's words (never offered to save as the person's): by key and text.
+    rememberDraft(field.key, draft);
     const wrapper = wrapperOf(element);
     wrapper.setAttribute(DRAFT_MARK, '');
-    // The outline goes once the person makes the draft their own.
-    element.addEventListener('input', () => wrapper.removeAttribute(DRAFT_MARK), { once: true });
+    // The outline goes once the person types in it (their own events only, not the page's).
+    const typed = (event: Event) => {
+      if (!event.isTrusted) return;
+      wrapper.removeAttribute(DRAFT_MARK);
+      element.removeEventListener('input', typed);
+    };
+    element.addEventListener('input', typed);
   }
   return placed;
 }
@@ -202,12 +210,16 @@ export async function runDrafts(
     // next turn, a few times; the run goes on meanwhile.
     if (!now?.ok) {
       failures += 1;
-      if (failures > FAILURES_ALLOWED) return { ok: false, reason: 'still' };
+      // Offline throughout: said as offline (the run goes on; the next click follows it).
+      if (failures > FAILURES_ALLOWED) {
+        return { ok: false, reason: now?.reason === 'offline' ? 'offline' : 'still' };
+      }
       continue;
     }
     failures = 0;
     if (now.state === 'drafting' || now.state === 'started' || now.state === 'busy') continue;
-    const asking = state.asking ?? [];
+    // A run found under way: its questions are the ones a click would ask now.
+    const asking = state.asking ?? draftQuestions(form(), state.refused).map((q) => q.id);
     state.pending = undefined;
     state.asking = undefined;
     if (now.state === 'gone') return { ok: false, reason: 'stopped' };

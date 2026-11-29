@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '../src/api.ts';
 import { profileDetailOf } from '../src/greenhouse/answers.ts';
 import { ConfirmPanel } from '../src/greenhouse/confirm.tsx';
+import { forgetDrafts, rememberDraft } from '../src/greenhouse/drafted.ts';
 import type { NewDetail } from '../src/greenhouse/new-answers.ts';
 import { collectNewAnswers, collectProfileDetails } from '../src/greenhouse/new-answers.ts';
 import { NewAnswersSection } from '../src/greenhouse/new-answers-section.tsx';
@@ -673,18 +674,23 @@ describe('profile details from a form (#118)', () => {
 });
 
 describe('AI drafts and Save N new answers (#160)', () => {
-  it('never offers a draft the person left as it was; one they changed is theirs', () => {
-    document.body.innerHTML = `<form>
-      <div class="field-wrapper" data-jobdeputy-draft><label for="question_1">Tell us about a project you led.</label><textarea id="question_1">The AI's draft.</textarea></div>
-      <div class="field-wrapper"><label for="question_2">Describe your favourite tool.</label><textarea id="question_2">My own words.</textarea></div>
-    </form>`;
-    const form = document.querySelector('form') as HTMLFormElement;
-    expect(collectNewAnswers(form)).toEqual([
+  it('never offers a draft the person left as it was, even redrawn; one they changed is theirs', () => {
+    forgetDrafts();
+    const page = (draft: string) => {
+      document.body.innerHTML = `<form><fieldset>
+        <label for="question_1">Tell us about a project you led.</label><textarea id="question_1">${draft}</textarea>
+        <label for="question_2">Describe your favourite tool.</label><textarea id="question_2">My own words.</textarea>
+      </fieldset></form>`;
+      return document.querySelector('form') as HTMLFormElement;
+    };
+    rememberDraft('question_1', "The AI's draft.");
+    // Drawn again by the page: the same key, the same text.
+    expect(collectNewAnswers(page("The AI's draft."))).toEqual([
       { question: 'Describe your favourite tool.', answer: 'My own words.' },
     ]);
-    form.querySelector('[data-jobdeputy-draft]')?.removeAttribute('data-jobdeputy-draft');
-    expect(collectNewAnswers(form).map((a) => a.question)).toContain(
+    expect(collectNewAnswers(page("The AI's draft, made mine.")).map((a) => a.question)).toEqual([
       'Tell us about a project you led.',
-    );
+      'Describe your favourite tool.',
+    ]);
   });
 });

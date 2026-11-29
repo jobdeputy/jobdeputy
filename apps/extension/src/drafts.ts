@@ -96,15 +96,14 @@ export async function draftStatus(
       result: run.result === 'partial' ? 'partial' : 'ok',
     };
   }
-  if (run?.status === 'failed') {
-    return {
-      ok: true,
-      state: 'failed',
-      ...(typeof run.error === 'string' ? { error: run.error } : {}),
-      ...(typeof run.message === 'string' ? { message: run.message } : {}),
-    };
-  }
-  return { ok: false, reason: 'failed' };
+  // Failed, or a 200 it can't read (ready without drafts, no run at all): the run is over for
+  // the panel, never waited on.
+  return {
+    ok: true,
+    state: 'failed',
+    ...(typeof run?.error === 'string' ? { error: run.error } : {}),
+    ...(typeof run?.message === 'string' ? { message: run.message } : {}),
+  };
 }
 
 function isAnswers(value: unknown): value is Record<string, string | null> {

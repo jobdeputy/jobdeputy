@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { draftable } from '../src/greenhouse/answers.ts';
+import { isUnchangedDraft } from '../src/greenhouse/drafted.ts';
 import {
   DRAFT_MARK,
   type DraftsState,
@@ -100,8 +101,11 @@ describe('drafts on the page (#160)', () => {
     const wrapper = drafted.closest('.field-wrapper') as HTMLElement;
     expect(wrapper.hasAttribute(DRAFT_MARK)).toBe(true);
     expect(document.getElementById('jobdeputy-draft-style')?.textContent).toContain('#526fe5');
+    // The page's own events leave it outlined: only the person's typing takes it away.
     drafted.dispatchEvent(new Event('input', { bubbles: true }));
-    expect(wrapper.hasAttribute(DRAFT_MARK)).toBe(false);
+    expect(wrapper.hasAttribute(DRAFT_MARK)).toBe(true);
+    expect(isUnchangedDraft('question_1', drafted.value)).toBe(true);
+    expect(isUnchangedDraft('question_1', 'Because of the work, and more.')).toBe(false);
   });
 });
 
@@ -415,5 +419,54 @@ describe('one drafting run (#160)', () => {
     document.body.innerHTML =
       '<div class="image-container"><a class="logo"><img alt="Discord Logo"/></a></div>';
     expect(pageJob(document, 'greenhouse:discord').companyName).toBe('Discord');
+  });
+
+  it('says offline when every check failed offline, and keeps following the run', async () => {
+    const { f, send } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      ...Array(5).fill({ ok: false, reason: 'offline' }),
+    ]);
+    const state = fresh();
+    expect(
+      await runDrafts(
+        () => f,
+        document,
+        'greenhouse:acme',
+        send,
+        '',
+        state,
+        async () => {},
+      ),
+    ).toEqual({ ok: false, reason: 'offline' });
+    expect(state.pending).toBe('01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D');
+  });
+
+  it('remembers refusals of a run it found under way', async () => {
+    const { f, send } = setup([
+      { ok: true, state: 'busy', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2E' },
+      { ok: true, state: 'failed', error: 'no_honest_draft' },
+    ]);
+    const state = fresh();
+    await runDrafts(
+      () => f,
+      document,
+      'greenhouse:acme',
+      send,
+      '',
+      state,
+      async () => {},
+    );
+    expect(state.refused).toEqual(new Set(['question_1', 'question_2']));
+  });
+
+  it('drafts ordinary questions that only sound like referrals or earlier applications', () => {
+    const q = (label: string) => draftable({ id: 'question_1', label, kind: 'text' });
+    expect(q('Tell us about a time you had to get to know someone very different from you.')).toBe(
+      true,
+    );
+    expect(q('Describe a time you applied for funding or a grant.')).toBe(true);
+    expect(q('Do you know anyone who works at Acme?')).toBe(false);
+    expect(q('Have you previously applied to Acme?')).toBe(false);
+    expect(q('Do you have any relatives working here?')).toBe(false);
   });
 });
