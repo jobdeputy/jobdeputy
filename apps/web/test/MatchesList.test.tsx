@@ -369,7 +369,15 @@ describe('Matches’ table (#52 PR C)', () => {
       .map((row) =>
         within(row)
           .getAllByRole('cell')
-          .map((cell) => cell.textContent),
+          // The title cell's own words (#121: its phone line and chevron aside).
+          .map((cell) => {
+            const button = within(cell).queryByRole('button');
+            if (button) return button.textContent;
+            // What is read out: not the marks hidden from screen readers (#121: the dash).
+            const read = cell.cloneNode(true) as HTMLElement;
+            for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+            return read.textContent;
+          }),
       );
 
   it('lists each job: title, company, where, fit, résumé score and posted, best fit first', async () => {
@@ -435,7 +443,8 @@ describe('Matches’ table (#52 PR C)', () => {
 
   it('says a job is not scored yet when the AI has not scored it', async () => {
     await renderList(undefined, 'https://no-ai.example.com/careers');
-    expect(screen.getAllByText('Not scored yet')).toHaveLength(3);
+    // In the Fit column, and in each row's phone line (#121).
+    expect(screen.getAllByText('Not scored yet')).toHaveLength(6);
   });
 
   it('says when Matches could not be read, and reads it again', async () => {

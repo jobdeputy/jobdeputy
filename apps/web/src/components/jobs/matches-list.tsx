@@ -347,6 +347,7 @@ export function MatchesList({
                   rowKey={(job) => job.jobId}
                   openKey={open?.jobId}
                   sort={{ key: 'fit', direction: 'descending' }}
+                  compact={compactLine}
                   empty={
                     <TableEmpty
                       title={text.emptyTitle}
@@ -483,7 +484,15 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortFirst: 'descending',
       numeric: true,
       cell: (job) => {
-        if (!job.match) return <span className="text-muted-foreground">{text.scoreNone}</span>;
+        // #121: a dash, not words, so the column scans; read out as words.
+        if (!job.match) {
+          return (
+            <span className="text-muted-foreground">
+              <span aria-hidden="true">{text.scoreDash}</span>
+              <span className="sr-only">{text.scoreNone}</span>
+            </span>
+          );
+        }
         // Tailored, with no keyword that counts for this job.
         if (job.match.score === null) {
           return <span className="text-muted-foreground">{copy.matchesPage.tailor.scoreNone}</span>;
@@ -497,11 +506,36 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortValue: postedTime,
       sortFirst: 'descending',
       numeric: true,
-      cell: (job) =>
-        postedDay(job) ?? <span className="text-muted-foreground">{text.postedNone}</span>,
+      cell: (job) => (
+        // #121: a date on one line.
+        <span className="whitespace-nowrap">
+          {postedDay(job) ?? <span className="text-muted-foreground">{text.postedNone}</span>}
+        </span>
+      ),
     },
   ];
   return columns;
+}
+
+/**
+ * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
+ * and the résumé match once tailored, on one line.
+ */
+function compactLine(job: JobSummary) {
+  const until = coolingUntil(job);
+  const parts = [
+    companyName(job),
+    whereText(job) || null,
+    job.match?.score != null ? fill(text.compactScore, { score: String(job.match.score) }) : null,
+    until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
+  ].filter((part): part is string => part !== null);
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <FitLabel fit={fitOf(job)} />
+      <span aria-hidden="true">·</span>
+      <span className="[overflow-wrap:anywhere]">{parts.join(' · ')}</span>
+    </span>
+  );
 }
 
 /** The line above the table after the open job left it (see Notice). */

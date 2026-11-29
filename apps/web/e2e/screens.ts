@@ -601,7 +601,7 @@ async function toJobsDone(page: Page) {
 async function toMatches(page: Page) {
   await toJobsDone(page);
   await openTab(page, 'Matches');
-  await page.getByRole('table', { name: 'Your matches' }).getByText('Strong fit').waitFor();
+  await page.getByRole('table', { name: 'Your matches' }).getByText('Strong fit').filter({ visible: true }).waitFor();
 }
 
 /** #50: a GitHub list whose companies are being read (held at its second company). */

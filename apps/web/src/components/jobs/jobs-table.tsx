@@ -52,6 +52,7 @@ export function JobsTable<Row>({
   empty,
   sort: initialSort,
   openKey,
+  compact,
 }: {
   /** The table's name (its caption, read out; not shown). */
   label: string;
@@ -63,6 +64,12 @@ export function JobsTable<Row>({
   sort?: JobsSort;
   /** The row open beside the table, by its `rowKey`. */
   openKey?: string | undefined;
+  /**
+   * #121: a row that opens a job, on a phone: two lines, not a stacked cell each. Its title cell
+   * shows this line under the title, the other cells hide (it says what they say), and a wide
+   * row shows a chevron on hover or focus.
+   */
+  compact?: (row: Row) => ReactNode;
 }) {
   const [sort, setSort] = useState<JobsSort | undefined>(initialSort);
   const sortBy = sort && columns.find((column) => column.key === sort.key);
@@ -105,12 +112,20 @@ export function JobsTable<Row>({
                       type="button"
                       onClick={() => press(column)}
                       className={cn(
-                        'flex min-h-11 w-full cursor-pointer items-center gap-1.5 bg-transparent px-[13px] text-[length:inherit] font-[inherit] tracking-[inherit] whitespace-nowrap uppercase transition-colors duration-180 outline-none hover:bg-surface-strong focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-green focus-visible:outline-solid',
+                        'group/sort flex min-h-11 w-full cursor-pointer items-center gap-1.5 bg-transparent px-[13px] text-[length:inherit] font-[inherit] tracking-[inherit] whitespace-nowrap uppercase transition-colors duration-180 outline-none hover:bg-surface-strong focus-visible:outline-2 focus-visible:-outline-offset-3 focus-visible:outline-green focus-visible:outline-solid',
                         column.numeric && 'justify-end',
                       )}
                     >
                       {column.label}
-                      <span aria-hidden="true" className="tracking-normal">
+                      {/* #121: the arrow only on the sorted column (and on hover or focus). */}
+                      <span
+                        aria-hidden="true"
+                        className={cn(
+                          'tracking-normal',
+                          !sorted &&
+                            'opacity-0 transition-opacity duration-180 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100 motion-reduce:transition-none',
+                        )}
+                      >
                         {sorted === 'ascending' ? '↑' : sorted === 'descending' ? '↓' : '↑↓'}
                       </span>
                     </button>
@@ -147,9 +162,26 @@ export function JobsTable<Row>({
                       CELL_CLASS,
                       column.title ? TITLE_CELL_CLASS : LABELLED_CELL_CLASS,
                       column.numeric && 'text-end tabular-nums @max-[694px]:text-start',
+                      compact && !column.title && '@max-[694px]:hidden',
+                      // Room for the chevron at the row's end.
+                      compact && 'last:pe-9',
+                      compact && column.title && '@max-[694px]:pe-6',
                     )}
                   >
                     {column.cell(row)}
+                    {compact && column.title && (
+                      <>
+                        <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft @min-[695px]:hidden">
+                          {compact(row)}
+                        </div>
+                        <span
+                          aria-hidden="true"
+                          className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-lg text-ink-soft opacity-0 transition-opacity duration-180 group-focus-within/row:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none @max-[694px]:opacity-100"
+                        >
+                          ›
+                        </span>
+                      </>
+                    )}
                   </td>
                 ))}
               </tr>

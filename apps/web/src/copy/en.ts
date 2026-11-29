@@ -405,6 +405,10 @@ export const en = {
       },
       /** #51 PR C: no tailored résumé has scored the job yet. */
       scoreNone: 'Not tailored',
+      /** #121: the column's mark for no résumé yet (read out as scoreNone). */
+      scoreDash: '—',
+      /** #121: a phone's row line: the résumé match. */
+      compactScore: '{score}% résumé match',
       /** The board gave no date. */
       postedNone: 'Not given',
       /** The board gave no place. */

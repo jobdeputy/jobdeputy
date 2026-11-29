@@ -107,7 +107,10 @@ function match() {
 function cell(title: string, column: number) {
   // The table may be under the job's sheet (#121), hidden from the reader but there.
   const row = screen.getByRole('button', { name: title, hidden: true }).closest('tr');
-  return row?.querySelectorAll('td')[column]?.textContent;
+  // What is read out: not the marks hidden from screen readers (#121: the dash).
+  const td = row?.querySelectorAll('td')[column]?.cloneNode(true) as HTMLElement | undefined;
+  for (const hidden of td?.querySelectorAll('[aria-hidden="true"]') ?? []) hidden.remove();
+  return td?.textContent;
 }
 
 /** An API that answers `method path` with `answer` (or throws it), else as the fake. */
