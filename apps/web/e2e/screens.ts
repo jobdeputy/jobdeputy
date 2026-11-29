@@ -279,6 +279,19 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileQuestions,
   },
+  // #197: the AI model page (the free model chosen, no key yet), then Add key's form open.
+  { name: 'ai-model', path: '/', open: 'Get started free', still: true, steps: toAiModel },
+  {
+    name: 'ai-model-add-key',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toAiModel(page);
+      await page.getByRole('button', { name: 'Add key for OpenAI' }).click();
+      await page.getByLabel('API key').waitFor();
+    },
+  },
   // The Résumés page (#33) with the set-up's résumé, ready and the default; then its Delete question.
   { name: 'resumes', path: '/', open: 'Get started free', still: true, steps: toResumes },
   // #124: after a Tailor, a résumé's Edit: its sections, the same form as a tailored version's.
@@ -507,6 +520,16 @@ async function toResumesEdit(page: Page) {
   await list.getByText('Default').waitFor({ timeout: 20_000 });
   await list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
+}
+
+async function toAiModel(page: Page) {
+  await toJobs(page);
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'AI model' })
+    .click();
+  await page.getByRole('heading', { level: 1, name: 'What runs your AI.' }).waitFor();
+  await page.getByRole('radio', { name: /JobDeputy’s free model/ }).waitFor();
 }
 
 async function toResumes(page: Page) {

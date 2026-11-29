@@ -322,6 +322,8 @@ export const en = {
     jobs: 'Jobs',
     profile: 'Profile',
     resumes: 'Résumés',
+    /** #197: Settings → AI model. */
+    ai: 'AI model',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
     pageTitle: '{page} · JobDeputy',
   },
@@ -991,6 +993,118 @@ export const en = {
         one: '{count} company was already being read from another link.',
         other: '{count} companies were already being read from other links.',
       },
+    },
+  },
+  /** #197: the AI model page (the round 7 prototype's ai-preview: Settings, AI & credits). */
+  aiPage: {
+    eyebrow: 'Settings',
+    title: 'What runs your AI.',
+    intro:
+      'Choose what reads, scores and tailors for you: the free JobDeputy model, or your own key.',
+    loading: 'Loading your AI model',
+    loadFailed: 'Your AI settings didn’t load.',
+    retry: 'Try again',
+    choice: {
+      title: 'Your AI model.',
+      line: 'New work uses it. Work already running finishes on what it started with.',
+      legend: 'Every search, tailored résumé, cover letter and drafted answer uses',
+      openai: 'Your OpenAI key',
+      anthropic: 'Your Anthropic key',
+      platform: 'JobDeputy’s free model',
+      platformNote: 'Free, within your plan’s free runs',
+      none: 'Keyword filtering',
+      noneNote: 'No AI: searches keep jobs by keywords; tailoring needs a model',
+      /** A key option's state. */
+      ready: 'Ready',
+      checking: 'Being checked',
+      notConnected: 'Not connected',
+      /** A key option with no key saved: where to add one. */
+      addBelow: 'Not connected · add a key below',
+      notWorking: 'Doesn’t work',
+      /** A check that didn't finish: the key may well work; check it again. */
+      stalled: 'Check didn’t finish',
+      /** Read out, and shown, once saved: "Saved. Your deputy now uses your OpenAI key." */
+      saved: 'Saved. Your deputy now uses {source}.',
+      /** Each source as `saved` names it, mid-sentence. */
+      savedNames: {
+        openai: 'your OpenAI key',
+        anthropic: 'your Anthropic key',
+        platform: 'JobDeputy’s free model',
+        none: 'keyword filtering, with no AI',
+      },
+      changed: 'This was changed elsewhere. It shows what is saved now: choose again.',
+      notUsable: 'That key doesn’t work. Check it or replace it first.',
+    },
+    keys: {
+      title: 'Keys you own.',
+      line: 'Stored encrypted. Only the last 4 characters are ever shown.',
+      label: 'Your keys',
+      names: { openai: 'OpenAI', anthropic: 'Anthropic' },
+      /** Each provider's mark on its card (the prototype's initials). */
+      badges: { openai: 'OA', anthropic: 'AN' },
+      optional: 'Optional',
+      ending: 'Ending {last4}',
+      checkedOn: 'checked {date}',
+      checkingNow: 'Being checked now',
+      /** A check that didn't finish in its time (the worker failed): it can be asked again. */
+      checkStalled: 'The check didn’t finish. Check it again.',
+      /** Why a key doesn't work (AiKeyError), in the site's voice. */
+      reasons: {
+        rejected: 'The provider rejected this key. Check it, or create a new one.',
+        'model-not-found': 'This key can’t use that model, or the model’s name is wrong.',
+        'no-credit': 'This key has no credit or quota left with the provider.',
+        'model-refused': 'The provider refused a test request with this model.',
+        'check-failed':
+          'We couldn’t reach the provider to check this key. Check it again in a while.',
+      },
+      model: 'Model {model}',
+      add: 'Add key',
+      replace: 'Replace key',
+      check: 'Check again',
+      checkPending: 'Checking',
+      remove: 'Remove',
+      /** After each action's name, for a screen reader only: "Replace key for OpenAI". */
+      forProvider: 'for {provider}',
+      checkSent: 'Your {provider} key is being checked.',
+      removed: 'Your {provider} key is removed.',
+      removedDefault:
+        'Your {provider} key is removed. Your deputy now uses JobDeputy’s free model.',
+      form: {
+        titleAdd: 'Add your {provider} key',
+        titleReplace: 'Replace your {provider} key',
+        key: 'API key',
+        keyHint: 'Starts with {prefix}. Saved encrypted; it is never shown again.',
+        model: 'Model',
+        modelHint: 'As {provider} writes it. We recommend {model}.',
+        consent:
+          'Send my job data and profile, including my whole résumé (to tailor it), to {provider} with this key. It leaves JobDeputy’s Region.',
+        consentRequired: 'Tick this to save the key: your data goes to {provider} with it.',
+        /** Why the key or model typed won't be taken, before anything is sent. */
+        keyMissing: 'Paste your {provider} key.',
+        keyLength: 'A key is 20 to 300 characters long. Paste it whole.',
+        keyCharacters: 'A key has only letters, digits, - and _. Paste it without spaces.',
+        keyPrefix: '{provider} keys start with {prefix}.',
+        keyIsAnthropic:
+          'This is an Anthropic key (it starts with sk-ant-). Add it under Anthropic.',
+        modelFormat: 'Write the model as {provider} names it, such as {model}.',
+        save: 'Save key',
+        saving: 'Saving',
+        cancel: 'Cancel',
+        saved: 'Your {provider} key is saved and being checked.',
+      },
+      confirm: {
+        eyebrow: 'Remove key',
+        title: 'Remove your {provider} key?',
+        description:
+          'Your deputy deletes the encrypted key. If it runs on this key, it switches to JobDeputy’s free model. You can add a key again at any time.',
+        confirm: 'Remove key',
+        pending: 'Removing',
+        keep: 'Keep key',
+      },
+      /** 429 key-check-limit-reached. */
+      checkLimit: 'You can save or check keys {count} times a day. You can again from {time}.',
+      /** 400: the API refused the key as it was sent. */
+      keyRefused: 'This key wasn’t accepted: {reason}',
     },
   },
   /** The Résumés page: the files the deputy tailors from (#33). */
