@@ -1042,6 +1042,8 @@ export const en = {
       title: 'What you can ask.',
       line: 'In your own words; a few to start with.',
       label: 'Things to ask',
+      /** Each one, quoted. */
+      quoted: '“{item}”',
       items: [
         'Where do I stand with my job search?',
         'Find me jobs at this careers page: …',

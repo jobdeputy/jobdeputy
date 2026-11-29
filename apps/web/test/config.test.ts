@@ -17,10 +17,10 @@ const BASE = { userPoolId: 'pool', userPoolClientId: 'web-client' };
 
 describe('the site’s config: its MCP values (#122)', () => {
   it('keeps the MCP server and its client ID, for the Connect page', async () => {
-    serving({ ...BASE, mcp: { url: 'https://api.example/mcp', clientId: 'mcp-client' } });
+    serving({ ...BASE, mcp: { url: 'https://api.example/mcp', clientId: 'mcpclient1' } });
     expect((await readConfig())?.mcp).toEqual({
       url: 'https://api.example/mcp',
-      clientId: 'mcp-client',
+      clientId: 'mcpclient1',
     });
   });
 
@@ -30,6 +30,9 @@ describe('the site’s config: its MCP values (#122)', () => {
       { url: 'not a url', clientId: 'mcp-client' },
       { url: 'https://api.example/mcp' },
       { url: 'https://api.example/mcp', clientId: '' },
+      // Nothing a shell would read, in a command people paste into their terminal.
+      { url: 'https://api.example/mcp', clientId: 'abc; rm -rf ~' },
+      { url: 'https://api.example/mcp?a=1&b=2', clientId: 'mcpclient' },
       'https://api.example/mcp',
     ]) {
       serving({ ...BASE, mcp });

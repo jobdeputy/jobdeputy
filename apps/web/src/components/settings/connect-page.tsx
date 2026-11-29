@@ -1,6 +1,6 @@
 import { MCP_CALLBACK_PORT } from '@jobdeputy/shared/mcp';
 import { useQuery } from '@tanstack/react-query';
-import { useEffect, useId, useRef, useState } from 'react';
+import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChatIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
@@ -141,7 +141,7 @@ function Examples() {
             key={item}
             className="rounded-[14px] border border-line-soft bg-surface-strong px-[15px] py-2.5 text-[0.9375rem]"
           >
-            “{item}”
+            {fill(text.quoted, { item })}
           </li>
         ))}
       </ul>
@@ -179,11 +179,24 @@ function Value({
       say(fill(text.copiedWhat, { what: label }));
       back.current = setTimeout(() => setState('idle'), COPIED_FOR_MS);
     } catch {
+      // Said by the alert below.
       setState('failed');
-      say(text.copyFailed);
     }
   }
   const id = useId();
+  // A long value's box is as tall as its lines at this width, in every browser.
+  const area = useRef<HTMLTextAreaElement>(null);
+  useLayoutEffect(() => {
+    const el = area.current;
+    if (!el) return;
+    const fit = () => {
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight + 2}px`;
+    };
+    fit();
+    window.addEventListener('resize', fit);
+    return () => window.removeEventListener('resize', fit);
+  }, []);
   // A read-only field: labelled, selectable and copyable by hand too; long values (the command)
   // wrap in a box of their own height.
   const box =
@@ -196,14 +209,15 @@ function Value({
       <div className="flex flex-wrap items-start gap-2">
         {multiline ? (
           <textarea
+            ref={area}
             id={id}
             readOnly
             value={value}
-            // As many lines as it needs where field-sizing is supported; else these.
-            rows={Math.max(1, Math.ceil(value.length / 30))}
+            rows={1}
             spellCheck={false}
             onFocus={(event) => event.currentTarget.select()}
-            className={cn(box, '[field-sizing:content]')}
+            onClick={(event) => event.currentTarget.select()}
+            className={box}
           />
         ) : (
           <input
@@ -212,6 +226,7 @@ function Value({
             value={value}
             spellCheck={false}
             onFocus={(event) => event.currentTarget.select()}
+            onClick={(event) => event.currentTarget.select()}
             className={cn(box, 'min-h-11')}
           />
         )}

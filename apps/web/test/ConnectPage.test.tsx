@@ -66,6 +66,15 @@ describe('the Connect page (#122)', () => {
   });
 
   it('is in the sidebar, at its own address, named in the tab', async () => {
+    // No site config here (as on a stack without one): never a real request from a unit test.
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/config.json')
+          ? new Response('', { status: 404 })
+          : Promise.reject(new Error(`unexpected fetch ${String(input)}`)),
+      ),
+    );
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });

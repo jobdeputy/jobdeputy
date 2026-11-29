@@ -76,7 +76,10 @@ export async function readConfig(): Promise<Config | null> {
 /** #122: the config's MCP values, only when whole: an https address and a client ID. */
 function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
   const { url, clientId } = (value ?? {}) as { url?: unknown; clientId?: unknown };
-  if (typeof url !== 'string' || typeof clientId !== 'string' || !clientId) return undefined;
+  // Both go into a command a person runs in their terminal (Claude Code): a Cognito client ID
+  // (letters and digits) and an https address with nothing a shell would read.
+  if (typeof url !== 'string' || typeof clientId !== 'string') return undefined;
+  if (!/^[A-Za-z0-9]{1,128}$/.test(clientId) || !/^[A-Za-z0-9.:/_-]+$/.test(url)) return undefined;
   try {
     return new URL(url).protocol === 'https:' ? { mcp: { url, clientId } } : undefined;
   } catch {
