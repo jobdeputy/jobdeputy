@@ -111,16 +111,16 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     };
   }
 
-  const { server, faulted } = toolsFor(claims, event.requestContext.requestId, deps);
+  const { server, faulted, called } = toolsFor(claims, event.requestContext.requestId, deps);
   // Stateless (no session ID made or kept) and JSON answers, not an event stream.
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  await server.connect(transport);
+  const body = event.body
+    ? event.isBase64Encoded
+      ? Buffer.from(event.body, 'base64').toString('utf8')
+      : event.body
+    : undefined;
   try {
-    const body = event.body
-      ? event.isBase64Encoded
-        ? Buffer.from(event.body, 'base64').toString('utf8')
-        : event.body
-      : undefined;
+    await server.connect(transport);
     const answer = await transport.handleRequest(
       new Request(resource, {
         method: 'POST',
@@ -128,6 +128,11 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
         ...(body !== undefined ? { body } : {}),
       }),
     );
+    // A tool call the SDK refused before any tool ran (an unknown name, input that doesn't fit)
+    // gets its audit line too.
+    for (const name of refusedToolCalls(body, called())) {
+      logger.info('MCP tool call', { userId: claims.sub, tool: name, outcome: 'refused', ms: 0 });
+    }
     // A tool hit a fault of ours: a 5xx (the API's alarm counts it), never its message.
     if (faulted()) return json(500, { error: 'Internal error' });
     const headers: Record<string, string> = {};
@@ -138,6 +143,27 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
   } finally {
     await server.close();
   }
+}
+
+/**
+ * The names of the `tools/call` requests in a body (one request, or a batch) beyond the `ran` the
+ * tools themselves logged: the SDK refused those before a tool ran.
+ */
+export function refusedToolCalls(body: string | undefined, ran: number): string[] {
+  let parsed: unknown;
+  try {
+    parsed = body !== undefined ? JSON.parse(body) : undefined;
+  } catch {
+    return [];
+  }
+  const names = [parsed]
+    .flat()
+    .filter(
+      (m): m is { method: string; params?: { name?: unknown } } =>
+        typeof m === 'object' && m !== null && (m as { method?: unknown }).method === 'tools/call',
+    )
+    .map((m) => (typeof m.params?.name === 'string' ? m.params.name.slice(0, 64) : '(none)'));
+  return names.slice(ran);
 }
 
 /** The request's headers for the transport, never the bearer token (it is checked above). */
@@ -157,10 +183,11 @@ function toolsFor(
   claims: Record<string, unknown>,
   requestId: string,
   deps: McpDeps,
-): { server: McpServer; faulted: () => boolean } {
+): { server: McpServer; faulted: () => boolean; called: () => number } {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
   const userId = typeof claims.sub === 'string' ? claims.sub : '';
   let fault = false;
+  let calls = 0;
   // The routes see an MCP caller as one: never with the web app's scope, whichever client's
   // token it was (dev stacks also take the tests' client).
   const asMcp = { ...claims, scope: MCP_SCOPES.join(' ') };
@@ -172,6 +199,7 @@ function toolsFor(
     routeKey: string,
     query?: Record<string, string>,
   ): Promise<CallToolResult> => {
+    calls += 1;
     const started = deps.now();
     let outcome = 'error';
     try {
@@ -241,7 +269,7 @@ function toolsFor(
     },
     () => call('list_resumes', deps.documents, 'GET /me/documents'),
   );
-  return { server, faulted: () => fault };
+  return { server, faulted: () => fault, called: () => calls };
 }
 
 /** An API Gateway event for one of the app's routes, carrying the MCP caller's claims. */

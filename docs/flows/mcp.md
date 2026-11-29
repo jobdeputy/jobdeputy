@@ -18,7 +18,7 @@ sequenceDiagram
   C->>L: the issuer's OpenID discovery (Cognito has no RFC 8414 document)
   C->>B: open /oauth2/authorize (MCP client ID, PKCE S256, resource)
   B->>L: sign in, or reuse the shared session (0022): no password
-  L-->>C: code to claude.ai/api/mcp/auth_callback, or localhost:47823/callback (Claude Code)
+  L-->>C: code to claude.ai (or claude.com)/api/mcp/auth_callback, or localhost:47823/callback (Claude Code)
   C->>L: POST /oauth2/token (code + PKCE verifier)
   L-->>C: access token (1 h), refresh token (30 days)
 ```

@@ -1,7 +1,7 @@
 import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { isTokenFault, type McpDeps, route } from '../src/mcp.js';
+import { isTokenFault, type McpDeps, refusedToolCalls, route } from '../src/mcp.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
 const CLAIMS = {
@@ -200,5 +200,33 @@ describe('isTokenFault (#122)', () => {
     expect(isTokenFault(new errors.JwtParseError('bad'))).toBe(true);
     expect(isTokenFault(new errors.FetchError('https://x', 'down'))).toBe(false);
     expect(isTokenFault(new Error('anything'))).toBe(false);
+  });
+});
+
+describe('refusedToolCalls (#122: every tool call audited)', () => {
+  const call = (name: unknown) => ({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name },
+  });
+  it('names the tool calls no tool logged, in one request or a batch', () => {
+    expect(refusedToolCalls(JSON.stringify(call('nope')), 0)).toEqual(['nope']);
+    expect(refusedToolCalls(JSON.stringify(call('list_matches')), 1)).toEqual([]);
+    expect(
+      refusedToolCalls(JSON.stringify([call('a'), { method: 'tools/list' }, call(7)]), 0),
+    ).toEqual(['a', '(none)']);
+    expect(refusedToolCalls('not json', 0)).toEqual([]);
+    expect(refusedToolCalls(undefined, 0)).toEqual([]);
+  });
+
+  it('refuses a cursor that doesn’t fit before the tool runs, and still answers', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'list_applications',
+      arguments: { cursor: '' },
+    });
+    expect(body.result?.isError ?? body.error).toBeTruthy();
+    expect(seen).toHaveLength(0);
   });
 });

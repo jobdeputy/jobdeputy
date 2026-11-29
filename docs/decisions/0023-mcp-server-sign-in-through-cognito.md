@@ -29,7 +29,7 @@ Cognito, our only sign-in, supports neither of the first two.
   - Public, with no secret (Claude Code runs on the person's machine).
   - Authorization code with PKCE only. Scopes `openid email`, never the web app's scope.
   - Revocable refresh tokens, with the shared 30-day session of 0022.
-  - It returns only to `https://claude.ai/api/mcp/auth_callback` and to Claude Code's fixed `http://localhost:47823/callback` (`--callback-port 47823`), because Cognito matches the port too.
+  - It returns only to `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` (Anthropic asks for both; the callback may move), and to Claude Code's fixed `http://localhost:47823/callback` (`--callback-port 47823`), because Cognito matches the port too.
   - Its ID is a stack output (`McpClientId`).
 - **The server:** `POST /mcp` on the existing HTTP API, served by `apps/api/src/mcp.ts` (the MCP SDK's web-standard Streamable HTTP transport). It's **stateless**: a new server for each request, JSON answers, no sessions, no event stream. `GET` and `DELETE` get a 405.
 - **Open at API Gateway, checked in the Lambda:**
@@ -42,7 +42,8 @@ Cognito, our only sign-in, supports neither of the first two.
   - The first set is **read-only**: `get_profile`, `list_matches`, `list_applications`, `list_resumes`.
   - The Lambda is granted reads only and **no KMS**, so self-identification answers can't be read (0019). An infra test pins this.
   - Write tools come later, each confirmed by the person in their assistant. Submitting an application is never one of them.
-- **Audit:** one log line per tool call, with the user, tool, outcome and duration. Never values.
+- **Audit:** one log line per tool call, with the user, tool, outcome and duration, including a call the SDK refused before a tool ran (an unknown name, input that doesn't fit). Never values.
+- **Clients:** server-side and native clients only: Claude's hosted apps call from Anthropic's servers, and Claude Code from the person's machine. The open routes keep the API's CORS (the site's origin only), so a client running in a web page (such as the MCP Inspector) can't connect.
 - **Faults:** a tool that hits a fault of ours (a route that throws or answers 5xx) makes the whole reply a generic 500, logged, never its message, and API Gateway's 5xx alarm counts it. A token that can't be checked because the pool's keys can't be fetched gets a 503, never a 401, so Claude doesn't send the person back to sign in.
 - **Callers:** the routes always see an MCP caller without the web app's scope, as a real MCP token has, whichever client's token it was (dev stacks also take the tests' client).
 
