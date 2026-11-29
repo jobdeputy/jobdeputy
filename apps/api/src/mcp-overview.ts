@@ -6,6 +6,14 @@
 
 import { type CrawlWork, isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
 
+/**
+ * A search's status as the assistant is told it (get_overview, get_search), as the count reads
+ * it: one stuck reading its link past its time has stalled, not "running".
+ */
+export function searchStatus(c: CrawlWork, now: number): string {
+  return isReading(c) && !isCrawling(c, now) ? 'stalled' : c.status;
+}
+
 /** The app's pages a tool answer may link to (the web app's own paths). */
 export const PAGES = {
   search: '/search',
@@ -33,7 +41,7 @@ export interface OverviewReads {
   matches?: { jobs?: { status?: string }[]; truncated?: boolean };
   applications?: { jobs?: { status?: string }[]; nextCursor?: string };
   documents?: { documents?: { status?: string; isDefault?: boolean }[] };
-  crawls?: { crawls?: (CrawlWork & { url?: string })[] };
+  crawls?: { crawls?: (CrawlWork & { url?: string; crawlId?: string })[] };
 }
 
 /** The profile fields a form most often asks for: missing ones are worth filling. */
@@ -131,10 +139,11 @@ export function overview(
     searches: crawls
       ? {
           running,
+          // Each with its ID, for get_search.
           recent: crawls.slice(0, 3).map((c) => ({
+            crawlId: c.crawlId,
             url: c.url,
-            // As the count reads it: a search stuck reading its link has stalled, not "running".
-            status: isReading(c) && !isCrawling(c, now) ? 'stalled' : c.status,
+            status: searchStatus(c, now),
           })),
         }
       : 'unread',

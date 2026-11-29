@@ -95,7 +95,7 @@ sequenceDiagram
 
 ## Seeing the results (#122)
 
-Read-only, through the app's own routes: \`get_search\` (a search's progress, what it found and added), \`list_tailorings\` (a company's versions and the month's free runs used) and \`get_tailoring\` (one version: Résumé match per job, the résumé, and PDF and DOCX links). The links are presigned for 5 minutes by the MCP Lambda, which may read only a version's own files; the assistant passes them on as they are, and asks again for fresh ones.
+Read-only, through the app's own routes: `get_search` (a search's progress, what it found and added), `list_tailorings` (a company's versions and the month's free runs used) and `get_tailoring` (one version: Résumé match per job, the résumé, and PDF and DOCX links). The links are presigned for 5 minutes by the MCP Lambda, which may read only a version's own files; the assistant passes them on as they are, and asks again for fresh ones.
 
 ## Stored
 

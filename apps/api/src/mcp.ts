@@ -15,6 +15,7 @@ import {
   tailoringId as tailoringIdSchema,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
+import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -38,7 +39,7 @@ import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
-import { type OverviewReads, overview, type Page, pageUrl } from './mcp-overview.js';
+import { type OverviewReads, overview, type Page, pageUrl, searchStatus } from './mcp-overview.js';
 import * as profile from './profile.js';
 import * as tailoring from './tailoring.js';
 
@@ -393,14 +394,32 @@ function toolsFor(
     {
       title: 'A search’s progress',
       description:
-        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did.',
-      inputSchema: { crawlId: crawlIdSchema },
+        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `stalled`: it stopped before finishing; the person can start it again (find_jobs).',
+      inputSchema: {
+        crawlId: crawlIdSchema.describe(
+          'The search’s crawlId, as find_jobs or get_overview gives it.',
+        ),
+      },
       annotations: readOnly,
     },
     ({ crawlId }) =>
-      call('get_search', deps.crawls, 'GET /me/crawls/{crawlId}', undefined, 'search', {
-        crawlId,
-      }),
+      answer(
+        'get_search',
+        'GET /me/crawls/{crawlId}',
+        async () => {
+          const res = await deps.crawls(
+            apiEvent('GET /me/crawls/{crawlId}', asMcp, requestId, undefined, { crawlId }),
+          );
+          if (res.statusCode !== 200) return res;
+          // Stalled as get_overview says it, so the assistant never waits on one that stopped.
+          const crawl = JSON.parse(res.body) as CrawlWork;
+          return {
+            ...res,
+            body: JSON.stringify({ ...crawl, status: searchStatus(crawl, deps.now()) }),
+          };
+        },
+        'search',
+      ),
   );
   server.registerTool(
     'list_tailorings',
@@ -425,7 +444,11 @@ function toolsFor(
       title: 'A tailored résumé',
       description:
         'One tailored version (start_tailoring and list_tailorings give its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are, and call this again for fresh ones.',
-      inputSchema: { documentId: tailoringIdSchema },
+      inputSchema: {
+        documentId: tailoringIdSchema.describe(
+          'The version’s documentId, as start_tailoring (its tailoring) or list_tailorings gives it.',
+        ),
+      },
       annotations: readOnly,
     },
     ({ documentId }) =>

@@ -413,14 +413,25 @@ describe('overview (#122 review)', () => {
       {
         matches: { jobs: [] },
         crawls: {
-          crawls: [{ status: 'running', createdAt: ago(60 * 60_000), updatedAt: ago(60 * 60_000) }],
+          crawls: [
+            {
+              crawlId: 'c1',
+              status: 'running',
+              createdAt: ago(60 * 60_000),
+              updatedAt: ago(60 * 60_000),
+            },
+          ],
         },
       },
       'free',
       undefined,
       NOW,
     );
-    expect(view.searches).toMatchObject({ running: 0, recent: [{ status: 'stalled' }] });
+    // With its ID, for get_search.
+    expect(view.searches).toMatchObject({
+      running: 0,
+      recent: [{ crawlId: 'c1', status: 'stalled' }],
+    });
     expect(steps(view)[0]).toMatch(/^Find jobs/);
   });
 
@@ -807,6 +818,22 @@ describe('seeing what was started (#122)', () => {
     await rpc(d, 'tools/call', { name: 'get_tailoring', arguments: { documentId: CRAWL } });
     expect(seen[1]?.routeKey).toBe('GET /me/tailorings/{documentId}');
     expect(seen[1]?.pathParameters).toEqual({ documentId: CRAWL });
+  });
+
+  it('says a search stuck reading its link has stalled, as get_overview does', async () => {
+    const stuck = { crawlId: CRAWL, status: 'running', createdAt: '2026-01-01T00:00:00.000Z' };
+    const { d } = deps({
+      crawls: vi.fn(async () => ok(stuck)),
+      now: () => Date.parse('2026-01-02'),
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      crawlId: CRAWL,
+      status: 'stalled',
+    });
   });
 
   it('refuses an ID that isn’t one before reading anything', async () => {

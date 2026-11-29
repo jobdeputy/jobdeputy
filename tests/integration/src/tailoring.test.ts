@@ -432,7 +432,9 @@ describe('tailored résumés (deployed)', () => {
     };
     const seen = await tool('get_tailoring', { documentId: viaMcp.documentId });
     expect(seen).toMatchObject({ status: 'ready', resume: { contact: { name: 'Sam Example' } } });
-    const fromLink = new Uint8Array(await (await fetch(seen.downloads.pdf)).arrayBuffer());
+    const download = await fetch(seen.downloads.pdf);
+    expect(download.status, await download.clone().text()).toBe(200);
+    const fromLink = new Uint8Array(await download.arrayBuffer());
     expect(new TextDecoder().decode(fromLink.slice(0, 5))).toBe('%PDF-');
     const versions = await tool('list_tailorings', { companyKey: company.companyKey });
     expect(versions.tailorings.map((t: { documentId: string }) => t.documentId)).toContain(
