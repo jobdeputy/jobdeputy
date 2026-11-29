@@ -27,7 +27,12 @@ import {
   MAX_SKILLS,
   profileInput,
 } from '@jobdeputy/shared/profile';
-import { questionsInput, type SavedQuestion } from '@jobdeputy/shared/questions';
+import {
+  entryBytes,
+  QUESTIONS_MAX_BYTES,
+  questionsInput,
+  type SavedQuestion,
+} from '@jobdeputy/shared/questions';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import {
   createTailoringInput,
@@ -73,6 +78,18 @@ interface FakeDocument {
   uploadedAt?: number;
 }
 
+/** A ULID-shaped ID (Crockford's letters, as the API's), for an entry made here. */
+function fakeUlid(salt: number): string {
+  const letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  let id = '01J';
+  let seed = Date.now() + salt * 7919 + Math.floor(Math.random() * 1e6);
+  while (id.length < 26) {
+    id += letters[seed % 32];
+    seed = Math.floor(seed / 32) + Math.floor(Math.random() * 1e6);
+  }
+  return id;
+}
+
 /**
  * An in-memory stand-in for the cell's API, for the test build only (`--mode e2e`), as
  * `auth/fake.ts` stands in for Cognito. It answers the routes the screens use so far as the API
@@ -86,18 +103,6 @@ interface FakeDocument {
  * `OUTCOMES`); a file over 5 MB is refused by the form, as S3 refuses it. A link is crawled
  * one at a time (429 while one is at work), through the API's own address check (#49).
  */
-/** A ULID-shaped ID (Crockford's letters, as the API's), for an entry made here. */
-function fakeUlid(salt: number): string {
-  const letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
-  let id = '01J';
-  let seed = Date.now() + salt * 7919 + Math.floor(Math.random() * 1e6);
-  while (id.length < 26) {
-    id += letters[seed % 32];
-    seed = Math.floor(seed / 32) + Math.floor(Math.random() * 1e6);
-  }
-  return id;
-}
-
 export function createFakeApi({
   delay = 200,
   checkMs = 1500,
@@ -427,6 +432,13 @@ export function createFakeApi({
             throw new ApiError('conflict', { status: 409, code: 'conflict' });
           }
           const byId = new Map(stored.entries.map((entry) => [entry.id, entry]));
+          if (checked.data.entries.some((entry) => entry.id && !byId.has(entry.id))) {
+            throw new ApiError('invalid', { status: 400, code: 'unknown-question' });
+          }
+          const bytes = checked.data.entries.reduce((sum, entry) => sum + entryBytes(entry), 0);
+          if (bytes > QUESTIONS_MAX_BYTES) {
+            throw new ApiError('invalid', { status: 422, code: 'questions-too-large' });
+          }
           const savedAt = new Date().toISOString();
           const entries = checked.data.entries.map((entry, at): SavedQuestion => {
             const kept = entry.id ? byId.get(entry.id) : undefined;
@@ -439,6 +451,13 @@ export function createFakeApi({
               savedAt,
             };
           });
+          // Nothing changed: no new version, as the API.
+          if (
+            entries.length === stored.entries.length &&
+            entries.every((entry, at) => entry === stored.entries[at])
+          ) {
+            return stored as T;
+          }
           const next = { version: stored.version + 1, entries };
           answers.set(key, next);
           return next as T;

@@ -406,10 +406,16 @@ describe('Your questions (#119)', () => {
     expect((await within(form).findByRole('alert')).textContent).toBe(
       'Your questions changed somewhere else. They show here now: check them, then save again.',
     );
-    expect((within(form).getByLabelText('Question 1') as HTMLInputElement).value).toBe(
-      'Saved elsewhere?',
-    );
+    // What was typed is kept, beside what was saved elsewhere; nothing saved over it yet.
+    const typed = within(form)
+      .getAllByRole('textbox')
+      .filter((box) => box.tagName === 'INPUT')
+      .map((box) => (box as HTMLInputElement).value);
+    expect(typed).toEqual(['Typed here?', 'Saved elsewhere?']);
     expect((await questions(api)).entries.map((e) => e.question)).toEqual(['Saved elsewhere?']);
+    // Saved again: both kept.
+    save(form);
+    expect(await facts('Your questions')).toEqual(['Typed here?: No', 'Saved elsewhere?: Yes']);
   });
 
   it('closes without saving when nothing changed', async () => {

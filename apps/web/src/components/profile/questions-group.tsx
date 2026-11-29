@@ -1,10 +1,12 @@
 import {
   ANSWER_MAX,
+  cleanQuestion,
   entryBytes,
   MAX_QUESTIONS,
   QUESTION_MAX,
   QUESTIONS_MAX_BYTES,
   questionKey,
+  type SavedQuestion,
 } from '@jobdeputy/shared/questions';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
@@ -114,11 +116,46 @@ function rowsOf(saved: SavedQuestions): Row[] {
   }));
 }
 
-/** The rows to send: a row left wholly empty is dropped; the rest as typed, trimmed. */
+/**
+ * The rows to send: a row left wholly empty is dropped; the rest as typed, trimmed, a question
+ * without a form's marks ("(optional)", "*"), as the extension saves them.
+ */
 function entriesOf(rows: Row[]) {
   return rows
-    .map((row) => ({ ...row, question: row.question.trim(), answer: row.answer.trim() }))
+    .map((row) => ({ ...row, question: cleanQuestion(row.question), answer: row.answer.trim() }))
     .filter((row) => row.question !== '' || row.answer !== '');
+}
+
+const sameEntry = (a: SavedQuestion | undefined, b: SavedQuestion | undefined) =>
+  a !== undefined && b !== undefined && a.question === b.question && a.answer === b.answer;
+
+/**
+ * After a conflict: what was typed, taken onto what is saved now. A new row stays; a row whose
+ * saved entry nobody else changed keeps the typing; one changed elsewhere shows the newer copy;
+ * one removed elsewhere goes; one added elsewhere is added. One removed here stays removed.
+ */
+export function mergeRows(rows: Row[], opened: SavedQuestions, fresh: SavedQuestions): Row[] {
+  const was = new Map(opened.entries.map((entry) => [entry.id, entry]));
+  const now = new Map(fresh.entries.map((entry) => [entry.id, entry]));
+  const merged: Row[] = [];
+  for (const row of rows) {
+    if (!row.id) merged.push(row);
+    else {
+      const current = now.get(row.id);
+      if (!current) continue;
+      merged.push(
+        sameEntry(was.get(row.id), current)
+          ? row
+          : { key: row.key, id: current.id, question: current.question, answer: current.answer },
+      );
+    }
+  }
+  for (const entry of fresh.entries) {
+    if (!was.has(entry.id)) {
+      merged.push({ key: entry.id, id: entry.id, question: entry.question, answer: entry.answer });
+    }
+  }
+  return merged;
 }
 
 /** What would be wrong with saving these, by row, before anything is sent. */
@@ -177,8 +214,9 @@ function QuestionsForm({
   const api = useApi();
   const queries = useQueryClient();
   const [rows, setRows] = useState<Row[]>(() => rowsOf(saved));
-  // The version this form's rows were read at (a conflict reads them again).
-  const [version, setVersion] = useState(saved.version);
+  // What this form's rows were read from (a conflict reads them again).
+  const [opened, setOpened] = useState(saved);
+  const version = opened.version;
   const [errors, setErrors] = useState<RowErrors>({});
   const [refusal, setRefusal] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -188,12 +226,13 @@ function QuestionsForm({
   // The row to focus once drawn (one just added, or the one after a removed one).
   const [focusKey, setFocusKey] = useState<string | null>(null);
   useOpenAtFirstField(form);
-  useEffect(
-    () => () => {
+  useEffect(() => {
+    // Set on every mount: React's development check mounts, unmounts and mounts again.
+    here.current = true;
+    return () => {
       here.current = false;
-    },
-    [],
-  );
+    };
+  }, []);
   useEffect(() => {
     if (!focusKey) return;
     form.current?.querySelector<HTMLInputElement>(`[data-row="${focusKey}"] input`)?.focus();
@@ -236,52 +275,86 @@ function QuestionsForm({
       setRefusal(found.form);
       return;
     }
-    if (version === saved.version && unchanged(saved, entries)) {
+    if (unchanged(opened, entries)) {
       say(text.nothing);
       onCancel();
       return;
     }
     setPending(true);
+    const sent = entries.map(({ id, question, answer }) => ({
+      ...(id ? { id } : {}),
+      question,
+      answer,
+    }));
     try {
-      const next = await saveQuestions(api, {
-        version,
-        entries: entries.map(({ id, question, answer }) => ({
-          ...(id ? { id } : {}),
-          question,
-          answer,
-        })),
-      });
+      const next = await saveQuestions(api, { version, entries: sent });
       if (!here.current) return;
       queries.setQueryData(QUESTIONS_KEY, next);
       onSaved();
     } catch (error) {
       if (!here.current) return;
-      await refused(error);
+      await refused(error, entries);
     } finally {
       if (here.current) setPending(false);
     }
   }
 
+  /** What is saved now, or null if it can't be read. */
+  async function reread(): Promise<SavedQuestions | null> {
+    try {
+      const fresh = await api.request<SavedQuestions>('GET', '/me/questions');
+      if (here.current) queries.setQueryData(QUESTIONS_KEY, fresh);
+      return fresh;
+    } catch {
+      return null;
+    }
+  }
+
   /** Says why a save was refused, and what to do; changed elsewhere, shows what is saved now. */
-  async function refused(error: unknown) {
+  async function refused(error: unknown, entries: ReturnType<typeof entriesOf>) {
     const kind = error instanceof ApiError ? error.kind : 'server';
     const code = error instanceof ApiError ? error.code : undefined;
     if (kind === 'conflict' && code === 'try-again') setRefusal(errorsText.tryLater);
-    else if (kind === 'conflict') {
-      try {
-        const fresh = await api.request<SavedQuestions>('GET', '/me/questions');
-        if (!here.current) return;
-        queries.setQueryData(QUESTIONS_KEY, fresh);
-        setRows(rowsOf(fresh));
-        setVersion(fresh.version);
-        setErrors({});
-        setRefusal(text.changed);
-      } catch {
-        if (here.current) setRefusal(errorsText.saveFailed);
+    else if (kind === 'unsure') {
+      // The answer was lost: what is saved says whether it was this save.
+      const fresh = await reread();
+      if (!here.current) return;
+      const these =
+        fresh !== null &&
+        fresh.version > version &&
+        fresh.entries.length === entries.length &&
+        fresh.entries.every(
+          (entry, at) =>
+            entry.question === entries[at]?.question && entry.answer === entries[at]?.answer,
+        );
+      if (these) onSaved();
+      else setRefusal(errorsText.unknownOutcome);
+    } else if (kind === 'conflict') {
+      const fresh = await reread();
+      if (!here.current) return;
+      if (!fresh) {
+        setRefusal(errorsText.saveFailed);
+        return;
       }
+      setRows((typed) => mergeRows(typed, opened, fresh));
+      setOpened(fresh);
+      setErrors({});
+      setRefusal(text.changed);
     } else if (code === 'questions-too-large') setRefusal(text.errors.tooBig);
     else if (kind === 'signed-out') setRefusal(errorsText.signedOut);
-    else setRefusal(errorsText.saveFailed);
+    else if (kind === 'invalid' && error instanceof ApiError && error.fieldErrors.length > 0) {
+      // The API's own checks, put on the rows they name (`entries.N.question`).
+      const found: RowErrors = {};
+      for (const { path, message } of error.fieldErrors) {
+        const [, at, field] = path.split('.');
+        const row = entries[Number(at)];
+        if (row && (field === 'question' || field === 'answer')) {
+          found[row.key] = { ...found[row.key], [field]: message };
+        }
+      }
+      setErrors(found);
+      setRefusal(Object.keys(found).length > 0 ? null : errorsText.saveFailed);
+    } else setRefusal(errorsText.saveFailed);
   }
 
   return (
