@@ -10,6 +10,7 @@ import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
 import {
   AccountRepository,
   AiKeyRepository,
+  AnswerDraftsRepository,
   DocumentRepository,
   documentClient,
   isHidden,
@@ -398,14 +399,17 @@ function defaultDeps(): TailoringWorkerDeps {
     const res = await s3.send(new GetObjectCommand({ Bucket, Key: key }));
     return (await res.Body?.transformToString('utf8')) ?? '';
   };
+  const tables = {
+    documents: DOCUMENTS_TABLE_NAME,
+    usage: USAGE_TABLE_NAME,
+    audit: AUDIT_TABLE_NAME,
+    jobs: JOBS_TABLE_NAME,
+  };
+  const runs = new TailoringRepository(client, tables);
   return {
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
-    runs: new TailoringRepository(client, {
-      documents: DOCUMENTS_TABLE_NAME,
-      usage: USAGE_TABLE_NAME,
-      audit: AUDIT_TABLE_NAME,
-      jobs: JOBS_TABLE_NAME,
-    }),
+    runs,
+    answers: new AnswerDraftsRepository(client, tables, runs),
     documents: new DocumentRepository(client, DOCUMENTS_TABLE_NAME),
     jobs: new JobRepository(client, JOBS_TABLE_NAME),
     profile: async (userId) => {

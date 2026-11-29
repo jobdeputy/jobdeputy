@@ -40,13 +40,11 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
   // Never stored so by the API (at least one question): nothing to draft.
   if (questions.length === 0) return fail(run, deps, 'stopped');
 
-  // The job: the posting as the page showed it, or the one in the list (open and shown).
-  const listed = doc.posting
-    ? undefined
-    : (await deps.jobs.getMany(userId, [jobId])).find(
-        (j) => j.closedAt === undefined && !isHidden(j),
-      );
-  if (!doc.posting && !listed) return fail(run, deps, 'no_jobs');
+  // The job: the one in the list (open and shown), else the posting as the page showed it.
+  const listed = (await deps.jobs.getMany(userId, [jobId])).find(
+    (j) => j.closedAt === undefined && !isHidden(j),
+  );
+  if (!listed && !doc.posting) return fail(run, deps, 'no_jobs');
   const companyName = doc.companyName?.trim() || listed?.companyName?.trim() || undefined;
   if (!companyName) return fail(run, deps, 'no_company');
 
@@ -65,9 +63,10 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
     resume = structuring.resume;
   }
 
-  // 2. The job: a listed one's keywords (once per description and prompt); a posting has none.
+  // 2. The job: a listed one with its description, and its keywords (once per description and
+  // prompt); otherwise the page's text, without keywords.
   let job: { title: string; description: string; keywords: JobKeyword[] };
-  if (listed) {
+  if (listed?.description?.trim()) {
     const keywords = await jobKeywords(run, deps, [listed], model, calls);
     if (typeof keywords === 'string') return fail(run, deps, keywords);
     job = {
@@ -77,7 +76,7 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
     };
   } else {
     job = {
-      title: doc.posting?.title ?? '',
+      title: listed?.title ?? doc.posting?.title ?? '',
       description: doc.posting?.description ?? '',
       keywords: [],
     };
@@ -92,6 +91,8 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
         evidence: profile.skills,
         job,
         questions,
+        // The person's saved answers (#119) as their voice: with the extension's slice C, which
+        // reads them already; the task takes them when given.
         voice: [],
       },
       model,
@@ -110,11 +111,20 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
       ),
     });
   }
+  // Every answer checked out dishonest or empty: nothing to fill, and the person is told why.
+  if (Object.values(run3.answers).every((a) => a === null)) {
+    return fail(run, deps, 'no_honest_draft', {
+      issueKinds: issueKinds(
+        run3.attempts.map((a) => ({ issues: Object.values(a.issues).flat() })),
+      ),
+    });
+  }
   // Kept once before the run ends: a retry from here ends it with them (no model call), and a
   // duplicate delivery whose answers come second stops here.
   run.stage = 'files';
-  if (!(await deps.runs.saveAnswers(userId, doc.documentId, run3.answers, run3.status))) {
+  if (!(await deps.answers.save(userId, doc.documentId, run3.answers, run3.status))) {
     return 'skipped';
   }
+  run.doc = { ...doc, answers: run3.answers, answersResult: run3.status };
   return endAnswers(run, deps, { status: 'ready' });
 }

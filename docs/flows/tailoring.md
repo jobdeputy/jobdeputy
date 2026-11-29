@@ -183,10 +183,10 @@ sequenceDiagram
   X->>A: POST /me/answer-drafts {jobId, posting (as the page shows it), questions, aiSource?}
   A->>DB: AI setting, default résumé, the job (in the list: open and shown?)
   A->>DB: a listed job's company versions: the newest ready one made from the default → resumeDocumentId
-  A->>DB: TransactWrite: run queued (questions; the posting only when not in the list) + audit + ANSWERS#jobId lock + AIWEEK# and MONTH# platformRunIds (platform only)
-  A-->>X: 202 {answerDrafts: queued} (or 429 ai_runs / 409 answers_busy / 422 no_resume)
+  A->>DB: TransactWrite: run queued (questions, the page's posting) + audit + ANSWERS#jobId lock + DAY# answerDrafts + AIWEEK# and MONTH# platformRunIds (platform only)
+  A-->>X: 202 {answerDrafts: queued} (or 429 ai_runs or answer_drafts_daily, with Retry-After / 409 answers_busy / 422 no_resume)
   Note over DB,W: documents stream → Pipe → queue (as a résumé)
-  W->>DB: claim; the job from the list, else the stored posting
+  W->>DB: claim; the job from the list (open and shown), else the stored posting
   alt resumeDocumentId still ready
     W->>W: its resume.json (S3)
   else
@@ -203,10 +203,11 @@ sequenceDiagram
 ```
 
 - **Calls:** at most 5, as tailoring (structure 1, keywords 1, drafts 3). A retry after the drafts' calls starts over within what is left (the calls are counted per run, never per delivery).
-- **Which job:** a job in the person's list (open and shown) uses what JobDeputy holds: its title, description, and keywords. Any other Greenhouse posting uses the page's own title and description, kept on the run (`posting`), without keywords: the honesty checks then refuse only what the résumé cannot show.
+- **Which job:** a job in the person's list (open and shown) with a description uses what JobDeputy holds: its title, description, and keywords. Any other Greenhouse posting, or a listed job without its description yet, uses the page's own description, kept on the run (`posting`, as much as the task reads), without keywords: the honesty checks then refuse only what the résumé cannot show.
+- **Limits:** a platform run is one free AI run of the week and the month (tiered); every run, whatever its source, counts in the day's 50 (`DAY#` `answerDrafts`), so no key can flood the shared tailoring queue.
 - **Which résumé:** as a letter's: the company's newest ready tailored version made from today's default, else the base.
 - **What comes back:** each question's checked draft, or null (no honest answer, a dropped question, or past the 6 one run drafts). `result` is `ok` when every question was settled (a checked draft, or the model's honest null) and `partial` when one ran out of tries or was never drafted, so `ok` does not mean every field has a draft. The answers are kept on the run before it ends (`saveAnswers`), so a retry ends it without a model call; the page's posting text is dropped when it ends, and the run itself is deleted a month on (DynamoDB TTL). Nothing is saved to the person's own answers: the extension's "Save N new answers" (#119) does that only after they submit.
-- **Failures** use tailoring's codes, worded for answers (`ANSWER_DRAFT_ERRORS`). A run that made no model call gives its free AI run back to the week and the month.
+- **Failures** use tailoring's codes, worded for answers (`ANSWER_DRAFT_ERRORS`); every answer null is `no_honest_draft`. A run that made no model call gives its free AI run back to the week and month it was counted in (`aiRun`). A run whose answers were kept ends ready with them, even when its last attempt fails after.
 
 ## In the app (PR C)
 

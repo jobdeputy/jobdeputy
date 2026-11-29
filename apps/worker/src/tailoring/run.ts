@@ -7,7 +7,7 @@ import type {
   StructuredCache,
   TailoringRepository,
 } from '@jobdeputy/db';
-import { runLock } from '@jobdeputy/db';
+import { type AnswerDraftsRepository, runLock } from '@jobdeputy/db';
 import {
   extractJobKeywords,
   jobKeywordsTask,
@@ -74,9 +74,9 @@ export interface TailoringWorkerDeps {
     | 'listLetters'
     | 'deleteVersions'
     | 'claimForPruning'
-    | 'endAnswers'
-    | 'saveAnswers'
   >;
+  /** #160: answer-drafting runs (kept answers, the end). */
+  answers: Pick<AnswerDraftsRepository, 'save' | 'end'>;
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;
   documents: Pick<DocumentRepository, 'get' | 'saveStructured'>;
@@ -189,8 +189,16 @@ export async function fail(
   error: TailoringError,
   logged?: RunEndedExtra,
 ): Promise<TailoringOutcome> {
-  // #160: a drafting run ends its own way (its AI run given back to the week and month).
-  if (run.doc.kind === 'answers') return endAnswers(run, deps, { status: 'failed', error }, logged);
+  // #160: a drafting run ends its own way (its AI run given back to the week and month); one
+  // whose answers were kept ends ready with them, whatever stopped it after.
+  if (run.doc.kind === 'answers') {
+    return endAnswers(
+      run,
+      deps,
+      run.doc.answers ? { status: 'ready' } : { status: 'failed', error },
+      logged,
+    );
+  }
   const summary = letter(run)
     ? `Cover letter not written: ${COVER_LETTER_ERRORS[error]}`
     : `Tailored résumé not made: ${TAILORING_ERRORS[error]}`;
@@ -213,10 +221,11 @@ export async function endAnswers(
 ): Promise<TailoringOutcome> {
   const { doc } = run;
   const ready = outcome.status === 'ready';
-  const ended = await deps.runs.endAnswers({
+  const ended = await deps.answers.end({
     userId: doc.userId,
     documentId: doc.documentId,
     jobId: doc.jobIds[0] as string,
+    ...(doc.aiRun ? { aiRun: doc.aiRun } : {}),
     outcome: ready ? outcome : { ...outcome, giveBack: doc.platformRun && run.calls === 0 },
     audit: {
       table: deps.auditTable,

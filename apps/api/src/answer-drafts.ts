@@ -1,5 +1,6 @@
 import {
   AiRunAllowanceError,
+  AnswerDraftsDailyError,
   type GeneratedDocument,
   isHidden,
   madeFromCurrentBase,
@@ -8,16 +9,19 @@ import {
 import {
   type AiSource,
   ANSWER_DRAFT_ERRORS,
+  ANSWER_DRAFTS_PER_DAY,
+  ANSWER_POSTING_KEPT_CHARS,
   createAnswerDraftsInput,
   type HttpResponse,
-  isoWeek,
   isTailoringStale,
   json,
+  nextIsoWeekStart,
+  nextUtcMidnight,
+  nextUtcMonthStart,
   parseJsonBody,
   problem,
   TAILORING_STALE_MS,
   tailoringId,
-  utcMonth,
   validationProblem,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
@@ -87,7 +91,7 @@ async function request(
   const from = tailored.find((v) => v.status === 'ready' && madeFromCurrentBase(v, base));
   const documentId = deps.newId();
   try {
-    const doc = await deps.runs.requestAnswers(
+    const doc = await deps.answers.request(
       {
         userId,
         documentId,
@@ -100,8 +104,9 @@ async function request(
         ...(from ? { resumeDocumentId: from.documentId } : {}),
         aiSource: source,
         platformRun: source === 'platform',
-        // Not in the list: the posting the drafts are written for.
-        ...(listed ? {} : { posting: { title, description: posting.description } }),
+        // The page's text, as much as the task reads: the drafts' job when it isn't in the list,
+        // or the list's job has no description yet. Dropped when the run ends.
+        posting: { title, description: posting.description.slice(0, ANSWER_POSTING_KEPT_CHARS) },
         questions,
       },
       deps.audit(
@@ -110,6 +115,7 @@ async function request(
         `Answers asked for ${title} at ${companyName}`,
       ),
       {
+        perDay: ANSWER_DRAFTS_PER_DAY,
         perWeek: limits.platformRunsPerWeek,
         perMonth: limits.platformRunsPerMonth,
         staleMs: TAILORING_STALE_MS,
@@ -119,17 +125,29 @@ async function request(
   } catch (error) {
     if (error instanceof AiRunAllowanceError) {
       const now = deps.now();
-      return problem(429, 'No free AI runs left', {
-        detail:
-          error.period === 'week'
-            ? 'Your free AI runs for this week are used. Add your own AI key in Settings, or try again next week.'
-            : 'Your free AI runs for this month are used. Add your own AI key in Settings, or try again next month.',
-        code: 'ai_runs',
-        period: error.period,
-        week: isoWeek(now),
-        month: utcMonth(now),
-        requestId,
-      });
+      const next = error.period === 'week' ? nextIsoWeekStart(now) : nextUtcMonthStart(now);
+      return retryAfter(
+        problem(429, 'No free AI runs left', {
+          detail: `Your free AI runs for this ${error.period} are used. Add your own AI key in Settings, or try again from ${next.toISOString()}.`,
+          code: 'ai_runs',
+          period: error.period,
+          requestId,
+        }),
+        next,
+        now,
+      );
+    }
+    if (error instanceof AnswerDraftsDailyError) {
+      const now = deps.now();
+      return retryAfter(
+        problem(429, 'No more drafts today', {
+          detail: `You've drafted answers ${ANSWER_DRAFTS_PER_DAY} times today. Try again tomorrow (UTC).`,
+          code: 'answer_drafts_daily',
+          requestId,
+        }),
+        nextUtcMidnight(now),
+        now,
+      );
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already drafting', {
@@ -140,6 +158,11 @@ async function request(
     }
     throw error;
   }
+}
+
+function retryAfter(res: HttpResponse, next: Date, now: Date): HttpResponse {
+  const seconds = Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 1000));
+  return { ...res, headers: { ...res.headers, 'retry-after': String(seconds) } };
 }
 
 /** The drafting routes; undefined for any other route. */

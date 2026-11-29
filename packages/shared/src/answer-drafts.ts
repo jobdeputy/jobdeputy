@@ -18,6 +18,10 @@ export const ANSWER_DRAFT_QUESTIONS_MAX = 20;
 export const ANSWER_QUESTION_CHARS = 1_000;
 export const ANSWER_FIELD_ID_CHARS = 200;
 export const ANSWER_POSTING_CHARS = 20_000;
+/** The posting's description a run keeps: as much as the task reads (its ANSWER_DESCRIPTION_CHARS). */
+export const ANSWER_POSTING_KEPT_CHARS = 6_000;
+/** Drafting runs a day, whatever the AI source: a guard for the shared tailoring queue. */
+export const ANSWER_DRAFTS_PER_DAY = 50;
 
 export const answerDraftQuestion = z.strictObject({
   /**
@@ -59,5 +63,5 @@ export const ANSWER_DRAFT_ERRORS: Record<TailoringError, string> = {
   ...TAILORING_ERRORS,
   no_jobs: 'There was no job to draft answers for.',
   no_honest_draft:
-    'Every draft said something your résumé does not show, so none was kept. Answer these yourself.',
+    'No answer could be drafted honestly from your résumé, so none was kept. Answer these yourself.',
 };

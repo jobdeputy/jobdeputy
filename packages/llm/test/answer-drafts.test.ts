@@ -1,8 +1,10 @@
 import type { JobKeyword, StructuredResume } from '@jobdeputy/shared';
+import { ANSWER_POSTING_KEPT_CHARS } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import type { LetterContext } from '../src/letter-checks.js';
 import { stubSource } from '../src/stub-model.js';
 import {
+  ANSWER_DESCRIPTION_CHARS,
   ANSWER_DRAFTS_MAX_ITERATIONS,
   answerDraftsOutput,
   answerDraftsTask,
@@ -316,5 +318,11 @@ describe('writeAnswerDrafts (#160)', () => {
     const { source } = perCall([reply([...answers, { id: 'q1', answer: null }])]);
     const run = await writeAnswerDrafts({ ...context, questions: eight, voice: [] }, source);
     expect(run.attempts[0]?.result.status).toBe('ok');
+  });
+});
+
+describe('the posting a drafting run keeps (#160)', () => {
+  it('is as long as the task reads of a description', () => {
+    expect(ANSWER_POSTING_KEPT_CHARS).toBe(ANSWER_DESCRIPTION_CHARS);
   });
 });

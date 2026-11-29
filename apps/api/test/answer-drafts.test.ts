@@ -1,5 +1,6 @@
 import {
   AiRunAllowanceError,
+  AnswerDraftsDailyError,
   type Document,
   type GeneratedDocument,
   type JobSummaryItem,
@@ -71,16 +72,19 @@ function draft(over: Partial<GeneratedDocument> = {}): GeneratedDocument {
 function setup(over: Partial<TailoringDeps> = {}) {
   const runs = {
     request: vi.fn(),
-    requestAnswers: vi.fn(async (...[doc]: Parameters<TailoringDeps['runs']['requestAnswers']>) =>
-      draft({ ...doc }),
-    ),
     list: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     listLetters: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     get: vi.fn(async (): Promise<GeneratedDocument | undefined> => undefined),
     platformRunsUsed: vi.fn(async () => 0),
   };
+  const answers = {
+    request: vi.fn(async (...[doc]: Parameters<TailoringDeps['answers']['request']>) =>
+      draft({ ...doc }),
+    ),
+  };
   const deps = {
     runs,
+    answers,
     documents: {
       list: vi.fn(async () => [
         {
@@ -106,15 +110,15 @@ function setup(over: Partial<TailoringDeps> = {}) {
     audit: (name: string, entity: unknown, summaryText: string) => ({ name, entity, summaryText }),
     ...over,
   } as unknown as TailoringDeps;
-  return { deps, runs };
+  return { deps, runs, answers };
 }
 
 describe('POST /me/answer-drafts (#160)', () => {
   it('asks for drafts of a posting not in the list, as one free AI run, with the posting kept', async () => {
-    const { deps, runs } = setup();
+    const { deps, runs, answers } = setup();
     const res = await route(post(BODY), deps);
     expect(res.statusCode).toBe(202);
-    const [doc, , limits] = runs.requestAnswers.mock.calls[0] ?? [];
+    const [doc, , limits] = answers.request.mock.calls[0] ?? [];
     expect(doc).toMatchObject({
       kind: 'answers',
       jobIds: [JOB],
@@ -125,6 +129,7 @@ describe('POST /me/answer-drafts (#160)', () => {
       questions: BODY.questions,
     });
     expect(limits).toEqual({
+      perDay: 50,
       perWeek: DEFAULT_CRAWL_LIMITS.platformRunsPerWeek,
       perMonth: DEFAULT_CRAWL_LIMITS.platformRunsPerMonth,
       staleMs: TAILORING_STALE_MS,
@@ -140,7 +145,7 @@ describe('POST /me/answer-drafts (#160)', () => {
       baseDocumentId: BASE,
       tailoring: { calls: 1, attempts: 1, baseETag: 'e' },
     });
-    const { deps, runs } = setup({
+    const { deps, runs, answers } = setup({
       jobs: {
         getSummaries: vi.fn(async () => [
           {
@@ -154,29 +159,49 @@ describe('POST /me/answer-drafts (#160)', () => {
     });
     runs.list.mockResolvedValueOnce([tailored]);
     await route(post(BODY), deps);
-    const [doc] = runs.requestAnswers.mock.calls[0] ?? [];
+    const [doc] = answers.request.mock.calls[0] ?? [];
     expect(doc).toMatchObject({
       companyKey: 'greenhouse:dis',
       title: 'Answers for ML Engineer at Discord Inc',
     });
-    expect(doc && 'posting' in doc).toBe(false);
+    // The page's text is kept too: the list's job may have no description yet.
+    expect(doc?.posting).toEqual({ title: 'ML Engineer', description: BODY.posting.description });
   });
 
   it('says when the free AI runs are used, a run is under way, or there is no résumé', async () => {
     const week = setup();
-    week.runs.requestAnswers.mockRejectedValueOnce(new AiRunAllowanceError('week'));
+    week.answers.request.mockRejectedValueOnce(new AiRunAllowanceError('week'));
     const used = await route(post(BODY), week.deps);
     expect(used.statusCode).toBe(429);
     expect(JSON.parse(used.body)).toMatchObject({ code: 'ai_runs', period: 'week' });
+    // 2026-11-29 is a Sunday: the next ISO week starts at midnight, 18 hours on.
+    expect(used.headers?.['retry-after']).toBe(String(18 * 60 * 60));
+
+    const day = setup();
+    day.answers.request.mockRejectedValueOnce(new AnswerDraftsDailyError());
+    const today = await route(post(BODY), day.deps);
+    expect(today.statusCode).toBe(429);
+    expect(JSON.parse(today.body).code).toBe('answer_drafts_daily');
+    expect(today.headers?.['retry-after']).toBe(String(18 * 60 * 60));
 
     const busy = setup();
-    busy.runs.requestAnswers.mockRejectedValueOnce(new TailoringBusyError(DOC));
+    busy.answers.request.mockRejectedValueOnce(new TailoringBusyError(DOC));
     expect(JSON.parse((await route(post(BODY), busy.deps)).body).code).toBe('answers_busy');
 
     const none = setup({ documents: { list: vi.fn(async () => []) } } as Partial<TailoringDeps>);
     const res = await route(post(BODY), none.deps);
     expect(res.statusCode).toBe(422);
     expect(JSON.parse(res.body).code).toBe('no_resume');
+  });
+
+  it('keeps only as much of the posting as the task reads, and field IDs as the page has them', async () => {
+    const { deps, answers } = setup();
+    const long = { ...BODY.posting, description: 'x'.repeat(20_000) };
+    const questions = [{ id: ' question_7', question: 'Why?' }];
+    expect((await route(post({ ...BODY, posting: long, questions }), deps)).statusCode).toBe(202);
+    const [doc] = answers.request.mock.calls[0] ?? [];
+    expect(doc?.posting?.description).toHaveLength(6_000);
+    expect(doc?.questions?.[0]?.id).toBe(' question_7');
   });
 
   it('refuses a question asked twice, and more than 20', async () => {
@@ -193,7 +218,7 @@ describe('POST /me/answer-drafts (#160)', () => {
 
 describe('GET /me/answer-drafts/{documentId} (#160)', () => {
   it('gives the drafts once ready, and only for a drafting run', async () => {
-    const { deps, runs } = setup();
+    const { deps, runs, answers } = setup();
     runs.get.mockResolvedValueOnce(
       draft({
         status: 'ready',
@@ -212,7 +237,7 @@ describe('GET /me/answer-drafts/{documentId} (#160)', () => {
   });
 
   it('says a run that went quiet has stopped', async () => {
-    const { deps, runs } = setup();
+    const { deps, runs, answers } = setup();
     runs.get.mockResolvedValueOnce(
       draft({
         status: 'processing',
