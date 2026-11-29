@@ -467,6 +467,10 @@ async function uploadResume(page: Page, name: string, stage: string) {
 /** #124: tailored once (so its sections exist), then the résumé's Edit on Résumés. */
 async function toResumesEdit(page: Page) {
   await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
+  // #121: the job's sheet is modal; close it to reach the page's own links.
+  const sheet = page.getByRole('dialog');
+  await sheet.getByRole('button', { name: /Close|Back to Matches/ }).click();
+  await sheet.waitFor({ state: 'detached' });
   await page
     .getByRole('navigation', { name: 'Primary' })
     .getByRole('link', { name: 'Résumés' })
