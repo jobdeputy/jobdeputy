@@ -1,4 +1,4 @@
-import { ANSWER_MAX, QUESTION_MAX, questionKey } from '@jobdeputy/shared/questions';
+import { ANSWER_MAX, cleanQuestion, QUESTION_MAX, questionKey } from '@jobdeputy/shared/questions';
 import { savable } from './answers.ts';
 import { chosenText } from './dom.ts';
 import { scan } from './fill.ts';
@@ -27,7 +27,8 @@ export function collectNewAnswers(form: ParentNode): NewAnswer[] {
     const [element] = field.elements;
     if (!element) continue;
     const question = field.label.trim();
-    if (!question || question.length > QUESTION_MAX) continue;
+    // Measured as the API keeps it (without a form's marks).
+    if (!question || cleanQuestion(question).length > QUESTION_MAX) continue;
     if (!savable({ id: field.key, label: question, kind: field.kind })) continue;
     const answer = (
       field.kind === 'choice' ? chosenText(element as HTMLInputElement) : element.value

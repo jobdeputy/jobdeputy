@@ -64,6 +64,7 @@ export function ConfirmPanel({
   trusted?: (event: MouseEvent<HTMLButtonElement>) => boolean;
 }) {
   const [shown, setShown] = useState(true);
+  const [markHidden, setMarkHidden] = useState(false);
   const [busy, setBusy] = useState(false);
   const [application, setApplication] = useState<Application | null>(null);
   /** The last step that failed, to try again: the read, or the record. */
@@ -146,7 +147,7 @@ export function ConfirmPanel({
         </p>
       )}
 
-      {state === 'ask' && (
+      {state === 'ask' && !markHidden && (
         <div className="grid gap-2">
           <button
             type="button"
@@ -159,7 +160,8 @@ export function ConfirmPanel({
           <button
             type="button"
             className={`${quiet} justify-self-center`}
-            onClick={() => setShown(false)}
+            // With answers to save below, Not now hides only this question.
+            onClick={() => (answers ? setMarkHidden(true) : setShown(false))}
           >
             {text.notNow}
           </button>

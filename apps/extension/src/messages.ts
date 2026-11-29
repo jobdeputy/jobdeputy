@@ -1,5 +1,5 @@
 import type { AutoApplyAnswer, ExtensionHello } from '@jobdeputy/shared/extension';
-import { ANSWER_MAX, QUESTION_MAX } from '@jobdeputy/shared/questions';
+import { ANSWER_MAX, cleanQuestion, QUESTION_MAX } from '@jobdeputy/shared/questions';
 import type { ApiResult } from './api.ts';
 import type { AuthStatus, SignInOutcome } from './auth/session.ts';
 import type { FillData } from './fill/data.ts';
@@ -83,9 +83,12 @@ const CONTENT_TYPES = new Set([
   'new-answers',
 ]);
 
-/** A string a save could keep (the API's limits, with room for marks it removes). */
-const fits = (value: unknown, max: number) =>
-  typeof value === 'string' && value.length > 0 && value.length <= max;
+/** A string a save could keep (the API's limits; a question as kept, without its marks). */
+const fits = (value: unknown, max: number, question = false) =>
+  typeof value === 'string' &&
+  value.length > 0 &&
+  value.length <= max * 2 &&
+  (question ? cleanQuestion(value) : value).length <= max;
 
 export function isContentRequest(value: unknown): value is ContentRequest {
   if (typeof value !== 'object' || value === null) return false;
@@ -101,7 +104,7 @@ export function isContentRequest(value: unknown): value is ContentRequest {
           typeof answer === 'object' &&
           answer !== null &&
           Object.keys(answer).length === 2 &&
-          fits((answer as NewAnswer).question, QUESTION_MAX) &&
+          fits((answer as NewAnswer).question, QUESTION_MAX, true) &&
           fits((answer as NewAnswer).answer, ANSWER_MAX),
       )
     );
@@ -112,7 +115,7 @@ export function isContentRequest(value: unknown): value is ContentRequest {
       Array.isArray(message.questions) &&
       message.questions.length > 0 &&
       message.questions.length <= MAX_NEW_ANSWERS &&
-      message.questions.every((question) => fits(question, QUESTION_MAX))
+      message.questions.every((question) => fits(question, QUESTION_MAX, true))
     );
   }
   return typeof message.type === 'string' && CONTENT_TYPES.has(message.type) && keys === 1;

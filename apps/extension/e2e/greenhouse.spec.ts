@@ -409,13 +409,32 @@ test('after a submit, the confirmation page offers to save the person’s own an
     await tab.goto(POSTING);
     const form = tab.getByRole('region', { name: 'JobDeputy' });
     await expect(form.getByRole('button', { name: 'Fill this application' })).toBeVisible();
-    // A question no rule names, answered by the person; then the form is sent.
+    // A question no rule names, answered by the person; then their own click sends the form (its
+    // other required questions let go here: their choices have no options before its scripts).
     await tab.locator('#question_39226991002').fill('A quiet room, please.');
-    await tab.evaluate(() =>
-      document
-        .getElementById('application-form')
-        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    await tab.evaluate(() => {
+      for (const field of document.querySelectorAll('[required]'))
+        field.removeAttribute('required');
+    });
+    await context.route('https://job-boards.greenhouse.io/acme/jobs/8940982002**', (route) =>
+      route.fulfill({ body: page('<p>Sending…</p>'), contentType: 'text/html' }),
     );
+    await tab.getByRole('button', { name: 'Submit application' }).click();
+    // The worker has them before the confirmation page asks.
+    const [worker] = context.serviceWorkers();
+    await expect
+      .poll(async () =>
+        worker?.evaluate(async () =>
+          Object.keys(
+            await (
+              globalThis as unknown as {
+                chrome: { storage: { session: { get(k: null): Promise<object> } } };
+              }
+            ).chrome.storage.session.get(null),
+          ),
+        ),
+      )
+      .toContainEqual(expect.stringMatching(/^newAnswers:/));
     await tab.goto(CONFIRMATION);
     const panel = tab.getByRole('region', { name: 'JobDeputy' });
     await expect(panel.getByText('Save 1 new answer to your profile?')).toBeVisible();

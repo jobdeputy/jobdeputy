@@ -134,6 +134,8 @@ export const copy = {
     signedOut: 'Sign in from the JobDeputy button in your toolbar to save these.',
     offline: 'Couldn’t reach JobDeputy. Check your connection and try again.',
     failed: 'Couldn’t save your answers. Try again.',
+    expired: 'These answers are no longer kept. Submit a form again to save its answers.',
+    readFailed: 'Couldn’t check which of your answers are new. Try again.',
     retry: 'Try again',
   },
 };

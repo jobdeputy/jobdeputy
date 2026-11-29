@@ -3,6 +3,7 @@ import { join } from 'node:path';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '../src/api.ts';
+import { ConfirmPanel } from '../src/greenhouse/confirm.tsx';
 import { collectNewAnswers } from '../src/greenhouse/new-answers.ts';
 import { NewAnswersSection } from '../src/greenhouse/new-answers-section.tsx';
 import { isContentRequest } from '../src/messages.ts';
@@ -31,6 +32,12 @@ describe('the questions the person answered themselves, as the form is submitted
         <label for="question_5">What is your notice period?</label><input id="question_5" value="2 weeks">
         <label for="question_6">Anything else?</label><input id="question_6" value="">
         <label for="question_7">Tell us about a project you’re proud of</label><textarea id="question_7">A crawler</textarea>
+        <label for="question_8">What is your gender?</label><input id="question_8" value="Female">
+        <label for="question_9">Are you a protected veteran?</label><input id="question_9" value="No">
+        <label for="school--0">School</label><input id="school--0" value="State U">
+        <label for="start-year--0">Start date year</label><input id="start-year--0" value="2014">
+        <label for="candidate-location">Location (City)</label><input id="candidate-location" value="Austin">
+        <label for="question_10">Enter the security code</label><input id="question_10" value="83920">
       `),
     );
     expect(found).toEqual([
@@ -108,6 +115,21 @@ describe('kept for the confirmation page, then saved (#119)', () => {
     expect(await answers.read(posting)).toEqual({ state: 'none' });
   });
 
+  it('says they are kept no longer, rather than failing again and again', async () => {
+    const { answers, later, answer } = setup();
+    await answers.keep(posting, form1);
+    later(PENDING_MS + 1);
+    expect(await answers.save(posting, ['Favourite language?'])).toEqual({ state: 'expired' });
+    expect(answer).not.toHaveBeenCalled();
+  });
+
+  it('says it can’t tell which are new when the saved ones read oddly', async () => {
+    const { answers, get } = setup();
+    await answers.keep(posting, form1);
+    get.mockResolvedValueOnce({ ok: true, body: null } as never);
+    expect(await answers.read(posting)).toEqual({ state: 'failed' });
+  });
+
   it('forgets them after a while, and offers nothing when all are saved', async () => {
     const one = setup();
     await one.answers.keep(posting, form1);
@@ -150,6 +172,19 @@ describe('Save N new answers, on the confirmation page (#119)', () => {
     expect(save).toHaveBeenCalledWith(['Favourite language?']);
   });
 
+  it('says why it can’t tell which are new, and asks again on Try again', async () => {
+    const read = vi
+      .fn()
+      .mockResolvedValueOnce({ state: 'signed-out' })
+      .mockResolvedValueOnce(ready);
+    render(<NewAnswersSection trusted={() => true} read={read} save={vi.fn()} />);
+    expect(
+      await screen.findByText('Sign in from the JobDeputy button in your toolbar to save these.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText('Save 2 new answers to your profile?')).toBeTruthy();
+  });
+
   it('never saves on a click the page made, and shows nothing when none are new', async () => {
     const save = vi.fn(async () => ({ state: 'saved' as const, saved: 2 }));
     render(<NewAnswersSection trusted={() => false} read={async () => ready} save={save} />);
@@ -174,5 +209,28 @@ describe('typed answers stay in memory only (#119, decision 0020)', () => {
     expect(readFileSync(join(root, 'src/new-answers.ts'), 'utf8')).not.toMatch(
       /storage\.local|localStorage/,
     );
+  });
+});
+
+describe('Mark as applied and Save answers together (#119)', () => {
+  it('Not now hides only Mark as applied, keeping the answers to save', async () => {
+    render(
+      <ConfirmPanel
+        trusted={() => true}
+        read={async () => ({ state: 'ask', title: 'SRE', companyName: 'Acme' })}
+        record={async () => null}
+        answers={{
+          read: async () => ({
+            state: 'ready',
+            answers: [{ question: 'Favourite language?', answer: 'TS' }],
+          }),
+          save: async () => null,
+          trusted: () => true,
+        }}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
+    expect(screen.queryByRole('button', { name: 'Mark as applied' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Save 1 answer' })).toBeTruthy();
   });
 });

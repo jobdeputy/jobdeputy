@@ -203,6 +203,8 @@ export default defineContentScript({
       'submit',
       (event) => {
         const form = event.target;
+        // The person's own submit only: a page's script can't make answers wait to be saved.
+        if (!event.isTrusted) return;
         if (!(form instanceof HTMLFormElement) || on === null || on.startsWith('confirm:')) return;
         if (form !== onForm && form !== findForm()) return;
         void ask({ type: 'form-answers', answers: collectNewAnswers(form) });

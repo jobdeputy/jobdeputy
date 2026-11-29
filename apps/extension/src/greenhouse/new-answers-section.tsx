@@ -29,24 +29,51 @@ export function NewAnswersSection({
   const [result, setResult] = useState<SaveAnswersResult | null>(null);
   const [hidden, setHidden] = useState(false);
 
+  const [reading, setReading] = useState(0);
   useEffect(() => {
     let current = true;
+    // `reading` asks again (Try again after a failed read).
+    void reading;
     read().then(
       (state) => {
         if (!current) return;
-        setFound(state);
+        setFound(state ?? { state: 'failed' });
         if (state?.state === 'ready') setTicked(new Set(state.answers.map((a) => a.question)));
       },
       () => {
-        if (current) setFound(null);
+        if (current) setFound({ state: 'failed' });
       },
     );
     return () => {
       current = false;
     };
-  }, [read]);
+  }, [read, reading]);
 
-  if (hidden || found?.state !== 'ready') return null;
+  if (hidden || !found || found.state === 'none') return null;
+  if (found.state !== 'ready') {
+    // Couldn't say which are new: said, with Try again (never dropped without a word).
+    return (
+      <div className="grid gap-2 border-t border-border pt-3">
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {found.state === 'signed-out'
+            ? text.signedOut
+            : found.state === 'offline'
+              ? text.offline
+              : text.readFailed}
+        </p>
+        <button
+          type="button"
+          className={`${quiet} justify-self-start`}
+          onClick={() => {
+            setFound(null);
+            setReading((count) => count + 1);
+          }}
+        >
+          {text.retry}
+        </button>
+      </div>
+    );
+  }
   const answers = found.answers;
   const chosen = answers.filter((answer) => ticked.has(answer.question));
 
@@ -62,7 +89,7 @@ export function NewAnswersSection({
     }
   }
 
-  const done = result?.state === 'saved' || result?.state === 'full';
+  const done = result?.state === 'saved' || result?.state === 'full' || result?.state === 'expired';
   const problem = result && !done;
   return (
     <fieldset

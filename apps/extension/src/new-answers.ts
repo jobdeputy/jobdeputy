@@ -16,10 +16,11 @@ export type NewAnswersState =
   | { state: 'none' }
   | { state: 'signed-out' | 'offline' | 'failed' };
 
-/** How a save went: how many were saved; none fit (`full`); or why it didn't. */
+/** How a save went: how many were saved; none fit (`full`); kept no longer; or why it didn't. */
 export type SaveAnswersResult =
   | { state: 'saved'; saved: number }
   | { state: 'full' }
+  | { state: 'expired' }
   | { state: 'signed-out' | 'offline' | 'failed' };
 
 /** A form's answers wait this long for its confirmation page (a slow submit, a second try). */
@@ -54,7 +55,7 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
     async read(posting: Posting): Promise<NewAnswersState> {
       const waiting = await pending(posting);
       if (waiting.length === 0) return { state: 'none' };
-      const saved = await deps.api.get<{ entries?: { question?: unknown }[] }>('/me/questions');
+      const saved = await deps.api.get<unknown>('/me/questions');
       if (!saved.ok)
         return {
           state:
@@ -64,10 +65,13 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
                 ? 'offline'
                 : 'failed',
         };
+      const entries = (saved.body as { entries?: unknown } | null)?.entries;
+      if (!Array.isArray(entries)) return { state: 'failed' };
       const known = new Set(
-        (saved.body.entries ?? []).flatMap((entry) =>
-          typeof entry.question === 'string' ? [questionKey(entry.question)] : [],
-        ),
+        entries.flatMap((entry) => {
+          const question = (entry as { question?: unknown } | null)?.question;
+          return typeof question === 'string' ? [questionKey(question)] : [];
+        }),
       );
       const fresh = waiting.filter((answer) => !known.has(questionKey(answer.question)));
       return fresh.length === 0 ? { state: 'none' } : { state: 'ready', answers: fresh };
@@ -79,7 +83,8 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       const answers = (await pending(posting)).filter((answer) =>
         chosen.has(questionKey(answer.question)),
       );
-      if (answers.length === 0) return { state: 'failed' };
+      // Kept no longer (30 minutes, or saved from another tab): trying again can't help.
+      if (answers.length === 0) return { state: 'expired' };
       const res = await deps.api.answer('/me/questions/answers', { answers }, 'POST');
       if (!res.ok)
         return {

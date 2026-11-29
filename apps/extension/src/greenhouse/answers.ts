@@ -397,6 +397,9 @@ export const NEVER_ANSWERED = new RegExp(
     String.raw`\bbackground (check|screening)|\bauthori[sz]e\b.*\b(check|release|verify|contact)`,
     // Criminal history.
     String.raw`\bcriminal\b|\bconvict|\bfelon|\bmisdemea|\bguilty\b|\bno contest\b|\bnolo\b|\b(pending )?charges?\b.*\b(pending|against|filed)|\barrest|\b(criminal )?offen[cs]es?\b`,
+    // Self-identification asked as a company's own question: only the encrypted self-ID
+    // answers (0019) ever fill these, by Greenhouse's own fields.
+    String.raw`\bgender\b|\bsex\b|\brace\b|\bethnic|\bhispanic|\blatin[oax]\b|\bveteran|\bdisabilit|\bsexual orientation|\btransgender|\blgbt`,
     // Earlier employment with the company.
     String.raw`\b(worked|been employed|employed) (for|at|by) (us|here|(this|our|the) company)\b|\b(worked|employed) here\b|\bever (worked|been employed) (for|at|by)\b|\bpreviously (worked|been employed) (for|at|by)\b|\bformer employee\b`,
   ].join('|'),
@@ -424,6 +427,9 @@ export const ABOUT_THIS_COMPANY = new RegExp(
   ].join('|'),
 );
 
+const GREENHOUSE_OWN =
+  /^(school|degree|discipline|start-(year|month)|end-(year|month)|company-name|title|employment-[\w-]+|education-[\w-]+)(--?\d+)?$|^candidate-location$|^security-input/;
+
 /** Nothing saved: what the profile's own fields would answer, by the field's ID alone. */
 const NOTHING: FillData = {
   person: { links: {} },
@@ -442,9 +448,13 @@ const NOTHING: FillData = {
  */
 export function savable(question: Question): boolean {
   if (question.kind === 'file' || /^(resume|cover_letter)[_-]text$/.test(question.id)) return false;
+  // Greenhouse's own fields that aren't questions: education and employment rows, the
+  // location, a security code. A saved one would fill the wrong row, or go stale.
+  if (GREENHOUSE_OWN.test(question.id)) return false;
   if (byId(question, NOTHING) !== undefined) return false;
   const label = norm(question.label);
   if (RULES.some(({ asks }) => asks.test(label))) return false;
+  if (/\b(security|verification|confirmation) code\b/.test(label)) return false;
   return !NEVER_ANSWERED.test(label) && !ABOUT_THIS_COMPANY.test(label);
 }
 
