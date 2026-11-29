@@ -22,7 +22,9 @@ export type LetterIssueKind =
   | 'company-missing'
   | 'length'
   | 'puffery'
-  | 'greeting';
+  | 'greeting'
+  /** #160: a question that is always answerable came back without an answer. */
+  | 'unanswered';
 
 export interface LetterIssue {
   kind: LetterIssueKind;
@@ -304,12 +306,7 @@ const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
  * drafted answers: placeholders, numbers the résumé lacks, links or contact details, the job's
  * keywords without evidence, names from nowhere, and qualities the résumé doesn't state.
  */
-export function claimIssues(
-  context: LetterContext,
-  text: string,
-  /** #160: more text the writing may repeat as it is (a drafted answer's own question). */
-  also: readonly string[] = [],
-): LetterIssue[] {
+export function claimIssues(context: LetterContext, text: string): LetterIssue[] {
   const { company, resume, evidence, job } = context;
   const issues: LetterIssue[] = [];
   const add = (kind: LetterIssueKind, message: string) => {
@@ -322,7 +319,7 @@ export function claimIssues(
 
   // Numbers: only the résumé's (a job title or company may have one: "Engineer 2", "3M"),
   // and words of scale only when the résumé writes them ("2 million requests").
-  const facts = [original, ...evidence, job.title, company, ...also].join('\n');
+  const facts = [original, ...evidence, job.title, company].join('\n');
   const known = numbersIn(spelledNumbers(facts));
   for (const n of numbersIn(spelledNumbers(text))) {
     if (!known.has(n)) add('number', `the number ${n} is not in the résumé`);
@@ -363,14 +360,7 @@ export function claimIssues(
   // Not the job's description: a person or tool it names is not the person's to claim (its
   // grounded keywords are, and are checked above).
   const sources = new Set(
-    [
-      ...strings(resume),
-      ...evidence,
-      job.title,
-      company,
-      ...job.keywords.map((k) => k.term),
-      ...also,
-    ]
+    [...strings(resume), ...evidence, job.title, company, ...job.keywords.map((k) => k.term)]
       .join('\n')
       .match(TOKEN)
       ?.map(tokenKey) ?? [],

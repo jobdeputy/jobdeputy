@@ -7,6 +7,7 @@ import {
   answerDraftsOutput,
   answerDraftsTask,
   checkAnswer,
+  plainAnswer,
   writeAnswerDrafts,
 } from '../src/tasks/answer-drafts.js';
 
@@ -144,13 +145,13 @@ describe('writeAnswerDrafts (#160)', () => {
   it('takes an honest null, and ignores answers to questions it didn’t ask', async () => {
     const { source } = perCall([
       reply([
-        { id: 'q1', answer: null },
-        { id: 'q2', answer: APIS },
+        { id: 'q1', answer: WHY },
+        { id: 'q2', answer: null },
         { id: 'q9', answer: 'Not asked.' },
       ]),
     ]);
     const run = await writeAnswerDrafts(input, source);
-    expect(run.answers).toEqual({ q_why: null, q_apis: APIS });
+    expect(run.answers).toEqual({ q_why: WHY, q_apis: null });
     expect(run.status).toBe('ok');
     // An answer left out (as models write it) is the same honest null.
     expect(answerDraftsOutput.safeParse({ answers: [{ id: 'q' }] }).success).toBe(true);
@@ -171,7 +172,7 @@ describe('writeAnswerDrafts (#160)', () => {
       question: `Question ${i}?`,
     }));
     const { source } = perCall([
-      reply(many.slice(0, 8).map((_, i) => ({ id: `q${i + 1}`, answer: null }))),
+      reply(many.slice(0, 6).map((_, i) => ({ id: `q${i + 1}`, answer: null }))),
     ]);
     const run = await writeAnswerDrafts({ ...context, questions: many, voice: [] }, source);
     expect(run.status).toBe('partial');
@@ -212,13 +213,13 @@ describe('writeAnswerDrafts (#160)', () => {
     );
   });
 
-  it('accepts at most 16 answers (8 questions, room for repeats), each a string or null', () => {
+  it('accepts at most 12 answers (6 questions, room for repeats), each a string or null', () => {
     expect(answerDraftsOutput.safeParse({ answers: [{ id: 'a', answer: null }] }).success).toBe(
       true,
     );
     expect(
       answerDraftsOutput.safeParse({
-        answers: Array.from({ length: 17 }, (_, i) => ({ id: `q${i}`, answer: 'A.' })),
+        answers: Array.from({ length: 13 }, (_, i) => ({ id: `q${i}`, answer: 'A.' })),
       }).success,
     ).toBe(false);
   });
@@ -257,21 +258,56 @@ describe('writeAnswerDrafts (#160)', () => {
     expect(run.attempts[0]?.issues.q_why?.map((i) => i.kind)).toContain('greeting');
   });
 
-  it('lets an answer repeat its own question’s words', () => {
-    const q = {
-      id: 'q',
-      question: 'Why do you want to join the Payments Platform team at Example Payments?',
-    };
+  it('never takes a tool or number from the question as the person’s own (the employer wrote it)', () => {
+    const q = { id: 'q', question: 'Do you have 5+ years of experience with Terraform?' };
+    const kinds = checkAnswer(context, q, 'Yes, I have 5 years of experience with Terraform.').map(
+      (i) => i.kind,
+    );
+    // Terraform: nowhere in the résumé, the confirmed skills or the job's keywords.
+    expect(kinds).toContain('unknown-name');
     expect(
       checkAnswer(
         context,
-        q,
-        'I want to join the Payments Platform team because I build APIs in Node.js every day.',
-      ),
-    ).toEqual([]);
+        { id: 'q', question: 'Over 7 years of Go?' },
+        'I have 7 years of Go.',
+      ).map((i) => i.kind),
+    ).toContain('number');
   });
 
-  it('keeps a reply that repeats a question among 8', async () => {
+  it('asks again for a "why" left unanswered, with the fix', async () => {
+    const { source, prompts } = perCall([
+      reply([
+        { id: 'q1', answer: null },
+        { id: 'q2', answer: APIS },
+      ]),
+      reply([{ id: 'q1', answer: WHY }]),
+    ]);
+    const run = await writeAnswerDrafts(input, source);
+    expect(source.model.calls).toBe(2);
+    expect(run.answers.q_why).toBe(WHY);
+    expect(prompts[1]).toContain('answer this question');
+  });
+
+  it('asks each form field once, by a non-empty ID', async () => {
+    const dupes = [
+      { id: 'a', question: 'Why do you want to work at Example Payments?' },
+      { id: 'a', question: 'Tell us about APIs you have built.' },
+      { id: '', question: 'Anything else?' },
+    ];
+    const { source, prompts } = perCall([reply([{ id: 'q1', answer: WHY }])]);
+    const run = await writeAnswerDrafts({ ...context, questions: dupes, voice: [] }, source);
+    expect(run.answers).toEqual({ a: WHY });
+    expect(prompts[0]).not.toContain('Anything else?');
+    expect(run.status).toBe('partial');
+  });
+
+  it('reads a list or headings as sentences', () => {
+    expect(plainAnswer('## Why\n- Built APIs\n- Cut latency\n\n1. Second paragraph')).toBe(
+      'Why Built APIs Cut latency\n\nSecond paragraph',
+    );
+  });
+
+  it('keeps a reply that repeats a question among 6', async () => {
     const eight = Array.from({ length: 8 }, (_, i) => ({
       id: `f${i}`,
       question: `Question ${i}?`,

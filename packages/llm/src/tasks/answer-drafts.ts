@@ -24,7 +24,7 @@ export const ANSWER_DRAFTS_MAX_ITERATIONS = 3;
  * Questions one run drafts (a form's open questions, beyond the ones saved answers fill): at
  * ANSWER_MAX_CHARS each, they fit one call's output (maxTokens, with the JSON around them).
  */
-export const ANSWER_QUESTIONS_MAX = 8;
+export const ANSWER_QUESTIONS_MAX = 6;
 /** Characters of the job's description sent to the model (as job-keywords). */
 export const ANSWER_DESCRIPTION_CHARS = 6_000;
 /** The longest answer, whatever the form allows. */
@@ -63,7 +63,7 @@ export const answerDraftsOutput = z
             // refuse the whole reply.
             answer: z.preprocess(
               (v) => (typeof v === 'string' && v.trim() === '' ? null : v),
-              z.string().trim().max(6_000).nullish(),
+              z.string().trim().max(3_000).nullish(),
             ),
           })
           .strict(),
@@ -93,6 +93,7 @@ Rules:
 - Never write a "never claim" keyword at all, not even as something to learn.
 - Never add qualities, impact, or scale the résumé does not state (for example "expert", "scalable", "robust").
 - Keep within each question's limit (characters). Without one, write 60 to 180 words; a question asking for one fact (a number, a name, yes or no) gets a short answer.
+- Never take a tool, name, or number from the question as the person's own: the question is the employer's. Answer from the résumé, and leave out what it doesn't show.
 - The examples of the person's own answers show how they write, never facts to reuse.
 - No placeholders such as [Company]. No links, emails, or phone numbers. No greeting or sign-off.
 - Plain text only: no Markdown, headings, or bullet points.`,
@@ -167,10 +168,21 @@ function neverClaim(context: LetterContext): string[] {
 export function plainAnswer(answer: string): string {
   return answer
     .split(/\n\s*\n/)
-    .map(plainText)
+    .map((paragraph) =>
+      paragraph
+        .split('\n')
+        // Each line's heading, bullet, or number mark goes: a list reads as sentences.
+        .map((line) => plainText(line.replace(/^\s*(?:#{1,6}\s+|[-•*]\s+|\d+[.)]\s+)/, '')))
+        .filter((line) => line !== '')
+        .join(' '),
+    )
     .filter((p) => p !== '')
     .join('\n\n');
 }
+
+/** A question asking why the person wants this job or company: always answerable. */
+const ASKS_WHY =
+  /\bwhy\b[^?]*\b(work|join|apply|applying|interested|this (role|job|position|company))\b|\bwhat (interests|excites|attracts|draws) you\b/i;
 
 /** What's wrong with one drafted answer: the claims checks, a greeting, and its length. */
 export function checkAnswer(
@@ -178,8 +190,9 @@ export function checkAnswer(
   question: DraftQuestion,
   answer: string,
 ): LetterIssue[] {
-  // The question's own words may be repeated ("the Payments Platform team").
-  const issues = claimIssues(context, answer, [question.question]);
+  // The question is the employer's, as the description is: its names and numbers are never
+  // the person's to claim (only the résumé's, the confirmed skills' and the job's keywords).
+  const issues = claimIssues(context, answer);
   if (GREETING_WORD.test(answer)) {
     issues.push({ kind: 'greeting', message: 'start with the answer itself: no greeting' });
   }
@@ -228,8 +241,12 @@ export async function writeAnswerDrafts(
 ): Promise<AnswerDraftsRun> {
   // The model sees its own short IDs (q1..qN): a form's field IDs may be long, empty, or a word
   // like "constructor"; answers come back by the form's own.
-  const asked = input.questions.slice(0, ANSWER_QUESTIONS_MAX);
-  const dropped = input.questions.slice(ANSWER_QUESTIONS_MAX);
+  // Each form field once, by a non-empty ID (answers come back by it); the rest are dropped.
+  const unique = input.questions.filter(
+    (q, i, all) => q.id !== '' && all.findIndex((o) => o.id === q.id) === i,
+  );
+  const asked = unique.slice(0, ANSWER_QUESTIONS_MAX);
+  const dropped = input.questions.filter((q) => !asked.includes(q));
   const questions = asked.map((q, i) => ({ ...q, id: `q${i + 1}` }));
   const formId = new Map(questions.map((q, i) => [q.id, asked[i]?.id ?? q.id]));
   const byId = new Map(questions.map((q) => [q.id, q]));
@@ -259,7 +276,7 @@ export async function writeAnswerDrafts(
       if (attempts.length === 0) throw error;
       break;
     }
-    const attempt: AnswerDraftsAttempt = { iteration, result, issues: {} };
+    const attempt: AnswerDraftsAttempt = { iteration, result, issues: Object.create(null) };
     attempts.push(attempt);
     if (result.status === 'ok') {
       const drafts: Record<string, string> = {};
@@ -273,6 +290,14 @@ export async function writeAnswerDrafts(
         const answer = given ? plainAnswer(given) : '';
         const form = formId.get(id) ?? id;
         if (answer === '') {
+          // "Why this company?" is always answerable: a missing answer is asked for again.
+          if (ASKS_WHY.test(question.question)) {
+            const message =
+              'answer this question: say how their own experience fits what the job asks for, naming the company';
+            attempt.issues[form] = [{ kind: 'unanswered', message }];
+            fixes[id] = [message];
+            continue;
+          }
           kept.set(id, null);
           attempt.issues[form] = [];
           continue;
@@ -295,7 +320,7 @@ export async function writeAnswerDrafts(
         }
       }
       open = open.filter((q) => !kept.has(q.id));
-      repair = Object.keys(drafts).length > 0 ? { drafts, fixes } : undefined;
+      repair = Object.keys(fixes).length > 0 ? { drafts, fixes } : undefined;
     }
     await options.onCall?.(attempt);
     const previous = attempts[attempts.length - 2];
@@ -308,7 +333,7 @@ export async function writeAnswerDrafts(
   // By the form's own IDs; never an unchecked draft: a question still open has no answer.
   const answers: Record<string, string | null> = Object.create(null);
   for (const q of questions) answers[formId.get(q.id) ?? q.id] = kept.get(q.id) ?? null;
-  for (const q of dropped) answers[q.id] = null;
+  for (const q of dropped) if (q.id !== '' && !Object.hasOwn(answers, q.id)) answers[q.id] = null;
   return {
     answers,
     status: open.length === 0 && dropped.length === 0 ? 'ok' : 'partial',
