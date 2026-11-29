@@ -383,7 +383,6 @@ export const en = {
   },
   /** The Matches tab (#52), where the app opens: the best jobs at each company. */
   matchesPage: {
-    eyebrow: 'Matches',
     title: 'The best jobs at each company.',
     intro: 'The 3 roles that fit you best at each company your deputy has read.',
     /** The jobs not applied to yet, in the jobs table (#52 PR C). */
@@ -718,7 +717,6 @@ export const en = {
   },
   /** The Applications tab (#52 PR D): the jobs applied to, each with its stage. */
   applicationsPage: {
-    eyebrow: 'Applications',
     title: 'Every job you’ve applied to.',
     intro: 'Keep each one’s stage up to date as you hear back.',
     list: {
@@ -824,7 +822,6 @@ export const en = {
   jobsPage: {
     find: {
       title: 'Find jobs',
-      line: 'A company’s careers page or job board, or a GitHub list of open roles.',
       label: 'Careers page link',
       placeholder: 'boards.greenhouse.io/acme',
       hint: 'Public pages only, not LinkedIn. From a list, your deputy reads the 20 companies that fit you best.',

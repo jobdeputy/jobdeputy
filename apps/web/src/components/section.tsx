@@ -10,7 +10,7 @@ export const SECTION_TITLE_CLASS = 'm-0 text-xl font-[700] tracking-[-0.02em]';
 
 /**
  * A page's section card (the round 7 prototype's `.task-surface`): its icon, its title (an h2,
- * `${id}-title`, which names the section) and a line under it, then its content. `aside` sits at
+ * `${id}-title`, which names the section) and a line under it (if any), then its content. `aside` sits at
  * the end of the title row (under it on a narrow card); `headingRef` makes the title focusable, for
  * a page that moves focus to it (the Résumés page, after a delete).
  */
@@ -26,7 +26,7 @@ export function Section({
   id: string;
   icon: ReactNode;
   title: string;
-  line: string;
+  line?: string;
   aside?: ReactNode;
   headingRef?: Ref<HTMLHeadingElement>;
   children: ReactNode;
@@ -35,7 +35,9 @@ export function Section({
     <section aria-labelledby={`${id}-title`} className={CARD_CLASS}>
       <div
         className={cn(
-          'grid grid-cols-[44px_minmax(0,1fr)] items-start gap-[21px]',
+          'grid grid-cols-[44px_minmax(0,1fr)] gap-[21px]',
+          // A title alone sits centred on its icon; with a line under it, at the icon's top.
+          line ? 'items-start' : 'items-center',
           aside && 'gap-y-3 @lg:grid-cols-[44px_minmax(0,1fr)_auto]',
         )}
       >
@@ -54,7 +56,7 @@ export function Section({
           >
             {title}
           </h2>
-          <p className="m-0 text-sm text-muted-foreground">{line}</p>
+          {line && <p className="m-0 text-sm text-muted-foreground">{line}</p>}
         </div>
         {aside && <div className="col-start-2 @lg:col-start-auto">{aside}</div>}
       </div>

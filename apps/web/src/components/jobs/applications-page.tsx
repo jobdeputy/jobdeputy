@@ -37,7 +37,8 @@ export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }
       <div className="max-w-[880px]">
         <PageIntro
           id="applications-title"
-          eyebrow={page.eyebrow}
+          // #121: the tab names the page; the list starts higher.
+          compact
           title={page.title}
           intro={page.intro}
         />

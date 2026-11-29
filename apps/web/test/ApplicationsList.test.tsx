@@ -583,3 +583,11 @@ describe('Applications (#52 PR D)', () => {
     expect(rowTitles()).toEqual([STAFF, PLATFORM]);
   });
 });
+
+describe('Applications’ header (#121 slice 6)', () => {
+  it('is compact: its title and one line, no eyebrow (the tab names it)', () => {
+    renderPage(createFakeApi({ delay: 0 }));
+    const title = screen.getByRole('heading', { level: 1, name: 'Every job you’ve applied to.' });
+    expect(title.previousElementSibling).toBeNull();
+  });
+});
