@@ -1,3 +1,4 @@
+import { KEY_CHECKS_PER_DAY, saveAiKeyInput } from '@jobdeputy/shared/ai';
 import { applicantInput, DECLINED_VOLUNTARY, voluntaryInput } from '@jobdeputy/shared/applicant';
 import {
   cooldownUntil,
@@ -138,6 +139,35 @@ export function createFakeApi({
   >();
   /** #51 PR D3: each person's cover letters, newest first. */
   const letters = new Map<string, FakeLetter[]>();
+  /** #197: each person's own AI keys (never the key itself: its last 4), and their default. */
+  const aiKeys = new Map<string, Map<string, FakeAiKey>>();
+  const aiSettings = new Map<string, { defaultSource: string; version: number }>();
+  /** Saves and checks of keys today, per person: the API's daily limit. */
+  const keyChecks = new Map<string, number>();
+  /**
+   * A key as the API shows it now: being checked for `checkMs`, then working, unless the key
+   * has "wrong" in it (the provider rejects it).
+   */
+  function aiKeyView(key: FakeAiKey): Record<string, unknown> {
+    const { apiKey: _apiKey, checkUntil, ...view } = key;
+    if (now() < checkUntil) return { ...view, status: 'checking' };
+    const checkedAt = new Date(checkUntil).toISOString();
+    return /wrong/i.test(key.apiKey)
+      ? { ...view, status: 'invalid', reason: 'rejected', checkedAt }
+      : { ...view, status: 'valid', checkedAt };
+  }
+  /** One more save or check today, or the API's 429 past its limit. */
+  function countCheck(me: string): void {
+    const used = keyChecks.get(me) ?? 0;
+    if (used >= KEY_CHECKS_PER_DAY) {
+      throw new ApiError('too-many', {
+        status: 429,
+        code: 'key-check-limit-reached',
+        retryAfterSeconds: 3600,
+      });
+    }
+    keyChecks.set(me, used + 1);
+  }
   /** The order jobs were applied to in, to keep same-moment ones newest first. */
   let stageOrder = 0;
   let lastRole = 0;
@@ -415,6 +445,70 @@ export function createFakeApi({
         };
         profiles.set(me, next);
         return next as T;
+      }
+      // #197: own AI keys and the default model source, as apps/api/src/ai.ts answers them.
+      if (path === '/me/ai-keys' && method === 'GET') {
+        const keys = [...(aiKeys.get(me)?.values() ?? [])].map(aiKeyView);
+        return { keys, checksPerDay: KEY_CHECKS_PER_DAY } as T;
+      }
+      if (path === '/me/ai-settings' && method === 'GET') {
+        return (aiSettings.get(me) ?? { defaultSource: 'platform', version: 0 }) as T;
+      }
+      if (path === '/me/ai-settings' && method === 'PUT') {
+        const { defaultSource, version } = body as { defaultSource: string; version: number };
+        const current = aiSettings.get(me) ?? { defaultSource: 'platform', version: 0 };
+        if (version !== current.version) {
+          throw new ApiError('conflict', { status: 409, code: 'conflict' });
+        }
+        if (defaultSource !== 'platform' && defaultSource !== 'none') {
+          const key = aiKeys.get(me)?.get(defaultSource);
+          if (!key || aiKeyView(key).status === 'invalid') {
+            throw new ApiError('invalid', { status: 422, code: 'ai-key-not-usable' });
+          }
+        }
+        const next = { defaultSource, version: current.version + 1 };
+        aiSettings.set(me, next);
+        return next as T;
+      }
+      const keyPath = /^\/me\/ai-keys\/(openai|anthropic)(\/check)?$/.exec(path);
+      if (keyPath) {
+        const provider = keyPath[1] as 'openai' | 'anthropic';
+        const mine = aiKeys.get(me) ?? new Map<string, FakeAiKey>();
+        aiKeys.set(me, mine);
+        const saved = mine.get(provider);
+        if (keyPath[2] && method === 'POST') {
+          if (!saved) throw new ApiError('not-found', { status: 404 });
+          countCheck(me);
+          saved.checkUntil = now() + checkMs;
+          return aiKeyView(saved) as T;
+        }
+        if (!keyPath[2] && method === 'PUT') {
+          const checked = saveAiKeyInput(provider).safeParse(body);
+          if (!checked.success) throw refused(checked.error.issues);
+          countCheck(me);
+          const at = new Date(now()).toISOString();
+          const key: FakeAiKey = {
+            provider,
+            apiKey: checked.data.apiKey,
+            last4: checked.data.apiKey.slice(-4),
+            modelId: checked.data.modelId,
+            consentAt: at,
+            updatedAt: at,
+            checkUntil: now() + checkMs,
+          };
+          mine.set(provider, key);
+          return aiKeyView(key) as T;
+        }
+        if (!keyPath[2] && method === 'DELETE') {
+          if (!saved) throw new ApiError('not-found', { status: 404 });
+          mine.delete(provider);
+          // The API resets a default that ran on this key to the free model.
+          const settings = aiSettings.get(me);
+          if (settings?.defaultSource === provider) {
+            aiSettings.set(me, { defaultSource: 'platform', version: settings.version + 1 });
+          }
+          return undefined as T;
+        }
       }
       if (path === '/me/questions') {
         // As the API (apps/api/src/questions.ts): one list, versioned, replaced whole.
@@ -1392,6 +1486,18 @@ interface FakeCrawl {
 let lastCrawl = 0;
 
 /** A body the API's schema refuses: a 400 naming each wrong field. */
+/** #197: a saved key in the fake: the key itself stays here, as it stays encrypted in the API. */
+interface FakeAiKey {
+  provider: string;
+  apiKey: string;
+  last4: string;
+  modelId: string;
+  consentAt: string;
+  updatedAt: string;
+  /** When its current check ends. */
+  checkUntil: number;
+}
+
 function refused(issues: { path: PropertyKey[]; message: string }[]): ApiError {
   return new ApiError('invalid', {
     status: 400,

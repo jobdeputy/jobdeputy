@@ -131,6 +131,25 @@ export function UploadIcon({ className = 'size-6' }: { className?: string }) {
   );
 }
 
+/** #197: a key: the AI model page's own keys. */
+export function KeyIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <circle cx="8" cy="15" r="3.5" />
+      <path d="M10.5 12.5 19 4M16 7l2.5 2.5M13.5 9.5 15.5 11.5" />
+    </LineIcon>
+  );
+}
+
+/** #197: a spark: what runs the AI (the AI model page and its nav link). */
+export function SparkIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M12 3.5 13.8 10.2 20.5 12 13.8 13.8 12 20.5 10.2 13.8 3.5 12 10.2 10.2Z" />
+    </LineIcon>
+  );
+}
+
 function LineIcon({ className, children }: { className: string; children: ReactNode }) {
   return (
     <svg

@@ -1,0 +1,527 @@
+import { AI_KEY_ERRORS, type AiSource, saveAiKeyInput } from '@jobdeputy/shared/ai';
+import { useQueryClient } from '@tanstack/react-query';
+import { type FormEvent, useId, useRef, useState } from 'react';
+import { Field } from '@/components/auth/fields.tsx';
+import { KeyIcon, SparkIcon } from '@/components/icons.tsx';
+import { PageIntro } from '@/components/page-intro.tsx';
+import { Section } from '@/components/section.tsx';
+import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
+import { Button } from '@/components/ui/button.tsx';
+import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
+import { QueryRegion } from '@/components/ui/query-region.tsx';
+import { copy, fill } from '@/copy/index.ts';
+import {
+  AI_QUERY_KEY,
+  type AiKey,
+  type AiModel,
+  canChoose,
+  KEY_CHECK_EVERY_MS,
+  keyOf,
+  OWN_KEY_PROVIDERS,
+  type OwnKeyProvider,
+  RECOMMENDED_MODEL,
+  useAiModel,
+} from '@/lib/api/ai.ts';
+import { ApiError, useApi } from '@/lib/api/index.ts';
+import { cn } from '@/lib/utils.ts';
+
+/** Where a key of each provider starts, as the API checks it (`saveAiKeyInput`). */
+const KEY_PREFIX: Record<OwnKeyProvider, string> = { openai: 'sk-', anthropic: 'sk-ant-' };
+
+/**
+ * #197: the AI model page (the round 7 prototype's ai-preview, Settings · AI & credits): what runs
+ * the person's AI work, and the keys they own. Its first section is the choice (`PUT
+ * /me/ai-settings`, versioned): their OpenAI or Anthropic key, JobDeputy's free model, or no AI;
+ * a key that is missing or doesn't work can't be chosen. Its second, one card per provider: the
+ * key's state (only its last 4 shown), its model, Add or Replace (the key, its model, and consent
+ * to send their data), Check again (within the day's checks) and Remove (asked first). The
+ * prototype's credits, purchases and limits wait for a backend; nothing here claims them.
+ */
+export function AiPage({ checkEvery = KEY_CHECK_EVERY_MS }: { checkEvery?: number } = {}) {
+  const text = copy.aiPage;
+  const model = useAiModel(checkEvery);
+  const { spoken, say } = useSaying();
+  return (
+    <div className="grid w-full max-w-[880px] content-start gap-8">
+      <PageIntro id="ai-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <QueryRegion
+        query={model}
+        skeleton={{ kind: 'block', rows: 4 }}
+        label={text.loading}
+        error={
+          <LoadFailed
+            error={model.error}
+            message={text.loadFailed}
+            retry={text.retry}
+            onRetry={() => model.refetch()}
+            retrying={model.isFetching}
+          />
+        }
+      >
+        {(data) => (
+          <div className="grid gap-8">
+            <ModelChoice model={data} say={say} />
+            <Keys model={data} say={say} />
+          </div>
+        )}
+      </QueryRegion>
+      <p role="status" className="sr-only">
+        {spoken}
+      </p>
+    </div>
+  );
+}
+
+/** A source in the person's words: "your OpenAI key", "JobDeputy's free model". */
+function sourceName(source: AiSource): string {
+  const choice = copy.aiPage.choice;
+  if (source === 'openai') return choice.openai;
+  if (source === 'anthropic') return choice.anthropic;
+  if (source === 'none') return choice.none;
+  return choice.platform;
+}
+
+/** A key option's state, shown beside it. */
+function keyState(key: AiKey | undefined): string {
+  const choice = copy.aiPage.choice;
+  if (!key) return choice.notConnected;
+  if (key.status === 'checking') return choice.checking;
+  return key.status === 'valid' ? choice.ready : choice.notWorking;
+}
+
+function ModelChoice({ model, say }: { model: AiModel; say: (words: string) => void }) {
+  const text = copy.aiPage.choice;
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [saving, setSaving] = useState<AiSource | null>(null);
+  const [message, setMessage] = useState<{ words: string; error: boolean } | null>(null);
+  const name = useId();
+  const options: { source: AiSource; label: string; note: string }[] = [
+    ...OWN_KEY_PROVIDERS.map((provider) => ({
+      source: provider as AiSource,
+      label: text[provider],
+      note: keyOf(model, provider) ? keyState(keyOf(model, provider)) : text.addBelow,
+    })),
+    { source: 'platform', label: text.platform, note: text.platformNote },
+    { source: 'none', label: text.none, note: text.noneNote },
+  ];
+
+  async function choose(source: AiSource) {
+    if (saving || source === model.settings.defaultSource) return;
+    setSaving(source);
+    setMessage(null);
+    try {
+      const settings = await api.request<AiModel['settings']>('PUT', '/me/ai-settings', {
+        defaultSource: source,
+        version: model.settings.version,
+      });
+      queryClient.setQueryData<AiModel>(AI_QUERY_KEY, (old) => old && { ...old, settings });
+      const words = fill(text.saved, { source: sourceName(source) });
+      setMessage({ words, error: false });
+      say(words);
+    } catch (error) {
+      // Changed in another tab, or the key stopped working meanwhile: show what is saved now.
+      const changed = error instanceof ApiError && error.kind === 'conflict';
+      const unusable = error instanceof ApiError && error.code === 'ai-key-not-usable';
+      if (changed || unusable) await queryClient.invalidateQueries({ queryKey: AI_QUERY_KEY });
+      const words = changed ? text.changed : unusable ? text.notUsable : refusalText(error);
+      setMessage({ words, error: true });
+      say(words);
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  return (
+    <Section
+      id="ai-choice"
+      icon={<SparkIcon className="size-[22px]" />}
+      title={text.title}
+      line={text.line}
+    >
+      <fieldset
+        className="m-0 mt-[21px] grid min-w-0 gap-3 border-0 p-0"
+        aria-busy={saving !== null}
+      >
+        <legend className="mb-1 p-0 text-[0.8125rem] font-[680] tracking-[0.01em]">
+          {text.legend}
+        </legend>
+        <div className="grid gap-2 @md:grid-cols-2">
+          {options.map((option) => {
+            const usable = canChoose(model, option.source);
+            const checked = (saving ?? model.settings.defaultSource) === option.source;
+            return (
+              <label
+                key={option.source}
+                className={cn(
+                  'flex min-h-16 cursor-pointer items-start gap-3 rounded-[18px] border border-line bg-surface px-[15px] py-3 hover:border-line-strong has-[:focus-visible]:outline-2 has-[:focus-visible]:outline-offset-2 has-[:focus-visible]:outline-ring has-[:focus-visible]:outline-solid',
+                  checked && 'border-green bg-green-wash',
+                  !usable && 'cursor-not-allowed opacity-60 hover:border-line',
+                )}
+              >
+                <input
+                  type="radio"
+                  name={name}
+                  value={option.source}
+                  checked={checked}
+                  disabled={!usable}
+                  onChange={() => choose(option.source)}
+                  className="mt-0.5 size-[18px] shrink-0 cursor-pointer accent-green disabled:cursor-not-allowed"
+                />
+                <span className="grid gap-0.5">
+                  <span className="text-[0.9375rem] font-[680] text-ink">{option.label}</span>
+                  <span className="text-[0.8125rem] text-muted-foreground">{option.note}</span>
+                </span>
+              </label>
+            );
+          })}
+        </div>
+      </fieldset>
+      {message && (
+        <p
+          className={cn(
+            'm-0 mt-3 text-sm font-[650]',
+            message.error ? 'text-danger-ink' : 'text-green-ink',
+          )}
+        >
+          {message.words}
+        </p>
+      )}
+    </Section>
+  );
+}
+
+function Keys({ model, say }: { model: AiModel; say: (words: string) => void }) {
+  const text = copy.aiPage.keys;
+  return (
+    <Section
+      id="ai-keys"
+      icon={<KeyIcon className="size-[22px]" />}
+      title={text.title}
+      line={text.line}
+    >
+      <ul aria-label={text.label} className="m-0 mt-[21px] grid list-none gap-3 p-0">
+        {OWN_KEY_PROVIDERS.map((provider) => (
+          <KeyCard
+            key={provider}
+            provider={provider}
+            saved={keyOf(model, provider)}
+            model={model}
+            say={say}
+          />
+        ))}
+      </ul>
+    </Section>
+  );
+}
+
+/** A date as the page shows it: "Nov 29". */
+function shortDate(iso: string): string {
+  return new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+}
+
+function KeyCard({
+  provider,
+  saved,
+  model,
+  say,
+}: {
+  provider: OwnKeyProvider;
+  saved: AiKey | undefined;
+  model: AiModel;
+  say: (words: string) => void;
+}) {
+  const text = copy.aiPage.keys;
+  const providerName = text.names[provider];
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const [editing, setEditing] = useState(false);
+  const [checking, setChecking] = useState(false);
+  const [removing, setRemoving] = useState<{ pending: boolean; error: string | null } | null>(null);
+  const [error, setError] = useState<string | null>(null);
+  const editButton = useRef<HTMLButtonElement>(null);
+  const named = (
+    <span className="sr-only"> {fill(text.forProvider, { provider: providerName })}</span>
+  );
+
+  const refresh = () => queryClient.invalidateQueries({ queryKey: AI_QUERY_KEY });
+
+  function failed(caught: unknown): string {
+    if (caught instanceof ApiError && caught.code === 'key-check-limit-reached') {
+      return fill(text.checkLimit, { count: String(model.checksPerDay) });
+    }
+    return refusalText(caught);
+  }
+
+  async function check() {
+    setChecking(true);
+    setError(null);
+    try {
+      await api.request('POST', `/me/ai-keys/${provider}/check`);
+      await refresh();
+      say(fill(text.checkSent, { provider: providerName }));
+    } catch (caught) {
+      setError(failed(caught));
+    } finally {
+      setChecking(false);
+    }
+  }
+
+  async function remove() {
+    setRemoving({ pending: true, error: null });
+    const wasDefault = model.settings.defaultSource === provider;
+    try {
+      await api.request('DELETE', `/me/ai-keys/${provider}`);
+      await refresh();
+      setRemoving(null);
+      say(fill(wasDefault ? text.removedDefault : text.removed, { provider: providerName }));
+    } catch (caught) {
+      // Already gone (another tab): what is saved now is what to show.
+      if (caught instanceof ApiError && caught.kind === 'not-found') {
+        await refresh();
+        setRemoving(null);
+        return;
+      }
+      setRemoving({ pending: false, error: failed(caught) });
+    }
+  }
+
+  const status = saved
+    ? saved.status === 'checking'
+      ? text.checkingNow
+      : saved.status === 'invalid'
+        ? AI_KEY_ERRORS[saved.reason ?? 'rejected']
+        : [
+            fill(text.ending, { last4: saved.last4 }),
+            saved.checkedAt && fill(text.checkedOn, { date: shortDate(saved.checkedAt) }),
+          ]
+            .filter(Boolean)
+            .join(' · ')
+    : text.optional;
+
+  return (
+    <li
+      className="grid gap-3 rounded-[22px] border border-line-soft bg-surface-strong p-[17px] sm:p-[21px]"
+      aria-labelledby={`key-${provider}`}
+    >
+      <div className="grid grid-cols-[auto_minmax(0,1fr)] items-start gap-3">
+        <span
+          aria-hidden="true"
+          className="grid size-10 place-items-center rounded-full bg-paper-deep text-[0.75rem] font-[750] text-ink-soft"
+        >
+          {provider === 'openai' ? 'OA' : 'AN'}
+        </span>
+        <div className="grid gap-1">
+          <h3
+            id={`key-${provider}`}
+            className="m-0 flex flex-wrap items-center gap-2 text-base font-[700]"
+          >
+            {providerName}
+            <span
+              className={cn(
+                'rounded-full px-2.5 py-0.5 text-[0.75rem] font-[700]',
+                saved?.status === 'valid' && 'bg-green-wash text-green-ink',
+                saved?.status === 'checking' && 'bg-paper-deep text-ink-soft',
+                saved?.status === 'invalid' && 'border border-orange text-danger-ink',
+                !saved && 'bg-paper-deep text-muted-foreground',
+              )}
+            >
+              {keyState(saved)}
+            </span>
+          </h3>
+          <p
+            className={cn(
+              'm-0 text-sm',
+              saved?.status === 'invalid' ? 'text-danger-ink' : 'text-muted-foreground',
+            )}
+          >
+            {status}
+          </p>
+          <p className="m-0 text-sm text-ink-soft">
+            {fill(text.model, { model: saved?.modelId ?? RECOMMENDED_MODEL[provider] })}
+          </p>
+        </div>
+      </div>
+      {editing ? (
+        <KeyForm
+          provider={provider}
+          replacing={saved !== undefined}
+          initialModel={saved?.modelId ?? RECOMMENDED_MODEL[provider]}
+          onDone={async (savedNow) => {
+            setEditing(false);
+            requestAnimationFrame(() => editButton.current?.focus());
+            if (savedNow) {
+              await refresh();
+              say(fill(text.form.saved, { provider: providerName }));
+            }
+          }}
+          failed={failed}
+        />
+      ) : (
+        <div className="flex flex-wrap gap-2">
+          <Button ref={editButton} variant="outline" onClick={() => setEditing(true)}>
+            {saved ? text.replace : text.add}
+            {named}
+          </Button>
+          {saved && (
+            <Button
+              variant="outline"
+              pending={checking}
+              pendingLabel={text.checkPending}
+              aria-disabled={saved.status === 'checking' || undefined}
+              onClick={() => {
+                if (saved.status !== 'checking' && !checking) void check();
+              }}
+            >
+              {text.check}
+              {named}
+            </Button>
+          )}
+          {saved && (
+            <Button
+              variant="outline"
+              className="text-danger-ink"
+              onClick={() => setRemoving({ pending: false, error: null })}
+            >
+              {text.remove}
+              {named}
+            </Button>
+          )}
+        </div>
+      )}
+      {error && <p className="m-0 text-sm font-[650] text-danger-ink">{error}</p>}
+      <ConfirmSheet
+        open={removing !== null}
+        onOpenChange={(open) => {
+          if (!open && !removing?.pending) setRemoving(null);
+        }}
+        eyebrow={text.confirm.eyebrow}
+        title={fill(text.confirm.title, { provider: providerName })}
+        description={text.confirm.description}
+        confirm={text.confirm.confirm}
+        pendingLabel={text.confirm.pending}
+        keep={text.confirm.keep}
+        pending={removing?.pending ?? false}
+        error={removing?.error ?? null}
+        onConfirm={() => void remove()}
+      />
+    </li>
+  );
+}
+
+/**
+ * Add or replace a key: the key itself (a password field, never shown again), its model, and the
+ * person's consent to send their data to the provider with it, checked as the API checks them
+ * (`saveAiKeyInput`) before it is sent. Saving starts the key's check.
+ */
+function KeyForm({
+  provider,
+  replacing,
+  initialModel,
+  onDone,
+  failed,
+}: {
+  provider: OwnKeyProvider;
+  replacing: boolean;
+  initialModel: string;
+  onDone: (saved: boolean) => void;
+  failed: (caught: unknown) => string;
+}) {
+  const text = copy.aiPage.keys.form;
+  const providerName = copy.aiPage.keys.names[provider];
+  const api = useApi();
+  const [apiKey, setApiKey] = useState('');
+  const [modelId, setModelId] = useState(initialModel);
+  const [consent, setConsent] = useState(false);
+  const [tried, setTried] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const consentId = useId();
+
+  const checked = saveAiKeyInput(provider).safeParse({ apiKey: apiKey.trim(), modelId, consent });
+  const issue = (path: string) =>
+    tried && !checked.success
+      ? (checked.error.issues.find((i) => i.path[0] === path)?.message ?? null)
+      : null;
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    setTried(true);
+    if (!checked.success) return;
+    setSaving(true);
+    setError(null);
+    try {
+      await api.request('PUT', `/me/ai-keys/${provider}`, checked.data);
+      onDone(true);
+    } catch (caught) {
+      setError(failed(caught));
+      setSaving(false);
+    }
+  }
+
+  const consentError =
+    tried && !consent ? fill(text.consentRequired, { provider: providerName }) : null;
+  return (
+    <form
+      noValidate
+      onSubmit={submit}
+      aria-labelledby={`key-form-${provider}`}
+      className="grid gap-4 rounded-[18px] border border-line bg-surface p-[17px]"
+    >
+      <h4 id={`key-form-${provider}`} className="m-0 text-[0.9375rem] font-[700]">
+        {fill(replacing ? text.titleReplace : text.titleAdd, { provider: providerName })}
+      </h4>
+      <Field
+        label={text.key}
+        type="password"
+        autoComplete="off"
+        spellCheck={false}
+        autoFocus
+        value={apiKey}
+        onChange={(event) => setApiKey(event.target.value)}
+        hint={fill(text.keyHint, { prefix: KEY_PREFIX[provider] })}
+        error={issue('apiKey')}
+      />
+      <Field
+        label={text.model}
+        autoComplete="off"
+        spellCheck={false}
+        value={modelId}
+        onChange={(event) => setModelId(event.target.value.trim())}
+        hint={fill(text.modelHint, { provider: providerName, model: RECOMMENDED_MODEL[provider] })}
+        error={issue('modelId')}
+      />
+      <div className="grid gap-1">
+        <label className="flex cursor-pointer items-start gap-2.5 text-[0.9375rem]">
+          <input
+            type="checkbox"
+            checked={consent}
+            onChange={(event) => setConsent(event.target.checked)}
+            aria-invalid={consentError ? true : undefined}
+            aria-describedby={consentError ? consentId : undefined}
+            className="mt-1 size-[18px] shrink-0 cursor-pointer accent-green"
+          />
+          {fill(text.consent, { provider: providerName })}
+        </label>
+        {consentError && (
+          <p id={consentId} className="m-0 text-[0.8125rem] font-[650] text-danger-ink">
+            {consentError}
+          </p>
+        )}
+      </div>
+      {error && (
+        <p role="alert" className="m-0 text-sm font-[650] text-danger-ink">
+          {error}
+        </p>
+      )}
+      <div className="flex flex-wrap gap-2">
+        <Button type="submit" pending={saving} pendingLabel={text.saving}>
+          {text.save}
+        </Button>
+        <Button type="button" variant="outline" onClick={() => onDone(false)} disabled={saving}>
+          {text.cancel}
+        </Button>
+      </div>
+    </form>
+  );
+}

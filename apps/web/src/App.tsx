@@ -9,6 +9,7 @@ import { Hero } from '@/components/landing/hero.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
+import { AiPage } from '@/components/settings/ai-page.tsx';
 import { SetUp, type SetUpStep } from '@/components/setup/set-up.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -167,6 +168,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
             <JobsArea path={tab.path} />
           ) : page.path === '/resumes' ? (
             <ResumesPage />
+          ) : page.path === '/settings/ai' ? (
+            <AiPage />
           ) : (
             <ProfilePage profile={data} />
           )
