@@ -24,6 +24,7 @@ const text = copy.jobsPage.preview;
 export function JobPreview({
   summary,
   onClose,
+  back = text.back,
   apply,
   match,
   actions,
@@ -32,6 +33,8 @@ export function JobPreview({
   /** The job as the list has it: shown at once while the rest is read. */
   summary: JobSummary;
   onClose: () => void;
+  /** On a phone, where the sheet fills the screen, its close button's words (#121: the tab). */
+  back?: string;
   /** #121: how to apply, in the header under the title (in Matches, ApplyActions). */
   apply?: ReactNode;
   /** #121: the Résumé match box, beside Job fit (in Matches, ResumeMatch). */
@@ -79,7 +82,7 @@ export function JobPreview({
           {/* One button, its words by the width: the sheet fills a phone, a page with a way back. */}
           <Button variant="outline" onClick={onClose}>
             <span className="sm:hidden">
-              <span aria-hidden="true">←</span> {text.back}
+              <span aria-hidden="true">←</span> {back}
             </span>
             <span className="max-sm:hidden">{text.close}</span>
           </Button>

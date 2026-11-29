@@ -1,5 +1,9 @@
 import { type InfiniteData, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
+import { JobPreview } from '@/components/jobs/job-preview.tsx';
+import { JobSheet } from '@/components/jobs/job-sheet.tsx';
+import { focusFreed, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
 import { dayHere } from '@/components/jobs/job-text.ts';
 import {
   JOBS_TABLE_SKELETON,
@@ -9,7 +13,8 @@ import {
 } from '@/components/jobs/jobs-table.tsx';
 import { SentWith } from '@/components/jobs/sent-with.tsx';
 import { StageSelect } from '@/components/jobs/stage-select.tsx';
-import { HOME_TAB } from '@/components/jobs/tabs.ts';
+import { APPLICATIONS_TAB, HOME_TAB, jobAt, jobPath } from '@/components/jobs/tabs.ts';
+import { ResumeMatch, RunsLeft, TailorSection } from '@/components/jobs/tailor-section.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -24,7 +29,7 @@ import {
   stageGone,
   useApplications,
 } from '@/lib/api/jobs.ts';
-import { followLink } from '@/lib/router.ts';
+import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 
 const page = copy.applicationsPage;
@@ -72,6 +77,44 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     [apps.data, savedHere],
   );
   const { isFetchingNextPage, hasNextPage } = apps;
+  // #121: a row opens its job over the table, at its own address (`/applications/<jobId>`): the
+  // same pane as in Matches, to reach the posting and the résumé and letter. A job not among the
+  // rows read (a link to an older one) just shows Applications.
+  const openId = jobAt(usePath());
+  const open = (openId !== null && rows?.find((job) => job.jobId === openId)) || null;
+  // The job open as last seen: shown while its sheet slides out (the address has moved on).
+  const [lastOpen, setLastOpen] = useState<JobSummary | null>(null);
+  if (open && open !== lastOpen) setLastOpen(open);
+  const shown = open ?? lastOpen;
+  // The job this page closed: Back is on its way (`leaveTo` is asynchronous), so a second close
+  // must not go Back again. Done once the address has moved on.
+  const closed = useRef<string | null>(null);
+  useEffect(() => {
+    if (closed.current !== openId) closed.current = null;
+  }, [openId]);
+  /** A row: opens its job, at its own address, over Applications. */
+  function show(job: JobSummary) {
+    closed.current = null;
+    navigate(jobPath(APPLICATIONS_TAB.path, job.jobId), { stacked: true });
+  }
+  /** Back to Applications' own address: the sheet closes (Back, when a row opened it). */
+  function close() {
+    if (openId === null || closed.current === openId) return;
+    closed.current = openId;
+    leaveTo(APPLICATIONS_TAB.path);
+  }
+  /** The sheet gone: the row that opened it takes the focus (the heading if it left), unless the
+   * focus went somewhere meanwhile. */
+  function focusAfterClose(event: Event) {
+    event.preventDefault();
+    if (!focusFreed(sheetPanel())) return;
+    const jobId = lastOpen?.jobId;
+    const row =
+      jobId === undefined
+        ? null
+        : section.current?.querySelector<HTMLElement>(`[data-job-id="${CSS.escape(jobId)}"]`);
+    (row ?? heading.current)?.focus();
+  }
   const section = useRef<HTMLElement>(null);
   const heading = useRef<HTMLHeadingElement>(null);
   // Said once a choice is saved (emptied first, then filled a moment later, so the same words
@@ -106,7 +149,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
     firstNew.current = null;
     if (wanted === null || !rows) return;
     if (rows[wanted]) {
-      section.current?.querySelectorAll<HTMLElement>('tbody a')[wanted]?.focus();
+      section.current?.querySelectorAll<HTMLElement>('tbody [data-job-id]')[wanted]?.focus();
     } else if (!hasNextPage) {
       heading.current?.focus();
     }
@@ -202,7 +245,17 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       .invalidateQueries(again, { cancelRefetch: false })
       .then(() => queries.refetchQueries(again, { cancelRefetch: false }));
   }
-  const columns = columnsFor(saved, done, failed, downloadFailed, downloaded, sentSaved, sentStale);
+  const columns = columnsFor(
+    show,
+    openId,
+    saved,
+    done,
+    failed,
+    downloadFailed,
+    downloaded,
+    sentSaved,
+    sentStale,
+  );
   return (
     <section
       ref={section}
@@ -259,6 +312,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
               columns={columns}
               rows={rows ?? []}
               rowKey={(job) => job.jobId}
+              openKey={open?.jobId}
               empty={
                 <TableEmpty
                   title={text.emptyTitle}
@@ -302,15 +356,44 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
           </div>
         )}
       </QueryRegion>
+      {/* #121: the job in a sheet over the table, as in Matches. Applied already: its header
+          says when, in place of applying; the stage is set in the table. */}
+      <JobSheet open={open !== null} onClose={close} onCloseAutoFocus={focusAfterClose}>
+        {shown && (
+          <JobPreview
+            key={shown.jobId}
+            summary={shown}
+            onClose={close}
+            back={copy.jobsPage.preview.backApplications}
+            apply={
+              shown.appliedAt ? (
+                <p className="m-0 text-sm font-[650] text-ink-soft">
+                  {fill(text.appliedOn, { date: dayHere(shown.appliedAt) ?? '' })}
+                </p>
+              ) : undefined
+            }
+            match={<ResumeMatch job={shown} />}
+            footer={<RunsLeft job={shown} />}
+            actions={
+              <>
+                <TailorSection job={shown} />
+                <CoverLetterSection job={shown} />
+              </>
+            }
+          />
+        )}
+      </JobSheet>
     </section>
   );
 }
 
 /**
- * Applications' columns: the job (its posting), its company, its stage, when applied, and the
- * résumé and cover letter it was sent with (#125).
+ * Applications' columns: the job (#121: opens it over the table), its company, its stage, when
+ * applied, and the résumé and cover letter it was sent with (#125).
  */
 function columnsFor(
+  onOpen: (job: JobSummary) => void,
+  openId: string | null,
   onSaved: (job: JobSummary) => void,
   onDone: (job: JobSummary) => void,
   onFailed: (job: JobSummary, error: unknown) => void,
@@ -324,16 +407,18 @@ function columnsFor(
       key: 'job',
       label: text.columns.job,
       title: true,
+      // Not stretched over the row, as in Matches: the row's stage and files have their own.
       cell: (job) => (
-        <a
-          href={job.jobUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className="inline-grid min-h-11 content-center rounded-[4px] font-[680] [overflow-wrap:anywhere] text-ink no-underline outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
+        <button
+          type="button"
+          data-job-id={job.jobId}
+          aria-haspopup="dialog"
+          aria-expanded={job.jobId === openId}
+          onClick={() => onOpen(job)}
+          className="inline-grid min-h-11 cursor-pointer content-center rounded-[4px] border-0 bg-transparent p-0 text-start font-[680] [overflow-wrap:anywhere] text-ink outline-none hover:underline hover:decoration-green-line hover:underline-offset-3 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-green focus-visible:outline-solid"
         >
           {job.title}
-          <span className="sr-only"> {copy.jobsPage.preview.newTab}</span>
-        </a>
+        </button>
       ),
     },
     { key: 'company', label: text.columns.company, cell: (job) => companyName(job) },

@@ -109,6 +109,8 @@ sequenceDiagram
 
 In Applications a stage moves between `applied`, `interviewing`, `offer`, `rejected` and `withdrawn` in any direction (a stage set by mistake can be put back). Back to `new` is only Matches' Undo.
 
+A row opens its job over the table (#121), at `/applications/<jobId>`: the same pane as Matches (`GET /me/jobs/{jobId}` for the posting, the company's tailorings and the job's cover letters), with when it was applied in place of applying. No new request or data: the pane reads what Matches' does.
+
 ## Where the data is
 
 | What | Where |

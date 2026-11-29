@@ -13,6 +13,8 @@ function stayHere(event: MouseEvent) {
 }
 
 beforeEach(() => {
+  // #121: an open job is in the address; each test starts on Applications with none open.
+  window.history.replaceState(null, '', '/applications');
   document.addEventListener('click', stayHere, true);
 });
 
@@ -67,11 +69,7 @@ const rowTitles = () =>
   table()
     .getAllByRole('row')
     .slice(1)
-    .map((row) =>
-      within(row)
-        .getByRole('link')
-        .textContent?.replace(/ \(opens.*$/, ''),
-    );
+    .map((row) => within(row).getAllByRole('button')[0]?.textContent);
 
 describe('Applications (#52 PR D)', () => {
   it('points to Matches when nothing is applied to yet', async () => {
@@ -86,12 +84,11 @@ describe('Applications (#52 PR D)', () => {
   it('lists the jobs applied to, newest first: the posting, company, day applied, and stage', async () => {
     const { api } = await setUp([BACKEND, PLATFORM]);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     expect(rowTitles()).toEqual([PLATFORM, BACKEND]);
-    const link = table().getByRole('link', { name: `${BACKEND} (opens in a new tab)` });
-    expect(link.getAttribute('href')).toBe('https://boards.greenhouse.io/acme/jobs/1');
-    expect(link.getAttribute('target')).toBe('_blank');
-    expect(link.getAttribute('rel')).toBe('noopener noreferrer');
+    // #121: the title opens the job over the table (the posting is in its pane).
+    const link = table().getByRole('button', { name: BACKEND });
+    expect(link.getAttribute('aria-haspopup')).toBe('dialog');
     const row = within(link.closest('tr') as HTMLElement);
     expect(row.getByText('Acme')).toBeTruthy();
     expect(row.getByText('Nov 25, 2026').getAttribute('dateTime')).toBe('2026-11-25T15:01:00.000Z');
@@ -124,7 +121,7 @@ describe('Applications (#52 PR D)', () => {
     const saved = vi.fn();
     vi.spyOn(await import('../src/lib/save-file.ts'), 'saveFile').mockImplementation(saved);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     const resume = await table().findByRole('button', {
       name: `Résumé sent to Acme for ${BACKEND} (PDF)`,
     });
@@ -133,12 +130,12 @@ describe('Applications (#52 PR D)', () => {
       name: `Cover letter sent to Acme for ${BACKEND} (PDF)`,
     });
     const platform = within(
-      table()
-        .getByRole('link', { name: `${PLATFORM} (opens in a new tab)` })
-        .closest('tr') as HTMLElement,
+      table().getByRole('button', { name: PLATFORM }).closest('tr') as HTMLElement,
     );
     // The company's résumé covered its top jobs; the letter was written for Backend only.
-    expect(platform.getAllByRole('button').map((b) => b.getAttribute('aria-label'))).toEqual([
+    // Its files (the title, which opens the job, aside).
+    const files = platform.getAllByRole('button').filter((b) => !b.hasAttribute('data-job-id'));
+    expect(files.map((b) => b.getAttribute('aria-label'))).toEqual([
       `Résumé sent to Acme for ${PLATFORM} (PDF)`,
       `Change what you sent to Acme for ${PLATFORM}`,
     ]);
@@ -161,7 +158,7 @@ describe('Applications (#52 PR D)', () => {
     await api.request('PUT', `/me/jobs/${backend?.jobId}/stage`, { stage: 'applied', from: 'new' });
     const spy = vi.spyOn(api, 'request');
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     fireEvent.click(
       await table().findByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
     );
@@ -193,7 +190,7 @@ describe('Applications (#52 PR D)', () => {
         return real(method, path, body);
       }) as FakeApi['request'],
     });
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     fireEvent.click(
       table().getByRole('button', { name: `Change what you sent to Acme for ${BACKEND}` }),
     );
@@ -222,7 +219,7 @@ describe('Applications (#52 PR D)', () => {
       return real(method, path, body);
     }) as FakeApi['request']);
     renderPage({ ...api, request: request as unknown as FakeApi['request'] });
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     const reads = () =>
       request.mock.calls.filter(
         ([method, path]) => method === 'GET' && String(path).startsWith('/me/applications'),
@@ -278,7 +275,7 @@ describe('Applications (#52 PR D)', () => {
         return real(method, path, body);
       }) as FakeApi['request'],
     });
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     fireEvent.click(
       await table().findByRole('button', { name: `Résumé sent to Acme for ${BACKEND} (PDF)` }),
     );
@@ -304,7 +301,7 @@ describe('Applications (#52 PR D)', () => {
   it('says Not recorded for an application with no tailored résumé or letter then (#125)', async () => {
     const { api } = await setUp([BACKEND]);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     expect(table().getByText('Not recorded')).toBeTruthy();
   });
 
@@ -312,7 +309,7 @@ describe('Applications (#52 PR D)', () => {
     const { api } = await setUp([BACKEND, PLATFORM]);
     const put = vi.spyOn(api, 'request');
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     stageOf(BACKEND).focus();
     choose(BACKEND, 'interviewing');
     // The choice shows while it saves.
@@ -344,7 +341,7 @@ describe('Applications (#52 PR D)', () => {
     });
     const puts = () => spy.mock.calls.filter(([method]) => method === 'PUT').map((call) => call[2]);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     // Down, down, down: each step is a change.
     choose(BACKEND, 'interviewing');
     choose(BACKEND, 'offer');
@@ -374,7 +371,7 @@ describe('Applications (#52 PR D)', () => {
       return request(method, path, body);
     });
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     choose(BACKEND, 'offer');
     await waitFor(() =>
       expect(failure()).toBe(
@@ -402,7 +399,7 @@ describe('Applications (#52 PR D)', () => {
   it('shows a job changed elsewhere as it is now, never overwriting it', async () => {
     const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     // Another tab moved it on meanwhile.
     await api.request('PUT', `/me/jobs/${byTitle.get(BACKEND)?.jobId}/stage`, {
       stage: 'rejected',
@@ -421,7 +418,7 @@ describe('Applications (#52 PR D)', () => {
     const { api } = await setUp([BACKEND]);
     const request = api.request.bind(api);
     const queries = renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     // A read of the list starts before the save, and ends after it with the list as it was.
     const before = await request('GET', '/me/applications?limit=50');
     let release = () => {};
@@ -444,7 +441,7 @@ describe('Applications (#52 PR D)', () => {
     const { api } = await setUp([BACKEND]);
     const request = api.request.bind(api);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     choose(BACKEND, 'offer');
     await waitFor(() => expect(said()).toBe('Senior Backend Engineer at Acme: Offer.'));
     // What the status line holds from here on.
@@ -472,7 +469,7 @@ describe('Applications (#52 PR D)', () => {
   it('shows a stage saved here on coming back to the tab, before the list is read again', async () => {
     const { api } = await setUp([BACKEND]);
     const queries = renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     choose(BACKEND, 'offer');
     await waitFor(() => expect(said()).toBe('Senior Backend Engineer at Acme: Offer.'));
     cleanup();
@@ -499,7 +496,7 @@ describe('Applications (#52 PR D)', () => {
       return request(method, path, body);
     });
     renderPage(api, 1);
-    await screen.findByRole('link', { name: /^Platform Engineer/ });
+    await screen.findByRole('button', { name: /^Platform Engineer/ });
     fireEvent.click(screen.getByRole('button', { name: 'More applications' }));
     // Another tab moves Platform on meanwhile; this one then tries to.
     await request('PUT', `/me/jobs/${byTitle.get(PLATFORM)?.jobId}/stage`, {
@@ -528,7 +525,7 @@ describe('Applications (#52 PR D)', () => {
   it('hands the focus to the heading when a job read again has left (undone elsewhere)', async () => {
     const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
     renderPage(api);
-    await screen.findByRole('link', { name: /^Senior Backend Engineer/ });
+    await screen.findByRole('button', { name: /^Senior Backend Engineer/ });
     await api.request('PUT', `/me/jobs/${byTitle.get(BACKEND)?.jobId}/stage`, {
       stage: 'new',
       from: 'applied',
@@ -546,16 +543,14 @@ describe('Applications (#52 PR D)', () => {
   it('reads more a page at a time, moving the focus to the first new job', async () => {
     const { api } = await setUp([BACKEND, PLATFORM, STAFF]);
     renderPage(api, 2);
-    await screen.findByRole('link', { name: /^Platform Engineer/ });
+    await screen.findByRole('button', { name: /^Platform Engineer/ });
     expect(rowTitles()).toEqual([STAFF, PLATFORM]);
     const more = screen.getByRole('button', { name: 'More applications' });
     more.focus();
     fireEvent.click(more);
     await waitFor(() => expect(rowTitles()).toEqual([STAFF, PLATFORM, BACKEND]));
     await waitFor(() =>
-      expect(document.activeElement).toBe(
-        table().getByRole('link', { name: `${BACKEND} (opens in a new tab)` }),
-      ),
+      expect(document.activeElement).toBe(table().getByRole('button', { name: BACKEND })),
     );
     expect(screen.queryByRole('button', { name: 'More applications' })).toBeNull();
   });
@@ -589,5 +584,45 @@ describe('Applications’ header (#121 slice 6)', () => {
     renderPage(createFakeApi({ delay: 0 }));
     const title = screen.getByRole('heading', { level: 1, name: 'Every job you’ve applied to.' });
     expect(title.previousElementSibling).toBeNull();
+  });
+});
+
+describe('a row opens its job (#121 slice 7)', () => {
+  it('opens the job over the table at its own address, and Close hands the focus back', async () => {
+    const { api } = await setUp([BACKEND, PLATFORM]);
+    renderPage(api);
+    const title = await screen.findByRole('button', { name: BACKEND });
+    title.focus();
+    fireEvent.click(title);
+    const pane = within(await screen.findByRole('dialog', { name: BACKEND }));
+    expect(window.location.pathname).toMatch(/^\/applications\/[^/]+$/);
+    expect(title.getAttribute('aria-expanded')).toBe('true');
+    // Applied already: its header says when, in place of applying.
+    expect(pane.getByText('You applied on Nov 25, 2026.')).toBeTruthy();
+    expect(pane.queryByRole('link', { name: 'Manual apply' })).toBeNull();
+    // The same pane as in Matches: the score block, the résumé and letter, the posting.
+    expect(pane.getByRole('region', { name: 'Résumé match' })).toBeTruthy();
+    expect(await pane.findByRole('region', { name: 'Your résumé for Acme' })).toBeTruthy();
+    expect(pane.getByRole('region', { name: 'Cover letter' })).toBeTruthy();
+    expect(pane.getByText('Back to Applications')).toBeTruthy();
+    fireEvent.click(pane.getByRole('button', { name: /Close/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.pathname).toBe('/applications');
+    await waitFor(() => expect(document.activeElement).toBe(title));
+  });
+
+  it('opens a job from a link to its address', async () => {
+    const { api, byTitle } = await setUp([BACKEND]);
+    window.history.replaceState(null, '', `/applications/${byTitle.get(BACKEND)?.jobId}`);
+    renderPage(api);
+    expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
+  });
+
+  it('just shows Applications for a link to a job not among them', async () => {
+    const { api } = await setUp([BACKEND]);
+    window.history.replaceState(null, '', '/applications/not-one-of-them');
+    renderPage(api);
+    await screen.findByRole('button', { name: BACKEND });
+    expect(screen.queryByRole('dialog')).toBeNull();
   });
 });
