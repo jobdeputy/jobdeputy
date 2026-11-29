@@ -88,6 +88,10 @@ describe('school, degree and discipline matching (#159)', () => {
     expect(pick('BS')).toBe("Bachelor's Degree");
     expect(pick('PhD')).toBe('Doctor of Philosophy (Ph.D.)');
     expect(pick('MBA')).toBe('Master of Business Administration (M.B.A.)');
+    expect(pick('Master of Business Administration')).toBe(
+      'Master of Business Administration (M.B.A.)',
+    );
+    expect(pick('Doctor of Philosophy')).toBe('Doctor of Philosophy (Ph.D.)');
     expect(pick('Certificate in Data Science')).toBeNull();
     // A combined degree is two: left.
     expect(pick('BS/MS in Computer Science')).toBeNull();
@@ -103,12 +107,25 @@ describe('school, degree and discipline matching (#159)', () => {
     // No clear match: left, never "Other" for a field the list may have.
     expect(pick('Underwater Basket Weaving')).toBeNull();
     expect(pick('CS')).toBe('Computer Science');
+    // A part of a name is a different field: left.
+    expect(pick('Biomedical Engineering')).toBeNull();
+    expect(pick('Applied Mathematics')).toBeNull();
     expect(pickDiscipline(undefined, DISCIPLINES)).toBeNull();
   });
 });
 
 /** Greenhouse's education section: rows of School (searched), Degree, Discipline; Add another. */
-function Education({ filledSchool, delayMs = 0 }: { filledSchool?: string; delayMs?: number }) {
+function Education({
+  filledSchool,
+  delayMs = 0,
+  canAdd = true,
+}: {
+  filledSchool?: string;
+  delayMs?: number;
+  /** The education section offers "Add another" (the employment section always does). */
+  canAdd?: boolean;
+}) {
+  const [jobs, setJobs] = useState(1);
   const [rows, setRows] = useState(1);
   const asOption = (o: string) => ({ value: o, label: o });
   const search = async (term: string) => {
@@ -144,9 +161,20 @@ function Education({ filledSchool, delayMs = 0 }: { filledSchool?: string; delay
           />
         </fieldset>
       ))}
-      <button type="button" onClick={() => setRows((n) => n + 1)}>
-        Add another
-      </button>
+      {canAdd ? (
+        <button type="button" onClick={() => setRows((n) => n + 1)}>
+          Add another
+        </button>
+      ) : null}
+      <section>
+        {Array.from({ length: jobs }, (_, job) => (
+          // biome-ignore lint/suspicious/noArrayIndexKey: rows are only ever added, in order.
+          <input key={job} id={`company-name--${job}`} aria-label="Company name" />
+        ))}
+        <button type="button" onClick={() => setJobs((n) => n + 1)}>
+          Add another
+        </button>
+      </section>
     </form>
   );
 }
@@ -213,4 +241,41 @@ describe('filling the education rows (#159)', () => {
       [],
     );
   });
+
+  it('leaves a school the list has under another name, never Other (review round 2)', async () => {
+    render(<Education />);
+    // Greenhouse answers with options, none of them this name: left for the person.
+    await fillEducation(
+      document,
+      [{ school: 'Stanford University School of Engineering' }],
+      LOADED_MS,
+    );
+    expect(shown('school--0')).toBe('');
+  }, 30_000);
+
+  it('places each entry in the next empty row, never twice, never in employment', async () => {
+    render(<Education filledSchool="Stanford University" />);
+    await fillEducation(
+      document,
+      [
+        { school: 'Stanford University', degree: 'MS' },
+        { school: 'University of Texas at Dallas', degree: 'BS' },
+      ],
+      LOADED_MS,
+    );
+    // The person's Stanford row is kept and not repeated; UT Dallas goes in the next row.
+    expect(shown('school--0')).toBe('Stanford University');
+    expect(shown('school--1')).toBe('University of Texas - Dallas');
+    expect(document.getElementById('school--2')).toBeNull();
+    cleanup();
+    render(<Education canAdd={false} />);
+    await fillEducation(
+      document,
+      [{ school: 'University of Texas at Dallas' }, { school: 'Stanford University' }],
+      LOADED_MS,
+    );
+    // No education "Add another": the second entry waits; employment's button is never clicked.
+    expect(document.getElementById('school--1')).toBeNull();
+    expect(document.getElementById('company-name--1')).toBeNull();
+  }, 30_000);
 });

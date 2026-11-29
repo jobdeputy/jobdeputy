@@ -1,5 +1,5 @@
 import type { Education } from '../fill/data.ts';
-import { choose, hasChoice, typeSearch } from './dom.ts';
+import { choose, chosenText, hasChoice, optionsOf, typeSearch } from './dom.ts';
 
 /**
  * #159: Greenhouse's own education rows (School, Degree, Discipline; "Add another"), filled from
@@ -101,13 +101,23 @@ const DEGREES: { written: RegExp; option: RegExp }[] = [
   { written: /\bhigh school\b|\bsecondary school\b|\bged\b/, option: /^high school$/ },
 ];
 
+/** The generic degrees (master's, bachelor's, associate's): a specific one's name may say them. */
+const GENERIC = new Set(DEGREES.filter((d) => /master|bachelor|associate/.test(d.option.source)));
+
 /** The Degree option for a résumé's degree, or null when it can't be read for sure. */
 export function pickDegree(degree: string | undefined, options: string[]): number | null {
   if (!degree) return null;
   const written = degree.toLowerCase().replace(/’/g, "'");
   const kinds = DEGREES.filter((d) => d.written.test(written));
-  // A combined degree ("BS/MS") is two: left for the person.
-  const kind = kinds.length === 1 ? kinds[0] : undefined;
+  // A specific degree (PhD, MD, JD, MBA, Engineer's) over the generic master's or bachelor's its
+  // name also says ("Master of Business Administration"); two of a kind ("BS/MS") are left.
+  const specific = kinds.filter((d) => !GENERIC.has(d));
+  const kind =
+    specific.length === 1
+      ? specific[0]
+      : specific.length === 0 && kinds.length === 1
+        ? kinds[0]
+        : undefined;
   if (!kind) return null;
   const index = options.findIndex((o) => kind.option.test(o.toLowerCase().trim()));
   return index === -1 ? null : index;
@@ -125,11 +135,13 @@ export function pickDiscipline(field: string | undefined, options: string[]): nu
   const named = options.map((o) => wordsOf(o).join(' '));
   const same = named.indexOf(want);
   if (same !== -1) return same;
-  const inside = named
-    .map((name, index) => ({ name, index }))
-    .filter(({ name }) => name !== '' && name !== 'other' && ` ${want} `.includes(` ${name} `))
-    .sort((a, b) => b.name.length - a.name.length);
-  if (inside[0]) return inside[0].index;
+  // "Computer Science and Engineering": one of its joined parts, when that is an option exactly
+  // (never "Biomedical Engineering" → "Engineering": a part of a name is a different field).
+  const parts = field.split(/\s+(?:and|&)\s+|\s*,\s*/i).map((part) => wordsOf(part).join(' '));
+  for (const part of parts.length > 1 ? parts : []) {
+    const index = named.indexOf(part);
+    if (part !== '' && index !== -1 && named[index] !== 'other') return index;
+  }
   // Abbreviations résumés use, to the list's own name when it has it.
   const spelled = ABBREVIATIONS[want];
   if (spelled) {
@@ -161,12 +173,24 @@ function addAnother(form: ParentNode): HTMLButtonElement | null {
   const first = rowField(form, 'school', 0);
   let scope: Element | null = first?.parentElement ?? null;
   for (let up = 0; scope && up < 8; up++, scope = scope.parentElement) {
-    const button = [...scope.querySelectorAll('button')].find((b) =>
-      /^\s*add another\s*$/i.test(b.textContent ?? ''),
+    const here = scope;
+    const button = [...here.querySelectorAll('button')].find(
+      (b) => /^\s*add another\s*$/i.test(b.textContent ?? '') && !inEmployment(b, here),
     );
     if (button) return button;
   }
   return null;
+}
+
+/** Employment's own fields, whose section has its own "Add another". */
+const EMPLOYMENT = '[id^="company-name--"], [id^="title--"], [id^="employment-"]';
+
+/** Whether a button belongs to the employment section: a section around it (inside `scope`) holds employment's fields. */
+function inEmployment(button: Element, scope: Element): boolean {
+  for (let node = button.parentElement; node && node !== scope; node = node.parentElement) {
+    if (node.querySelector(EMPLOYMENT)) return true;
+  }
+  return false;
 }
 
 async function waitFor<T>(view: Window, find: () => T | null, ms: number): Promise<T | null> {
@@ -186,31 +210,38 @@ async function searchFor(
 ): Promise<string[] | 'timeout'> {
   const view = combobox.ownerDocument.defaultView;
   if (!view || !typeSearch(combobox, term)) return 'timeout';
-  // Its own answer, never what showed while it loaded: no loading notice, then options or
-  // react-select's "No options".
+  // Its own answer, never the last search's: a moment for the page to take the term (and show
+  // its loading notice), then no loading notice, the term still in the box, and options or
+  // react-select's "No options", in this combobox's own menu.
+  const started = Date.now();
   const answer = await waitFor(
     view,
     () => {
-      const doc = combobox.ownerDocument;
-      if (doc.querySelector('[class*="loading-indicator"], [class*="menu-notice--loading"]')) {
+      if (Date.now() - started < SETTLE_MS || combobox.value !== term) return null;
+      const listbox = combobox.getAttribute('aria-controls');
+      const menu =
+        (listbox ? combobox.ownerDocument.getElementById(listbox) : null)?.closest(
+          '[class*="menu"]',
+        ) ?? combobox.ownerDocument;
+      if (menu.querySelector('[class*="loading-indicator"], [class*="menu-notice--loading"]')) {
         return null;
       }
-      if (doc.querySelector('[class*="menu-notice--no-options"]')) return [] as string[];
-      const options = [
-        ...doc.querySelectorAll<HTMLElement>(
-          `[id^="react-select-${CSS.escape(combobox.id)}-option-"]`,
-        ),
-      ].map((o) => o.textContent?.trim() ?? '');
-      return options.length > 0 ? options : null;
+      const options = optionsOf(combobox).map((o) => o.textContent?.trim() ?? '');
+      if (options.length > 0) return options;
+      return menu.querySelector('[class*="menu-notice--no-options"]') ? ([] as string[]) : null;
     },
     ms,
   );
   return answer ?? 'timeout';
 }
 
+/** How long a search is given to show its own answer before it's read. */
+const SETTLE_MS = 150;
+
 /**
- * The school: each search in turn until one has it. "Other" only when every search answered and
- * none had it; a search that timed out, or two options that fit as well, leave the row.
+ * The school: each search in turn until one has it. "Other" only when every search answered
+ * with nothing at all (the list doesn't have the school); options that didn't fit (an
+ * abbreviation, a department's name), a tie, or a slow search leave the row for the person.
  */
 async function chooseSchool(
   combobox: HTMLInputElement,
@@ -220,13 +251,14 @@ async function chooseSchool(
   let unsure = false;
   for (const term of schoolSearches(school)) {
     const options = await searchFor(combobox, term, ms);
+    // Slow: the rest would be too; the person chooses.
     if (options === 'timeout') {
       unsure = true;
-      continue;
+      break;
     }
     const match = schoolMatch(school, options);
-    if (match === 'tie') unsure = true;
     if (typeof match === 'number') return choose(combobox, (now) => pickSchool(school, now), ms);
+    if (options.length > 0) unsure = true;
   }
   if (!unsure) {
     const other = await searchFor(combobox, 'Other', ms);
@@ -260,25 +292,38 @@ export async function fillEducation(
   const first = rowField(form, 'school', 0);
   const view = first?.ownerDocument.defaultView;
   if (!first || !view) return filled;
-  for (const [row, entry] of education.entries()) {
+  // Schools the person chose themselves: never placed again.
+  const theirs: string[] = [];
+  const deadline = Date.now() + EDUCATION_BUDGET_MS;
+  let row = 0;
+  for (const entry of education) {
+    if (Date.now() > deadline) break;
+    // The next empty row (the person's own rows kept), added when there is none.
     let school = rowField(form, 'school', row);
+    while (school && hasChoice(school)) {
+      theirs.push(chosenText(school));
+      row += 1;
+      school = rowField(form, 'school', row);
+    }
+    if (theirs.some((chosen) => schoolMatch(entry.school, [chosen]) === 0)) continue;
     if (!school) {
       const add = addAnother(form);
       if (!add) break;
       add.click();
-      school = await waitFor(view, () => rowField(form, 'school', row), waitMs);
+      const next = row;
+      school = await waitFor(view, () => rowField(form, 'school', next), waitMs);
       if (!school) break;
     }
-    // The person's own row stays.
-    if (hasChoice(school)) continue;
+    const here = row;
+    row += 1;
     if (await chooseSchool(school, entry.school, waitMs)) filled.push('School');
-    const degree = rowField(form, 'degree', row);
+    const degree = rowField(form, 'degree', here);
     if (degree && !hasChoice(degree)) {
       if (await choose(degree, (options) => pickDegree(entry.degree, options), waitMs)) {
         filled.push('Degree');
       }
     }
-    const discipline = rowField(form, 'discipline', row);
+    const discipline = rowField(form, 'discipline', here);
     if (discipline && !hasChoice(discipline)) {
       if (await choose(discipline, (options) => pickDiscipline(entry.field, options), waitMs)) {
         filled.push('Discipline');
@@ -287,3 +332,6 @@ export async function fillEducation(
   }
   return filled;
 }
+
+/** The most the education rows may take before the rest of the form is filled. */
+const EDUCATION_BUDGET_MS = 20_000;

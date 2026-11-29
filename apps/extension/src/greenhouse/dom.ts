@@ -70,7 +70,8 @@ async function until<T>(view: Window, fact: () => T | null, ms: number): Promise
 }
 
 /** The options a react-select combobox shows once opened (in place or in a portal). */
-function optionsOf(combobox: HTMLInputElement): HTMLElement[] {
+/** A react-select combobox's options: its own menu (aria-controls) first, else by its ID. */
+export function optionsOf(combobox: HTMLInputElement): HTMLElement[] {
   const listbox = combobox.getAttribute('aria-controls');
   const scope = listbox ? combobox.ownerDocument.getElementById(listbox) : null;
   const found = scope
