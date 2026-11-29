@@ -31,14 +31,15 @@ sequenceDiagram
   autonumber
   participant C as Claude
   participant M as MCP Lambda
-  participant A as The app's own route() (profile, jobs, documents), in-process
+  participant A as The app's own route() (profile, jobs, documents, crawls), in-process
   participant D as DynamoDB (reads only)
   C->>M: POST /mcp, Bearer token, JSON-RPC tools/call
   M->>M: aws-jwt-verify: this pool, an access token, client_id = MCP client
   M->>A: the route (e.g. GET /me/matches) with the caller's claims
   A->>D: the caller's own items
   A-->>M: the API's JSON (or a problem)
-  M-->>C: the tool's text (a problem: isError)
+  M-->>C: the tool's text, then "Open in JobDeputy: <its page>" (a problem: isError)
+  Note over M,A: get_overview reads profile, matches, applications (newest 50),<br/>résumés and searches at once, and answers with counts, next steps and page links
   M->>M: log: userId, tool, outcome, ms (never values)
 ```
 

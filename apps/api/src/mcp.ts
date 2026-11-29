@@ -1,4 +1,5 @@
 import { createLogger, type HttpResponse, json } from '@jobdeputy/shared';
+import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -341,11 +342,15 @@ function toolsFor(
           documents: d,
           crawls: c,
         };
-        const groups = String(claims['cognito:groups'] ?? '');
-        const tier = /\bpremium\b/.test(groups) ? 'premium' : 'free';
+        // The plan by the one rule every route uses (callerFromEvent).
+        const tier = groupsFromClaim(claims['cognito:groups']).includes(PREMIUM_GROUP)
+          ? 'premium'
+          : 'free';
         outcome = '200';
         return {
-          content: [{ type: 'text', text: JSON.stringify(overview(reads, tier, deps.site)) }],
+          content: [
+            { type: 'text', text: JSON.stringify(overview(reads, tier, deps.site, deps.now())) },
+          ],
         };
       } catch (error) {
         fault = true;

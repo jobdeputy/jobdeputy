@@ -2,6 +2,7 @@ import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
+import { overview, pageUrl } from '../src/mcp-overview.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
 const CLAIMS = {
@@ -317,7 +318,16 @@ describe('get_overview and links (#122)', () => {
       profile: ok({ version: 3, firstName: 'Ada', lastName: 'Lovelace', skills: [] }),
       jobs,
       documents: ok({ documents: [{ status: 'ready', isDefault: true }] }),
-      crawls: ok({ crawls: [{ status: 'running', url: 'https://boards.greenhouse.io/acme' }] }),
+      crawls: ok({
+        crawls: [
+          {
+            status: 'running',
+            url: 'https://boards.greenhouse.io/acme',
+            createdAt: new Date(500).toISOString(),
+            updatedAt: new Date(500).toISOString(),
+          },
+        ],
+      }),
     });
     const { body } = await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
     const view = JSON.parse(body.result.content[0].text);
@@ -366,5 +376,86 @@ describe('get_overview and links (#122)', () => {
     const { site: _site, ...noSite } = deps().d;
     const plain = await rpc(noSite, 'tools/call', { name: 'list_matches', arguments: {} });
     expect(plain.body.result.content).toHaveLength(1);
+  });
+});
+
+describe('overview (#122 review)', () => {
+  const NOW = Date.parse('2026-11-28T12:00:00Z');
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+  const steps = (view: ReturnType<typeof overview>) => view.nextSteps.map((s) => s.step);
+
+  it('never calls a search that stopped long ago running, and suggests finding jobs', () => {
+    const view = overview(
+      {
+        matches: { jobs: [] },
+        crawls: {
+          crawls: [{ status: 'running', createdAt: ago(60 * 60_000), updatedAt: ago(60 * 60_000) }],
+        },
+      },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({ running: 0 });
+    expect(steps(view)[0]).toMatch(/^Find jobs/);
+  });
+
+  it('counts a search still being scored as under way, and says nothing of finding jobs', () => {
+    const view = overview(
+      {
+        matches: { jobs: [] },
+        crawls: {
+          crawls: [
+            { status: 'succeeded', relevance: { status: 'running' }, updatedAt: ago(60_000) },
+          ],
+        },
+      },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({ running: 1 });
+    expect(steps(view).some((s) => s.startsWith('Find jobs'))).toBe(false);
+    // Searches unread: never "find jobs" on a guess.
+    expect(steps(overview({ matches: { jobs: [] } }, 'free', undefined, NOW))).toEqual([]);
+  });
+
+  it('knows a résumé still being read from none, and an unusable one', () => {
+    const reading = overview(
+      { documents: { documents: [{ isDefault: true, status: 'processing' }] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(reading.resumes).toMatchObject({
+      count: 1,
+      defaultReady: false,
+      defaultBeingRead: true,
+    });
+    expect(steps(reading)).toEqual([]);
+    const failed = overview(
+      { documents: { documents: [{ isDefault: true, status: 'failed' }] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(steps(failed)).toEqual(['The default résumé couldn’t be read: upload it again.']);
+  });
+
+  it('says the stage counts are the newest 50’s when there are more', () => {
+    const view = overview(
+      { applications: { jobs: [{ status: 'applied' }], nextCursor: 'c' } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.applications).toMatchObject({ more: true, byStageOfNewest: true });
+  });
+
+  it('gives no link, never a failure, for a site that isn’t an address', () => {
+    expect(pageUrl('dev.jobdeputy.com', 'matches')).toBeUndefined();
+    expect(pageUrl('https://dev.jobdeputy.com', 'matches')).toBe(
+      'https://dev.jobdeputy.com/matches',
+    );
   });
 });
