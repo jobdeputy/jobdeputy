@@ -12,6 +12,7 @@ import {
   ANSWER_DRAFTS_PER_DAY,
   ANSWER_POSTING_KEPT_CHARS,
   createAnswerDraftsInput,
+  cutAtWord,
   type HttpResponse,
   isTailoringStale,
   json,
@@ -36,9 +37,11 @@ type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 
 /** A drafting run as the extension reads it. */
 export function answerDraftsView(v: GeneratedDocument, now: Date) {
-  const stale =
-    (v.status === 'queued' || v.status === 'processing') && isTailoringStale(v.createdAt, now);
-  const status = stale ? 'failed' : v.status;
+  const running = v.status === 'queued' || v.status === 'processing';
+  // Answers kept on a run still ending are its drafts: shown as ready (the worker ends it so).
+  const kept = running && v.answers !== undefined;
+  const stale = running && !kept && isTailoringStale(v.createdAt, now);
+  const status = kept ? 'ready' : stale ? 'failed' : v.status;
   const error = stale ? 'stopped' : v.error;
   return {
     documentId: v.documentId,
@@ -106,7 +109,7 @@ async function request(
         platformRun: source === 'platform',
         // The page's text, as much as the task reads: the drafts' job when it isn't in the list,
         // or the list's job has no description yet. Dropped when the run ends.
-        posting: { title, description: posting.description.slice(0, ANSWER_POSTING_KEPT_CHARS) },
+        posting: { title, description: cutAtWord(posting.description, ANSWER_POSTING_KEPT_CHARS) },
         questions,
       },
       deps.audit(

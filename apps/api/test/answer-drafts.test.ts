@@ -201,6 +201,12 @@ describe('POST /me/answer-drafts (#160)', () => {
     expect((await route(post({ ...BODY, posting: long, questions }), deps)).statusCode).toBe(202);
     const [doc] = answers.request.mock.calls[0] ?? [];
     expect(doc?.posting?.description).toHaveLength(6_000);
+    // Never half an emoji at the cut.
+    answers.request.mockClear();
+    const emoji = { ...BODY.posting, description: `${'x'.repeat(5_999)}😀 more` };
+    await route(post({ ...BODY, posting: emoji }), deps);
+    const [cut] = answers.request.mock.calls[0] ?? [];
+    expect(cut?.posting?.description).toBe('x'.repeat(5_999));
     expect(doc?.questions?.[0]?.id).toBe(' question_7');
   });
 
@@ -234,6 +240,22 @@ describe('GET /me/answer-drafts/{documentId} (#160)', () => {
     });
     runs.get.mockResolvedValueOnce(draft({ kind: 'cover_letter' }));
     expect((await route(get(DOC), deps)).statusCode).toBe(404);
+  });
+
+  it('shows a run whose answers were kept as ready, even past the stale window', async () => {
+    const { deps, runs } = setup();
+    runs.get.mockResolvedValueOnce(
+      draft({
+        status: 'processing',
+        answers: { question_1: 'Kept.' },
+        answersResult: 'ok',
+        createdAt: new Date(NOW.getTime() - TAILORING_STALE_MS - 1).toISOString(),
+      }),
+    );
+    expect(JSON.parse((await route(get(DOC), deps)).body).answerDrafts).toMatchObject({
+      status: 'ready',
+      answers: { question_1: 'Kept.' },
+    });
   });
 
   it('says a run that went quiet has stopped', async () => {

@@ -603,8 +603,8 @@ describe('HTTP API (T04)', () => {
     // EXTENSION_STAGE_CHANGE from an extension token). #119's adds new answers only (aligned
     // 2026-11-28: "Save N new answers", never a change or delete).
     // #118's adds details only where the profile has none (aligned 2026-11-28).
-    // #160's asks for AI drafts on the person's click (aligned 2026-11-28: one AI run a click,
-    // kept with the application): it writes only the run, never the profile or the answers.
+    // #160's asks for AI drafts on the person's click (aligned 2026-11-28: one AI run a click):
+    // it writes only the run, never the profile or the person's saved answers.
     const writes: string[] = [
       'PUT /me/jobs/{jobId}/stage',
       'POST /me/questions/answers',

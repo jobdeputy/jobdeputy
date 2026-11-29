@@ -1420,13 +1420,20 @@ describe('tailoring worker: answer drafts (#160)', () => {
     expect(ended(ctx.answers).outcome).toEqual({ status: 'ready' });
   });
 
-  it('stops a duplicate delivery whose answers come second', async () => {
+  it('ends the run with the first delivery’s answers when this one’s come second', async () => {
     const ctx = setup({}, answersDoc());
     ctx.answers.save.mockResolvedValueOnce(false);
     expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(ended(ctx.answers).outcome).toEqual({ status: 'ready' });
+    // The first had ended it already: this delivery is skipped.
+    const late = setup({}, answersDoc());
+    late.answers.save.mockResolvedValueOnce(false);
+    late.answers.end.mockResolvedValueOnce(false);
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), late.deps)).toBe(
       'skipped',
     );
-    expect(ctx.answers.end).not.toHaveBeenCalled();
   });
 
   it('ends a run that went stale without a model call', async () => {

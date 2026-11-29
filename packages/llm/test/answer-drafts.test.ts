@@ -1,11 +1,12 @@
 import type { JobKeyword, StructuredResume } from '@jobdeputy/shared';
-import { ANSWER_POSTING_KEPT_CHARS } from '@jobdeputy/shared';
+import { ANSWER_DRAFT_QUESTIONS, ANSWER_POSTING_KEPT_CHARS } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import type { LetterContext } from '../src/letter-checks.js';
 import { stubSource } from '../src/stub-model.js';
 import {
   ANSWER_DESCRIPTION_CHARS,
   ANSWER_DRAFTS_MAX_ITERATIONS,
+  ANSWER_QUESTIONS_MAX,
   answerDraftsOutput,
   answerDraftsTask,
   checkAnswer,
@@ -324,5 +325,9 @@ describe('writeAnswerDrafts (#160)', () => {
 describe('the posting a drafting run keeps (#160)', () => {
   it('is as long as the task reads of a description', () => {
     expect(ANSWER_POSTING_KEPT_CHARS).toBe(ANSWER_DESCRIPTION_CHARS);
+  });
+
+  it('drafts as many questions as the shared limit says', () => {
+    expect(ANSWER_DRAFT_QUESTIONS).toBe(ANSWER_QUESTIONS_MAX);
   });
 });

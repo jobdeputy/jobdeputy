@@ -7,7 +7,9 @@ import { TAILORING_ERRORS, type TailoringError } from './tailoring.js';
  * #160: AI-drafted answers to an application form's open questions, on the person's click in
  * the extension. One request drafts a form's open questions (one AI run), for any Greenhouse
  * posting: for a job in the person's list from what JobDeputy holds, else from the posting as
- * the page shows it. Kept with the application (per job), for the person to check and edit.
+ * the page shows it. The drafts are for the form at hand: the extension fills them in, marked,
+ * for the person to check and edit; the run is deleted a month on (its `ttl`), and the answers
+ * the person submits are saved by #119's "Save N new answers".
  */
 
 /** Questions one run drafts (as the task's ANSWER_QUESTIONS_MAX); more are left unanswered. */
@@ -62,6 +64,7 @@ export const createAnswerDraftsInput = (allowTestProvider: boolean) =>
 export const ANSWER_DRAFT_ERRORS: Record<TailoringError, string> = {
   ...TAILORING_ERRORS,
   no_jobs: 'There was no job to draft answers for.',
+  no_company: 'We could not find this company’s name, so no answers were drafted.',
   no_honest_draft:
     'No answer could be drafted honestly from your résumé, so none was kept. Answer these yourself.',
 };

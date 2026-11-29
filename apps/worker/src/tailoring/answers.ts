@@ -119,12 +119,11 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
       ),
     });
   }
-  // Kept once before the run ends: a retry from here ends it with them (no model call), and a
-  // duplicate delivery whose answers come second stops here.
+  // Kept once before the run ends: a retry from here ends it with them (no model call). A
+  // duplicate delivery whose answers come second ends the run with the first's (the other may
+  // have died before its end; `end` is false, and this skipped, if it had ended already).
   run.stage = 'files';
-  if (!(await deps.answers.save(userId, doc.documentId, run3.answers, run3.status))) {
-    return 'skipped';
-  }
-  run.doc = { ...doc, answers: run3.answers, answersResult: run3.status };
+  const kept = await deps.answers.save(userId, doc.documentId, run3.answers, run3.status);
+  if (kept) run.doc = { ...doc, answers: run3.answers, answersResult: run3.status };
   return endAnswers(run, deps, { status: 'ready' });
 }
