@@ -1,0 +1,346 @@
+import type { Person } from '../fill/data.ts';
+
+/**
+ * #159: "Are you located in the US?", "Are you based in the SF Bay Area? If not, would you
+ * relocate?": where the person is, from the profile's location, against the place a question
+ * names. Only what the profile shows: a place it can't place them in or out of is unknown, and
+ * the question is left for the person.
+ */
+
+/**
+ * Asks where the person is (`place`): `where` when it asks whether they're there now, `relocate`
+ * when it also (or only) asks whether they'd move there.
+ */
+export interface PlaceQuestion {
+  place: string;
+  where: boolean;
+  relocate: boolean;
+}
+
+/** Asks whether *you* are somewhere now ("Are you currently located in the US?"). */
+export const ASKS_WHERE =
+  /\byou(?:'re| are)? (?:currently |now )?(?:located|based|living|residing|reside|live) in\b/;
+/** Asks whether you'd move somewhere ("willing to relocate to", "if not, would you relocate?"). */
+export const ASKS_RELOCATE =
+  /\b(?:willing|open|able) to (?:relocat\w*|move)\b|\bwould you (?:be (?:open|willing) to )?(?:relocat\w*|move)\b|\b(?:if not|otherwise)\b[^?]*\b(?:relocat\w*|move)\b|\brelocating to\b/;
+
+/** The place after "in" / "to": up to the question's end, or a word that ends the place. */
+const PLACE = String.raw`(?:the )?([a-z][a-z .'-]{1,60}?)( area| region| metro(?:politan)? area)?(?=\?|,|\.|;|/| if | or | and | for | at | (?:at|in) (?:the )?(?:time|moment)|$)`;
+
+/** A place followed by another ("the US or Canada", "Washington, DC"): never read as one. */
+const MORE_PLACES = /^(?:\s*(?:,|\/)\s*[a-z]|\s+or\s+(?!(?:are|would|willing|open|if)\b)[a-z])/;
+/**
+ * A second condition after the place ("in New York and able to work onsite?"): the profile
+ * knows only where they are, so the person answers. "for this role" and "at the time of hire"
+ * add nothing.
+ */
+const MORE_ASKED =
+  /^\s+(?:and|while|with|but|plus)\b|^\s+(?:for|at)\s+(?!(?:this|the) (?:role|position|job|opportunity)\b|(?:the )?(?:time|moment)\b)/;
+
+function placeAfter(label: string, lead: RegExp): string | null | undefined {
+  const match = new RegExp(`${lead.source} ${PLACE}`).exec(label);
+  if (!match?.[1]) return undefined;
+  const named = match[1].trim() + (match[2] ? ' area' : '');
+  // An abbreviation's last dot ("the U.S. or Canada"): the place ends after it.
+  let rest = label.slice(match.index + match[0].length);
+  if (/(^|\.)[a-z]$/.test(named) && rest.startsWith('.')) rest = rest.slice(1);
+  if (MORE_PLACES.test(rest) || MORE_ASKED.test(rest)) return null;
+  if (/^(or|a|an|this|that|which|what|your|one|any)\b/.test(named)) return undefined;
+  return named;
+}
+
+/** The place a question asks about, or null when it names none this can read. */
+export function placeQuestion(label: string): PlaceQuestion | null {
+  const where = ASKS_WHERE.test(label);
+  const relocate = ASKS_RELOCATE.test(label);
+  if (!where && !relocate) return null;
+  const inPlace = where
+    ? placeAfter(label, /\b(?:located|based|living|residing|reside|live) in/)
+    : undefined;
+  const toPlace = placeAfter(label, /\b(?:relocat\w*|move|moving) to/);
+  // A list of places, or a place this can't read: the person answers.
+  if (inPlace === null || toPlace === null) return null;
+  const place = inPlace ?? toPlace;
+  if (!place) return null;
+  return { place, where, relocate };
+}
+
+/** US states by code, as forms name them. */
+const US_STATES: Record<string, string> = {
+  AL: 'alabama',
+  AK: 'alaska',
+  AZ: 'arizona',
+  AR: 'arkansas',
+  CA: 'california',
+  CO: 'colorado',
+  CT: 'connecticut',
+  DE: 'delaware',
+  DC: 'district of columbia',
+  FL: 'florida',
+  GA: 'georgia',
+  HI: 'hawaii',
+  ID: 'idaho',
+  IL: 'illinois',
+  IN: 'indiana',
+  IA: 'iowa',
+  KS: 'kansas',
+  KY: 'kentucky',
+  LA: 'louisiana',
+  ME: 'maine',
+  MD: 'maryland',
+  MA: 'massachusetts',
+  MI: 'michigan',
+  MN: 'minnesota',
+  MS: 'mississippi',
+  MO: 'missouri',
+  MT: 'montana',
+  NE: 'nebraska',
+  NV: 'nevada',
+  NH: 'new hampshire',
+  NJ: 'new jersey',
+  NM: 'new mexico',
+  NY: 'new york',
+  NC: 'north carolina',
+  ND: 'north dakota',
+  OH: 'ohio',
+  OK: 'oklahoma',
+  OR: 'oregon',
+  PA: 'pennsylvania',
+  RI: 'rhode island',
+  SC: 'south carolina',
+  SD: 'south dakota',
+  TN: 'tennessee',
+  TX: 'texas',
+  UT: 'utah',
+  VT: 'vermont',
+  VA: 'virginia',
+  WA: 'washington',
+  WV: 'west virginia',
+  WI: 'wisconsin',
+  WY: 'wyoming',
+};
+
+/** How forms name a country, by its code (beyond its English name). */
+// Never "america" (some forms mean the Americas) or "england" (only part of the UK).
+const COUNTRY_ALIASES: Record<string, string[]> = {
+  US: [
+    'us',
+    'u.s',
+    'u.s.',
+    'usa',
+    'u.s.a',
+    'u.s.a.',
+    'united states',
+    'united states of america',
+    'the us',
+    'the united states',
+  ],
+  GB: ['uk', 'u.k', 'u.k.', 'united kingdom', 'great britain'],
+  IN: ['india'],
+  CA: ['canada'],
+};
+
+/** Metro areas forms name, and the cities in them (the best-known; a city not listed is unknown). */
+const METROS: { names: RegExp; areaNames?: RegExp; states: string[]; cities: string[] }[] = [
+  {
+    names: /^(sf |san francisco )?bay( area)?$|^silicon valley$/,
+    /** "the San Francisco area": a city's name counts as the metro only with "area". */
+    areaNames: /^(sf|san francisco)$/,
+    states: ['CA'],
+    cities: [
+      'san francisco',
+      'oakland',
+      'berkeley',
+      'emeryville',
+      'alameda',
+      'san jose',
+      'palo alto',
+      'mountain view',
+      'sunnyvale',
+      'santa clara',
+      'cupertino',
+      'milpitas',
+      'fremont',
+      'hayward',
+      'san mateo',
+      'redwood city',
+      'menlo park',
+      'foster city',
+      'burlingame',
+      'south san francisco',
+      'daly city',
+      'san bruno',
+      'millbrae',
+      'belmont',
+      'san carlos',
+      'los altos',
+      'los gatos',
+      'campbell',
+      'saratoga',
+      'walnut creek',
+      'pleasanton',
+      'dublin',
+      'livermore',
+      'san ramon',
+      'concord',
+      'richmond',
+      'san leandro',
+      'union city',
+      'newark',
+      'san rafael',
+      'mill valley',
+      'sausalito',
+      'novato',
+    ],
+  },
+  {
+    names: /^(new york metro|greater new york|new york city metro|tri-state)$/,
+    /** Also "the New York area" (an area, never the state). */
+    areaNames: /^(new york|new york city|nyc)$/,
+    states: ['NY', 'NJ'],
+    cities: [
+      'new york',
+      'new york city',
+      'nyc',
+      'manhattan',
+      'brooklyn',
+      'queens',
+      'bronx',
+      'the bronx',
+      'staten island',
+      'long island city',
+      'jersey city',
+      'hoboken',
+      'newark',
+      'yonkers',
+    ],
+  },
+  {
+    names: /^(greater seattle|seattle metro|puget sound)$/,
+    areaNames: /^seattle$/,
+    states: ['WA'],
+    cities: [
+      'seattle',
+      'bellevue',
+      'redmond',
+      'kirkland',
+      'bothell',
+      'renton',
+      'tacoma',
+      'everett',
+      'issaquah',
+      'sammamish',
+    ],
+  },
+  {
+    names: /^(greater los angeles|socal|southern california)$/,
+    areaNames: /^(los angeles|la)$/,
+    states: ['CA'],
+    cities: [
+      'los angeles',
+      'santa monica',
+      'culver city',
+      'pasadena',
+      'burbank',
+      'glendale',
+      'long beach',
+      'irvine',
+      'el segundo',
+      'playa vista',
+      'venice',
+      'beverly hills',
+      'west hollywood',
+      'torrance',
+    ],
+  },
+  {
+    names: /^(greater boston|boston metro)$/,
+    areaNames: /^boston$/,
+    states: ['MA'],
+    cities: [
+      'boston',
+      'cambridge',
+      'somerville',
+      'brookline',
+      'newton',
+      'waltham',
+      'quincy',
+      'burlington',
+      'lexington',
+    ],
+  },
+];
+
+const clean = (value: string) => value.toLowerCase().replace(/\s+/g, ' ').trim();
+
+/** State names that also name a country or a city: never read as the state. */
+const AMBIGUOUS = new Set(['georgia', 'washington']);
+
+/**
+ * #159: whether a place is one this can ever place someone in or out of (a country, an
+ * unambiguous US state, a metro area). Anything else is the person's to answer, and to save.
+ */
+export function knownPlace(place: string): boolean {
+  const asked = clean(place).replace(/^the /, '');
+  const named = asked.replace(/ area$/, '');
+  const area = / area$/.test(asked) || named === 'new york';
+  if (Object.values(COUNTRY_ALIASES).some((names) => names.includes(named))) return true;
+  if (
+    METROS.some(
+      (m) => m.names.test(named) || m.names.test(asked) || (area && m.areaNames?.test(named)),
+    )
+  ) {
+    return true;
+  }
+  return !AMBIGUOUS.has(named) && Object.values(US_STATES).includes(named);
+}
+
+/** A saved region as a US state code (a code, or a state's full name), or undefined. */
+function stateCode(region: string | undefined): string | undefined {
+  if (!region) return undefined;
+  const value = clean(region).replace(/\.$/, '');
+  if (/^[a-z]{2}$/.test(value) && US_STATES[value.toUpperCase()]) return value.toUpperCase();
+  return Object.entries(US_STATES).find(([, name]) => name === value)?.[0];
+}
+
+/**
+ * Whether the person is in `place`: true or false when the profile shows it, undefined when it
+ * can't tell (no location saved, or a place this doesn't know).
+ */
+export function isIn(person: Person, place: string): boolean | undefined {
+  const where = person.location;
+  if (!where) return undefined;
+  const asked = clean(place).replace(/^the /, '');
+  // "the New York area", and "New York" alone (most often the city): a metro, never the state.
+  const named = asked.replace(/ area$/, '');
+  const area = / area$/.test(asked) || named === 'new york';
+  const city = where.city ? clean(where.city) : undefined;
+  const country = where.country;
+  const state = country === 'US' ? stateCode(where.region) : undefined;
+
+  const metro = METROS.find(
+    (m) => m.names.test(named) || m.names.test(asked) || (area && m.areaNames?.test(named)),
+  );
+  if (!area || !metro) {
+    // A country.
+    for (const [code, names] of Object.entries(COUNTRY_ALIASES)) {
+      if (names.includes(named)) return country === code;
+    }
+    // A US state, by name; never one that's also a country or a city (Georgia, Washington).
+    if (AMBIGUOUS.has(named)) return undefined;
+    const stateAsked = Object.entries(US_STATES).find(([, name]) => name === named)?.[0];
+    if (stateAsked) {
+      if (country !== 'US') return false;
+      return state === undefined ? undefined : state === stateAsked;
+    }
+  }
+  // A metro area: its best-known cities, in its own states only (Newark, NJ is not Newark, CA).
+  if (metro) {
+    if (country !== 'US') return false;
+    if (state === undefined) return undefined;
+    if (!metro.states.includes(state)) return false;
+    return city !== undefined && metro.cities.includes(city) ? true : undefined;
+  }
+  // A city alone ("based in Portland?") is never answered: the same name is in other states.
+  return undefined;
+}

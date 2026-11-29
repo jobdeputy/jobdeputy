@@ -4,6 +4,7 @@ import {
   answerFor,
   NEVER_ANSWERED,
   type Question,
+  savable,
   type Want,
 } from '../src/greenhouse/answers.ts';
 import { fillData } from './greenhouse-data.ts';
@@ -169,12 +170,13 @@ describe('answerFor (#54 PR C)', () => {
   });
 
   it('never puts a link into a question that only names a site as an example', () => {
-    expect(
-      answerFor(
-        text('question_14', 'How did you hear about this role (e.g. LinkedIn, referral)?'),
-        data,
-      ),
-    ).toBeNull();
+    // #159: how they heard, in words (a text box): never their LinkedIn address.
+    const heard = answerFor(
+      text('question_14', 'How did you hear about this role (e.g. LinkedIn, referral)?'),
+      data,
+    );
+    expect(value(heard)).toBe('LinkedIn');
+    expect(JSON.stringify(heard)).not.toContain('linkedin.com');
   });
 
   it('chooses how they heard only when one option says it', () => {
@@ -365,5 +367,287 @@ describe('what the deputy never answers (#119)', () => {
         'No.',
       ]),
     ).toBe('Yes.');
+  });
+});
+
+describe('where the person is (#159, Discord’s Greenhouse form)', () => {
+  const yesNo = ['Yes', 'No'];
+  const ask = (label: string, d = fillData()) => answerFor(choice('question_1', label), d);
+  const at = (
+    location: { city?: string; region?: string; country: string } | undefined,
+    willingToRelocate?: boolean,
+  ) =>
+    fillData({
+      person: { ...fillData().person, location },
+      applicant: { ...fillData().applicant, willingToRelocate },
+    });
+
+  it('answers the exact wording of the form the maintainer tested', () => {
+    // Sam: Austin, TX, US; not willing to relocate; authorized in the US.
+    expect(
+      picked(
+        ask('Are you legally authorized to work in the United States for our Company?'),
+        yesNo,
+      ),
+    ).toBe('Yes');
+    expect(picked(ask('Are you currently located in the US?'), yesNo)).toBe('Yes');
+    expect(
+      picked(
+        ask('Are you currently based in the SF Bay Area? If not, would you be open to relocate?'),
+        yesNo,
+      ),
+    ).toBe('No');
+    expect(
+      picked(
+        ask('Are you currently based in or willing to relocate to the Bay Area for this role?'),
+        yesNo,
+      ),
+    ).toBe('No');
+    expect(
+      value(answerFor(text('question_2', 'How did you hear about this job?'), fillData())),
+    ).toBe('LinkedIn');
+  });
+
+  it('says yes to "based in the Bay Area? If not, relocate?" for someone there, even unwilling to move', () => {
+    const there = at({ city: 'Sunnyvale', region: 'CA', country: 'US' }, false);
+    expect(
+      picked(
+        ask(
+          'Are you currently based in the SF Bay Area? If not, would you be open to relocate?',
+          there,
+        ),
+        yesNo,
+      ),
+    ).toBe('Yes');
+    expect(picked(ask('Are you based in the San Francisco Bay Area?', there), yesNo)).toBe('Yes');
+  });
+
+  it('says yes to relocation questions for someone willing to move, wherever they are', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    expect(
+      picked(
+        ask(
+          'Are you currently based in the SF Bay Area? If not, would you be open to relocate?',
+          willing,
+        ),
+        yesNo,
+      ),
+    ).toBe('Yes');
+  });
+
+  it('leaves what the profile can’t show', () => {
+    // No location saved.
+    expect(ask('Are you currently located in the US?', at(undefined, false))).toBeNull();
+    // A Bay Area town the table doesn't know, in California: unknown, unless willing to move.
+    const nearby = at({ city: 'Half Moon Bay', region: 'CA', country: 'US' }, undefined);
+    expect(
+      ask(
+        'Are you currently based in the SF Bay Area? If not, would you be open to relocate?',
+        nearby,
+      ),
+    ).toBeNull();
+    // A place it doesn't know at all.
+    expect(ask('Are you based in Narnia?')).toBeNull();
+  });
+
+  it('reads countries, states and the person’s own city', () => {
+    const london = at({ city: 'London', country: 'GB' }, false);
+    expect(picked(ask('Are you currently located in the United States?', london), yesNo)).toBe(
+      'No',
+    );
+    expect(picked(ask('Are you based in the UK?', london), yesNo)).toBe('Yes');
+    expect(picked(ask('Do you live in Texas?'), yesNo)).toBe('Yes');
+    expect(picked(ask('Are you located in California?'), yesNo)).toBe('No');
+    // A city alone: the same name is in other states (review round 2).
+    expect(ask('Are you based in Austin?')).toBeNull();
+  });
+
+  it('still answers plain willingness to relocate', () => {
+    expect(picked(ask('Are you willing to relocate?'), yesNo)).toBe('No');
+  });
+
+  it('leaves questions that only mention working or moving somewhere to their own rules (review)', () => {
+    const d = fillData();
+    // Salary still answered, not swallowed by the place rule.
+    expect(
+      value(
+        answerFor(text('question_3', 'What is your expected salary for working in New York?'), d),
+      ),
+    ).toBe(value(answerFor(text('question_3', 'What is your expected salary?'), d)));
+    // Not where they are: never answered from the profile's location.
+    expect(ask('Do you have experience working in Python?')).toBeNull();
+    expect(ask('Can you legally work in the United States?')).not.toEqual(
+      ask('Are you located in the US?') ?? 0,
+    );
+    expect(ask('Are you willing to work in New York?')).toBeNull();
+  });
+
+  it('reads a city only in its own state, and a state written in full (review)', () => {
+    const newark = at({ city: 'Newark', region: 'NJ', country: 'US' }, false);
+    expect(picked(ask('Are you based in the SF Bay Area?', newark), yesNo)).toBe('No');
+    const richmond = at({ city: 'Richmond', region: 'Virginia', country: 'US' }, false);
+    expect(picked(ask('Are you based in the SF Bay Area?', richmond), yesNo)).toBe('No');
+    const halfMoon = at({ city: 'Half Moon Bay', region: 'California', country: 'US' }, false);
+    expect(
+      ask(
+        'Are you currently based in the SF Bay Area? If not, would you be open to relocate?',
+        halfMoon,
+      ),
+    ).toBeNull();
+    const sunnyvale = at({ city: 'Sunnyvale', region: 'California', country: 'US' }, false);
+    expect(picked(ask('Are you based in the SF Bay Area?', sunnyvale), yesNo)).toBe('Yes');
+    // A region it can't read: unknown, never no.
+    expect(
+      ask('Are you located in Texas?', at({ city: 'Austin', region: 'Tex', country: 'US' })),
+    ).toBeNull();
+  });
+
+  it('leaves a list of places, and a city written with its state (review)', () => {
+    const toronto = at({ city: 'Toronto', region: 'ON', country: 'CA' }, false);
+    expect(ask('Are you located in the US or Canada?', toronto)).toBeNull();
+    expect(
+      ask(
+        'Are you based in Washington, DC?',
+        at({ city: 'Washington', region: 'DC', country: 'US' }),
+      ),
+    ).toBeNull();
+  });
+
+  it('asks about relocation only when relocation is asked (review)', () => {
+    const london = at({ city: 'London', country: 'GB' }, true);
+    expect(
+      picked(
+        ask(
+          'Are you currently located in the US? Note: this role does not offer relocation.',
+          london,
+        ),
+        yesNo,
+      ),
+    ).toBe('No');
+  });
+
+  it('still says no to "relocate to <place>" for someone unwilling to move (review)', () => {
+    const unwilling = at({ city: 'Austin', region: 'TX', country: 'US' }, false);
+    expect(picked(ask('Are you open to relocating to one of our offices?', unwilling), yesNo)).toBe(
+      'No',
+    );
+    expect(picked(ask('Would you relocate to Seattle?', unwilling), yesNo)).toBe('No');
+    // Already there: yes.
+    // A city alone is never placed: unwilling is a no.
+    expect(picked(ask('Would you relocate to Austin?', unwilling), yesNo)).toBe('No');
+  });
+
+  it('never fills a follow-up box with how they heard (review)', () => {
+    expect(
+      answerFor(
+        text('question_9', 'If you selected Other for how did you hear about us, please specify'),
+        fillData(),
+      ),
+    ).toBeNull();
+  });
+
+  it('review round 2: moving to things, second conditions, metros, names, aliases', () => {
+    const willing = at({ city: 'Hoboken', region: 'NJ', country: 'US' }, true);
+    expect(ask('Are you willing to move to night shifts?', willing)).toBeNull();
+    expect(ask('Would you be willing to move to a different team?', willing)).toBeNull();
+    const ny = at({ city: 'New York', region: 'NY', country: 'US' }, false);
+    expect(
+      ask('Are you located in New York and able to work onsite 5 days a week?', ny),
+    ).toBeNull();
+    expect(ask('Are you based in the US and able to commute to our Austin office?')).toBeNull();
+    expect(picked(ask('Are you based in the New York area?', willing), yesNo)).toBe('Yes');
+    expect(picked(ask('Are you based in New York?', ny), yesNo)).toBe('Yes');
+    expect(ask('Are you located in England?', at({ city: 'Edinburgh', country: 'GB' }))).toBeNull();
+    expect(
+      answerFor(
+        text(
+          'question_9',
+          'How did you hear about us? If you were referred by an employee, please list their name.',
+        ),
+        fillData(),
+      ),
+    ).toBeNull();
+  });
+});
+
+describe('where the person is: review round 3 (#159)', () => {
+  const yesNo = ['Yes', 'No'];
+  const ask = (label: string, d = fillData()) => answerFor(choice('question_1', label), d);
+  const at = (
+    location: { city?: string; region?: string; country: string } | undefined,
+    willingToRelocate?: boolean,
+  ) =>
+    fillData({
+      person: { ...fillData().person, location },
+      applicant: { ...fillData().applicant, willingToRelocate },
+    });
+
+  it('reads past an abbreviation’s dot: a list or a second condition is left', () => {
+    expect(
+      ask(
+        'Are you located in the U.S. or Canada?',
+        at({ city: 'Toronto', region: 'ON', country: 'CA' }),
+      ),
+    ).toBeNull();
+    expect(ask('Are you located in the U.S. and able to work onsite?')).toBeNull();
+    expect(picked(ask('Are you located in the U.S.?'), yesNo)).toBe('Yes');
+  });
+
+  it('never types the source into a referrer’s name box', () => {
+    for (const label of [
+      'How did you hear about us? Referrer name if applicable',
+      'How did you hear about this job? Referral source (employee name)',
+    ]) {
+      expect(answerFor(text('question_9', label), fillData())).toBeNull();
+    }
+  });
+
+  it('leaves "move to" in other questions to their own rules', () => {
+    const start = answerFor(
+      text('question_4', 'What is your earliest start date? Include any time to move to the area.'),
+      fillData(),
+    );
+    expect(value(start)).toBe('January 4, 2027');
+  });
+
+  it('keeps unknown places the person’s to answer and save, and willingness its own', () => {
+    for (const label of ['Are you located in London?', 'Would you be willing to move to Austin?']) {
+      expect(ask(label)).toBeNull();
+      expect(savable(choice('question_5', label))).toBe(true);
+    }
+    // "relocating to one of our offices": the relocation rule, with its profile detail (#118).
+    expect(
+      picked(ask('Are you open to relocating to one of our offices?', at(undefined, false)), yesNo),
+    ).toBe('No');
+  });
+
+  it('never answers relocation help from willingness to move', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    expect(ask('Will you require relocation assistance to move to New York?', willing)).toBeNull();
+    expect(ask('Do you require relocation assistance?', willing)).toBeNull();
+  });
+
+  it('counts a bare city name as a metro only with "area"; never Georgia or Washington', () => {
+    const tacoma = at({ city: 'Tacoma', region: 'WA', country: 'US' }, false);
+    expect(ask('Are you based in Seattle?', tacoma)).toBeNull();
+    expect(picked(ask('Are you based in the Seattle area?', tacoma), yesNo)).toBe('Yes');
+    expect(
+      ask('Are you located in LA?', at({ city: 'New Orleans', region: 'LA', country: 'US' })),
+    ).toBeNull();
+    expect(ask('Are you located in Georgia?', at({ city: 'Tbilisi', country: 'GE' }))).toBeNull();
+    expect(
+      ask('Are you based in Washington?', at({ city: 'Washington', region: 'DC', country: 'US' })),
+    ).toBeNull();
+    // "New York" alone is the city's metro: Buffalo, NY isn't one of its cities, so it's left.
+    expect(
+      ask('Are you based in New York?', at({ city: 'Buffalo', region: 'NY', country: 'US' })),
+    ).toBeNull();
+  });
+});
+
+describe('savable and places (#159 review round 2)', () => {
+  it('keeps "What city do you live in?" the person’s own to save', () => {
+    expect(savable(text('question_1', 'What city do you currently live in?'))).toBe(true);
+    expect(savable(choice('question_2', 'Are you currently located in the US?'))).toBe(false);
   });
 });
