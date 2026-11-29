@@ -146,7 +146,8 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   // Its jobs in the table, best fit first, each with its fit (#52 PR C).
   const table = page.getByRole('table', { name: 'Your matches' });
   await expect(table.getByRole('row')).toHaveCount(4);
-  await expect(table.getByText('Strong fit')).toBeVisible();
+  // #121: the fit shows once, in its column or (narrow) in the row's compact line.
+  await expect(table.getByText('Strong fit').filter({ visible: true })).toBeVisible();
   await expectNoAccessibilityViolations(page);
   // A row opens its job in the pane (#49 PR D): its title takes the focus, the posting is read, axe.
   const row = table.getByRole('button', { name: 'Senior Backend Engineer' });

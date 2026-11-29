@@ -1,5 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type RefObject, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import {
+  Fragment,
+  type RefObject,
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { ApplyActions } from '@/components/jobs/apply-actions.tsx';
 import {
   coolingUntil,
@@ -347,6 +355,7 @@ export function MatchesList({
                   rowKey={(job) => job.jobId}
                   openKey={open?.jobId}
                   sort={{ key: 'fit', direction: 'descending' }}
+                  compact={compactLine}
                   empty={
                     <TableEmpty
                       title={text.emptyTitle}
@@ -483,7 +492,15 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortFirst: 'descending',
       numeric: true,
       cell: (job) => {
-        if (!job.match) return <span className="text-muted-foreground">{text.scoreNone}</span>;
+        // #121: a dash, not words, so the column scans; read out as words.
+        if (!job.match) {
+          return (
+            <span className="text-muted-foreground">
+              <span aria-hidden="true">{text.scoreDash}</span>
+              <span className="sr-only">{text.scoreNone}</span>
+            </span>
+          );
+        }
         // Tailored, with no keyword that counts for this job.
         if (job.match.score === null) {
           return <span className="text-muted-foreground">{copy.matchesPage.tailor.scoreNone}</span>;
@@ -497,11 +514,49 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortValue: postedTime,
       sortFirst: 'descending',
       numeric: true,
-      cell: (job) =>
-        postedDay(job) ?? <span className="text-muted-foreground">{text.postedNone}</span>,
+      cell: (job) => (
+        // #121: a date on one line.
+        <span className="whitespace-nowrap">
+          {postedDay(job) ?? <span className="text-muted-foreground">{text.postedNone}</span>}
+        </span>
+      ),
     },
   ];
   return columns;
+}
+
+/**
+ * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
+ * the résumé match once tailored, and when it was posted, on one line (the cells it stands for
+ * are hidden there).
+ */
+function compactLine(job: JobSummary) {
+  const until = coolingUntil(job);
+  const posted = postedDay(job);
+  // Each part in its slot (its key); a value the board didn't give is left out.
+  const parts = Object.entries({
+    company: companyName(job),
+    cooling: until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
+    where: whereText(job) || null,
+    match: !job.match
+      ? text.scoreNone
+      : job.match.score === null
+        ? copy.matchesPage.tailor.scoreNone
+        : fill(text.compactScore, { score: String(job.match.score) }),
+    posted: posted ? fill(text.compactPosted, { date: posted }) : null,
+  }).filter((part): part is [string, string] => part[1] !== null);
+  return (
+    <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
+      <FitLabel fit={fitOf(job)} />
+      {/* Each part its own words; the marks between them are seen, not read out. */}
+      {parts.map(([slot, part]) => (
+        <Fragment key={slot}>
+          <span aria-hidden="true">{copy.jobsTable.separator}</span>
+          <span className="[overflow-wrap:anywhere]">{part}</span>
+        </Fragment>
+      ))}
+    </span>
+  );
 }
 
 /** The line above the table after the open job left it (see Notice). */

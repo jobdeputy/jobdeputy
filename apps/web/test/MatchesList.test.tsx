@@ -369,7 +369,15 @@ describe('Matches’ table (#52 PR C)', () => {
       .map((row) =>
         within(row)
           .getAllByRole('cell')
-          .map((cell) => cell.textContent),
+          // The title cell's own words (#121: its phone line and chevron aside).
+          .map((cell) => {
+            const button = within(cell).queryByRole('button');
+            if (button) return button.textContent;
+            // What is read out: not the marks hidden from screen readers (#121: the dash).
+            const read = cell.cloneNode(true) as HTMLElement;
+            for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+            return read.textContent;
+          }),
       );
 
   it('lists each job: title, company, where, fit, résumé score and posted, best fit first', async () => {
@@ -404,6 +412,44 @@ describe('Matches’ table (#52 PR C)', () => {
     expect(fit.getAttribute('aria-sort')).toBe('descending');
   });
 
+  it('says a row’s columns in one line under its title, for phones (#121 slice 5)', async () => {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    const soon = new Date(Date.now() + 10 * 86_400_000).toISOString();
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      if (path !== '/me/matches') return answer;
+      const jobs = (answer as { jobs: object[] }).jobs;
+      const scored = [{ score: 86 }, { score: null }, undefined];
+      return {
+        ...(answer as object),
+        jobs: jobs.map((job, i) => ({
+          ...job,
+          ...(i === 0 ? { coolingDownUntil: soon } : {}),
+          ...(scored[i] ? { match: { ...scored[i], base: 50, documentId: 'd' } } : {}),
+        })),
+      } as never;
+    });
+    await renderList(api);
+    /** A row's line: its parts, as read out (the marks between them are not). */
+    const line = (title: string) => {
+      const row = screen.getByRole('button', { name: title }).closest('td') as HTMLElement;
+      const read = row.cloneNode(true) as HTMLElement;
+      for (const hidden of read.querySelectorAll('[aria-hidden="true"]')) hidden.remove();
+      return [...read.querySelectorAll('div span span')].map((part) => part.textContent);
+    };
+    expect(line('Senior Backend Engineer')).toEqual([
+      'Strong fit',
+      'Acme',
+      `Cooling down until ${momentHere(soon)}`,
+      'New York, NY · Hybrid',
+      '86% résumé match',
+      'Posted Nov 20, 2026',
+    ]);
+    expect(line('Platform Engineer, Developer Experience')).toContain('No keywords to score');
+    expect(line('Staff Software Engineer, Payments')).toContain('Not tailored');
+  });
+
   it('sorts by when a job was posted, newest first, a job with no date last', async () => {
     await renderList();
     fireEvent.click(screen.getByRole('button', { name: /^Posted/ }));
@@ -435,7 +481,8 @@ describe('Matches’ table (#52 PR C)', () => {
 
   it('says a job is not scored yet when the AI has not scored it', async () => {
     await renderList(undefined, 'https://no-ai.example.com/careers');
-    expect(screen.getAllByText('Not scored yet')).toHaveLength(3);
+    // In the Fit column, and in each row's phone line (#121).
+    expect(screen.getAllByText('Not scored yet')).toHaveLength(6);
   });
 
   it('says when Matches could not be read, and reads it again', async () => {
@@ -823,8 +870,10 @@ describe('the company cooldown (#52 PR E)', () => {
     const api = await renderList(undefined, COOLING);
     const day = await untilDay(api);
     expect(day).toBeTruthy();
-    // Every job of the company says it, in the Company column.
-    expect(screen.getAllByText(`Cooling down until ${day}`)).toHaveLength(3);
+    // Every job of the company says it, in the Company column (and, #121, in its phone line).
+    const said = screen.getAllByText(`Cooling down until ${day}`);
+    expect(said.filter((s) => !s.closest('td')?.querySelector('button'))).toHaveLength(3);
+    expect(said).toHaveLength(6);
     openJob('Senior Backend Engineer');
     // Unavailable: nothing to open (no address), and no "opens in a new tab".
     const manual = preview().getByRole('link', { name: 'Manual apply' });
