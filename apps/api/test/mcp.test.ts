@@ -49,6 +49,8 @@ function deps(over: Partial<McpDeps> = {}) {
     profile: api({ version: 1, firstName: 'Ada' }),
     jobs: api({ companies: [] }),
     documents: api({ documents: [] }),
+    crawls: api({ crawls: [] }),
+    site: 'https://app.example',
     now: () => 1_000,
     ...over,
   };
@@ -112,7 +114,7 @@ describe('the MCP server (#122)', () => {
     }
   });
 
-  it('starts, and lists four read-only tools', async () => {
+  it('starts, and lists five read-only tools', async () => {
     const { d } = deps();
     const init = await rpc(d, 'initialize', {
       protocolVersion: '2025-06-18',
@@ -129,6 +131,7 @@ describe('the MCP server (#122)', () => {
       annotations: { readOnlyHint: boolean };
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'get_overview',
       'get_profile',
       'list_applications',
       'list_matches',
@@ -256,6 +259,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       profile: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       jobs: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       documents: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      crawls: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -289,5 +293,78 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
     expect(elsewhere.headers['www-authenticate']).toBe(
       'Bearer resource_metadata="https://abc.example/.well-known/oauth-protected-resource/mcp", error="invalid_token"',
     );
+  });
+});
+
+describe('get_overview and links (#122)', () => {
+  const ok = (body: unknown) => async () => ({
+    statusCode: 200,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  it('says where the person stands, from the app’s own reads, with links and next steps', async () => {
+    const jobs = vi.fn(
+      async (e: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<HttpResponse> =>
+        ok(
+          e.routeKey === 'GET /me/matches'
+            ? { jobs: [{ status: 'new' }, { status: 'new' }], truncated: false }
+            : { jobs: [{ status: 'applied' }, { status: 'interviewing' }] },
+        )(),
+    );
+    const { d } = deps({
+      verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }),
+      profile: ok({ version: 3, firstName: 'Ada', lastName: 'Lovelace', skills: [] }),
+      jobs,
+      documents: ok({ documents: [{ status: 'ready', isDefault: true }] }),
+      crawls: ok({ crawls: [{ status: 'running', url: 'https://boards.greenhouse.io/acme' }] }),
+    });
+    const { body } = await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
+    const view = JSON.parse(body.result.content[0].text);
+    expect(view).toMatchObject({
+      name: 'Ada Lovelace',
+      plan: 'Premium',
+      profile: { missing: ['phone', 'location', 'LinkedIn', 'skills'] },
+      resumes: { count: 1, defaultReady: true },
+      matches: { count: 2 },
+      applications: { count: 2, byStage: { applied: 1, interviewing: 1 } },
+      searches: { running: 1 },
+      links: { matches: 'https://app.example/matches', profile: 'https://app.example/profile' },
+    });
+    expect(view.nextSteps.map((s: { step: string }) => s.step)).toEqual([
+      'Fill in the profile: phone, location, LinkedIn, skills.',
+      'Prepare for the interviews under way.',
+    ]);
+    // Read as the app's routes, as an MCP caller.
+    expect(jobs.mock.calls.map(([e]) => e.routeKey).sort()).toEqual([
+      'GET /me/applications',
+      'GET /me/matches',
+    ]);
+  });
+
+  it('says what couldn’t be read, and a fault of ours is a 5xx', async () => {
+    const { d } = deps({ crawls: async () => ({ statusCode: 404, headers: {}, body: '{}' }) });
+    const { body } = await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
+    expect(JSON.parse(body.result.content[0].text).searches).toBe('unread');
+    const broken = deps({
+      documents: async () => {
+        throw new Error('dynamo down');
+      },
+    });
+    expect(
+      (await rpc(broken.d, 'tools/call', { name: 'get_overview', arguments: {} })).res.statusCode,
+    ).toBe(500);
+  });
+
+  it('links each read to its page in the app, and none where there is no site', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(body.result.content[1]).toEqual({
+      type: 'text',
+      text: 'Open in JobDeputy: https://app.example/matches',
+    });
+    const { site: _site, ...noSite } = deps().d;
+    const plain = await rpc(noSite, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(plain.body.result.content).toHaveLength(1);
   });
 });

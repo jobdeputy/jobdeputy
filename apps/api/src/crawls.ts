@@ -94,7 +94,8 @@ export interface CrawlsDeps {
   testListHost?: string;
 }
 
-function defaultDeps(): CrawlsDeps {
+/** Also the MCP server's (#122), which reads the caller's searches in-process. */
+export function defaultDeps(): CrawlsDeps {
   const {
     CRAWLS_TABLE_NAME,
     SOURCES_TABLE_NAME,
