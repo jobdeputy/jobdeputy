@@ -162,10 +162,14 @@ export function MatchesList({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the job is found left; `close` and `lastOpen` are read as they are then.
   useEffect(() => {
     if (!left || closed.current === openId) return;
+    // Said only of the job that was open here, and not over a line already about it (Forward
+    // back to a job marked applied here keeps its line, and its Undo).
+    const was = lastOpen?.jobId === openId ? lastOpen : null;
+    const say = was !== null && noticeNow.current?.job.jobId !== openId;
     // Its pane is already gone (the sheet may still hold the focus): the line takes it.
-    noticeTakesFocus.current = focusFreed(...jobLayers());
+    if (say) noticeTakesFocus.current = focusFreed(...jobLayers());
     close();
-    if (lastOpen?.jobId === openId) setNotice({ kind: 'left', job: lastOpen });
+    if (say) setNotice({ kind: 'left', job: was });
   }, [left, openId]);
   useEffect(() => {
     if (!notice || !noticeTakesFocus.current) return;

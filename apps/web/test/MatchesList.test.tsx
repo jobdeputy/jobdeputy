@@ -280,7 +280,7 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     back.mockRestore();
   });
 
-  it('closes, saying why, a job reopened by Forward after it left (#121 review)', async () => {
+  it('closes a job reopened by Forward after it left, keeping the line and its Undo (#121 review)', async () => {
     await renderList();
     const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
     const path = `/matches/${row.getAttribute('data-job-id')}`;
@@ -296,7 +296,9 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     });
     await waitFor(() => expect(window.location.pathname).toBe('/matches'));
     expect(screen.queryByRole('dialog')).toBeNull();
-    expect(await screen.findByText(/is no longer in Matches/)).toBeTruthy();
+    expect(screen.getByText(/^Marked as applied: Senior Backend Engineer/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
   });
 
   it('opens the job a link names (#121); a link to a job not in Matches shows Matches', async () => {
