@@ -18,7 +18,13 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { coverLetterView } from '../src/cover-letters.js';
-import { route, TAILORING_JOBS, type TailoringDeps, tailoringView } from '../src/tailoring.js';
+import {
+  route,
+  startTailoring,
+  TAILORING_JOBS,
+  type TailoringDeps,
+  tailoringView,
+} from '../src/tailoring.js';
 
 const NOW = new Date('2026-11-22T06:00:00.000Z');
 const DOC = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
@@ -126,16 +132,23 @@ function setup(over: Partial<TailoringDeps> = {}) {
     jobs: {
       getSummaries: vi.fn(async (_: string, ids: string[]) => ids.map((id) => summary(id))),
     },
-    keys: { get: vi.fn(async () => undefined), getSettings: vi.fn(async () => undefined) },
+    keys: { status: vi.fn(async () => undefined), getSettings: vi.fn(async () => undefined) },
     readFile: vi.fn(async () => JSON.stringify(RESUME)),
     presignDownload: vi.fn(async (key: string, name: string) => `https://s3/${key}?name=${name}`),
     allowTestProvider: true,
     newId: () => DOC,
     now: () => NOW,
     isBeingDeleted: async () => false,
-    audit: (name, entity, summaryText) => ({
+    audit: (name, entity, summaryText, detail) => ({
       table: 'audit',
-      entry: { auditId: 'a1', name, entity, actor: 'user', summary: summaryText },
+      entry: {
+        auditId: 'a1',
+        name,
+        entity,
+        actor: 'user',
+        summary: summaryText,
+        ...(detail ? { detail } : {}),
+      },
     }),
     ...over,
   };
@@ -205,7 +218,7 @@ describe('POST /me/tailorings', () => {
   it('uses the user’s default AI source, and refuses none or a key that does not work', async () => {
     const own = setup({
       keys: {
-        get: async () => ({ status: 'valid' }) as never,
+        status: async () => 'valid' as const,
         getSettings: async () => ({ defaultSource: 'stub' }) as never,
       },
     });
@@ -224,7 +237,7 @@ describe('POST /me/tailorings', () => {
 
     const broken = setup({
       keys: {
-        get: async () => ({ status: 'invalid' }) as never,
+        status: async () => 'invalid' as const,
         getSettings: async () => undefined,
       },
     });
@@ -766,5 +779,63 @@ describe('cover letters (#51 PR D)', () => {
     const res = await route(ask({ jobId: job(1) }), deps);
     expect(res.statusCode).toBe(422);
     expect(runs.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('startTailoring from an MCP client (#122)', () => {
+  const caller = { userId: 'user-a', tier: 'free' as const };
+  const auditOf = (runs: ReturnType<typeof setup>['runs']) =>
+    (runs.request.mock.calls[0] as unknown[] | undefined)?.[1] as {
+      entry: { name: string; detail?: unknown };
+    };
+
+  it('asks for a version as the route does, with the person’s AI setting, the audit naming mcp', async () => {
+    const { deps, runs } = setup({
+      keys: {
+        status: vi.fn(async () => 'valid' as const),
+        getSettings: async () => ({ defaultSource: 'stub' }) as never,
+      },
+    });
+    const res = await startTailoring(caller, { companyKey: 'greenhouse:acme' }, deps, 'req-1');
+    expect(res.statusCode).toBe(202);
+    expect(runs.request.mock.calls[0]?.[0]).toMatchObject({
+      userId: 'user-a',
+      companyKey: 'greenhouse:acme',
+      aiSource: 'stub',
+      platformRun: false,
+    });
+    // Their key's status, read alone.
+    expect(deps.keys.status).toHaveBeenCalledWith('user-a', 'stub');
+    expect(auditOf(runs).entry).toMatchObject({
+      name: 'tailoring.requested',
+      detail: { client: 'mcp' },
+    });
+  });
+
+  it('applies the caller’s tier itself (it doesn’t come through route())', async () => {
+    const { deps, runs } = setup();
+    await startTailoring(
+      { ...caller, tier: 'premium' },
+      { companyKey: 'greenhouse:acme' },
+      deps,
+      'r',
+    );
+    expect(runs.request).toHaveBeenCalledWith(expect.anything(), expect.anything(), {
+      perMonth: DEFAULT_PREMIUM_LIMITS.platformTailoringsPerMonth,
+      staleMs: TAILORING_STALE_MS,
+    });
+  });
+
+  it('is refused while the account is being deleted (410), writing nothing', async () => {
+    const { deps, runs } = setup({ isBeingDeleted: async () => true });
+    const res = await startTailoring(caller, { companyKey: 'greenhouse:acme' }, deps, 'r');
+    expect(res.statusCode).toBe(410);
+    expect(runs.request).not.toHaveBeenCalled();
+  });
+
+  it('records the web app as the client for the route’s own versions', async () => {
+    const { deps, runs } = setup();
+    await route(post({ companyKey: 'greenhouse:acme' }), deps);
+    expect(auditOf(runs).entry.detail).toEqual({ client: 'web' });
   });
 });

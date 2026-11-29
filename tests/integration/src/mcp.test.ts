@@ -3,6 +3,7 @@ import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   callApi,
+  callMcp,
   createTestUser,
   region,
   stackName,
@@ -35,32 +36,8 @@ afterAll(async () => {
   await Promise.allSettled([alice?.delete(), bob?.delete()]);
 });
 
-/** One JSON-RPC call to /mcp, as Claude sends it (JSON, and it takes an event stream too). */
-async function mcp(token: string | undefined, method: string, params: unknown = {}) {
-  for (let attempt = 1; ; attempt += 1) {
-    const res = await fetch(new URL('mcp', api), {
-      method: 'POST',
-      headers: {
-        'content-type': 'application/json',
-        accept: 'application/json, text/event-stream',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
-      },
-      body: JSON.stringify({ jsonrpc: '2.0', id: 1, method, params }),
-    });
-    const text = await res.text();
-    // API Gateway's own throttle (dev stacks): send again, as callApi does.
-    if (res.status === 429 && attempt < 5) {
-      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
-      continue;
-    }
-    let body: unknown;
-    try {
-      body = JSON.parse(text);
-    } catch {}
-    // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON-RPC answers.
-    return { status: res.status, headers: res.headers, body: body as any };
-  }
-}
+const mcp = (token: string | undefined, method: string, params: unknown = {}) =>
+  callMcp(api, token, method, params);
 
 describe('the MCP server (#122, deployed)', () => {
   it('says where to sign in: this API, and the pool as the authorization server', async () => {
@@ -107,6 +84,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'set_application_stage',
+      'start_tailoring',
     ]);
 
     const call = async (name: string) => {

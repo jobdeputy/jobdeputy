@@ -26,7 +26,7 @@ export function isTailoringStale(createdAt: string, now: Date): boolean {
 }
 
 /** The longest company key we accept (`workday:<host>/<site>` is the longest kind). */
-const MAX_COMPANY_KEY = 300;
+export const MAX_COMPANY_KEY = 300;
 
 export const createTailoringInput = (allowTestProvider: boolean) =>
   z.strictObject({

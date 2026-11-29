@@ -1113,7 +1113,8 @@ export class CellStack extends Stack {
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
     // the web app's or the extension's. Its tools call the app's own routes in-process: reads,
-    // and (#122) the write tools' own transactions (a stage change, a search started), whose
+    // and (#122) the write tools' own transactions (a stage change, a search, a tailored
+    // version asked for), whose
     // writes alone are granted below; of the AI-keys table, a key's status only; no KMS
     // (self-identification and keys are never read).
     if (auth.mcpClient) {
@@ -1181,6 +1182,11 @@ export class CellStack extends Stack {
       // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
       // its audit entry (PutItem, above).
       crawlsTable.grant(mcpApi.fn, 'dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      // start_tailoring: asking for a version is the tailoring API's own transaction
+      // (tailoring.startTailoring): the queued version (documents PutItem, which starts the
+      // worker as the app's does), the company's lock and the month's count (usage UpdateItem,
+      // above), its audit entry (PutItem, above).
+      documentsTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       // The person's own key (BYOT), decision 0023 amended 2026-11-29: whether it works, and

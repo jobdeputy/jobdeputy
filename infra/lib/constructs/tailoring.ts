@@ -179,10 +179,10 @@ export class Tailoring extends Construct {
     tables.audit.grant(api, 'dynamodb:PutItem');
     // The deletion record (writes refused while it exists).
     tables.users.grant(api, 'dynamodb:GetItem');
-    // The user's AI setting and jobs per company, and whether their key works (never
-    // decrypted here).
+    // The user's AI setting and jobs per company, and whether their key works: its status only
+    // (#122: the same read as the MCP server's, which shares this code), never decrypted here.
     tables.preferences.grant(api, 'dynamodb:GetItem');
-    props.aiKeys.table.grant(api, 'dynamodb:GetItem');
+    props.aiKeys.grantStatusRead(api);
     // A ready version's résumé (to preview) and its two downloads (presigned GET).
     api.addToRolePolicy(
       new PolicyStatement({

@@ -471,7 +471,7 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server read, change a stage, start a search, and never decrypt (#122, decision 0023)', () => {
+  it('lets the MCP server read, change a stage, start a search or a tailoring, and never decrypt (#122, decision 0023)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
@@ -506,15 +506,27 @@ describe('least privilege (T04)', () => {
       'Sources',
       'Usage',
     ]);
-    const documentWrite = writes.find((st) =>
+    // Documents: an update only in `appliedJobIds` (a stage change), and a new item
+    // (start_tailoring: the queued version, as the tailoring API puts it). Never a delete.
+    const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),
     );
-    expect(documentWrite?.Condition).toEqual({
-      'ForAllValues:StringEquals': {
-        'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
-      },
-      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
-    });
+    expect(documentWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual(
+      expect.arrayContaining([
+        {
+          action: 'dynamodb:UpdateItem',
+          condition: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        },
+      ]),
+    );
+    const documentActions = documentWrites.flatMap((st) => [st.Action].flat());
+    expect(documentActions.filter((a) => a === 'dynamodb:UpdateItem')).toHaveLength(1);
+    expect(documentActions).toContain('dynamodb:PutItem');
     // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
     // must set Select (never a GetItem, which a policy can't hold to a projection), never the
     // encrypted key (0023 amended 2026-11-29: a run started from an assistant uses their key as

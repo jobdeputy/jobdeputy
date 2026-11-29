@@ -100,7 +100,7 @@ function setup(over: Partial<TailoringDeps> = {}) {
     limits: vi.fn(async () => DEFAULT_CRAWL_LIMITS),
     companyJobsLimit: vi.fn(async () => 10),
     jobs: { getSummaries: vi.fn(async (): Promise<JobSummaryItem[]> => []) },
-    keys: { get: vi.fn(async () => undefined), getSettings: vi.fn(async () => undefined) },
+    keys: { status: vi.fn(async () => undefined), getSettings: vi.fn(async () => undefined) },
     readFile: vi.fn(),
     presignDownload: vi.fn(),
     allowTestProvider: true,
