@@ -47,8 +47,9 @@ export const answerDraftsOutput = z
         z
           .object({
             id: z.string().min(1).max(200),
-            // Null: the material doesn't show enough to answer honestly.
-            answer: z.string().trim().min(1).max(ANSWER_MAX_CHARS).nullable(),
+            // Null (or left out, as models do): the material doesn't show enough to answer
+            // honestly.
+            answer: z.string().trim().min(1).max(ANSWER_MAX_CHARS).nullish(),
           })
           .strict(),
       )
@@ -111,14 +112,20 @@ Rules:
       ),
       ...(repair
         ? [
-            dataBlock('previous_drafts', JSON.stringify(repair.drafts)),
+            // In the output's own shape, so the reply keeps it ({"answers": [{id, answer}]}).
+            dataBlock(
+              'previous_drafts',
+              JSON.stringify({
+                answers: Object.entries(repair.drafts).map(([id, answer]) => ({ id, answer })),
+              }),
+            ),
             dataBlock(
               'fixes',
               Object.entries(repair.fixes)
                 .map(([id, fixes]) => `${id}:\n${fixes.map((f) => `- ${f}`).join('\n')}`)
                 .join('\n'),
             ),
-            'Your previous drafts of these questions are above. Return corrected answers that fix every item in fixes and keep the rest.',
+            'Your previous drafts of these questions are above. Return {"answers": [...]} for these questions only, each fixed by every item in fixes, keeping the rest; null where an honest answer is not possible.',
           ]
         : []),
       'Draft the answers to these questions.',
@@ -215,7 +222,8 @@ export async function writeAnswerDrafts(
     if (result.status === 'ok') {
       const drafts: Record<string, string> = {};
       const fixes: Record<string, string[]> = {};
-      for (const { id, answer } of result.output.answers) {
+      for (const { id, answer: given } of result.output.answers) {
+        const answer = given ?? null;
         const question = byId.get(id);
         // Only the questions asked this time; an answer already kept stays as it is.
         if (!question || !open.some((q) => q.id === id)) continue;

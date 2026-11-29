@@ -150,6 +150,8 @@ describe('writeAnswerDrafts (#160)', () => {
     const run = await writeAnswerDrafts(input, source);
     expect(run.answers).toEqual({ q_why: null, q_apis: APIS });
     expect(run.status).toBe('ok');
+    // An answer left out (as models write it) is the same honest null.
+    expect(answerDraftsOutput.safeParse({ answers: [{ id: 'q' }] }).success).toBe(true);
   });
 
   it('sends the person’s own answers as their voice, and the job’s unproven keywords as never to claim', () => {
