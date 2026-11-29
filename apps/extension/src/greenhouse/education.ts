@@ -30,7 +30,11 @@ export function wordsOf(name: string): string[] {
  * (one word, "University", finds anything).
  */
 export function schoolSearches(school: string): string[] {
-  const words = school.replace(/[,()]/g, ' ').split(/\s+/).filter(Boolean);
+  // "Wisconsin-Madison", "Texas–Dallas": Greenhouse writes "Wisconsin - Madison".
+  const words = school
+    .replace(/[,()\-–—]/g, ' ')
+    .split(/\s+/)
+    .filter(Boolean);
   const searches = [words.join(' ')];
   for (let n = words.length - 1; n >= 2; n--) {
     const prefix = words.slice(0, n);
@@ -47,8 +51,17 @@ export function schoolSearches(school: string): string[] {
  * option fits, or two fit as well.
  */
 export function pickSchool(school: string, options: string[]): number | null {
+  const match = schoolMatch(school, options);
+  return typeof match === 'number' ? match : null;
+}
+
+/**
+ * #159: the option that is this school (its index), `tie` when two fit as well (never guessed),
+ * or `none` when no option is it.
+ */
+export function schoolMatch(school: string, options: string[]): number | 'tie' | 'none' {
   const want = wordsOf(school);
-  if (want.length === 0) return null;
+  if (want.length === 0) return 'none';
   const scored = options.map((option, index) => {
     const have = wordsOf(option);
     const missing = want.filter((word) => !have.includes(word)).length;
@@ -56,9 +69,9 @@ export function pickSchool(school: string, options: string[]): number | null {
     return { index, ok: missing === 0 && extra <= 1, extra };
   });
   const fits = scored.filter((s) => s.ok).sort((a, b) => a.extra - b.extra);
-  if (fits.length === 0) return null;
-  if (fits.length > 1 && fits[0]?.extra === fits[1]?.extra) return null;
-  return fits[0]?.index ?? null;
+  if (fits.length === 0) return 'none';
+  if (fits.length > 1 && fits[0]?.extra === fits[1]?.extra) return 'tie';
+  return fits[0]?.index ?? 'none';
 }
 
 /** Degrees as résumés write them, and how Greenhouse's options name each. */
@@ -73,26 +86,28 @@ const DEGREES: { written: RegExp; option: RegExp }[] = [
     written: /\b(m\.?b\.?a\.?|master of business administration)\b/,
     option: /business administration|m\.b\.a/,
   },
-  { written: /\bengineer'?s degree\b/, option: /^engineer'?s/ },
+  { written: /\bengineer'?s degree\b/, option: /^engineer['’]?s/ },
   {
     written:
       /\b(master'?s?|m\.?s\.?c?|m\.?eng|m\.?tech|m\.?a\.?|m\.?phil|mca|m\.?s\.?e\.?)\b(?!\w)/,
-    option: /^master'?s degree$/,
+    option: /^master['’]?s degree$/,
   },
   {
     written:
       /\b(bachelor'?s?|b\.?s\.?c?|b\.?a\.?|b\.?eng|b\.?tech|b\.?e\.?|bca|bba|b\.?s\.?e\.?|a\.?b\.?)\b(?!\w)/,
-    option: /^bachelor'?s/,
+    option: /^bachelor['’]?s/,
   },
-  { written: /\bassociate'?s?\b|\ba\.?a\.?s?\.?\b(?!\w)/, option: /^associate'?s/ },
+  { written: /\bassociate'?s?\b|\ba\.?a\.?s?\.?\b(?!\w)/, option: /^associate['’]?s/ },
   { written: /\bhigh school\b|\bsecondary school\b|\bged\b/, option: /^high school$/ },
 ];
 
 /** The Degree option for a résumé's degree, or null when it can't be read for sure. */
 export function pickDegree(degree: string | undefined, options: string[]): number | null {
   if (!degree) return null;
-  const written = degree.toLowerCase();
-  const kind = DEGREES.find((d) => d.written.test(written));
+  const written = degree.toLowerCase().replace(/’/g, "'");
+  const kinds = DEGREES.filter((d) => d.written.test(written));
+  // A combined degree ("BS/MS") is two: left for the person.
+  const kind = kinds.length === 1 ? kinds[0] : undefined;
   if (!kind) return null;
   const index = options.findIndex((o) => kind.option.test(o.toLowerCase().trim()));
   return index === -1 ? null : index;
@@ -100,8 +115,8 @@ export function pickDegree(degree: string | undefined, options: string[]): numbe
 
 /**
  * The Discipline option for a résumé's field: the same words; else the longest option inside it
- * ("Computer Science and Engineering" → "Computer Science"); else "Other" for a field the list
- * doesn't have. Null when no field is saved.
+ * ("Computer Science and Engineering" → "Computer Science"); else a known abbreviation ("CS"). Null
+ * otherwise (left for the person), and when no field is saved.
  */
 export function pickDiscipline(field: string | undefined, options: string[]): number | null {
   if (!field) return null;
@@ -115,9 +130,28 @@ export function pickDiscipline(field: string | undefined, options: string[]): nu
     .filter(({ name }) => name !== '' && name !== 'other' && ` ${want} `.includes(` ${name} `))
     .sort((a, b) => b.name.length - a.name.length);
   if (inside[0]) return inside[0].index;
-  const other = named.indexOf('other');
-  return other === -1 ? null : other;
+  // Abbreviations résumés use, to the list's own name when it has it.
+  const spelled = ABBREVIATIONS[want];
+  if (spelled) {
+    const index = named.indexOf(spelled);
+    if (index !== -1) return index;
+  }
+  // No clear match: the person's to choose, never "Other" for a field the list may have.
+  return null;
 }
+
+const ABBREVIATIONS: Record<string, string> = {
+  cs: 'computer science',
+  cse: 'computer science',
+  ee: 'electrical engineering',
+  ece: 'electrical engineering',
+  me: 'mechanical engineering',
+  ce: 'civil engineering',
+  it: 'information technology',
+  econ: 'economics',
+  math: 'mathematics',
+  maths: 'mathematics',
+};
 
 const rowField = (form: ParentNode, name: 'school' | 'degree' | 'discipline', row: number) =>
   form.querySelector<HTMLInputElement>(`#${name}--${row}`);
@@ -144,15 +178,73 @@ async function waitFor<T>(view: Window, find: () => T | null, ms: number): Promi
   }
 }
 
-/** Types a search into a search-as-you-type combobox and chooses what `pick` names. */
-async function search(
+/** What a search answered: its options' texts, or `timeout` when no answer came in time. */
+async function searchFor(
   combobox: HTMLInputElement,
   term: string,
-  pick: (options: string[]) => number | null,
+  ms: number,
+): Promise<string[] | 'timeout'> {
+  const view = combobox.ownerDocument.defaultView;
+  if (!view || !typeSearch(combobox, term)) return 'timeout';
+  // Its own answer, never what showed while it loaded: no loading notice, then options or
+  // react-select's "No options".
+  const answer = await waitFor(
+    view,
+    () => {
+      const doc = combobox.ownerDocument;
+      if (doc.querySelector('[class*="loading-indicator"], [class*="menu-notice--loading"]')) {
+        return null;
+      }
+      if (doc.querySelector('[class*="menu-notice--no-options"]')) return [] as string[];
+      const options = [
+        ...doc.querySelectorAll<HTMLElement>(
+          `[id^="react-select-${CSS.escape(combobox.id)}-option-"]`,
+        ),
+      ].map((o) => o.textContent?.trim() ?? '');
+      return options.length > 0 ? options : null;
+    },
+    ms,
+  );
+  return answer ?? 'timeout';
+}
+
+/**
+ * The school: each search in turn until one has it. "Other" only when every search answered and
+ * none had it; a search that timed out, or two options that fit as well, leave the row.
+ */
+async function chooseSchool(
+  combobox: HTMLInputElement,
+  school: string,
   ms: number,
 ): Promise<boolean> {
-  if (!typeSearch(combobox, term)) return false;
-  return choose(combobox, pick, ms);
+  let unsure = false;
+  for (const term of schoolSearches(school)) {
+    const options = await searchFor(combobox, term, ms);
+    if (options === 'timeout') {
+      unsure = true;
+      continue;
+    }
+    const match = schoolMatch(school, options);
+    if (match === 'tie') unsure = true;
+    if (typeof match === 'number') return choose(combobox, (now) => pickSchool(school, now), ms);
+  }
+  if (!unsure) {
+    const other = await searchFor(combobox, 'Other', ms);
+    if (other !== 'timeout' && other.some((o) => o.toLowerCase() === 'other')) {
+      return choose(
+        combobox,
+        (now) => {
+          const index = now.findIndex((o) => o.trim().toLowerCase() === 'other');
+          return index === -1 ? null : index;
+        },
+        ms,
+      );
+    }
+  }
+  // Left for the person: the search box emptied.
+  typeSearch(combobox, '');
+  combobox.blur();
+  return false;
 }
 
 /**
@@ -179,25 +271,7 @@ export async function fillEducation(
     }
     // The person's own row stays.
     if (hasChoice(school)) continue;
-    let chosen = false;
-    for (const term of schoolSearches(entry.school)) {
-      if (await search(school, term, (options) => pickSchool(entry.school, options), waitMs)) {
-        chosen = true;
-        break;
-      }
-    }
-    if (!chosen) {
-      chosen = await search(
-        school,
-        'Other',
-        (options) => {
-          const index = options.findIndex((o) => o.trim().toLowerCase() === 'other');
-          return index === -1 ? null : index;
-        },
-        waitMs,
-      );
-    }
-    if (chosen) filled.push('School');
+    if (await chooseSchool(school, entry.school, waitMs)) filled.push('School');
     const degree = rowField(form, 'degree', row);
     if (degree && !hasChoice(degree)) {
       if (await choose(degree, (options) => pickDegree(entry.degree, options), waitMs)) {

@@ -317,6 +317,15 @@ describe('readFillData (#54 PR C)', () => {
     });
   });
 
+  it('says when the résumé’s education couldn’t be read, and leaves the rows (#159)', async () => {
+    const { api } = routes({
+      '/me/documents/d-default/education': { ok: false, reason: 'failed' },
+    });
+    const result = await readFillData(api, fakeFiles().files, posting);
+    expect(result.ok && result.body.education).toEqual([]);
+    expect(result.ok && result.body.unread).toContain('education');
+  });
+
   it('calls only routes the API lets extension tokens reach (EXTENSION_API_ROUTES)', async () => {
     const { api, get } = routes();
     await readFillData(api, fakeFiles().files, posting);

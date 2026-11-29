@@ -198,7 +198,6 @@ function view(d: Document) {
   };
 }
 
-/** #124: no structured copy to edit yet (made on the first Tailor), or the file changed. */
 /**
  * The document's structured copy (#124), or undefined when it has none: not ready, made for an
  * older file, or its file gone for good or unreadable. A passing S3 error is thrown (500, try
@@ -229,6 +228,7 @@ function educationView(entry: StructuredResume['education'][number]) {
   };
 }
 
+/** #124: no structured copy to edit yet (made on the first Tailor), or the file changed. */
 const notStructured = (requestId: string) =>
   problem(409, 'Not structured yet', {
     detail: 'Tailor a résumé once first: that reads this one into sections you can edit.',
@@ -333,8 +333,9 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         });
       }
       case 'GET /me/documents/{documentId}/education': {
-        // #159 (decision 0020, amended): only the education entries, for the extension to fill a
-        // form's education rows; nothing else of the résumé. None until a structured copy exists.
+        // #159 (decision 0020, amended): only the education entries of one of the caller's own
+        // résumés (the extension asks for the default's), to fill a form's education rows;
+        // nothing else of the résumé. None until a structured copy exists.
         const parsed = id();
         if (!parsed.success) return validationProblem(parsed.error, requestId);
         const doc = await deps.repo.get(userId, parsed.data);

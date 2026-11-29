@@ -62,6 +62,8 @@ describe('school, degree and discipline matching (#159)', () => {
       'University of Texas',
     ]);
     expect(schoolSearches('Stanford University')).toEqual(['Stanford University']);
+    // Dash-joined names are searched in their parts too.
+    expect(schoolSearches('University of Wisconsin-Madison')).toContain('University of Wisconsin');
   });
 
   it('picks the school whose words are the résumé’s, never a near one', () => {
@@ -87,6 +89,10 @@ describe('school, degree and discipline matching (#159)', () => {
     expect(pick('PhD')).toBe('Doctor of Philosophy (Ph.D.)');
     expect(pick('MBA')).toBe('Master of Business Administration (M.B.A.)');
     expect(pick('Certificate in Data Science')).toBeNull();
+    // A combined degree is two: left.
+    expect(pick('BS/MS in Computer Science')).toBeNull();
+    // Curly apostrophes in a board's options.
+    expect(pickDegree('Master of Science', ['Bachelor’s Degree', 'Master’s Degree'])).toBe(1);
     expect(pick('')).toBeNull();
   });
 
@@ -94,17 +100,21 @@ describe('school, degree and discipline matching (#159)', () => {
     const pick = (field: string) => DISCIPLINES[pickDiscipline(field, DISCIPLINES) ?? -1] ?? null;
     expect(pick('Computer Science')).toBe('Computer Science');
     expect(pick('Computer Science and Engineering')).toBe('Computer Science');
-    expect(pick('Underwater Basket Weaving')).toBe('Other');
+    // No clear match: left, never "Other" for a field the list may have.
+    expect(pick('Underwater Basket Weaving')).toBeNull();
+    expect(pick('CS')).toBe('Computer Science');
     expect(pickDiscipline(undefined, DISCIPLINES)).toBeNull();
   });
 });
 
 /** Greenhouse's education section: rows of School (searched), Degree, Discipline; Add another. */
-function Education({ filledSchool }: { filledSchool?: string }) {
+function Education({ filledSchool, delayMs = 0 }: { filledSchool?: string; delayMs?: number }) {
   const [rows, setRows] = useState(1);
   const asOption = (o: string) => ({ value: o, label: o });
-  const search = async (term: string) =>
-    SCHOOLS.filter((s) => s.toLowerCase().includes(term.toLowerCase())).map(asOption);
+  const search = async (term: string) => {
+    if (delayMs) await new Promise((resolve) => setTimeout(resolve, delayMs));
+    return SCHOOLS.filter((s) => s.toLowerCase().includes(term.toLowerCase())).map(asOption);
+  };
   return (
     <form>
       {Array.from({ length: rows }, (_, row) => (
@@ -184,6 +194,17 @@ describe('filling the education rows (#159)', () => {
     expect(shown('school--0')).toBe('Stanford University');
     expect(screen.queryByText("Master's Degree")).toBeNull();
     expect(shown('degree--0')).toBe('');
+  }, 30_000);
+
+  it('never chooses Other when a search is slower than the wait, or two schools fit', async () => {
+    render(<Education delayMs={800} />);
+    await fillEducation(document, [{ school: 'Osmania University' }], 300);
+    expect(shown('school--0')).toBe('');
+    cleanup();
+    render(<Education />);
+    // "University of Texas" alone fits Arlington, Austin and Dallas as well: left.
+    await fillEducation(document, [{ school: 'University of Texas' }], LOADED_MS);
+    expect(shown('school--0')).toBe('');
   }, 30_000);
 
   it('does nothing on a form with no education section', async () => {

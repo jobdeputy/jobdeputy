@@ -39,7 +39,13 @@ export interface FillData {
   /** What couldn't be read just now: the rest still fills, and the panel says so. */
   unread: Unread[];
 }
-export type Unread = 'answers' | 'voluntary' | 'questions' | 'resume' | 'cover-letter';
+export type Unread =
+  | 'answers'
+  | 'voluntary'
+  | 'questions'
+  | 'resume'
+  | 'cover-letter'
+  | 'education';
 
 /** #159: one education entry, as `GET /me/documents/{id}/education` gives it. */
 export interface Education {
@@ -239,12 +245,26 @@ export async function readFillData(
   if (profile === FAILED)
     return { ok: false, reason: profileFailure === 'offline' ? 'offline' : 'failed' };
 
-  const [tailoredFile, letterFile] = await Promise.all([
+  // #159: the default résumé's education, whichever file is attached (tailoring never changes
+  // where someone studied), read beside the files. Unread when it fails: the rows are left.
+  const base = docs === FAILED ? undefined : docs.documents.find(isAttachable);
+  const readEducation = async (): Promise<Read<Education[]>> => {
+    if (!base) return [];
+    const got = await read(`/me/documents/${base.documentId}/education`, educationList);
+    if (got === FAILED) return FAILED;
+    return got.education.map(({ school, degree, field }) => ({
+      school,
+      ...(degree ? { degree } : {}),
+      ...(field ? { field } : {}),
+    }));
+  };
+  const [tailoredFile, letterFile, education] = await Promise.all([
     newestFile(tailored === FAILED ? FAILED : tailored.tailorings, (id) => `/me/tailorings/${id}`),
     newestFile(
       letters === FAILED ? FAILED : letters.coverLetters,
       (id) => `/me/cover-letters/${id}`,
     ),
+    readEducation(),
   ]);
 
   // The default résumé, only when the company has no tailored one ready. If the tailored one
@@ -258,21 +278,6 @@ export async function readFillData(
       const one = await read(`/me/documents/${chosen.documentId}`, download);
       const file = one === FAILED ? null : await files.read(one.downloadUrl, chosen.fileName);
       resume = file ? { ...file, from: 'default' } : FAILED;
-    }
-  }
-
-  // #159: the default résumé's education, whichever file is attached (tailoring never changes
-  // where someone studied). None when it can't be read: the rows are left.
-  let education: Education[] = [];
-  const base = docs === FAILED ? undefined : docs.documents.find(isAttachable);
-  if (base) {
-    const educationRead = await read(`/me/documents/${base.documentId}/education`, educationList);
-    if (educationRead !== FAILED) {
-      education = educationRead.education.map(({ school, degree, field }) => ({
-        school,
-        ...(degree ? { degree } : {}),
-        ...(field ? { field } : {}),
-      }));
     }
   }
 
@@ -296,6 +301,7 @@ export async function readFillData(
   if (saved119 === FAILED || saved119.dropped) unread.push('questions');
   if (resume === FAILED) unread.push('resume');
   if (letterFile === FAILED) unread.push('cover-letter');
+  if (education === FAILED) unread.push('education');
   return {
     ok: true,
     body: {
@@ -306,7 +312,7 @@ export async function readFillData(
       questions: saved119 === FAILED ? [] : saved119.entries,
       resume: resume === FAILED ? null : resume,
       coverLetter: letterFile === FAILED ? null : (letterFile ?? null),
-      education,
+      education: education === FAILED ? [] : education,
       unread,
     },
   };
