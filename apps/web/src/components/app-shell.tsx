@@ -32,6 +32,11 @@ export function isPageAt(page: AppPage, path: string): boolean {
   return (page.paths as readonly string[]).includes(withoutJob(path));
 }
 
+/** #180: whether `path` is one of the app's pages (not the landing's `/`): a sign-in may land there. */
+export function isAppPage(path: string): boolean {
+  return PAGES.some((page) => isPageAt(page, path));
+}
+
 /** The page at this path; Matches at an address that is no page. */
 export function pageAt(path: string): AppPage {
   return PAGES.find((page) => isPageAt(page, path)) ?? HOME_PAGE;
