@@ -42,7 +42,7 @@ import {
   TreatMissingData,
 } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
-import { UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
+import { ResourceServerScope, UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
 import {
   AttributeType,
   BillingMode,
@@ -1144,6 +1144,17 @@ export class CellStack extends Stack {
         methods: [HttpMethod.GET],
         integration: mcpIntegration,
         authorizer: open,
+      });
+      // #122: Claude sends the MCP server's URL as `resource` (RFC 8707), and managed login
+      // refuses the code (invalid_grant) unless that URL is one of the pool's resource servers.
+      // Registered, the access token is bound to it (`aud`). The scope is the server's own; no
+      // client needs it (tested by hand: Cognito binds the token with openid and email alone).
+      auth.userPool.addResourceServer('McpResourceServer', {
+        identifier: `${stage.url}${MCP_PATH.slice(1)}`,
+        userPoolResourceServerName: 'JobDeputy MCP server',
+        scopes: [
+          new ResourceServerScope({ scopeName: 'mcp', scopeDescription: 'JobDeputy tools' }),
+        ],
       });
       // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
       new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });
