@@ -1,3 +1,4 @@
+import { TermIndex } from '@jobdeputy/shared';
 import { z } from 'zod';
 import { groundResults } from '../grounding.js';
 import type { ModelSource } from '../models.js';
@@ -165,6 +166,46 @@ export function idPattern(ids: readonly string[]): RegExp {
   return new RegExp(`(?<![A-Za-z0-9])(?:${words.join('|')})(?![A-Za-z0-9])`, 'i');
 }
 
+/** Title levels, which a reason may name ("fits the Staff level"). */
+const LEVELS: ReadonlySet<string> = new Set(['staff', 'senior', 'principal', 'lead', 'junior']);
+
+/** A reason that says the person lacks something may name it. */
+const NEGATION =
+  /\b(?:no|not|lacks?|lacking|missing|without|limited|little|gap|needs?|unclear|isn['’]t|doesn['’]t|don['’]t)\b/i;
+
+/**
+ * #170: the names in a reason (PyTorch, JAX, ML) that the job has and the person's profile and
+ * résumé do not, unless the reason says they are missing. The job's own title, company and
+ * places are not skills. A reason that credits the person with one misleads them ("Python and ML
+ * frameworks (e.g., PyTorch, JAX) are directly relevant" for a résumé with neither), so it is
+ * dropped. A name is a capitalised word, or one with a capital inside ("iOS"); a sentence's first
+ * word only if it has a capital past its first letter. `own` is the job's company and places,
+ * which are not skills; its title is not left out ("Machine Learning" in a title is a skill), but
+ * level words are.
+ */
+export function unbackedNames(
+  reason: string,
+  job: TermIndex,
+  person: TermIndex,
+  own: TermIndex,
+): string[] {
+  if (NEGATION.test(reason)) return [];
+  const words = reason
+    .split(/[\s,;:()/"“”]+/)
+    .map((w) => w.replace(/^[^A-Za-z0-9]+|[.!?'’]+$/g, ''))
+    .filter(Boolean);
+  return words.filter((word, at) => {
+    const named = at === 0 ? /^.[^A-Z]*[A-Z]/.test(word) : /[A-Z]/.test(word);
+    return (
+      named &&
+      !LEVELS.has(word.toLowerCase()) &&
+      job.has(word) &&
+      !person.has(word) &&
+      !own.has(word)
+    );
+  });
+}
+
 /** One finished task call, handed to the caller to store before the next one starts. */
 export interface RelevanceCall {
   result: TaskResult<RelevanceOutput>;
@@ -172,7 +213,7 @@ export interface RelevanceCall {
   sent: string[];
   /** Grounded results: IDs that were sent, each once, with a known role or none. */
   scored: ScoredJob[];
-  /** Results dropped (unknown or repeated IDs), unknown roles, and reasons quoting an ID. */
+  /** Results dropped (unknown or repeated IDs), unknown roles, reasons quoting an ID, and (#170) reasons crediting the person with a skill only the job names. */
   groundingRejections: number;
 }
 
@@ -198,6 +239,7 @@ export async function scoreRelevance(
   if (jobs.length > RELEVANCE_MAX_JOBS)
     throw new Error(`relevance: at most ${RELEVANCE_MAX_JOBS} jobs`);
   const roleIds = new Set(profile.roles.map((r) => r.id));
+  const person = new TermIndex(`${profileText(profile)}\n${profile.resume ?? ''}`);
   const scored = new Set<string>();
   const call = async (batch: RelevanceJob[]) => {
     const sent = batch.map((j) => j.id);
@@ -211,7 +253,15 @@ export async function scoreRelevance(
       for (const r of grounded.kept) {
         const known = r.bestRoleId != null && roleIds.has(r.bestRoleId);
         if (r.bestRoleId != null && !known) groundingRejections += 1;
-        const reasons = r.reasons.filter((reason) => !ids.test(reason));
+        const job = batch.find((j) => j.id === r.id) as RelevanceJob;
+        const jobIndex = new TermIndex(
+          job.description?.slice(0, RELEVANCE_DESCRIPTION_CHARS) ?? '',
+        );
+        const own = new TermIndex([job.company ?? '', ...job.places].join('\n'));
+        const reasons = r.reasons.filter(
+          (reason) =>
+            !ids.test(reason) && unbackedNames(reason, jobIndex, person, own).length === 0,
+        );
         groundingRejections += r.reasons.length - reasons.length;
         kept.push({
           id: r.id,

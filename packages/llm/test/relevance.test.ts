@@ -1,3 +1,4 @@
+import { TermIndex } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import { relevanceCases } from '../eval/cases/relevance.js';
 import { compare, evalRelevance } from '../eval/harness.js';
@@ -8,8 +9,10 @@ import {
   RELEVANCE_MAX_CALLS,
   RELEVANCE_RESUME_CHARS,
   type RelevanceInput,
+  type RelevanceJob,
   relevanceTask,
   scoreRelevance,
+  unbackedNames,
 } from '../src/tasks/relevance.js';
 import { stubRelevanceSource, stubScores } from '../src/tasks/relevance-stub.js';
 
@@ -303,5 +306,70 @@ describe('scoreRelevance', () => {
     await expect(
       scoreRelevance(input().profile, jobs(51), source, { onCall: async () => undefined }),
     ).rejects.toThrow('at most 50');
+  });
+});
+
+describe('unbackedNames (#170)', () => {
+  // The #170 job's reasons, its posting, and a résumé with AI, LLMs and Python but no ML stack.
+  const job = new TermIndex(
+    'Build ML systems with PyTorch, JAX, or TensorFlow and Python; recommendation systems on Ray. AI teams across Discord.',
+  );
+  const person = new TermIndex(
+    'target roles: Applied AI\nSoftware engineer building production-grade AI applications with LLMs, Python, Go and TypeScript.',
+  );
+  const own = new TermIndex('Discord\nSan Francisco');
+  const names = (reason: string) => unbackedNames(reason, job, person, own);
+
+  it('finds the job’s skills a reason credits the person with', () => {
+    expect(names('Python and ML frameworks (e.g., PyTorch, JAX) are directly relevant.')).toEqual([
+      'ML',
+      'PyTorch',
+      'JAX',
+    ]);
+    expect(names('6+ years of AI/ML experience, including LLMs and agentic systems.')).toEqual([
+      'ML',
+    ]);
+    expect(names('PyTorch work fits the role.')).toEqual(['PyTorch']);
+  });
+
+  it('passes skills the person has, the job’s own names, and reasons naming a gap', () => {
+    expect(names('Strong background in applied AI, Python, and automation.')).toEqual([]);
+    expect(names('Python fits Discord’s Staff level in San Francisco.')).toEqual([]);
+    expect(names('No PyTorch or ML experience mentioned.')).toEqual([]);
+    expect(names('Would need TensorFlow, missing from the résumé.')).toEqual([]);
+    // Not in the job: not this check's to judge.
+    expect(names('Kubernetes experience helps.')).toEqual([]);
+  });
+
+  it('drops such a reason from a scored job, keeping its score', async () => {
+    const scored: unknown[] = [];
+    let rejections = 0;
+    const source = stubSource(() => ({
+      tool: {
+        results: [
+          {
+            id: 'j1',
+            score: 85,
+            reasons: ['Python and ML frameworks (e.g., PyTorch) are directly relevant.', 'Python'],
+          },
+        ],
+      },
+    }));
+    const job: RelevanceJob = {
+      id: 'j1',
+      title: 'Staff Software Engineer, Machine Learning',
+      company: 'Example Chat',
+      places: ['San Francisco'],
+      description: 'Python, ML, PyTorch.',
+      hints: [],
+    };
+    await scoreRelevance({ ...input().profile, skills: ['Python'] }, [job], source, {
+      onCall: async (call) => {
+        scored.push(...call.scored);
+        rejections += call.groundingRejections;
+      },
+    });
+    expect(scored).toEqual([{ id: 'j1', score: 85, reasons: ['Python'] }]);
+    expect(rejections).toBe(1);
   });
 });

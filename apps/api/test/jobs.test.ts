@@ -226,6 +226,46 @@ describe('GET /me/jobs: relevance (T08d)', () => {
     });
     expect(unscored).not.toHaveProperty('relevance');
   });
+
+  it("#170: caps the score by today's ATS match, with the AI's own score in cap", async () => {
+    const relevance = {
+      score: 85,
+      reasons: ['Same role'],
+      model: 'mistral.ministral-3-14b-instruct',
+      promptVersion: 'relevance@v2',
+      inputsHash: 'h'.repeat(32),
+      scoredAt: '2026-11-29T03:05:19.594Z',
+    };
+    const match = (version: number) => ({
+      resumeDocumentId: 'R'.repeat(26),
+      score: 4,
+      base: 4,
+      missing: ['PyTorch'],
+      version,
+      scoredAt: '2026-11-29T06:07:39.723Z',
+    });
+    const d = deps({
+      list: vi.fn(async () => ({
+        items: [
+          job({ relevance, match: match(MATCH_SCORE_VERSION) }),
+          job({ relevance, match: match(-1) }),
+        ],
+      })),
+    });
+    const [today, old] = JSON.parse((await route(event('GET /me/jobs'), d)).body as string).jobs;
+    expect(today.relevance).toEqual({
+      score: 49,
+      cap: { from: 85, match: 4 },
+      reasons: ['Same role'],
+      scoredAt: '2026-11-29T03:05:19.594Z',
+    });
+    // A match from other score code is not shown, so it caps nothing.
+    expect(old.relevance).toEqual({
+      score: 85,
+      reasons: ['Same role'],
+      scoredAt: '2026-11-29T03:05:19.594Z',
+    });
+  });
 });
 
 describe('GET /me/jobs/{jobId}', () => {
