@@ -139,6 +139,7 @@ describe('renderResumePdf', { timeout: 20_000 }, () => {
   });
 });
 
+// #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
 describe('renderResumeDocx', { timeout: 20_000 }, () => {
   it('is a DOCX whose text reads every line in order', async () => {
     const docx = await renderResumeDocx(resume);
@@ -170,6 +171,7 @@ const letter: CoverLetter = {
 };
 const letterLines = letterBlocks(letter).map((b) => b.text);
 
+// #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
 describe('renderLetterPdf and renderLetterDocx', { timeout: 20_000 }, () => {
   it('lays out the header, greeting, body, sign-off, and name, in order', () => {
     expect(letterBlocks(letter).map((b) => b.kind)).toEqual([

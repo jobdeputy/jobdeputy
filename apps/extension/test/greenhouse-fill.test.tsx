@@ -258,6 +258,8 @@ describe('fields only the person answers (#54 PR C round 1)', () => {
 });
 
 describe('a working form with Greenhouse’s choice widget (react-select)', () => {
+  /** #144: how long a wait may take under load (each returns as soon as its fact is true). */
+  const LOADED_MS = 15_000;
   // #144: a real react-select form, chosen through about 7 real renders, each waited for in real
   // time (no act()): 0.5 s alone, but far slower while every package's tests run at once.
   it('chooses answers, fills a question that appears after one, and leaves the rest', async () => {
@@ -267,7 +269,9 @@ describe('a working form with Greenhouse’s choice widget (react-select)', () =
     // As on the real page: React renders on its own schedule, not inside a test's act().
     const actEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
     globalThis.IS_REACT_ACT_ENVIRONMENT = false;
-    const report = await fillForm(form, fillData()).finally(() => {
+    // Each widget waited for as long as the page takes (it returns as soon as the options show):
+    // the 1.5 s a real page gets would drop a field under load, failing on what was filled.
+    const report = await fillForm(form, fillData(), { waitMs: LOADED_MS }).finally(() => {
       globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
     });
     expect(report.filled).toEqual([
@@ -313,8 +317,11 @@ describe('a working form with Greenhouse’s choice widget (react-select)', () =
     const outlined = () => worked.closest('.field-wrapper')?.hasAttribute(LEFT_MARK);
     expect(outlined()).toBe(true);
     globalThis.IS_REACT_ACT_ENVIRONMENT = false;
-    await choose(worked, (options) => options.indexOf('No'));
-    globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
-    await waitFor(() => expect(outlined()).toBe(false));
+    try {
+      expect(await choose(worked, (options) => options.indexOf('No'), LOADED_MS)).toBe(true);
+    } finally {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    }
+    await waitFor(() => expect(outlined()).toBe(false), { timeout: LOADED_MS });
   }, 45_000);
 });
