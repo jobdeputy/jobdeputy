@@ -23,6 +23,7 @@ export function JobPreview({
   summary,
   onClose,
   apply,
+  match,
   actions,
 }: {
   /** The job as the list has it: shown at once while the rest is read. */
@@ -30,6 +31,8 @@ export function JobPreview({
   onClose: () => void;
   /** #121: how to apply, in the header under the title (in Matches, ApplyActions). */
   apply?: ReactNode;
+  /** #121: the Résumé match box, beside Job fit (in Matches, ResumeMatch). */
+  match?: ReactNode;
   /** What else can be done with the job (the résumé, the letter), under its fit. */
   actions?: ReactNode;
 }) {
@@ -78,29 +81,43 @@ export function JobPreview({
         {apply}
       </header>
       <div className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:pb-8">
-        <section
-          aria-labelledby="job-fit-title"
-          className="grid gap-1 rounded-[14px] border border-line bg-paper p-3"
-        >
-          <h3
-            id="job-fit-title"
-            className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase"
+        {/* #121: one score block, Job fit and Résumé match side by side (stacked when narrow). */}
+        <div className="grid grid-cols-[repeat(auto-fit,minmax(min(100%,11rem),1fr))] gap-3">
+          <section
+            aria-labelledby="job-fit-title"
+            className="grid content-start gap-1 rounded-[14px] border border-line bg-paper p-3"
           >
-            {text.fitTitle}
-          </h3>
-          <FitLabel fit={fit} />
-          {summary.relevance && (
-            <p className="m-0 text-sm text-muted-foreground">
-              {summary.relevance.cap
-                ? fill(text.capped, {
-                    from: String(summary.relevance.cap.from),
-                    score: String(summary.relevance.score),
-                    match: String(summary.relevance.cap.match),
-                  })
-                : fill(text.score, { score: String(summary.relevance.score) })}
+            <h3
+              id="job-fit-title"
+              className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase"
+            >
+              {text.fitTitle}
+            </h3>
+            {/* #121: a number, as Résumé match beside it, so the two read as one score block. */}
+            <p className="m-0 font-display text-[1.75rem] leading-none font-medium tracking-[-0.03em]">
+              {summary.relevance ? (
+                String(summary.relevance.score)
+              ) : (
+                <span aria-hidden="true" className="text-ink-soft">
+                  {text.fitDash}
+                </span>
+              )}
             </p>
-          )}
-        </section>
+            <FitLabel fit={fit} />
+            {summary.relevance && (
+              <p className="m-0 text-sm text-muted-foreground">
+                {summary.relevance.cap
+                  ? fill(text.capped, {
+                      from: String(summary.relevance.cap.from),
+                      score: String(summary.relevance.score),
+                      match: String(summary.relevance.cap.match),
+                    })
+                  : text.score}
+              </p>
+            )}
+          </section>
+          {match}
+        </div>
         {actions}
         <section aria-labelledby="job-why-title" className="grid gap-3">
           <h3 id="job-why-title" className="m-0 text-base font-[700]">

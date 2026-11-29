@@ -137,7 +137,18 @@ export const SCREENS: Screen[] = [
     path: '/',
     open: 'Get started free',
     still: true,
-    steps: (page) => toMatchesTailored(page, 'Platform Engineer, Developer Experience', '72%'),
+    steps: (page) =>
+      toMatchesTailored(page, 'Platform Engineer, Developer Experience', '72%', {
+        gaps: true,
+      }),
+  },
+  // #121 slice 3: the résumé card's ⋯ menu open (Edit, Re-tailor).
+  {
+    name: 'matches-tailored-more',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toResumeMore,
   },
   // #170: a job whose résumé has few of its keywords: its fit lowered, and why.
   {
@@ -621,12 +632,29 @@ async function toJobsPreview(page: Page) {
  * #51 PR C: Tailor résumé pressed in a job's pane, and the run followed until its score shows
  * (the fake's run takes two of its stages); beside the table, its Score column has it too.
  */
-async function toMatchesTailored(page: Page, title: string, score: string) {
+async function toMatchesTailored(
+  page: Page,
+  title: string,
+  score: string,
+  { gaps = false }: { gaps?: boolean } = {},
+) {
   await toMatches(page);
   await page.getByRole('button', { name: title }).click();
   const section = page.getByRole('region', { name: 'Your résumé for Acme' });
   await section.getByRole('button', { name: 'Tailor résumé' }).click();
-  await section.getByText(score, { exact: true }).waitFor({ timeout: 30_000 });
+  // #121: the score is in the Résumé match box, beside Job fit.
+  await page
+    .getByRole('region', { name: 'Résumé match' })
+    .getByText(score, { exact: true })
+    .waitFor({ timeout: 30_000 });
+  // The skill gaps, collapsed under one line, opened (I have this).
+  if (gaps) {
+    await section.getByText(/^Raise your score:/).click();
+    await section
+      .getByRole('button', { name: /^I have this: / })
+      .first()
+      .waitFor();
+  }
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
   if (await table.isVisible()) await table.getByText(score).waitFor();
@@ -649,15 +677,22 @@ async function toMatchesFitCapped(page: Page) {
 
 /** #124: the ready version's Edit opened: the summary, skills, and each entry's points. */
 async function toResumeEdit(page: Page) {
-  await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
-  await page
-    .getByRole('region', { name: 'Your résumé for Acme' })
-    .getByRole('button', { name: 'Edit' })
-    .click();
+  await toResumeMore(page);
+  await page.getByRole('menuitem', { name: 'Edit' }).click();
   await page
     .getByRole('dialog', { name: 'Edit your résumé for Acme' })
     .getByRole('textbox', { name: 'Summary' })
     .waitFor();
+}
+
+/** #121 slice 3: the résumé card's ⋯ menu opened: Edit and Re-tailor. */
+async function toResumeMore(page: Page) {
+  await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
+  await page
+    .getByRole('region', { name: 'Your résumé for Acme' })
+    .getByRole('button', { name: 'More for this résumé' })
+    .click();
+  await page.getByRole('menuitem', { name: 'Re-tailor' }).waitFor();
 }
 
 /** #51 PR C2: the ready version's Preview opened: the résumé laid out as its files. */

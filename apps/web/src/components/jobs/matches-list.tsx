@@ -19,7 +19,7 @@ import {
   TableEmpty,
 } from '@/components/jobs/jobs-table.tsx';
 import { HOME_TAB, jobAt, jobPath, SEARCH_TAB } from '@/components/jobs/tabs.ts';
-import { RunWatcher, TailorSection } from '@/components/jobs/tailor-section.tsx';
+import { ResumeMatch, RunWatcher, TailorSection } from '@/components/jobs/tailor-section.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -399,6 +399,7 @@ export function MatchesList({
                     onReturn={() => void refetch()}
                   />
                 }
+                match={<ResumeMatch job={shown} />}
                 actions={
                   <>
                     <TailorSection job={shown} onWorking={watch} />

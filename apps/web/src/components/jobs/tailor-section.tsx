@@ -2,10 +2,16 @@ import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { momentHere } from '@/components/jobs/cooldown.ts';
-import { ResumeEditButton } from '@/components/jobs/resume-editor.tsx';
+import { ResumeEditDialog } from '@/components/jobs/resume-editor.tsx';
 import { ResumePreviewButton } from '@/components/jobs/resume-preview.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -26,6 +32,7 @@ import {
 } from '@/lib/api/tailorings.ts';
 import { followLink } from '@/lib/router.ts';
 import { saveFile } from '@/lib/save-file.ts';
+import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.matchesPage.tailor;
@@ -63,11 +70,18 @@ export function TailorSection({
   const company = companyName(job);
   const [starting, setStarting] = useState(false);
   const [refusal, setRefusal] = useState<Said | null>(null);
+  // Re-tailor's start, said in the status line on the shared loading timing (never a flash).
+  const startingShown = useDelayedPending(starting, { hideNow: refusal !== null });
   const versions = list.data?.tailorings ?? [];
   const newest = versions[0];
   const working = isTailoring(newest);
   const ready = versions.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
+  // Said in place of an earlier failure (a new start is what matters now); never beside a
+  // refusal (its alert says it).
+  const startingSaid = startingShown && !!ready && !working && refusal === null;
+  // The status line says why Edit and Re-tailor wait: a run at work, or one starting.
+  const waitSaid = working || startingSaid;
 
   useEffect(() => {
     if (working) onWorking?.(job.companyKey);
@@ -95,6 +109,8 @@ export function TailorSection({
   async function start() {
     setStarting(true);
     setRefusal(null);
+    // An earlier run's "ready" is old news once a new one is asked for (even if it's refused).
+    setJustReady(null);
     try {
       const { tailoring } = await requestTailoring(api, job.companyKey);
       // Shown at once (and followed), before the list is read again.
@@ -145,10 +161,20 @@ export function TailorSection({
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
       <div className="grid gap-1">
         <Heading id={ids.title} company={company} />
-        {!ready && <p className="m-0 text-sm text-muted-foreground">{text.intro}</p>}
+        {ready?.finishedAt ? (
+          <p className="m-0 text-sm text-muted-foreground">
+            {fill(text.made, { date: momentHere(ready.finishedAt) })}
+          </p>
+        ) : (
+          !ready && <p className="m-0 text-sm text-muted-foreground">{text.intro}</p>
+        )}
       </div>
       {/* Always there, so the run's progress and its end (ready or failed) are read out. */}
-      <div id={ids.status} role="status" className={working || failed ? 'grid gap-1' : 'sr-only'}>
+      <div
+        id={ids.status}
+        role="status"
+        className={working || failed || startingSaid ? 'grid gap-1' : 'sr-only'}
+      >
         {working && (
           <>
             <p className="m-0 flex items-center gap-2 font-[650] text-ink">
@@ -160,15 +186,22 @@ export function TailorSection({
             </p>
           </>
         )}
-        {/* Said only (the score shows below): the run seen at work here ended ready. */}
-        {!working && !failed && justReady && (
+        {/* Re-tailor is in the ⋯ menu, which has closed: its start is said here. */}
+        {startingSaid && (
+          <p className="m-0 flex items-center gap-2 text-sm text-ink-soft">
+            <Spinner />
+            {text.startingLine}
+          </p>
+        )}
+        {/* Said only (the score shows beside Job fit): the run seen at work here ended ready. */}
+        {!working && !failed && !startingShown && justReady && (
           <p className="m-0">
             {justReady.score === null
               ? fill(text.readyNow, { company })
               : fill(text.readyNowScore, { company, score: String(justReady.score) })}
           </p>
         )}
-        {failed && (
+        {failed && !startingSaid && (
           <>
             <p className="m-0 font-[650] text-danger-ink">
               {newest?.editedFrom ? text.editFailedTitle : text.failedTitle}
@@ -181,39 +214,42 @@ export function TailorSection({
        * Not keyed by version: an open Preview stays open (showing the new version) when a
        * re-tailor ends. Its parts that say something about a version are keyed by it.
        */}
-      {ready && (
+      {ready ? (
         <ReadyVersion
           version={ready}
           job={job}
           company={company}
+          busy={working || starting}
           working={working}
-          starting={starting}
-          statusId={ids.status}
-        />
-      )}
-      <div className="grid justify-items-start gap-2">
-        <Button
-          variant={ready ? 'outline' : 'default'}
-          pending={starting}
-          pendingLabel={text.starting}
-          aria-disabled={working || undefined}
-          data-unavailable={working || undefined}
-          aria-describedby={working ? ids.status : undefined}
-          onClick={() => {
-            if (!working) void start();
+          statusId={waitSaid ? ids.status : undefined}
+          onRetailor={() => {
+            if (!working && !starting) void start();
           }}
-        >
-          {ready ? text.again : text.start}
-        </Button>
-        <p className="m-0 text-sm text-muted-foreground">
-          {left > 0
-            ? fill(text.allowance, { left: String(left), perMonth: String(allowance.perMonth) })
-            : fill(text.allowanceNone, {
-                perMonth: String(allowance.perMonth),
-                date: momentHere(allowance.nextAt),
-              })}
-        </p>
-      </div>
+        />
+      ) : (
+        <div>
+          <Button
+            pending={starting}
+            pendingLabel={text.starting}
+            aria-disabled={working || undefined}
+            data-unavailable={working || undefined}
+            aria-describedby={working ? ids.status : undefined}
+            onClick={() => {
+              if (!working) void start();
+            }}
+          >
+            {text.start}
+          </Button>
+        </div>
+      )}
+      <p className="m-0 text-sm text-muted-foreground">
+        {left > 0
+          ? fill(text.allowance, { left: String(left), perMonth: String(allowance.perMonth) })
+          : fill(text.allowanceNone, {
+              perMonth: String(allowance.perMonth),
+              date: momentHere(allowance.nextAt),
+            })}
+      </p>
       <Alert said={refusal} />
     </section>
   );
@@ -287,92 +323,286 @@ function refusalOf(
   return { words: error.kind === 'offline' ? text.offline : text.startFailed };
 }
 
-/** The newest ready version, as it reads for this job. */
+/**
+ * The newest ready version, as it reads for this job (#121): its actions in one row (Preview, a
+ * Download menu, and ⋯ for Edit and Re-tailor), then the skill gaps, collapsed under one line.
+ */
 function ReadyVersion({
   version,
   job,
   company,
+  busy,
   working,
   statusId,
-  starting,
+  onRetailor,
 }: {
   version: Tailoring;
   job: JobSummary;
   company: string;
-  /** A new run is at work: "Re-tailor to use it" is being done. */
+  /** A run at work or on its way: Edit and Re-tailor wait for it. */
+  busy: boolean;
+  /** A run at work (not only asked for): "Re-tailor to use it" is being done. */
   working: boolean;
-  /** The section's status line: says why Edit waits while a run is at work. */
-  statusId: string;
-  /** A Tailor click on its way: Edit waits for it too. */
-  starting: boolean;
+  /** The section's status line, while it says why Edit and Re-tailor wait. */
+  statusId: string | undefined;
+  onRetailor: () => void;
 }) {
   const score = version.scores?.find((s) => s.jobId === job.jobId);
   const downloads = useDownloads(version);
+  const gaps = score ? score.missingProven.length + score.missingUnproven.length : 0;
   return (
     <div className="grid gap-4">
-      {score ? (
-        <ScoreBox base={score.base} tailored={score.tailored} />
-      ) : (
-        <p className="m-0 text-sm font-[650] text-ink-soft">{text.notIncluded}</p>
-      )}
       {version.coverage !== undefined && version.coverage < COVERAGE_WARNING && (
         <p className="m-0 text-sm text-ink-soft">{text.coverage}</p>
       )}
-      {score && score.missingProven.length > 0 && (
-        <div className="grid gap-2">
-          <h4 className="m-0 text-sm font-[700]">{text.missingProven}</h4>
-          <ul className="m-0 flex list-none flex-wrap gap-2 p-0">
-            {score.missingProven.map((keyword) => (
-              <li key={keyword} className={CHIP_CLASS}>
-                {keyword}
-              </li>
-            ))}
-          </ul>
+      <div className="grid gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          <ResumePreviewButton
+            version={version}
+            company={company}
+            footer={<Downloads version={version} state={downloads} />}
+          />
+          <DownloadMenu state={downloads} />
+          <MoreMenu
+            version={version}
+            company={company}
+            busy={busy}
+            statusId={statusId}
+            onRetailor={onRetailor}
+          />
         </div>
-      )}
-      {score && score.missingUnproven.length > 0 && (
-        <MissingSkills
-          key={version.documentId}
-          keywords={score.missingUnproven}
-          working={working}
-        />
-      )}
-      <Downloads
-        version={version}
-        state={downloads}
-        preview={
-          <>
-            <ResumePreviewButton
-              version={version}
-              company={company}
-              footer={<Downloads version={version} state={downloads} />}
-            />
-            {/* #124: the user's own edit; it waits while a run is at work (kept in place, so the
-                focus comes back to it after a save). */}
-            <ResumeEditButton
-              version={version}
-              company={company}
-              disabled={working || starting}
-              // Why it waits, said by the status line, once a run is at work.
-              describedBy={working ? statusId : undefined}
-            />
-          </>
-        }
-      />
+        <Alert said={downloads.said} />
+      </div>
+      {score &&
+        gaps > 0 &&
+        (score.missingUnproven.length > 0 ? (
+          // What an I have this says (added, or why not) sits under the collapsible part, so it
+          // is seen and read out even if the user folds it meanwhile.
+          <MissingSkills
+            key={version.documentId}
+            keywords={score.missingUnproven}
+            working={working}
+            frame={(unproven) => (
+              <Gaps count={gaps} proven={score.missingProven}>
+                {unproven}
+              </Gaps>
+            )}
+          />
+        ) : (
+          <Gaps count={gaps} proven={score.missingProven} />
+        ))}
     </div>
   );
 }
 
-const CHIP_CLASS =
-  'rounded-full border border-line bg-paper px-3 py-1 text-[0.8125rem] font-[620] text-ink-soft';
-
-/** This job's score: the tailored résumé's, large, with the base résumé's under it. */
-function ScoreBox({ base, tailored }: { base: number | null; tailored: number | null }) {
-  const isReady = tailored !== null && tailored >= READY_SCORE;
+/** The skill gaps, collapsed under one line: the keywords the résumé backs, then `children`. */
+function Gaps({
+  count,
+  proven,
+  children,
+}: {
+  count: number;
+  proven: string[];
+  children?: ReactNode;
+}) {
   return (
-    <div
+    <details className="group rounded-[14px] border border-line">
+      <summary className="flex min-h-10 cursor-pointer list-none items-center gap-2 rounded-[14px] px-3 py-2 text-sm font-[650] outline-none focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring [&::-webkit-details-marker]:hidden">
+        <span
+          aria-hidden="true"
+          className="text-ink-soft transition-transform duration-180 group-open:rotate-90 motion-reduce:transition-none"
+        >
+          ▸
+        </span>
+        <span>{count === 1 ? text.gapsOne : fill(text.gaps, { count: String(count) })}</span>
+      </summary>
+      <div className="grid gap-4 px-3 pt-1 pb-3">
+        <p className="m-0 text-sm text-muted-foreground">
+          {children ? text.gapsLine : text.gapsLineProven}
+        </p>
+        {proven.length > 0 && (
+          <div className="grid gap-2">
+            <h4 className="m-0 text-sm font-[700]">{text.missingProven}</h4>
+            <Chips items={proven}>
+              {(keyword) => (
+                <li key={keyword} className={CHIP_CLASS}>
+                  {keyword}
+                </li>
+              )}
+            </Chips>
+          </div>
+        )}
+        {children}
+      </div>
+    </details>
+  );
+}
+
+const CHIP_CLASS =
+  'rounded-full border border-line bg-paper px-3 py-1 text-[0.8125rem] font-[620] text-ink-soft [overflow-wrap:anywhere]';
+
+/** At most this many chips show before "Show all" (#121: a long posting's list stays short). */
+const CHIPS_SHOWN = 8;
+
+/** A wrapped row of chips: the first `CHIPS_SHOWN`, then Show all (and Show fewer) for the rest. */
+function Chips({ items, children }: { items: string[]; children: (item: string) => ReactNode }) {
+  const [all, setAll] = useState(false);
+  const shown = all ? items : items.slice(0, CHIPS_SHOWN);
+  return (
+    <div className="grid justify-items-start gap-2">
+      <ul className="m-0 flex list-none flex-wrap gap-2 p-0">{shown.map(children)}</ul>
+      {/* Kept (its words change), so the focus stays on it. */}
+      {items.length > CHIPS_SHOWN && (
+        <button
+          type="button"
+          aria-expanded={all}
+          onClick={() => setAll((was) => !was)}
+          className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {all ? text.showFewer : fill(text.showAll, { count: String(items.length) })}
+        </button>
+      )}
+    </div>
+  );
+}
+
+/** Download ▾: PDF or DOCX. The button shows the wait while the file's link is read. */
+function DownloadMenu({ state }: { state: DownloadsState }) {
+  const { getting, download } = state;
+  return (
+    // Not modal: the sheet under it stays as it is (no second focus trap or scroll lock).
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger asChild>
+        <Button
+          variant="outline"
+          pending={getting !== null}
+          pendingLabel={text.downloading}
+          // Always (also while pending): named apart from the letter's Download in the same pane.
+          aria-label={text.downloadName}
+        >
+          {text.download}
+          <span aria-hidden="true" className="text-xs text-ink-soft">
+            ▾
+          </span>
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent>
+        <DropdownMenuItem onSelect={() => void download('pdf')}>{text.pdf}</DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => void download('docx')}>{text.docx}</DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+/**
+ * ⋯: Edit (#124, a dialog) and Re-tailor (a new run). Both wait while a run is at work or on its
+ * way (the section's status line says so). Edit's dialog hands the focus back to ⋯ when it closes.
+ */
+function MoreMenu({
+  version,
+  company,
+  busy,
+  statusId,
+  onRetailor,
+}: {
+  version: Tailoring;
+  company: string;
+  busy: boolean;
+  statusId: string | undefined;
+  onRetailor: () => void;
+}) {
+  const button = useRef<HTMLButtonElement>(null);
+  const [editing, setEditing] = useState(false);
+  // Edit chosen: the menu's own focus return would fight the dialog's focus, so it is skipped.
+  const toDialog = useRef(false);
+  return (
+    <>
+      <DropdownMenu modal={false}>
+        <DropdownMenuTrigger asChild>
+          <Button ref={button} variant="outline" size="icon" aria-label={text.moreName}>
+            <span aria-hidden="true">⋯</span>
+          </Button>
+        </DropdownMenuTrigger>
+        <DropdownMenuContent
+          align="end"
+          onCloseAutoFocus={(event) => {
+            if (!toDialog.current) return;
+            toDialog.current = false;
+            event.preventDefault();
+          }}
+        >
+          <DropdownMenuItem
+            // Not `disabled`: Radix would skip it, so why it waits would never be read.
+            aria-disabled={busy || undefined}
+            data-unavailable={busy || undefined}
+            // Why it waits: the section's status line (a run at work, or starting).
+            aria-describedby={busy ? statusId : undefined}
+            onSelect={(event) => {
+              if (busy) {
+                event.preventDefault();
+                return;
+              }
+              toDialog.current = true;
+              setEditing(true);
+            }}
+          >
+            {text.editItem}
+          </DropdownMenuItem>
+          <DropdownMenuItem
+            aria-disabled={busy || undefined}
+            data-unavailable={busy || undefined}
+            aria-describedby={busy ? statusId : undefined}
+            onSelect={(event) => {
+              if (busy) {
+                event.preventDefault();
+                return;
+              }
+              onRetailor();
+            }}
+          >
+            {text.again}
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+      <ResumeEditDialog
+        version={version}
+        company={company}
+        open={editing}
+        onOpenChange={setEditing}
+        returnTo={button}
+      />
+    </>
+  );
+}
+
+/**
+ * #121: the Résumé match box, beside Job fit at the top of the pane: the newest ready version's
+ * ATS match for this job (80% is ready), with the base résumé's under it. It reads the same list
+ * as the résumé card below (one query), which says why there is no number yet and how to get one.
+ */
+export function ResumeMatch({ job }: { job: JobSummary }) {
+  const list = useTailorings(job.companyKey);
+  const id = useId();
+  const versions = list.data?.tailorings ?? [];
+  const ready = versions.find((v) => v.status === 'ready');
+  const score = ready?.scores?.find((s) => s.jobId === job.jobId);
+  const tailored = score?.tailored ?? null;
+  const isReady = tailored !== null && tailored >= READY_SCORE;
+  let line: string | null = null;
+  if (list.isPending) line = null;
+  else if (!list.data) line = text.scoreFailed;
+  else if (!score && isTailoring(versions[0])) line = text.scoreWorking;
+  else if (!ready && versions[0]?.status === 'failed') line = text.scoreRunFailed;
+  else if (!ready) {
+    const { used, perMonth } = list.data.allowance;
+    line = used >= perMonth ? text.scoreNoRuns : text.scoreNotYet;
+  } else if (!score) line = text.notIncludedShort;
+  return (
+    <section
+      aria-labelledby={id}
+      aria-busy={list.isPending || undefined}
       className={cn(
-        'grid gap-1 rounded-[14px] border p-3',
+        'grid content-start gap-1 rounded-[14px] border p-3',
         tailored === null
           ? 'border-line bg-paper'
           : isReady
@@ -381,22 +611,42 @@ function ScoreBox({ base, tailored }: { base: number | null; tailored: number | 
       )}
     >
       {/* Ink-soft, not muted: muted text is below 4.5:1 on the green wash. */}
-      <p className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase">
+      <h3 id={id} className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase">
         {text.scoreLabel}
-      </p>
-      <p className="m-0 font-display text-[2rem] leading-none font-medium tracking-[-0.03em]">
-        {tailored === null ? text.scoreNone : fill(text.score, { score: String(tailored) })}
-      </p>
-      <p className="m-0 text-sm text-ink-soft">
-        {base === null ? text.baseNone : fill(text.base, { score: String(base) })}
-      </p>
-      {/* Nothing to measure: neither ready nor short of it. */}
-      {tailored !== null && (
-        <p className={cn('m-0 text-sm font-[650]', isReady ? 'text-green-ink' : 'text-ink-soft')}>
-          {isReady ? text.ready : text.below}
-        </p>
+      </h3>
+      {list.isPending ? (
+        <Skeleton kind="lines" rows={2} />
+      ) : score ? (
+        <>
+          <p
+            className={cn(
+              'm-0 font-display leading-none font-medium tracking-[-0.03em]',
+              tailored === null ? 'text-base' : 'text-[1.75rem]',
+            )}
+          >
+            {tailored === null ? text.scoreNone : fill(text.score, { score: String(tailored) })}
+          </p>
+          <p className="m-0 text-sm text-ink-soft">
+            {score.base === null ? text.baseNone : fill(text.base, { score: String(score.base) })}
+          </p>
+          {/* Nothing to measure: neither ready nor short of it. */}
+          {tailored !== null && (
+            <p
+              className={cn('m-0 text-sm font-[650]', isReady ? 'text-green-ink' : 'text-ink-soft')}
+            >
+              {isReady ? text.ready : text.below}
+            </p>
+          )}
+        </>
+      ) : (
+        <>
+          <p className="m-0 font-display text-[1.75rem] leading-none font-medium text-ink-soft">
+            <span aria-hidden="true">{text.scoreDash}</span>
+          </p>
+          <p className="m-0 text-sm text-ink-soft">{line}</p>
+        </>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -404,7 +654,16 @@ function ScoreBox({ base, tailored }: { base: number | null; tailored: number | 
  * The keywords the résumé doesn't show, each with I have this: it saves the skill to the profile
  * (`POST /me/profile/skills`), so the next run may use it; once added, the chip says so.
  */
-function MissingSkills({ keywords, working }: { keywords: string[]; working: boolean }) {
+function MissingSkills({
+  keywords,
+  working,
+  frame,
+}: {
+  keywords: string[];
+  working: boolean;
+  /** #121: what holds the list (the collapsible gaps); what an add says follows it, outside. */
+  frame: (list: ReactNode) => ReactNode;
+}) {
   const api = useApi();
   const queries = useQueryClient();
   const profile = useProfile();
@@ -437,32 +696,44 @@ function MissingSkills({ keywords, working }: { keywords: string[]; working: boo
   }
   return (
     <div className="grid gap-2">
-      <h4 className="m-0 text-sm font-[700]">{text.missingUnproven}</h4>
-      <p id={lineId} className="m-0 text-sm text-muted-foreground">
-        {text.missingUnprovenLine}
-      </p>
-      <ul className="m-0 grid list-none gap-2 p-0">
-        {keywords.map((skill) => (
-          <li key={skill} className="flex flex-wrap items-center justify-between gap-2">
-            <span className="text-sm font-[650] [overflow-wrap:anywhere]">{skill}</span>
-            {added(skill) ? (
-              <span className="text-[0.8125rem] font-[650] text-green-ink">{text.addedShort}</span>
-            ) : (
-              <Button
-                variant="outline"
-                pending={adding === skill}
-                pendingLabel={text.adding}
-                aria-disabled={(adding !== null && adding !== skill) || undefined}
-                aria-describedby={lineId}
-                aria-label={fill(text.haveName, { skill })}
-                onClick={() => void have(skill)}
+      {frame(
+        <div className="grid gap-2">
+          <h4 className="m-0 text-sm font-[700]">{text.missingUnproven}</h4>
+          <p id={lineId} className="m-0 text-sm text-muted-foreground">
+            {text.missingUnprovenLine}
+          </p>
+          {/* #121: chips, not a row each, so a long posting's list stays short. */}
+          <Chips items={keywords}>
+            {(skill) => (
+              <li
+                key={skill}
+                className="inline-flex max-w-full items-center gap-2 rounded-full border border-line bg-paper py-1 ps-3 pe-1"
               >
-                {text.have}
-              </Button>
+                <span className="text-[0.8125rem] font-[650] [overflow-wrap:anywhere]">
+                  {skill}
+                </span>
+                {added(skill) ? (
+                  <span className="pe-2 text-[0.8125rem] font-[650] text-green-ink">
+                    {text.addedShort}
+                  </span>
+                ) : (
+                  <Button
+                    variant="outline"
+                    pending={adding === skill}
+                    pendingLabel={text.adding}
+                    aria-disabled={(adding !== null && adding !== skill) || undefined}
+                    aria-describedby={lineId}
+                    aria-label={fill(text.haveName, { skill })}
+                    onClick={() => void have(skill)}
+                  >
+                    {text.have}
+                  </Button>
+                )}
+              </li>
             )}
-          </li>
-        ))}
-      </ul>
+          </Chips>
+        </div>,
+      )}
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
       <p role="status" className={done && !working ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
         {working ? '' : (done ?? '')}
@@ -522,21 +793,12 @@ function useDownloads(version: Tailoring) {
 
 type DownloadsState = ReturnType<typeof useDownloads>;
 
-/** PDF (the default) and DOCX: each click reads fresh 5-minute links, then starts the download. */
-function Downloads({
-  version,
-  state,
-  preview,
-}: {
-  version: Tailoring;
-  state: DownloadsState;
-  preview?: ReactNode;
-}) {
+/** PDF and DOCX as two buttons (the preview's footer): each click reads fresh 5-minute links. */
+function Downloads({ version, state }: { version: Tailoring; state: DownloadsState }) {
   const { getting, said, download } = state;
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-3">
-        {preview}
         <Button
           variant="outline"
           pending={getting === 'pdf'}

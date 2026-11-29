@@ -5,11 +5,13 @@ import { SCREENS, showScreen } from './screens.ts';
 /**
  * #51 PR C: the job pane's tailoring states pass axe (WCAG 2.2 AA) and fit the screen: ready
  * (the green panel, the open row's Score cell), below 80% (I have this), and the résumé's
- * preview dialog (C2); the cover letter, ready, and its preview dialog (PR D3).
+ * preview dialog (C2); the cover letter, ready, and its preview dialog (PR D3); #121: the
+ * résumé card's ⋯ menu open.
  */
 for (const name of [
   'matches-tailored',
   'matches-tailored-below',
+  'matches-tailored-more',
   'matches-resume-preview',
   'matches-cover-letter',
   'matches-letter-preview',

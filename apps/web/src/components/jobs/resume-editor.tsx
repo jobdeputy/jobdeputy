@@ -1,7 +1,7 @@
 import { type StructuredResume, structuredResume } from '@jobdeputy/shared/resume';
 import { TAILORING_EDITS_PER_MONTH } from '@jobdeputy/shared/tailoring';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { type FormEvent, useEffect, useRef, useState } from 'react';
+import { type FormEvent, type RefObject, useEffect, useRef, useState } from 'react';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -12,7 +12,6 @@ import {
   DialogContent,
   DialogDescription,
   DialogTitle,
-  DialogTrigger,
 } from '@/components/ui/dialog.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -206,24 +205,32 @@ export function resumeOf(
 /**
  * #124: Edit on a ready version: its résumé in a wide dialog as a section form (summary, skills,
  * each entry's points), saved as a new version (`POST /me/tailorings/{id}/edits`) that the pane
- * then follows like a run. No AI, never a free run.
+ * then follows like a run. No AI, never a free run. #121: opened from the résumé's ⋯ menu, so it
+ * has no button of its own: `onOpenChange` is the caller's, and the focus goes back to `returnTo`
+ * (the menu's button) when it closes.
  */
-export function ResumeEditButton({
+export function ResumeEditDialog({
   version,
   company,
-  disabled = false,
-  describedBy,
+  open,
+  onOpenChange,
+  returnTo,
 }: {
   version: Tailoring;
   company: string;
-  /** A run at work (a new version on its way): Edit waits for it, but stays where it is. */
-  disabled?: boolean;
-  /** What says why it waits (the section's status line). */
-  describedBy?: string | undefined;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  /** What takes the focus back when the dialog closes (its opener is a menu item, gone by then). */
+  returnTo: RefObject<HTMLElement | null>;
 }) {
-  const [open, setOpen] = useState(false);
-  // The version the dialog opened on: a newer one ending meanwhile never swaps the form.
+  // The version the dialog opened on: a newer one ending meanwhile never swaps the form. Taken as
+  // it opens (state adjusted during render, React's pattern for a prop change).
   const [editing, setEditing] = useState(version);
+  const [wasOpen, setWasOpen] = useState(open);
+  if (open !== wasOpen) {
+    setWasOpen(open);
+    if (open) setEditing(version);
+  }
   // What was typed, kept when the dialog closes unsaved (Escape, outside, Cancel) until it is
   // saved: reopening the same version shows it again.
   const [kept, setKept] = useState<{ documentId: string; draft: Draft } | null>(null);
@@ -233,23 +240,15 @@ export function ResumeEditButton({
       open={open}
       onOpenChange={(next) => {
         if (pending) return;
-        if (next) setEditing(version);
-        setOpen(next);
+        onOpenChange(next);
       }}
     >
-      <DialogTrigger asChild>
-        <Button
-          variant="outline"
-          aria-disabled={disabled}
-          aria-describedby={disabled ? describedBy : undefined}
-          onClick={(event) => {
-            if (disabled) event.preventDefault();
-          }}
-        >
-          {text.open}
-        </Button>
-      </DialogTrigger>
-      <DialogContent>
+      <DialogContent
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          returnTo.current?.focus();
+        }}
+      >
         <div className="grid gap-5 p-5 sm:p-8">
           {/* As the preview's head: the title, and Close at its end. */}
           <div className="flex flex-wrap-reverse items-start justify-between gap-3">
@@ -277,7 +276,7 @@ export function ResumeEditButton({
               onDraft={(draft) => setKept({ documentId: editing.documentId, draft })}
               // The draft stays with the version it was typed on until another is edited: if the
               // new version then fails, Edit on this one brings the typing back.
-              onDone={() => setOpen(false)}
+              onDone={() => onOpenChange(false)}
             />
           )}
         </div>
