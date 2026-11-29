@@ -350,4 +350,26 @@ describe('readFillDataSigningIn (#111)', () => {
     await readFillDataSigningIn(failing.api, fakeFiles().files, posting, signInSilently);
     expect(signInSilently).not.toHaveBeenCalled();
   });
+
+  it('still fills the rest when your questions fail or one is odd, and says so (#119)', async () => {
+    const failed = await readFillData(
+      routes({ '/me/questions': { ok: false, reason: 'failed' } }).api,
+      fakeFiles().files,
+      posting,
+    );
+    expect(failed.ok && failed.body.questions).toEqual([]);
+    expect(failed.ok && failed.body.unread).toContain('questions');
+    const odd = await readFillData(
+      routes({
+        '/me/questions': ok({
+          version: 2,
+          entries: [{ question: 'Kept?', answer: 'Yes' }, { question: 7 }, 'odd'],
+        }),
+      }).api,
+      fakeFiles().files,
+      posting,
+    );
+    expect(odd.ok && odd.body.questions).toEqual([{ question: 'Kept?', answer: 'Yes' }]);
+    expect(odd.ok && odd.body.unread).not.toContain('questions');
+  });
 });

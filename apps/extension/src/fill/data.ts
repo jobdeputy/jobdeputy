@@ -4,7 +4,6 @@ import {
   type VoluntaryAnswers,
   voluntaryInput,
 } from '@jobdeputy/shared/applicant';
-import { ANSWER_MAX, MAX_QUESTIONS, QUESTION_MAX } from '@jobdeputy/shared/questions';
 import { z } from 'zod';
 import type { Api, ApiResult } from '../api.ts';
 import type { SilentOutcome } from '../auth/session.ts';
@@ -147,12 +146,17 @@ function newestReady(list: z.infer<typeof generated>[]) {
     .sort((a, b) => b.createdAt.localeCompare(a.createdAt))[0];
 }
 
-/** #119: `GET /me/questions`, only what the filler uses (each entry's question and answer). */
-const yourQuestions = z.object({
-  entries: z
-    .array(z.object({ question: z.string().max(QUESTION_MAX), answer: z.string().max(ANSWER_MAX) }))
-    .max(MAX_QUESTIONS),
-});
+/**
+ * #119: `GET /me/questions`, only what the filler uses (each entry's question and answer). Read
+ * entry by entry: one this build can't use (the API's limits may grow) is skipped, never the rest.
+ */
+const savedEntry = z.object({ question: z.string(), answer: z.string() });
+const yourQuestions = z.object({ entries: z.array(z.unknown()) }).transform(({ entries }) => ({
+  entries: entries.flatMap((entry) => {
+    const parsed = savedEntry.safeParse(entry);
+    return parsed.success ? [parsed.data] : [];
+  }),
+}));
 
 export async function readFillData(
   api: Api,

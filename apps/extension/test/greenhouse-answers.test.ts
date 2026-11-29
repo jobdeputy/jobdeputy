@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { answerFor, type Question, type Want } from '../src/greenhouse/answers.ts';
+import {
+  ABOUT_THIS_COMPANY,
+  answerFor,
+  NEVER_ANSWERED,
+  type Question,
+  type Want,
+} from '../src/greenhouse/answers.ts';
 import { fillData } from './greenhouse-data.ts';
 
 const text = (id: string, label = id): Question => ({ id, label, kind: 'text' });
@@ -230,19 +236,21 @@ describe('answerFor (#54 PR C)', () => {
 
 describe('your own saved answers (#119)', () => {
   const data = fillData({
+    applicant: {},
     questions: [
-      { question: 'Why do you want to work here?', answer: 'The mission.' },
+      { question: 'What is your favourite programming language?', answer: 'TypeScript' },
       { question: 'Do you have a driving licence?', answer: 'Yes' },
       { question: 'Have you ever been convicted of a crime?', answer: 'No' },
-      { question: 'What is your notice period?', answer: 'Saved, but the profile rules first' },
+      { question: 'Why do you want to work here?', answer: 'Acme’s mission.' },
+      { question: 'What is your notice period?', answer: 'A month' },
     ],
   });
   const ask = (label: string) => answerFor(text('question_9', label), data);
 
   it('fills a question no rule names from the saved answer, however it is worded', () => {
-    expect(value(ask('Why do you want to work here? *'))).toBe('The mission.');
-    expect(value(ask('WHY do you want to work here (optional)'))).toBe('The mission.');
-    expect(ask('Why do you want to work at Acme?')).toBeNull();
+    expect(value(ask('What is your favourite programming language? *'))).toBe('TypeScript');
+    expect(value(ask('WHAT is your favourite programming language (optional)'))).toBe('TypeScript');
+    expect(ask('What is your favourite programming framework?')).toBeNull();
   });
 
   it('chooses the one option that is the saved answer, else leaves it', () => {
@@ -251,8 +259,55 @@ describe('your own saved answers (#119)', () => {
     expect(picked(licence, ['Yes, a full one', 'No'])).toBeNull();
   });
 
-  it('never answers what the deputy never answers, even when saved; the profile rules come first', () => {
+  it('uses a saved answer when the profile has none for a question its rules name', () => {
+    expect(value(ask('What is your notice period?'))).toBe('A month');
+    // With the profile's answer, the profile's.
+    expect(
+      value(
+        answerFor(
+          text('question_9', 'What is your notice period?'),
+          fillData({ questions: data.questions }),
+        ),
+      ),
+    ).toBe('2 weeks');
+  });
+
+  it('never answers what the deputy never answers, nor a question about this company, even when saved', () => {
     expect(ask('Have you ever been convicted of a crime?')).toBeNull();
-    expect(value(ask('What is your notice period?'))).toBe('2 weeks');
+    expect(ask('Why do you want to work here?')).toBeNull();
+  });
+});
+
+describe('what the deputy never answers (#119)', () => {
+  it.each([
+    'Have you ever pleaded guilty to a misdemeanor?',
+    'Do you have any pending charges against you?',
+    'Have you previously been employed by Acme?',
+    'Have you ever worked for us before?',
+    'Signature',
+    'I certify that the information above is true',
+    'I agree to the terms and conditions',
+    'Do you consent to a background check?',
+  ])('%s', (label) => {
+    expect(NEVER_ANSWERED.test(label.toLowerCase())).toBe(true);
+  });
+
+  it.each([
+    'Do you have offensive security experience?',
+    'Are you eligible for a sign-on bonus?',
+    'In terms of travel, how often can you be on site?',
+  ])('fills harmless questions: %s', (label) => {
+    expect(NEVER_ANSWERED.test(label.toLowerCase())).toBe(false);
+  });
+
+  it('knows questions about this company itself', () => {
+    for (const label of [
+      'why do you want to work here?',
+      'why do you want to join us?',
+      'what interests you about this role?',
+    ]) {
+      expect(ABOUT_THIS_COMPANY.test(label), label).toBe(true);
+    }
+    expect(ABOUT_THIS_COMPANY.test('why did you choose engineering?')).toBe(false);
   });
 });

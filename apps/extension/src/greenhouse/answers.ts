@@ -366,8 +366,8 @@ export function answerFor(question: Question, data: FillData): Want | null {
   if (question.kind === 'file') return null;
   const label = norm(question.label);
   const rule = RULES.find(({ asks }) => asks.test(label));
-  if (rule) return rule.want(question, data, label);
-  return savedWant(question, data);
+  // The profile first; a question it can't answer may still have a saved answer.
+  return (rule ? rule.want(question, data, label) : null) ?? savedWant(question, data);
 }
 
 /**
@@ -375,8 +375,27 @@ export function answerFor(question: Question, data: FillData): Want | null {
  * so): legal statements and signatures, consents, criminal history, and whether they worked
  * somewhere before. Left for the person, and never offered to save.
  */
-export const NEVER_ANSWERED =
-  /signature|\bsign(ed)?\b|consent|authori[sz]e .*(check|release)|background check|criminal|convict|felon|offen[cs]e|arrest|(worked|employed) (for|at|with|here)|(former|previous(ly)?|ever been) employ|attest|certify|acknowledge|i (agree|understand|confirm)|terms|privacy|declar/;
+export const NEVER_ANSWERED = new RegExp(
+  [
+    // Signatures, statements, consents.
+    String.raw`\bsignature\b|\bsign (here|below|your)\b|\be-?sign`,
+    String.raw`\bconsent\b|\battest|\bcertify\b|\backnowledge|\bi (agree|understand|confirm|declare)\b`,
+    String.raw`\bterms (and|&|of) (conditions|service|use)\b|\bprivacy (policy|notice|statement)\b`,
+    String.raw`\bbackground (check|screening)|\bauthori[sz]e\b.*\b(check|release|verify)`,
+    // Criminal history.
+    String.raw`\bcriminal\b|\bconvict|\bfelon|\bmisdemea|\bguilty\b|\bno contest\b|\bnolo\b|\b(pending )?charges?\b.*\b(pending|against|filed)|\barrest|\b(criminal )?offen[cs]es?\b`,
+    // Earlier employment with the company.
+    String.raw`\b(worked|been employed|employed) (for|at|with|by|here)\b|\b(former|previous(ly)?|past) employ|\bever (worked|been employed)`,
+  ].join('|'),
+);
+
+/**
+ * Questions about this company itself ("Why do you want to work here?"): an answer written for
+ * one company is never reused at another, nor offered to save. They need the person's own words
+ * each time.
+ */
+export const ABOUT_THIS_COMPANY =
+  /\bwhy\b.*\b(here|us|join|our|this (company|role|position|team|job))\b|\b(interest(s|ed)?|excite[sd]?) you about (us|our|this|the (company|role|team|position))\b|\bwhat do you know about (us|our)\b|\bwhy (this|our) (company|role|team|position)\b/;
 
 /**
  * #119: a question no rule names, answered from the person's own saved answers ("Your
@@ -384,7 +403,8 @@ export const NEVER_ANSWERED =
  * form's marks and filler words ignored). A choice takes the one option that is the answer.
  */
 function savedWant(question: Question, data: FillData): Want | null {
-  if (NEVER_ANSWERED.test(norm(question.label))) return null;
+  const label = norm(question.label);
+  if (NEVER_ANSWERED.test(label) || ABOUT_THIS_COMPANY.test(label)) return null;
   const key = questionKey(question.label);
   if (!key) return null;
   const saved = data.questions.find((entry) => questionKey(entry.question) === key);
