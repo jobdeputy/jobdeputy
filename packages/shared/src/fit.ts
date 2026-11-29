@@ -9,7 +9,9 @@ export const FIT_GOOD = 50;
 
 /**
  * Caps by ATS match, the lowest first: below 10% a job is at most a stretch, below 30% at most
- * a good fit. Never below 30, the score under which a job is hidden.
+ * a good fit. Never below 30, the default score under which the crawl hides a job (the admin's
+ * `relevanceMinScore`; the cap applies to jobs already shown, so a higher setting can show a
+ * capped job under it).
  */
 export const FIT_CAPS: readonly { below: number; max: number }[] = [
   { below: 10, max: FIT_GOOD - 1 },

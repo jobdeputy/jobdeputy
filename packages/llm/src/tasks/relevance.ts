@@ -166,20 +166,43 @@ export function idPattern(ids: readonly string[]): RegExp {
   return new RegExp(`(?<![A-Za-z0-9])(?:${words.join('|')})(?![A-Za-z0-9])`, 'i');
 }
 
-/** Title levels, which a reason may name ("fits the Staff level"). */
-const LEVELS: ReadonlySet<string> = new Set(['staff', 'senior', 'principal', 'lead', 'junior']);
+/** Common words that start a sentence ("Your", "This"): not names there. */
+const COMMON_STARTS: ReadonlySet<string> = new Set(
+  (
+    'a an the this that these those your you yours they their it its we our he she his her ' +
+    'and but or so also both all most many some no not as at in on for with by from of to ' +
+    'is are was has have had can could would should will may might strong good great solid ' +
+    'clear relevant direct directly matches match fits fit aligns role job team experience ' +
+    'background skills work based while though although however overall likely well'
+  ).split(' '),
+);
 
-/** A reason that says the person lacks something may name it. */
+/** Title levels, which a reason may name ("fits the Staff level"). */
+const LEVELS: ReadonlySet<string> = new Set(
+  [
+    'staff',
+    'senior',
+    'principal',
+    'lead',
+    'junior',
+    'mid',
+    'mid-level',
+    'entry',
+    'entry-level',
+  ].concat(['intern', 'graduate', 'new-grad', 'early-career']),
+);
+
+/** A reason that says the person lacks something, or the job requires it, may name it. */
 const NEGATION =
-  /\b(?:no|not|lacks?|lacking|missing|without|limited|little|gap|needs?|unclear|isn['’]t|doesn['’]t|don['’]t)\b/i;
+  /\b(?:no|not|lacks?|lacking|missing|without|limited|little|gap|needs?|unclear|isn['’]t|doesn['’]t|don['’]t|unrelated|requires?|required|different|mismatch|outside|beyond|instead)\b/i;
 
 /**
  * #170: the names in a reason (PyTorch, JAX, ML) that the job has and the person's profile and
  * résumé do not, unless the reason says they are missing. The job's own title, company and
  * places are not skills. A reason that credits the person with one misleads them ("Python and ML
  * frameworks (e.g., PyTorch, JAX) are directly relevant" for a résumé with neither), so it is
- * dropped. A name is a capitalised word, or one with a capital inside ("iOS"); a sentence's first
- * word only if it has a capital past its first letter. `own` is the job's company and places,
+ * dropped. A name is a capitalised word, or one with a capital inside ("iOS"); at a sentence's
+ * start, not a common word ("Your", "This"). `own` is the job's company and places,
  * which are not skills; its title is not left out ("Machine Learning" in a title is a skill), but
  * level words are.
  */
@@ -190,20 +213,38 @@ export function unbackedNames(
   own: TermIndex,
 ): string[] {
   if (NEGATION.test(reason)) return [];
-  const words = reason
-    .split(/[\s,;:()/"“”]+/)
-    .map((w) => w.replace(/^[^A-Za-z0-9]+|[.!?'’]+$/g, ''))
-    .filter(Boolean);
-  return words.filter((word, at) => {
-    const named = at === 0 ? /^.[^A-Z]*[A-Z]/.test(word) : /[A-Z]/.test(word);
-    return (
-      named &&
-      !LEVELS.has(word.toLowerCase()) &&
-      job.has(word) &&
-      !person.has(word) &&
-      !own.has(word)
-    );
-  });
+  // Words with where they stand: a sentence starts at the reason's start and after . ! ? or :.
+  const words: { word: string; starts: boolean }[] = [];
+  let starts = true;
+  for (const raw of reason.split(/[\s,;()/"“”]+/)) {
+    const word = raw.replace(/^[^A-Za-z0-9]+|[.!?:'’]+$/g, '');
+    if (word) words.push({ word, starts });
+    starts = /[.!?:]['’"”)]*$/.test(raw) || (starts && !word);
+  }
+  const named = ({ word, starts }: { word: string; starts: boolean }) =>
+    /^.[^A-Z]*[A-Z]/.test(word) ||
+    (/^[A-Z]/.test(word) && !(starts && COMMON_STARTS.has(word.toLowerCase())));
+  // Runs of named words are tried as one name first ("Machine Learning" is the alias "ML").
+  const out: string[] = [];
+  for (let i = 0; i < words.length; ) {
+    let end = i;
+    while (end < words.length && named(words[end] as (typeof words)[number])) end += 1;
+    if (end === i) {
+      i += 1;
+      continue;
+    }
+    const run = words.slice(i, end).map((w) => w.word);
+    if (!person.has(run.join(' '))) {
+      out.push(
+        ...run.filter(
+          (word) =>
+            !LEVELS.has(word.toLowerCase()) && job.has(word) && !person.has(word) && !own.has(word),
+        ),
+      );
+    }
+    i = end;
+  }
+  return out;
 }
 
 /** One finished task call, handed to the caller to store before the next one starts. */

@@ -113,6 +113,16 @@ function currentMatch(j: Pick<JobSummaryItem, 'match'>) {
   return j.match && j.match.version === MATCH_SCORE_VERSION ? j.match : undefined;
 }
 
+/**
+ * #170: a job's rank by the fit shown (its AI score capped by today's ATS match), so a company's
+ * slots and the order agree with the fit on screen.
+ */
+function shownRank(rank: RankedJob, job: Pick<JobSummaryItem, 'relevance' | 'match'>): RankedJob {
+  return job.relevance
+    ? { ...rank, s: fitScore(job.relevance.score, currentMatch(job)).score }
+    : rank;
+}
+
 /** What a list shows: everything but the description (which can be long) and internal fields. */
 export function jobSummary(j: JobSummaryItem) {
   const match = currentMatch(j);
@@ -269,9 +279,12 @@ async function companiesPage(
     for (const c of slice) {
       last = c.best;
       const jobs = c.jobs
-        .map((r) => found.get(r.jobId))
-        .filter((j): j is JobSummaryItem => j !== undefined && j.closedAt === undefined)
-        .map(jobSummary)
+        .flatMap((rank) => {
+          const job = found.get(rank.jobId);
+          return job && job.closedAt === undefined ? [{ rank: shownRank(rank, job), job }] : [];
+        })
+        .sort((a, b) => compareRank(a.rank, b.rank))
+        .map(({ job }) => jobSummary(job))
         .filter((j) => !j.hidden)
         .slice(0, perCompany);
       if (jobs.length === 0) continue;
@@ -349,14 +362,14 @@ async function matches(userId: string, deps: JobsDeps) {
           p.job.closedAt === undefined &&
           (p.job.status !== 'new' || !isHidden(p.job)),
       )
+      .map((p) => ({ rank: shownRank(p.rank, p.job), job: p.job }))
+      .sort((a, b) => compareRank(a.rank, b.rank))
       .slice(0, perCompany);
     for (const { rank, job } of places) {
       if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
         const until = cooling(job);
         const view = { ...jobSummary(job), ...(until ? { coolingDownUntil: until } : {}) };
-        // #170: ranked by the score shown (capped by the ATS match), not the AI's own.
-        const shown = view.relevance?.score;
-        rows.push({ rank: shown === undefined ? rank : { ...rank, s: shown }, view });
+        rows.push({ rank, view });
       }
     }
   }

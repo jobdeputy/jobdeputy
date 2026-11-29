@@ -312,7 +312,7 @@ describe('scoreRelevance', () => {
 describe('unbackedNames (#170)', () => {
   // The #170 job's reasons, its posting, and a résumé with AI, LLMs and Python but no ML stack.
   const job = new TermIndex(
-    'Build ML systems with PyTorch, JAX, or TensorFlow and Python; recommendation systems on Ray. AI teams across Discord.',
+    'Your team builds ML systems with PyTorch, JAX, or TensorFlow and Python; deep learning and recommendation systems on Ray. This role works with AI teams across Discord. The strong fit is a builder.',
   );
   const person = new TermIndex(
     'target roles: Applied AI\nSoftware engineer building production-grade AI applications with LLMs, Python, Go and TypeScript.',
@@ -330,6 +330,9 @@ describe('unbackedNames (#170)', () => {
       'ML',
     ]);
     expect(names('PyTorch work fits the role.')).toEqual(['PyTorch']);
+    // A skill the person lacks, first in the reason.
+    expect(names('TensorFlow experience is directly relevant.')).toEqual(['TensorFlow']);
+    expect(names('Ray experience is directly relevant.')).toEqual(['Ray']);
   });
 
   it('passes skills the person has, the job’s own names, and reasons naming a gap', () => {
@@ -337,8 +340,18 @@ describe('unbackedNames (#170)', () => {
     expect(names('Python fits Discord’s Staff level in San Francisco.')).toEqual([]);
     expect(names('No PyTorch or ML experience mentioned.')).toEqual([]);
     expect(names('Would need TensorFlow, missing from the résumé.')).toEqual([]);
+    expect(names('PyTorch and JAX systems unrelated to their Python work.')).toEqual([]);
+    expect(names('TensorFlow fluency required.')).toEqual([]);
     // Not in the job: not this check's to judge.
     expect(names('Kubernetes experience helps.')).toEqual([]);
+    // Common words that start a sentence, and a name the person has written out in full.
+    expect(names('Python pipelines match. Your Python fits. This role suits AI work.')).toEqual([]);
+    expect(names('Strong fit: The team uses Python.')).toEqual([]);
+    expect(
+      unbackedNames('Mid-level role aligns.', new TermIndex('A mid-level role'), person, own),
+    ).toEqual([]);
+    const learner = new TermIndex('skills: Machine Learning, Python');
+    expect(unbackedNames('Your Machine Learning background fits.', job, learner, own)).toEqual([]);
   });
 
   it('drops such a reason from a scored job, keeping its score', async () => {

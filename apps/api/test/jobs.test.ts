@@ -545,6 +545,18 @@ describe('GET /me/matches (#52)', () => {
       }),
     );
     expect(r.titles).toEqual(['A', 'B', 'E', 'C', 'D']);
+    // A company's slots go by the fit shown too: Acme's A (90, a 4% match: 49) loses its place
+    // to E (50) when Acme shows 2.
+    const two = await call(
+      stored({
+        a: { relevance: scored(90), match: low },
+        b: { relevance: scored(70) },
+        c: { relevance: scored(95) },
+        e: { relevance: scored(50) },
+      }),
+      2,
+    );
+    expect(two.titles).toEqual(['C', 'B', 'E', 'D']);
   });
 
   it("gives each job its tailored résumé's score, only when made by today's score code (#51)", async () => {
