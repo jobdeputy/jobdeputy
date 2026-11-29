@@ -21,6 +21,8 @@ import {
 let api: string;
 let testSite: string;
 let user: TestUser;
+/** What the first test made, for the next (#122): its company and base résumé. */
+let made: { companyKey: string; baseId: string } | undefined;
 
 // Built from repeated letters, so no secret scanner mistakes it for a real key.
 const STUB_KEY = `stub-tailoring-${'x'.repeat(8)}-valid`;
@@ -389,7 +391,17 @@ describe('tailored résumés (deployed)', () => {
     });
     expect(stale.status).toBe(409);
 
-    // #122: the same company's résumé asked for from an assistant (start_tailoring), with the
+    // For the next test (#122): what this one made.
+    made = { companyKey: company.companyKey, baseId };
+  });
+
+  it('makes one asked for from an assistant, with the person’s own key (#122 start_tailoring)', async () => {
+    if (!made) throw new Error('The test before this one made no version');
+    const token = user.accessToken;
+    const ok = (res: { status: number; body: unknown }, status: number) =>
+      expect(res.status, JSON.stringify(res.body)).toBe(status);
+
+    // The same company's résumé asked for from an assistant (start_tailoring), with the
     // person's own key as their default: its status read with the MCP server's own grant, the
     // version put with its writes, and made as any version is.
     ok(
@@ -399,20 +411,24 @@ describe('tailored résumés (deployed)', () => {
     const fromAssistant = (
       await callMcp(api, token, 'tools/call', {
         name: 'start_tailoring',
-        arguments: { companyKey: company.companyKey },
+        arguments: { companyKey: made.companyKey },
       })
     ).body.result;
     expect(fromAssistant.isError, fromAssistant.content?.[0]?.text).toBeFalsy();
     const viaMcp = JSON.parse(fromAssistant.content[0].text).tailoring;
-    expect(viaMcp).toMatchObject({ status: 'queued', aiSource: 'stub', baseDocumentId: baseId });
-    const made = await waitFor(
+    expect(viaMcp).toMatchObject({
+      status: 'queued',
+      aiSource: 'stub',
+      baseDocumentId: made.baseId,
+    });
+    const version = await waitFor(
       async () => {
         const res = await callApi(api, 'GET', `me/tailorings/${viaMcp.documentId}`, token);
         return res.body.status === 'ready' || res.body.status === 'failed' ? res.body : undefined;
       },
       { timeoutMs: 240_000, intervalMs: 3_000 },
     );
-    expect(made.status).toBe('ready');
+    expect(version.status).toBe('ready');
     const history = await callApi(api, 'GET', 'me/audit?limit=50', token);
     expect(
       history.body.entries.find(

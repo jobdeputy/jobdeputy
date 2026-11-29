@@ -34,6 +34,7 @@ import type {
 import { z } from 'zod';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
+import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
 import { type OverviewReads, overview, type Page, pageUrl } from './mcp-overview.js';
 import * as profile from './profile.js';
@@ -287,7 +288,13 @@ function toolsFor(
     const started = deps.now();
     let outcome = 'error';
     try {
-      const res = await run();
+      // A write that still collided after its retries: the app's 409 "try again" (as each
+      // route's handler answers it), never a fault of ours.
+      const res = await run().catch((error: unknown) => {
+        const conflict = concurrentUpdateProblem(error, requestId);
+        if (conflict) return conflict;
+        throw error;
+      });
       outcome = String(res.statusCode);
       if (res.statusCode >= 500) throw new Error(`${what} answered ${res.statusCode}`);
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -485,7 +492,7 @@ function toolsFor(
     {
       title: 'Tailor the résumé for a company',
       description:
-        'Asks JobDeputy, after the person confirms it, for a version of their default résumé tailored to one company’s best jobs in Matches (at most 3). `companyKey` is the company’s, as list_matches shows it. It is written from their résumé only, never inventing experience, and scored for how well it matches the jobs; it is ready in about a minute, in the job’s pane in Matches. It uses the person’s AI setting (their own key, or the free model) unless `aiSource` names another: `platform`, or a provider they saved a working key for. With the free model it counts toward the month’s free tailored résumés. One at a time per company. Nothing here applies to a job.',
+        'Asks JobDeputy, after the person confirms it, for a version of their default résumé tailored to one company’s best jobs in Matches (at most 3). `companyKey` is the company’s, as list_matches shows it. It is written from their résumé only, never inventing experience, and scored for how well it matches the jobs; it is ready in about a minute, in Matches (open one of the company’s jobs). It uses the person’s AI setting (their own key, or the free model) unless `aiSource` names another: `platform`, or a provider they saved a working key for. With the free model it counts toward the month’s free tailored résumés and cover letters (one allowance). One at a time per company. Nothing here applies to a job.',
       inputSchema: {
         companyKey: z
           .string()

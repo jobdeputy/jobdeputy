@@ -115,3 +115,29 @@ export function editedStructuredKey(
 ): string {
   return structuredKey(userId, documentId, eTag).replace(/\.json$/, `-edited-${editId}.json`);
 }
+
+/**
+ * #122: the attributes a tailored version is put with when it's asked for (the queued item,
+ * `TailoringRepository.request` for a company's résumé). The MCP server's role may put a
+ * document with these alone, so no tool can write an upload's text or its default flag; a test
+ * keeps the repository's item within them.
+ */
+export const TAILORING_REQUEST_ATTRIBUTES = [
+  'userId',
+  'documentId',
+  'type',
+  'kind',
+  'origin',
+  'status',
+  'title',
+  'companyKey',
+  'companyName',
+  'jobIds',
+  'baseDocumentId',
+  'aiSource',
+  'platformRun',
+  'tailoring',
+  'createdAt',
+  'updatedAt',
+  'schemaVersion',
+] as const;

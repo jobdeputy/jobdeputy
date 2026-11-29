@@ -1,4 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type GeneratedDocument,
@@ -117,6 +118,19 @@ describe('TailoringRepository.request', () => {
       }),
     ).rejects.toThrow('An edit needs its cap');
     expect(uncapped.send).not.toHaveBeenCalled();
+  });
+
+  it('puts a company’s version with the attributes the MCP server’s role allows (#122)', async () => {
+    const { repo, send } = setup();
+    // As the tailoring API asks for one: every optional attribute it can set.
+    await repo.request(
+      { ...ask, companyName: 'Acme', aiSource: 'openai', platformRun: false },
+      AUDIT,
+      LIMITS,
+    );
+    const item = send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item;
+    const allowed: readonly string[] = TAILORING_REQUEST_ATTRIBUTES;
+    expect(Object.keys(item).filter((k) => !allowed.includes(k))).toEqual([]);
   });
 
   it('puts the queued version, its audit entry, the free run, and the company lock in one transaction', async () => {

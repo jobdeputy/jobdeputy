@@ -8,6 +8,7 @@ import {
   extensionRedirectUrl,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
+import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CfnUserPool } from 'aws-cdk-lib/aws-cognito';
@@ -485,7 +486,8 @@ describe('least privilege (T04)', () => {
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
     // Its writes reach only the stage change's tables (the job, its audit entry, the APPLIED#
-    // usage item, the versions it was applied with), a document only in `appliedJobIds`, and
+    // usage item, the versions it was applied with), a document only in `appliedJobIds` or a
+    // queued version's own attributes (start_tailoring), and
     // (find_jobs, 0023 amended 2026-11-29) a search's own (the crawl and the page it claims).
     const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))
@@ -524,9 +526,12 @@ describe('least privilege (T04)', () => {
         },
       ]),
     );
-    const documentActions = documentWrites.flatMap((st) => [st.Action].flat());
-    expect(documentActions.filter((a) => a === 'dynamodb:UpdateItem')).toHaveLength(1);
-    expect(documentActions).toContain('dynamodb:PutItem');
+    expect(documentWrites.find((st) => st.Action === 'dynamodb:PutItem')?.Condition).toEqual({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES] },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
+    // No other write on documents (an unconditioned put or update would undo both limits).
+    expect(documentWrites).toHaveLength(2);
     // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
     // must set Select (never a GetItem, which a policy can't hold to a projection), never the
     // encrypted key (0023 amended 2026-11-29: a run started from an assistant uses their key as

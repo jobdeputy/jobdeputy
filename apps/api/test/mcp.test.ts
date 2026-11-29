@@ -1,3 +1,4 @@
+import { ConcurrentUpdateError } from '@jobdeputy/db';
 import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -756,5 +757,22 @@ describe('start_tailoring (#122 write tools)', () => {
     });
     expect(body.result.isError).toBe(true);
     expect(nameless.d.startTailoring).not.toHaveBeenCalled();
+  });
+});
+
+describe('a write that collided (#122)', () => {
+  it('is the app’s 409 "try again", never a fault', async () => {
+    const { d } = deps({
+      startTailoring: vi.fn(async () => {
+        throw new ConcurrentUpdateError();
+      }),
+    });
+    const { res, body } = await rpc(d, 'tools/call', {
+      name: 'start_tailoring',
+      arguments: { companyKey: 'greenhouse:acme' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text).code).toBe('try-again');
   });
 });

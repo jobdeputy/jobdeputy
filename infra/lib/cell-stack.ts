@@ -15,6 +15,7 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
+import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
   CfnOutput,
@@ -1186,7 +1187,19 @@ export class CellStack extends Stack {
       // (tailoring.startTailoring): the queued version (documents PutItem, which starts the
       // worker as the app's does), the company's lock and the month's count (usage UpdateItem,
       // above), its audit entry (PutItem, above).
-      documentsTable.grant(mcpApi.fn, 'dynamodb:PutItem');
+      // Only with a queued version's own attributes: never an upload's text or default flag.
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem'],
+          resources: [documentsTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       // The person's own key (BYOT), decision 0023 amended 2026-11-29: whether it works, and
