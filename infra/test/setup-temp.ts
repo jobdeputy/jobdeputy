@@ -15,6 +15,8 @@ import { TEMP_PREFIX } from './temp-prefix.js';
  *
  * It relies on each test file loading its modules afresh (`isolate: true`, in the config): CDK
  * keeps the temp folder it first sees for the life of the module.
+ * A file that fails to load runs no hooks, so its folder stays until a later run's sweep
+ * (global-setup-temp.ts, after 6 hours).
  */
 const saved = { TMPDIR: process.env.TMPDIR, TMP: process.env.TMP, TEMP: process.env.TEMP };
 const root = mkdtempSync(join(tmpdir(), TEMP_PREFIX));
