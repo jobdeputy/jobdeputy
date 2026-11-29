@@ -130,8 +130,10 @@ describe('the MCP server (#122, deployed)', () => {
       searches: { running: 0 },
     });
     expect(view.nextSteps.length).toBeGreaterThan(0);
-    // The key page's tool is offered exactly where the overview links to that page.
+    // The key page's tool is offered exactly where the overview links to that page, and always
+    // on the shared dev stack, which has the web app (personal and PR stacks have none).
     expect(names.includes('get_ai_key_link')).toBe(view.links?.ai !== undefined);
+    if (stackName() === 'jobdeputy-dev-iad') expect(names).toContain('get_ai_key_link');
   });
 
   // #122 write tools: the stage change's own transaction, on the deployed grants (the job, its

@@ -115,7 +115,9 @@ const instructions = (site: string | undefined) =>
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
-  (pageUrl(site, 'ai') ? ': get_ai_key_link gives the page where the person adds it. ' : '. ') +
+  (pageUrl(site, 'ai')
+    ? ': get_ai_key_link gives the page where the person adds or fixes it, also when a tool says their key is missing or doesn’t work. '
+    : '. ') +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
 /**
