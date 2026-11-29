@@ -186,15 +186,20 @@ const HEARD: Record<string, RegExp> = {
 
 /** #159: a question about help with a move, not willingness to make one. */
 const NEEDS_HELP =
-  /assistance|\bpackage|\bsupport|stipend|reimburs|\bcover(ed)? (the )?(cost|expense)/;
+  /\b(require|need|expect|request|want|looking for)\b[^?]{0,40}(assistance|\bpackage|stipend|reimburs|\bsupport\b|\bhelp\b)|\b(will|would|do) (you|the company) (cover|pay)\b/;
 
 /**
  * #159: the rule that answers a label: the first that names it, the place rule only for a place
  * it can ever place someone in (else the next rule, or the person's own saved answer).
  */
 function ruleFor(label: string) {
+  // A location question that mentions sponsorship only in passing ("Are you located in the US?
+  // (We can't sponsor visas)") is about the location.
+  const aboutWhere =
+    ASKS_WHERE.test(label) && !ASKS_AUTHORIZED.test(label) && !ASKS_NEED.test(label);
   return RULES.find(({ asks, want }) => {
     if (!asks.test(label)) return false;
+    if (want === authorizationWant && aboutWhere) return false;
     if (want !== placeWant) return true;
     const asked = placeQuestion(label);
     return asked !== null && knownPlace(asked.place);
@@ -386,7 +391,7 @@ const RULES: {
       // #159: a text box gets the source in words (a referral names a person: the job's own),
       // never a follow-up box ("If Other, please specify").
       if (
-        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
+        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|please (provide|enter|share|include)|\burl\b|\blink\b|\bdetails?\b|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
           label,
         )
       ) {
@@ -548,6 +553,15 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   if (
     rule.detail.field === 'willingToRelocate' &&
     !/(willing|open|able) to relocat|open to relocation/.test(label)
+  ) {
+    return null;
+  }
+  // Moving to one named place ("relocate to Austin, TX?") is not the general willingness.
+  if (
+    rule.detail.field === 'willingToRelocate' &&
+    /\b(relocat\w*|move|moving) to (?!(one of |any of )?(our|an?|the company'?s?) (offices?|locations?|sites?|hubs?)\b)[a-z]/.test(
+      label,
+    )
   ) {
     return null;
   }
