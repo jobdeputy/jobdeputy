@@ -61,6 +61,8 @@ export interface GeneratedDocument {
   answers?: Record<string, string | null>;
   /** ok: every question settled; partial: some ran out of tries or past the limit. */
   answersResult?: 'ok' | 'partial';
+  /** #160, `kind: answers` only: deleted (DynamoDB TTL) a month after it was asked for. */
+  ttl?: number;
   /** The PDF (the default download); set when ready. */
   s3Key?: string;
   sizeBytes?: number;
@@ -208,6 +210,8 @@ export function runLock(doc: Pick<GeneratedDocument, 'kind' | 'companyKey' | 'jo
 }
 
 const ANSWERS_LOCK = 'ANSWERS#';
+/** #160: a drafting run is deleted (DynamoDB TTL) this long after it was asked for. */
+export const ANSWERS_TTL_SECONDS = 30 * 24 * 60 * 60;
 
 /** #160: the free platform AI runs (week and month) a drafting run would exceed. */
 export class AiRunAllowanceError extends Error {
@@ -373,6 +377,9 @@ export class TailoringRepository {
       tailoring: { calls: 0, attempts: 0 },
       createdAt: now,
       updatedAt: now,
+      // Drafts are for the form at hand: a run is deleted (DynamoDB TTL) a month on, so they
+      // never pile up in the partition every documents query reads.
+      ttl: Math.floor(at.getTime() / 1000) + ANSWERS_TTL_SECONDS,
       schemaVersion: 1,
     };
     const { userId, documentId } = doc;
@@ -450,127 +457,116 @@ export class TailoringRepository {
   }
 
   /**
-   * #160: ends a drafting run while it is queued or processing: ready with its answers, or
-   * failed with its error; frees the job's lock (it expires a day later) and writes the audit
-   * entry. A free AI run is given back when no model call was made. False when it had ended.
+   * #160: keeps a drafting run's checked answers on it, once and only while it is processing,
+   * before it ends: a retry then ends it with them, without another model call. False when the
+   * run had ended or another delivery kept its own first.
+   */
+  async saveAnswers(
+    userId: string,
+    documentId: string,
+    answers: Record<string, string | null>,
+    result: 'ok' | 'partial',
+  ): Promise<boolean> {
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.tables.documents,
+          Key: { userId, documentId },
+          UpdateExpression: 'SET answers = :answers, answersResult = :result, updatedAt = :now',
+          ConditionExpression: '#status = :processing AND attribute_not_exists(answers)',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ExpressionAttributeValues: {
+            ':answers': answers,
+            ':result': result,
+            ':processing': 'processing',
+            ':now': this.now().toISOString(),
+          },
+        }),
+      );
+      return true;
+    } catch (error) {
+      if (isConditionFailure(error)) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * #160: ends a drafting run while it is queued or processing, in one transaction: ready with
+   * its kept answers (`saveAnswers`), or failed with its error; the page's posting text dropped;
+   * the audit entry; the job's lock freed (it expires a day later), unless a newer run took it;
+   * and, for a failed platform run that made no model call, its free AI run given back to the
+   * week and the month. False when the run had already ended (nothing written).
    */
   async endAnswers(input: {
     userId: string;
     documentId: string;
     jobId: string;
-    outcome:
-      | { status: 'ready'; answers: Record<string, string | null>; result: 'ok' | 'partial' }
-      | { status: 'failed'; error: TailoringError; giveBack: boolean };
+    outcome: { status: 'ready' } | { status: 'failed'; error: TailoringError; giveBack: boolean };
     audit: AuditWrite;
   }): Promise<boolean> {
     const { userId, documentId, outcome } = input;
     const at = this.now();
     const now = at.toISOString();
     const ready = outcome.status === 'ready';
-    try {
-      await transactWrite(this.client, {
-        TransactItems: [
-          {
-            Update: {
-              TableName: this.tables.documents,
-              Key: { userId, documentId },
-              UpdateExpression: ready
-                ? 'SET #status = :status, answers = :answers, answersResult = :result, tailoring.finishedAt = :now, updatedAt = :now'
-                : 'SET #status = :status, #error = :error, tailoring.finishedAt = :now, updatedAt = :now',
-              ConditionExpression: '#status IN (:queued, :processing)',
-              ExpressionAttributeNames: {
-                '#status': 'status',
-                ...(ready ? {} : { '#error': 'error' }),
-              },
-              ExpressionAttributeValues: {
-                ':status': outcome.status,
-                ':now': now,
-                ':queued': 'queued',
-                ':processing': 'processing',
-                ...(ready
-                  ? { ':answers': outcome.answers, ':result': outcome.result }
-                  : { ':error': outcome.error }),
-              },
-            },
-          },
-          auditPut(input.audit, userId, at),
-          {
+    const end = {
+      Update: {
+        TableName: this.tables.documents,
+        Key: { userId, documentId },
+        UpdateExpression: `SET #status = :status, tailoring.finishedAt = :now, updatedAt = :now${ready ? '' : ', #error = :error'} REMOVE posting`,
+        // Ready only with its answers kept.
+        ConditionExpression: `#status IN (:queued, :processing)${ready ? ' AND attribute_exists(answers)' : ''}`,
+        ExpressionAttributeNames: { '#status': 'status', ...(ready ? {} : { '#error': 'error' }) },
+        ExpressionAttributeValues: {
+          ':status': outcome.status,
+          ':now': now,
+          ':queued': 'queued',
+          ':processing': 'processing',
+          ...(ready ? {} : { ':error': outcome.error }),
+        },
+      },
+    };
+    const freeLock = {
+      Update: {
+        TableName: this.tables.usage,
+        Key: { userId, sk: `${ANSWERS_LOCK}${input.jobId}` },
+        UpdateExpression: 'REMOVE activeId, activeSince SET updatedAt = :now, #ttl = :ttl',
+        ConditionExpression: 'activeId = :id',
+        ExpressionAttributeNames: { '#ttl': 'ttl' },
+        ExpressionAttributeValues: {
+          ':id': documentId,
+          ':now': now,
+          ':ttl': Math.floor(at.getTime() / 1000) + LETTER_LOCK_TTL_SECONDS,
+        },
+      },
+    };
+    // The run's own week and month (from its ID): both items exist, its request counted it.
+    const asked = new Date(decodeTime(documentId));
+    const giveBack =
+      outcome.status === 'failed' && outcome.giveBack
+        ? [`AIWEEK#${isoWeek(asked)}`, `MONTH#${utcMonth(asked)}`].map((sk) => ({
             Update: {
               TableName: this.tables.usage,
-              Key: { userId, sk: `${ANSWERS_LOCK}${input.jobId}` },
-              UpdateExpression: 'REMOVE activeId, activeSince SET updatedAt = :now, #ttl = :ttl',
-              ConditionExpression: 'activeId = :id',
-              ExpressionAttributeNames: { '#ttl': 'ttl' },
-              ExpressionAttributeValues: {
-                ':id': documentId,
-                ':now': now,
-                ':ttl': Math.floor(at.getTime() / 1000) + LETTER_LOCK_TTL_SECONDS,
-              },
+              Key: { userId, sk },
+              UpdateExpression: 'DELETE platformRunIds :id SET updatedAt = :now',
+              ExpressionAttributeValues: { ':id': new Set([documentId]), ':now': now },
             },
-          },
-        ],
-      });
+          }))
+        : [];
+    const audit = auditPut(input.audit, userId, at);
+    try {
+      await transactWrite(this.client, { TransactItems: [end, audit, freeLock, ...giveBack] });
+      return true;
     } catch (error) {
       if (cancelledAt(error, 0)) return false;
-      // The lock was taken over (a stale run): end the run without touching it.
+      // A newer run took the lock (this one went stale): end it without touching the lock.
       if (!cancelledAt(error, 2)) throw error;
-      await transactWrite(this.client, {
-        TransactItems: [
-          {
-            Update: {
-              TableName: this.tables.documents,
-              Key: { userId, documentId },
-              UpdateExpression: ready
-                ? 'SET #status = :status, answers = :answers, answersResult = :result, tailoring.finishedAt = :now, updatedAt = :now'
-                : 'SET #status = :status, #error = :error, tailoring.finishedAt = :now, updatedAt = :now',
-              ConditionExpression: '#status IN (:queued, :processing)',
-              ExpressionAttributeNames: {
-                '#status': 'status',
-                ...(ready ? {} : { '#error': 'error' }),
-              },
-              ExpressionAttributeValues: {
-                ':status': outcome.status,
-                ':now': now,
-                ':queued': 'queued',
-                ':processing': 'processing',
-                ...(ready
-                  ? { ':answers': outcome.answers, ':result': outcome.result }
-                  : { ':error': outcome.error }),
-              },
-            },
-          },
-          auditPut(input.audit, userId, at),
-        ],
-      }).catch((again: unknown) => {
-        if (!cancelledAt(again, 0)) throw again;
-      });
     }
-    if (outcome.status === 'failed' && outcome.giveBack)
-      await this.giveBackAiRun(userId, documentId);
-    return true;
-  }
-
-  /** #160: a free AI run back to its week and month (only when no model call was made). */
-  private async giveBackAiRun(userId: string, documentId: string): Promise<void> {
-    const at = new Date(decodeTime(documentId));
-    for (const sk of [`AIWEEK#${isoWeek(at)}`, `MONTH#${utcMonth(at)}`]) {
-      try {
-        await this.client.send(
-          new UpdateCommand({
-            TableName: this.tables.usage,
-            Key: { userId, sk },
-            UpdateExpression: 'DELETE platformRunIds :id SET updatedAt = :now',
-            ConditionExpression: 'contains(platformRunIds, :one)',
-            ExpressionAttributeValues: {
-              ':id': new Set([documentId]),
-              ':one': documentId,
-              ':now': this.now().toISOString(),
-            },
-          }),
-        );
-      } catch (error) {
-        if (!isConditionFailure(error)) throw error;
-      }
+    try {
+      await transactWrite(this.client, { TransactItems: [end, audit, ...giveBack] });
+      return true;
+    } catch (again) {
+      if (cancelledAt(again, 0)) return false;
+      throw again;
     }
   }
 

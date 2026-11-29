@@ -75,6 +75,7 @@ export interface TailoringWorkerDeps {
     | 'deleteVersions'
     | 'claimForPruning'
     | 'endAnswers'
+    | 'saveAnswers'
   >;
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;
@@ -207,9 +208,7 @@ export async function fail(
 export async function endAnswers(
   run: Run,
   deps: TailoringWorkerDeps,
-  outcome:
-    | { status: 'ready'; answers: Record<string, string | null>; result: 'ok' | 'partial' }
-    | { status: 'failed'; error: TailoringError },
+  outcome: { status: 'ready' } | { status: 'failed'; error: TailoringError },
   logged: RunEndedExtra = {},
 ): Promise<TailoringOutcome> {
   const { doc } = run;

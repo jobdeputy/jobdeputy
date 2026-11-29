@@ -149,6 +149,7 @@ function setup(
     deleteVersions: vi.fn(async (_userId: string, ids: string[]) => ids),
     claimForPruning: vi.fn(async () => true),
     endAnswers: vi.fn(async () => true),
+    saveAnswers: vi.fn(async () => true),
   };
   const documents = {
     get: vi.fn(async (): Promise<Document | undefined> => base()),
@@ -1320,9 +1321,16 @@ describe('tailoring worker: answer drafts (#160)', () => {
       jobId: 'job-1',
       outcome: { status: 'ready' },
     });
-    expect(end.outcome.answers.question_1).toContain('Example Test Co');
-    expect(end.outcome.answers.question_2.length).toBeLessThanOrEqual(100);
     expect(end.audit.entry.name).toBe('answers.ready');
+    const [, , answers, result] = ctx.runs.saveAnswers.mock.calls[0] as unknown as [
+      string,
+      string,
+      Record<string, string>,
+      string,
+    ];
+    expect(answers.question_1).toContain('Example Test Co');
+    expect(answers.question_2?.length).toBeLessThanOrEqual(100);
+    expect(result).toBe('ok');
     expect(ctx.runs.finish).not.toHaveBeenCalled();
   });
 
@@ -1348,6 +1356,25 @@ describe('tailoring worker: answer drafts (#160)', () => {
     );
     expect(ended(ctx.runs).outcome).toEqual({ status: 'failed', error: 'no_jobs', giveBack: true });
     expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+  });
+
+  it('ends a retry whose answers were kept with them, without a model call', async () => {
+    const ctx = setup({}, answersDoc({ answers: { question_1: 'Kept.' }, answersResult: 'ok' }));
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'ready',
+    );
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+    expect(ctx.runs.saveAnswers).not.toHaveBeenCalled();
+    expect(ended(ctx.runs).outcome).toEqual({ status: 'ready' });
+  });
+
+  it('stops a duplicate delivery whose answers come second', async () => {
+    const ctx = setup({}, answersDoc());
+    ctx.runs.saveAnswers.mockResolvedValueOnce(false);
+    expect(await processRecord(record({ userId: USER, documentId: ANSWERS }), ctx.deps)).toBe(
+      'skipped',
+    );
+    expect(ctx.runs.endAnswers).not.toHaveBeenCalled();
   });
 
   it('ends a run that went stale without a model call', async () => {

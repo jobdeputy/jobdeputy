@@ -28,6 +28,8 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
   const jobId = doc.jobIds[0] as string;
 
   // A message back after the run went stale: it ends here, without another model call.
+  // A retry after the answers were kept: end the run with them, without a model call.
+  if (doc.answers) return endAnswers(run, deps, { status: 'ready' });
   if (isTailoringStale(doc.createdAt, deps.now())) return fail(run, deps, 'stopped');
   if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
   const questions = (doc.questions ?? []).map(({ id, question, maxChars }) => ({
@@ -35,7 +37,8 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
     question,
     ...(maxChars !== undefined ? { maxChars } : {}),
   }));
-  if (questions.length === 0) return fail(run, deps, 'no_jobs');
+  // Never stored so by the API (at least one question): nothing to draft.
+  if (questions.length === 0) return fail(run, deps, 'stopped');
 
   // The job: the posting as the page showed it, or the one in the list (open and shown).
   const listed = doc.posting
@@ -107,5 +110,11 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
       ),
     });
   }
-  return endAnswers(run, deps, { status: 'ready', answers: run3.answers, result: run3.status });
+  // Kept once before the run ends: a retry from here ends it with them (no model call), and a
+  // duplicate delivery whose answers come second stops here.
+  run.stage = 'files';
+  if (!(await deps.runs.saveAnswers(userId, doc.documentId, run3.answers, run3.status))) {
+    return 'skipped';
+  }
+  return endAnswers(run, deps, { status: 'ready' });
 }

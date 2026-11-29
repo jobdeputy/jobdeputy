@@ -633,72 +633,86 @@ describe('TailoringRepository answer drafts (#160)', () => {
     );
   });
 
-  it('ends the run ready with its answers, freeing the lock', async () => {
+  it('keeps the checked answers once, while processing', async () => {
     const { repo, send } = setup();
-    const answers = { q: 'Because…', r: null };
-    expect(
-      await repo.endAnswers({
-        userId: USER,
-        documentId: DOC,
-        jobId: 'j1',
-        outcome: { status: 'ready', answers, result: 'partial' },
-        audit: AUDIT,
-      }),
-    ).toBe(true);
-    const [doc, , lock] = (send.mock.calls[0] as [Cmd])[0].input.TransactItems;
-    expect(doc.Update.ExpressionAttributeValues).toMatchObject({
-      ':status': 'ready',
-      ':answers': answers,
-      ':result': 'partial',
+    expect(await repo.saveAnswers(USER, DOC, { q: 'Because…' }, 'ok')).toBe(true);
+    const input = (send.mock.calls[0] as [Cmd])[0].input;
+    expect(input.ConditionExpression).toBe(
+      '#status = :processing AND attribute_not_exists(answers)',
+    );
+    const kept = setup(() => {
+      throw conditionFailed();
     });
+    expect(await kept.repo.saveAnswers(USER, DOC, {}, 'ok')).toBe(false);
+  });
+
+  const end = (outcome: Parameters<TailoringRepository['endAnswers']>[0]['outcome']) => ({
+    userId: USER,
+    documentId: DOC,
+    jobId: 'j1',
+    outcome,
+    audit: AUDIT,
+  });
+
+  it('ends the run ready (its answers kept), dropping the posting and freeing the lock', async () => {
+    const { repo, send } = setup();
+    expect(await repo.endAnswers(end({ status: 'ready' }))).toBe(true);
+    const items = (send.mock.calls[0] as [Cmd])[0].input.TransactItems;
+    expect(items).toHaveLength(3);
+    const [doc, , lock] = items;
+    expect(doc.Update.UpdateExpression).toContain('REMOVE posting');
+    expect(doc.Update.ConditionExpression).toBe(
+      '#status IN (:queued, :processing) AND attribute_exists(answers)',
+    );
     expect(lock.Update.Key.sk).toBe('ANSWERS#j1');
     expect(lock.Update.ConditionExpression).toBe('activeId = :id');
   });
 
-  it('gives a failed run’s free AI run back to its week and month, and skips an ended run', async () => {
+  it('gives a failed run’s free AI run back in the same transaction, and skips an ended run', async () => {
     const { repo, send } = setup();
-    await repo.endAnswers({
-      userId: USER,
-      documentId: DOC,
-      jobId: 'j1',
-      outcome: { status: 'failed', error: 'no_jobs', giveBack: true },
-      audit: AUDIT,
-    });
+    await repo.endAnswers(end({ status: 'failed', error: 'no_jobs', giveBack: true }));
+    expect(send).toHaveBeenCalledTimes(1);
+    const items = (send.mock.calls[0] as [Cmd])[0].input.TransactItems;
     // DOC is a ULID made in October 2026 (ISO week 42).
-    const back = send.mock.calls.slice(1).map((c) => c[0].input);
-    expect(back.map((i) => i.Key.sk)).toEqual(['AIWEEK#2026-W42', 'MONTH#2026-10']);
-    expect(back[0].UpdateExpression).toBe('DELETE platformRunIds :id SET updatedAt = :now');
+    expect(items.slice(3).map((i: Cmd['input']) => i.Update.Key.sk)).toEqual([
+      'AIWEEK#2026-W42',
+      'MONTH#2026-10',
+    ]);
+    expect(items[3].Update.UpdateExpression).toBe('DELETE platformRunIds :id SET updatedAt = :now');
     const ended = setup(() => {
-      throw cancelled('ConditionalCheckFailed', 'None', 'None');
+      throw cancelled('ConditionalCheckFailed', 'None', 'None', 'None', 'None');
     });
     expect(
-      await ended.repo.endAnswers({
-        userId: USER,
-        documentId: DOC,
-        jobId: 'j1',
-        outcome: { status: 'failed', error: 'no_jobs', giveBack: true },
-        audit: AUDIT,
-      }),
+      await ended.repo.endAnswers(end({ status: 'failed', error: 'no_jobs', giveBack: true })),
     ).toBe(false);
     expect(ended.send).toHaveBeenCalledTimes(1);
   });
 
-  it('ends a run whose lock was taken over without touching the lock', async () => {
+  it('ends a run whose lock was taken over without touching the lock; false if it had ended', async () => {
     let n = 0;
     const { repo, send } = setup(() => {
       n += 1;
       if (n === 1) throw cancelled('None', 'None', 'ConditionalCheckFailed');
       return {};
     });
+    expect(await repo.endAnswers(end({ status: 'ready' }))).toBe(true);
+    expect((send.mock.calls[1] as [Cmd])[0].input.TransactItems).toHaveLength(2);
+    // The other delivery ended it in between: not this call's end, and nothing given back.
+    let m = 0;
+    const raced = setup(() => {
+      m += 1;
+      if (m === 1) throw cancelled('None', 'None', 'ConditionalCheckFailed', 'None', 'None');
+      throw cancelled('ConditionalCheckFailed', 'None', 'None', 'None');
+    });
     expect(
-      await repo.endAnswers({
-        userId: USER,
-        documentId: DOC,
-        jobId: 'j1',
-        outcome: { status: 'ready', answers: {}, result: 'ok' },
-        audit: AUDIT,
-      }),
-    ).toBe(true);
-    expect(send.mock.calls[1]?.[0].input.TransactItems).toHaveLength(2);
+      await raced.repo.endAnswers(end({ status: 'failed', error: 'no_jobs', giveBack: true })),
+    ).toBe(false);
+    expect(raced.send).toHaveBeenCalledTimes(2);
+  });
+
+  it('sets the run to be deleted a month after it was asked for', async () => {
+    const { repo } = setup();
+    const doc = await repo.requestAnswers(draftAsk, AUDIT, ANSWER_LIMITS);
+    expect(doc.ttl).toBe(Math.floor(NOW.getTime() / 1000) + 30 * 24 * 60 * 60);
   });
 });

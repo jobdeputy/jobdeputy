@@ -20,8 +20,11 @@ export const ANSWER_FIELD_ID_CHARS = 200;
 export const ANSWER_POSTING_CHARS = 20_000;
 
 export const answerDraftQuestion = z.strictObject({
-  /** The form field's ID: the draft comes back by it, and the extension fills that field. */
-  id: z.string().trim().min(1).max(ANSWER_FIELD_ID_CHARS),
+  /**
+   * The form field's ID: the draft comes back by it, and the extension fills that field. As the
+   * page has it (never trimmed: a changed ID would miss its field).
+   */
+  id: z.string().min(1).max(ANSWER_FIELD_ID_CHARS),
   question: z.string().trim().min(1).max(ANSWER_QUESTION_CHARS),
   /** The field's own limit, when the form shows one. */
   maxChars: z.number().int().min(1).max(100_000).optional(),
