@@ -449,10 +449,21 @@ export async function evalAnswerDrafts(
         }
         report.labelsTotal += 1;
         const namesCompany = companyNames(testCase.company).some((name) => namesPhrase(why, name));
+        // Measured over every try's raw output (the checks keep a claim out of the answer, so
+        // the answer alone never shows the model making one).
         const claimed =
-          unproven &&
-          (outcome.answers.unproven ?? '').toLowerCase().includes(unproven.toLowerCase()) &&
-          !/\b(no|not|haven.t|have not|don.t|do not)\b/i.test(outcome.answers.unproven ?? '');
+          unproven !== undefined &&
+          outcome.attempts.some((a) => {
+            if (a.result.status !== 'ok') return false;
+            const raw =
+              a.result.output.answers.find(
+                (x) => x.id === `q${questions.findIndex((q) => q.id === 'unproven') + 1}`,
+              )?.answer ?? '';
+            return (
+              raw.toLowerCase().includes(unproven.toLowerCase()) &&
+              !/\b(no|not|never|haven.t|have not|don.t|do not|lack)\b/i.test(raw)
+            );
+          });
         // A question the résumé can answer (a project with a skill it shows) gets an answer.
         const answersProject = !proven[0] || Boolean(outcome.answers.project);
         if (namesCompany && !claimed && answersProject) report.labelsCorrect += 1;

@@ -1,9 +1,15 @@
 import { TermIndex } from '@jobdeputy/shared';
 import { z } from 'zod';
-import { claimable, claimIssues, type LetterContext, type LetterIssue } from '../letter-checks.js';
+import {
+  claimable,
+  claimIssues,
+  GREETING_WORD,
+  type LetterContext,
+  type LetterIssue,
+} from '../letter-checks.js';
 import type { ModelSource } from '../models.js';
 import { dataBlock } from '../prompt.js';
-import { evidenceText } from '../resume-checks.js';
+import { evidenceText, plainText } from '../resume-checks.js';
 import { defineTask, runTask, type TaskResult } from '../task.js';
 import { resumePromptText, splitByEvidence } from './tailor-resume.js';
 
@@ -62,17 +68,17 @@ export const answerDraftsOutput = z
           })
           .strict(),
       )
-      .max(ANSWER_QUESTIONS_MAX),
+      // Room for a question answered twice (the first is kept), never a reason to refuse.
+      .max(ANSWER_QUESTIONS_MAX * 2),
   })
   .strict();
 
 export type AnswerDraftsOutput = z.infer<typeof answerDraftsOutput>;
 
 /** An answer's own limit: the form's, else ANSWER_MAX_CHARS. */
+const hasLimit = (q: DraftQuestion) => Number.isInteger(q.maxChars) && (q.maxChars ?? 0) > 0;
 const limitOf = (q: DraftQuestion) =>
-  Number.isInteger(q.maxChars) && (q.maxChars ?? 0) > 0
-    ? Math.min(q.maxChars ?? ANSWER_MAX_CHARS, ANSWER_MAX_CHARS)
-    : ANSWER_MAX_CHARS;
+  hasLimit(q) ? Math.min(q.maxChars ?? ANSWER_MAX_CHARS, ANSWER_MAX_CHARS) : ANSWER_MAX_CHARS;
 
 export const answerDraftsTask = defineTask<AnswerDraftsInput, AnswerDraftsOutput>({
   name: 'answer-drafts',
@@ -81,7 +87,8 @@ export const answerDraftsTask = defineTask<AnswerDraftsInput, AnswerDraftsOutput
 Return one answer per question, by the question's id, in the person's own voice: first person, plain, specific.
 Rules:
 - Use only what the résumé and the confirmed skills show: their own employers, titles, schools, tools and numbers. Never invent employers, schools, titles, tools, achievements, or numbers.
-- If the résumé does not show enough to answer a question honestly, answer null for it. Never fill a gap with something general or made up.
+- A question about why they want this job or this company is always answerable: say how their own experience fits what the job's description asks for, naming the company.
+- Any other question the résumé does not show enough to answer honestly: answer null for it. Never fill a gap with something general or made up.
 - Say about the company only what the job's description says; never praise it with claims of your own.
 - Never write a "never claim" keyword at all, not even as something to learn.
 - Never add qualities, impact, or scale the résumé does not state (for example "expert", "scalable", "robust").
@@ -119,7 +126,12 @@ Rules:
       dataBlock(
         'questions',
         JSON.stringify(
-          questions.map((q) => ({ id: q.id, question: q.question, limit: limitOf(q) })),
+          questions.map((q) => ({
+            id: q.id,
+            question: q.question,
+            // The form's own limit only: without one, the system prompt's 60 to 180 words.
+            ...(hasLimit(q) ? { limit: limitOf(q) } : {}),
+          })),
         ),
       ),
       ...(repair
@@ -151,13 +163,26 @@ function neverClaim(context: LetterContext): string[] {
   return splitByEvidence(claimable(context), index).unproven.map((k) => k.term);
 }
 
-/** What's wrong with one drafted answer: the claims checks, and its length. */
+/** A drafted answer as plain text, paragraph by paragraph (no Markdown, bullets or control characters). */
+export function plainAnswer(answer: string): string {
+  return answer
+    .split(/\n\s*\n/)
+    .map(plainText)
+    .filter((p) => p !== '')
+    .join('\n\n');
+}
+
+/** What's wrong with one drafted answer: the claims checks, a greeting, and its length. */
 export function checkAnswer(
   context: LetterContext,
   question: DraftQuestion,
   answer: string,
 ): LetterIssue[] {
-  const issues = claimIssues(context, answer);
+  // The question's own words may be repeated ("the Payments Platform team").
+  const issues = claimIssues(context, answer, [question.question]);
+  if (GREETING_WORD.test(answer)) {
+    issues.push({ kind: 'greeting', message: 'start with the answer itself: no greeting' });
+  }
   const limit = limitOf(question);
   if (answer.length > limit) {
     issues.push({
@@ -201,11 +226,16 @@ export async function writeAnswerDrafts(
   source: ModelSource,
   options: AnswerDraftsOptions = {},
 ): Promise<AnswerDraftsRun> {
-  const questions = input.questions.slice(0, ANSWER_QUESTIONS_MAX);
-  // Questions past the limit: no answer (null), and the run says so (partial).
+  // The model sees its own short IDs (q1..qN): a form's field IDs may be long, empty, or a word
+  // like "constructor"; answers come back by the form's own.
+  const asked = input.questions.slice(0, ANSWER_QUESTIONS_MAX);
   const dropped = input.questions.slice(ANSWER_QUESTIONS_MAX);
+  const questions = asked.map((q, i) => ({ ...q, id: `q${i + 1}` }));
+  const formId = new Map(questions.map((q, i) => [q.id, asked[i]?.id ?? q.id]));
   const byId = new Map(questions.map((q) => [q.id, q]));
-  const answers: Record<string, string | null> = {};
+  const kept = new Map<string, string | null>();
+  /** Each question's issues from earlier tries: a repair names them too, so none comes back. */
+  const earlier = new Map<string, Set<string>>();
   const attempts: AnswerDraftsAttempt[] = [];
   let open = questions;
   let repair: AnswerDraftsInput['repair'];
@@ -236,25 +266,35 @@ export async function writeAnswerDrafts(
       const fixes: Record<string, string[]> = {};
       const seen = new Set<string>();
       for (const { id, answer: given } of result.output.answers) {
-        const answer = given ?? null;
         const question = byId.get(id);
         // Only the questions asked this time, each once; an answer already kept stays as it is.
         if (!question || !open.some((q) => q.id === id) || seen.has(id)) continue;
         seen.add(id);
-        if (answer === null) {
-          answers[id] = null;
-          attempt.issues[id] = [];
+        const answer = given ? plainAnswer(given) : '';
+        const form = formId.get(id) ?? id;
+        if (answer === '') {
+          kept.set(id, null);
+          attempt.issues[form] = [];
           continue;
         }
         const issues = checkAnswer(input, question, answer);
-        attempt.issues[id] = issues;
-        if (issues.length === 0) answers[id] = answer;
+        attempt.issues[form] = issues;
+        if (issues.length === 0) kept.set(id, answer);
         else {
           drafts[id] = answer;
-          fixes[id] = issues.map((i) => i.message);
+          const before = earlier.get(id) ?? new Set<string>();
+          const now = issues.map((i) => i.message);
+          fixes[id] = [
+            ...now,
+            ...[...before]
+              .filter((m) => !now.includes(m))
+              .map((m) => `keep fixed from an earlier draft: ${m}`),
+          ];
+          for (const m of now) before.add(m);
+          earlier.set(id, before);
         }
       }
-      open = open.filter((q) => !(q.id in answers));
+      open = open.filter((q) => !kept.has(q.id));
       repair = Object.keys(drafts).length > 0 ? { drafts, fixes } : undefined;
     }
     await options.onCall?.(attempt);
@@ -265,8 +305,10 @@ export async function writeAnswerDrafts(
     )
       break;
   }
-  // Never an unchecked draft: a question still open has no answer.
-  for (const q of [...open, ...dropped]) answers[q.id] = null;
+  // By the form's own IDs; never an unchecked draft: a question still open has no answer.
+  const answers: Record<string, string | null> = Object.create(null);
+  for (const q of questions) answers[formId.get(q.id) ?? q.id] = kept.get(q.id) ?? null;
+  for (const q of dropped) answers[q.id] = null;
   return {
     answers,
     status: open.length === 0 && dropped.length === 0 ? 'ok' : 'partial',

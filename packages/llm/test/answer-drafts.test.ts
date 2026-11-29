@@ -99,8 +99,8 @@ describe('writeAnswerDrafts (#160)', () => {
   it('keeps checked answers after one call', async () => {
     const { source } = perCall([
       reply([
-        { id: 'q_why', answer: WHY },
-        { id: 'q_apis', answer: APIS },
+        { id: 'q1', answer: WHY },
+        { id: 'q2', answer: APIS },
       ]),
     ]);
     const run = await writeAnswerDrafts(input, source);
@@ -111,28 +111,30 @@ describe('writeAnswerDrafts (#160)', () => {
   it('repairs only the failing answer, naming its issues, and keeps the passing one', async () => {
     const { source, prompts } = perCall([
       reply([
-        { id: 'q_why', answer: WHY },
-        { id: 'q_apis', answer: 'I built APIs for 12 banks.' },
+        { id: 'q1', answer: WHY },
+        { id: 'q2', answer: 'I built APIs for 12 banks.' },
       ]),
-      reply([{ id: 'q_apis', answer: APIS }]),
+      reply([{ id: 'q2', answer: APIS }]),
     ]);
     const run = await writeAnswerDrafts(input, source);
     expect(source.model.calls).toBe(2);
     expect(run.answers).toEqual({ q_why: WHY, q_apis: APIS });
     // The repair asks for q_apis only, with its fix.
     expect(prompts[1]).toContain('the number 12 is not in the résumé');
-    expect(prompts[1]).not.toContain('q_why');
+    // The repair asks the failing question only (the model sees short IDs, never the form's).
+    expect(prompts[1]).not.toContain('Why do you want to work');
+    expect(prompts[1]).not.toContain('q_apis');
   });
 
   it('never returns an answer that still fails: null after the last try', async () => {
     const bad = reply([
-      { id: 'q_why', answer: 'I worked at Google.' },
-      { id: 'q_apis', answer: APIS },
+      { id: 'q1', answer: 'I worked at Google.' },
+      { id: 'q2', answer: APIS },
     ]);
     const { source } = perCall([
       bad,
-      reply([{ id: 'q_why', answer: 'I worked at Google.' }]),
-      reply([{ id: 'q_why', answer: 'Still Google.' }]),
+      reply([{ id: 'q1', answer: 'I worked at Google.' }]),
+      reply([{ id: 'q1', answer: 'Still Google.' }]),
     ]);
     const run = await writeAnswerDrafts(input, source);
     expect(source.model.calls).toBe(ANSWER_DRAFTS_MAX_ITERATIONS);
@@ -142,9 +144,9 @@ describe('writeAnswerDrafts (#160)', () => {
   it('takes an honest null, and ignores answers to questions it didn’t ask', async () => {
     const { source } = perCall([
       reply([
-        { id: 'q_why', answer: null },
-        { id: 'q_apis', answer: APIS },
-        { id: 'q_other', answer: 'Not asked.' },
+        { id: 'q1', answer: null },
+        { id: 'q2', answer: APIS },
+        { id: 'q9', answer: 'Not asked.' },
       ]),
     ]);
     const run = await writeAnswerDrafts(input, source);
@@ -168,7 +170,9 @@ describe('writeAnswerDrafts (#160)', () => {
       id: `q${i}`,
       question: `Question ${i}?`,
     }));
-    const { source } = perCall([reply(many.slice(0, 8).map((q) => ({ id: q.id, answer: null })))]);
+    const { source } = perCall([
+      reply(many.slice(0, 8).map((_, i) => ({ id: `q${i + 1}`, answer: null }))),
+    ]);
     const run = await writeAnswerDrafts({ ...context, questions: many, voice: [] }, source);
     expect(run.status).toBe('partial');
     expect(run.answers.q8).toBeNull();
@@ -178,9 +182,9 @@ describe('writeAnswerDrafts (#160)', () => {
   it('keeps the first answer to a question given twice, and reads an empty one as null', async () => {
     const { source } = perCall([
       reply([
-        { id: 'q_why', answer: WHY },
-        { id: 'q_why', answer: null },
-        { id: 'q_apis', answer: '' },
+        { id: 'q1', answer: WHY },
+        { id: 'q1', answer: null },
+        { id: 'q2', answer: '' },
       ]),
     ]);
     const run = await writeAnswerDrafts(input, source);
@@ -191,10 +195,10 @@ describe('writeAnswerDrafts (#160)', () => {
     const long = `${APIS} ${'Steady delivery matters. '.repeat(30)}`;
     const { source } = perCall([
       reply([
-        { id: 'q_why', answer: WHY },
-        { id: 'q_apis', answer: long },
+        { id: 'q1', answer: WHY },
+        { id: 'q2', answer: long },
       ]),
-      reply([{ id: 'q_apis', answer: APIS }]),
+      reply([{ id: 'q2', answer: APIS }]),
     ]);
     const run = await writeAnswerDrafts(input, source);
     expect(source.model.calls).toBe(2);
@@ -208,14 +212,73 @@ describe('writeAnswerDrafts (#160)', () => {
     );
   });
 
-  it('accepts at most 8 answers, each a string or null', () => {
+  it('accepts at most 16 answers (8 questions, room for repeats), each a string or null', () => {
     expect(answerDraftsOutput.safeParse({ answers: [{ id: 'a', answer: null }] }).success).toBe(
       true,
     );
     expect(
       answerDraftsOutput.safeParse({
-        answers: Array.from({ length: 9 }, (_, i) => ({ id: `q${i}`, answer: 'A.' })),
+        answers: Array.from({ length: 17 }, (_, i) => ({ id: `q${i}`, answer: 'A.' })),
       }).success,
     ).toBe(false);
+  });
+
+  it('answers forms whose field IDs are long, empty-looking, or words like "constructor"', async () => {
+    const odd = [
+      { id: 'constructor', question: 'Why do you want to work at Example Payments?' },
+      { id: 'x'.repeat(300), question: 'Tell us about APIs you have built.' },
+    ];
+    const { source } = perCall([
+      reply([
+        { id: 'q1', answer: WHY },
+        { id: 'q2', answer: APIS },
+      ]),
+    ]);
+    const run = await writeAnswerDrafts({ ...context, questions: odd, voice: [] }, source);
+    expect(run.status).toBe('ok');
+    expect(Object.keys(run.answers)).toEqual(['constructor', 'x'.repeat(300)]);
+    expect(run.answers.constructor).toBe(WHY);
+  });
+
+  it('cleans an answer to plain text, and sends a greeting back', async () => {
+    const { source } = perCall([
+      reply([
+        {
+          id: 'q1',
+          answer: 'Dear Hiring Manager, I want to build **payment APIs** at Example Payments.',
+        },
+        { id: 'q2', answer: `- ${APIS}` },
+      ]),
+      reply([{ id: 'q1', answer: WHY }]),
+    ]);
+    const run = await writeAnswerDrafts(input, source);
+    expect(run.answers.q_apis).toBe(APIS);
+    expect(run.answers.q_why).toBe(WHY);
+    expect(run.attempts[0]?.issues.q_why?.map((i) => i.kind)).toContain('greeting');
+  });
+
+  it('lets an answer repeat its own question’s words', () => {
+    const q = {
+      id: 'q',
+      question: 'Why do you want to join the Payments Platform team at Example Payments?',
+    };
+    expect(
+      checkAnswer(
+        context,
+        q,
+        'I want to join the Payments Platform team because I build APIs in Node.js every day.',
+      ),
+    ).toEqual([]);
+  });
+
+  it('keeps a reply that repeats a question among 8', async () => {
+    const eight = Array.from({ length: 8 }, (_, i) => ({
+      id: `f${i}`,
+      question: `Question ${i}?`,
+    }));
+    const answers = eight.map((_, i) => ({ id: `q${i + 1}`, answer: null as string | null }));
+    const { source } = perCall([reply([...answers, { id: 'q1', answer: null }])]);
+    const run = await writeAnswerDrafts({ ...context, questions: eight, voice: [] }, source);
+    expect(run.attempts[0]?.result.status).toBe('ok');
   });
 });

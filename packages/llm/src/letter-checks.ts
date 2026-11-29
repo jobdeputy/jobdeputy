@@ -40,7 +40,7 @@ export interface LetterContext {
 }
 
 /** The greeting word as a word ("Hi-tech" is not one). */
-const GREETING_WORD = /^\s*(?:dear|hello|hi|to whom it may concern)(?=[\s,:!]|$)/i;
+export const GREETING_WORD = /^\s*(?:dear|hello|hi|to whom it may concern)(?=[\s,:!]|$)/i;
 /**
  * A greeting at the start of the letter (read before line breaks collapse): the greeting word,
  * an address of at most 4 name-like words ("Hiring Manager", "Ms. Jane Doe", "team"), then a
@@ -304,7 +304,12 @@ const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
  * drafted answers: placeholders, numbers the résumé lacks, links or contact details, the job's
  * keywords without evidence, names from nowhere, and qualities the résumé doesn't state.
  */
-export function claimIssues(context: LetterContext, text: string): LetterIssue[] {
+export function claimIssues(
+  context: LetterContext,
+  text: string,
+  /** #160: more text the writing may repeat as it is (a drafted answer's own question). */
+  also: readonly string[] = [],
+): LetterIssue[] {
   const { company, resume, evidence, job } = context;
   const issues: LetterIssue[] = [];
   const add = (kind: LetterIssueKind, message: string) => {
@@ -317,7 +322,7 @@ export function claimIssues(context: LetterContext, text: string): LetterIssue[]
 
   // Numbers: only the résumé's (a job title or company may have one: "Engineer 2", "3M"),
   // and words of scale only when the résumé writes them ("2 million requests").
-  const facts = [original, ...evidence, job.title, company].join('\n');
+  const facts = [original, ...evidence, job.title, company, ...also].join('\n');
   const known = numbersIn(spelledNumbers(facts));
   for (const n of numbersIn(spelledNumbers(text))) {
     if (!known.has(n)) add('number', `the number ${n} is not in the résumé`);
@@ -358,7 +363,14 @@ export function claimIssues(context: LetterContext, text: string): LetterIssue[]
   // Not the job's description: a person or tool it names is not the person's to claim (its
   // grounded keywords are, and are checked above).
   const sources = new Set(
-    [...strings(resume), ...evidence, job.title, company, ...job.keywords.map((k) => k.term)]
+    [
+      ...strings(resume),
+      ...evidence,
+      job.title,
+      company,
+      ...job.keywords.map((k) => k.term),
+      ...also,
+    ]
       .join('\n')
       .match(TOKEN)
       ?.map(tokenKey) ?? [],
