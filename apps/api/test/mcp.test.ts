@@ -408,6 +408,32 @@ describe('overview (#122 review)', () => {
   const ago = (ms: number) => new Date(NOW - ms).toISOString();
   const steps = (view: ReturnType<typeof overview>) => view.nextSteps.map((s) => s.step);
 
+  it('marks a recent search whose scoring stopped, as get_search does', () => {
+    const view = overview(
+      {
+        matches: { jobs: [] },
+        crawls: {
+          crawls: [
+            {
+              crawlId: 'c2',
+              status: 'succeeded',
+              createdAt: ago(60 * 60_000),
+              finishedAt: ago(59 * 60_000),
+              relevance: { status: 'running' },
+            },
+          ],
+        },
+      },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({
+      running: 0,
+      recent: [{ crawlId: 'c2', status: 'succeeded', scoring: 'stalled' }],
+    });
+  });
+
   it('never calls a search that stopped long ago running, and suggests finding jobs', () => {
     const view = overview(
       {

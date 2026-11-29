@@ -4,7 +4,7 @@
  * reads, so Claude starts from the person's real state instead of many calls.
  */
 
-import { type CrawlWork, isCrawling, isReading, workDeadline } from '@jobdeputy/shared/crawl-work';
+import { type CrawlWork, isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
 
 /**
  * A search's status as the assistant is told it (get_overview, get_search), as the count reads
@@ -17,18 +17,13 @@ export function searchStatus(c: CrawlWork, now: number): string {
 /**
  * A search as the assistant is told it (get_overview, get_search): stalled where it stopped
  * (searchStatus), and a search that succeeded but whose AI scoring started and stopped in its
- * time has `scoring: 'stalled'`, by the Search page's rule (`isStalled` in the web app), so the
- * assistant never waits on either. An unreadable date never counts as stalled.
+ * time has `scoring: 'stalled'`. Both by the Search page's rule (`isStalled` in the web app):
+ * past its deadline, which an unreadable date also is, so the assistant never waits on it.
  */
 export function searchView<T extends CrawlWork>(c: T, now: number): T & { scoring?: 'stalled' } {
   const status = searchStatus(c, now);
-  const deadline = workDeadline(c);
   const scoringStalled =
-    c.status === 'succeeded' &&
-    c.relevance?.status === 'running' &&
-    deadline !== null &&
-    Number.isFinite(deadline) &&
-    now >= deadline;
+    c.status === 'succeeded' && c.relevance?.status === 'running' && !isCrawling(c, now);
   return { ...c, status, ...(scoringStalled ? { scoring: 'stalled' as const } : {}) };
 }
 
