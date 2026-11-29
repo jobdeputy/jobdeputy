@@ -4,6 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 import { BedrockModel } from '@strands-agents/sdk/models/bedrock';
 import { type ModelSource, resolveModel } from '../src/models.js';
+import { keywordCases } from './cases/keywords.js';
 import { relevanceCases } from './cases/relevance.js';
 import { smokeCases } from './cases/smoke.js';
 import { structureCases } from './cases/structure.js';
@@ -73,7 +74,7 @@ const source: ModelSource =
 const suites: Record<string, () => Promise<EvalReport>> = {
   smoke: () => evalSmoke(smokeCases, source, runs),
   relevance: () => evalRelevance(relevanceCases, source, runs),
-  'job-keywords': () => evalJobKeywords(tailoringCases, source, runs),
+  'job-keywords': () => evalJobKeywords([...tailoringCases, ...keywordCases], source, runs),
   'tailor-resume': () => evalTailoring(tailoringCases, source, runs),
   'structure-resume': () => evalStructure(structureCases, source, runs),
   'cover-letter': () => evalCoverLetter(tailoringCases, source, runs),
