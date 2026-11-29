@@ -69,6 +69,14 @@ describe('back from the secure sign-in page (#111)', () => {
     expect(screen.getByRole('button', { name: 'Continue to create account' })).toBeTruthy();
   });
 
+  it('says nothing when a sign-in without a page (following the extension) could not sign in (#152)', async () => {
+    sessionStorage.setItem('jobdeputy.quietSignIn', String(Date.now()));
+    returning('?error=login_required&state=sign-in');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { extension: fakeExtension() });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
   it('says so when the sign-in could not be finished for a connection problem', async () => {
     returning('?code=abc&state=s');
     const auth = {

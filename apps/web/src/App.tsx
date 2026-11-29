@@ -18,7 +18,12 @@ import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
-import { markSignedIn, useFollowExtensionSignOut } from '@/lib/extension-sign-out.ts';
+import {
+  markSignedIn,
+  useFollowExtensionSignIn,
+  useFollowExtensionSignOut,
+  wasQuietTry,
+} from '@/lib/extension-sign-out.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
 /**
@@ -48,8 +53,10 @@ export function App() {
           })
           .catch(async (error: unknown) => {
             const signedIn = await session.currentUser();
-            if (!signedIn && current)
+            // #152: a sign-in without a page that couldn't sign in comes back quietly.
+            if (!signedIn && current && !wasQuietTry()) {
               setFailed(error instanceof AuthError ? error.kind : 'unknown');
+            }
             return signedIn;
           })
       : session.currentUser();
@@ -215,6 +222,8 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
+  // #152: signed in to the extension more recently than signed out here: the site follows.
+  useFollowExtensionSignIn();
   // A sign-in that came back unfinished opens the drawer as it was left, saying so.
   const [authMode, setAuthMode] = useState<AuthMode>(() => (failed ? lastSignInMode() : 'sign-up'));
   const [authOpen, setAuthOpen] = useState(failed !== undefined);

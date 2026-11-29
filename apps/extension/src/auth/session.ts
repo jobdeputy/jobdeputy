@@ -17,6 +17,8 @@ export interface Session {
   expiresAt: number;
   /** From the ID token, to say who is signed in. */
   email?: string;
+  /** #152: when this sign-in happened (ms; a refresh keeps it), for the site to follow it. */
+  signedInAt?: number;
 }
 
 /** `chrome.storage.session`, or a fake in tests. */
@@ -221,6 +223,7 @@ export function createAuth(deps: AuthDeps) {
         refreshToken: tokens.refresh_token,
         expiresAt: deps.now() + lifetimeMs(tokens.expires_in),
         ...(email ? { email } : {}),
+        signedInAt: deps.now(),
       } satisfies Session);
       await storage.remove(LAST_EMAIL);
       // #120: signed in again: an earlier Sign out here is no longer one for the site to follow.
@@ -464,6 +467,12 @@ export function createAuth(deps: AuthDeps) {
     /** Signed in now, read without touching any mark (the site asks every few seconds). */
     async signedIn(): Promise<boolean> {
       return (await session()) !== null;
+    },
+
+    /** #152: when the session here began, if signed in (for the site's hello). */
+    async signedInAt(): Promise<number | undefined> {
+      const current = await session();
+      return typeof current?.signedInAt === 'number' ? current.signedInAt : undefined;
     },
 
     /** #120: when the person last signed out here themselves, if ever (for the site's hello). */

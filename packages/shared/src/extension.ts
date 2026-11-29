@@ -88,6 +88,11 @@ export interface ExtensionHello {
    * site signs out too when that is newer than its own sign-in. Never a site sign-out's.
    */
   signedOutAt?: number;
+  /**
+   * #152: when the extension's sign-in began (ms since the epoch), while signed in, so the site
+   * signs in too (without a page) when that is newer than its own last sign-out.
+   */
+  signedInAt?: number;
 }
 
 export type AutoApplyAnswer =

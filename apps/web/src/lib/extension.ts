@@ -131,11 +131,13 @@ export function createExtensionLink(ids: () => Promise<readonly string[]>): Exte
     const signedOutAt = Number.isFinite(found.hello.signedOutAt)
       ? found.hello.signedOutAt
       : undefined;
+    const signedInAt = Number.isFinite(found.hello.signedInAt) ? found.hello.signedInAt : undefined;
     return {
       state: 'ready',
       version,
       signedIn,
       ...(signedOutAt !== undefined ? { signedOutAt } : {}),
+      ...(signedInAt !== undefined ? { signedInAt } : {}),
     };
   }
   /** One send; reached but silent is `no-answer`, never sent again (a tab may be open). */

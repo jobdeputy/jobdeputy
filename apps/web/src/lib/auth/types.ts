@@ -27,6 +27,11 @@ export type Auth = {
    */
   signIn(mode: SignInMode): Promise<void>;
   /**
+   * #152: leaves for managed login without a page (`prompt=none`): it comes back at once, signed
+   * in from the shared session, or with `login_required` (said quietly). Never a password page.
+   */
+  signInQuietly(): Promise<void>;
+  /**
    * On the return address (`/auth/callback`): finishes the sign-in managed login came back with,
    * and gives the person's email. Fails `sign-in-failed` when there is none to finish (cancelled,
    * refused, or the page opened by itself), `offline` when the exchange could not be made.

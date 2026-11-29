@@ -55,6 +55,12 @@ export function createFakeAuth({
       storage.setItem(PENDING_KEY, mode);
       go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=${mode}`);
     },
+    async signInQuietly() {
+      // As managed login with a shared session: back at once, signed in (the test build's user).
+      await settle();
+      storage.setItem(PENDING_KEY, 'sign-in');
+      go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=sign-in`);
+    },
     async finishSignIn() {
       await settle();
       const params = new URLSearchParams(window.location.search);
