@@ -186,7 +186,7 @@ sequenceDiagram
   end
   Note over P: ready: this job's score (tailored, base), 80% line, missing keywords (and read out)
   Note over M: follows the run too (RunWatcher), even once the pane closes
-  M->>A: GET /me/matches (read again when it ends: the Résumé score column)
+  M->>A: GET /me/matches (read again when it ends: the Résumé match column)
   U->>P: I have this (a keyword the résumé doesn't show)
   P->>A: POST /me/profile/skills {skill}
   Note over A: added at the profile version read (3 tries); 409 profile-needed, 422 skills-full

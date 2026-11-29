@@ -440,8 +440,10 @@ export const en = {
       readyNowScore: 'Your résumé for {company} is ready: {score}% match for this job.',
       /** A version's file name when it has none (never expected). */
       fileNameFallback: 'Résumé.pdf',
-      /** The score: the base résumé's, then the tailored one's (0015: shown side by side). */
-      /** #121: one name everywhere, Résumé match (the ATS match of the résumé for this job). */
+      /**
+       * The score: the base résumé's, then the tailored one's (0015: shown side by side). #121:
+       * one name everywhere, Résumé match (the ATS match of the résumé for this job).
+       */
       scoreLabel: 'Résumé match for this job',
       score: '{score}%',
       scoreNone: 'No keywords to score',

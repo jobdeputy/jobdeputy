@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, type RefObject, useEffect, useRef } from 'react';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -37,6 +37,8 @@ export function JobPreview({
   // here only adds the posting's text, and only when the board shared one (the list says so).
   const job = useJob(summary.hasDescription === false ? null : summary.jobId);
   const title = useRef<HTMLHeadingElement>(null);
+  const header = useRef<HTMLElement>(null);
+  usePinnedRoom(header);
   // Mounted afresh for each job (the list keys it by its ID).
   useEffect(() => {
     title.current?.focus();
@@ -45,9 +47,13 @@ export function JobPreview({
   const where = whereText(summary);
   return (
     <section id="job-preview" aria-labelledby="job-preview-title" className="grid content-start">
-      {/* #121: what the job is and how to apply, first; from `sm` up it stays in view as the
-          sheet scrolls (on a phone it would take too much of the screen). */}
-      <header className="grid gap-4 border-b border-line-soft bg-paper px-[17px] pt-6 pb-5 sm:sticky sm:top-0 sm:z-10 sm:px-8 sm:pt-8">
+      {/* #121: what the job is and how to apply, first. On a screen wide and tall enough it
+          stays in view as the sheet scrolls (on a phone, or one turned sideways, it would take too
+          much of it); the sheet then keeps focused controls clear of it (`usePinnedRoom`). */}
+      <header
+        ref={header}
+        className="grid gap-4 border-b border-line-soft bg-paper px-[17px] pt-6 pb-5 sm:px-8 sm:pt-8 [@media(min-width:40rem)_and_(min-height:40rem)]:sticky [@media(min-width:40rem)_and_(min-height:40rem)]:top-0 [@media(min-width:40rem)_and_(min-height:40rem)]:z-10"
+      >
         {/* Wrapped in reverse, so on a narrow screen the button goes above the title; its cross
             axis is reversed too, so `items-end` keeps both at the top. */}
         <div className="flex flex-wrap-reverse items-end justify-between gap-3">
@@ -171,6 +177,32 @@ export function JobPreview({
       </div>
     </section>
   );
+}
+
+/**
+ * #121: while the header is pinned, the sheet scrolls focused controls into view below it, not
+ * under it (WCAG 2.4.11): its scroll padding follows the header's height, and is none when the
+ * header isn't pinned.
+ */
+function usePinnedRoom(header: RefObject<HTMLElement | null>) {
+  useEffect(() => {
+    const pinned = header.current;
+    const sheet = pinned?.closest<HTMLElement>('[data-slot="sheet-content"]');
+    if (!pinned || !sheet) return;
+    const update = () => {
+      const isPinned = getComputedStyle(pinned).position === 'sticky';
+      sheet.style.scrollPaddingTop = isPinned ? `${pinned.offsetHeight}px` : '';
+    };
+    update();
+    const observer = new ResizeObserver(update);
+    observer.observe(pinned);
+    window.addEventListener('resize', update);
+    return () => {
+      observer.disconnect();
+      window.removeEventListener('resize', update);
+      sheet.style.scrollPaddingTop = '';
+    };
+  }, [header]);
 }
 
 /** The posting's own words: plain text as text (never markup), its lines kept. */

@@ -80,7 +80,9 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
   it("hands the job's Greenhouse form to the extension, then asks whether you applied", async () => {
     const link = fakeLink(READY);
     const { api, pane } = await renderWith(link);
-    await pane.findByText(/fills it in with your saved answers/);
+    const ready = await pane.findByText(/fills it in with your saved answers/);
+    // #121: ready, its words only describe the button (read with it), not shown.
+    expect(ready.classList.contains('sr-only')).toBe(true);
     // The extension's new tab has the focus when it answers.
     vi.spyOn(document, 'hasFocus').mockReturnValue(false);
     const auto = autoButton(pane);
@@ -126,7 +128,11 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
 
   it('signed out of the extension, it can still be pressed, and says to sign in first', async () => {
     const { pane } = await renderWith(fakeLink({ ...READY, signedIn: false }));
-    await pane.findByText(/Sign in to the JobDeputy extension from your browser’s toolbar first/);
+    const hint = await pane.findByText(
+      /Sign in to the JobDeputy extension from your browser’s toolbar first/,
+    );
+    // #121: something to do first, so it is shown.
+    expect(hint.classList.contains('sr-only')).toBe(false);
     expect(autoButton(pane).getAttribute('aria-disabled')).toBeNull();
   });
 
