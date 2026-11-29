@@ -533,23 +533,24 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
 function compactLine(job: JobSummary) {
   const until = coolingUntil(job);
   const posted = postedDay(job);
-  const parts = [
-    companyName(job),
-    until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
-    whereText(job) || null,
-    !job.match
+  // Each part in its slot (its key); a value the board didn't give is left out.
+  const parts = Object.entries({
+    company: companyName(job),
+    cooling: until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
+    where: whereText(job) || null,
+    match: !job.match
       ? text.scoreNone
       : job.match.score === null
         ? copy.matchesPage.tailor.scoreNone
         : fill(text.compactScore, { score: String(job.match.score) }),
-    posted ? fill(text.compactPosted, { date: posted }) : null,
-  ].filter((part): part is string => part !== null);
+    posted: posted ? fill(text.compactPosted, { date: posted }) : null,
+  }).filter((part): part is [string, string] => part[1] !== null);
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <FitLabel fit={fitOf(job)} />
       {/* Each part its own words; the marks between them are seen, not read out. */}
-      {parts.map((part) => (
-        <Fragment key={part}>
+      {parts.map(([slot, part]) => (
+        <Fragment key={slot}>
           <span aria-hidden="true">{copy.jobsTable.separator}</span>
           <span className="[overflow-wrap:anywhere]">{part}</span>
         </Fragment>

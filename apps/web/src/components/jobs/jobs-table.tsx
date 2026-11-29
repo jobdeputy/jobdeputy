@@ -40,7 +40,9 @@ export const JOBS_TABLE_SKELETON = { kind: 'rows', rows: 4 } as const;
  * A real table: sortable headers are buttons, and their `th` carries `aria-sort`. The wrap is a
  * size container: narrower than 695px the rows stack, each cell after the title labelled from its
  * column (`data-label`), so a phone reads a row top to bottom; the header row stays for screen
- * readers.
+ * readers (its sort buttons with it). With `compact` (#121, Matches), a narrow row is its title
+ * cell alone: under the title, one line says what the hidden cells say (a value not given is
+ * left out), with a chevron.
  * With no rows, `empty` fills one full-width cell. `openKey` marks the row whose job is open
  * beside the table (a green edge); a cell can stretch its button over the row (`ROW_BUTTON_CLASS`).
  */
@@ -66,8 +68,8 @@ export function JobsTable<Row>({
   openKey?: string | undefined;
   /**
    * #121: a row that opens a job, on a phone: two lines, not a stacked cell each. Its title cell
-   * shows this line under the title, the other cells hide (it says what they say), and a wide
-   * row shows a chevron on hover or focus.
+   * shows this line under the title, the other cells hide (it says what they say; a value not
+   * given is left out), and a wide row shows a chevron on hover or focus.
    */
   compact?: (row: Row) => ReactNode;
 }) {
@@ -105,6 +107,10 @@ export function JobsTable<Row>({
                     HEAD_CLASS,
                     column.sortValue ? 'p-0' : 'p-[13px]',
                     column.numeric && 'text-end',
+                    // #121: the last column's cells make room for the chevron; its header too,
+                    // so a right-aligned column's label and values line up.
+                    // (A sort button pads 13px itself.)
+                    compact && (column.sortValue ? 'last:pe-[23px]' : 'last:pe-9'),
                   )}
                 >
                   {column.sortValue ? (
