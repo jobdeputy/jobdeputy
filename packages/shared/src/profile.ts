@@ -6,13 +6,13 @@ import { z } from 'zod';
  * Every string and list is bounded, and unknown fields are rejected.
  */
 
-const text = (max: number) => z.string().trim().min(1).max(max);
+export const text = (max: number) => z.string().trim().min(1).max(max);
 const list = <T extends z.ZodType>(item: T, max: number) => z.array(item).max(max).default([]);
 
 /** ISO 3166-1 alpha-2, for example "US", "IN", "GB". */
 export const countryCode = z.string().regex(/^[A-Z]{2}$/, 'Use a two-letter country code');
 
-const httpsUrl = z.url({ protocol: /^https$/, hostname: z.regexes.domain }).max(500);
+export const httpsUrl = z.url({ protocol: /^https$/, hostname: z.regexes.domain }).max(500);
 
 function isTimeZone(value: string): boolean {
   try {

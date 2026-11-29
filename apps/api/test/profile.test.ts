@@ -34,7 +34,7 @@ function deps() {
     emailOf: vi.fn(async () => 'a@example.com'),
     profiles: {
       get: vi.fn(async () => undefined as unknown),
-      save: vi.fn(async (_u: string, f: object, v: number) => ({
+      save: vi.fn(async (_u: string, f: object, v: number, _audit?: unknown) => ({
         ...stored,
         ...f,
         version: v + 1,
@@ -63,7 +63,10 @@ function deps() {
     now: () => new Date('2026-11-28T12:00:00.000Z'),
     voluntary: {
       get: vi.fn(async () => ({ version: 0, ...DECLINED_VOLUNTARY })),
-      save: vi.fn(async (_u: string, a: object, v: number) => ({ ...a, version: v + 1 })),
+      save: vi.fn(async (_u: string, a: object, v: number, _audit?: unknown) => ({
+        ...a,
+        version: v + 1,
+      })),
     },
     preferences: {
       getSearch: vi.fn(async () => undefined as unknown),
@@ -549,6 +552,7 @@ describe('auth', () => {
     'GET /me/questions',
     'PUT /me/questions',
     'POST /me/questions/answers',
+    'POST /me/profile/fill-ins',
   ])('%s rejects requests without verified claims', async (routeKey) => {
     const d = deps();
     expect((await route(event(routeKey, json({}), null), d)).statusCode).toBe(401);
@@ -856,5 +860,129 @@ describe('your questions (#119)', () => {
     expect((kept as { entries: { question: string }[] }).entries.map((e) => e.question)).toEqual([
       'Kept?',
     ]);
+  });
+});
+
+describe('POST /me/profile/fill-ins (#118)', () => {
+  const profile = {
+    ...stored,
+    firstName: 'Ada',
+    lastName: 'L',
+    links: { linkedin: 'https://www.linkedin.com/in/ada', other: [] },
+    skills: [],
+    languages: [],
+  };
+
+  it('saves each detail only where the profile has none, and says which it kept', async () => {
+    const d = deps();
+    d.profiles.get.mockResolvedValue(profile);
+    d.applicants.get.mockResolvedValue({
+      ...stored,
+      sk: 'APPLICANT',
+      type: 'applicant',
+      workAuthorization: [],
+      workSetups: [],
+      pronouns: 'she/her',
+    });
+    const res = await route(
+      event(
+        'POST /me/profile/fill-ins',
+        json({
+          preferredName: 'Addie',
+          links: {
+            linkedin: 'https://www.linkedin.com/in/other',
+            github: 'https://github.com/ada',
+          },
+          pronouns: 'they/them',
+          over18: true,
+        }),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body)).toEqual({
+      saved: ['preferredName', 'links.github', 'over18'],
+      kept: ['links.linkedin', 'pronouns'],
+    });
+    const [, fields, version, audit] = d.profiles.save.mock.calls[0] ?? [];
+    expect(version).toBe(1);
+    expect(fields).toMatchObject({
+      firstName: 'Ada',
+      preferredName: 'Addie',
+      links: {
+        linkedin: 'https://www.linkedin.com/in/ada',
+        github: 'https://github.com/ada',
+        other: [],
+      },
+    });
+    expect(fields).not.toHaveProperty('userId');
+    // Audited by which details, never their values.
+    expect(JSON.stringify(audit)).not.toContain('Addie');
+    expect(d.applicants.save.mock.calls[0]?.[1]).toMatchObject({
+      pronouns: 'she/her',
+      over18: true,
+    });
+  });
+
+  it('keeps profile details when no profile is saved yet, but creates the application answers', async () => {
+    const d = deps();
+    const res = await route(
+      event(
+        'POST /me/profile/fill-ins',
+        json({ preferredName: 'Addie', willingToRelocate: false }),
+      ),
+      d,
+    );
+    expect(JSON.parse(res.body)).toEqual({ saved: ['willingToRelocate'], kept: ['preferredName'] });
+    expect(d.profiles.save).not.toHaveBeenCalled();
+    expect(d.applicants.save.mock.calls[0]?.slice(1, 3)).toEqual([
+      { workAuthorization: [], workSetups: [], willingToRelocate: false },
+      0,
+    ]);
+  });
+
+  it('saves self-ID only while the person never saved theirs, declining the rest, never audited with them', async () => {
+    const d = deps();
+    const res = await route(
+      event('POST /me/profile/fill-ins', json({ voluntary: { gender: 'female' } })),
+      d,
+    );
+    expect(JSON.parse(res.body)).toEqual({ saved: ['voluntary.gender'], kept: [] });
+    const [, answers, version, audit] = d.voluntary.save.mock.calls[0] ?? [];
+    expect(answers).toEqual({ ...DECLINED_VOLUNTARY, gender: 'female' });
+    expect(version).toBe(0);
+    expect(JSON.stringify(audit)).not.toContain('female');
+    expect(JSON.stringify(audit)).not.toContain('gender');
+    // Saved once: their own answers (even "decline") stay.
+    d.voluntary.get.mockResolvedValue({ version: 1, ...DECLINED_VOLUNTARY });
+    const again = await route(
+      event('POST /me/profile/fill-ins', json({ voluntary: { race: 'asian' } })),
+      d,
+    );
+    expect(JSON.parse(again.body)).toEqual({ saved: [], kept: ['voluntary.race'] });
+  });
+
+  it('tries again over a save made meanwhile, and refuses an empty or odd body', async () => {
+    const d = deps();
+    d.profiles.get.mockResolvedValue(profile);
+    d.profiles.save.mockRejectedValueOnce(new VersionConflictError(2));
+    const res = await route(
+      event('POST /me/profile/fill-ins', json({ preferredName: 'Addie' })),
+      d,
+    );
+    expect(JSON.parse(res.body).saved).toEqual(['preferredName']);
+    expect(d.profiles.save).toHaveBeenCalledTimes(2);
+    expect((await route(event('POST /me/profile/fill-ins', json({})), d)).statusCode).toBe(400);
+    expect(
+      (
+        await route(
+          event('POST /me/profile/fill-ins', json({ links: { linkedin: 'http://x.test' } })),
+          d,
+        )
+      ).statusCode,
+    ).toBe(400);
+    expect(
+      (await route(event('POST /me/profile/fill-ins', json({ firstName: 'X' })), d)).statusCode,
+    ).toBe(400);
   });
 });
