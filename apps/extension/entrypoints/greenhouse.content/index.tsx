@@ -12,7 +12,7 @@ import {
   greenhousePosting,
 } from '../../src/fill/posting.ts';
 import { ConfirmPanel } from '../../src/greenhouse/confirm.tsx';
-import { draftQuestions, runDrafts } from '../../src/greenhouse/drafts.ts';
+import { type DraftsState, draftQuestions, runDrafts } from '../../src/greenhouse/drafts.ts';
 import { watchProgress } from '../../src/greenhouse/fill.ts';
 import { collectNewAnswers, collectProfileDetails } from '../../src/greenhouse/new-answers.ts';
 import { Panel } from '../../src/greenhouse/panel.tsx';
@@ -159,6 +159,8 @@ export default defineContentScript({
       if (!posting) return;
       const form = await waitForForm(previous);
       if (!form || ctx.isInvalid || at !== shown) return;
+      // #160: this panel's drafting (a run still going, the questions with no honest answer).
+      const drafting: DraftsState = { refused: new Set() };
       const next = await createShadowRootUi<Root>(ctx, {
         name: 'jobdeputy-panel',
         css,
@@ -186,14 +188,16 @@ export default defineContentScript({
               }
               // #160: AI drafts of the form's open questions, outlined in the panel's blue.
               drafts={{
-                count: () => draftQuestions(findForm() ?? form).length,
+                count: () => draftQuestions(findForm() ?? form, drafting.refused).length,
+                pending: () => drafting.pending !== undefined,
                 run: () =>
                   runDrafts(
-                    findForm() ?? form,
+                    () => findForm() ?? form,
                     document,
                     posting.companyKey,
                     (request) => browser.runtime.sendMessage(request),
                     getComputedStyle(host).getPropertyValue('--color-blue').trim(),
+                    drafting,
                   ),
               }}
             />,

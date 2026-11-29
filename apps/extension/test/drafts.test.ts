@@ -73,6 +73,16 @@ describe('asking for drafts, in the service worker (#160)', () => {
     });
   });
 
+  it('says a key the AI setting names that doesn’t work', async () => {
+    const { api } = apiAnswering(422, {
+      title: 'Validation failed',
+      errors: [
+        { path: 'aiSource', message: 'Use platform or a provider you saved a working key for' },
+      ],
+    });
+    expect(await startDrafts(api, POSTING, JOB, QUESTIONS)).toEqual({ ok: false, reason: 'key' });
+  });
+
   it('says any other refusal as failed', async () => {
     const { api } = apiAnswering(400, { title: 'Validation failed' });
     expect(await startDrafts(api, POSTING, JOB, QUESTIONS)).toEqual({

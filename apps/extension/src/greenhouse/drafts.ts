@@ -1,5 +1,6 @@
 import {
-  ANSWER_DRAFT_QUESTIONS_MAX,
+  ANSWER_DRAFT_QUESTIONS,
+  ANSWER_FIELD_ID_CHARS,
   ANSWER_POSTING_CHARS,
   ANSWER_QUESTION_CHARS,
 } from '@jobdeputy/shared/answer-drafts';
@@ -21,20 +22,32 @@ export const DRAFT_MARK = 'data-jobdeputy-draft';
 export const POLL_MS = 3_000;
 export const POLL_LIMIT_MS = 5 * 60_000;
 
-/** The form's open questions AI may draft: empty long answers, as `draftable` says. */
-export function draftQuestions(form: ParentNode): DraftQuestion[] {
+/** A field limit the API takes (a larger one, a framework's default, is no limit at all). */
+const MAX_LIMIT = 100_000;
+
+/**
+ * The form's open questions AI may draft: empty long answers, as `draftable` says, at most as
+ * many as one run drafts (the rest wait for the next click), and none a run already found no
+ * honest answer for (`skip`).
+ */
+export function draftQuestions(
+  form: ParentNode,
+  skip: ReadonlySet<string> = new Set(),
+): DraftQuestion[] {
   const questions: DraftQuestion[] = [];
   for (const field of scan(form)) {
     const [element] = field.elements;
     if (!(element instanceof HTMLTextAreaElement) || !isEmpty(field)) continue;
+    if (skip.has(field.key) || field.key.length > ANSWER_FIELD_ID_CHARS) continue;
     if (!field.label || !draftable({ id: field.key, label: field.label, kind: 'text' })) continue;
     const question = field.label.slice(0, ANSWER_QUESTION_CHARS);
+    const limit = element.maxLength;
     questions.push({
       id: field.key,
       question,
-      ...(element.maxLength > 0 ? { maxChars: element.maxLength } : {}),
+      ...(limit > 0 && limit <= MAX_LIMIT ? { maxChars: limit } : {}),
     });
-    if (questions.length === ANSWER_DRAFT_QUESTIONS_MAX) break;
+    if (questions.length === ANSWER_DRAFT_QUESTIONS) break;
   }
   return questions;
 }
@@ -49,12 +62,17 @@ const text = (node: Element | null | undefined) =>
  */
 export function pageJob(doc: Document, companyKey: string): DraftJob {
   const fromTitle = /^Job Application for (.+) at (.+)$/.exec(doc.title.trim());
-  const title = text(doc.querySelector('.job__title h1')) || fromTitle?.[1]?.trim() || doc.title;
   const logo = /^(.+) Logo$/.exec(
     doc.querySelector('img[alt$=" Logo"]')?.getAttribute('alt') ?? '',
   );
   const companyName =
     fromTitle?.[2]?.trim() || logo?.[1]?.trim() || companyKey.replace(/^greenhouse:/, '');
+  // Never empty (a frame may have no heading and no title): the API needs one.
+  const title =
+    text(doc.querySelector('.job__title h1')) ||
+    fromTitle?.[1]?.trim() ||
+    doc.title.trim() ||
+    `A role at ${companyName}`;
   const description = text(doc.querySelector('.job__description')) || title;
   return {
     title: title.slice(0, 300),
@@ -107,48 +125,83 @@ export type DraftsOutcome =
         | 'busy'
         | 'no-resume'
         | 'no-model'
-        | 'stopped';
+        | 'key'
+        | 'stopped'
+        | 'still'
+        | 'changed';
       /** The API's own words for why, when it gave them. */
       message?: string;
     };
 
 /**
- * One drafting run: asked for, followed until it ends, its drafts placed. `questions` are the
- * form's open ones when the person clicked.
+ * What a panel remembers between clicks: a run still going when the panel stopped waiting (the
+ * next click follows it, never asks for another), and the questions a run found no honest answer
+ * for (never asked again in this panel).
+ */
+export interface DraftsState {
+  pending?: string | undefined;
+  refused: Set<string>;
+}
+
+/** Status checks that may fail in a row (a throttle, a blip) before the panel stops waiting. */
+const FAILURES_ALLOWED = 3;
+
+/**
+ * One drafting run: asked for (or the pending one followed), followed until it ends, its drafts
+ * placed in the form on the page then (`form`: the page may have drawn it again meanwhile).
  */
 export async function runDrafts(
-  form: ParentNode,
+  form: () => ParentNode,
   doc: Document,
   companyKey: string,
   send: (request: ContentRequest) => Promise<unknown>,
   color: string,
+  state: DraftsState,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
 ): Promise<DraftsOutcome> {
-  const questions = draftQuestions(form);
-  if (questions.length === 0) return { ok: true, placed: 0, none: 0 };
-  const asked = (await send({
-    type: 'draft-answers',
-    job: pageJob(doc, companyKey),
-    questions,
-  }).catch(() => null)) as DraftsAnswer | null;
-  if (!asked) return { ok: false, reason: 'failed' };
-  if (!asked.ok) return asked;
-  if (asked.state !== 'started') return { ok: false, reason: 'failed' };
+  let documentId = state.pending;
+  if (!documentId) {
+    const questions = draftQuestions(form(), state.refused);
+    if (questions.length === 0) return { ok: true, placed: 0, none: 0 };
+    const asked = (await send({
+      type: 'draft-answers',
+      job: pageJob(doc, companyKey),
+      questions,
+    }).catch(() => null)) as DraftsAnswer | null;
+    if (!asked) return { ok: false, reason: 'failed' };
+    if (!asked.ok) return asked;
+    if (asked.state !== 'started') return { ok: false, reason: 'failed' };
+    documentId = asked.documentId;
+    state.pending = documentId;
+  }
+  let failures = 0;
   for (let waited = 0; waited < POLL_LIMIT_MS; waited += POLL_MS) {
     await wait(POLL_MS);
-    const now = (await send({ type: 'draft-status', documentId: asked.documentId }).catch(
+    const now = (await send({ type: 'draft-status', documentId }).catch(
       () => null,
     )) as DraftsAnswer | null;
-    // A lost answer (the worker restarting, a blip): asked again on the next turn.
-    if (!now || (!now.ok && now.reason === 'offline')) continue;
-    if (!now.ok) return now;
+    if (now?.ok === false && now.reason === 'signed-out') return now;
+    // A lost or refused answer (the worker restarting, a throttle, a blip): asked again on the
+    // next turn, a few times; the run goes on meanwhile.
+    if (!now?.ok) {
+      failures += 1;
+      if (failures > FAILURES_ALLOWED) return { ok: false, reason: 'still' };
+      continue;
+    }
+    failures = 0;
     if (now.state === 'drafting' || now.state === 'started') continue;
+    state.pending = undefined;
     if (now.state === 'failed') {
       return { ok: false, reason: 'stopped', ...(now.message ? { message: now.message } : {}) };
     }
-    const placed = placeDrafts(form, now.answers, color);
-    const none = Object.values(now.answers).filter((answer) => answer === null).length;
-    return { ok: true, placed, none };
+    const nulls = Object.keys(now.answers).filter((id) => now.answers[id] === null);
+    for (const id of nulls) state.refused.add(id);
+    const drafted = Object.keys(now.answers).length - nulls.length;
+    const placed = placeDrafts(form(), now.answers, color);
+    // Drafts came, but their fields had answers by then (or the form changed): none went in.
+    if (placed === 0 && drafted > 0) return { ok: false, reason: 'changed' };
+    return { ok: true, placed, none: nulls.length };
   }
-  return { ok: false, reason: 'stopped' };
+  // Still queued or drafting: the next click follows this run.
+  return { ok: false, reason: 'still' };
 }

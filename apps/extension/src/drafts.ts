@@ -50,6 +50,8 @@ export async function startDrafts(
       : { ok: false, reason: 'failed' };
   }
   const { code, detail } = problemOf(body);
+  // The AI setting names a key that's gone or doesn't work (no code: a validation problem).
+  if (status === 422 && !code && refusesAiSource(body)) return { ok: false, reason: 'key' };
   const reason = code ? REFUSALS[code] : undefined;
   return {
     ok: false,
@@ -89,5 +91,13 @@ function isAnswers(value: unknown): value is Record<string, string | null> {
     value !== null &&
     !Array.isArray(value) &&
     Object.values(value).every((answer) => answer === null || typeof answer === 'string')
+  );
+}
+
+function refusesAiSource(body: unknown): boolean {
+  const errors = (body as { errors?: unknown } | null)?.errors;
+  return (
+    Array.isArray(errors) &&
+    errors.some((error) => (error as { path?: unknown } | null)?.path === 'aiSource')
   );
 }

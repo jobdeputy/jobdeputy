@@ -160,6 +160,8 @@ export function Panel({
 export interface Drafts {
   count: () => number;
   run: () => Promise<DraftsOutcome>;
+  /** A run still going that the next click follows. */
+  pending?: () => boolean;
 }
 
 function Summary({
@@ -307,7 +309,8 @@ function DraftAnswers({ drafts, now }: { drafts: Drafts; now: Progress }) {
     }
   };
   const said = result ? draftLine(result) : null;
-  if (count === 0 && !busy && !said) return null;
+  const pending = drafts.pending?.() ?? false;
+  if (count === 0 && !busy && !said && !pending) return null;
   return (
     <div className="grid gap-1.5">
       {said && (
@@ -318,20 +321,25 @@ function DraftAnswers({ drafts, now }: { drafts: Drafts; now: Progress }) {
           {said}
         </p>
       )}
-      {(count > 0 || busy) && (
+      {(count > 0 || busy || pending) && (
         <>
           <button type="button" className={secondary} disabled={busy} onClick={() => void start()}>
             {busy
               ? draftText.drafting
-              : count === 1
-                ? draftText.actionOne
-                : fill(draftText.action, { count: String(count) })}
+              : pending
+                ? draftText.check
+                : count === 1
+                  ? draftText.actionOne
+                  : fill(draftText.action, { count: String(count) })}
           </button>
-          {!busy && <p className="m-0 text-xs text-muted-foreground">{draftText.note}</p>}
+          {!busy && !pending && (
+            <p className="m-0 text-xs text-muted-foreground">{draftText.note}</p>
+          )}
         </>
       )}
       <p role="status" className="sr-only">
-        {busy ? draftText.drafting : (said ?? '')}
+        {/* A failure is said by its alert: only once. */}
+        {busy ? draftText.drafting : result?.ok ? (said ?? '') : ''}
       </p>
     </div>
   );

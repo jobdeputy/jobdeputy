@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { draftable } from '../src/greenhouse/answers.ts';
 import {
   DRAFT_MARK,
+  type DraftsState,
   draftQuestions,
   pageJob,
   placeDrafts,
@@ -104,6 +105,8 @@ describe('drafts on the page (#160)', () => {
   });
 });
 
+const fresh = (): DraftsState => ({ refused: new Set() });
+
 describe('one drafting run (#160)', () => {
   function setup(replies: (DraftsAnswer | null)[]) {
     document.title = 'Job Application for Engineer at Acme';
@@ -124,7 +127,7 @@ describe('one drafting run (#160)', () => {
       null,
       { ok: true, state: 'ready', answers: { question_1: 'Because.', question_2: null } },
     ]);
-    expect(await runDrafts(f, document, 'greenhouse:acme', send, '', wait)).toEqual({
+    expect(await runDrafts(() => f, document, 'greenhouse:acme', send, '', fresh(), wait)).toEqual({
       ok: true,
       placed: 1,
       none: 1,
@@ -146,7 +149,15 @@ describe('one drafting run (#160)', () => {
   it('says why when the API refuses, or the run fails', async () => {
     const refused = setup([{ ok: false, reason: 'ai-runs' }]);
     expect(
-      await runDrafts(refused.f, document, 'greenhouse:acme', refused.send, '', refused.wait),
+      await runDrafts(
+        () => refused.f,
+        document,
+        'greenhouse:acme',
+        refused.send,
+        '',
+        fresh(),
+        refused.wait,
+      ),
     ).toEqual({
       ok: false,
       reason: 'ai-runs',
@@ -156,7 +167,15 @@ describe('one drafting run (#160)', () => {
       { ok: true, state: 'failed', message: 'There was no job to draft answers for.' },
     ]);
     expect(
-      await runDrafts(failed.f, document, 'greenhouse:acme', failed.send, '', failed.wait),
+      await runDrafts(
+        () => failed.f,
+        document,
+        'greenhouse:acme',
+        failed.send,
+        '',
+        fresh(),
+        failed.wait,
+      ),
     ).toEqual({
       ok: false,
       reason: 'stopped',
@@ -167,11 +186,103 @@ describe('one drafting run (#160)', () => {
   it('sends nothing when no open question is left', async () => {
     const { send, wait } = setup([]);
     const empty = form(line('first_name', 'First Name'));
-    expect(await runDrafts(empty, document, 'greenhouse:acme', send, '', wait)).toEqual({
+    expect(
+      await runDrafts(() => empty, document, 'greenhouse:acme', send, '', fresh(), wait),
+    ).toEqual({
       ok: true,
       placed: 0,
       none: 0,
     });
     expect(send).not.toHaveBeenCalled();
+  });
+
+  it('follows a run still going on the next click, without asking for another', async () => {
+    const { f, send, sent } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      ...Array(100).fill({ ok: true, state: 'drafting' }),
+    ]);
+    const state = fresh();
+    const wait = vi.fn(async () => {});
+    expect(await runDrafts(() => f, document, 'greenhouse:acme', send, '', state, wait)).toEqual({
+      ok: false,
+      reason: 'still',
+    });
+    expect(state.pending).toBe('01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D');
+    const ready = setup([{ ok: true, state: 'ready', answers: { question_1: 'Because.' } }]);
+    expect(
+      await runDrafts(() => ready.f, document, 'greenhouse:acme', ready.send, '', state, wait),
+    ).toEqual({ ok: true, placed: 1, none: 0 });
+    expect(ready.sent).toEqual([
+      { type: 'draft-status', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+    ]);
+    expect(state.pending).toBeUndefined();
+    expect(sent.filter((r) => r.type === 'draft-answers')).toHaveLength(1);
+  });
+
+  it('keeps waiting through a few failed checks; a question with no honest answer isn’t asked again', async () => {
+    const { f, send, sent } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      { ok: false, reason: 'failed' },
+      { ok: false, reason: 'failed' },
+      { ok: true, state: 'ready', answers: { question_1: 'Because.', question_2: null } },
+    ]);
+    const state = fresh();
+    expect(
+      await runDrafts(
+        () => f,
+        document,
+        'greenhouse:acme',
+        send,
+        '',
+        state,
+        async () => {},
+      ),
+    ).toEqual({ ok: true, placed: 1, none: 1 });
+    expect(state.refused).toEqual(new Set(['question_2']));
+    expect(sent).toHaveLength(4);
+    // question_1 is drafted now and question_2 was refused: nothing left to ask.
+    expect(draftQuestions(f, state.refused)).toEqual([]);
+  });
+
+  it('places drafts in the form the page shows when they arrive, and says when none went in', async () => {
+    const { send } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      { ok: true, state: 'ready', answers: { question_1: 'Because.' } },
+    ]);
+    let current: ParentNode = form(area('question_1', 'Why Acme?'));
+    const wait = vi.fn(async () => {
+      // The page draws the form again meanwhile, and the person answers it there.
+      current = form(area('question_1', 'Why Acme?'));
+      (document.getElementById('question_1') as HTMLTextAreaElement).value = 'Mine.';
+    });
+    expect(
+      await runDrafts(() => current, document, 'greenhouse:acme', send, '', fresh(), wait),
+    ).toEqual({ ok: false, reason: 'changed' });
+    expect((document.getElementById('question_1') as HTMLTextAreaElement).value).toBe('Mine.');
+  });
+
+  it('asks at most six, leaves out a limit or ID the API refuses, never an empty title', () => {
+    const f = form(
+      ...Array.from({ length: 8 }, (_, i) => area(`question_${i}`, `Tell us about project ${i}.`)),
+      area('question_big', 'Tell us more.', 'maxlength="524288"'),
+      area(`q${'x'.repeat(200)}`, 'Tell us about a long one.'),
+    );
+    expect(draftQuestions(f).map((q) => q.id)).toEqual(
+      Array.from({ length: 6 }, (_, i) => `question_${i}`),
+    );
+    const late = draftQuestions(f, new Set(Array.from({ length: 8 }, (_, i) => `question_${i}`)));
+    expect(late).toEqual([{ id: 'question_big', question: 'Tell us more.' }]);
+    document.title = '';
+    document.body.innerHTML = '';
+    expect(pageJob(document, 'greenhouse:acme').title).toBe('A role at acme');
+  });
+
+  it('drafts a question about rating or experience, not one about pay or start dates', () => {
+    const q = (label: string) => draftable({ id: 'question_1', label, kind: 'text' });
+    expect(q('How would you rate your proficiency in Python? Explain.')).toBe(true);
+    expect(q('Where would you start when debugging a slow service?')).toBe(true);
+    expect(q('What is your expected hourly rate?')).toBe(false);
+    expect(q('When can you start?')).toBe(false);
+    expect(q('What is your notice period?')).toBe(false);
   });
 });

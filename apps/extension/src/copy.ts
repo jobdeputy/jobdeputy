@@ -104,6 +104,10 @@ export const copy = {
       nothing: 'No honest drafts from your résumé this time. These need your own words.',
       failed: 'Couldn’t draft answers. Try again.',
       stopped: 'Drafting stopped before it finished. Try again.',
+      still: 'Still drafting: it’s taking longer than usual. Check again in a minute.',
+      check: 'Check on your drafts',
+      changed: 'Your drafts came back, but those fields have answers now, so none went in.',
+      key: 'Your AI key doesn’t work. Check it in JobDeputy’s settings, or choose the free model.',
       busy: 'Answers for this job are already being drafted. Wait a moment, then try again.',
       'ai-runs':
         'Your free AI runs are used for now. Add your own AI key in JobDeputy, or try later.',

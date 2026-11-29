@@ -716,8 +716,8 @@ const FACTS_ONLY = new RegExp(
     String.raw`\b(know|related to) (anyone|someone|any(one)? employees?)\b|\brelatives?\b`,
     String.raw`\b(applied|interviewed) (to|at|with|for|here)\b|\bapplied here\b`,
     String.raw`\bvisa\b|\bcitizen(ship)?\b|\bgreen card\b|\bpermanent resid|\bh-?1b\b|\bwork permit\b|\bsponsor`,
-    String.raw`\bsalary\b|\bcompensation\b|\bpay (range|expectations?)\b|\bexpected (pay|salary)\b|\brate\b`,
-    String.raw`\b(start|available|availability|notice period|earliest)\b[^?]*\b(date|when|start|begin)\b|\bwhen can you start\b`,
+    String.raw`\bsalary\b|\bcompensation\b|\bpay (range|expectations?)\b|\bexpected (pay|salary)\b|\b(hourly|daily|day|pay|bill(ing)?) rate\b`,
+    String.raw`\bstart date\b|\bwhen (can|could|would) you (start|begin|join)\b|\bnotice period\b|\bearliest (start|date|you can)\b|\b(date|when) (are you|you are|you'?re) available\b|\bavailability to start\b`,
     String.raw`\bhow did you (hear|find|learn)\b|\bwhere did you (hear|find|see)\b`,
   ].join('|'),
 );

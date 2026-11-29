@@ -115,7 +115,8 @@ export type DraftsAnswer =
         | 'daily'
         | 'busy'
         | 'no-resume'
-        | 'no-model';
+        | 'no-model'
+        | 'key';
       message?: string;
     };
 export type FillDataResponse = ApiResult<FillData> | null;
