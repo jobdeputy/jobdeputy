@@ -424,6 +424,30 @@ export const ABOUT_THIS_COMPANY = new RegExp(
   ].join('|'),
 );
 
+/** Nothing saved: what the profile's own fields would answer, by the field's ID alone. */
+const NOTHING: FillData = {
+  person: { links: {} },
+  applicant: null,
+  voluntary: null,
+  questions: [],
+  resume: null,
+  coverLetter: null,
+  unread: [],
+};
+
+/**
+ * #119: whether a question is one of the person's own to save ("Save N new answers"): never one
+ * the profile's fields answer (by its ID, or a rule naming it: #118 offers those), never one the
+ * deputy never answers or one about this company, never a file or the box beside one.
+ */
+export function savable(question: Question): boolean {
+  if (question.kind === 'file' || /^(resume|cover_letter)[_-]text$/.test(question.id)) return false;
+  if (byId(question, NOTHING) !== undefined) return false;
+  const label = norm(question.label);
+  if (RULES.some(({ asks }) => asks.test(label))) return false;
+  return !NEVER_ANSWERED.test(label) && !ABOUT_THIS_COMPANY.test(label);
+}
+
 /**
  * #119: a question no rule names, answered from the person's own saved answers ("Your
  * questions"), matched as the API matches them (`questionKey`: case, accents, punctuation, a

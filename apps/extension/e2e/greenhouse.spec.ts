@@ -75,6 +75,13 @@ async function serve(context: BrowserContext, { listed = true } = {}) {
   await context.route(`${settings.apiUrl}/**`, (route) => {
     const url = new URL(route.request().url());
     const path = `${url.pathname}${url.search}`;
+    if (route.request().method() === 'POST') {
+      // #119: "Save N new answers", the extension's other write.
+      seen.push(`POST ${path} ${route.request().postData()}`);
+      return route.fulfill({
+        json: { version: 1, entries: [], skipped: [], full: [], invalid: [] },
+      });
+    }
     if (route.request().method() === 'PUT') {
       // #54 PR D: the extension's one write.
       seen.push(`PUT ${path} ${route.request().postData()}`);
@@ -386,6 +393,39 @@ test('on the confirmation page, "Mark as applied?" records the application in on
     expect(seen).toContain(`PUT /me/jobs/${jobId}/stage {"stage":"applied","from":"new"}`);
     // The only write.
     expect(seen.filter((entry) => entry.startsWith('PUT '))).toHaveLength(1);
+  } finally {
+    await close();
+  }
+});
+
+test('after a submit, the confirmation page offers to save the person’s own answers (#119)', async () => {
+  test.skip(!settings, 'a build without sign-in settings');
+  const { context, close } = await withExtension();
+  try {
+    const seen = await serve(context);
+    await signIn(context);
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    await tab.goto(POSTING);
+    const form = tab.getByRole('region', { name: 'JobDeputy' });
+    await expect(form.getByRole('button', { name: 'Fill this application' })).toBeVisible();
+    // A question no rule names, answered by the person; then the form is sent.
+    await tab.locator('#question_39226991002').fill('A quiet room, please.');
+    await tab.evaluate(() =>
+      document
+        .getElementById('application-form')
+        ?.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })),
+    );
+    await tab.goto(CONFIRMATION);
+    const panel = tab.getByRole('region', { name: 'JobDeputy' });
+    await expect(panel.getByText('Save 1 new answer to your profile?')).toBeVisible();
+    await tab.screenshot({ path: 'screenshots/greenhouse-confirmation-answers.png' });
+    await panel.getByRole('button', { name: 'Save 1 answer' }).click();
+    await expect(panel.getByText('Saved 1 answer to your profile.')).toBeVisible();
+    const posted = seen.filter((entry) => entry.startsWith('POST '));
+    expect(posted).toHaveLength(1);
+    expect(posted[0]).toContain('/me/questions/answers');
+    expect(posted[0]).toContain('A quiet room, please.');
   } finally {
     await close();
   }

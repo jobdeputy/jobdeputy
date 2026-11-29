@@ -115,4 +115,25 @@ export const copy = {
     failed: 'Couldn’t record this application. Try again.',
     retry: 'Try again',
   },
+  /** #119: after a form, the questions the person answered themselves, to save for next time. */
+  newAnswers: {
+    title: {
+      one: 'Save 1 new answer to your profile?',
+      other: 'Save {count} new answers to your profile?',
+    },
+    why: 'Your deputy fills these in next time a form asks.',
+    save: { one: 'Save 1 answer', other: 'Save {count} answers' },
+    saving: 'Saving…',
+    notNow: 'Don’t save',
+    saved: {
+      one: 'Saved 1 answer to your profile.',
+      other: 'Saved {count} answers to your profile.',
+    },
+    savedNone: 'Those are in your profile already.',
+    full: 'Your profile holds as many questions as it can. Remove some in JobDeputy first.',
+    signedOut: 'Sign in from the JobDeputy button in your toolbar to save these.',
+    offline: 'Couldn’t reach JobDeputy. Check your connection and try again.',
+    failed: 'Couldn’t save your answers. Try again.',
+    retry: 'Try again',
+  },
 };

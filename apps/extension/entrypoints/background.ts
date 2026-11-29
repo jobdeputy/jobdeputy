@@ -23,6 +23,7 @@ import {
   type Request,
   type Responses,
 } from '../src/messages.ts';
+import { createNewAnswers } from '../src/new-answers.ts';
 import { readReadiness } from '../src/readiness.ts';
 import { readApplication, recordApplication } from '../src/record.ts';
 import { readSettings } from '../src/settings.ts';
@@ -77,6 +78,17 @@ export default defineBackground(() => {
     : null;
   const api = settings && auth ? createApi({ settings, auth, fetch: (...a) => fetch(...a) }) : null;
   const files = settings ? createFiles({ settings, fetch: (...a) => fetch(...a) }) : null;
+  const newAnswers = api
+    ? createNewAnswers({
+        api,
+        now: () => Date.now(),
+        store: {
+          get: async (key) => (await browser.storage.session.get(key))[key],
+          set: (key, value) => browser.storage.session.set({ [key]: value }),
+          remove: (key) => browser.storage.session.remove(key),
+        },
+      })
+    : null;
 
   /** #111: signed out here, but maybe signed in on the site: tries without a window first. */
   async function currentStatus(signIn: NonNullable<typeof auth>) {
@@ -144,17 +156,35 @@ export default defineBackground(() => {
     if (isConfirmationRequest(message)) {
       const confirmed = confirmationPosting(sender, browser.runtime.id);
       if (!confirmed) return false;
-      if (!api) sendResponse({ state: 'unconfigured' });
-      else
-        (message.type === 'application' ? readApplication : recordApplication)(api, confirmed).then(
-          sendResponse,
-          () => sendResponse(null),
-        );
+      if (!api || !newAnswers) sendResponse({ state: 'unconfigured' });
+      else {
+        // #119: "Save N new answers?" for the form this page confirms.
+        const asked =
+          message.type === 'new-answers'
+            ? newAnswers.read(confirmed)
+            : message.type === 'save-answers'
+              ? newAnswers.save(confirmed, message.questions)
+              : (message.type === 'application' ? readApplication : recordApplication)(
+                  api,
+                  confirmed,
+                );
+        asked.then(sendResponse, () => sendResponse(null));
+      }
       return true;
     }
     // #54 PR C: a Greenhouse form asks for its answers; nothing else is answered for a page.
     const posting = contentPosting(sender, browser.runtime.id);
     if (!posting) return false;
+    // #119: the form is being submitted: the person's own answers wait for its confirmation.
+    if (message.type === 'form-answers') {
+      if (!newAnswers) sendResponse(false);
+      else
+        newAnswers.keep(posting, message.answers).then(
+          () => sendResponse(true),
+          () => sendResponse(false),
+        );
+      return true;
+    }
     if (message.type === 'auto-fill') {
       // #54 PR D: only the tab Auto apply opened, for this job, and once.
       const tabId = sender.tab?.id;

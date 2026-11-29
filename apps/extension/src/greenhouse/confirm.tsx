@@ -1,7 +1,8 @@
-import { type MouseEvent, useCallback, useEffect, useState } from 'react';
+import { type ComponentProps, type MouseEvent, useCallback, useEffect, useState } from 'react';
 import { copy, fill } from '../copy.ts';
 import { DevTag } from '../dev-tag.tsx';
 import type { Application } from '../record.ts';
+import { NewAnswersSection } from './new-answers-section.tsx';
 import { primary, quiet } from './styles.ts';
 
 const text = copy.confirm;
@@ -48,8 +49,11 @@ function line(application: Application): string {
 export function ConfirmPanel({
   read,
   record,
+  answers,
   trusted = (event) => event.nativeEvent.isTrusted,
 }: {
+  /** #119: "Save N new answers?" for the form this page confirms. */
+  answers?: ComponentProps<typeof NewAnswersSection>;
   /** Is there an application to record (null: the worker failed)? */
   read: () => Promise<Application | null>;
   record: () => Promise<Application | null>;
@@ -171,6 +175,7 @@ export function ConfirmPanel({
           {text.retry}
         </button>
       )}
+      {answers && <NewAnswersSection {...answers} />}
     </section>
   );
 }
