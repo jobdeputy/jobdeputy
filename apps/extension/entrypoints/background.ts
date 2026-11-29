@@ -84,6 +84,7 @@ export default defineBackground(() => {
         now: () => Date.now(),
         store: {
           get: async (key) => (await browser.storage.session.get(key))[key],
+          keys: async () => Object.keys(await browser.storage.session.get(null)),
           set: (key, value) => browser.storage.session.set({ [key]: value }),
           remove: (key) => browser.storage.session.remove(key),
         },
@@ -164,10 +165,12 @@ export default defineBackground(() => {
             ? newAnswers.read(confirmed)
             : message.type === 'save-answers'
               ? newAnswers.save(confirmed, message.questions)
-              : (message.type === 'application' ? readApplication : recordApplication)(
-                  api,
-                  confirmed,
-                );
+              : message.type === 'forget-answers'
+                ? newAnswers.forget(confirmed)
+                : (message.type === 'application' ? readApplication : recordApplication)(
+                    api,
+                    confirmed,
+                  );
         asked.then(sendResponse, () => sendResponse(null));
       }
       return true;
@@ -178,11 +181,7 @@ export default defineBackground(() => {
     // #119: the form is being submitted: the person's own answers wait for its confirmation.
     if (message.type === 'form-answers') {
       if (!newAnswers) sendResponse(false);
-      else
-        newAnswers.keep(posting, message.answers).then(
-          () => sendResponse(true),
-          () => sendResponse(false),
-        );
+      else newAnswers.keep(posting, message.answers).then(sendResponse, () => sendResponse(false));
       return true;
     }
     if (message.type === 'auto-fill') {

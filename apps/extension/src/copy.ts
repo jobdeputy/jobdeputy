@@ -129,6 +129,8 @@ export const copy = {
       one: 'Saved 1 answer to your profile.',
       other: 'Saved {count} answers to your profile.',
     },
+    /** After `saved`: some couldn't be (the profile full, or one too long). */
+    left: { one: '1 couldn’t be saved.', other: '{count} couldn’t be saved.' },
     savedNone: 'Those are in your profile already.',
     full: 'Your profile holds as many questions as it can. Remove some in JobDeputy first.',
     signedOut: 'Sign in from the JobDeputy button in your toolbar to save these.',

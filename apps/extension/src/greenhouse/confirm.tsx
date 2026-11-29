@@ -65,6 +65,8 @@ export function ConfirmPanel({
 }) {
   const [shown, setShown] = useState(true);
   const [markHidden, setMarkHidden] = useState(false);
+  /** Whether "Save N new answers" is showing below (Not now then hides only this question). */
+  const [answersShown, setAnswersShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [application, setApplication] = useState<Application | null>(null);
   /** The last step that failed, to try again: the read, or the record. */
@@ -138,7 +140,7 @@ export function ConfirmPanel({
         <p role="status" className="m-0 text-sm text-muted-foreground">
           {text.checking}
         </p>
-      ) : (
+      ) : markHidden && state === 'ask' ? null : (
         <p
           role={problem ? 'alert' : 'status'}
           className={`m-0 text-sm ${problem ? 'text-destructive' : state === 'saved' || state === 'ask' ? 'text-ink' : 'text-muted-foreground'} ${state === 'saved' ? 'font-[650]' : ''}`}
@@ -161,7 +163,7 @@ export function ConfirmPanel({
             type="button"
             className={`${quiet} justify-self-center`}
             // With answers to save below, Not now hides only this question.
-            onClick={() => (answers ? setMarkHidden(true) : setShown(false))}
+            onClick={() => (answersShown ? setMarkHidden(true) : setShown(false))}
           >
             {text.notNow}
           </button>
@@ -177,7 +179,7 @@ export function ConfirmPanel({
           {text.retry}
         </button>
       )}
-      {answers && <NewAnswersSection {...answers} />}
+      {answers && <NewAnswersSection {...answers} onShown={setAnswersShown} />}
     </section>
   );
 }

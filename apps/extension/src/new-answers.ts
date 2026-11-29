@@ -6,6 +6,8 @@ import type { NewAnswer } from './greenhouse/new-answers.ts';
 /** `chrome.storage.session` (gone when the browser closes), or a fake in tests. */
 export interface PendingStore {
   get(key: string): Promise<unknown>;
+  /** Every key kept (to drop the ones past their time). */
+  keys(): Promise<string[]>;
   set(key: string, value: unknown): Promise<void>;
   remove(key: string): Promise<void>;
 }
@@ -18,7 +20,8 @@ export type NewAnswersState =
 
 /** How a save went: how many were saved; none fit (`full`); kept no longer; or why it didn't. */
 export type SaveAnswersResult =
-  | { state: 'saved'; saved: number }
+  /** `left`: how many couldn't be (the profile full, or one too long). */
+  | { state: 'saved'; saved: number; left?: number }
   | { state: 'full' }
   | { state: 'expired' }
   | { state: 'signed-out' | 'offline' | 'failed' };
@@ -46,9 +49,31 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
 
   return {
     /** The form was submitted: these wait for its confirmation (none: nothing waits). */
-    async keep(posting: Posting, answers: NewAnswer[]): Promise<void> {
-      if (answers.length === 0) await deps.store.remove(keyOf(posting)).catch(() => undefined);
-      else await deps.store.set(keyOf(posting), { at: deps.now(), answers }).catch(() => undefined);
+    async keep(posting: Posting, answers: NewAnswer[]): Promise<boolean> {
+      // Ones past their time go first (never asked again, and session storage is small).
+      const keys = await deps.store.keys().catch(() => [] as string[]);
+      for (const key of keys) {
+        if (!key.startsWith('newAnswers:') || key === keyOf(posting)) continue;
+        const kept = (await deps.store.get(key).catch(() => undefined)) as
+          | { at?: unknown }
+          | undefined;
+        if (typeof kept?.at !== 'number' || deps.now() - kept.at > PENDING_MS) {
+          await deps.store.remove(key).catch(() => undefined);
+        }
+      }
+      try {
+        if (answers.length === 0) await deps.store.remove(keyOf(posting));
+        else await deps.store.set(keyOf(posting), { at: deps.now(), answers });
+        return true;
+      } catch {
+        return false;
+      }
+    },
+
+    /** "Don't save": nothing waits for this posting any more. */
+    async forget(posting: Posting): Promise<null> {
+      await deps.store.remove(keyOf(posting)).catch(() => undefined);
+      return null;
     },
 
     /** On the confirmation page: those not saved yet (by `questionKey`, against what is now). */
@@ -98,15 +123,15 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       const { status, body } = res.body;
       if (status !== 200) return { state: 'failed' };
       const result = body as { skipped?: unknown[]; full?: unknown[]; invalid?: unknown[] } | null;
-      const notSaved =
-        (result?.skipped?.length ?? 0) +
-        (result?.full?.length ?? 0) +
-        (result?.invalid?.length ?? 0);
+      const skipped = result?.skipped?.length ?? 0;
+      const full = result?.full?.length ?? 0;
+      const invalid = result?.invalid?.length ?? 0;
       await deps.store.remove(keyOf(posting)).catch(() => undefined);
-      const saved = answers.length - notSaved;
-      return saved === 0 && (result?.full?.length ?? 0) > 0
-        ? { state: 'full' }
-        : { state: 'saved', saved };
+      const saved = answers.length - skipped - full - invalid;
+      if (saved === 0 && full > 0) return { state: 'full' };
+      if (saved === 0 && invalid > 0) return { state: 'failed' };
+      const left = full + invalid;
+      return left > 0 ? { state: 'saved', saved, left } : { state: 'saved', saved };
     },
   };
 }

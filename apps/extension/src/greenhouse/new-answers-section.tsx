@@ -16,10 +16,16 @@ const counted = (forms: { one: string; other: string }, count: number) =>
 export function NewAnswersSection({
   read,
   save,
+  forget,
+  onShown,
   trusted = (event) => event.nativeEvent.isTrusted,
 }: {
   read: () => Promise<NewAnswersState | null>;
   save: (questions: string[]) => Promise<SaveAnswersResult | null>;
+  /** Don't save: nothing waits any more. */
+  forget?: () => void;
+  /** Whether the section is showing (the panel closes on Not now only when it isn't). */
+  onShown?: (shown: boolean) => void;
   trusted?: (event: MouseEvent<HTMLButtonElement>) => boolean;
 }) {
   const id = useId();
@@ -49,7 +55,10 @@ export function NewAnswersSection({
     };
   }, [read, reading]);
 
-  if (hidden || !found || found.state === 'none') return null;
+  const showing = !hidden && found !== null && found.state !== 'none';
+  // biome-ignore lint/correctness/useExhaustiveDependencies: said only when it changes.
+  useEffect(() => onShown?.(showing), [showing]);
+  if (!showing || !found) return null;
   if (found.state !== 'ready') {
     // Couldn't say which are new: said, with Try again (never dropped without a word).
     return (
@@ -97,9 +106,11 @@ export function NewAnswersSection({
       aria-labelledby={`${id}-title`}
     >
       <div className="grid gap-1">
-        <h3 id={`${id}-title`} className="m-0 text-sm font-[650]">
-          {counted(text.title, answers.length)}
-        </h3>
+        {!done && (
+          <h3 id={`${id}-title`} className="m-0 text-sm font-[650]">
+            {counted(text.title, answers.length)}
+          </h3>
+        )}
         {!done && <p className="m-0 text-xs text-muted-foreground">{text.why}</p>}
       </div>
       {!done && (
@@ -138,7 +149,7 @@ export function NewAnswersSection({
         >
           {result.state === 'saved'
             ? result.saved > 0
-              ? counted(text.saved, result.saved)
+              ? `${counted(text.saved, result.saved)}${result.left ? ` ${counted(text.left, result.left)}` : ''}`
               : text.savedNone
             : result.state === 'signed-out'
               ? text.signedOut
@@ -159,7 +170,10 @@ export function NewAnswersSection({
             type="button"
             className={`${quiet} justify-self-center`}
             disabled={busy}
-            onClick={() => setHidden(true)}
+            onClick={() => {
+              setHidden(true);
+              forget?.();
+            }}
           >
             {text.notNow}
           </button>

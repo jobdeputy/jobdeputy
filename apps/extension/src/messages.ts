@@ -72,7 +72,9 @@ export type ContentRequest =
   /** #119, on a confirmation page: which of those are new ("Save N new answers?"). */
   | { type: 'new-answers' }
   /** #119, on a confirmation page: save these (by question; their text is the form's). */
-  | { type: 'save-answers'; questions: string[] };
+  | { type: 'save-answers'; questions: string[] }
+  /** #119, on a confirmation page: Don't save (nothing waits any more). */
+  | { type: 'forget-answers' };
 export type FillDataResponse = ApiResult<FillData> | null;
 
 const CONTENT_TYPES = new Set([
@@ -81,6 +83,7 @@ const CONTENT_TYPES = new Set([
   'application',
   'record-application',
   'new-answers',
+  'forget-answers',
 ]);
 
 /** A string a save could keep (the API's limits; a question as kept, without its marks). */
@@ -126,7 +129,8 @@ export const isConfirmationRequest = (request: ContentRequest) =>
   request.type === 'application' ||
   request.type === 'record-application' ||
   request.type === 'new-answers' ||
-  request.type === 'save-answers';
+  request.type === 'save-answers' ||
+  request.type === 'forget-answers';
 
 /**
  * #54 PR D (decision 0020): what the web app may ask, from the origins in the manifest's

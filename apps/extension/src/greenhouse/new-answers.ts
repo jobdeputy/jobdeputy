@@ -26,10 +26,10 @@ export function collectNewAnswers(form: ParentNode): NewAnswer[] {
     if (field.kind !== 'text' && field.kind !== 'choice') continue;
     const [element] = field.elements;
     if (!element) continue;
-    const question = field.label.trim();
-    // Measured as the API keeps it (without a form's marks).
-    if (!question || cleanQuestion(question).length > QUESTION_MAX) continue;
-    if (!savable({ id: field.key, label: question, kind: field.kind })) continue;
+    // As the API keeps it: without a form's marks ("*", "(optional)"), measured so.
+    const question = cleanQuestion(field.label);
+    if (!question || question.length > QUESTION_MAX) continue;
+    if (!savable({ id: field.key, label: field.label, kind: field.kind })) continue;
     const answer = (
       field.kind === 'choice' ? chosenText(element as HTMLInputElement) : element.value
     ).trim();

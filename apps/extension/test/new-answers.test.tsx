@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '../src/api.ts';
 import { ConfirmPanel } from '../src/greenhouse/confirm.tsx';
@@ -86,6 +86,7 @@ function setup(saved: { question: string }[] = []) {
     now: () => clock,
     store: {
       get: async (key) => store.get(key),
+      keys: async () => [...store.keys()],
       set: async (key, value) => void store.set(key, value),
       remove: async (key) => void store.delete(key),
     },
@@ -229,8 +230,80 @@ describe('Mark as applied and Save answers together (#119)', () => {
         }}
       />,
     );
+    // Both showing first (the answers are read on their own).
+    await screen.findByRole('button', { name: 'Save 1 answer' });
     fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
     expect(screen.queryByRole('button', { name: 'Mark as applied' })).toBeNull();
     expect(screen.getByRole('button', { name: 'Save 1 answer' })).toBeTruthy();
+  });
+
+  it('closes the panel on Not now when there is nothing to save', async () => {
+    render(
+      <ConfirmPanel
+        trusted={() => true}
+        read={async () => ({ state: 'ask', title: 'SRE', companyName: 'Acme' })}
+        record={async () => null}
+        answers={{ read: async () => ({ state: 'none' }), save: async () => null }}
+      />,
+    );
+    const notNow = await screen.findByRole('button', { name: 'Not now' });
+    // The answers' read has answered (none) before the click.
+    await act(async () => {});
+    fireEvent.click(notNow);
+    expect(screen.queryByText(/Mark it as applied/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'JobDeputy' })).toBeTruthy();
+  });
+});
+
+describe('what a save says, and Don’t save (#119)', () => {
+  const ready = {
+    state: 'ready' as const,
+    answers: [
+      { question: 'A?', answer: '1' },
+      { question: 'B?', answer: '2' },
+    ],
+  };
+
+  it('says how many couldn’t be saved, and forgets them on Don’t save', async () => {
+    render(
+      <NewAnswersSection
+        trusted={() => true}
+        read={async () => ready}
+        save={async () => ({ state: 'saved', saved: 1, left: 1 })}
+      />,
+    );
+    fireEvent.click(await screen.findByRole('button', { name: 'Save 2 answers' }));
+    expect(
+      await screen.findByText('Saved 1 answer to your profile. 1 couldn’t be saved.'),
+    ).toBeTruthy();
+    // Done: no question left asking.
+    expect(screen.queryByText('Save 2 new answers to your profile?')).toBeNull();
+    cleanup();
+    const forget = vi.fn();
+    render(<NewAnswersSection read={async () => ready} save={vi.fn()} forget={forget} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Don’t save' }));
+    expect(forget).toHaveBeenCalledTimes(1);
+  });
+
+  it('reports a partial save, and drops answers past their time as it keeps new ones', async () => {
+    const { answers, answer, store, later } = setup();
+    await answers.keep({ companyKey: 'greenhouse:old', postingId: '1' }, [
+      { question: 'Old?', answer: 'x' },
+    ]);
+    later(PENDING_MS + 1);
+    await answers.keep(posting, [
+      { question: 'A?', answer: '1' },
+      { question: 'B?', answer: '2' },
+    ]);
+    expect([...store.keys()]).toEqual(['newAnswers:greenhouse:acme/123']);
+    answer.mockResolvedValueOnce({
+      ok: true,
+      body: { status: 200, body: { skipped: [], full: ['B?'], invalid: [] } },
+    } as never);
+    expect(await answers.save(posting, ['A?', 'B?'])).toEqual({
+      state: 'saved',
+      saved: 1,
+      left: 1,
+    });
   });
 });

@@ -102,6 +102,7 @@ export default defineContentScript({
       read: () => ask({ type: 'new-answers' }) as Promise<NewAnswersState | null>,
       save: (questions: string[]) =>
         ask({ type: 'save-answers', questions }) as Promise<SaveAnswersResult | null>,
+      forget: () => void ask({ type: 'forget-answers' }),
     };
 
     /** #54 PR D: Greenhouse's confirmation page, in the board's own tab: "Mark as applied?". */
@@ -204,7 +205,8 @@ export default defineContentScript({
       (event) => {
         const form = event.target;
         // The person's own submit only: a page's script can't make answers wait to be saved.
-        if (!event.isTrusted) return;
+        // Only Greenhouse's own board has a confirmation page to ask on: an embed keeps nothing.
+        if (!event.isTrusted || embedded) return;
         if (!(form instanceof HTMLFormElement) || on === null || on.startsWith('confirm:')) return;
         if (form !== onForm && form !== findForm()) return;
         void ask({ type: 'form-answers', answers: collectNewAnswers(form) });
