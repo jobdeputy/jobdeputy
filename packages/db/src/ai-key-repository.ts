@@ -280,6 +280,27 @@ export class AiKeyRepository {
     return res.Item as AiKey | undefined;
   }
 
+  /**
+   * #122: only whether a key works (its `status`), never the rest of the item. The MCP server's
+   * role may read this table only as this Query asks (decision 0023): `Select` set to
+   * SPECIFIC_ATTRIBUTES and the projection `status` alone. (A GetItem can't be held to that: one
+   * without a projection returns the whole item whatever the policy's attribute condition says.)
+   */
+  async status(userId: string, provider: AiProvider): Promise<AiKeyStatus | undefined> {
+    const res = await this.client.send(
+      new QueryCommand({
+        TableName: this.tables.aiKeys,
+        KeyConditionExpression: 'userId = :userId AND provider = :provider',
+        ExpressionAttributeValues: { ':userId': userId, ':provider': provider },
+        Select: 'SPECIFIC_ATTRIBUTES',
+        ProjectionExpression: '#status',
+        ExpressionAttributeNames: { '#status': 'status' },
+        ConsistentRead: true,
+      }),
+    );
+    return (res.Items?.[0] as Pick<AiKey, 'status'> | undefined)?.status;
+  }
+
   /** The user's keys, without their ciphertext (at most one per provider). */
   async list(userId: string): Promise<AiKeySummary[]> {
     const res = await this.client.send(

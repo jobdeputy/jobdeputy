@@ -140,6 +140,27 @@ export class AiKeys extends Construct {
     });
   }
 
+  /**
+   * #122 (decision 0023): whether a user's key works, and nothing else of it
+   * (`AiKeyRepository.status`). Only a Query that sets Select to SPECIFIC_ATTRIBUTES
+   * (StringEquals: a request without it is denied) and names no attribute but these. Never a
+   * GetItem: one without a projection returns the whole item whatever an attribute condition says.
+   */
+  grantStatusRead(fn: IFunction): void {
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:Query'],
+        resources: [this.table.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['userId', 'provider', 'status'],
+          },
+          StringEquals: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+        },
+      }),
+    );
+  }
+
   /** T08d: lets a worker decrypt keys, only with the user and provider as encryption context. */
   grantDecrypt(fn: IFunction): void {
     fn.addToRolePolicy(this.kmsStatement('kms:Decrypt'));

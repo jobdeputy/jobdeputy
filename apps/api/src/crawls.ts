@@ -23,6 +23,7 @@ import {
   type AiSource,
   activeLimitMessage,
   aiProvider,
+  type Caller,
   CRAWL_ERRORS,
   type CrawlLimitsConfig,
   callerFromEvent,
@@ -53,6 +54,7 @@ import {
 import { STALLED_MS } from '@jobdeputy/shared/crawl-work';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
+import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { concurrentUpdateProblem } from './errors.js';
 
@@ -144,7 +146,8 @@ export function defaultDeps(): CrawlsDeps {
     now: Date.now,
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     aiDefault: async (userId) => (await aiKeys.getSettings(userId))?.defaultSource ?? 'platform',
-    aiKeyStatus: async (userId, provider) => (await aiKeys.get(userId, provider))?.status,
+    // Its status only: the MCP server (#122) uses these deps and may read nothing else of a key.
+    aiKeyStatus: (userId, provider) => aiKeys.status(userId, provider),
     allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
     ...(TEST_LIST_HOST ? { testListHost: TEST_LIST_HOST } : {}),
   };
@@ -394,10 +397,44 @@ async function platformAllowanceProblem(
   return { ...res, headers: { ...res.headers, 'retry-after': String(seconds) } };
 }
 
+/**
+ * Starts a search from a link (a careers page, a job, a list of roles), with the person's AI
+ * setting unless they chose a model for it, and the audit entry naming the client: the web app,
+ * or (#122) an MCP client on the person's confirmation in it.
+ *
+ * Precondition: a `web` caller comes through `route()`, which refuses every write while the
+ * account is being deleted and applies the caller's tier; an `mcp` caller is checked here, and
+ * its tier applied here. A new direct caller adds its own check (or comes as `mcp`).
+ */
+export async function startCrawl(
+  caller: Pick<Caller, 'userId' | 'tier'>,
+  input: z.infer<typeof createCrawlInput>,
+  client: 'web' | 'mcp',
+  base: CrawlsDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const { userId } = caller;
+  const deps: CrawlsDeps =
+    client === 'mcp' ? { ...base, limits: tieredLimits(base.limits, caller.tier) } : base;
+  if (client === 'mcp') {
+    const blocked = await refuseWritesWhileDeleting(
+      'POST /me/crawls',
+      userId,
+      deps.isBeingDeleted,
+      requestId,
+    );
+    if (blocked) return blocked;
+  }
+  const aiSource = await resolveAiSource(userId, input.aiSource, deps, requestId);
+  if (typeof aiSource === 'object') return aiSource;
+  return submit(userId, input.url, aiSource, client, deps, requestId);
+}
+
 async function submit(
   userId: string,
   rawUrl: string,
   aiSource: AiSource,
+  client: 'web' | 'mcp',
   deps: CrawlsDeps,
   requestId: string,
 ) {
@@ -449,7 +486,8 @@ async function submit(
           summary: list
             ? `List run requested: ${normalizedUrl}`
             : `Crawl requested: ${url.hostname}`,
-          detail: { sourceId },
+          // #122: which client started it (an assistant, on the person's confirmation).
+          detail: { sourceId, client },
         },
         dailyLimit,
         maxActive: config.maxActive,
@@ -555,9 +593,8 @@ export async function route(event: Event, base: CrawlsDeps): Promise<HttpRespons
       if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
       const input = createCrawlInput.safeParse(body);
       if (!input.success) return validationProblem(input.error, requestId);
-      const aiSource = await resolveAiSource(userId, input.data.aiSource, deps, requestId);
-      if (typeof aiSource === 'object') return aiSource;
-      return submit(userId, input.data.url, aiSource, deps, requestId);
+      // Only the web app's tokens reach this route (not in EXTENSION_API_ROUTES).
+      return startCrawl(caller, input.data, 'web', deps, requestId);
     }
     case 'GET /me/crawls': {
       const query = pageQuery.safeParse(event.queryStringParameters ?? {});

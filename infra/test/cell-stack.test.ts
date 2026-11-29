@@ -471,7 +471,7 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server read, change a job’s stage only, and never decrypt (#122, decision 0023)', () => {
+  it('lets the MCP server read, change a stage, start a search, and never decrypt (#122, decision 0023)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
@@ -485,7 +485,8 @@ describe('least privilege (T04)', () => {
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
     // Its writes reach only the stage change's tables (the job, its audit entry, the APPLIED#
-    // usage item, the versions it was applied with), and a document only in `appliedJobIds`.
+    // usage item, the versions it was applied with), a document only in `appliedJobIds`, and
+    // (find_jobs, 0023 amended 2026-11-29) a search's own (the crawl and the page it claims).
     const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))
       .flatMap(
@@ -499,8 +500,10 @@ describe('least privilege (T04)', () => {
     );
     expect([...tables].map((id) => id.replace(/Table[0-9A-F]{8}$/, '')).sort()).toEqual([
       'Audit',
+      'Crawls',
       'Documents',
       'Jobs',
+      'Sources',
       'Usage',
     ]);
     const documentWrite = writes.find((st) =>
@@ -512,16 +515,26 @@ describe('least privilege (T04)', () => {
       },
       StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
     });
-    // Never the person's own AI keys (BYOT): no statement on that table (#122 get_overview).
-    const policies = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([id]) =>
-      id.startsWith('McpApi'),
-    );
+    // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
+    // must set Select (never a GetItem, which a policy can't hold to a projection), never the
+    // encrypted key (0023 amended 2026-11-29: a run started from an assistant uses their key as
+    // the app does; the work itself decrypts it, never this server).
     const aiKeys = Object.keys(t.findResources('AWS::DynamoDB::Table')).find((id) =>
       id.startsWith('AiKeysTable'),
     );
     expect(aiKeys).toBeDefined();
-    expect(policies.length).toBeGreaterThan(0);
-    expect(JSON.stringify(policies)).not.toContain(aiKeys);
+    const onKeys = statements.filter((st) => JSON.stringify(st.Resource).includes(String(aiKeys)));
+    expect(onKeys).toEqual([
+      {
+        Effect: 'Allow',
+        Action: 'dynamodb:Query',
+        Resource: { 'Fn::GetAtt': [aiKeys, 'Arn'] },
+        Condition: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['userId', 'provider', 'status'] },
+          StringEquals: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
+        },
+      },
+    ]);
   });
 
   it('gives each function only the DynamoDB calls it makes', () => {

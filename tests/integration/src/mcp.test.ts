@@ -8,6 +8,7 @@ import {
   stackName,
   stackOutputs,
   type TestUser,
+  waitFor,
 } from './stack.js';
 
 /**
@@ -21,10 +22,12 @@ let api: string;
 let outputs: Record<string, string>;
 let alice: TestUser;
 let bob: TestUser;
+let testSite: string;
 
 beforeAll(async () => {
   outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
+  testSite = outputs.TestSiteUrl ?? '';
   [alice, bob] = await Promise.all([createTestUser(outputs), createTestUser(outputs)]);
 });
 
@@ -97,6 +100,7 @@ describe('the MCP server (#122, deployed)', () => {
 
     const list = await mcp(alice.accessToken, 'tools/list');
     expect(list.body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      'find_jobs',
       'get_overview',
       'get_profile',
       'list_applications',
@@ -206,4 +210,74 @@ describe('the MCP server (#122, deployed)', () => {
       'interviewing',
     );
   });
+
+  it('starts a search with the person’s own key, as the app does (find_jobs)', async () => {
+    // Bob's own key (the dev-only stub provider: no call leaves AWS), and his default.
+    const saved = await callApi(api, 'PUT', 'me/ai-keys/stub', bob.accessToken, {
+      apiKey: `stub-integration-${'z'.repeat(8)}-valid`,
+      modelId: 'stub-model',
+      consent: true,
+    });
+    expect(saved.status).toBe(202);
+    await waitFor(
+      async () => {
+        const res = await callApi(api, 'GET', 'me/ai-keys', bob.accessToken);
+        const key = res.body.keys?.find((k: { provider: string }) => k.provider === 'stub');
+        return key?.status === 'valid' ? key : undefined;
+      },
+      { timeoutMs: 90_000, intervalMs: 2_000 },
+    );
+    const settings = await callApi(api, 'PUT', 'me/ai-settings', bob.accessToken, {
+      defaultSource: 'stub',
+      version: 0,
+    });
+    expect(settings.status).toBe(200);
+
+    const find = async (token: string, args: Record<string, string>) =>
+      (await mcp(token, 'tools/call', { name: 'find_jobs', arguments: args })).body.result;
+    const ended = (crawlId: string) =>
+      waitFor(
+        async () => {
+          const c = await callApi(api, 'GET', `me/crawls/${crawlId}`, bob.accessToken);
+          return ['succeeded', 'failed'].includes(c.body.status) ? c.body : undefined;
+        },
+        { timeoutMs: 120_000 },
+      );
+    // His key named for one search: its status read with the MCP server's own grant (a Query
+    // of `status` alone), so the search starts with it, and runs as any search does.
+    const named = await find(bob.accessToken, {
+      url: new URL('test-site/jobs?page=51', testSite).href,
+      aiSource: 'stub',
+    });
+    expect(named.isError, named.content?.[0]?.text).toBeFalsy();
+    const crawl = JSON.parse(named.content[0].text);
+    expect(crawl).toMatchObject({ status: 'queued', aiSource: 'stub' });
+    await ended(crawl.crawlId);
+    // The audit names the assistant as the client.
+    const audit = await callApi(api, 'GET', 'me/audit?limit=50', bob.accessToken);
+    expect(
+      audit.body.entries.find(
+        (e: { name: string; entity: { id: string } }) =>
+          e.name === 'crawl.requested' && e.entity.id === crawl.crawlId,
+      )?.detail,
+    ).toMatchObject({ client: 'mcp' });
+    // No model named: his default, read with the MCP server's own grants. (One search at a
+    // time on the free plan, so after the first has ended.)
+    const inherited = await find(bob.accessToken, {
+      url: new URL('test-site/jobs?page=53', testSite).href,
+    });
+    expect(inherited.isError, inherited.content?.[0]?.text).toBeFalsy();
+    const second = JSON.parse(inherited.content[0].text);
+    expect(second).toMatchObject({ aiSource: 'stub' });
+    // Ended before the account is deleted (afterAll), so no work runs for a deleted account.
+    await ended(second.crawlId);
+
+    // Alice has no key: naming one is refused, starting nothing.
+    const refused = await find(alice.accessToken, {
+      url: new URL('test-site/jobs?page=52', testSite).href,
+      aiSource: 'stub',
+    });
+    expect(refused.isError).toBe(true);
+    expect(JSON.parse(refused.content[0].text).code).toBe('ai-key-not-usable');
+  }, 480_000);
 });

@@ -62,6 +62,33 @@ sequenceDiagram
   M-->>C: the job's narrow view + "Open in JobDeputy: /applications"<br/>(or the app's refusal: stage-changed, cooling-down, not found)
 ```
 
+## Finding jobs, with the person's own model (#122)
+
+`find_jobs` starts a search from a link (a careers page, a job posting, a list of roles), after the person confirms it. It uses their AI setting, as the app does: their own key if they chose one, otherwise the free model. A model they name for this search must be the free one or a key that works (its status, read alone); their default is taken as it is, and a key that stopped working stops the AI work later with a reason (0009). The server never sees the key itself.
+
+```mermaid
+sequenceDiagram
+  actor P as Person
+  participant C as Claude
+  participant M as MCP Lambda
+  participant DB as DynamoDB
+  participant W as Crawl worker
+  P->>C: "Find me jobs at acme.com/careers"
+  C->>P: Start a JobDeputy search of that page? (the tool isn't read-only)
+  P->>C: Confirm
+  C->>M: tools/call find_jobs {url}
+  M->>M: crawls.startCrawl(client: mcp): the caller's tier,<br/>410 while the account is being deleted
+  alt no aiSource named
+    M->>DB: preferences GetItem AI_SETTINGS: their default, taken as it is (0009)
+  else they name a provider
+    M->>DB: ai-keys Query (Select SPECIFIC_ATTRIBUTES, status only): does that key work?
+  end
+  M->>DB: TransactWrite: crawl PutItem, source claimed, day's count (and a free run when platform),<br/>audit crawl.requested (client mcp)
+  M-->>C: the search (queued, its aiSource) + "Open in JobDeputy: /search"<br/>(or the app's refusal: ai-key-not-usable, daily-limit-reached, …)
+  DB-->>W: the crawl, as for any search: the worker decrypts their key (KMS) and scores
+  C->>M: later: list_matches / get_overview
+```
+
 ## Stored
 
-Nothing new: the tokens live in Claude, the tools read what the app already stores, and `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`).
+Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl, its source, the day's counts, `crawl.requested` with `client` `mcp`).

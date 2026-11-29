@@ -613,8 +613,9 @@ export class CellStack extends Stack {
         ...aiKeys.env,
       },
     });
-    // T08b2: a key chosen for a crawl must exist and not be invalid (its status only).
-    aiKeysTable.grant(crawlsApi.fn, 'dynamodb:GetItem');
+    // T08b2: a key chosen for a crawl must exist and not be invalid (its status only, #122:
+    // the same status-only read as the MCP server's, which shares these deps).
+    aiKeys.grantStatusRead(crawlsApi.fn);
     usersTable.grant(crawlsApi.fn, 'dynamodb:GetItem');
     // Counting (in the request transaction) and reading today's use.
     usageTable.grant(crawlsApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
@@ -1072,6 +1073,9 @@ export class CellStack extends Stack {
       integration: tailoringIntegration,
     });
 
+    // The dev test site's host, whose list pages are lists (#50): the searches API's and the MCP
+    // server's (find_jobs), so a link starts the same search from either.
+    let testListHost: string | undefined;
     if (props.stage === 'dev') {
       // T06b, dev stacks only: fixed public pages for the crawl integration tests, holding
       // and reading no data. Its own API, apart from the product API, so that (1) its
@@ -1101,18 +1105,17 @@ export class CellStack extends Stack {
       });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
       // #50: this test site's list pages are lists (integration tests); no other host is.
-      crawlsApi.fn.addEnvironment(
-        'TEST_LIST_HOST',
-        `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`,
-      );
+      testListHost = `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`;
+      crawlsApi.fn.addEnvironment('TEST_LIST_HOST', testListHost);
     }
 
     // #122 (decision 0023): the MCP server, where people sign in through managed login. Open at
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
     // the web app's or the extension's. Its tools call the app's own routes in-process: reads,
-    // and (#122) one write tool's stage change, whose writes alone are granted below; no KMS
-    // (self-identification is never read) and never the AI-keys table.
+    // and (#122) the write tools' own transactions (a stage change, a search started), whose
+    // writes alone are granted below; of the AI-keys table, a key's status only; no KMS
+    // (self-identification and keys are never read).
     if (auth.mcpClient) {
       // The server's URL: its resource server's identifier and what its metadata advertises,
       // from one value so the two never differ (Cognito matches `resource` exactly).
@@ -1126,11 +1129,13 @@ export class CellStack extends Stack {
             .map((client) => client.userPoolClientId)
             .join(','),
           MCP_RESOURCE: mcpResource,
-          // #122 get_overview: the person's searches (GET /me/crawls). The searches API also
-          // names the sources and AI-keys tables; the MCP server reads neither (no grant here).
+          // #122: the person's searches (get_overview) and starting one (find_jobs), as the
+          // searches API does; of the AI-keys table, a key's status only (granted below).
           CRAWLS_TABLE_NAME: crawlsTable.tableName,
           SOURCES_TABLE_NAME: sourcesTable.tableName,
-          AI_KEYS_TABLE_NAME: aiKeysTable.tableName,
+          // The AI-keys table's name, and on dev the `stub` provider (as the searches API).
+          ...aiKeys.env,
+          ...(testListHost ? { TEST_LIST_HOST: testListHost } : {}),
           // Links to the app's pages in tool answers (none where the stack has no site).
           ...(props.siteOrigin ? { SITE_URL: props.siteOrigin } : {}),
           USER_POOL_ID: auth.userPool.userPoolId,
@@ -1171,6 +1176,17 @@ export class CellStack extends Stack {
           },
         }),
       );
+      // find_jobs: starting a search is the searches API's own transaction (crawls.startCrawl):
+      // the crawl (PutItem; GetItem and UpdateItem to find and end a stale one), the page it
+      // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
+      // its audit entry (PutItem, above).
+      crawlsTable.grant(mcpApi.fn, 'dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
+      // The person's own key (BYOT), decision 0023 amended 2026-11-29: whether it works, and
+      // nothing else of it (the encrypted key never reaches this server). Still no KMS: the work
+      // runs where it always does, and decrypts the key there.
+      aiKeys.grantStatusRead(mcpApi.fn);
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['ssm:GetParameter'],
