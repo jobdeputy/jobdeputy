@@ -57,7 +57,8 @@ export async function startDrafts(
   if (status === 409 && code === 'answers_busy' && typeof activeId === 'string') {
     return { ok: true, state: 'busy', documentId: activeId };
   }
-  // The same, from an API before that code (no code: a validation problem).
+  // A source that names no provider, or an older API (no code: a validation problem): the
+  // setting is what to fix, as for a key.
   if (status === 422 && !code && refusesAiSource(body)) return { ok: false, reason: 'key' };
   const reason = code ? REFUSALS[code] : undefined;
   return {

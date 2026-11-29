@@ -31,11 +31,20 @@ export async function sourceFor(
     // Its status only (#122: the MCP server shares this, and may read nothing else of a key).
     const status = provider ? await deps.keys.status(userId, provider) : undefined;
     if (status === undefined || status === 'invalid') {
-      // `ai-key-not-usable`, as the searches API says it: the app and assistants can point the
-      // person to the AI model page.
+      // `ai-key-not-usable`, worded as the searches API words it, so the app and assistants can
+      // point the person to the AI model page. Only for a real provider: a source that names
+      // none is no key problem (a validation one).
+      if (provider) {
+        return problem(422, 'Key not usable', {
+          detail: `Save a working ${provider} key first, or use the platform model.`,
+          code: 'ai-key-not-usable',
+          errors: [
+            { path: 'aiSource', message: 'Use platform or a provider you saved a working key for' },
+          ],
+          requestId,
+        });
+      }
       return problem(422, 'Validation failed', {
-        // Only for a real provider: a source that names none is no key problem.
-        ...(provider ? { code: 'ai-key-not-usable' } : {}),
         errors: [
           { path: 'aiSource', message: 'Use platform or a provider you saved a working key for' },
         ],

@@ -138,7 +138,7 @@ sequenceDiagram
   A->>DB: the job (open and shown, else 404 / 422 no_jobs), AI setting, default résumé
   A->>DB: the company's versions: the newest ready one made from the default's file as it is now → resumeDocumentId
   A->>DB: TransactWrite: letter queued + audit + MONTH# tailoringRunIds + LETTER#jobId lock
-  A-->>U: 202 {coverLetter: queued} (or 429 tailoring_allowance / 409 cover_letter_busy / 422)
+  A-->>U: 202 {coverLetter: queued} (or 429 tailoring_allowance / 409 cover_letter_busy / 422 model_needed, ai-key-not-usable, no_jobs …)
   Note over DB,W: documents stream → Pipe → queue (as a résumé)
   W->>DB: claim; a kept letter → render it (no model call)
   alt resumeDocumentId still ready
@@ -184,7 +184,7 @@ sequenceDiagram
   A->>DB: AI setting, default résumé, the job (in the list: open and shown?)
   A->>DB: a listed job's company versions: the newest ready one made from the default → resumeDocumentId
   A->>DB: TransactWrite: run queued (questions, the page's posting) + audit + ANSWERS#jobId lock + DAY# answerDrafts + AIWEEK# and MONTH# platformRunIds (platform only)
-  A-->>X: 202 {answerDrafts: queued} (or 429 ai_runs or answer_drafts_daily, with Retry-After / 409 answers_busy / 422 no_resume)
+  A-->>X: 202 {answerDrafts: queued} (or 429 ai_runs or answer_drafts_daily, with Retry-After / 409 answers_busy / 422 no_resume, model_needed, ai-key-not-usable)
   Note over DB,W: documents stream → Pipe → queue (as a résumé)
   W->>DB: claim; the job from the list (open and shown), else the stored posting
   alt resumeDocumentId still ready
