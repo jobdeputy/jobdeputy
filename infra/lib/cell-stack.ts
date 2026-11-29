@@ -42,7 +42,7 @@ import {
   TreatMissingData,
 } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
-import { UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
+import { ResourceServerScope, UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
 import {
   AttributeType,
   BillingMode,
@@ -1096,6 +1096,9 @@ export class CellStack extends Stack {
     // the web app's or the extension's. Its tools call the app's own routes in-process, read-only:
     // only reads are granted here, and no KMS (self-identification is never read).
     if (auth.mcpClient) {
+      // The server's URL: its resource server's identifier and what its metadata advertises,
+      // from one value so the two never differ (Cognito matches `resource` exactly).
+      const mcpResource = `${stage.url}${MCP_PATH.slice(1)}`;
       const mcpApi = new AppFunction(this, 'McpApi', {
         entry: 'apps/api/src/mcp.ts',
         timeout: Duration.seconds(15),
@@ -1104,6 +1107,7 @@ export class CellStack extends Stack {
           MCP_CLIENT_IDS: [auth.mcpClient, ...(auth.testsClient ? [auth.testsClient] : [])]
             .map((client) => client.userPoolClientId)
             .join(','),
+          MCP_RESOURCE: mcpResource,
           USER_POOL_ID: auth.userPool.userPoolId,
           CELL: props.cell,
           VOLUNTARY_KMS_KEY_ARN: cellKeyArn,
@@ -1144,6 +1148,18 @@ export class CellStack extends Stack {
         methods: [HttpMethod.GET],
         integration: mcpIntegration,
         authorizer: open,
+      });
+      // #122: Claude sends the MCP server's URL as `resource` (RFC 8707), and managed login
+      // refuses the code (invalid_grant) unless that URL is one of the pool's resource servers.
+      // Registered, the access token is bound to it (`aud`, checked by the server), refreshes
+      // included. The scope is the server's own and is never given to a client (tested by hand:
+      // Cognito binds the token with openid and email alone).
+      auth.userPool.addResourceServer('McpResourceServer', {
+        identifier: mcpResource,
+        userPoolResourceServerName: 'JobDeputy MCP server',
+        scopes: [
+          new ResourceServerScope({ scopeName: 'mcp', scopeDescription: 'JobDeputy tools' }),
+        ],
       });
       // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
       new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });

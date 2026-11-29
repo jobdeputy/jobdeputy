@@ -56,4 +56,7 @@ Cognito, our only sign-in, supports neither of the first two.
 - **Claude Code:** it needs `--client-id <McpClientId> --callback-port 47823`, unless the plugin carries both.
 - **The two open routes:** each one answers without a token only with the metadata, a 401, or a 405.
 - **Discovery:** Claude must use Cognito's OpenID discovery, because Cognito has no RFC 8414 document. MCP clients on the 2025-11-25 spec try both.
-- **The `resource` parameter (RFC 8707):** Cognito takes it without complaint. The token is still bound to us by its client ID, which only the MCP server accepts.
+- **The `resource` parameter (RFC 8707), amended 2026-11-28 after the first real connect:** Claude sends the MCP server's URL as `resource`. Cognito accepts it at `/oauth2/authorize` but then refuses the code at `/oauth2/token` (`invalid_grant`) unless that URL is one of the pool's **resource servers**, as reproduced against the dev pool. So the stack registers a resource server whose identifier is the MCP URL (`McpResourceServer`, with one scope of its own that no client needs). Cognito then binds the access token to it (`aud` = the MCP URL). Refreshes keep the binding, with or without `resource` (tested by hand, so no hourly sign-in).
+  - **One value:** the stack builds the URL once (`MCP_RESOURCE`) for both the resource server's identifier and what the metadata advertises, so the two can never differ (after a custom API domain, say).
+  - **The server checks `aud`:** a token bound to another resource is refused. One with no `aud` (a client that sends no `resource`) is bound by its client ID alone.
+  - **The scope:** the resource server's own scope (`…/mcp`) is never given to a client, nor listed in `scopes_supported`. Cognito binds tokens without it.

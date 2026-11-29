@@ -19,8 +19,9 @@ sequenceDiagram
   C->>B: open /oauth2/authorize (MCP client ID, PKCE S256, resource)
   B->>L: sign in, or reuse the shared session (0022): no password
   L-->>C: code to claude.ai (or claude.com)/api/mcp/auth_callback, or localhost:47823/callback (Claude Code)
-  C->>L: POST /oauth2/token (code + PKCE verifier)
-  L-->>C: access token (1 h), refresh token (30 days)
+  C->>L: POST /oauth2/token (code + PKCE verifier, resource)
+  Note over L: resource is a registered resource server (the MCP URL), else invalid_grant
+  L-->>C: access token (1 h, aud = the MCP URL), refresh token (30 days)
 ```
 
 ## Each tool call
