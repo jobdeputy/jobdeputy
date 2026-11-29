@@ -40,6 +40,11 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
   const crawl = latest.data ?? null;
   useRenderAtDeadline(crawl);
+  // #121: the large header welcomes a first search only. Decided once, from the first answer
+  // (none run yet), then kept for the visit: no jump while it is read, nor on the first Find jobs.
+  // Compact until then, as on a return visit (the usual case).
+  const [welcome, setWelcome] = useState<boolean>();
+  if (welcome === undefined && latest.isSuccess) setWelcome(latest.data === null);
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro
@@ -47,8 +52,7 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
         eyebrow={searchText.eyebrow}
         title={searchText.title}
         intro={searchText.intro}
-        // #121: the large header welcomes a first search only; with runs, as the other tabs.
-        compact={latest.data !== null}
+        compact={welcome !== true}
       />
       <Section id="find-jobs" icon={<LinkIcon className="size-[22px]" />} title={text.find.title}>
         <div className="mt-6 grid gap-6">

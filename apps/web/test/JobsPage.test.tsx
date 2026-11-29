@@ -769,29 +769,32 @@ describe('how a link went, in words', () => {
 });
 
 describe('the jobs tabs’ headers (#121 slice 6)', () => {
-  it('Matches says its title compact, with no eyebrow; Search, large until a first search', async () => {
+  /** The eyebrow over a page's title: a short line before the h1, in the same header. */
+  const eyebrowOf = (title: string) =>
+    screen.getByRole('heading', { level: 1, name: title }).previousElementSibling?.textContent;
+
+  it('Matches has no eyebrow; Search welcomes a first search, and stays so for the visit', async () => {
     const api = heldApi();
     await renderPage(api);
-    const matches = screen.getByRole('heading', {
-      level: 1,
-      name: 'The best jobs at each company.',
-    });
-    const search = screen.getByRole('heading', {
-      level: 1,
-      name: 'Point your deputy at a company.',
-    });
-    // No eyebrow on Matches: the tab already names it.
-    expect(matches.parentElement?.textContent).not.toMatch(/^Matches/);
-    expect(matches.className).toContain('text-[1.75rem]');
-    // Search, before any run: the large welcome, its eyebrow first.
-    await waitFor(() => expect(search.className).not.toContain('text-[1.75rem]'));
-    expect(search.parentElement?.firstElementChild?.textContent).toBe('Search');
+    // The tab already names Matches.
+    expect(eyebrowOf('The best jobs at each company.')).toBeUndefined();
+    // Search, with no run yet: the large welcome, its eyebrow first.
+    await waitFor(() => expect(eyebrowOf('Point your deputy at a company.')).toBe('Search'));
     // Find jobs says what it takes once (the page's line and the field's hint), not a third time.
     expect(screen.queryByText(/careers page or job board/)).toBeNull();
-    // A first search: Search turns compact, as the other tabs.
+    // A first search: no jump under the pointer; it stays until the next visit.
     type('https://boards.greenhouse.io/acme');
     findJobs();
-    await waitFor(() => expect(search.className).toContain('text-[1.75rem]'));
-    expect(search.parentElement?.textContent).not.toMatch(/^Search/);
+    await waitFor(() => expect(input().value).toBe(''));
+    expect(eyebrowOf('Point your deputy at a company.')).toBe('Search');
+  });
+
+  it('Search is compact on a visit with runs, from the first draw', async () => {
+    const api = heldApi();
+    await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
+    await renderPage(api);
+    expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
+    await screen.findByRole('table', { name: 'Your searches' });
+    expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
   });
 });

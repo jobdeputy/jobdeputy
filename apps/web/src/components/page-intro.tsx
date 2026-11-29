@@ -15,7 +15,8 @@ export function PageIntro({
   compact = false,
 }: {
   id: string;
-  eyebrow: string;
+  /** Not drawn when `compact`. */
+  eyebrow?: string;
   title: string;
   intro: string;
   compact?: boolean;
@@ -26,7 +27,7 @@ export function PageIntro({
   }, []);
   return (
     <div className={compact ? 'grid gap-1' : 'grid gap-2'}>
-      {!compact && (
+      {!compact && eyebrow && (
         <p className="m-0 flex items-center gap-2 text-xs font-[750] tracking-[0.12em] uppercase before:block before:h-[3px] before:w-[13px] before:rounded-full before:bg-green">
           {eyebrow}
         </p>

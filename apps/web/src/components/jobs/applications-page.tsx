@@ -39,7 +39,6 @@ export function ApplicationsPage({ pageSize }: { pageSize?: number | undefined }
           id="applications-title"
           // #121: the tab names the page; the list starts higher.
           compact
-          eyebrow={page.eyebrow}
           title={page.title}
           intro={page.intro}
         />
