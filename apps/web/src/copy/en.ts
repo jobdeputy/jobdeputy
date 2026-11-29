@@ -721,6 +721,8 @@ export const en = {
     intro: 'Keep each one’s stage up to date as you hear back.',
     list: {
       title: 'Your applications',
+      /** #121: a link to an application whose own read failed (not gone): Try again. */
+      linkFailed: 'That application didn’t load.',
       /** #121: in an open job's header, in place of applying (it's done). */
       appliedOn: 'You applied on {date}.',
       loading: 'Loading your applications',

@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ApplicationsPage } from '../src/components/jobs/applications-page.tsx';
 import { ApiError, type ApiMethod } from '../src/lib/api/client.ts';
@@ -651,6 +651,45 @@ describe('a row opens its job (#121 slice 7)', () => {
       </QueryClientProvider>,
     );
     expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
+    expect(window.location.pathname).toBe(`/applications/${id}`);
+  });
+
+  it('keeps a job read on its own open while Applications is read again (round 3)', async () => {
+    const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
+    window.history.replaceState(null, '', `/applications/${byTitle.get(BACKEND)?.jobId}`);
+    const queries = renderPage(api, 1);
+    await screen.findByRole('dialog', { name: BACKEND });
+    // The list read again, held: the job stays open all the while.
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    const read = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'GET' && path.startsWith('/me/applications')) await held;
+      return read(method, path, body);
+    });
+    void queries.refetchQueries({ queryKey: ['applications'] });
+    await waitFor(() => expect(queries.isFetching({ queryKey: ['applications'] })).toBe(1));
+    await new Promise((done) => setTimeout(done, 50));
+    expect(screen.queryByRole('dialog', { name: BACKEND })).not.toBeNull();
+    await act(async () => answer?.());
+    expect(screen.getByRole('dialog', { name: BACKEND })).toBeTruthy();
+  });
+
+  it('keeps the address and says so when a linked job’s own read fails (round 3)', async () => {
+    const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
+    const id = byTitle.get(BACKEND)?.jobId;
+    const read = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'GET' && path === `/me/jobs/${id}`) {
+        throw new ApiError('server', { status: 503 });
+      }
+      return read(method, path, body);
+    });
+    window.history.replaceState(null, '', `/applications/${id}`);
+    renderPage(api, 1);
+    expect(await screen.findByText('That application didn’t load.')).toBeTruthy();
     expect(window.location.pathname).toBe(`/applications/${id}`);
   });
 

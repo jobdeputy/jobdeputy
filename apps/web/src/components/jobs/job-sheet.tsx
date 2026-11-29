@@ -29,6 +29,8 @@ export function JobSheet({
         overlayClassName="bg-ink/16 backdrop-blur-none"
         onOpenAutoFocus={(event) => event.preventDefault()}
         onCloseAutoFocus={onCloseAutoFocus}
+        // Marks a job's pane apart from other sheets (Applications' Change), for focus checks.
+        data-job-sheet=""
       >
         {children}
       </SheetContent>

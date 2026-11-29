@@ -87,7 +87,12 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const inRows = openId === null ? undefined : rows?.find((job) => job.jobId === openId);
   const readFresh = apps.isFetchedAfterMount && !apps.isFetching;
   const missing = openId !== null && rows !== undefined && readFresh && !inRows;
-  const linked = useJob(missing ? openId : null);
+  // Once found missing, the job is read on its own for as long as it is open: a later read of
+  // the list (which hides `missing` while it runs) never closes and reopens it.
+  const [alone, setAlone] = useState<string | null>(null);
+  if (missing && alone !== openId) setAlone(openId);
+  const readsAlone = openId !== null && alone === openId && !inRows;
+  const linked = useJob(readsAlone ? openId : null);
   const linkedJob =
     linked.data && linked.data.status !== 'new' && linked.data.appliedAt ? linked.data : null;
   const open = inRows ?? linkedJob ?? null;
@@ -103,7 +108,11 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   }, [openId]);
   // The address names a job not in Applications (it left elsewhere, or never was): Applications'
   // own address again, so it never opens later unasked and Back never returns to it.
-  const left = missing && (linked.isError || (linked.isSuccess && !linkedJob));
+  // Only when it is known gone (not found, or not applied to): a read that failed otherwise
+  // keeps the address, and says so (`linkFailed`).
+  const notFound = linked.error instanceof ApiError && linked.error.kind === 'not-found';
+  const left = readsAlone && (notFound || (linked.isSuccess && !linkedJob));
+  const linkFailed = readsAlone && linked.isError && !notFound;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the job is found missing; `close` reads the address as it is then.
   useEffect(() => {
     if (left) close();
@@ -279,9 +288,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       aria-labelledby="applications-list-title"
       className="grid gap-5"
       onFocus={(event) => {
-        // Only focus in the page itself: focus in the job's pane or a sheet (portals, their
-        // events still reach here) is theirs to place as they go.
-        lastFocused.current = event.currentTarget.contains(event.target) ? event.target : null;
+        // Not focus in the job's pane (a portal, its events still reach here): the pane places
+        // it as it goes. A Change sheet's is kept (its row may go while it's open).
+        lastFocused.current = event.target.closest('[data-job-sheet]') ? null : event.target;
       }}
     >
       <h2
@@ -305,6 +314,16 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       >
         {failure?.words ?? ''}
       </p>
+      {/* #121: a link to a job whose own read failed (not "gone"): said, the address kept. */}
+      {linkFailed && (
+        <LoadFailed
+          error={linked.error}
+          message={text.linkFailed}
+          retry={text.retry}
+          onRetry={() => void linked.refetch()}
+          retrying={linked.isFetching}
+        />
+      )}
       <p id="applications-said" role="status" className="sr-only">
         {said}
       </p>
