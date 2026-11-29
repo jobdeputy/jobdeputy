@@ -1183,8 +1183,10 @@ describe('startCrawl from an MCP client (#122)', () => {
   it('starts a search as the route does, with the person’s AI setting, the audit naming mcp', async () => {
     const { d, repo } = deps();
     vi.mocked(d.aiDefault).mockResolvedValue('openai');
-    vi.mocked(d.aiKeyStatus).mockResolvedValue('valid');
     const res = await startCrawl(caller, { url: URL_ }, 'mcp', d, 'req-1');
+    // Their default is taken as it is, as in the app (0009): a key that stopped working stops
+    // the AI work later with a reason, never a silent switch to the free model.
+    expect(d.aiKeyStatus).not.toHaveBeenCalled();
     expect(res.statusCode).toBe(202);
     expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({
       userId: 'user-a',
@@ -1195,10 +1197,11 @@ describe('startCrawl from an MCP client (#122)', () => {
     expect(vi.mocked(repo.request).mock.calls[0]?.[0].platformRuns).toBeUndefined();
   });
 
-  it('refuses a key that doesn’t work, starting nothing', async () => {
+  it('takes a key the person names only if it works (its status), refusing one that doesn’t', async () => {
     const { d, repo } = deps();
     vi.mocked(d.aiKeyStatus).mockResolvedValue('invalid');
     const res = await startCrawl(caller, { url: URL_, aiSource: 'openai' }, 'mcp', d, 'req-1');
+    expect(d.aiKeyStatus).toHaveBeenCalledWith('user-a', 'openai');
     expect(res.statusCode).toBe(422);
     expect(repo.request).not.toHaveBeenCalled();
   });

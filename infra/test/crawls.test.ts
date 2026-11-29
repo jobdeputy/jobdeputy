@@ -129,10 +129,12 @@ describe('crawl pipeline (T06b)', () => {
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
     expect(hosts(prod)).toEqual([]);
-    const [host] = hosts(t);
-    expect(hosts(t)).toHaveLength(1);
-    expect(JSON.stringify(host)).toContain('TestSiteApi');
-    expect(JSON.stringify(host)).toContain('.execute-api.');
+    // The searches API's and (#122 find_jobs) the MCP server's: one host, the same for both.
+    const found = hosts(t);
+    expect(found).toHaveLength(2);
+    expect(found[1]).toEqual(found[0]);
+    expect(JSON.stringify(found[0])).toContain('TestSiteApi');
+    expect(JSON.stringify(found[0])).toContain('.execute-api.');
   });
 
   it('gives the crawls API only the calls it makes', () => {
@@ -145,6 +147,8 @@ describe('crawl pipeline (T06b)', () => {
     ]);
     expect(actionsOn(api, 'SourcesTable')).toEqual(['dynamodb:GetItem', 'dynamodb:UpdateItem']);
     expect(actionsOn(api, 'AuditTable')).toEqual(['dynamodb:PutItem']);
+    // #122: a key's status only, a Query that must set Select (AiKeys.grantStatusRead).
+    expect(actionsOn(api, 'AiKeysTable')).toEqual(['dynamodb:Query']);
     expect(api.flatMap((s) => [s.Action].flat()).some((a) => a.startsWith('s3:'))).toBe(false);
   });
 

@@ -236,7 +236,7 @@ describe('the MCP server (#122, deployed)', () => {
     const find = async (token: string, args: Record<string, string>) =>
       (await mcp(token, 'tools/call', { name: 'find_jobs', arguments: args })).body.result;
     const url = new URL('test-site/jobs?page=51', testSite).href;
-    // His setting, read with the MCP server's own grants (a key's status alone).
+    // His default, read with the MCP server's own grants.
     const started = await find(bob.accessToken, { url });
     expect(started.isError, started.content?.[0]?.text).toBeFalsy();
     const crawl = JSON.parse(started.content[0].text);
@@ -244,6 +244,14 @@ describe('the MCP server (#122, deployed)', () => {
     // The same link again while it runs: that search, never a second one.
     const again = JSON.parse((await find(bob.accessToken, { url })).content[0].text);
     expect(again.crawlId).toBe(crawl.crawlId);
+    // His key named for one search: its status read with the MCP server's own grant (a Query
+    // of `status` alone), so the search starts with it.
+    const named = await find(bob.accessToken, {
+      url: new URL('test-site/jobs?page=53', testSite).href,
+      aiSource: 'stub',
+    });
+    expect(named.isError, named.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(named.content[0].text)).toMatchObject({ aiSource: 'stub' });
     // It runs as any search does, and the app shows it.
     await waitFor(
       async () => {
