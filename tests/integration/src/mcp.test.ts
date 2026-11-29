@@ -80,9 +80,12 @@ describe('the MCP server (#122, deployed)', () => {
       'find_jobs',
       'get_overview',
       'get_profile',
+      'get_search',
+      'get_tailoring',
       'list_applications',
       'list_matches',
       'list_resumes',
+      'list_tailorings',
       'set_application_stage',
       'start_tailoring',
     ]);
@@ -231,6 +234,15 @@ describe('the MCP server (#122, deployed)', () => {
     const crawl = JSON.parse(named.content[0].text);
     expect(crawl).toMatchObject({ status: 'queued', aiSource: 'stub' });
     await ended(crawl.crawlId);
+    // Its progress, read from the assistant (get_search): as the app shows it.
+    const progress = (
+      await mcp(bob.accessToken, 'tools/call', {
+        name: 'get_search',
+        arguments: { crawlId: crawl.crawlId },
+      })
+    ).body.result;
+    expect(progress.isError, progress.content?.[0]?.text).toBeFalsy();
+    expect(['succeeded', 'failed']).toContain(JSON.parse(progress.content[0].text).status);
     // The audit names the assistant as the client.
     const audit = await callApi(api, 'GET', 'me/audit?limit=50', bob.accessToken);
     expect(

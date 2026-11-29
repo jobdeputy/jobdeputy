@@ -1,5 +1,6 @@
 import {
   callerFromEvent,
+  crawlId as crawlIdSchema,
   createLogger,
   type HttpResponse,
   type JobStage,
@@ -11,6 +12,7 @@ import {
   MAX_URL_LENGTH,
   problem,
   type Tier,
+  tailoringId as tailoringIdSchema,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
@@ -63,6 +65,8 @@ export interface McpDeps {
   jobs: ApiRoute;
   documents: ApiRoute;
   crawls: ApiRoute;
+  /** #122: the tailoring API's reads (a company's versions, one version with its downloads). */
+  tailoring: ApiRoute;
   /**
    * #122 write tools: a job's stage changed as the app's route does it (`changeStage`), on the
    * person's confirmation in their assistant, the audit naming the client `mcp`.
@@ -104,6 +108,7 @@ const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 const INSTRUCTIONS =
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
+  'After find_jobs or start_tailoring, get_search and get_tailoring show how it went. ' +
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
@@ -274,8 +279,9 @@ function toolsFor(
     routeKey: string,
     query?: Record<string, string>,
     page?: Page,
+    path?: Record<string, string>,
   ): Promise<CallToolResult> =>
-    answer(tool, routeKey, () => api(apiEvent(routeKey, asMcp, requestId, query)), page);
+    answer(tool, routeKey, () => api(apiEvent(routeKey, asMcp, requestId, query, path)), page);
 
   /** A tool's answer from the app's own handling (a route, or a write's function). */
   const answer = async (
@@ -380,6 +386,57 @@ function toolsFor(
       annotations: readOnly,
     },
     () => call('list_resumes', deps.documents, 'GET /me/documents', undefined, 'resumes'),
+  );
+  // #122: seeing what a write tool started (a search, a tailored version), as the app shows it.
+  server.registerTool(
+    'get_search',
+    {
+      title: 'A search’s progress',
+      description:
+        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did.',
+      inputSchema: { crawlId: crawlIdSchema },
+      annotations: readOnly,
+    },
+    ({ crawlId }) =>
+      call('get_search', deps.crawls, 'GET /me/crawls/{crawlId}', undefined, 'search', {
+        crawlId,
+      }),
+  );
+  server.registerTool(
+    'list_tailorings',
+    {
+      title: 'A company’s tailored résumés',
+      description:
+        'The tailored versions of the person’s résumé for one company (`companyKey`, as list_matches shows it), newest first, each with its status and Résumé match, and how many of the month’s free tailored résumés and cover letters they have used.',
+      inputSchema: {
+        companyKey: z
+          .string()
+          .max(MAX_COMPANY_KEY)
+          .describe('The company, as list_matches shows it (its companyKey).'),
+      },
+      annotations: readOnly,
+    },
+    ({ companyKey }) =>
+      call('list_tailorings', deps.tailoring, 'GET /me/tailorings', { companyKey }, 'matches'),
+  );
+  server.registerTool(
+    'get_tailoring',
+    {
+      title: 'A tailored résumé',
+      description:
+        'One tailored version (start_tailoring and list_tailorings give its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are, and call this again for fresh ones.',
+      inputSchema: { documentId: tailoringIdSchema },
+      annotations: readOnly,
+    },
+    ({ documentId }) =>
+      call(
+        'get_tailoring',
+        deps.tailoring,
+        'GET /me/tailorings/{documentId}',
+        undefined,
+        'matches',
+        { documentId },
+      ),
   );
   // #122 write tools (aligned 2026-11-28): each changes only the person's own data, and the
   // assistant asks the person to confirm it first (not read-only). Nothing here applies to a job.
@@ -608,10 +665,12 @@ function apiEvent(
   claims: Record<string, unknown>,
   requestId: string,
   query?: Record<string, string>,
+  path?: Record<string, string>,
 ): APIGatewayProxyEventV2WithJWTAuthorizer {
   return {
     routeKey,
     ...(query ? { queryStringParameters: query } : {}),
+    ...(path ? { pathParameters: path } : {}),
     headers: {},
     requestContext: { requestId, authorizer: { jwt: { claims, scopes: [] } } },
   } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
@@ -670,6 +729,7 @@ function defaultDeps(): McpDeps {
       tailoring.startTailoring(caller, input, tailoringDeps, requestId),
     documents: (event) => documents.route(event, documentsDeps),
     crawls: (event) => crawls.route(event, crawlsDeps),
+    tailoring: (event) => tailoring.route(event, tailoringDeps),
     ...(process.env.SITE_URL ? { site: process.env.SITE_URL } : {}),
     now: () => Date.now(),
   };
