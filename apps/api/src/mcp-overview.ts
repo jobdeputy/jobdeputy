@@ -34,7 +34,7 @@ export const PAGES = {
   applications: '/applications',
   resumes: '/resumes',
   profile: '/profile',
-  /** #197: Settings → AI model, where a person adds their own key (add_ai_key). */
+  /** #197: Settings → AI model, where a person adds their own key (get_ai_key_link). */
   ai: '/settings/ai',
 } as const;
 export type Page = keyof typeof PAGES;

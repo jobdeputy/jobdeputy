@@ -115,7 +115,7 @@ const instructions = (site: string | undefined) =>
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
-  (site ? ': add_ai_key gives the page where the person adds it. ' : '. ') +
+  (pageUrl(site, 'ai') ? ': get_ai_key_link gives the page where the person adds it. ' : '. ') +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
 /**
@@ -462,35 +462,30 @@ function toolsFor(
         { documentId },
       ),
   );
-  // #122 (decided: keys are never typed into an assistant): the page where the person adds one.
-  server.registerTool(
-    'add_ai_key',
-    {
-      title: 'Use your own AI key',
-      description:
-        'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model. Use it when they want their own model, or when a tool said a key is missing or doesn’t work. Never ask for the key itself in the conversation.',
-      annotations: readOnly,
-    },
-    () =>
-      answer(
-        'add_ai_key',
-        'add_ai_key',
-        async () => {
-          const link = pageUrl(deps.site, 'ai');
-          return link
-            ? json(200, {
-                steps:
-                  'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key (the model is filled in; change it only to use another), tick the consent and save. Once the key says Ready, choose it under Your AI model, at the top of the page.',
-              })
-            : problem(404, 'Not available', {
-                detail:
-                  'A key can’t be added from an assistant here yet: this JobDeputy has no web app. Don’t ask for the key in the conversation.',
-                requestId,
-              });
-        },
-        'ai',
-      ),
-  );
+  // #122 (decided: keys are never typed into an assistant): the page where the person adds one,
+  // offered only where there is one (a stack with no web app has none).
+  if (pageUrl(deps.site, 'ai')) {
+    server.registerTool(
+      'get_ai_key_link',
+      {
+        title: 'Use your own AI key',
+        description:
+          'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model. Use it when they want their own model, or when a tool said a key is missing or doesn’t work. It takes no key: never ask for one in the conversation.',
+        annotations: readOnly,
+      },
+      () =>
+        answer(
+          'get_ai_key_link',
+          'get_ai_key_link',
+          async () =>
+            json(200, {
+              steps:
+                'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key (the model is filled in; change it only to use another), tick the consent and save. Once the key says Ready, choose it under Your AI model, at the top of the page.',
+            }),
+          'ai',
+        ),
+    );
+  }
   // #122 write tools (aligned 2026-11-28): each changes only the person's own data, and the
   // assistant asks the person to confirm it first (not read-only). Nothing here applies to a job.
   server.registerTool(
