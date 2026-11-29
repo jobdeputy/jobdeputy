@@ -62,7 +62,8 @@ describe('kmsVoluntaryStore (#53)', () => {
       KeyId: KEY,
       EncryptionContext: { userId: 'u1', purpose: 'voluntary-self-id' },
     });
-    expect(r.save).toHaveBeenCalledWith('u1', expect.any(Uint8Array), 0, audit);
+    // The Profile page's own save: never marked as made from forms (#118).
+    expect(r.save).toHaveBeenCalledWith('u1', expect.any(Uint8Array), 0, audit, false);
     expect(await store.get('u1')).toEqual({ version: 1, ...answers });
     const dec = kms.send.mock.calls[1]?.[0] as DecryptCommand;
     expect(dec.input).toMatchObject({

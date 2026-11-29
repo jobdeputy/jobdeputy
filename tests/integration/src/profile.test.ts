@@ -183,4 +183,48 @@ describe('application answers (#53, deployed)', () => {
     // That only ciphertext is stored is unit-tested (repository + store): the CI role may not
     // read `users`, by design (cicd-stack testDataStatement).
   });
+
+  it('fills in only the details the profile has none of, and keeps the rest as they are (#118)', async () => {
+    // Bob has a profile with a LinkedIn link; Alice's answers above are left alone.
+    const made = await callApi(api, 'PUT', 'me/profile', bob.accessToken, {
+      version: 0,
+      firstName: 'Bob',
+      lastName: 'B',
+      links: { linkedin: 'https://www.linkedin.com/in/bob', other: [] },
+    });
+    expect(made.status).toBe(200);
+    const filled = await callApi(api, 'POST', 'me/profile/fill-ins', bob.accessToken, {
+      preferredName: 'Bobby',
+      links: {
+        linkedin: 'https://www.linkedin.com/in/someone-else',
+        github: 'https://github.com/bob',
+      },
+      pronouns: 'he/him',
+    });
+    expect(filled.status).toBe(200);
+    expect(filled.body).toEqual({
+      saved: ['preferredName', 'links.github', 'pronouns'],
+      kept: ['links.linkedin'],
+      needsProfile: [],
+      failed: [],
+    });
+    const profile = (await callApi(api, 'GET', 'me/profile', bob.accessToken)).body;
+    expect(profile).toMatchObject({
+      preferredName: 'Bobby',
+      links: { linkedin: 'https://www.linkedin.com/in/bob', github: 'https://github.com/bob' },
+    });
+    expect((await callApi(api, 'GET', 'me/applicant', bob.accessToken)).body).toMatchObject({
+      pronouns: 'he/him',
+    });
+    // Self-ID through the deployed KMS store: saved while never saved, then read back.
+    const selfId = await callApi(api, 'POST', 'me/profile/fill-ins', bob.accessToken, {
+      voluntary: { veteran: 'not_protected' },
+    });
+    expect(selfId.body).toMatchObject({ saved: ['voluntary.veteran'] });
+    expect((await callApi(api, 'GET', 'me/voluntary', bob.accessToken)).body).toMatchObject({
+      version: 1,
+      veteran: 'not_protected',
+      gender: 'decline',
+    });
+  });
 });

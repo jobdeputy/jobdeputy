@@ -917,6 +917,7 @@ export class CellStack extends Stack {
     const profileRoutes: [string, HttpMethod[]][] = [
       ['/me/profile', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/profile/skills', [HttpMethod.POST]],
+      ['/me/profile/fill-ins', [HttpMethod.POST]],
       ['/me/applicant', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/voluntary', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/questions', [HttpMethod.GET, HttpMethod.PUT]],

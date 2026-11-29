@@ -16,6 +16,7 @@ import {
   callerFromEvent,
   createLogger,
   createRoleInput,
+  fillInsInput,
   type HttpResponse,
   json,
   MAX_ROLES,
@@ -38,6 +39,7 @@ import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
 import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
+import { fillIn } from './fill-ins.js';
 import { addAnswers, readQuestions, saveQuestions } from './questions.js';
 import { kmsVoluntaryStore, type VoluntaryStore } from './voluntary.js';
 
@@ -211,6 +213,15 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
           ),
         );
         return json(200, view(saved));
+      }
+      // #118: details typed on a form, saved only where the profile has none.
+      case 'POST /me/profile/fill-ins': {
+        const input = body(fillInsInput);
+        if (!input.ok) return input.res;
+        return await fillIn(userId, input.data, {
+          ...deps,
+          email: () => deps.emailOf(caller.username),
+        });
       }
       // #119: never logged, audited only by how many.
       case 'GET /me/questions':

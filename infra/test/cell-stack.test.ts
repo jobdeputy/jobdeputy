@@ -548,7 +548,12 @@ describe('HTTP API (T04)', () => {
     // Each write is a decision of its own. PR D's one records an application (the API takes only
     // EXTENSION_STAGE_CHANGE from an extension token). #119's adds new answers only (aligned
     // 2026-11-28: "Save N new answers", never a change or delete).
-    const writes: string[] = ['PUT /me/jobs/{jobId}/stage', 'POST /me/questions/answers'];
+    // #118's adds details only where the profile has none (aligned 2026-11-28).
+    const writes: string[] = [
+      'PUT /me/jobs/{jobId}/stage',
+      'POST /me/questions/answers',
+      'POST /me/profile/fill-ins',
+    ];
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });
 
@@ -599,6 +604,7 @@ describe('HTTP API (T04)', () => {
       'POST /me/cover-letters',
       'POST /me/crawls',
       'POST /me/documents',
+      'POST /me/profile/fill-ins',
       'POST /me/profile/skills',
       'POST /me/questions/answers',
       'POST /me/roles',

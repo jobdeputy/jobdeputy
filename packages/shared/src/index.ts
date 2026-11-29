@@ -6,6 +6,7 @@ export * from './company-rank.js';
 export * from './cover-letter.js';
 export * from './crawl.js';
 export * from './documents.js';
+export * from './fill-ins.js';
 export * from './http.js';
 export * from './lists.js';
 export * from './logger.js';

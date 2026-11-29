@@ -348,8 +348,9 @@ describe('what a save says, and Don’t save (#119)', () => {
         }}
       />,
     );
+    // Both parts showing first (each is read on its own).
     await screen.findByRole('button', { name: 'Save 1 answer' });
-    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
     fireEvent.click(screen.getByRole('button', { name: 'Don’t save' }));
     expect(await screen.findByRole('button', { name: 'JobDeputy' })).toBeTruthy();
   });
