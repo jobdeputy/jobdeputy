@@ -53,16 +53,21 @@ export interface Education {
   degree?: string;
   field?: string;
 }
+const educationEntry = z.object({
+  school: z.string().trim().min(1).max(160),
+  degree: z.string().trim().min(1).max(160).optional().catch(undefined),
+  field: z.string().trim().min(1).max(160).optional().catch(undefined),
+});
+/** Read entry by entry: one this build can't read drops only itself (at most 6 kept). */
 const educationList = z.object({
-  education: z
-    .array(
-      z.object({
-        school: z.string().trim().min(1).max(160),
-        degree: z.string().trim().min(1).max(160).optional().catch(undefined),
-        field: z.string().trim().min(1).max(160).optional().catch(undefined),
-      }),
-    )
-    .max(6),
+  education: z.array(z.unknown()).transform((entries) =>
+    entries
+      .flatMap((entry) => {
+        const one = educationEntry.safeParse(entry);
+        return one.success ? [one.data] : [];
+      })
+      .slice(0, 6),
+  ),
 });
 
 // Read defensively: an odd shape counts as not there (or unread), never as a crash. Unknown
@@ -301,7 +306,8 @@ export async function readFillData(
   if (saved119 === FAILED || saved119.dropped) unread.push('questions');
   if (resume === FAILED) unread.push('resume');
   if (letterFile === FAILED) unread.push('cover-letter');
-  if (education === FAILED) unread.push('education');
+  // Education unread too when the résumés couldn't be listed (its default's education unknown).
+  if (education === FAILED || docs === FAILED) unread.push('education');
   return {
     ok: true,
     body: {

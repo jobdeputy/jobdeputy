@@ -1,5 +1,5 @@
 import type { Education } from '../fill/data.ts';
-import { choose, chosenText, hasChoice, optionsOf, typeSearch } from './dom.ts';
+import { choose, chosenText, controlOf, hasChoice, optionsOf, typeSearch } from './dom.ts';
 
 /**
  * #159: Greenhouse's own education rows (School, Degree, Discipline; "Add another"), filled from
@@ -70,7 +70,18 @@ export function schoolMatch(school: string, options: string[]): number | 'tie' |
   });
   const fits = scored.filter((s) => s.ok).sort((a, b) => a.extra - b.extra);
   if (fits.length === 0) return 'none';
-  if (fits.length > 1 && fits[0]?.extra === fits[1]?.extra) return 'tie';
+  if (fits.length > 1 && fits[0]?.extra === fits[1]?.extra) {
+    // A campus in brackets ("University of California (Berkeley)") breaks the tie.
+    const campus = wordsOf(
+      (school.match(/\(([^)]*)\)/g) ?? []).map((m) => m.slice(1, -1)).join(' '),
+    );
+    const best = fits.filter((f) => f.extra === fits[0]?.extra);
+    const named =
+      campus.length > 0
+        ? best.filter((f) => campus.every((word) => wordsOf(options[f.index] ?? '').includes(word)))
+        : [];
+    return named.length === 1 && named[0] ? named[0].index : 'tie';
+  }
   return fits[0]?.index ?? 'none';
 }
 
@@ -138,9 +149,13 @@ export function pickDiscipline(field: string | undefined, options: string[]): nu
   // "Computer Science and Engineering": one of its joined parts, when that is an option exactly
   // (never "Biomedical Engineering" → "Engineering": a part of a name is a different field).
   const parts = field.split(/\s+(?:and|&)\s+|\s*,\s*/i).map((part) => wordsOf(part).join(' '));
-  for (const part of parts.length > 1 ? parts : []) {
-    const index = named.indexOf(part);
-    if (part !== '' && index !== -1 && named[index] !== 'other') return index;
+  // Only when every part is a field of its own ("Computer Science and Engineering"); never
+  // "Electrical and Computer Engineering" → "Computer Engineering" (a different field).
+  if (
+    parts.length > 1 &&
+    parts.every((part) => part !== '' && part !== 'other' && named.includes(part))
+  ) {
+    return named.indexOf(parts[0] ?? '');
   }
   // Abbreviations résumés use, to the list's own name when it has it.
   const spelled = ABBREVIATIONS[want];
@@ -223,9 +238,10 @@ async function searchFor(
         (listbox ? combobox.ownerDocument.getElementById(listbox) : null)?.closest(
           '[class*="menu"]',
         ) ?? combobox.ownerDocument;
-      if (menu.querySelector('[class*="loading-indicator"], [class*="menu-notice--loading"]')) {
-        return null;
-      }
+      // react-select draws its loading indicator in the control, and keeps the last options
+      // showing while it loads.
+      const loading = '[class*="loading-indicator"], [class*="menu-notice--loading"]';
+      if (menu.querySelector(loading) || controlOf(combobox)?.querySelector(loading)) return null;
       const options = optionsOf(combobox).map((o) => o.textContent?.trim() ?? '');
       if (options.length > 0) return options;
       return menu.querySelector('[class*="menu-notice--no-options"]') ? ([] as string[]) : null;
@@ -234,6 +250,18 @@ async function searchFor(
   );
   return answer ?? 'timeout';
 }
+
+/** Words in many schools' names: never what tells one school from another. */
+const COMMON = new Set([
+  'university',
+  'college',
+  'institute',
+  'school',
+  'technology',
+  'state',
+  'national',
+  'international',
+]);
 
 /** How long a search is given to show its own answer before it's read. */
 const SETTLE_MS = 150;
@@ -247,9 +275,14 @@ async function chooseSchool(
   combobox: HTMLInputElement,
   school: string,
   ms: number,
+  deadline: number,
 ): Promise<boolean> {
   let unsure = false;
   for (const term of schoolSearches(school)) {
+    if (Date.now() > deadline) {
+      unsure = true;
+      break;
+    }
     const options = await searchFor(combobox, term, ms);
     // Slow: the rest would be too; the person chooses.
     if (options === 'timeout') {
@@ -259,6 +292,20 @@ async function chooseSchool(
     const match = schoolMatch(school, options);
     if (typeof match === 'number') return choose(combobox, (now) => pickSchool(school, now), ms);
     if (options.length > 0) unsure = true;
+  }
+  // A nickname or abbreviation ("UT Dallas", "Georgia Tech", "MIT"): the list may have the school
+  // spelled out. Its most distinctive word finding anything leaves the row for the person.
+  if (!unsure) {
+    const distinctive = wordsOf(school)
+      .filter((word) => word.length >= 5 && !COMMON.has(word))
+      .sort((a, b) => b.length - a.length)[0];
+    const abbreviated = /\b[A-Z]{2,}\b/.test(school) || wordsOf(school).length <= 2;
+    if (distinctive && Date.now() <= deadline) {
+      const found = await searchFor(combobox, distinctive, ms);
+      if (found === 'timeout' || found.length > 0) unsure = true;
+    } else if (abbreviated) {
+      unsure = true;
+    }
   }
   if (!unsure) {
     const other = await searchFor(combobox, 'Other', ms);
@@ -292,20 +339,26 @@ export async function fillEducation(
   const first = rowField(form, 'school', 0);
   const view = first?.ownerDocument.defaultView;
   if (!first || !view) return filled;
-  // Schools the person chose themselves: never placed again.
+  // Rows the person started (any of school, degree, discipline chosen) are theirs, and the schools
+  // they chose anywhere are never placed again.
   const theirs: string[] = [];
+  const started = new Set<number>();
+  for (let row = 0; rowField(form, 'school', row); row++) {
+    const fields = (['school', 'degree', 'discipline'] as const).map((name) =>
+      rowField(form, name, row),
+    );
+    if (fields.some((field) => field && hasChoice(field))) started.add(row);
+    const chosen = fields[0] ? chosenText(fields[0]) : '';
+    if (chosen) theirs.push(chosen);
+  }
   const deadline = Date.now() + EDUCATION_BUDGET_MS;
   let row = 0;
   for (const entry of education) {
     if (Date.now() > deadline) break;
-    // The next empty row (the person's own rows kept), added when there is none.
-    let school = rowField(form, 'school', row);
-    while (school && hasChoice(school)) {
-      theirs.push(chosenText(school));
-      row += 1;
-      school = rowField(form, 'school', row);
-    }
     if (theirs.some((chosen) => schoolMatch(entry.school, [chosen]) === 0)) continue;
+    // The next row nobody started, added when there is none.
+    while (started.has(row)) row += 1;
+    let school = rowField(form, 'school', row);
     if (!school) {
       const add = addAnother(form);
       if (!add) break;
@@ -316,17 +369,19 @@ export async function fillEducation(
     }
     const here = row;
     row += 1;
-    if (await chooseSchool(school, entry.school, waitMs)) filled.push('School');
+    // "School", or "School 2" for a later row: the panel's list says which.
+    const label = (name: string) => (here === 0 ? name : `${name} ${here + 1}`);
+    if (await chooseSchool(school, entry.school, waitMs, deadline)) filled.push(label('School'));
     const degree = rowField(form, 'degree', here);
     if (degree && !hasChoice(degree)) {
       if (await choose(degree, (options) => pickDegree(entry.degree, options), waitMs)) {
-        filled.push('Degree');
+        filled.push(label('Degree'));
       }
     }
     const discipline = rowField(form, 'discipline', here);
     if (discipline && !hasChoice(discipline)) {
       if (await choose(discipline, (options) => pickDiscipline(entry.field, options), waitMs)) {
-        filled.push('Discipline');
+        filled.push(label('Discipline'));
       }
     }
   }

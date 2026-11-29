@@ -36,6 +36,8 @@ const DISCIPLINES = [
 ];
 /** Schools as Greenhouse names them; its search matches one unbroken piece of the name. */
 const SCHOOLS = [
+  'University of California - Berkeley',
+  'University of California - Davis',
   'University of Texas - Arlington',
   'University of Texas - Austin',
   'University of Texas - Dallas',
@@ -67,12 +69,16 @@ describe('school, degree and discipline matching (#159)', () => {
   });
 
   it('picks the school whose words are the résumé’s, never a near one', () => {
-    const texas = SCHOOLS.slice(0, 4);
+    const texas = SCHOOLS.filter((school) => school.includes('Texas'));
     expect(texas[pickSchool('University of Texas at Dallas', texas) ?? -1]).toBe(
       'University of Texas - Dallas',
     );
     expect(pickSchool('University of Texas', texas)).toBeNull();
     expect(SCHOOLS[pickSchool('IIT Bombay', SCHOOLS) ?? -1]).toBeUndefined();
+    // A campus in brackets breaks a tie.
+    expect(SCHOOLS[pickSchool('University of California (Berkeley)', SCHOOLS) ?? -1]).toBe(
+      'University of California - Berkeley',
+    );
     expect(SCHOOLS[pickSchool('Indian Institute of Technology, Bombay', SCHOOLS) ?? -1]).toBe(
       'Indian Institute of Technology Bombay (IITB)',
     );
@@ -100,7 +106,7 @@ describe('school, degree and discipline matching (#159)', () => {
     expect(pick('')).toBeNull();
   });
 
-  it('reads a field: the same words, else the longest inside it, else Other', () => {
+  it('reads a field: the same words, a joined field’s first part, an abbreviation, else left', () => {
     const pick = (field: string) => DISCIPLINES[pickDiscipline(field, DISCIPLINES) ?? -1] ?? null;
     expect(pick('Computer Science')).toBe('Computer Science');
     expect(pick('Computer Science and Engineering')).toBe('Computer Science');
@@ -110,6 +116,15 @@ describe('school, degree and discipline matching (#159)', () => {
     // A part of a name is a different field: left.
     expect(pick('Biomedical Engineering')).toBeNull();
     expect(pick('Applied Mathematics')).toBeNull();
+    // Only when every joined part is a field of its own.
+    expect(
+      ['Computer Engineering', 'Computer Science'][
+        pickDiscipline('Electrical and Computer Engineering', [
+          'Computer Engineering',
+          'Computer Science',
+        ]) ?? -1
+      ] ?? null,
+    ).toBeNull();
     expect(pickDiscipline(undefined, DISCIPLINES)).toBeNull();
   });
 });
@@ -277,5 +292,29 @@ describe('filling the education rows (#159)', () => {
     // No education "Add another": the second entry waits; employment's button is never clicked.
     expect(document.getElementById('school--1')).toBeNull();
     expect(document.getElementById('company-name--1')).toBeNull();
+  }, 30_000);
+
+  it('leaves a nickname the list has spelled out, never Other (review round 3)', async () => {
+    render(<Education />);
+    // "Dallas" finds "University of Texas - Dallas": the list may have it, so the person chooses.
+    await fillEducation(document, [{ school: 'UT Dallas' }], LOADED_MS);
+    expect(shown('school--0')).toBe('');
+  }, 30_000);
+
+  it('keeps rows the person started, and numbers later rows in the report', async () => {
+    render(<Education />);
+    // The person chose a Degree in row 0 only: that row is theirs.
+    const degree0 = document.getElementById('degree--0') as HTMLInputElement;
+    const { choose } = await import('../src/greenhouse/dom.ts');
+    await choose(degree0, (options) => options.indexOf("Master's Degree"), LOADED_MS);
+    const filled = await fillEducation(
+      document,
+      [{ school: 'University of Texas at Dallas', degree: 'BS' }],
+      LOADED_MS,
+    );
+    expect(shown('school--0')).toBe('');
+    expect(shown('degree--0')).toBe("Master's Degree");
+    expect(shown('school--1')).toBe('University of Texas - Dallas');
+    expect(filled).toContain('School 2');
   }, 30_000);
 });

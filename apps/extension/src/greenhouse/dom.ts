@@ -90,7 +90,8 @@ export function chosenText(combobox: HTMLInputElement): string {
   return single?.textContent?.trim() ?? '';
 }
 
-function controlOf(combobox: HTMLInputElement): Element | null {
+/** The react-select control around a combobox (its value, its loading indicator). */
+export function controlOf(combobox: HTMLInputElement): Element | null {
   return combobox.closest('[class*="control"]') ?? combobox.parentElement?.parentElement ?? null;
 }
 
