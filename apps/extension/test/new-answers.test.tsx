@@ -394,6 +394,13 @@ describe('profile details from a form (#118)', () => {
       field: 'willingToRelocate',
       value: true,
     });
+    // #159: relocating to an unnamed office is still the general willingness.
+    expect(
+      profileDetailOf(q('question_8', 'Are you open to relocating to one of our offices?'), 'Yes'),
+    ).toEqual({
+      field: 'willingToRelocate',
+      value: true,
+    });
     expect(
       profileDetailOf(q('question_3', 'Are you willing to relocate?'), 'Yes, to Austin'),
     ).toBeNull();
