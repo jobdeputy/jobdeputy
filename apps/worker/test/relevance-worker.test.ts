@@ -216,7 +216,7 @@ describe('relevance worker: a run', () => {
           score: 90,
           bestRoleId: 'role-backend',
           reasons: ['why'],
-          promptVersion: 'relevance@v2',
+          promptVersion: 'relevance@v3',
           scoredAt: NOW.toISOString(),
         }),
       },

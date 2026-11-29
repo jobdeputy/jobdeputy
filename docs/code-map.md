@@ -191,6 +191,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `llm/src/prompt.ts`, `llm/src/grounding.ts` | data blocks and the rules against prompt injection; keep only the IDs we sent (0010) |
 | `llm/src/stub-model.ts` | `@jobdeputy/llm/testing`: scripted model for unit and integration tests |
 | `llm/src/tasks/smoke.ts`, `llm/src/tasks/index.ts` | the fixed check Nightly and the eval run against the real model; `TASKS`, every task with a sample input |
+| `llm/src/posting-excerpt.ts` | #172 `postingExcerpt`: a posting cut to a budget with its requirements first, then its wishes, the rest in order, and boilerplate (salary, benefits) last |
 | `llm/src/tasks/relevance.ts` | T08d: the `relevance` task (score 0–100, best role, reasons) and `scoreRelevance` (batches of 10, one follow-up, at most 6 task calls); #170 `unbackedNames`: reasons crediting a skill only the job names are dropped |
 | `llm/src/tasks/tailoring-stub.ts` | #51: dev stacks only: the `stub` provider's fixed answers for structure, keywords, tailoring, and (PR D) the cover letter (integration tests) |
 | `llm/src/tasks/relevance-stub.ts` | T08d: dev stacks only: the `stub` provider's fixed relevance answers, for integration tests |
