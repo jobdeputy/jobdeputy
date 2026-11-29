@@ -25,8 +25,9 @@ export type Auth = {
   accessToken(): Promise<string | null>;
   /**
    * #153: the signed-in person's tier as their token says (the Cognito group `premium`), for
-   * showing only: the API holds every limit itself. `free` when nobody is signed in or it can't
-   * be read. A change of group shows once the token is next refreshed (an hour at most).
+   * showing only: the API holds every limit itself. `free` when nobody is signed in; fails
+   * `offline` when the token can't be read now. A change of group shows once the token is next
+   * refreshed (an hour at most).
    */
   tier(): Promise<Tier>;
   /**

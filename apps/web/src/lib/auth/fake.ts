@@ -55,9 +55,7 @@ export function createFakeAuth({
     },
     async tier() {
       // The test build turns it on with `fake:premium` = '1' in its storage (screenshots, e2e).
-      return (premium || storage.getItem('fake:premium') === '1') && read(SESSION_KEY)
-        ? 'premium'
-        : 'free';
+      return (premium || read('fake:premium') === '1') && read(SESSION_KEY) ? 'premium' : 'free';
     },
     async signIn(mode) {
       await settle();

@@ -277,7 +277,7 @@ describe('amplifyAuth', () => {
     await expect(auth.currentUser()).resolves.toBeNull();
   });
 
-  it('reads the tier from the access token’s groups, free whenever it can’t (#153)', async () => {
+  it('reads the tier from the access token’s groups, and says when it can’t read it now (#153)', async () => {
     const auth = await load();
     // Nobody signed in: free, and Amplify need not load.
     await expect(auth.tier()).resolves.toBe('free');
@@ -292,8 +292,14 @@ describe('amplifyAuth', () => {
     await expect(auth.tier()).resolves.toBe('free');
     amplify.fetchAuthSession.mockResolvedValue({ tokens: undefined });
     await expect(auth.tier()).resolves.toBe('free');
+    // A connection problem says so (the badge asks again), never a free tier it didn't read.
     amplify.fetchAuthSession.mockRejectedValue(
       Object.assign(new Error('x'), { name: 'NetworkError' }),
+    );
+    await expect(auth.tier()).rejects.toMatchObject({ kind: 'offline' });
+    // A session Cognito ended for good is nobody's tier.
+    amplify.fetchAuthSession.mockRejectedValue(
+      Object.assign(new Error('x'), { name: 'NotAuthorizedException' }),
     );
     await expect(auth.tier()).resolves.toBe('free');
   });

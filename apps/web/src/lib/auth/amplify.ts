@@ -144,9 +144,13 @@ export const amplifyAuth: Auth = {
       const session = await within(configure().then(({ fetchAuthSession }) => fetchAuthSession()));
       const groups = groupsFromClaim(session.tokens?.accessToken.payload['cognito:groups']);
       return groups.includes(PREMIUM_GROUP) ? 'premium' : 'free';
-    } catch {
-      // Only for showing: a token that can't be read now shows the free tier, never an error.
-      return 'free';
+    } catch (error) {
+      // A session gone for good is nobody's tier; anything else may read on another try (the
+      // badge asks again, never caching a free tier it didn't read).
+      const name = (error as { name?: string } | null)?.name ?? '';
+      if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession())
+        return 'free';
+      throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
     }
   },
   async signIn(mode: SignInMode) {

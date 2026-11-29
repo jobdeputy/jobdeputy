@@ -24,7 +24,7 @@ export function BrandMark({ below }: { below?: ReactNode } = {}) {
         <span className="hidden text-[0.53125rem] font-[680] tracking-[0.075em] text-muted-foreground uppercase md:block">
           {copy.shell.tagline}
         </span>
-        {below && <span className="flex md:hidden">{below}</span>}
+        {below && <span className="flex empty:hidden md:hidden">{below}</span>}
       </span>
     </>
   );
