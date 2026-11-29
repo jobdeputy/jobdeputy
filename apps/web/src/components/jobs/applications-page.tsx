@@ -28,6 +28,7 @@ import {
   type JobSummary,
   stageGone,
   useApplications,
+  useJob,
 } from '@/lib/api/jobs.ts';
 import { followLink, leave as leaveTo, navigate, usePath } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
@@ -79,9 +80,17 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   const { isFetchingNextPage, hasNextPage } = apps;
   // #121: a row opens its job over the table, at its own address (`/applications/<jobId>`): the
   // same pane as in Matches, to reach the posting and the résumé and letter. A job not among the
-  // rows read (a link to an older one) just shows Applications.
+  // rows (an older one, past the pages read) is read on its own, once Applications has been read
+  // fresh (a list kept from before may just not have it yet); one not applied to just shows
+  // Applications.
   const openId = jobAt(usePath());
-  const open = (openId !== null && rows?.find((job) => job.jobId === openId)) || null;
+  const inRows = openId === null ? undefined : rows?.find((job) => job.jobId === openId);
+  const readFresh = apps.isFetchedAfterMount && !apps.isFetching;
+  const missing = openId !== null && rows !== undefined && readFresh && !inRows;
+  const linked = useJob(missing ? openId : null);
+  const linkedJob =
+    linked.data && linked.data.status !== 'new' && linked.data.appliedAt ? linked.data : null;
+  const open = inRows ?? linkedJob ?? null;
   // The job open as last seen: shown while its sheet slides out (the address has moved on).
   const [lastOpen, setLastOpen] = useState<JobSummary | null>(null);
   if (open && open !== lastOpen) setLastOpen(open);
@@ -92,10 +101,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   useEffect(() => {
     if (closed.current !== openId) closed.current = null;
   }, [openId]);
-  // The address names a job not among the rows read (it left Applications elsewhere, or a link
-  // to an older one): Applications' own address again, so the job never opens later unasked
-  // (More applications) and Back never returns to it.
-  const left = openId !== null && rows !== undefined && !open;
+  // The address names a job not in Applications (it left elsewhere, or never was): Applications'
+  // own address again, so it never opens later unasked and Back never returns to it.
+  const left = missing && (linked.isError || (linked.isSuccess && !linkedJob));
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the job is found missing; `close` reads the address as it is then.
   useEffect(() => {
     if (left) close();
@@ -165,13 +173,14 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   // What had the focus in the list: if a read again leaves it out, the heading takes it.
   const lastFocused = useRef<HTMLElement | null>(null);
   useEffect(() => {
-    if (!rows) return;
+    // Not while an open job is found missing: its pane's close places the focus.
+    if (!rows || left) return;
     const was = lastFocused.current;
     if (was && !was.isConnected && document.activeElement === document.body) {
       lastFocused.current = null;
       heading.current?.focus();
     }
-  }, [rows]);
+  }, [rows, left]);
   function named(job: JobSummary) {
     return { title: job.title, company: companyName(job) };
   }
@@ -270,9 +279,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       aria-labelledby="applications-list-title"
       className="grid gap-5"
       onFocus={(event) => {
-        // Only focus in the page itself: focus in the job's pane (a portal, its events still
-        // reach here) is the pane's, and `focusAfterClose` places it once it goes.
-        if (event.currentTarget.contains(event.target)) lastFocused.current = event.target;
+        // Only focus in the page itself: focus in the job's pane or a sheet (portals, their
+        // events still reach here) is theirs to place as they go.
+        lastFocused.current = event.currentTarget.contains(event.target) ? event.target : null;
       }}
     >
       <h2

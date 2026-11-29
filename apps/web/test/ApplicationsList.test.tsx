@@ -605,6 +605,11 @@ describe('a row opens its job (#121 slice 7)', () => {
     expect(await pane.findByRole('region', { name: 'Your résumé for Acme' })).toBeTruthy();
     expect(pane.getByRole('region', { name: 'Cover letter' })).toBeTruthy();
     expect(pane.getByText('Back to Applications')).toBeTruthy();
+    // The posting, from its pane (the row no longer links to it).
+    const posting = await pane.findByRole('link', { name: /^Open the posting/ });
+    expect(posting.getAttribute('href')).toBe('https://boards.greenhouse.io/acme/jobs/1');
+    expect(posting.getAttribute('target')).toBe('_blank');
+    expect(posting.getAttribute('rel')).toBe('noopener noreferrer');
     fireEvent.click(pane.getByRole('button', { name: /Close/ }));
     await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     expect(window.location.pathname).toBe('/applications');
@@ -616,6 +621,37 @@ describe('a row opens its job (#121 slice 7)', () => {
     window.history.replaceState(null, '', `/applications/${byTitle.get(BACKEND)?.jobId}`);
     renderPage(api);
     expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
+  });
+
+  it('opens a job older than the pages read, from a link (read on its own)', async () => {
+    const { api, byTitle } = await setUp([BACKEND, PLATFORM]);
+    // Backend was applied to first: with one job a page, it isn't among the rows read.
+    window.history.replaceState(null, '', `/applications/${byTitle.get(BACKEND)?.jobId}`);
+    renderPage(api, 1);
+    await screen.findByRole('button', { name: PLATFORM });
+    expect(screen.queryByRole('button', { name: BACKEND })).toBeNull();
+    const pane = within(await screen.findByRole('dialog', { name: BACKEND }));
+    expect(pane.getByText('You applied on Nov 25, 2026.')).toBeTruthy();
+  });
+
+  it('a link to a job applied to since Applications was read waits for the fresh list (round 2)', async () => {
+    const { api, byTitle } = await setUp([PLATFORM]);
+    const queries = renderPage(api);
+    await screen.findByRole('button', { name: PLATFORM });
+    cleanup();
+    // Applied to meanwhile (in Matches); the list kept from before doesn't have it.
+    const id = byTitle.get(BACKEND)?.jobId;
+    await api.request('PUT', `/me/jobs/${id}/stage`, { stage: 'applied', from: 'new' });
+    window.history.replaceState(null, '', `/applications/${id}`);
+    render(
+      <QueryClientProvider client={queries}>
+        <ApiContext.Provider value={api}>
+          <ApplicationsPage />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
+    expect(window.location.pathname).toBe(`/applications/${id}`);
   });
 
   it('just shows Applications for a link to a job not among them, at its own address', async () => {
