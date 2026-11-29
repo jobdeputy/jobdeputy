@@ -471,7 +471,8 @@ export const en = {
       /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
       download: 'Download',
       /** The menu's name: the visible word first, then what it saves. */
-      downloadName: 'Download the résumé',
+      /** Read after Download (not shown), naming it apart from the letter's. */
+      downloadOf: 'the résumé',
       pdf: 'PDF',
       docx: 'DOCX (Word)',
       moreName: 'More for this résumé',
@@ -587,6 +588,8 @@ export const en = {
       none: 'Optional. Not written yet.',
       /** In its place when the month's free runs are used. */
       noRuns: 'Optional. No free runs left this month, unless you use your own AI key.',
+      /** Under a written letter's Rewrite, when the month's free runs are used. */
+      noRunsAgain: 'No free runs left this month for a rewrite, unless you use your own AI key.',
       start: 'Write cover letter',
       again: 'Rewrite',
       starting: 'Starting…',
@@ -604,7 +607,8 @@ export const en = {
       downloadPdfName: 'Download PDF of the cover letter',
       downloadDocxName: 'Download DOCX of the cover letter',
       /** #121: the pane's Download menu, named apart from the résumé's (visible words first). */
-      downloadName: 'Download the cover letter',
+      /** Read after Download (not shown), naming it apart from the résumé's. */
+      downloadOf: 'the cover letter',
       /** The company's résumé is being tailored now: a letter asked for now won't use it. */
       tailoringNow:
         'Your résumé for {company} is being tailored. Wait for it to finish if you want this letter written from it.',

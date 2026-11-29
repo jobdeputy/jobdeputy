@@ -470,6 +470,35 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     expect(write.getAttribute('aria-describedby')).toBe(noRuns.id);
   });
 
+  it('says by Rewrite when no free runs are left, and both notes by Write (review round 2)', async () => {
+    await setUp({
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          const answer = await api.request<T>(m, p, body);
+          if (m === 'GET' && p.startsWith('/me/cover-letters?')) {
+            const used = { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' };
+            return { ...(answer as object), allowance: used } as T;
+          }
+          return answer;
+        },
+      }),
+    });
+    let section = await openSection();
+    // No letter yet: the line by Write says so.
+    expect(
+      section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-describedby'),
+    ).toBe(section.getByText(/^Optional\. No free runs left/).id);
+    // A written letter: the line under it, by Rewrite.
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    section = within(await screen.findByRole('region', { name: 'Cover letter' }));
+    const rewrite = await section.findByRole('button', { name: 'Rewrite' }, { timeout: 5000 });
+    const line = section.getByText(
+      'No free runs left this month for a rewrite, unless you use your own AI key.',
+    );
+    expect(rewrite.getAttribute('aria-describedby')).toBe(line.id);
+  });
+
   it('a failed run with runs left drops "Not written yet" (review round 1, #121 slice 4)', async () => {
     await setUp({
       wrap: answering('GET', '/me/cover-letters?', () => ({

@@ -215,12 +215,14 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     const trigger = await section.findByRole('button', { name: 'Download the résumé' });
+    // Its name holds the words shown ("Download", then words read only).
+    expect(trigger.getAttribute('aria-label')).toBeNull();
     await choose(section, 'Download the résumé', 'PDF');
-    // While its link is read, the label goes: the name is the "Preparing…" seen.
-    await waitFor(() => expect(trigger.getAttribute('aria-label')).toBeNull());
+    // While its link is read, the name is the "Preparing…" seen, once it shows.
+    expect(await section.findByRole('button', { name: 'Preparing…' })).toBe(trigger);
     answer?.();
     await section.findByText('The download didn’t start. Try again.');
-    expect(trigger.getAttribute('aria-label')).toBe('Download the résumé');
+    expect(await section.findByRole('button', { name: 'Download the résumé' })).toBe(trigger);
   });
 
   it('says when a download could not start', async () => {

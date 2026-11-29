@@ -491,11 +491,11 @@ function DownloadMenu({ state }: { state: DownloadsState }) {
           variant="outline"
           pending={getting !== null}
           pendingLabel={text.downloading}
-          // Named apart from the letter's Download in the same pane; while pending, by the
-          // "Preparing…" it shows (a spoken name holds the words seen).
-          aria-label={getting !== null ? undefined : text.downloadName}
+          // Named apart from the letter's Download in the same pane by words read, not seen,
+          // so the name always holds the words shown (also "Preparing…").
         >
           {text.download}
+          <span className="sr-only"> {text.downloadOf}</span>
           <span aria-hidden="true" className="text-xs text-ink-soft">
             ▾
           </span>

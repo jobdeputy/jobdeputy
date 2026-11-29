@@ -143,7 +143,9 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       aria-disabled={working || undefined}
       data-unavailable={working || undefined}
       aria-describedby={
-        working ? ids.status : tailoring ? ids.tailoring : !ready && noRuns ? ids.none : undefined
+        working
+          ? ids.status
+          : [tailoring && ids.tailoring, noRuns && ids.none].filter(Boolean).join(' ') || undefined
       }
       onClick={() => {
         if (!working) void start();
@@ -186,6 +188,11 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
         )}
       </div>
       {ready && <ReadyLetter letter={ready} company={company} rewrite={write} />}
+      {ready && !working && noRuns && (
+        <p id={ids.none} className="m-0 text-sm text-muted-foreground">
+          {text.noRunsAgain}
+        </p>
+      )}
       {/* Not refused: a letter from the résumé there now may be what is wanted. */}
       {tailoring && !working && (
         <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
@@ -382,11 +389,11 @@ function Actions({
                 variant="outline"
                 pending={getting !== null}
                 pendingLabel={shared.downloading}
-                // Named apart from the résumé's Download in the same pane; while pending, by the
-                // "Preparing…" it shows (a spoken name holds the words seen).
-                aria-label={getting !== null ? undefined : text.downloadName}
+                // Named apart from the résumé's Download in the same pane by words read, not
+                // seen, so the name always holds the words shown (also "Preparing…").
               >
                 {shared.download}
+                <span className="sr-only"> {text.downloadOf}</span>
                 <span aria-hidden="true" className="text-xs text-ink-soft">
                   ▾
                 </span>

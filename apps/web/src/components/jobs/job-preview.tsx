@@ -43,6 +43,7 @@ export function JobPreview({
   // here only adds the posting's text, and only when the board shared one (the list says so).
   const job = useJob(summary.hasDescription === false ? null : summary.jobId);
   const title = useRef<HTMLHeadingElement>(null);
+  const heads = { about: useId(), why: useId(), posting: useId() };
   // Mounted afresh for each job (the list keys it by its ID).
   useEffect(() => {
     title.current?.focus();
@@ -124,14 +125,14 @@ export function JobPreview({
         {actions}
         {/* #121: after the steps, the job's own story under one heading. */}
         <section
-          aria-labelledby="job-about-title"
+          aria-labelledby={heads.about}
           className="grid gap-5 border-t border-line-soft pt-6"
         >
-          <h3 id="job-about-title" className="m-0 text-base font-[700]">
+          <h3 id={heads.about} className="m-0 text-base font-[700]">
             {text.aboutTitle}
           </h3>
-          <section aria-labelledby="job-why-title" className="grid gap-3">
-            <h4 id="job-why-title" className="m-0 text-sm font-[700]">
+          <section aria-labelledby={heads.why} className="grid gap-3">
+            <h4 id={heads.why} className="m-0 text-sm font-[700]">
               {text.whyTitle}
             </h4>
             {summary.relevance?.reasons.length ? (
@@ -153,8 +154,8 @@ export function JobPreview({
               </p>
             )}
           </section>
-          <section aria-labelledby="job-posting-title" className="grid gap-3">
-            <h4 id="job-posting-title" className="m-0 text-sm font-[700]">
+          <section aria-labelledby={heads.posting} className="grid gap-3">
+            <h4 id={heads.posting} className="m-0 text-sm font-[700]">
               {text.postingTitle}
             </h4>
             {summary.hasDescription === false ? (
