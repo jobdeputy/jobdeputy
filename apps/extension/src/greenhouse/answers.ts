@@ -423,7 +423,8 @@ const RULES: {
   // you relocate?"), before relocation alone. Not final: a question it can't read falls through
   // to the person's saved answers.
   {
-    asks: new RegExp(`${ASKS_WHERE.source}|${ASKS_RELOCATE.source}`),
+    // Relocation only to a named place ("relocate to …"); plain willingness is the next rule's.
+    asks: new RegExp(`${ASKS_WHERE.source}|\\b(relocat\\w*|move|moving) to\\b`),
     want: placeWant,
   },
   {
