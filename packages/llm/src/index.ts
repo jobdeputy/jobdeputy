@@ -9,6 +9,7 @@ export * from './models.js';
 export * from './prompt.js';
 export * from './resume-checks.js';
 export * from './task.js';
+export * from './tasks/answer-drafts.js';
 export * from './tasks/cover-letter.js';
 export * from './tasks/index.js';
 export * from './tasks/job-keywords.js';

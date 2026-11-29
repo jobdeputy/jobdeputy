@@ -167,6 +167,47 @@ sequenceDiagram
 - **Which jobs:** any job open and shown (not hidden by the filter or the company limit), with a title and a company name; unlike a résumé, not only the company's top shown jobs (a button on every job, as agreed).
 - **Known cost:** a letter and its company's résumé run may start together on a new upload, before either has cached the structured copy; both then structure it (one extra call, the same result, each within its own 5). Rare, so not worth a wait between them.
 
+## AI-drafted answers to a form's questions (#160)
+
+**Draft N answers with AI** in the extension's panel drafts a Greenhouse form's open questions (decided on #160, 2026-11-28: on a click, into the fields and marked, both tiers). It is the same kind of run: a `documents` item (`origin: generated`, `kind: answers`) inserted `queued` starts the same Pipe, queue, and worker, which branches on `kind`. One click is **one free AI run** (`AIWEEK#` and `MONTH#` `platformRunIds`, the crawls' allowance, tiered), not a tailoring run; a run on the person's own key counts nothing. It locks the job (`ANSWERS#<jobId>`).
+
+```mermaid
+sequenceDiagram
+  actor U as User
+  participant X as Extension
+  participant A as Tailoring API
+  participant DB as DynamoDB
+  participant W as Tailoring worker
+  participant M as Model
+  U->>X: Draft N answers with AI
+  X->>A: POST /me/answer-drafts {jobId, posting (as the page shows it), questions, aiSource?}
+  A->>DB: AI setting, default résumé, the job (in the list: open and shown?)
+  A->>DB: a listed job's company versions: the newest ready one made from the default → resumeDocumentId
+  A->>DB: TransactWrite: run queued (questions; the posting only when not in the list) + audit + ANSWERS#jobId lock + AIWEEK# and MONTH# platformRunIds (platform only)
+  A-->>X: 202 {answerDrafts: queued} (or 429 ai_runs / 409 answers_busy / 422 no_resume)
+  Note over DB,W: documents stream → Pipe → queue (as a résumé)
+  W->>DB: claim; the job from the list, else the stored posting
+  alt resumeDocumentId still ready
+    W->>W: its resume.json (S3)
+  else
+    W->>M: structure-resume (only when the base has no cached copy)
+  end
+  W->>M: job-keywords (a listed job, only when not cached; a posting has none)
+  loop at most 3 drafting calls
+    W->>M: answer-drafts (every question once, then repairs of the failing ones)
+    Note over W: checks in code (claimIssues, greeting, length); a "why" left blank is asked again
+  end
+  W->>DB: ready with answers (each ID → draft or null) + lock freed (expires in a day) + audit
+  X->>A: GET /me/answer-drafts/{id} (polls until ready)
+  A-->>X: the drafts; the extension fills each field, outlined, for the person to check
+```
+
+- **Calls:** at most 5, as tailoring (structure 1, keywords 1, drafts 3). A retry after the drafts' calls starts over within what is left (the calls are counted per run, never per delivery).
+- **Which job:** a job in the person's list (open and shown) uses what JobDeputy holds: its title, description, and keywords. Any other Greenhouse posting uses the page's own title and description, kept on the run (`posting`), without keywords: the honesty checks then refuse only what the résumé cannot show.
+- **Which résumé:** as a letter's: the company's newest ready tailored version made from today's default, else the base.
+- **What comes back:** each question's checked draft, or null (no honest answer, a dropped question, or past the 6 one run drafts). `result` is `partial` when any is null. Nothing is saved to the person's own answers: the extension's "Save N new answers" (#119) does that only after they submit.
+- **Failures** use tailoring's codes, worded for answers (`ANSWER_DRAFT_ERRORS`). A run that made no model call gives its free AI run back to the week and the month.
+
 ## In the app (PR C)
 
 The **Matches** job pane has **Your résumé for {company}** above Manual apply (plan agreed on #51, 2026-11-26).

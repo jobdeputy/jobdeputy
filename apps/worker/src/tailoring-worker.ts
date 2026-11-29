@@ -38,6 +38,7 @@ import {
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
+import { writeAnswers } from './tailoring/answers.js';
 import { renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
 import { renderLetterDocx, renderResumeDocx } from './tailoring/render-docx.js';
@@ -116,7 +117,9 @@ export async function processRecord(
     stage: 'setup',
   };
   try {
-    return doc.kind === 'cover_letter' ? await writeLetter(run, deps) : await tailor(run, deps);
+    if (doc.kind === 'cover_letter') return await writeLetter(run, deps);
+    if (doc.kind === 'answers') return await writeAnswers(run, deps);
+    return await tailor(run, deps);
   } catch (error) {
     const { calls } = run;
     // Another delivery of this message stored a call first: this one never ends the run. Its

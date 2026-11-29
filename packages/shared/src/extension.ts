@@ -61,6 +61,10 @@ export const EXTENSION_API_ROUTES: readonly string[] = [
   // #118: the profile's details typed on a form, in the same "Save N new answers": add-only
   // (each only where the profile has none; changing one stays the web app's).
   'POST /me/profile/fill-ins',
+  // #160: on the person's click, AI drafts of a form's open questions (one free AI run, or their
+  // own key), and the run's drafts once ready. Its only write is the run itself.
+  'POST /me/answer-drafts',
+  'GET /me/answer-drafts/{documentId}',
 ];
 
 /**

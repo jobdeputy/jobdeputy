@@ -1,0 +1,111 @@
+import { isHidden } from '@jobdeputy/db';
+import { answerDraftsTask, writeAnswerDrafts } from '@jobdeputy/llm';
+import { isTailoringStale, type JobKeyword } from '@jobdeputy/shared';
+import { letterResume } from './letter.js';
+import {
+  endAnswers,
+  fail,
+  issueKinds,
+  jobKeywords,
+  modelCalls,
+  type Run,
+  structuredBase,
+  TAILORING_MAX_CALLS,
+  type TailoringOutcome,
+  type TailoringWorkerDeps,
+  usableBase,
+} from './run.js';
+
+// #160: one drafting run (`kind: answers`): a form's open questions answered from the person's
+// résumé (the company's ready tailored version the API chose, else the base, structured once
+// per file) and the job: what JobDeputy holds (with its keywords, once per description) for a
+// job in the list, else the posting as the page showed it. Then the drafts: one call and at most
+// two repairs (writeAnswerDrafts). At most TAILORING_MAX_CALLS task calls in all.
+
+export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOutcome> {
+  const { doc } = run;
+  const { userId } = doc;
+  const jobId = doc.jobIds[0] as string;
+
+  // A message back after the run went stale: it ends here, without another model call.
+  if (isTailoringStale(doc.createdAt, deps.now())) return fail(run, deps, 'stopped');
+  if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
+  const questions = (doc.questions ?? []).map(({ id, question, maxChars }) => ({
+    id,
+    question,
+    ...(maxChars !== undefined ? { maxChars } : {}),
+  }));
+  if (questions.length === 0) return fail(run, deps, 'no_jobs');
+
+  // The job: the posting as the page showed it, or the one in the list (open and shown).
+  const listed = doc.posting
+    ? undefined
+    : (await deps.jobs.getMany(userId, [jobId])).find(
+        (j) => j.closedAt === undefined && !isHidden(j),
+      );
+  if (!doc.posting && !listed) return fail(run, deps, 'no_jobs');
+  const companyName = doc.companyName?.trim() || listed?.companyName?.trim() || undefined;
+  if (!companyName) return fail(run, deps, 'no_company');
+
+  const model = await deps.model(userId, doc.aiSource);
+  if (typeof model === 'string') return fail(run, deps, model);
+  const profile = await deps.profile(userId);
+  const calls = modelCalls(run, deps, model);
+
+  // 1. The résumé: the tailored version's, else the base structured (cached per file).
+  const base = usableBase(await deps.documents.get(userId, doc.baseDocumentId));
+  let resume = (await letterResume(run, deps, base))?.resume;
+  if (!resume) {
+    if (!base) return fail(run, deps, 'no_resume');
+    const structuring = await structuredBase(run, deps, base, profile.name, model, calls);
+    if (typeof structuring === 'string') return fail(run, deps, structuring);
+    resume = structuring.resume;
+  }
+
+  // 2. The job: a listed one's keywords (once per description and prompt); a posting has none.
+  let job: { title: string; description: string; keywords: JobKeyword[] };
+  if (listed) {
+    const keywords = await jobKeywords(run, deps, [listed], model, calls);
+    if (typeof keywords === 'string') return fail(run, deps, keywords);
+    job = {
+      title: listed.title,
+      description: listed.description ?? '',
+      keywords: keywords.get(jobId) ?? [],
+    };
+  } else {
+    job = {
+      title: doc.posting?.title ?? '',
+      description: doc.posting?.description ?? '',
+      keywords: [],
+    };
+  }
+
+  // 3. The drafts: every question at once, then repairs of the failing ones; each checked.
+  const run3 = await calls.asking(() =>
+    writeAnswerDrafts(
+      {
+        company: companyName,
+        resume,
+        evidence: profile.skills,
+        job,
+        questions,
+        voice: [],
+      },
+      model,
+      {
+        canStart: () => calls.canStart(answerDraftsTask.limits.timeoutMs),
+        onCall: (attempt) =>
+          calls.store(attempt.result, Object.values(attempt.issues).flat().length),
+      },
+    ),
+  );
+  if (run3.attempts.length === 0) return fail(run, deps, 'stopped');
+  if (!run3.attempts.some((a) => a.result.status === 'ok')) {
+    return fail(run, deps, 'model_unavailable', {
+      issueKinds: issueKinds(
+        run3.attempts.map((a) => ({ issues: Object.values(a.issues).flat() })),
+      ),
+    });
+  }
+  return endAnswers(run, deps, { status: 'ready', answers: run3.answers, result: run3.status });
+}

@@ -1060,6 +1060,17 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET],
       integration: tailoringIntegration,
     });
+    // #160: AI-drafted answers to a form's open questions (the extension asks, on a click).
+    httpApi.addRoutes({
+      path: '/me/answer-drafts',
+      methods: [HttpMethod.POST],
+      integration: tailoringIntegration,
+    });
+    httpApi.addRoutes({
+      path: '/me/answer-drafts/{documentId}',
+      methods: [HttpMethod.GET],
+      integration: tailoringIntegration,
+    });
 
     if (props.stage === 'dev') {
       // T06b, dev stacks only: fixed public pages for the crawl integration tests, holding

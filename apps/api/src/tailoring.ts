@@ -43,6 +43,7 @@ import {
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
+import { answerDraftsRoute } from './answer-drafts.js';
 import { type UserAudit, userAudit } from './audited.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
 import { coverLetterRoute } from './cover-letters.js';
@@ -64,7 +65,10 @@ const logger = createLogger('api-tailoring');
 export const TAILORING_JOBS = 3;
 
 export interface TailoringDeps {
-  runs: Pick<TailoringRepository, 'request' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed'>;
+  runs: Pick<
+    TailoringRepository,
+    'request' | 'requestAnswers' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed'
+  >;
   documents: Pick<DocumentRepository, 'list'>;
   shown: Pick<CompanyLimitRepository, 'get'>;
   /** The admin limits (#74: the caller's tier's), for the monthly tailoring allowance. */
@@ -343,7 +347,11 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       return json(200, { ...view, resume, downloads: { pdf, docx } });
     }
     default:
-      return (await coverLetterRoute(event, userId, deps, requestId)) ?? notFound();
+      return (
+        (await coverLetterRoute(event, userId, deps, requestId)) ??
+        (await answerDraftsRoute(event, userId, deps, requestId)) ??
+        notFound()
+      );
   }
 }
 

@@ -2,7 +2,9 @@ import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { DeleteCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
   type AiSource,
+  type AnswerDraftQuestion,
   type CoverLetter,
+  isoWeek,
   type JobKeyword,
   type StructuredResume,
   type TailoringError,
@@ -12,6 +14,7 @@ import { decodeTime } from 'ulid';
 import { type AiUsageRecord, aiUsageUpdate } from './ai-usage-repository.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt, isConditionFailure } from './client.js';
+import { USAGE_WEEK_TTL_SECONDS } from './crawl-repository.js';
 import { transactWrite } from './transact.js';
 
 /**
@@ -49,6 +52,15 @@ export interface GeneratedDocument {
   platformRun: boolean;
   tailoring: TailoringRun;
   generation?: Generation;
+  /**
+   * #160, `kind: answers`: the posting as the page showed it (for a job not in the list), the
+   * questions asked (by the form's field IDs), and, once ready, each one's checked draft or null.
+   */
+  posting?: { title: string; description: string };
+  questions?: AnswerDraftQuestion[];
+  answers?: Record<string, string | null>;
+  /** ok: every question settled; partial: some ran out of tries or past the limit. */
+  answersResult?: 'ok' | 'partial';
   /** The PDF (the default download); set when ready. */
   s3Key?: string;
   sizeBytes?: number;
@@ -105,7 +117,7 @@ export interface TailoringRun {
   scoreVersion?: number;
 }
 
-export type GeneratedKind = 'resume' | 'cover_letter';
+export type GeneratedKind = 'resume' | 'cover_letter' | 'answers';
 
 /** A letter as checked (its header, its body), and which résumé it was written from. */
 export interface LetterDraft extends CoverLetter {
@@ -189,9 +201,20 @@ export class TailoringConflictError extends Error {
  * per job (`LETTER#<jobId>`), so a letter can run beside its company's résumé.
  */
 export function runLock(doc: Pick<GeneratedDocument, 'kind' | 'companyKey' | 'jobIds'>): string {
-  return doc.kind === 'cover_letter'
-    ? `${LETTER_LOCK}${doc.jobIds[0]}`
-    : `TAILOR#${doc.companyKey}`;
+  if (doc.kind === 'cover_letter') return `${LETTER_LOCK}${doc.jobIds[0]}`;
+  // #160: one drafting run per job at a time.
+  if (doc.kind === 'answers') return `${ANSWERS_LOCK}${doc.jobIds[0]}`;
+  return `TAILOR#${doc.companyKey}`;
+}
+
+const ANSWERS_LOCK = 'ANSWERS#';
+
+/** #160: the free platform AI runs (week and month) a drafting run would exceed. */
+export class AiRunAllowanceError extends Error {
+  override name = 'AiRunAllowanceError';
+  constructor(readonly period: 'week' | 'month') {
+    super(`No free AI runs left this ${period}`);
+  }
 }
 
 const LETTER_LOCK = 'LETTER#';
@@ -322,6 +345,232 @@ export class TailoringRepository {
       }
       if (cancelledAt(error, DOC_ITEM)) throw new Error('Document ID already used');
       throw error;
+    }
+  }
+
+  /**
+   * #160: asks for a drafting run, in one transaction: the queued item (`kind: answers`), its
+   * audit entry, one free platform AI run when it uses the platform model (its ID in
+   * `platformRunIds` of `AIWEEK#` and `MONTH#`, the sets crawls count too, only while each has
+   * room), and the job's lock (one run at a time; a lock older than `staleMs` is taken over).
+   */
+  async requestAnswers(
+    doc: Omit<
+      GeneratedDocument,
+      'type' | 'origin' | 'status' | 'tailoring' | 'createdAt' | 'updatedAt' | 'schemaVersion'
+    >,
+    audit: AuditWrite,
+    limits: { perWeek: number; perMonth: number; staleMs: number },
+  ): Promise<GeneratedDocument> {
+    if (doc.kind !== 'answers') throw new Error('Not a drafting run');
+    const at = this.now();
+    const now = at.toISOString();
+    const item: GeneratedDocument = {
+      ...doc,
+      type: 'document',
+      origin: 'generated',
+      status: 'queued',
+      tailoring: { calls: 0, attempts: 0 },
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+    };
+    const { userId, documentId } = doc;
+    const runSet = (sk: string, limit: number, type: string, ttl?: number) => ({
+      Update: {
+        TableName: this.tables.usage,
+        Key: { userId, sk },
+        UpdateExpression: `ADD platformRunIds :id SET #type = :type, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one${ttl ? ', #ttl = :ttl' : ''}`,
+        ConditionExpression:
+          'attribute_not_exists(platformRunIds) OR size(platformRunIds) < :limit',
+        ExpressionAttributeNames: { '#type': 'type', ...(ttl ? { '#ttl': 'ttl' } : {}) },
+        ExpressionAttributeValues: {
+          ':id': new Set([documentId]),
+          ':type': type,
+          ':now': now,
+          ':one': 1,
+          ':limit': limit,
+          ...(ttl ? { ':ttl': ttl } : {}),
+        },
+      },
+    });
+    const lock = runLock(doc);
+    const items = [
+      {
+        Put: {
+          TableName: this.tables.documents,
+          Item: item,
+          ConditionExpression: 'attribute_not_exists(userId)',
+        },
+      },
+      auditPut(audit, userId, at),
+      {
+        Update: {
+          TableName: this.tables.usage,
+          Key: { userId, sk: lock },
+          UpdateExpression:
+            'SET activeId = :id, activeSince = :now, companyKey = :company, #type = :lock, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one REMOVE #ttl',
+          ConditionExpression: 'attribute_not_exists(activeId) OR activeSince < :stale',
+          ExpressionAttributeNames: { '#type': 'type', '#ttl': 'ttl' },
+          ExpressionAttributeValues: {
+            ':id': documentId,
+            ':now': now,
+            ':company': doc.companyKey,
+            ':lock': 'usage_tailoring',
+            ':one': 1,
+            ':stale': new Date(at.getTime() - limits.staleMs).toISOString(),
+          },
+        },
+      },
+      ...(doc.platformRun
+        ? [
+            runSet(
+              `AIWEEK#${isoWeek(at)}`,
+              limits.perWeek,
+              'usage_week',
+              Math.floor(at.getTime() / 1000) + USAGE_WEEK_TTL_SECONDS,
+            ),
+            runSet(`MONTH#${utcMonth(at)}`, limits.perMonth, 'usage_month'),
+          ]
+        : []),
+    ];
+    try {
+      await transactWrite(this.client, { TransactItems: items });
+      return item;
+    } catch (error) {
+      if (cancelledAt(error, 3)) throw new AiRunAllowanceError('week');
+      if (cancelledAt(error, 4)) throw new AiRunAllowanceError('month');
+      if (cancelledAt(error, 2)) {
+        const active = await this.lock(userId, lock);
+        throw new TailoringBusyError(active ?? '');
+      }
+      if (cancelledAt(error, 0)) throw new Error('Document ID already used');
+      throw error;
+    }
+  }
+
+  /**
+   * #160: ends a drafting run while it is queued or processing: ready with its answers, or
+   * failed with its error; frees the job's lock (it expires a day later) and writes the audit
+   * entry. A free AI run is given back when no model call was made. False when it had ended.
+   */
+  async endAnswers(input: {
+    userId: string;
+    documentId: string;
+    jobId: string;
+    outcome:
+      | { status: 'ready'; answers: Record<string, string | null>; result: 'ok' | 'partial' }
+      | { status: 'failed'; error: TailoringError; giveBack: boolean };
+    audit: AuditWrite;
+  }): Promise<boolean> {
+    const { userId, documentId, outcome } = input;
+    const at = this.now();
+    const now = at.toISOString();
+    const ready = outcome.status === 'ready';
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.tables.documents,
+              Key: { userId, documentId },
+              UpdateExpression: ready
+                ? 'SET #status = :status, answers = :answers, answersResult = :result, tailoring.finishedAt = :now, updatedAt = :now'
+                : 'SET #status = :status, #error = :error, tailoring.finishedAt = :now, updatedAt = :now',
+              ConditionExpression: '#status IN (:queued, :processing)',
+              ExpressionAttributeNames: {
+                '#status': 'status',
+                ...(ready ? {} : { '#error': 'error' }),
+              },
+              ExpressionAttributeValues: {
+                ':status': outcome.status,
+                ':now': now,
+                ':queued': 'queued',
+                ':processing': 'processing',
+                ...(ready
+                  ? { ':answers': outcome.answers, ':result': outcome.result }
+                  : { ':error': outcome.error }),
+              },
+            },
+          },
+          auditPut(input.audit, userId, at),
+          {
+            Update: {
+              TableName: this.tables.usage,
+              Key: { userId, sk: `${ANSWERS_LOCK}${input.jobId}` },
+              UpdateExpression: 'REMOVE activeId, activeSince SET updatedAt = :now, #ttl = :ttl',
+              ConditionExpression: 'activeId = :id',
+              ExpressionAttributeNames: { '#ttl': 'ttl' },
+              ExpressionAttributeValues: {
+                ':id': documentId,
+                ':now': now,
+                ':ttl': Math.floor(at.getTime() / 1000) + LETTER_LOCK_TTL_SECONDS,
+              },
+            },
+          },
+        ],
+      });
+    } catch (error) {
+      if (cancelledAt(error, 0)) return false;
+      // The lock was taken over (a stale run): end the run without touching it.
+      if (!cancelledAt(error, 2)) throw error;
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.tables.documents,
+              Key: { userId, documentId },
+              UpdateExpression: ready
+                ? 'SET #status = :status, answers = :answers, answersResult = :result, tailoring.finishedAt = :now, updatedAt = :now'
+                : 'SET #status = :status, #error = :error, tailoring.finishedAt = :now, updatedAt = :now',
+              ConditionExpression: '#status IN (:queued, :processing)',
+              ExpressionAttributeNames: {
+                '#status': 'status',
+                ...(ready ? {} : { '#error': 'error' }),
+              },
+              ExpressionAttributeValues: {
+                ':status': outcome.status,
+                ':now': now,
+                ':queued': 'queued',
+                ':processing': 'processing',
+                ...(ready
+                  ? { ':answers': outcome.answers, ':result': outcome.result }
+                  : { ':error': outcome.error }),
+              },
+            },
+          },
+          auditPut(input.audit, userId, at),
+        ],
+      }).catch((again: unknown) => {
+        if (!cancelledAt(again, 0)) throw again;
+      });
+    }
+    if (outcome.status === 'failed' && outcome.giveBack)
+      await this.giveBackAiRun(userId, documentId);
+    return true;
+  }
+
+  /** #160: a free AI run back to its week and month (only when no model call was made). */
+  private async giveBackAiRun(userId: string, documentId: string): Promise<void> {
+    const at = new Date(decodeTime(documentId));
+    for (const sk of [`AIWEEK#${isoWeek(at)}`, `MONTH#${utcMonth(at)}`]) {
+      try {
+        await this.client.send(
+          new UpdateCommand({
+            TableName: this.tables.usage,
+            Key: { userId, sk },
+            UpdateExpression: 'DELETE platformRunIds :id SET updatedAt = :now',
+            ConditionExpression: 'contains(platformRunIds, :one)',
+            ExpressionAttributeValues: {
+              ':id': new Set([documentId]),
+              ':one': documentId,
+              ':now': this.now().toISOString(),
+            },
+          }),
+        );
+      } catch (error) {
+        if (!isConditionFailure(error)) throw error;
+      }
     }
   }
 

@@ -253,6 +253,45 @@ describe('tailored résumés (deployed)', () => {
     expect(Object.keys(stubAfter.byTask)).toContain('cover-letter');
     expect(stubAfter.byTask['job-keywords']).toEqual(stub.byTask['job-keywords']);
 
+    // #160: AI drafts of a form's open questions, for the job in the list (what JobDeputy holds)
+    // and for a posting that isn't (the page's own text), each one run on the stub.
+    const questions = [
+      { id: 'question_1', question: 'Why do you want to work at Example Test Co?' },
+      { id: 'question_2', question: 'Anything else we should know?', maxChars: 120 },
+    ];
+    const posting = {
+      companyKey: 'greenhouse:elsewhere',
+      companyName: 'Elsewhere Test Co',
+      title: 'Platform Engineer',
+      description: 'Run the platform that other teams build on.',
+    };
+    const drafted = async (body: Record<string, unknown>) => {
+      const asked = await callApi(api, 'POST', 'me/answer-drafts', token, {
+        posting,
+        questions,
+        aiSource: 'stub',
+        ...body,
+      });
+      ok(asked, 202);
+      expect(asked.body.answerDrafts.status).toBe('queued');
+      const id = asked.body.answerDrafts.documentId as string;
+      return waitFor(
+        async () => {
+          const res = await callApi(api, 'GET', `me/answer-drafts/${id}`, token);
+          const run = res.body.answerDrafts;
+          return run.status === 'ready' || run.status === 'failed' ? run : undefined;
+        },
+        { timeoutMs: 240_000, intervalMs: 3_000 },
+      );
+    };
+    const listedDrafts = await drafted({ jobId });
+    expect(listedDrafts).toMatchObject({ status: 'ready', jobId, result: 'ok' });
+    expect(listedDrafts.answers.question_1).toContain('Example Test Co');
+    expect(listedDrafts.answers.question_2.length).toBeLessThanOrEqual(120);
+    const postingDrafts = await drafted({ jobId: 'f'.repeat(32) });
+    expect(postingDrafts).toMatchObject({ status: 'ready', result: 'ok' });
+    expect(postingDrafts.answers.question_1).toContain('Elsewhere Test Co');
+
     // #125: applying records the job's résumé and cover letter, and marks both versions in the
     // stage change's transaction (the jobs API's narrowed grant on documents, on real AWS: a
     // refused mark fails the whole change). Undoing lets them go.

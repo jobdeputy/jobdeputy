@@ -19,6 +19,7 @@ import {
   type TaskResult,
 } from '@jobdeputy/llm';
 import {
+  ANSWER_DRAFT_ERRORS,
   COVER_LETTER_ERRORS,
   createLogger,
   type JobKeyword,
@@ -73,6 +74,7 @@ export interface TailoringWorkerDeps {
     | 'listLetters'
     | 'deleteVersions'
     | 'claimForPruning'
+    | 'endAnswers'
   >;
   /** Shows the message again after `seconds` (instead of the queue's visibility timeout). */
   delayRetry: (record: SQSRecord, seconds: number) => Promise<void>;
@@ -186,6 +188,8 @@ export async function fail(
   error: TailoringError,
   logged?: RunEndedExtra,
 ): Promise<TailoringOutcome> {
+  // #160: a drafting run ends its own way (its AI run given back to the week and month).
+  if (run.doc.kind === 'answers') return endAnswers(run, deps, { status: 'failed', error }, logged);
   const summary = letter(run)
     ? `Cover letter not written: ${COVER_LETTER_ERRORS[error]}`
     : `Tailored résumé not made: ${TAILORING_ERRORS[error]}`;
@@ -197,6 +201,53 @@ export async function fail(
     logged,
   );
   return ended ? 'failed' : 'skipped';
+}
+
+/** #160: ends a drafting run, ready with its answers or failed (its audit entry and log). */
+export async function endAnswers(
+  run: Run,
+  deps: TailoringWorkerDeps,
+  outcome:
+    | { status: 'ready'; answers: Record<string, string | null>; result: 'ok' | 'partial' }
+    | { status: 'failed'; error: TailoringError },
+  logged: RunEndedExtra = {},
+): Promise<TailoringOutcome> {
+  const { doc } = run;
+  const ready = outcome.status === 'ready';
+  const ended = await deps.runs.endAnswers({
+    userId: doc.userId,
+    documentId: doc.documentId,
+    jobId: doc.jobIds[0] as string,
+    outcome: ready ? outcome : { ...outcome, giveBack: doc.platformRun && run.calls === 0 },
+    audit: {
+      table: deps.auditTable,
+      entry: {
+        auditId: deps.newId(),
+        name: `answers.${ready ? 'ready' : 'failed'}`,
+        entity: { type: 'document', id: doc.documentId },
+        actor: 'system',
+        summary: ready
+          ? 'Answers drafted'
+          : `Answers not drafted: ${ANSWER_DRAFT_ERRORS[outcome.error]}`,
+        detail: {
+          jobId: doc.jobIds[0] as string,
+          calls: run.calls,
+          ...(ready ? {} : { error: outcome.error }),
+        },
+      },
+    },
+  });
+  logger.info('Run ended', {
+    ...logged,
+    documentId: doc.documentId,
+    kind: doc.kind,
+    status: outcome.status,
+    ...(ready ? {} : { error: outcome.error }),
+    calls: run.calls,
+    ended,
+  });
+  if (!ended) return 'skipped';
+  return ready ? 'ready' : 'failed';
 }
 
 /** How a run makes its task calls: each stored with its tokens before the next starts. */

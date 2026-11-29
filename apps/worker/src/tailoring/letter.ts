@@ -44,7 +44,7 @@ import {
  * the base's file as it is now (a re-upload keeps the document's ID, not its ETag); else none,
  * and the base is used.
  */
-async function letterResume(
+export async function letterResume(
   run: Run,
   deps: TailoringWorkerDeps,
   base: Document | undefined,

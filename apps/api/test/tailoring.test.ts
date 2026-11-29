@@ -106,6 +106,9 @@ function setup(over: Partial<TailoringDeps> = {}) {
     request: vi.fn(async (doc: Parameters<TailoringDeps['runs']['request']>[0]) =>
       version({ ...doc, status: 'queued' }),
     ),
+    requestAnswers: vi.fn(async (doc: Parameters<TailoringDeps['runs']['requestAnswers']>[0]) =>
+      version({ ...doc, status: 'queued' }),
+    ),
     list: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     listLetters: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     get: vi.fn(async (): Promise<GeneratedDocument | undefined> => undefined),

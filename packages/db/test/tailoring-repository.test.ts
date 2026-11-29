@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AiRunAllowanceError,
   type GeneratedDocument,
   runLock,
   TailoringAllowanceError,
@@ -571,5 +572,133 @@ describe('TailoringRepository lists and jobs', () => {
       throw named('ThrottlingException');
     });
     await expect(failing.repo.deleteVersions(USER, ['D1'])).rejects.toThrow('ThrottlingException');
+  });
+});
+
+describe('TailoringRepository answer drafts (#160)', () => {
+  const draftAsk = {
+    ...ask,
+    kind: 'answers' as const,
+    title: 'Answers for Engineer at Acme',
+    questions: [{ id: 'q', question: 'Why Acme?' }],
+  };
+  const ANSWER_LIMITS = { perWeek: 30, perMonth: 100, staleMs: 60 * 60_000 };
+
+  it('queues the run with one free AI run in the week and the month, and the job’s lock', async () => {
+    const { repo, send } = setup();
+    const doc = await repo.requestAnswers(draftAsk, AUDIT, ANSWER_LIMITS);
+    expect(doc).toMatchObject({ kind: 'answers', status: 'queued', questions: draftAsk.questions });
+    const items = send.mock.calls[0]?.[0].input.TransactItems;
+    expect(items).toHaveLength(5);
+    expect(items[2].Update.Key.sk).toBe('ANSWERS#j1');
+    expect(runLock(doc)).toBe('ANSWERS#j1');
+    const [week, month] = [items[3].Update, items[4].Update];
+    expect(week.Key.sk).toBe('AIWEEK#2026-W47');
+    expect(week.UpdateExpression).toContain('ADD platformRunIds :id');
+    expect(week.ConditionExpression).toBe(
+      'attribute_not_exists(platformRunIds) OR size(platformRunIds) < :limit',
+    );
+    expect(week.ExpressionAttributeValues).toMatchObject({ ':limit': 30, ':type': 'usage_week' });
+    expect(month.Key.sk).toBe('MONTH#2026-11');
+    expect(month.ExpressionAttributeValues).toMatchObject({
+      ':limit': 100,
+      ':type': 'usage_month',
+    });
+    // A run on the person's own key counts nothing.
+    const own = setup();
+    await own.repo.requestAnswers({ ...draftAsk, platformRun: false }, AUDIT, ANSWER_LIMITS);
+    expect(own.send.mock.calls[0]?.[0].input.TransactItems).toHaveLength(3);
+  });
+
+  it('says which allowance is used, or which run holds the job', async () => {
+    const week = setup(() => {
+      throw cancelled('None', 'None', 'None', 'ConditionalCheckFailed', 'None');
+    });
+    await expect(week.repo.requestAnswers(draftAsk, AUDIT, ANSWER_LIMITS)).rejects.toMatchObject({
+      name: 'AiRunAllowanceError',
+      period: 'week',
+    });
+    const month = setup(() => {
+      throw cancelled('None', 'None', 'None', 'None', 'ConditionalCheckFailed');
+    });
+    await expect(month.repo.requestAnswers(draftAsk, AUDIT, ANSWER_LIMITS)).rejects.toBeInstanceOf(
+      AiRunAllowanceError,
+    );
+    const busy = setup((cmd) => {
+      if (cmd.constructor.name === 'GetCommand') return { Item: { activeId: 'OTHER' } };
+      throw cancelled('None', 'None', 'ConditionalCheckFailed', 'None', 'None');
+    });
+    await expect(busy.repo.requestAnswers(draftAsk, AUDIT, ANSWER_LIMITS)).rejects.toEqual(
+      new TailoringBusyError('OTHER'),
+    );
+  });
+
+  it('ends the run ready with its answers, freeing the lock', async () => {
+    const { repo, send } = setup();
+    const answers = { q: 'Because…', r: null };
+    expect(
+      await repo.endAnswers({
+        userId: USER,
+        documentId: DOC,
+        jobId: 'j1',
+        outcome: { status: 'ready', answers, result: 'partial' },
+        audit: AUDIT,
+      }),
+    ).toBe(true);
+    const [doc, , lock] = (send.mock.calls[0] as [Cmd])[0].input.TransactItems;
+    expect(doc.Update.ExpressionAttributeValues).toMatchObject({
+      ':status': 'ready',
+      ':answers': answers,
+      ':result': 'partial',
+    });
+    expect(lock.Update.Key.sk).toBe('ANSWERS#j1');
+    expect(lock.Update.ConditionExpression).toBe('activeId = :id');
+  });
+
+  it('gives a failed run’s free AI run back to its week and month, and skips an ended run', async () => {
+    const { repo, send } = setup();
+    await repo.endAnswers({
+      userId: USER,
+      documentId: DOC,
+      jobId: 'j1',
+      outcome: { status: 'failed', error: 'no_jobs', giveBack: true },
+      audit: AUDIT,
+    });
+    // DOC is a ULID made in October 2026 (ISO week 42).
+    const back = send.mock.calls.slice(1).map((c) => c[0].input);
+    expect(back.map((i) => i.Key.sk)).toEqual(['AIWEEK#2026-W42', 'MONTH#2026-10']);
+    expect(back[0].UpdateExpression).toBe('DELETE platformRunIds :id SET updatedAt = :now');
+    const ended = setup(() => {
+      throw cancelled('ConditionalCheckFailed', 'None', 'None');
+    });
+    expect(
+      await ended.repo.endAnswers({
+        userId: USER,
+        documentId: DOC,
+        jobId: 'j1',
+        outcome: { status: 'failed', error: 'no_jobs', giveBack: true },
+        audit: AUDIT,
+      }),
+    ).toBe(false);
+    expect(ended.send).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a run whose lock was taken over without touching the lock', async () => {
+    let n = 0;
+    const { repo, send } = setup(() => {
+      n += 1;
+      if (n === 1) throw cancelled('None', 'None', 'ConditionalCheckFailed');
+      return {};
+    });
+    expect(
+      await repo.endAnswers({
+        userId: USER,
+        documentId: DOC,
+        jobId: 'j1',
+        outcome: { status: 'ready', answers: {}, result: 'ok' },
+        audit: AUDIT,
+      }),
+    ).toBe(true);
+    expect(send.mock.calls[1]?.[0].input.TransactItems).toHaveLength(2);
   });
 });
