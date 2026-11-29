@@ -114,7 +114,7 @@ sequenceDiagram
     W->>M: OpenAI or Anthropic
   end
   loop batches of 10 jobs, at most 6 task calls
-    W->>M: relevance@v2 prompt, jobs j1..j10, roles r1..
+    W->>M: relevance@v3 prompt, jobs j1..j10, roles r1..
     M-->>W: results: id, score, bestRoleId, reasons
     W->>W: Grounding checks: only the IDs sent, once each,<br/>known roles, no reason quoting an ID,<br/>no reason crediting a skill only the job names (#170)
     W->>DB: One transaction: crawl progress, AI# tokens, scores

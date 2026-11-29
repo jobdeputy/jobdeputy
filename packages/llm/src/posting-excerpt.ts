@@ -10,8 +10,12 @@ interface Section {
 }
 
 /** Benefits and the company's story: the same for every job there, so sent last. */
+/** Pay and benefits, wherever the heading says so ("Minimum salary", "Our benefits"). */
+const PAY =
+  /salary|compensation|benefit|\bpay\b|\bperks?\b|total rewards|equity|401k|paid time off/i;
+/** The company's story and the posting's small print: the same for every job there. */
 const BOILERPLATE =
-  /^(?:salary|base salary|compensation|pay\b|benefits|perks|total rewards|what we offer|what you(?:['’]ll| will) (?:get|have|gain)|life at\b|why join|why work|about us|about the company|our (?:mission|principles|values|culture)|equal (?:employment )?opportunit|eeo|diversity|accommodation|privacy|(?:how )?to apply|application deadline|offer deadline)/i;
+  /^(?:what we offer|what you(?:['’]ll| will) (?:get|have|gain)|life at\b|why join|why work|about (?!you\b|the (?:role|team|job|position)\b|this (?:role|team|job|position)\b)|our (?:mission|principles|values|culture)|equal (?:employment )?opportunit|eeo|diversity|accommodation|privacy|(?:how )?to apply|application deadline|offer deadline)/i;
 /** A wish, whatever else the heading says: "Preferred qualifications" is not a requirement. */
 const WISH = /prefer|desired|bonus|nice[- ]to[- ]have|\bplus\b/i;
 /** What the job asks for, sent first. */
@@ -24,7 +28,7 @@ const NICE =
 /** 0: what the job asks for, 1: what it would like, 2: the rest, 3: boilerplate. */
 function rank(heading: string | undefined): number {
   if (heading === undefined) return 2;
-  if (BOILERPLATE.test(heading)) return 3;
+  if (PAY.test(heading) || BOILERPLATE.test(heading)) return 3;
   if (WISH.test(heading)) return 1;
   if (MUST.test(heading)) return 0;
   return NICE.test(heading) ? 1 : 2;
@@ -57,44 +61,62 @@ function isHeading(line: string): boolean {
   );
 }
 
-/** "Requirements: 5+ years of Go." → a heading and its body, when the heading is a known one. */
+/**
+ * "Requirements: 5+ years of Go." → a heading and its body, when the heading says what the job
+ * asks for or would like. Never a bullet ("- Bonus: 10% annual target" is pay, not a wish).
+ */
 function inlineHeading(line: string): { heading: string; body: string } | undefined {
+  if (BULLET.test(line.trim())) return undefined;
   const found = /^([^:：]{3,40})[:：]\s+(\S.*)$/.exec(line.trim());
   if (!found) return undefined;
   const heading = plain(found[1] as string);
-  return rank(heading) < 2 ? { heading, body: found[2] as string } : undefined;
+  const asks = rank(heading) === 0 || (rank(heading) === 1 && !/bonus/i.test(heading));
+  return asks ? { heading, body: found[2] as string } : undefined;
 }
 
 function sections(text: string): Section[] {
   const out: { heading?: string; lines: string[] }[] = [{ lines: [] }];
   let previous = '';
   for (const line of text.split('\n')) {
-    // A heading starts a paragraph (after a blank line or a finished sentence) or is marked in
-    // Markdown, so a list without bullets ("Experience with Go" under "Requirements") stays one
-    // section. In the dev catalog, 1,475 of 1,484 headings follow a blank line.
+    // A heading starts a paragraph: after a blank line or a long finished paragraph, or marked
+    // in Markdown. So a list without bullets ("Experience with Go" under "Requirements:") stays
+    // one section. In the dev catalog, 1,475 of 1,484 headings follow a blank line, and the
+    // rest a paragraph.
     const opens =
-      previous.trim() === '' || /[.!?:：]$/.test(previous.trim()) || /^\s*(?:#+\s|\*\*)/.test(line);
+      previous.trim() === '' ||
+      (/[.!?]$/.test(previous.trim()) && previous.trim().length > 80) ||
+      /^\s*(?:#+\s|\*\*)/.test(line);
     const inline = opens ? inlineHeading(line) : undefined;
     if (inline) out.push({ heading: inline.heading, lines: [inline.body] });
     else if (opens && isHeading(line)) out.push({ heading: plain(line), lines: [] });
     else out.at(-1)?.lines.push(line);
     previous = line;
   }
+  const untitled = out[0]?.lines.join('').trim() === '';
   const kept = out
-    .map(({ heading, lines }) => ({ heading, body: lines.join('\n').trim(), rank: rank(heading) }))
+    .map(({ heading, lines }, at) => ({
+      heading,
+      body: lines.join('\n').trim(),
+      // A posting's first line is its job's title ("Requirements Engineer"), not a section.
+      rank: at === 1 && untitled ? Math.max(2, rank(heading)) : rank(heading),
+    }))
     .filter((s) => s.heading !== undefined || s.body !== '');
   // A heading with nothing under it heads the next one ("Skills & Qualifications", "Minimum").
-  // The more telling of the two ranks it: "Requirements" lifts "Minimum", but "About us" under
-  // a job's title is still the company's story.
+  // The higher rank wins ("Requirements" lifts "Experience"), but boilerplate stays last
+  // ("About us" under a job's title is still the company's story).
   for (let i = kept.length - 2; i >= 0; i--) {
     const parent = kept[i] as Section;
     const child = kept[i + 1] as Section;
     if (parent.heading !== undefined && parent.body === '' && child.heading !== undefined) {
       child.heading = `${parent.heading}: ${child.heading}`;
-      if (child.rank === 2) child.rank = parent.rank;
+      if (child.rank !== 3) {
+        child.rank = child.rank === 2 ? parent.rank : Math.min(child.rank, parent.rank);
+      }
       kept.splice(i, 1);
     }
   }
+  // A heading left with nothing under it (the posting's last line) says nothing about the job.
+  for (const section of kept) if (section.body === '') section.rank = Math.max(2, section.rank);
   return kept;
 }
 
@@ -107,8 +129,9 @@ function cut(text: string, budget: number): string {
 /**
  * The posting's text in at most `budget` characters: its requirements first, then what it would
  * like, then the rest in the posting's order, and the company's boilerplate (benefits, salary,
- * how to apply) last. Nothing is reworded. A posting that fits is sent as it is; one with no
- * headings is cut at its start.
+ * how to apply) last. The text is not reworded; only headings are tidied (Markdown marks and
+ * closing colons dropped, an empty heading joined to the next as "Parent: Child"). A posting
+ * that fits is sent as it is; one with no headings is cut at its start.
  */
 export function postingExcerpt(text: string, budget: number): string {
   if (text.length <= budget) return text;

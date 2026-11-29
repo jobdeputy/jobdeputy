@@ -39,8 +39,8 @@ describe('postingExcerpt', () => {
       [
         'Minimum Qualifications\n- 5+ years of Go\n- PostgreSQL',
         'Preferred Qualifications\n- Kafka',
-        `About Example Co\n${story}`,
         'The Role\nYou will build payment APIs.',
+        `About Example Co\n${story}`,
         'Benefits\n- Ten paid holiday',
       ].join('\n\n'),
     );
@@ -134,5 +134,50 @@ describe('postingExcerpt headings', () => {
     const at = whole.indexOf('🚀') + 1;
     expect(at).toBeGreaterThan(0);
     expect(postingExcerpt(text, at)).toBe(whole.slice(0, at - 1));
+  });
+});
+
+// Review round 2: what must not be sent first, and lists that must stay whole.
+describe('postingExcerpt sections', () => {
+  it('keeps short sentences under a heading in its section', () => {
+    const text = `${story}\n\nRequirements\nYou know Go well.\nStrong Kafka skills\nKnowledge of AWS.\n\nPreferred\n- Rust`;
+    expect(postingExcerpt(text, 110)).toMatch(
+      /^Requirements\nYou know Go well\.\nStrong Kafka skills\nKnowledge of AWS\.\n\nPreferred\n- Rust/,
+    );
+  });
+
+  it('keeps the items under a heading that ends in a colon as its body', () => {
+    const text = `${story}\n\nOur stack\n- Go, Kafka\n\nWhat you'll need:\nExperience with Go\n5+ years backend`;
+    expect(postingExcerpt(text, 70)).toMatch(
+      /^What you'll need\nExperience with Go\n5\+ years backend\n\nOur stack/,
+    );
+  });
+
+  it('never takes a bullet for an inline heading', () => {
+    const text = `${story}\n\nBenefits\n- Health insurance.\n- Bonus: 10% annual target.\n- 401k match.\n\nRequirements\n- Go`;
+    const excerpt = postingExcerpt(text, text.length - 1);
+    expect(excerpt).toMatch(/^Requirements\n- Go\n\nWe build/);
+    expect(excerpt).toContain('Benefits\n- Health insurance.\n- Bonus: 10% annual target.');
+  });
+
+  it('sends pay, benefits, and the company last, whatever the heading starts with', () => {
+    const text = `${story}\n\nMinimum salary\n$100k\n\nOur Benefits\n- Health\n\nAbout Example Co\nFounded 2020.\n\nAbout the team\n- Five engineers\n\nThe role\n- Go`;
+    const excerpt = postingExcerpt(text, text.length - 1);
+    expect(excerpt).toMatch(/^We build/);
+    for (const last of ['Minimum salary', 'Our Benefits', 'About Example Co']) {
+      expect(excerpt.indexOf(last)).toBeGreaterThan(excerpt.indexOf('The role'));
+    }
+    expect(excerpt.indexOf('About the team')).toBeLessThan(excerpt.indexOf('The role'));
+  });
+
+  it("does not take a job's title for its requirements", () => {
+    const text = `Requirements Engineer\n\n${story}\n\nResponsibilities\n- Go`;
+    expect(postingExcerpt(text, 60)).toMatch(/^Requirements Engineer\nWe build/);
+    const titled = `Requirements Engineer\n${story}\n\nQualifications\n- Go`;
+    expect(postingExcerpt(titled, 60)).toMatch(/^Qualifications\n- Go/);
+  });
+
+  it('does not send an empty heading first', () => {
+    expect(postingExcerpt(`${story}\n\nRequirements`, 60)).toMatch(/^We build/);
   });
 });
