@@ -91,8 +91,8 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
         evidence: profile.skills,
         job,
         questions,
-        // The person's saved answers (#119) as their voice: with the extension's slice C, which
-        // reads them already; the task takes them when given.
+        // The person's saved answers (#119) as their voice: a follow-up (the worker then reads
+        // `users` QUESTIONS, a grant of its own); the task takes them when given.
         voice: [],
       },
       model,
