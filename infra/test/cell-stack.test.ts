@@ -8,6 +8,7 @@ import {
   extensionRedirectUrl,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
+import { REPORT_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
@@ -568,6 +569,36 @@ describe('least privilege (T04)', () => {
     ]);
   });
 
+  it('lets the reports API put only a report in users, count it, audit it, and alert (#164)', () => {
+    expect([...new Set(actionsFor('ReportsApi'))].sort()).toEqual([
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'sns:Publish',
+    ]);
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('ReportsApi'))
+      .flatMap(
+        ([, policy]) => policy.Properties.PolicyDocument.Statement as Record<string, unknown>[],
+      );
+    const puts = statements.filter((st) =>
+      [st.Action].flat().some((a) => a === 'dynamodb:PutItem'),
+    );
+    // Users: a report's own attributes only (never a profile or a deletion record); audit: its
+    // entry.
+    const onUsers = puts.find((st) => JSON.stringify(st.Resource).includes('UsersTable'));
+    expect(onUsers?.Condition).toEqual({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_ATTRIBUTES] },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
+    expect(
+      puts.map((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/)?.[1]).sort(),
+    ).toEqual(['Audit', 'Users']);
+    // Its one topic: the cell's alarm topic (the alert email).
+    const publish = statements.find((st) => [st.Action].flat().includes('sns:Publish'));
+    expect(JSON.stringify(publish?.Resource)).toContain('Alarms');
+  });
+
   it('gives each function only the DynamoDB calls it makes', () => {
     const api = actionsFor('PingApiFn').filter((a) => a.startsWith('dynamodb:'));
     // Ping table: PutItem and GetItem; users: GetItem (the T12 deletion check).
@@ -748,6 +779,8 @@ describe('HTTP API (T04)', () => {
       'POST /me/profile/fill-ins',
       'POST /me/profile/skills',
       'POST /me/questions/answers',
+      // #164: a report of a problem.
+      'POST /me/reports',
       'POST /me/roles',
       'POST /me/tailorings',
       'POST /me/tailorings/{documentId}/edits',

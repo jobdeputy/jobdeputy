@@ -1,0 +1,28 @@
+# Report a problem (#164)
+
+A person tells us something went wrong. The app attaches what traces it, shows them what that is before sending, and the report reaches the alert email with a ready query for its requests' logs.
+
+```mermaid
+sequenceDiagram
+  actor P as Person
+  participant W as Web app
+  participant A as Reports API
+  participant DB as DynamoDB
+  participant T as Alarm topic (email)
+  P->>W: Report a problem: what happened
+  W->>W: attaches the page's path (no query), the app version, the browser,<br/>the last 5 requestIds and client errors (shown before sending)
+  W->>A: POST /me/reports
+  A->>A: 410 while the account is being deleted; checks the body (createReportInput)
+  A->>DB: TransactWrite: users REPORT#<id> (180-day ttl) + audit report.sent + usage DAY# reports (≤ 5)
+  A-->>W: 202 {reportId} (or 429 reports_daily, with Retry-After)
+  A->>T: Publish: the report's ID, page, start of what they wrote, and a Logs Insights query<br/>for its requestIds (never the email; not for integration-test users)
+```
+
+## Stored
+
+- `users` `REPORT#<reportId>`: what the person wrote and what the app attached ([data model](../data-model.md)). It is deleted with the account and expires after 180 days.
+- The alert is best effort. A report whose alert couldn't be sent is still stored, and the failure is logged.
+
+## Access
+
+The reports API's role may `PutItem` in `users` only with a report's own attributes (`REPORT_ATTRIBUTES`), update the usage item and put the audit entry, and publish to the cell's alarm topic. The infra test pins all of this.

@@ -15,6 +15,7 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
+import { REPORT_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
@@ -384,6 +385,37 @@ export class CellStack extends Stack {
     // and record or check a deletion request (T12).
     auth.userPool.grant(me.fn, 'cognito-idp:AdminGetUser');
     usersTable.grant(me.fn, 'dynamodb:GetItem', 'dynamodb:PutItem');
+
+    // #164: a person's report of a problem: stored with their account (users `REPORT#`, deleted
+    // with it), counted per day, and sent to the alert email. Only that: a report's own
+    // attributes in users, the day's count, its audit entry, the alarm topic.
+    const reports = new AppFunction(this, 'ReportsApi', {
+      entry: 'apps/api/src/reports.ts',
+      timeout: Duration.seconds(10),
+      removalPolicy,
+      environment: {
+        USERS_TABLE_NAME: usersTable.tableName,
+        USAGE_TABLE_NAME: usageTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+        ALERT_TOPIC_ARN: alarmTopic.topicArn,
+        STACK_NAME: id,
+      },
+    });
+    // The deletion record (writes refused while it exists).
+    usersTable.grant(reports.fn, 'dynamodb:GetItem');
+    reports.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:PutItem'],
+        resources: [usersTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_ATTRIBUTES] },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
+    usageTable.grant(reports.fn, 'dynamodb:UpdateItem');
+    auditTable.grant(reports.fn, 'dynamodb:PutItem');
+    alarmTopic.grantPublish(reports.fn);
 
     const userTablesJson = Stack.of(this).toJsonString(
       userTables.map(({ table, sortKey }) => ({ name: table.tableName, sortKey })),
@@ -925,6 +957,11 @@ export class CellStack extends Stack {
       path: '/me',
       methods: [HttpMethod.GET, HttpMethod.DELETE],
       integration: new HttpLambdaIntegration('MeIntegration', me.fn),
+    });
+    httpApi.addRoutes({
+      path: '/me/reports',
+      methods: [HttpMethod.POST],
+      integration: new HttpLambdaIntegration('ReportsIntegration', reports.fn),
     });
     const profileIntegration = new HttpLambdaIntegration('ProfileIntegration', profile.fn);
     const profileRoutes: [string, HttpMethod[]][] = [
