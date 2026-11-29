@@ -1113,11 +1113,10 @@ export class CellStack extends Stack {
     // #122 (decision 0023): the MCP server, where people sign in through managed login. Open at
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
-    // the web app's or the extension's. Its tools call the app's own routes in-process: reads,
-    // and (#122) the write tools' own transactions (a stage change, a search, a tailored
-    // version asked for), whose
-    // writes alone are granted below; of the AI-keys table, a key's status only; no KMS
-    // (self-identification and keys are never read).
+    // the web app's or the extension's. Its tools call the app's own code in-process: reads, and
+    // the write tools' own transactions (a stage change, a search, a tailored version), whose
+    // writes alone are granted below. Of the AI-keys table, a key's status only; no KMS
+    // (self-identification answers and keys are never read).
     if (auth.mcpClient) {
       // The server's URL: its resource server's identifier and what its metadata advertises,
       // from one value so the two never differ (Cognito matches `resource` exactly).

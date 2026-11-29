@@ -129,8 +129,8 @@ describe('TailoringRepository.request', () => {
       LIMITS,
     );
     const item = send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item;
-    const allowed: readonly string[] = TAILORING_REQUEST_ATTRIBUTES;
-    expect(Object.keys(item).filter((k) => !allowed.includes(k))).toEqual([]);
+    // Exactly: a new attribute fails here, never as an MCP AccessDenied on real AWS.
+    expect(Object.keys(item).sort()).toEqual([...TAILORING_REQUEST_ATTRIBUTES].sort());
   });
 
   it('puts the queued version, its audit entry, the free run, and the company lock in one transaction', async () => {
