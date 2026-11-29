@@ -250,11 +250,13 @@ export function ApplyActions({
           )}
         </Button>
       </div>
-      <div className="grid gap-1 text-sm text-muted-foreground">
-        <p id={ids.manual} className="m-0">
+      {/* #121: in the pane's header, so its notes are small, and shown only when they say why a
+          button is off; otherwise they only describe the buttons (read with them). */}
+      <div className="grid gap-1 text-xs text-muted-foreground empty:hidden">
+        <p id={ids.manual} className={cn('m-0', until === undefined && 'sr-only')}>
           {until !== undefined ? coolingLine(job, until, cooldown) : text.manualHint}
         </p>
-        <p id={ids.auto} className="m-0">
+        <p id={ids.auto} className={cn('m-0', (auto.available || auto.soon) && 'sr-only')}>
           {auto.hint}
         </p>
       </div>

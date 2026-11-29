@@ -387,20 +387,22 @@ export function MatchesList({
                 key={shown.jobId}
                 summary={shown}
                 onClose={close}
+                apply={
+                  <ApplyActions
+                    job={shown}
+                    {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
+                    onApplied={() =>
+                      leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
+                    }
+                    onGone={() => leave(shown, { kind: 'left', job: shown })}
+                    onFailed={() => void refetch()}
+                    onReturn={() => void refetch()}
+                  />
+                }
                 actions={
                   <>
                     <TailorSection job={shown} onWorking={watch} />
                     <CoverLetterSection job={shown} />
-                    <ApplyActions
-                      job={shown}
-                      {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
-                      onApplied={() =>
-                        leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
-                      }
-                      onGone={() => leave(shown, { kind: 'left', job: shown })}
-                      onFailed={() => void refetch()}
-                      onReturn={() => void refetch()}
-                    />
                   </>
                 }
               />

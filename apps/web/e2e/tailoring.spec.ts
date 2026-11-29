@@ -17,6 +17,9 @@ for (const name of [
   test(`tailoring: ${name} has no accessibility violations`, async ({ page }) => {
     const screen = SCREENS.find((each) => each.name === name);
     if (!screen) throw new Error(`No screen ${name}`);
+    // The same flows as the screenshots (find jobs, tailor): their limit too (#126), since WebKit
+    // timed out at 30 s on a loaded machine; a passing run is no slower, a hang still fails.
+    test.setTimeout(60_000);
     await showScreen(page, screen);
     await expectNoAccessibilityViolations(page);
     await expectNoHorizontalScroll(page);

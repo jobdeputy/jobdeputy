@@ -14,20 +14,23 @@ const text = copy.jobsPage.preview;
 
 /**
  * The job open (#49 PR D, the prototype's preview pane), inside its sheet (#121: the caller's
- * Sheet, which names it by this title): what it is, its fit and score, what can be done with it
- * (`actions`: in Matches, applying, #52), why it fits (the AI's reasons), then the posting's own
- * text, read when it opens. Its title takes the focus when it opens, so the change is announced;
+ * Sheet, which names it by this title): a header with what it is and how to apply (`apply`,
+ * #121: first, and in view as the sheet scrolls), then its Job fit, what else can be done with it
+ * (`actions`), why it fits (the AI's reasons), and the posting's own text, read when it opens. Its title takes the focus when it opens, so the change is announced;
  * closing hands the focus back (the caller's job, to the row that opened it).
  */
 export function JobPreview({
   summary,
   onClose,
+  apply,
   actions,
 }: {
   /** The job as the list has it: shown at once while the rest is read. */
   summary: JobSummary;
   onClose: () => void;
-  /** What can be done with the job, under its fit. */
+  /** #121: how to apply, in the header under the title (in Matches, ApplyActions). */
+  apply?: ReactNode;
+  /** What else can be done with the job (the résumé, the letter), under its fit. */
   actions?: ReactNode;
 }) {
   // `summary` is the job as the list has it now (read again when a crawl's work ends); the job read
@@ -41,119 +44,130 @@ export function JobPreview({
   const fit = fitOf(summary);
   const where = whereText(summary);
   return (
-    <section
-      id="job-preview"
-      aria-labelledby="job-preview-title"
-      className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:py-8"
-    >
-      <div className="flex flex-wrap-reverse items-start justify-between gap-3">
-        <p className="m-0 text-xs font-[750] tracking-[0.12em] text-muted-foreground uppercase">
-          {text.label}
-        </p>
-        {/* One button, its words by the width: the sheet fills a phone, a page with a way back. */}
-        <Button variant="outline" onClick={onClose}>
-          <span className="sm:hidden">
-            <span aria-hidden="true">←</span> {text.back}
-          </span>
-          <span className="max-sm:hidden">{text.close}</span>
-        </Button>
-      </div>
-      <header className="grid gap-2">
-        <SheetTitle asChild>
-          <h2
-            id="job-preview-title"
-            ref={title}
-            tabIndex={-1}
-            className="m-0 font-display text-[clamp(1.5rem,4vw,2rem)] leading-tight font-medium tracking-[-0.03em] text-balance [overflow-wrap:anywhere] outline-none"
-          >
-            {summary.title}
-          </h2>
-        </SheetTitle>
-        <p className="m-0 text-sm text-muted-foreground">
-          {[companyName(summary), where, postedText(summary)].filter(Boolean).join(' · ')}
-        </p>
-      </header>
-      <div className="grid gap-1">
-        <FitLabel fit={fit} />
-        {summary.relevance && (
-          <p className="m-0 text-sm text-muted-foreground">
-            {summary.relevance.cap
-              ? fill(text.capped, {
-                  from: String(summary.relevance.cap.from),
-                  score: String(summary.relevance.score),
-                  match: String(summary.relevance.cap.match),
-                })
-              : fill(text.score, { score: String(summary.relevance.score) })}
-          </p>
-        )}
-      </div>
-      {actions}
-      <section aria-labelledby="job-why-title" className="grid gap-3">
-        <h3 id="job-why-title" className="m-0 text-base font-[700]">
-          {text.whyTitle}
-        </h3>
-        {summary.relevance?.reasons.length ? (
-          <ul className="m-0 grid list-none gap-2 p-0">
-            {summary.relevance.reasons.map((reason, index) => (
-              <li
-                // The AI's reasons never change order; two can read the same.
-                // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, possibly with repeats.
-                key={index}
-                className="relative ps-5 text-sm [overflow-wrap:anywhere] before:absolute before:start-1 before:top-[0.55em] before:size-1.5 before:rounded-full before:bg-green before:content-['']"
+    <section id="job-preview" aria-labelledby="job-preview-title" className="grid content-start">
+      {/* #121: what the job is and how to apply, first; from `sm` up it stays in view as the
+          sheet scrolls (on a phone it would take too much of the screen). */}
+      <header className="grid gap-4 border-b border-line-soft bg-paper px-[17px] pt-6 pb-5 sm:sticky sm:top-0 sm:z-10 sm:px-8 sm:pt-8">
+        {/* Wrapped in reverse, so on a narrow screen the button goes above the title; its cross
+            axis is reversed too, so `items-end` keeps both at the top. */}
+        <div className="flex flex-wrap-reverse items-end justify-between gap-3">
+          <div className="grid min-w-0 flex-1 basis-60 gap-2">
+            <SheetTitle asChild>
+              <h2
+                id="job-preview-title"
+                ref={title}
+                tabIndex={-1}
+                className="m-0 font-display text-[clamp(1.5rem,4vw,2rem)] leading-tight font-medium tracking-[-0.03em] text-balance [overflow-wrap:anywhere] outline-none"
               >
-                {reason}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="m-0 text-sm text-muted-foreground">
-            {summary.relevance ? text.whyNoReasons : text.whyNone}
-          </p>
-        )}
-      </section>
-      <section aria-labelledby="job-posting-title" className="grid gap-3">
-        <h3 id="job-posting-title" className="m-0 text-base font-[700]">
-          {text.postingTitle}
-        </h3>
-        {summary.hasDescription === false ? (
-          <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>
-        ) : (
-          <QueryRegion
-            query={job}
-            skeleton={{ kind: 'block', rows: 3 }}
-            label={text.loading}
-            error={
-              // A job taken down since the list was read: trying again can't help.
-              job.error instanceof ApiError && job.error.kind === 'not-found' ? (
-                <p role="alert" className="m-0 text-sm text-muted-foreground">
-                  {text.gone}
-                </p>
-              ) : (
-                <LoadFailed
-                  key={job.errorUpdateCount}
-                  error={job.error}
-                  message={text.loadFailed}
-                  retry={text.retry}
-                  retrying={job.isFetching}
-                  onRetry={() => job.refetch()}
-                />
-              )
-            }
-          >
-            {(full) => <Posting job={full} />}
-          </QueryRegion>
-        )}
-      </section>
-      <div>
-        <a
-          href={summary.jobUrl}
-          target="_blank"
-          rel="noopener noreferrer"
-          className={cn(buttonVariants({ variant: 'outline' }), 'no-underline')}
+                {summary.title}
+              </h2>
+            </SheetTitle>
+            <p className="m-0 text-sm text-muted-foreground">
+              {[companyName(summary), where, postedText(summary)].filter(Boolean).join(' · ')}
+            </p>
+          </div>
+          {/* One button, its words by the width: the sheet fills a phone, a page with a way back. */}
+          <Button variant="outline" onClick={onClose}>
+            <span className="sm:hidden">
+              <span aria-hidden="true">←</span> {text.back}
+            </span>
+            <span className="max-sm:hidden">{text.close}</span>
+          </Button>
+        </div>
+        {apply}
+      </header>
+      <div className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:pb-8">
+        <section
+          aria-labelledby="job-fit-title"
+          className="grid gap-1 rounded-[14px] border border-line bg-paper p-3"
         >
-          {text.openPosting}
-          <span className="sr-only"> {text.newTab}</span>
-        </a>
+          <h3
+            id="job-fit-title"
+            className="m-0 text-xs font-[750] tracking-[0.12em] text-ink-soft uppercase"
+          >
+            {text.fitTitle}
+          </h3>
+          <FitLabel fit={fit} />
+          {summary.relevance && (
+            <p className="m-0 text-sm text-muted-foreground">
+              {summary.relevance.cap
+                ? fill(text.capped, {
+                    from: String(summary.relevance.cap.from),
+                    score: String(summary.relevance.score),
+                    match: String(summary.relevance.cap.match),
+                  })
+                : fill(text.score, { score: String(summary.relevance.score) })}
+            </p>
+          )}
+        </section>
+        {actions}
+        <section aria-labelledby="job-why-title" className="grid gap-3">
+          <h3 id="job-why-title" className="m-0 text-base font-[700]">
+            {text.whyTitle}
+          </h3>
+          {summary.relevance?.reasons.length ? (
+            <ul className="m-0 grid list-none gap-2 p-0">
+              {summary.relevance.reasons.map((reason, index) => (
+                <li
+                  // The AI's reasons never change order; two can read the same.
+                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, possibly with repeats.
+                  key={index}
+                  className="relative ps-5 text-sm [overflow-wrap:anywhere] before:absolute before:start-1 before:top-[0.55em] before:size-1.5 before:rounded-full before:bg-green before:content-['']"
+                >
+                  {reason}
+                </li>
+              ))}
+            </ul>
+          ) : (
+            <p className="m-0 text-sm text-muted-foreground">
+              {summary.relevance ? text.whyNoReasons : text.whyNone}
+            </p>
+          )}
+        </section>
+        <section aria-labelledby="job-posting-title" className="grid gap-3">
+          <h3 id="job-posting-title" className="m-0 text-base font-[700]">
+            {text.postingTitle}
+          </h3>
+          {summary.hasDescription === false ? (
+            <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>
+          ) : (
+            <QueryRegion
+              query={job}
+              skeleton={{ kind: 'block', rows: 3 }}
+              label={text.loading}
+              error={
+                // A job taken down since the list was read: trying again can't help.
+                job.error instanceof ApiError && job.error.kind === 'not-found' ? (
+                  <p role="alert" className="m-0 text-sm text-muted-foreground">
+                    {text.gone}
+                  </p>
+                ) : (
+                  <LoadFailed
+                    key={job.errorUpdateCount}
+                    error={job.error}
+                    message={text.loadFailed}
+                    retry={text.retry}
+                    retrying={job.isFetching}
+                    onRetry={() => job.refetch()}
+                  />
+                )
+              }
+            >
+              {(full) => <Posting job={full} />}
+            </QueryRegion>
+          )}
+        </section>
+        <div>
+          <a
+            href={summary.jobUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(buttonVariants({ variant: 'outline' }), 'no-underline')}
+          >
+            {text.openPosting}
+            <span className="sr-only"> {text.newTab}</span>
+          </a>
+        </div>
       </div>
     </section>
   );
