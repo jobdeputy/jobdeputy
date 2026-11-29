@@ -444,16 +444,33 @@ export const en = {
        * The score: the base résumé's, then the tailored one's (0015: shown side by side). #121:
        * one name everywhere, Résumé match (the ATS match of the résumé for this job).
        */
-      scoreLabel: 'Résumé match for this job',
+      scoreLabel: 'Résumé match',
       score: '{score}%',
+      /** #121: the match box beside Job fit, before there is a number. */
+      scoreDash: '—',
       scoreNone: 'No keywords to score',
-      base: 'Your base résumé: {score}%',
-      baseNone: 'Your base résumé: not scored',
+      scoreNotYet: 'Tailor your résumé below to see it.',
+      scoreWorking: 'Tailoring…',
+      scoreFailed: 'Not read yet.',
+      base: 'Base résumé {score}%',
+      baseNone: 'Base résumé not scored',
       ready: 'Ready to apply: 80% or more.',
-      below:
-        'Below 80%. You can still apply. Adding the skills you have below, then re-tailoring, can raise it.',
+      below: 'Below 80%. You can still apply.',
       /** The job was not among the company's top jobs when this version was made. */
-      notIncluded: 'This version was made before this job showed. Re-tailor to include it.',
+      notIncludedShort: 'Made before this job showed. Re-tailor to include it.',
+      /** #121: the skill gaps, collapsed under one line. */
+      gaps: 'Raise your score: {count} skills to check',
+      gapsOne: 'Raise your score: 1 skill to check',
+      gapsLine: 'Adding the skills you have, then re-tailoring, can raise your match.',
+      showAll: 'Show all {count}',
+      /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
+      download: 'Download',
+      pdf: 'PDF',
+      docx: 'DOCX (Word)',
+      more: 'More',
+      moreName: 'More for this résumé',
+      editItem: 'Edit',
+      startingLine: 'Starting a new version…',
       /** Keywords the résumé proves, that the draft could not fit. */
       missingProven: 'In your résumé, but not fitted in',
       /** Keywords the résumé doesn't show: only the user can say they have them. */
@@ -463,7 +480,7 @@ export const en = {
       /** The button's name: its visible words first (WCAG label in name), then the skill. */
       haveName: 'I have this: {skill}',
       adding: 'Adding…',
-      addedShort: 'Added to your profile',
+      addedShort: 'Added',
       added: '{skill} was added to your profile. Re-tailor to use it.',
       addFailed: 'Couldn’t add {skill}. Try again.',
       profileNeeded: 'Save your profile first, then add skills to it.',

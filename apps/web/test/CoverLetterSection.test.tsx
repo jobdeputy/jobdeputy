@@ -145,7 +145,8 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     await setUp();
     await openSection();
     fireEvent.click(resumeSection().getByRole('button', { name: 'Tailor résumé' }));
-    await resumeSection().findByText('86%');
+    // #121: the score is in the Résumé match box, beside Job fit.
+    await within(screen.getByRole('region', { name: 'Résumé match' })).findByText('86%');
     const section = await openSectionAgain();
     fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
     expect(

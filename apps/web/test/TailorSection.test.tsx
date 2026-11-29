@@ -89,6 +89,20 @@ async function openSection(title: string) {
   return within(region);
 }
 
+/** #121: the ⋯ menu of the résumé card (Edit, Re-tailor). */
+const MORE = 'More for this résumé';
+
+/** #121: picks `item` from one of the résumé card's menus (Download, or ⋯). */
+async function choose(section: ReturnType<typeof within>, menu: string, item: string) {
+  fireEvent.keyDown(await section.findByRole('button', { name: menu }), { key: 'Enter' });
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
+}
+
+/** #121: the Résumé match box, beside Job fit at the top of the open job. */
+function match() {
+  return within(screen.getByRole('region', { name: 'Résumé match' }));
+}
+
 /** The Matches table's cell for a job, in a column. */
 function cell(title: string, column: number) {
   // The table may be under the job's sheet (#121), hidden from the reader but there.
@@ -126,11 +140,11 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     // The fake's run ends 2 stages later; the next check (5 s) finds it ready.
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    expect(await section.findByText('86%')).toBeTruthy();
-    expect(section.getByText('Your base résumé: 61%')).toBeTruthy();
-    expect(section.getByText('Ready to apply: 80% or more.')).toBeTruthy();
+    expect(await match().findByText('86%')).toBeTruthy();
+    expect(match().getByText('Base résumé 61%')).toBeTruthy();
+    expect(match().getByText('Ready to apply: 80% or more.')).toBeTruthy();
     expect(section.queryByText('Tailoring your résumé for Acme…')).toBeNull();
-    expect(section.getByRole('button', { name: 'Re-tailor' })).toBeTruthy();
+    expect(section.getByRole('button', { name: MORE })).toBeTruthy();
     // Matches is read again: the column has the scores now.
     await waitFor(() => expect(cell(BACKEND, scoreColumn)).toBe('86%'));
     expect(cell(PLATFORM, scoreColumn)).toBe('72%');
@@ -140,8 +154,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const { fake } = await setUp();
     let section = await openSection(PLATFORM);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    expect(await section.findByText('72%')).toBeTruthy();
-    expect(section.getByText(/Below 80%\. You can still apply\./)).toBeTruthy();
+    expect(await match().findByText('72%')).toBeTruthy();
+    expect(match().getByText(/Below 80%\. You can still apply\./)).toBeTruthy();
     expect(section.getByText('GraphQL')).toBeTruthy();
     // No profile saved yet: the skill can't be added, and the way there is given.
     fireEvent.click(section.getByRole('button', { name: 'I have this: Kafka' }));
@@ -157,14 +171,14 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       await section.findByText('Kafka was added to your profile. Re-tailor to use it.'),
     ).toBeTruthy();
     expect(section.queryByRole('button', { name: 'I have this: Kafka' })).toBeNull();
-    expect(section.getByText('Added to your profile')).toBeTruthy();
+    expect(section.getByText('Added')).toBeTruthy();
     expect(section.queryByText('Save your profile first, then add skills to it.')).toBeNull();
     const profile = await fake.request<{ skills: string[] }>('GET', '/me/profile');
     expect(profile.skills).toEqual(['Kafka']);
     // Re-tailor uses it: the score rises, and Kafka is no longer missing.
-    fireEvent.click(section.getByRole('button', { name: 'Re-tailor' }));
+    await choose(section, MORE, 'Re-tailor');
     section = within(screen.getByRole('region', { name: 'Your résumé for Acme' }));
-    expect(await section.findByText('78%')).toBeTruthy();
+    expect(await match().findByText('78%')).toBeTruthy();
     expect(section.queryByRole('button', { name: 'I have this: Kafka' })).toBeNull();
     expect(section.getByRole('button', { name: 'I have this: Terraform' })).toBeTruthy();
   });
@@ -174,9 +188,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     const read = vi.spyOn(fake, 'request');
-    fireEvent.click(await section.findByRole('button', { name: 'Download PDF' }));
+    await choose(section, 'Download', 'PDF');
     await waitFor(() => expect(pressed).toEqual([expect.stringMatching(/^data:application\/pdf/)]));
-    fireEvent.click(section.getByRole('button', { name: 'Download DOCX' }));
+    await choose(section, 'Download', 'DOCX (Word)');
     await waitFor(() => expect(pressed).toHaveLength(2));
     expect(pressed[1]).toMatch(/^data:application\/vnd\.openxmlformats/);
     expect(savedAs).toEqual(['Sam Example – Acme.pdf', 'Sam Example – Acme.docx']);
@@ -193,7 +207,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     });
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    fireEvent.click(await section.findByRole('button', { name: 'Download PDF' }));
+    await choose(section, 'Download', 'PDF');
     expect(await section.findByText('The download didn’t start. Try again.')).toBeTruthy();
     expect(pressed).toEqual([]);
   });
@@ -283,11 +297,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       })),
     });
     const section = await openSection(BACKEND);
-    expect(
-      section.getByText('This version was made before this job showed. Re-tailor to include it.'),
-    ).toBeTruthy();
+    expect(match().getByText('Made before this job showed. Re-tailor to include it.')).toBeTruthy();
     expect(section.getByText(/Part of your résumé couldn’t be read/)).toBeTruthy();
-    expect(section.getByRole('button', { name: 'Re-tailor' })).toBeTruthy();
+    expect(section.getByRole('button', { name: MORE })).toBeTruthy();
     expect(
       section.getByText(
         /You’ve used this month’s 10 free runs for résumés and cover letters\. More from/,
@@ -349,7 +361,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await waitFor(() =>
       expect(section.queryByRole('button', { name: 'I have this: Kafka' })).toBeNull(),
     );
-    expect(section.getByText('Added to your profile')).toBeTruthy();
+    expect(section.getByText('Added')).toBeTruthy();
     expect(section.getByRole('button', { name: 'I have this: Terraform' })).toBeTruthy();
   });
 
@@ -381,11 +393,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     expect(cell(BACKEND, scoreColumn)).toBe('No keywords to score');
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    await waitFor(() =>
-      expect(section.getAllByText('No keywords to score').length).toBeGreaterThan(0),
-    );
-    expect(section.queryByText(/Below 80%/)).toBeNull();
-    expect(section.queryByText(/Ready to apply/)).toBeNull();
+    await waitFor(() => expect(match().getByText('No keywords to score')).toBeTruthy());
+    expect(match().queryByText(/Below 80%/)).toBeNull();
+    expect(match().queryByText(/Ready to apply/)).toBeNull();
   });
 
   it('follows a run again when Matches opens anew mid-run (review round 2)', async () => {
@@ -420,14 +430,14 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     );
     fireEvent.click(section.getByRole('button', { name: 'I have this: Kafka' }));
     await section.findByText('Kafka was added to your profile. Re-tailor to use it.');
-    fireEvent.click(section.getByRole('button', { name: 'Re-tailor' }));
+    await choose(section, MORE, 'Re-tailor');
     await section.findByText('Tailoring your résumé for Acme…');
     expect(status()).toBeUndefined();
     // Being done now: "Re-tailor to use it" is no longer said.
     expect(section.queryByText('Kafka was added to your profile. Re-tailor to use it.')).toBeNull();
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    expect(await section.findByText('78%')).toBeTruthy();
+    expect(await match().findByText('78%')).toBeTruthy();
     // The new version: the line about the one before is gone.
     expect(section.queryByText('Kafka was added to your profile. Re-tailor to use it.')).toBeNull();
   });
@@ -462,7 +472,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     // That run ends: the refusal no longer holds.
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    expect(await section.findByText('86%')).toBeTruthy();
+    expect(await match().findByText('86%')).toBeTruthy();
     expect(section.queryByText(refusal)).toBeNull();
   });
 
@@ -532,7 +542,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const spy = vi.spyOn(fake, 'request');
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    fireEvent.click(await section.findByRole('button', { name: 'Edit' }));
+    await choose(section, MORE, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
     const summary = (await dialog.findByRole('textbox', {
       name: 'Summary',
@@ -577,8 +587,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       spy.mock.calls.filter(([m, p]) => m === 'POST' && String(p).endsWith('/edits')).length;
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    const edit = await section.findByRole('button', { name: 'Edit' });
-    fireEvent.click(edit);
+    await choose(section, MORE, 'Edit');
     let dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
     // Unchanged: Save says so, sends nothing, and stays open.
     await dialog.findByRole('textbox', { name: 'Summary' });
@@ -594,7 +603,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     // Only the job's own sheet (#121) is left open.
     await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     // Reopened: what was typed is still there.
-    fireEvent.click(edit);
+    await choose(section, MORE, 'Edit');
     dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
     expect(
       ((await dialog.findByRole('textbox', { name: 'Group 1' })) as HTMLInputElement).value,
@@ -606,7 +615,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const spy = vi.spyOn(fake, 'request');
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    fireEvent.click(await section.findByRole('button', { name: 'Edit' }));
+    await choose(section, MORE, 'Edit');
     const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
     await dialog.findByRole('textbox', { name: 'Summary' });
     fireEvent.click(dialog.getByRole('button', { name: 'Add a group' }));
@@ -651,9 +660,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await section.findByText('Tailoring your résumé for Acme…');
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    await section.findByText('86%');
+    await match().findByText('86%');
     await fake.request('POST', '/me/profile/skills', { skill: 'Kafka' });
-    fireEvent.click(section.getByRole('button', { name: 'Re-tailor' }));
+    await choose(section, MORE, 'Re-tailor');
     await section.findByText('Tailoring your résumé for Acme…');
     fireEvent.click(section.getByRole('button', { name: 'Preview' }));
     const dialog = within(await screen.findByRole('dialog', { name: 'Your résumé for Acme' }));
@@ -729,8 +738,8 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await section.findByText('Tailoring your résumé for Acme…');
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    await section.findByText('86%');
-    fireEvent.click(section.getByRole('button', { name: 'Re-tailor' }));
+    await match().findByText('86%');
+    await choose(section, MORE, 'Re-tailor');
     await section.findByText('Tailoring your résumé for Acme…');
     fireEvent.click(section.getByRole('button', { name: 'Preview' }));
     await screen.findByRole('dialog', { name: 'Your résumé for Acme' });
@@ -772,15 +781,126 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await section.findByText('Tailoring your résumé for Acme…');
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    await section.findByText('86%');
-    fireEvent.click(section.getByRole('button', { name: 'Re-tailor' }));
+    await match().findByText('86%');
+    await choose(section, MORE, 'Re-tailor');
     await section.findByText('Tailoring your résumé for Acme…');
-    fireEvent.click(section.getByRole('button', { name: 'Download PDF' }));
+    await choose(section, 'Download', 'PDF');
     await waitFor(() => expect(release).toBeDefined());
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
     await waitFor(() => expect(section.queryByText('Tailoring your résumé for Acme…')).toBeNull());
     release?.();
     await waitFor(() => expect(savedAs).toEqual(['Sam Example – Acme.pdf']));
+  });
+});
+
+/** Acme's newest ready version, scored for the Backend job with these keywords missing. */
+function readyWith(missingProven: string[], missingUnproven: string[]) {
+  return (api: ApiClient): ApiClient =>
+    answering('GET', '/me/tailorings?', async () => {
+      const { jobs } = await api.request<{ jobs: { jobId: string; title: string }[] }>(
+        'GET',
+        '/me/matches',
+      );
+      const jobId = jobs.find((job) => job.title === BACKEND)?.jobId ?? '';
+      return {
+        tailorings: [
+          {
+            documentId: '1'.padStart(26, '0'),
+            companyKey: 'greenhouse:acme',
+            jobIds: [jobId],
+            status: 'ready',
+            result: 'ok',
+            scores: [{ jobId, base: 40, tailored: 52, missingProven, missingUnproven }],
+            createdAt: '2026-11-25T14:00:00.000Z',
+            finishedAt: '2026-11-25T14:02:00.000Z',
+          },
+        ],
+        allowance: { used: 0, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+      };
+    })(api);
+}
+
+describe('the résumé card (#121 slice 3)', () => {
+  it('shows Résumé match beside Job fit: a dash until tailored, then the score', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { clock } = await setUp({ crawlMs: 1000 });
+    const section = await openSection(BACKEND);
+    const pane = within(screen.getByRole('region', { name: BACKEND }));
+    // One score block: Job fit, then Résumé match.
+    const boxes = pane.getAllByRole('heading', { level: 3 }).map((h) => h.textContent);
+    expect(boxes.slice(0, 2)).toEqual(['Job fit', 'Résumé match']);
+    expect(match().getByText('Tailor your résumé below to see it.')).toBeTruthy();
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    expect(await match().findByText('Tailoring…')).toBeTruthy();
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(await match().findByText('86%')).toBeTruthy();
+    expect(match().getByText('Base résumé 61%')).toBeTruthy();
+    // The score isn't said twice: the card has its actions, not a second score.
+    expect(section.queryByText('86%')).toBeNull();
+  });
+
+  it('collapses the skill gaps under one line, with at most 8 chips until Show all', async () => {
+    const unproven = Array.from({ length: 10 }, (_, i) => `Skill ${i + 1}`);
+    await setUp({ wrap: readyWith(['GraphQL'], unproven) });
+    const section = await openSection(BACKEND);
+    const summary = section.getByText('Raise your score: 11 skills to check');
+    const details = summary.closest('details');
+    expect(details?.open).toBe(false);
+    fireEvent.click(summary);
+    expect(section.getByText('GraphQL')).toBeTruthy();
+    const have = () => section.getAllByRole('button', { name: /^I have this: / });
+    expect(have()).toHaveLength(8);
+    fireEvent.click(section.getByRole('button', { name: 'Show all 10' }));
+    expect(have()).toHaveLength(10);
+    expect(section.queryByRole('button', { name: /^Show all/ })).toBeNull();
+  });
+
+  it('says one skill to check, and shows no gaps line when nothing is missing', async () => {
+    await setUp({ wrap: readyWith([], ['Kafka']) });
+    const section = await openSection(BACKEND);
+    expect(section.getByText('Raise your score: 1 skill to check')).toBeTruthy();
+    cleanup();
+    window.history.replaceState(null, '', '/matches');
+    await setUp({ wrap: readyWith([], []) });
+    const none = await openSection(BACKEND);
+    expect(none.queryByText(/^Raise your score/)).toBeNull();
+  });
+
+  it('downloads from the Download menu, and Edit hands the focus back to ⋯ when it closes', async () => {
+    await setUp();
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    await match().findByText('86%');
+    // Two choices under Download; no separate PDF and DOCX buttons in the card.
+    expect(section.queryByRole('button', { name: 'Download PDF' })).toBeNull();
+    await choose(section, MORE, 'Edit');
+    const dialog = within(await screen.findByRole('dialog', { name: 'Edit your résumé for Acme' }));
+    fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
+    await waitFor(() =>
+      expect(document.activeElement).toBe(section.getByRole('button', { name: MORE })),
+    );
+  });
+
+  it('keeps Edit and Re-tailor waiting while a run is at work, and says it started', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { clock } = await setUp({ crawlMs: 1000 });
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    await section.findByText('Tailoring your résumé for Acme…');
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await match().findByText('86%');
+    await choose(section, MORE, 'Re-tailor');
+    expect(await section.findByText('Tailoring your résumé for Acme…')).toBeTruthy();
+    // The old version's score stays while the new one is made.
+    expect(match().getByText('86%')).toBeTruthy();
+    fireEvent.keyDown(section.getByRole('button', { name: MORE }), { key: 'Enter' });
+    for (const name of ['Edit', 'Re-tailor']) {
+      expect((await screen.findByRole('menuitem', { name })).getAttribute('aria-disabled')).toBe(
+        'true',
+      );
+    }
   });
 });
