@@ -15,6 +15,7 @@
     "./job-id": "./src/job-id.ts",
     "./extension-key": "./src/extension-key.ts",
     "./fill-ins": "./src/fill-ins.ts",
+    "./fit": "./src/fit.ts",
     "./lists": "./src/lists.ts",
     "./match-score": "./src/match-score.ts",
     "./mcp": "./src/mcp.ts",
