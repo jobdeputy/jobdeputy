@@ -47,4 +47,18 @@ describe("the site's config (#111)", () => {
     );
     expect(JSON.stringify(config?.Properties.Value)).toContain('pkdigeiognmabnigddaekkkmecnaiadf');
   });
+
+  it('gives the Connect page the MCP server and its client, where the cell has one (#122)', () => {
+    const dev = Template.fromStack(
+      buildApp({ stage: 'dev', env: {} }).node.findChild('jobdeputy-dev-iad') as never,
+    );
+    const config = Object.values(dev.findResources('AWS::SSM::Parameter')).find(
+      (r) => r.Properties.Name === webSignInParameter('dev', 'iad'),
+    );
+    const value = JSON.stringify(config?.Properties.Value);
+    // This API's own /mcp (the server's one URL, as its resource server names it), and the MCP
+    // client's ID, never the web client's.
+    expect(value).toMatch(/mcp.{0,20}url.{0,20}https:\/\/.{0,40}HttpApi.{0,120}\/mcp/);
+    expect(value).toMatch(/clientId.{0,20}AuthUserPoolMcpClient/);
+  });
 });

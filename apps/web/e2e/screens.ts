@@ -279,6 +279,8 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toProfileQuestions,
   },
+  // #122: the Connect page (the test build's example server and client ID).
+  { name: 'connect', path: '/', open: 'Get started free', still: true, steps: toConnect },
   // #197: the AI model page (the free model chosen, no key yet), then Add key's form open.
   { name: 'ai-model', path: '/', open: 'Get started free', still: true, steps: toAiModel },
   {
@@ -520,6 +522,15 @@ async function toResumesEdit(page: Page) {
   await list.getByText('Default').waitFor({ timeout: 20_000 });
   await list.getByRole('button', { name: 'Edit Alex_Morgan_Resume' }).click();
   await page.getByRole('dialog').getByRole('textbox', { name: 'Summary' }).waitFor();
+}
+
+async function toConnect(page: Page) {
+  await toJobs(page);
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Assistants' })
+    .click();
+  await page.getByRole('region', { name: 'Claude.' }).waitFor();
 }
 
 async function toAiModel(page: Page) {

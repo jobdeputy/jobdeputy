@@ -1,5 +1,11 @@
 import { useEffect, useRef } from 'react';
-import { BriefcaseIcon, DocumentIcon, PersonIcon, SparkIcon } from '@/components/icons.tsx';
+import {
+  BriefcaseIcon,
+  DocumentIcon,
+  LinkIcon,
+  PersonIcon,
+  SparkIcon,
+} from '@/components/icons.tsx';
 import { HOME_TAB, JOBS_TABS, withoutJob } from '@/components/jobs/tabs.ts';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
@@ -24,6 +30,13 @@ export const PAGES = [
   { path: '/profile', paths: ['/profile'], label: copy.nav.profile, icon: <PersonIcon /> },
   // #197: Settings → AI model.
   { path: AI_MODEL_PATH, paths: [AI_MODEL_PATH], label: copy.nav.ai, icon: <SparkIcon /> },
+  // #122: how to use JobDeputy from an AI assistant.
+  {
+    path: '/settings/connect',
+    paths: ['/settings/connect'],
+    label: copy.nav.connect,
+    icon: <LinkIcon />,
+  },
 ] as const;
 
 type AppPage = (typeof PAGES)[number];

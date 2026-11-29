@@ -150,6 +150,25 @@ export function SparkIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** #122: a terminal prompt: the Connect page's Claude Code. */
+export function TerminalIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <rect x="3.5" y="5" width="17" height="14" rx="2.5" />
+      <path d="M7.5 10l2.5 2-2.5 2M12.5 15h4" />
+    </LineIcon>
+  );
+}
+
+/** #122: a speech bubble: the Connect page's things to ask. */
+export function ChatIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M5 5.5h14a1.5 1.5 0 0 1 1.5 1.5v8a1.5 1.5 0 0 1-1.5 1.5H10l-4.5 3.5V16.5H5A1.5 1.5 0 0 1 3.5 15V7A1.5 1.5 0 0 1 5 5.5Z" />
+    </LineIcon>
+  );
+}
+
 function LineIcon({ className, children }: { className: string; children: ReactNode }) {
   return (
     <svg

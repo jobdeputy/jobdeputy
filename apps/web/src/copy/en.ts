@@ -324,6 +324,8 @@ export const en = {
     resumes: 'Résumés',
     /** #197: Settings → AI model. */
     ai: 'AI model',
+    /** #122: Settings → Connect an assistant. */
+    connect: 'Assistants',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
     pageTitle: '{page} · JobDeputy',
   },
@@ -998,6 +1000,54 @@ export const en = {
         one: '{count} company was already being read from another link.',
         other: '{count} companies were already being read from other links.',
       },
+    },
+  },
+  /** #122: the Connect page: how to use JobDeputy from an AI assistant (MCP). */
+  connectPage: {
+    eyebrow: 'Settings',
+    title: 'Use JobDeputy from your assistant.',
+    intro:
+      'Connect Claude, then ask it to find jobs, tailor your résumé and track your applications. It asks you before each change, and never takes your AI key.',
+    loading: 'Loading how to connect',
+    unavailable: 'Connecting an assistant isn’t available here yet.',
+    copy: 'Copy',
+    copied: 'Copied',
+    copyFailed: 'Your browser didn’t allow copying. Select the text and copy it instead.',
+    /** Read out once copied: "Server address copied." */
+    copiedWhat: '{what} copied.',
+    address: 'Server address',
+    clientId: 'OAuth Client ID',
+    command: 'Command',
+    claude: {
+      title: 'Claude.',
+      line: 'On the web, desktop and mobile apps.',
+      steps: [
+        'In Claude, open Settings, then Connectors, and choose Add custom connector.',
+        'Name it JobDeputy, and paste this server address:',
+        'Open Advanced settings, and paste this OAuth Client ID:',
+        'Choose Add, then Connect, and sign in to JobDeputy.',
+      ],
+    },
+    claudeCode: {
+      title: 'Claude Code.',
+      line: 'In your terminal, run this once, then sign in when it asks.',
+    },
+    chatgpt: {
+      title: 'ChatGPT.',
+      line: 'Coming soon.',
+    },
+    examples: {
+      title: 'What you can ask.',
+      line: 'In your own words; a few to start with.',
+      label: 'Things to ask',
+      items: [
+        'Where do I stand with my job search?',
+        'Find me jobs at this careers page: …',
+        'Tailor my résumé for Acme.',
+        'How did my last search go?',
+        'I got an interview at Acme.',
+        'I want to use my own OpenAI key.',
+      ],
     },
   },
   /**

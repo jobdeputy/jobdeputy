@@ -13,6 +13,25 @@ export interface Config {
   readonly authDomain?: string;
   /** #54 PR D: the browser extensions this cell trusts, which Auto apply may hand a job to. */
   readonly extensionIds?: readonly string[];
+  /** #122: the MCP server and its public OAuth client, for the Connect page (shared stacks). */
+  readonly mcp?: McpConnect;
+}
+
+/** What an assistant is given to connect to JobDeputy (#122): the server, and the client ID. */
+export interface McpConnect {
+  readonly url: string;
+  readonly clientId: string;
+}
+
+/**
+ * The Connect page's values: the cell's from /config.json, or none where it has no MCP server. The
+ * test build (`--mode e2e`, no config) shows example ones, so its screens show the page in full.
+ */
+export async function readMcpConnect(): Promise<McpConnect | null> {
+  if (import.meta.env.MODE === 'e2e') {
+    return { url: 'https://api.jobdeputy.example/mcp', clientId: 'example-client-id' };
+  }
+  return (await readConfig())?.mcp ?? null;
 }
 
 const CONFIG_URL = '/config.json';
