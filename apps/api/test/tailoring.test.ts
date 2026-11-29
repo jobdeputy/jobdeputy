@@ -241,15 +241,19 @@ describe('POST /me/tailorings', () => {
         getSettings: async () => undefined,
       },
     });
-    expect(
-      (await route(post({ companyKey: 'greenhouse:acme', aiSource: 'stub' }), broken.deps))
-        .statusCode,
-    ).toBe(422);
+    const invalid = await route(
+      post({ companyKey: 'greenhouse:acme', aiSource: 'stub' }),
+      broken.deps,
+    );
+    expect(invalid.statusCode).toBe(422);
+    // A code the app links to the AI model page by, as the searches API's.
+    expect(body(invalid).code).toBe('ai-key-not-usable');
     const missing = await route(
       post({ companyKey: 'greenhouse:acme', aiSource: 'stub' }),
       setup().deps,
     );
     expect(missing.statusCode).toBe(422);
+    expect(body(missing).code).toBe('ai-key-not-usable');
   });
 
   it('refuses without a usable default résumé, or without shown jobs (422, with a code)', async () => {

@@ -23,6 +23,8 @@ const REFUSALS: Record<string, Extract<DraftsAnswer, { ok: false }>['reason']> =
   answers_busy: 'busy',
   no_resume: 'no-resume',
   model_needed: 'no-model',
+  // The AI setting names a key that's gone or doesn't work (the API's code since #197's links).
+  'ai-key-not-usable': 'key',
 };
 
 export async function startDrafts(
@@ -55,7 +57,8 @@ export async function startDrafts(
   if (status === 409 && code === 'answers_busy' && typeof activeId === 'string') {
     return { ok: true, state: 'busy', documentId: activeId };
   }
-  // The AI setting names a key that's gone or doesn't work (no code: a validation problem).
+  // A source that names no provider, or an older API (no code: a validation problem): the
+  // setting is what to fix, as for a key.
   if (status === 422 && !code && refusesAiSource(body)) return { ok: false, reason: 'key' };
   const reason = code ? REFUSALS[code] : undefined;
   return {

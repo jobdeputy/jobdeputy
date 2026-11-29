@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
 import { Alert, type Said } from '@/components/jobs/tailor-section.tsx';
@@ -252,7 +253,9 @@ function refusalOf(
     case 'cover_letter_busy':
       return { words: text.busy };
     case 'model_needed':
-      return { words: text.modelNeeded };
+      return { words: text.modelNeeded, link: { label: shared.toAiModel, path: AI_MODEL_PATH } };
+    case 'ai-key-not-usable':
+      return { words: shared.keyNotUsable, link: { label: shared.toAiModel, path: AI_MODEL_PATH } };
     case 'no_resume':
       return { words: shared.noResume, link: { label: shared.toResumes, path: '/resumes' } };
     case 'no_jobs':

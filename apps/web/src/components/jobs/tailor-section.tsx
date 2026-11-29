@@ -1,6 +1,7 @@
 import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { ResumeEditDialog } from '@/components/jobs/resume-editor.tsx';
 import { ResumePreviewButton } from '@/components/jobs/resume-preview.tsx';
@@ -330,7 +331,9 @@ function refusalOf(
     case 'tailoring_busy':
       return { words: text.busy };
     case 'model_needed':
-      return { words: text.modelNeeded };
+      return { words: text.modelNeeded, link: { label: text.toAiModel, path: AI_MODEL_PATH } };
+    case 'ai-key-not-usable':
+      return { words: text.keyNotUsable, link: { label: text.toAiModel, path: AI_MODEL_PATH } };
     case 'no_resume':
       return { words: text.noResume, link: { label: text.toResumes, path: '/resumes' } };
     case 'no_jobs':
