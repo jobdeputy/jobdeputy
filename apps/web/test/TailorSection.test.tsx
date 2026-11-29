@@ -245,6 +245,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     ['no_resume', 422, 'invalid', /Upload a résumé/, 'Go to Résumés'],
     ['tailoring_busy', 409, 'conflict', /already running/, undefined],
     ['model_needed', 422, 'invalid', /needs an AI model/, 'Go to AI model'],
+    ['ai-key-not-usable', 422, 'invalid', /AI key is missing or doesn’t work/, 'Go to AI model'],
     ['no_jobs', 422, 'invalid', /no jobs shown/, undefined],
     ['tailoring_allowance', 429, 'too-many', /You’ve used this month’s 10 free runs/, undefined],
   ] as const)('a refused start (%s) says why', async (code, status, kind, words, link) => {
@@ -260,8 +261,12 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       if (!found) throw new Error('not said yet');
       return found;
     });
-    if (link) expect(within(alert).getByRole('link', { name: link })).toBeTruthy();
-    else expect(within(alert).queryByRole('link')).toBeNull();
+    if (link) {
+      // Where it goes, not only what it says.
+      expect(within(alert).getByRole('link', { name: link }).getAttribute('href')).toBe(
+        link === 'Go to AI model' ? '/settings/ai' : '/resumes',
+      );
+    } else expect(within(alert).queryByRole('link')).toBeNull();
   });
 
   it('a Tailor whose answer was lost says it may have started (D3 round 3)', async () => {

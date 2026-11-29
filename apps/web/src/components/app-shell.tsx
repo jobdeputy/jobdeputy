@@ -10,6 +10,9 @@ import { cn } from '@/lib/utils.ts';
  * the addresses it shows at; its link goes to `path` (#52: Jobs is at each of its tabs, and its
  * link goes to Matches).
  */
+/** #197: the AI model page, where a person brings their own key (also linked from refusals). */
+export const AI_MODEL_PATH = '/settings/ai';
+
 export const PAGES = [
   {
     path: HOME_TAB.path,
@@ -20,7 +23,7 @@ export const PAGES = [
   { path: '/resumes', paths: ['/resumes'], label: copy.nav.resumes, icon: <DocumentIcon /> },
   { path: '/profile', paths: ['/profile'], label: copy.nav.profile, icon: <PersonIcon /> },
   // #197: Settings → AI model.
-  { path: '/settings/ai', paths: ['/settings/ai'], label: copy.nav.ai, icon: <SparkIcon /> },
+  { path: AI_MODEL_PATH, paths: [AI_MODEL_PATH], label: copy.nav.ai, icon: <SparkIcon /> },
 ] as const;
 
 type AppPage = (typeof PAGES)[number];

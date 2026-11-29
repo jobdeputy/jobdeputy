@@ -581,8 +581,11 @@ export const en = {
       busy: 'A tailoring for this company is already running.',
       modelNeeded:
         'Tailoring needs an AI model. Choose the free one, or a key you saved, on the AI model page.',
-      /** #197: the link with `modelNeeded` (the cover letter's too). */
+      /** #197: the link with `modelNeeded` and `keyNotUsable` (the cover letter's too). */
       toAiModel: 'Go to AI model',
+      /** 422 ai-key-not-usable: the key the run would use is missing or doesn't work. */
+      keyNotUsable:
+        'Your AI key is missing or doesn’t work. Check it on the AI model page, or choose the free model.',
       noResume: 'Upload a résumé (PDF or DOCX with text) and make it your default first.',
       toResumes: 'Go to Résumés',
       noJobs: 'This company has no jobs shown for you now.',

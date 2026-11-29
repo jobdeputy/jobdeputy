@@ -33,7 +33,7 @@ sequenceDiagram
   participant DB as DynamoDB
   U->>A: POST /me/tailorings {companyKey, aiSource?}
   A->>DB: AI setting (preferences), key status (ai-keys)
-  Note over A: aiSource none → 422 model_needed
+  Note over A: aiSource none → 422 model_needed; a key missing or invalid → 422 ai-key-not-usable
   A->>DB: uploaded documents (Query)
   Note over A: no ready default with text → 422 no_resume
   A->>DB: usage COMPANY#companyKey (shown jobs), jobs (BatchGet)
