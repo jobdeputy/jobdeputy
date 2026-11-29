@@ -204,18 +204,32 @@ export async function callApi(
   const headers: Record<string, string> = {};
   if (token) headers.authorization = `Bearer ${token}`;
   if (body !== undefined) headers['content-type'] = 'application/json';
-  const res = await fetch(new URL(path, baseUrl), {
-    method,
-    headers,
-    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
-  });
-  const text = await res.text();
-  let parsed: unknown = text;
-  try {
-    parsed = JSON.parse(text);
-  } catch {}
-  return { status: res.status, contentType: res.headers.get('content-type'), body: parsed };
+  for (let attempt = 1; ; attempt += 1) {
+    const res = await fetch(new URL(path, baseUrl), {
+      method,
+      headers,
+      ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    });
+    const text = await res.text();
+    let parsed: unknown = text;
+    try {
+      parsed = JSON.parse(text);
+    } catch {}
+    // API Gateway's own throttle (dev stacks: 5 requests a second, burst 10), never the app's
+    // limits (those are problem+json with a code, and tests check them): wait, then send again.
+    // It refused the request before the API saw it, so sending again is safe, writes included.
+    const throttled =
+      res.status === 429 &&
+      (parsed as { message?: unknown } | null)?.message === 'Too Many Requests';
+    if (!throttled || attempt >= THROTTLE_TRIES) {
+      return { status: res.status, contentType: res.headers.get('content-type'), body: parsed };
+    }
+    await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+  }
 }
+
+/** Sends of one call while API Gateway throttles it (about 4 s of waiting in all). */
+const THROTTLE_TRIES = 5;
 
 export async function waitFor<T>(
   check: () => Promise<T | undefined>,
