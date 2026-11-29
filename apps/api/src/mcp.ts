@@ -103,7 +103,11 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
   }
   // A token bound to another resource (its `aud`) is not for this server; one with no `aud` (a
   // client that sends no `resource`) is bound by its client ID alone.
-  if (claims && claims.aud !== undefined && claims.aud !== resource) claims = undefined;
+  // (`aud` as Cognito issues it, a string; an array form, RFC 7519, is read too.)
+  const aud = claims?.aud;
+  if (aud !== undefined && !(Array.isArray(aud) ? aud.includes(resource) : aud === resource)) {
+    claims = undefined;
+  }
   if (!claims) {
     const challenge = [`resource_metadata="${metadataUrl}"`];
     if (token) challenge.push('error="invalid_token"');

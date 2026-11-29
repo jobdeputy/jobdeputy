@@ -244,7 +244,7 @@ describe('refusedToolCall (#122: every tool call audited)', () => {
 
 describe('a token bound to a resource (#122, Cognito resource binding)', () => {
   it('takes a token bound to this server or to none, and refuses one bound elsewhere', async () => {
-    const bound = (aud: string | undefined) => ({
+    const bound = (aud: string | undefined): McpDeps => ({
       verify: async () => ({
         sub: 'user-1',
         username: 'u',
@@ -276,6 +276,14 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       );
     expect((await send(bound('https://abc.example/mcp'))).statusCode).toBe(200);
     expect((await send(bound(undefined))).statusCode).toBe(200);
+    // An array form is read too.
+    const asArray = bound(undefined);
+    asArray.verify = async () => ({
+      sub: 'user-1',
+      username: 'u',
+      aud: ['https://abc.example/mcp'],
+    });
+    expect((await send(asArray)).statusCode).toBe(200);
     const elsewhere = await send(bound('https://other.example/api'));
     expect(elsewhere.statusCode).toBe(401);
     expect(elsewhere.headers['www-authenticate']).toBe(
