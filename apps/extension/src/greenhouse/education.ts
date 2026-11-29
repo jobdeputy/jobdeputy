@@ -1,5 +1,5 @@
 import type { Education } from '../fill/data.ts';
-import { choose, chosenText, controlOf, hasChoice, optionsOf, typeSearch } from './dom.ts';
+import { choose, chosenText, controlOf, hasChoice, optionsOf, setText, typeSearch } from './dom.ts';
 
 /**
  * #159: Greenhouse's own education rows (School, Degree, Discipline; "Add another"), filled from
@@ -180,8 +180,92 @@ const ABBREVIATIONS: Record<string, string> = {
   maths: 'mathematics',
 };
 
-const rowField = (form: ParentNode, name: 'school' | 'degree' | 'discipline', row: number) =>
+type RowFieldName =
+  | 'school'
+  | 'degree'
+  | 'discipline'
+  | 'start-month'
+  | 'start-year'
+  | 'end-month'
+  | 'end-year';
+const rowField = (form: ParentNode, name: RowFieldName, row: number) =>
   form.querySelector<HTMLInputElement>(`#${name}--${row}`);
+
+const MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+
+/**
+ * A résumé's date as a month (1–12) and a year: "Aug 2018", "August, 2018", "08/2018", "2018-08",
+ * "Expected May 2025" (a graduation to come), or a year alone ("2019"). Nothing for "Present" or
+ * anything else it can't read for sure.
+ */
+export function monthYear(text: string | undefined): { month?: number; year?: number } {
+  if (!text) return {};
+  const value = text
+    .toLowerCase()
+    .trim()
+    .replace(/^(expected|anticipated|exp\.?)\s+/, '');
+  const yearOf = (digits: string | undefined) => {
+    const n = Number(digits);
+    return n >= 1950 && n <= 2100 ? n : undefined;
+  };
+  const both = (month: number, year: number | undefined) =>
+    month >= 1 && month <= 12 && year ? { month, year } : {};
+  const named = /^([a-z]{3,9})\.?,?\s+(\d{4})$/.exec(value);
+  if (named) {
+    const word = named[1] ?? '';
+    // "Aug", "Sept", "August": the start of one month's name.
+    const index = MONTHS.findIndex((name) => name.startsWith(word));
+    return both(index + 1, yearOf(named[2]));
+  }
+  const monthFirst = /^(\d{1,2})[/.-](\d{4})$/.exec(value);
+  if (monthFirst) return both(Number(monthFirst[1]), yearOf(monthFirst[2]));
+  const yearFirst = /^(\d{4})[/.-](\d{1,2})$/.exec(value);
+  if (yearFirst) return both(Number(yearFirst[2]), yearOf(yearFirst[1]));
+  const alone = yearOf(/^(\d{4})$/.exec(value)?.[1]);
+  return alone ? { year: alone } : {};
+}
+
+/** A row's start or end: its month chosen and its year typed, each only when empty. */
+async function fillDate(
+  form: ParentNode,
+  which: 'start' | 'end',
+  row: number,
+  text: string | undefined,
+  waitMs: number,
+): Promise<string[]> {
+  const { month, year } = monthYear(text);
+  const done: string[] = [];
+  const monthField = rowField(form, `${which}-month`, row);
+  const name = MONTHS[(month ?? 0) - 1];
+  if (month && name && monthField && !hasChoice(monthField)) {
+    const pick = (options: string[]) => {
+      const found = options.flatMap((option, index) => {
+        const o = option.trim().toLowerCase();
+        return o === name || o === name.slice(0, 3) || Number(o) === month ? [index] : [];
+      });
+      return found.length === 1 ? (found[0] ?? null) : null;
+    };
+    if (await choose(monthField, pick, waitMs)) done.push(`${which}-month`);
+  }
+  const yearField = rowField(form, `${which}-year`, row);
+  if (year && yearField && yearField.value.trim() === '' && setText(yearField, String(year))) {
+    done.push(`${which}-year`);
+  }
+  return done;
+}
 
 /** The "Add another" button of the education section, beside its first school. */
 function addAnother(form: ParentNode): HTMLButtonElement | null {
@@ -218,7 +302,7 @@ async function waitFor<T>(view: Window, find: () => T | null, ms: number): Promi
 }
 
 /** What a search answered: its options' texts, or `timeout` when no answer came in time. */
-async function searchFor(
+export async function searchFor(
   combobox: HTMLInputElement,
   term: string,
   ms: number,
@@ -382,6 +466,21 @@ export async function fillEducation(
     if (discipline && !hasChoice(discipline)) {
       if (await choose(discipline, (options) => pickDiscipline(entry.field, options), waitMs)) {
         filled.push(label('Discipline'));
+      }
+    }
+    // The row's dates, where the form asks for them.
+    const DATE_LABELS: Record<string, string> = {
+      'start-month': 'Start date month',
+      'start-year': 'Start date year',
+      'end-month': 'End date month',
+      'end-year': 'End date year',
+    };
+    for (const [which, text] of [
+      ['start', entry.start],
+      ['end', entry.end],
+    ] as const) {
+      for (const done of await fillDate(form, which, here, text, waitMs)) {
+        filled.push(label(DATE_LABELS[done] ?? done));
       }
     }
   }

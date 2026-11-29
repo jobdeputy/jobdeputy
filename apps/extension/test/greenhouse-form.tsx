@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import Select from 'react-select';
+import AsyncSelect from 'react-select/async';
 
 /**
  * A Greenhouse-shaped application form for the filler's tests, built with the same widget its
@@ -18,6 +19,7 @@ function Choice({
   multi = false,
   chosen,
   onPick,
+  pressToOpen = false,
 }: {
   id: string;
   label: string;
@@ -28,8 +30,14 @@ function Choice({
   /** What the person already chose. */
   chosen?: string[];
   onPick?: (value: string) => void;
+  /**
+   * As job-boards.greenhouse.io's own selects: the menu opens on a press's mouseup on the
+   * control, and the keys react-select opens with (ArrowDown) open nothing.
+   */
+  pressToOpen?: boolean;
 }) {
   const asOption = (o: string) => ({ value: o, label: o });
+  const [open, setOpen] = useState(false);
   return (
     <div className="field-wrapper">
       <div className="select__container">
@@ -37,19 +45,160 @@ function Choice({
           {label}
           {required ? <span className="required">*</span> : null}
         </label>
-        <Select
-          inputId={id}
-          instanceId={id}
-          classNamePrefix="select"
-          aria-labelledby={`${id}-label`}
-          required={required}
-          isMulti={multi}
-          {...(chosen ? { defaultValue: chosen.map(asOption) } : {})}
-          options={options.map(asOption)}
-          onChange={(option) => onPick?.(option && 'value' in option ? String(option.value) : '')}
-        />
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the page's own press handler, mimicked. */}
+        <div className="select-shell" onMouseUp={pressToOpen ? () => setOpen(!open) : undefined}>
+          <Select
+            inputId={id}
+            instanceId={id}
+            classNamePrefix="select"
+            aria-labelledby={`${id}-label`}
+            required={required}
+            isMulti={multi}
+            {...(chosen ? { defaultValue: chosen.map(asOption) } : {})}
+            {...(pressToOpen ? { menuIsOpen: open, onMenuClose: () => setOpen(false) } : {})}
+            options={options.map(asOption)}
+            onChange={(option) => onPick?.(option && 'value' in option ? String(option.value) : '')}
+          />
+        </div>
       </div>
     </div>
+  );
+}
+
+/** The places Greenhouse's place search knows, for the test's search (as its geocoder words them). */
+const PLACES = [
+  'Austin, Texas, United States',
+  'Austintown, Ohio, United States',
+  'Austin, Minnesota, United States',
+  'Hyderabad, Telangana, India',
+];
+
+/**
+ * Greenhouse's "Location (City)": a place search, its results from a lookup elsewhere (a moment
+ * later), in a menu that, like the board's other selects, opens on a press.
+ */
+function PlaceSearch() {
+  const [open, setOpen] = useState(false);
+  const search = async (term: string) => {
+    await new Promise((resolve) => setTimeout(resolve, 30));
+    return PLACES.filter((place) => place.toLowerCase().startsWith(term.toLowerCase())).map(
+      (place) => ({ value: place, label: place }),
+    );
+  };
+  return (
+    <div className="field-wrapper">
+      <div className="select__container">
+        <label
+          id="candidate-location-label"
+          htmlFor="candidate-location"
+          className="label select__label"
+        >
+          Location (City)<span className="required">*</span>
+        </label>
+        {/* biome-ignore lint/a11y/noStaticElementInteractions: the page's own press handler, mimicked. */}
+        <div className="select-shell" onMouseUp={() => setOpen(!open)}>
+          <AsyncSelect
+            inputId="candidate-location"
+            instanceId="candidate-location"
+            classNamePrefix="select"
+            aria-labelledby="candidate-location-label"
+            required
+            loadOptions={search}
+            menuIsOpen={open}
+            onMenuClose={() => setOpen(false)}
+          />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * job-boards.greenhouse.io's form (Discord's, 8802354002): selects that open on a press, a phone
+ * box that formats the number with a country search beside it, and the demographic survey, whose
+ * self-ID questions have numeric IDs and race and ethnicity as one question.
+ */
+export function JobBoardsForm() {
+  const [phone, setPhone] = useState('');
+  const DONT = "I don't wish to answer";
+  return (
+    <form id="application-form" className="application--form">
+      <div className="field-wrapper">
+        <label id="phone-label" htmlFor="phone" className="label">
+          Phone
+        </label>
+        <input
+          id="phone"
+          type="tel"
+          aria-required="true"
+          value={phone}
+          // As intl-tel-input does: the number formatted as it's typed.
+          onChange={(event) =>
+            setPhone(event.target.value.replace(/^(\+\d) (\d{3}) ?(\d{3})(\d+)$/, '$1 $2-$3-$4'))
+          }
+        />
+        <input
+          id="iti-0__search-input"
+          type="search"
+          className="iti__search-input"
+          placeholder="Search"
+          role="combobox"
+          aria-label="Search"
+          aria-expanded="true"
+          aria-controls="iti-0__country-listbox"
+        />
+      </div>
+      <PlaceSearch />
+      <Choice
+        id="question_38296002002"
+        label="Are you currently located in the US?"
+        options={yesNo}
+        required
+        pressToOpen
+      />
+      <div id="demographic-section">
+        <Choice
+          id="4033064002"
+          label="Gender"
+          options={['Male', 'Female', DONT]}
+          required
+          pressToOpen
+        />
+        <Choice
+          id="4033065002"
+          label="Race and Ethnicity"
+          options={[
+            'American Indian or Alaska Native',
+            DONT,
+            'Asian',
+            'Hispanic or Latino',
+            'White',
+          ]}
+          required
+          pressToOpen
+        />
+        <Choice
+          id="4033066002"
+          label="Veteran Status"
+          options={['I am not a protected veteran', DONT]}
+          required
+          pressToOpen
+        />
+        <Choice
+          id="4033067002"
+          label="Disability Status"
+          options={['Yes, I have a disability, or have had one in the past', DONT]}
+          required
+          pressToOpen
+        />
+        <Choice
+          id="4033068002"
+          label="Gender Identity (optional)"
+          options={['Man', 'Woman', DONT]}
+          pressToOpen
+        />
+      </div>
+    </form>
   );
 }
 

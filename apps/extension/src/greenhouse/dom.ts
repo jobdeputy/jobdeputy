@@ -20,7 +20,11 @@ export function setText(field: HTMLInputElement | HTMLTextAreaElement, value: st
   field.dispatchEvent(new Event('input', { bubbles: true }));
   field.dispatchEvent(new Event('change', { bubbles: true }));
   field.blur();
-  return field.value === value;
+  // A phone box may format the number as it takes it (intl-tel-input: "+1 555-010-0").
+  const digits = (text: string) => text.replace(/\D/g, '');
+  return field.type === 'tel'
+    ? digits(value) !== '' && digits(field.value) === digits(value)
+    : field.value === value;
 }
 
 /**
@@ -34,6 +38,8 @@ export function typeSearch(field: HTMLInputElement, value: string): boolean {
     'value',
   )?.set;
   field.focus();
+  // Greenhouse's own selects show a search's options only in a menu a press opened.
+  if (value !== '' && !isOpen(field)) press(field);
   if (setter) setter.call(field, value);
   else field.value = value;
   field.dispatchEvent(new Event('input', { bubbles: true }));
@@ -69,7 +75,29 @@ async function until<T>(view: Window, fact: () => T | null, ms: number): Promise
   }
 }
 
-/** The options a react-select combobox shows once opened (in place or in a portal). */
+/** How long a press is given to open a menu before the key is tried instead. */
+const OPEN_MS = 100;
+
+/** Whether a combobox's menu is open. */
+export function isOpen(combobox: HTMLInputElement): boolean {
+  return combobox.getAttribute('aria-expanded') === 'true';
+}
+
+/**
+ * A press on a combobox's control, as a person's click: Greenhouse's own selects open their menu
+ * on the press's mouseup, and ignore the keys react-select opens with.
+ */
+export function press(combobox: HTMLInputElement): void {
+  const view = combobox.ownerDocument.defaultView;
+  const control = controlOf(combobox);
+  if (!view || !control) return;
+  for (const type of ['mousedown', 'mouseup', 'click']) {
+    control.dispatchEvent(
+      new view.MouseEvent(type, { bubbles: true, cancelable: true, button: 0 }),
+    );
+  }
+}
+
 /** A react-select combobox's options: its own menu (aria-controls) first, else by its ID. */
 export function optionsOf(combobox: HTMLInputElement): HTMLElement[] {
   const listbox = combobox.getAttribute('aria-controls');
@@ -121,9 +149,15 @@ export async function choose(
   const view = combobox.ownerDocument.defaultView;
   if (!view) return false;
   combobox.focus();
-  combobox.dispatchEvent(
-    new view.KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }),
-  );
+  // A press opens both react-select and Greenhouse's own selects (job-boards.greenhouse.io, which
+  // ignore the keys); only on a closed menu, as a press on an open one (a search's) closes it.
+  if (!isOpen(combobox)) press(combobox);
+  // A select a press didn't open: the key react-select opens with.
+  if (!(await until(view, () => (isOpen(combobox) ? true : null), OPEN_MS))) {
+    combobox.dispatchEvent(
+      new view.KeyboardEvent('keydown', { key: 'ArrowDown', code: 'ArrowDown', bubbles: true }),
+    );
+  }
   const options = await until(
     view,
     () => {

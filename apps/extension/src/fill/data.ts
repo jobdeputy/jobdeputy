@@ -52,11 +52,16 @@ export interface Education {
   school: string;
   degree?: string;
   field?: string;
+  /** As the résumé writes them ("Aug 2018", "2019", "Present"): for the rows' date fields. */
+  start?: string;
+  end?: string;
 }
 const educationEntry = z.object({
   school: z.string().trim().min(1).max(160),
   degree: z.string().trim().min(1).max(160).optional().catch(undefined),
   field: z.string().trim().min(1).max(160).optional().catch(undefined),
+  start: z.string().trim().min(1).max(40).optional().catch(undefined),
+  end: z.string().trim().min(1).max(40).optional().catch(undefined),
 });
 /** Read entry by entry: one this build can't read drops only itself (at most 6 kept). */
 const educationList = z.object({
@@ -257,19 +262,27 @@ export async function readFillData(
     if (!base) return [];
     const got = await read(`/me/documents/${base.documentId}/education`, educationList);
     if (got === FAILED) return FAILED;
-    return got.education.map(({ school, degree, field }) => ({
+    return got.education.map(({ school, degree, field, start, end }) => ({
       school,
       ...(degree ? { degree } : {}),
       ...(field ? { field } : {}),
+      ...(start ? { start } : {}),
+      ...(end ? { end } : {}),
     }));
   };
-  const [tailoredFile, letterFile, education] = await Promise.all([
+  // The default résumé's link is read beside the tailored one (no wait for it first); its file
+  // is downloaded only when the company has no tailored résumé ready.
+  const hasTailored = tailored !== FAILED && newestReady(tailored.tailorings) !== undefined;
+  const defaultLink =
+    base && !hasTailored ? read(`/me/documents/${base.documentId}`, download) : undefined;
+  const [tailoredFile, letterFile, education, link] = await Promise.all([
     newestFile(tailored === FAILED ? FAILED : tailored.tailorings, (id) => `/me/tailorings/${id}`),
     newestFile(
       letters === FAILED ? FAILED : letters.coverLetters,
       (id) => `/me/cover-letters/${id}`,
     ),
     readEducation(),
+    defaultLink,
   ]);
 
   // The default résumé, only when the company has no tailored one ready. If the tailored one
@@ -277,13 +290,10 @@ export async function readFillData(
   let resume: FillData['resume'] | typeof FAILED = null;
   if (tailoredFile === FAILED || (!tailoredFile && docs === FAILED)) resume = FAILED;
   else if (tailoredFile) resume = { ...tailoredFile, from: 'tailored' };
-  else if (docs !== FAILED) {
-    const chosen = docs.documents.find(isAttachable);
-    if (chosen) {
-      const one = await read(`/me/documents/${chosen.documentId}`, download);
-      const file = one === FAILED ? null : await files.read(one.downloadUrl, chosen.fileName);
-      resume = file ? { ...file, from: 'default' } : FAILED;
-    }
+  else if (base) {
+    const one = link ?? (await read(`/me/documents/${base.documentId}`, download));
+    const file = one === FAILED ? null : await files.read(one.downloadUrl, base.fileName);
+    resume = file ? { ...file, from: 'default' } : FAILED;
   }
 
   // Signed out only while reading the files: still nothing handed over.

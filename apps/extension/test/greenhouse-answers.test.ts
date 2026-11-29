@@ -931,3 +931,287 @@ describe('savable and places (#159 review round 2)', () => {
     expect(savable(choice('question_2', 'Are you currently located in the US?'))).toBe(false);
   });
 });
+
+describe("Greenhouse's demographic survey (numeric IDs, job-boards.greenhouse.io)", () => {
+  const RACE = [
+    'American Indian or Alaska Native',
+    "I don't wish to answer",
+    'Asian',
+    'Hispanic or Latino',
+    'White',
+  ];
+  const race = choice('4033065002', 'Race and Ethnicity');
+  const withSelfId = (voluntary: NonNullable<ReturnType<typeof fillData>['voluntary']>) =>
+    fillData({ voluntary });
+
+  it('answers its self-ID questions by their exact labels', () => {
+    const data = fillData();
+    expect(
+      picked(answerFor(choice('4033064002', 'Gender'), data), [
+        'Male',
+        'Female',
+        "I don't wish to answer",
+      ]),
+    ).toBe("I don't wish to answer");
+    expect(
+      picked(answerFor(choice('4033066002', 'Veteran Status'), data), [
+        'I am not a protected veteran',
+        'I identify as one or more of the classifications of a protected veteran',
+      ]),
+    ).toBe('I am not a protected veteran');
+    expect(picked(answerFor(race, data), RACE)).toBe('Asian');
+  });
+
+  it('never answers its optional questions', () => {
+    const data = fillData();
+    expect(answerFor(choice('4033068002', 'Gender Identity (optional)'), data)).toBeNull();
+    expect(answerFor(choice('4033069002', 'Race or Ethnicity (optional)'), data)).toBeNull();
+    expect(
+      answerFor(
+        choice('4033070002', 'I consider myself a member of the LGBTQ+ community. (optional)'),
+        data,
+      ),
+    ).toBeNull();
+  });
+
+  it('race and ethnicity as one question: Hispanic or Latino first, and both answers needed', () => {
+    expect(
+      picked(answerFor(race, withSelfId({ hispanicLatino: 'yes', race: 'white' })), RACE),
+    ).toBe('Hispanic or Latino');
+    expect(picked(answerFor(race, withSelfId({ hispanicLatino: 'no', race: 'white' })), RACE)).toBe(
+      'White',
+    );
+    // Whether they're Hispanic or Latino unknown: the race alone may be the wrong answer here.
+    expect(picked(answerFor(race, withSelfId({ race: 'asian' })), RACE)).toBeNull();
+    expect(
+      picked(answerFor(race, withSelfId({ hispanicLatino: 'decline', race: 'decline' })), RACE),
+    ).toBe("I don't wish to answer");
+    // Asked alone (after "Hispanic or Latino?"), the race is enough, as before.
+    expect(
+      picked(answerFor(choice('race', 'Race'), withSelfId({ race: 'asian' })), ['Asian', 'White']),
+    ).toBe('Asian');
+  });
+});
+
+describe('answers worded as companies word them (live forms, 2026-11-29)', () => {
+  const data = fillData();
+
+  it("a company's own self-ID questions: the saved answers, choices only", () => {
+    const GENDER = ['Male', 'Female', "I don't wish to answer"];
+    expect(picked(answerFor(choice('question_1', 'Gender'), data), GENDER)).toBe(
+      "I don't wish to answer",
+    );
+    expect(picked(answerFor(choice('106', 'I identify my gender as'), data), GENDER)).toBe(
+      "I don't wish to answer",
+    );
+    expect(
+      picked(
+        answerFor(choice('question_2', 'Voluntary Self-Identification of Gender'), data),
+        GENDER,
+      ),
+    ).toBe("I don't wish to answer");
+    // Another question: gender identity, sexual orientation.
+    expect(
+      answerFor(choice('question_3', 'How do you identify? (gender identity)'), data),
+    ).toBeNull();
+    expect(answerFor(choice('question_4', 'Do you identify as transgender?'), data)).toBeNull();
+    // A text box is never given a self-ID answer.
+    expect(answerFor(text('question_5', 'Gender'), data)).toBeNull();
+    // "Asian" is one of several here (East, South, Southeast): the person's.
+    expect(
+      picked(answerFor(choice('1258', 'What is your race or ethnicity?'), data), [
+        'East Asian',
+        'Hispanic or Latino',
+        'South Asian',
+        'Southeast Asian',
+        "I don't wish to answer",
+      ]),
+    ).toBeNull();
+  });
+
+  it('"not a protected veteran", never the veteran who is not a protected one', () => {
+    expect(
+      picked(answerFor(choice('75377', 'Protected Veteran Status'), data), [
+        'I am not a protected veteran',
+        'I identify as one or more of the classifications of a protected veteran',
+        'I identify as a veteran but not a protected veteran',
+        "I don't wish to answer",
+      ]),
+    ).toBe('I am not a protected veteran');
+  });
+
+  it('pronouns in a list, however the list spells them', () => {
+    const they = fillData();
+    for (const options of [
+      ['He/him/his', 'She/her/hers', 'They/them/theirs', 'I prefer not to say'],
+      ['She / Her / Hers', 'He / Him / His', 'They / Them / Their', 'Please use my name'],
+    ]) {
+      expect(picked(answerFor(choice('question_1', 'Pronouns'), they), options)).toMatch(/^they/i);
+    }
+    // Two sets in one option is not the saved answer.
+    expect(
+      picked(answerFor(choice('question_1', 'Pronouns'), they), [
+        'They/them and she/her',
+        'He/him',
+      ]),
+    ).toBeNull();
+  });
+
+  it('how did you FIRST hear, and the one option that is the source', () => {
+    expect(
+      picked(answerFor(choice('question_1', 'How did you first hear about Flexport?'), data), [
+        'LinkedIn',
+        'Indeed',
+      ]),
+    ).toBe('LinkedIn');
+    // Three LinkedIn options: which one is the person's to say.
+    expect(
+      picked(answerFor(choice('question_1', 'How did you hear about this opportunity?'), data), [
+        'LinkedIn Jobs',
+        'LinkedIn Post',
+        'LinkedIn InMail',
+      ]),
+    ).toBeNull();
+  });
+
+  it('the country of residence, by any of its names in the list', () => {
+    const label = 'Please select the country where you currently reside.';
+    expect(
+      picked(answerFor(choice('question_1', label), data), ['Canada', 'UK', 'US', 'Other']),
+    ).toBe('US');
+    expect(
+      picked(answerFor(choice('question_1', 'What is your current country of residence?'), data), [
+        'India',
+        'United States',
+      ]),
+    ).toBe('United States');
+    expect(value(answerFor(text('question_1', 'Country of residence'), data))).toBe(
+      'United States',
+    );
+  });
+
+  it('a preferred name, else the first name the person goes by', () => {
+    expect(value(answerFor(text('question_1', 'Preferred First Name'), data))).toBe('Sammy');
+    const none = fillData({ person: { ...data.person, preferredName: undefined } });
+    expect(value(answerFor(text('question_1', 'Preferred First Name'), none))).toBe('Sam');
+    expect(value(answerFor(text('preferred_name', 'Preferred name'), none))).toBe('Sam');
+  });
+
+  it("legal first and last names are the profile's", () => {
+    expect(value(answerFor(text('question_1', 'Legal First Name'), data))).toBe('Sam');
+    expect(value(answerFor(text('question_2', 'Legal Last Name'), data))).toBe('Example');
+    expect(answerFor(text('question_3', 'Legal name (if different than above)'), data)).toBeNull();
+  });
+
+  it('authorization answered in statements: the one that says what the profile does', () => {
+    const label = 'Are you legally authorized to work in the United States?';
+    const SPACEX = [
+      'I am authorized to work in the United States for any employer',
+      'I am authorized to work in the United States for my present employer only',
+      'I require sponsorship to work in the United States',
+      'I am not authorized to work in the United States',
+      'My status to work in the United States is unknown',
+    ];
+    expect(picked(answerFor(choice('question_1', label), data), SPACEX)).toBe(SPACEX[0]);
+    const needs = fillData({
+      applicant: {
+        workAuthorization: [{ country: 'US', authorized: true, needsSponsorship: true }],
+      },
+    });
+    expect(picked(answerFor(choice('question_1', label), needs), SPACEX)).toBe(SPACEX[2]);
+    // Statements naming a nationality or a permit: more than the profile knows.
+    expect(
+      picked(
+        answerFor(
+          choice('question_1', 'Your authorization to work in the country where you live.'),
+          data,
+        ),
+        [
+          'I am authorized to work in the country due to my nationality',
+          'I am authorized to work in the country based on a valid work permit and do not need a company to sponsor my visa',
+          'Other',
+        ],
+      ),
+    ).toBeNull();
+  });
+
+  it('Yes and No said in words, on the authorization and sponsorship questions', () => {
+    const authorized =
+      'Are you legally authorised to work full-time in the country where this job is based?';
+    expect(
+      picked(answerFor(choice('question_1', authorized), data), [
+        'Yes, no restriction.',
+        'Yes, but I will need sponsorship in the future.',
+        'No, I need sponsorship now.',
+      ]),
+    ).toBe('Yes, no restriction.');
+    const sponsor = 'Will you now or in the future require employment sponsorship?';
+    expect(
+      picked(answerFor(choice('question_2', sponsor), data), [
+        'Yes, I will require sponsorship',
+        'No, I will not require sponsorship',
+      ]),
+    ).toBe('No, I will not require sponsorship');
+    const needs = fillData({
+      applicant: {
+        workAuthorization: [{ country: 'US', authorized: true, needsSponsorship: true }],
+      },
+    });
+    // Now or in the future: which is the person's to say.
+    expect(
+      picked(answerFor(choice('question_2', sponsor), needs), [
+        'Yes, I will require immigration sponsorship now.',
+        'Yes, I will require immigration sponsorship in the future.',
+        'No, I do not and will not require immigration sponsorship.',
+      ]),
+    ).toBeNull();
+    // Any other question keeps to a plain Yes or No.
+    expect(
+      picked(answerFor(choice('question_3', 'Are you at least 18 years of age?'), data), [
+        'Yes, with a guardian',
+        'No',
+      ]),
+    ).toBeNull();
+  });
+
+  it("Greenhouse's Location (City): a search by the city, then the one place that is the profile's", () => {
+    const want = answerFor(choice('candidate-location', 'Location (City)'), data);
+    if (want?.kind !== 'search') throw new Error('not a search');
+    expect(want.term).toBe('Austin');
+    const AUSTIN = [
+      'Austin, Texas, United States',
+      'Austintown, Ohio, United States',
+      'Austin, Minnesota, United States',
+    ];
+    expect(AUSTIN[want.pick(AUSTIN) ?? -1]).toBe('Austin, Texas, United States');
+    const noRegion = fillData({
+      person: { ...data.person, location: { city: 'Hyderabad', country: 'IN' } },
+    });
+    const hyd = answerFor(choice('candidate-location', 'Location (City)'), noRegion);
+    if (hyd?.kind !== 'search') throw new Error('not a search');
+    // In two Indian states, and no region saved: the person's.
+    expect(
+      hyd.pick([
+        'Hyderabad, Andhra Pradesh, India',
+        'Hyderabad, Sindh, Pakistan',
+        'Hyderabad, Telangana, India',
+      ]),
+    ).toBeNull();
+    const telangana = fillData({
+      person: {
+        ...data.person,
+        location: { city: 'Hyderabad', region: 'Telangana', country: 'IN' },
+      },
+    });
+    const one = answerFor(choice('candidate-location', 'Location (City)'), telangana);
+    if (one?.kind !== 'search') throw new Error('not a search');
+    expect(one.pick(['Hyderabad, Andhra Pradesh, India', 'Hyderabad, Telangana, India'])).toBe(1);
+    // No city saved: left.
+    expect(
+      answerFor(
+        choice('candidate-location', 'Location (City)'),
+        fillData({ person: { ...data.person, location: { country: 'US' } } }),
+      ),
+    ).toBeNull();
+  });
+});

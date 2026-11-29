@@ -1,7 +1,7 @@
 import type { FillData } from '../fill/data.ts';
 import { answerFor, type Question } from './answers.ts';
-import { attachFile, choose, hasChoice, isMulti, setText } from './dom.ts';
-import { fillEducation } from './education.ts';
+import { attachFile, choose, hasChoice, isMulti, setText, typeSearch } from './dom.ts';
+import { fillEducation, searchFor } from './education.ts';
 
 /**
  * #54 PR C: fills a Greenhouse application form with the person's answers, one field at a time,
@@ -85,7 +85,8 @@ function groupLabelOf(element: Input): string {
 }
 
 const TEXT_TYPES = new Set(['text', 'email', 'tel', 'url', '']);
-const SKIPPED_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image']);
+/** Never a question: buttons, hidden helpers, and search boxes (the phone's country search). */
+const SKIPPED_TYPES = new Set(['hidden', 'submit', 'button', 'reset', 'image', 'search']);
 
 function isRequired(element: Input): boolean {
   return (
@@ -211,7 +212,9 @@ export async function fillForm(
           ? setText(element as HTMLInputElement | HTMLTextAreaElement, want.value)
           : want.kind === 'file'
             ? attachFile(element as HTMLInputElement, want.file)
-            : await choose(element as HTMLInputElement, want.pick, waitMs);
+            : want.kind === 'search'
+              ? await searchAndChoose(element as HTMLInputElement, want.term, want.pick, waitMs)
+              : await choose(element as HTMLInputElement, want.pick, waitMs);
       if (!ok) {
         if (field.kind === 'file') files[field.key] = 'failed';
         continue;
@@ -222,6 +225,29 @@ export async function fillForm(
   }
   const { total, answered, open } = syncOutlines(form);
   return { filled, total, answered, left: open.map(leftOf), files };
+}
+
+/** A place search's answers take longer than a list's options: a lookup on another server. */
+const SEARCH_MS = 5000;
+
+/**
+ * A search-as-you-type choice (Greenhouse's "Location (City)"): `term` typed, and the option
+ * `pick` names among the results chosen. No answer in time, or none that fits: the box is
+ * emptied and left for the person.
+ */
+async function searchAndChoose(
+  combobox: HTMLInputElement,
+  term: string,
+  pick: (options: string[]) => number | null,
+  waitMs: number,
+): Promise<boolean> {
+  const options = await searchFor(combobox, term, Math.max(waitMs, SEARCH_MS));
+  if (options !== 'timeout' && options.length > 0 && pick(options) !== null) {
+    if (await choose(combobox, pick, waitMs)) return true;
+  }
+  typeSearch(combobox, '');
+  combobox.blur();
+  return false;
 }
 
 const leftOf = (field: Field) => ({ id: field.key, label: field.label, required: field.required });
