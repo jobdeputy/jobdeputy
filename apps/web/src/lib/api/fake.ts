@@ -18,6 +18,7 @@ import {
   MAX_UPLOAD_BYTES,
   updateDocumentInput,
 } from '@jobdeputy/shared/documents';
+import { fitScore } from '@jobdeputy/shared/fit';
 import { githubListFromUrl } from '@jobdeputy/shared/lists';
 import { MATCH_THRESHOLD } from '@jobdeputy/shared/match-score';
 import {
@@ -638,7 +639,17 @@ export function createFakeApi({
           .map((job) => {
             const moved = myStages.get(String(job.jobId));
             const match = matchOf(String(job.jobId));
-            const scored = match ? { ...job, match } : job;
+            // As the API (#170): the AI's fit capped by the job's ATS match.
+            const relevance = job.relevance as { score: number } | undefined;
+            const scored = match
+              ? {
+                  ...job,
+                  match,
+                  ...(relevance
+                    ? { relevance: { ...relevance, ...fitScore(relevance.score, match) } }
+                    : {}),
+                }
+              : job;
             return moved
               ? {
                   ...scored,
@@ -718,7 +729,9 @@ export function createFakeApi({
           companyKey,
           companyName: String(jobs[0]?.companyName ?? companyKey),
           jobIds: jobs.map((job) => String(job.jobId)),
-          scores: jobs.map((job, at) => fakeScore(String(job.jobId), at, skills)),
+          scores: jobs.map((job, at) =>
+            fakeScore(String(job.jobId), at, skills, /skills-gap/i.test(companyKey)),
+          ),
           resume: fakeResume(
             String(jobs[0]?.companyName ?? companyKey),
             ((saved?.skills as string[] | undefined) ?? []).filter((s) =>
@@ -1279,13 +1292,19 @@ function scoreOf(job: Record<string, unknown>): number {
 
 /** Skills the fake's jobs ask for that its résumé doesn't show (only "I have this" adds them). */
 const FAKE_UNPROVEN = ['Kafka', 'Terraform'];
+/** #170: a "skills-gap" company's skills, none in the résumé. */
+const FAKE_GAP = ['PyTorch', 'JAX', 'TensorFlow', 'Ray', 'recommendation systems'];
 
 /**
  * The fake's score for the company's `at`-th job: the best reaches 80%; the others fall short,
  * missing GraphQL (in the résumé, not fitted in) and the skills above, each one the profile has
  * adding 6 points.
  */
-function fakeScore(jobId: string, at: number, skills: string[]): FakeScore {
+function fakeScore(jobId: string, at: number, skills: string[], gap = false): FakeScore {
+  // #170: a "skills-gap" link's company asks for skills the résumé lacks: its fit is capped.
+  if (gap) {
+    return { jobId, base: 4, tailored: 4, missingProven: [], missingUnproven: FAKE_GAP };
+  }
   if (at === 0) return { jobId, base: 61, tailored: 86, missingProven: [], missingUnproven: [] };
   const unproven = FAKE_UNPROVEN.filter((s) => !skills.includes(s.toLowerCase()));
   const tailored = 76 - 4 * at + 6 * (FAKE_UNPROVEN.length - unproven.length);

@@ -87,7 +87,13 @@ export function JobPreview({
         <FitLabel fit={fit} />
         {summary.relevance && (
           <p className="m-0 text-sm text-muted-foreground">
-            {fill(text.score, { score: String(summary.relevance.score) })}
+            {summary.relevance.cap
+              ? fill(text.capped, {
+                  from: String(summary.relevance.cap.from),
+                  score: String(summary.relevance.score),
+                  match: String(summary.relevance.cap.match),
+                })
+              : fill(text.score, { score: String(summary.relevance.score) })}
           </p>
         )}
       </div>

@@ -116,7 +116,7 @@ sequenceDiagram
   loop batches of 10 jobs, at most 6 task calls
     W->>M: relevance@v2 prompt, jobs j1..j10, roles r1..
     M-->>W: results: id, score, bestRoleId, reasons
-    W->>W: Grounding checks: only the IDs sent, once each,<br/>known roles, no reason quoting an ID
+    W->>W: Grounding checks: only the IDs sent, once each,<br/>known roles, no reason quoting an ID,<br/>no reason crediting a skill only the job names (#170)
     W->>DB: One transaction: crawl progress, AI# tokens, scores
     W->>W: One metrics log line (no user ID, no text)
   end
@@ -165,6 +165,8 @@ stateDiagram-v2
 | Provider outage | The queue retries; the last attempt ends the run (`model_unavailable`). Unscored jobs keep their keyword verdict. |
 | Data residency | The platform model runs in the user's Region. Own keys send data to that provider, with consent. |
 | Readable reasons (#62) | Reasons name roles by title; a reason quoting an internal ID such as `r1` is dropped and counted. |
+| Honest reasons (#170) | A reason that names a skill the job has and the profile and résumé do not ("ML frameworks (e.g., PyTorch, JAX) are directly relevant") is dropped and counted, unless it says the skill is missing (`unbackedNames`). |
+| Fit capped by the ATS match (#170) | Once a résumé has been tailored for the job, the API caps the score it shows by the job's ATS match (`fitScore`, `packages/shared/src/fit.ts`): below 10% at 49 (Stretch), below 30% at 69 (Good), with the AI's own score in `relevance.cap`. The stored score, and the hiding of jobs below 30, do not change. |
 | Quality gate | Every prompt, schema, or model change runs the eval against a saved baseline; a regression fails the PR. |
 
 ## Where everything is stored

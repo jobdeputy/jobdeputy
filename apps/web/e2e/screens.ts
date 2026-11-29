@@ -139,6 +139,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: (page) => toMatchesTailored(page, 'Platform Engineer, Developer Experience', '72%'),
   },
+  // #170: a job whose résumé has few of its keywords: its fit lowered, and why.
+  {
+    name: 'matches-fit-capped',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toMatchesFitCapped,
+  },
   // #51 PR C2: the tailored résumé's preview, in its dialog.
   {
     name: 'matches-resume-preview',
@@ -618,6 +626,21 @@ async function toMatchesTailored(page: Page, title: string, score: string) {
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
   if (await table.isVisible()) await table.getByText(score).waitFor();
+}
+
+/** #170: a "skills-gap" company's job tailored: a 4% match, its fit lowered to a stretch. */
+async function toMatchesFitCapped(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/skills-gap');
+  await page
+    .getByText('Done with boards.greenhouse.io: 12 jobs read.')
+    .waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  const section = page.getByRole('region', { name: 'Your résumé for Skills gap' });
+  await section.getByRole('button', { name: 'Tailor résumé' }).click();
+  await page.getByText(/lowered to 49: your résumé has 4% of this job’s keywords/).waitFor({
+    timeout: 30_000,
+  });
 }
 
 /** #124: the ready version's Edit opened: the summary, skills, and each entry's points. */

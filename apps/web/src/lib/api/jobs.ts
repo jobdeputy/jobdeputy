@@ -1,4 +1,5 @@
 import { JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
+import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
 
@@ -36,7 +37,8 @@ export interface JobSummary {
   appliedCoverLetterId?: string;
   /** Whether the board shared the posting's text (read with the job itself). */
   hasDescription?: boolean;
-  relevance?: { score: number; reasons: string[] };
+  /** #170: `score` is capped by the ATS match once known; `cap` then holds the AI's own score. */
+  relevance?: { score: number; reasons: string[]; cap?: { from: number; match: number } };
   /**
    * #52 PR E: Matches only. The company had the most applications for now (`Matches.cooldown`):
    * applying there is refused until this time.
@@ -59,8 +61,8 @@ export type Fit = 'strong' | 'good' | 'stretch' | 'unscored';
 export function fitOf(job: Pick<JobSummary, 'relevance'>): Fit {
   const score = job.relevance?.score;
   if (score === undefined) return 'unscored';
-  if (score >= 70) return 'strong';
-  if (score >= 50) return 'good';
+  if (score >= FIT_STRONG) return 'strong';
+  if (score >= FIT_GOOD) return 'good';
   return 'stretch';
 }
 
