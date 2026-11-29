@@ -1,3 +1,5 @@
+import { resumeText, type StructuredResume } from './resume.js';
+
 // #51 (decision 0015): the ATS match score. The LLM only lists a job's keywords (the
 // `job-keywords` task); this code keeps those the posting really contains and computes the
 // score, so the same résumé and job always get the same score, whichever model tailored it.
@@ -26,11 +28,16 @@ export const MATCH_THRESHOLD = 80;
  * The score code's version, stored with every score (decision 0015): raise it when weights,
  * aliases, or matching change, so scores made by different code are never compared.
  */
-export const MATCH_SCORE_VERSION = 2;
+export const MATCH_SCORE_VERSION = 3;
 /** At most this many keywords are kept per job. */
 export const MAX_JOB_KEYWORDS = 30;
 /** Longer "keywords" are sentences, not keywords. */
 const MAX_TERM_TOKENS = 5;
+/**
+ * #170: a soft skill is a word or two ("communication", "stakeholder management"); a longer one
+ * is a description of the work ("product and business intuition"), which no ATS looks for.
+ */
+const MAX_SOFT_SKILL_TOKENS = 3;
 
 /**
  * Weights (decision 0015, after Jobscan's order): hard skills count most, then titles; a
@@ -78,8 +85,22 @@ const ALIASES: string[][] = [
   ['cpp', 'c++'],
   ['mssql', 'sql server', 'ms sql'],
   ['ux', 'user experience'],
-  ['bachelor', 'bachelors', 'bsc', 'b.sc', 'b.s', 'btech', 'b.tech', 'undergraduate degree'],
-  ['master', 'masters', 'msc', 'm.sc', 'm.s', 'mtech', 'm.tech'],
+  [
+    'bachelor',
+    'bachelors',
+    'bs',
+    'bsc',
+    'b.sc',
+    'b.s',
+    'btech',
+    'b.tech',
+    'beng',
+    'b.eng',
+    'undergraduate degree',
+  ],
+  ['master', 'masters', 'msc', 'm.sc', 'm.s', 'mtech', 'm.tech', 'meng', 'm.eng'],
+  // #170: a master's degree, but not every master's degree is one.
+  ['mba', 'master of business administration'],
   ['phd', 'ph.d', 'doctorate'],
 ];
 
@@ -224,28 +245,207 @@ export function termKey(term: string): string {
   return normalisedTokens(term).join(' ');
 }
 
+/**
+ * #170: a skill never ends in what work produces: "experiment results", "roadmap decisions",
+ * "cross-functional technical initiatives", "product and business intuition". Models list
+ * them however the prompt asks (job-keywords v2 eval), so grounding drops them, when written in
+ * lower case: a capitalised one is a name ("Application Insights", "Objectives and Key Results").
+ */
+const OUTCOME_ENDINGS: ReadonlySet<string> = new Set(
+  ['results', 'decisions', 'initiatives', 'outcomes', 'insights', 'goals', 'priorities']
+    .concat(['deliverables', 'intuition', 'impact'])
+    .flatMap(rawTokens),
+);
+
+/**
+ * #170: words that give a title's level, left out when a title is matched, so "Staff Software
+ * Engineer" in a job matches "Sr. Software Development Engineer" in a résumé. Not "lead" or
+ * "associate": "Tech Lead" and "Sales Associate" are roles.
+ */
+const SENIORITY: ReadonlySet<string> = new Set(
+  ['staff', 'senior', 'sr', 'principal', 'junior', 'jr']
+    .concat(['i', 'ii', 'iii', 'iv', '1', '2', '3', '4'])
+    .flatMap(rawTokens),
+);
+/** Names of one role, for titles only (elsewhere "software development" stays itself). */
+const TITLE_SYNONYMS: { tokens: string[]; as: string[] }[] = [
+  'software development engineer',
+  'software developer',
+  'sde',
+  'swe',
+].map((name) => ({ tokens: rawTokens(name), as: rawTokens('software engineer') }));
+
+/** Tokens as titles are matched: synonyms as one name, seniority words left out. */
+function titleTokens(tokens: readonly string[]): string[] {
+  const out: string[] = [];
+  for (let i = 0; i < tokens.length; ) {
+    const synonym = TITLE_SYNONYMS.find(({ tokens: s }) => s.every((t, k) => tokens[i + k] === t));
+    if (synonym) {
+      out.push(...synonym.as);
+      i += synonym.tokens.length;
+    } else {
+      const token = tokens[i] as string;
+      if (!SENIORITY.has(token)) out.push(token);
+      i += 1;
+    }
+  }
+  return out;
+}
+
+/** Degree levels by their canonical token; a higher degree meets a lower one's requirement. */
+const DEGREE_LEVEL: ReadonlyMap<string, number> = new Map([
+  ['=bachelor', 1],
+  ['=master', 2],
+  ['=mba', 2],
+  ['=phd', 3],
+]);
+/** Degrees a keyword names as themselves: only that degree meets them (an MBA, not any master's). */
+const NAMED_DEGREES: ReadonlySet<string> = new Set(['=mba']);
+/**
+ * Two-letter degrees that are also ordinary words ("MS Office", "MA" for Massachusetts), so not
+ * aliases: in an education entry, a degree as "MS in Physics", "B.A. of Arts", or at the start of
+ * a line ("MS", "MS Computer Science", "BA, Economics": the entry's degree).
+ */
+const SHORT_DEGREE_IN_ENTRY: [RegExp, number][] = [
+  [/\bB\.?[AS]\.?(?=\s+(?:in|of)\s)|^[ \t]*B\.?[AS]\.?(?=[ \t,/]|$)/m, 1],
+  [/\bM\.?[AS]\.?(?=\s+(?:in|of)\s)|^[ \t]*M\.?[AS]\.?(?=[ \t,/]|$)/m, 2],
+];
+/** In a degree keyword, "BS/MS" names the degrees, whatever follows them. */
+const SHORT_DEGREE_IN_KEYWORD: [RegExp, number][] = [
+  [/\bB\.?A\b/, 1],
+  [/\bM\.?[AS]\b/, 2],
+];
+/** In a degree keyword, words that do not name a field: "a related field", "or equivalent". */
+const NOT_A_FIELD =
+  /\b(?:related|equivalent|similar|relevant|technical|quantitative|field|discipline|area|experience)\b/i;
+
+/** "CS" as a field, in a degree keyword or an education entry only ("the CS team" is not one). */
+const asField = (text: string) => text.replace(/\bCS\b/g, 'Computer Science');
+
+function degreeLevels(tokens: readonly string[], text: string, short: [RegExp, number][]) {
+  return [
+    ...tokens.flatMap((t) => DEGREE_LEVEL.get(t) ?? []),
+    ...short.flatMap(([pattern, level]) => (pattern.test(text) ? [level] : [])),
+  ];
+}
+
+/**
+ * The fields a degree keyword names: the words after "in", split at "or", commas and slashes,
+ * without "a related field" and the like. "Master's degree in Computer Science or a related
+ * field" names Computer Science; "Computer Science and Engineering" is one field.
+ */
+function degreeFields(term: string): string[] {
+  const at = term.search(/\bin\s/i);
+  if (at < 0) return [];
+  return asField(term.slice(at + 3))
+    .split(/,|\/|\bor\b/i)
+    .map((part) => part.trim().replace(/^(?:a|an|the)\s+/i, ''))
+    .filter((part) => part !== '' && !NOT_A_FIELD.test(part));
+}
+
+interface EducationEntry {
+  level: number;
+  index: TermIndex;
+}
+
+export interface TermIndexOptions {
+  /**
+   * #170: the résumé's education entries, each its degree and field (one per line): degrees are
+   * matched by level and field only there (resumeIndex). Without them, only as written: a line
+   * of plain text cannot tell "Master of Science" from "Scrum Master" or "Boston, MA".
+   */
+  education?: readonly string[];
+}
+
 /** A text, normalised once, that terms are looked up in as whole-word phrases. */
 export class TermIndex {
   private readonly tokens: string[];
+  private readonly education: readonly string[] | undefined;
+  private titles: string[] | undefined;
+  private entries: EducationEntry[] | undefined;
 
-  constructor(text: string) {
+  constructor(text: string, options: TermIndexOptions = {}) {
     this.tokens = normalisedTokens(text);
+    this.education = options.education;
   }
 
   /** How many times the term appears. */
   count(term: string): number {
-    const needle = normalisedTokens(term);
-    if (needle.length === 0) return 0;
-    let found = 0;
-    for (let i = 0; i + needle.length <= this.tokens.length; i++) {
-      if (needle.every((t, k) => this.tokens[i + k] === t)) found += 1;
-    }
-    return found;
+    return countTokens(this.tokens, normalisedTokens(term));
   }
 
   has(term: string): boolean {
     return this.count(term) > 0;
   }
+
+  /**
+   * #170: whether a job's keyword is in the text, by its kind. A title matches without its
+   * seniority words; a degree matches an education entry with a degree of at least its level,
+   * in one of the fields it names.
+   */
+  matches(keyword: JobKeyword): boolean {
+    if (this.has(keyword.term)) return true;
+    if (keyword.kind === 'title') {
+      // One word left ("engineer" of "Principal Engineer") would match "worked with engineers".
+      const core = titleTokens(normalisedTokens(keyword.term));
+      if (core.length < 2) return false;
+      this.titles ??= titleTokens(this.tokens);
+      return countTokens(this.titles, core) > 0;
+    }
+    if (keyword.kind === 'education') return this.hasDegree(keyword.term);
+    return false;
+  }
+
+  private hasDegree(term: string): boolean {
+    const all = normalisedTokens(term);
+    const named = all.filter((t) => NAMED_DEGREES.has(t));
+    if (named.some((t) => this.educationEntries().some((e) => e.index.tokensHave(t)))) return true;
+    // "Master's degree or MBA": any master's meets the rest; "MBA or equivalent" needs the MBA.
+    const tokens = all.filter((t) => !NAMED_DEGREES.has(t));
+    const levels = degreeLevels(tokens, term, SHORT_DEGREE_IN_KEYWORD);
+    if (named.length > 0 && levels.length === 0) return false;
+    const fields = degreeFields(term);
+    if (levels.length === 0 && fields.length === 0) return false;
+    // With no level, "a degree in Physics" needs any degree, in that field.
+    const needed = levels.length > 0 ? Math.min(...levels) : 1;
+    return this.educationEntries().some(
+      (entry) =>
+        entry.level >= needed &&
+        (fields.length === 0 || fields.some((field) => entry.index.has(field))),
+    );
+  }
+
+  /** Whether the text has this normalised token (an alias's canonical one, "=mba"). */
+  tokensHave(token: string): boolean {
+    return this.tokens.includes(token);
+  }
+
+  private educationEntries(): EducationEntry[] {
+    this.entries ??= (this.education ?? []).flatMap((entry) => {
+      const level = Math.max(
+        0,
+        ...degreeLevels(normalisedTokens(entry), entry, SHORT_DEGREE_IN_ENTRY),
+      );
+      return level > 0 ? [{ level, index: new TermIndex(asField(entry)) }] : [];
+    });
+    return this.entries;
+  }
+}
+
+function countTokens(tokens: readonly string[], needle: readonly string[]): number {
+  if (needle.length === 0) return 0;
+  let found = 0;
+  for (let i = 0; i + needle.length <= tokens.length; i++) {
+    if (needle.every((t, k) => tokens[i + k] === t)) found += 1;
+  }
+  return found;
+}
+
+/** #170: a structured résumé's text, indexed with its education entries. */
+export function resumeIndex(resume: StructuredResume): TermIndex {
+  return new TermIndex(resumeText(resume), {
+    education: resume.education.map((d) => [d.degree, d.field].filter(Boolean).join('\n')),
+  });
 }
 
 /**
@@ -265,7 +465,16 @@ export function groundKeywords(
     const key = termKey(keyword.term);
     const size = key.split(' ').length;
     const known = byKey.get(key);
-    if (key === '' || size > MAX_TERM_TOKENS || !index.has(keyword.term)) {
+    if (
+      key === '' ||
+      size > MAX_TERM_TOKENS ||
+      (keyword.kind === 'soft_skill' && size > MAX_SOFT_SKILL_TOKENS) ||
+      ((keyword.kind === 'hard_skill' || keyword.kind === 'soft_skill') &&
+        size > 1 &&
+        keyword.term === keyword.term.toLowerCase() &&
+        OUTCOME_ENDINGS.has(key.slice(key.lastIndexOf(' ') + 1))) ||
+      !index.has(keyword.term)
+    ) {
       dropped += 1;
     } else if (known) {
       if (keyword.required) known.required = true;
@@ -307,7 +516,7 @@ export function matchScore(
     const weight = keywordWeight(keyword);
     if (weight === 0) continue;
     total += weight;
-    if (index.has(keyword.term)) {
+    if (index.matches(keyword)) {
       found += weight;
       matched.push(keyword);
     } else {

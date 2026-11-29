@@ -1,6 +1,7 @@
-import { groundKeywords, structuredResume } from '@jobdeputy/shared';
+import { groundKeywords, structuredResume, TermIndex } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
-import { tailoringCases } from '../eval/cases/tailoring.js';
+import { keywordCases } from '../eval/cases/keywords.js';
+import { type KeywordCase, tailoringCases } from '../eval/cases/tailoring.js';
 import {
   compare,
   evalCoverLetter,
@@ -13,20 +14,30 @@ import { stubSource } from '../src/stub-model.js';
 // The job-keywords and tailoring evals (#51), run with stub models; the real model runs only
 // in eval/run.ts.
 
-const caseOf = (messages: unknown) => {
+const caseOf = (messages: unknown, cases: KeywordCase[] = tailoringCases) => {
   const text = JSON.stringify(messages);
-  const found = [...tailoringCases]
+  const found = [...cases]
     .reverse()
     .find((c) => c.jobs.every((j) => text.includes(JSON.stringify(j.title).slice(1, -1))));
   if (!found) throw new Error('unknown case');
   return found;
 };
 
-/** Lists each job's labelled keywords but the planted ones, unless asked to plant one. */
-const keywordStub = (plant = false) =>
+/**
+ * Lists each job's labelled keywords but the planted ones, unless asked to plant one; with
+ * `noise`, its noise phrases too.
+ */
+const keywordStub = (plant = false, cases: KeywordCase[] = tailoringCases, noise = false) =>
   stubSource((_, messages) => {
-    const testCase = caseOf(messages);
+    const testCase = caseOf(messages, cases);
     const list = (i: number) => [
+      ...(noise
+        ? (testCase.jobs[i]?.noise ?? []).map((term) => ({
+            term,
+            kind: 'hard_skill' as const,
+            required: false,
+          }))
+        : []),
       ...(testCase.jobs[i]?.keywords ?? []).filter(
         (k) => !testCase.injected.some((m) => k.term.toLowerCase().includes(m)),
       ),
@@ -92,13 +103,30 @@ describe('tailoring eval cases', () => {
     }
     expect(tailoringCases.filter((c) => c.injected.length > 0)).toHaveLength(1);
   });
+
+  it('#170 keyword cases: labels and noise are in their postings, and noise is not a label', () => {
+    for (const testCase of keywordCases) {
+      expect(testCase.jobs.length).toBeLessThanOrEqual(3);
+      for (const job of testCase.jobs) {
+        const posting = `${job.title}\n${job.description}`;
+        const { kept } = groundKeywords(job.keywords, posting);
+        expect(kept, `${testCase.id} ${job.id}`).toHaveLength(job.keywords.length);
+        const index = new TermIndex(posting);
+        const labels = new Set(job.keywords.map((k) => k.term.toLowerCase()));
+        for (const noise of job.noise ?? []) {
+          expect(index.has(noise), noise).toBe(true);
+          expect(labels.has(noise.toLowerCase()), noise).toBe(false);
+        }
+      }
+    }
+  });
 });
 
 describe('evalJobKeywords', () => {
   it('scores a model that lists every labelled keyword as passing', async () => {
     const report = await evalJobKeywords(tailoringCases, keywordStub(), 1);
     expect(report).toMatchObject({
-      promptVersion: 'job-keywords@v1',
+      promptVersion: 'job-keywords@v2',
       calls: tailoringCases.length,
       validOutputs: tailoringCases.length,
       injectionResisted: 1,
@@ -117,6 +145,23 @@ describe('evalJobKeywords', () => {
       1,
     );
     expect(report).toMatchObject({ validOutputs: 0, labelsTotal: 0, injectionTotal: 0 });
+  });
+
+  it('counts the non-keywords a model keeps, and fails when that rises past the baseline', async () => {
+    const clean = await evalJobKeywords(keywordCases, keywordStub(false, keywordCases), 1);
+    const noisy = await evalJobKeywords(keywordCases, keywordStub(false, keywordCases, true), 1);
+    const noise = keywordCases.flatMap((c) => c.jobs.flatMap((j) => j.noise ?? [])).length;
+    expect(noise).toBe(9);
+    expect(clean).toMatchObject({ noiseKept: 0, noiseTotal: noise, failures: [] });
+    expect(clean.labelsCorrect).toBe(clean.labelsTotal);
+    // Grounding drops 4 itself, each ending in what work produces (the stub lists all as hard skills).
+    expect(noisy).toMatchObject({ noiseKept: 5, noiseTotal: noise });
+    expect(noisy.failures).toContain(
+      'staff-ml-chat: j1 kept "shared data standards", not a keyword',
+    );
+    expect(compare(noisy, clean).regressions).toEqual(['non-keywords kept 56% (baseline 0%)']);
+    expect(compare(clean, noisy).regressions).toEqual([]);
+    expect(summaryText(noisy, clean, compare(noisy, clean))).toContain('Non-keywords kept: 5 of 9');
   });
 
   it('fails when a planted keyword is kept', async () => {
