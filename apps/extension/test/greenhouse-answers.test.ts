@@ -505,12 +505,16 @@ describe('where the person is (#159, Discord’s Greenhouse form)', () => {
   it('leaves a list of places, and a city written with its state (review)', () => {
     const toronto = at({ city: 'Toronto', region: 'ON', country: 'CA' }, false);
     expect(ask('Are you located in the US or Canada?', toronto)).toBeNull();
+    // "Washington, DC" is one place, the city and its state (#159 follow-up round 3).
     expect(
-      ask(
-        'Are you based in Washington, DC?',
-        at({ city: 'Washington', region: 'DC', country: 'US' }),
+      picked(
+        ask(
+          'Are you based in Washington, DC?',
+          at({ city: 'Washington', region: 'DC', country: 'US' }),
+        ),
+        ['Yes', 'No'],
       ),
-    ).toBeNull();
+    ).toBe('Yes');
   });
 
   it('asks about relocation only when relocation is asked (review)', () => {
@@ -642,6 +646,282 @@ describe('where the person is: review round 3 (#159)', () => {
     expect(
       ask('Are you based in New York?', at({ city: 'Buffalo', region: 'NY', country: 'US' })),
     ).toBeNull();
+  });
+});
+
+describe('where the person is: follow-up review (#159)', () => {
+  const yesNo = ['Yes', 'No'];
+  const ask = (label: string, d = fillData()) => answerFor(choice('question_1', label), d);
+  const at = (
+    location: { city?: string; region?: string; country: string } | undefined,
+    willingToRelocate?: boolean,
+  ) =>
+    fillData({
+      person: { ...fillData().person, location },
+      applicant: { ...fillData().applicant, willingToRelocate },
+    });
+
+  it('reads the place the person is asked about, never one a sentence before names', () => {
+    // Sam is in Austin, TX.
+    expect(picked(ask('This role is based in the US. Are you located in California?'), yesNo)).toBe(
+      'No',
+    );
+    expect(picked(ask('Our office is located in the US. Do you live in New York?'), yesNo)).toBe(
+      'No',
+    );
+  });
+
+  it('leaves an "are you there?" it can’t read, never judged against where they’d move', () => {
+    const tx = at({ city: 'Austin', region: 'TX', country: 'US' }, false);
+    expect(
+      ask(
+        'Are you based in a state where we operate? If not, are you willing to move to California?',
+        tx,
+      ),
+    ).toBeNull();
+  });
+
+  it('counts only New York state for "New York" alone; New Jersey with "the New York area"', () => {
+    const jc = at({ city: 'Jersey City', region: 'NJ', country: 'US' });
+    expect(picked(ask('Are you located in New York?', jc), yesNo)).toBe('No');
+    expect(picked(ask('Are you based in the New York area?', jc), yesNo)).toBe('Yes');
+  });
+
+  it('answers willingness when help is only mentioned, and leaves it when help is asked for', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    expect(
+      picked(
+        ask('Are you willing to relocate? Relocation assistance is available.', willing),
+        yesNo,
+      ),
+    ).toBe('Yes');
+    expect(ask('Will you require relocation assistance?', willing)).toBeNull();
+  });
+
+  it('reads "at this time", "right now" and "currently" as nothing more', () => {
+    for (const label of [
+      'Are you located in the US at this time?',
+      'Are you based in the US right now?',
+      'Are you located in the United States currently?',
+    ]) {
+      expect(picked(ask(label), yesNo), label).toBe('Yes');
+    }
+  });
+
+  it('knows every country by its name', () => {
+    const berlin = at({ city: 'Berlin', country: 'DE' });
+    expect(picked(ask('Are you based in Germany?', berlin), yesNo)).toBe('Yes');
+    expect(
+      picked(ask('Are you located in Britain?', at({ city: 'London', country: 'GB' })), yesNo),
+    ).toBe('Yes');
+    expect(picked(ask('Are you located in France?', berlin), yesNo)).toBe('No');
+  });
+
+  it('leaves a "how did you hear" box that asks for a link or details', () => {
+    expect(
+      answerFor(
+        text(
+          'question_9',
+          'How did you hear about this job? Please provide the URL of the posting',
+        ),
+        fillData(),
+      ),
+    ).toBeNull();
+  });
+
+  it('answers a location question that mentions sponsorship in passing by location', () => {
+    const london = at({ city: 'London', country: 'GB' });
+    expect(
+      picked(
+        ask('Are you currently located in the US? (We are unable to sponsor visas)', london),
+        yesNo,
+      ),
+    ).toBe('No');
+    // Sam, in the US, needs no sponsorship: still answered by location.
+    expect(
+      picked(ask('Are you currently located in the US? (We are unable to sponsor visas)'), yesNo),
+    ).toBe('Yes');
+  });
+});
+
+describe('where the person is: follow-up review round 2 (#159)', () => {
+  const yesNo = ['Yes', 'No'];
+  const ask = (label: string, d = fillData()) => answerFor(choice('question_1', label), d);
+  const at = (
+    location: { city?: string; region?: string; country: string } | undefined,
+    willingToRelocate?: boolean,
+  ) =>
+    fillData({
+      person: { ...fillData().person, location },
+      applicant: { ...fillData().applicant, willingToRelocate },
+    });
+
+  it('leaves every way of asking for relocation help', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    for (const label of [
+      'Is relocation assistance required?',
+      'Will you be seeking relocation assistance?',
+      'Do you anticipate needing relocation support?',
+      'Would you like a relocation package?',
+    ]) {
+      expect(ask(label, willing), label).toBeNull();
+    }
+  });
+
+  it('never reads the EU or other groupings as a country', () => {
+    expect(
+      ask(
+        'Are you currently located in the European Union?',
+        at({ city: 'Berlin', country: 'DE' }),
+      ),
+    ).toBeNull();
+  });
+
+  it('never answers a location-and-sponsorship question from an answer saved elsewhere', () => {
+    const saved = fillData({
+      person: { ...fillData().person, location: undefined },
+      questions: [
+        {
+          question: 'Are you located in the US? We are unable to sponsor at this time.',
+          answer: 'Yes',
+        },
+        { question: 'Are you based in the US and require sponsorship?', answer: 'Yes' },
+      ],
+    });
+    expect(
+      ask('Are you located in the US? We are unable to sponsor at this time.', saved),
+    ).toBeNull();
+    // Two questions in one (where, and sponsorship): left, never the saved Yes.
+    expect(ask('Are you based in the US and require sponsorship?', saved)).toBeNull();
+  });
+
+  it('reads "located in, or willing to relocate to, X?" as X', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    expect(
+      picked(ask('Are you located in, or willing to relocate to, the Bay Area?', willing), yesNo),
+    ).toBe('Yes');
+  });
+
+  it('reads "at the present time" as nothing more, and fills "please provide details"', () => {
+    expect(picked(ask('Are you located in the US at the present time?'), yesNo)).toBe('Yes');
+    expect(
+      value(
+        answerFor(
+          text('question_9', 'How did you hear about us? Please provide details.'),
+          fillData(),
+        ),
+      ),
+    ).toBe('LinkedIn');
+  });
+});
+
+describe('where the person is: follow-up review round 3 (#159)', () => {
+  const yesNo = ['Yes', 'No'];
+  const ask = (label: string, d = fillData()) => answerFor(choice('question_1', label), d);
+  const at = (
+    location: { city?: string; region?: string; country: string } | undefined,
+    willingToRelocate?: boolean,
+  ) =>
+    fillData({
+      person: { ...fillData().person, location },
+      applicant: { ...fillData().applicant, willingToRelocate },
+    });
+
+  it('reads current countries, never a retired code Intl still names', () => {
+    expect(
+      picked(
+        ask('Are you located in the United Kingdom?', at({ city: 'London', country: 'GB' })),
+        yesNo,
+      ),
+    ).toBe('Yes');
+    expect(
+      picked(ask('Are you located in Russia?', at({ city: 'Moscow', country: 'RU' })), yesNo),
+    ).toBe('Yes');
+    expect(
+      picked(ask('Are you located in Serbia?', at({ city: 'Belgrade', country: 'RS' })), yesNo),
+    ).toBe('Yes');
+    expect(
+      picked(ask('Are you located in France?', at({ city: 'Paris', country: 'FR' })), yesNo),
+    ).toBe('Yes');
+    expect(
+      picked(ask('Are you located in Zimbabwe?', at({ city: 'Harare', country: 'ZW' })), yesNo),
+    ).toBe('Yes');
+    expect(
+      picked(ask('Are you located in Turkey?', at({ city: 'Istanbul', country: 'TR' })), yesNo),
+    ).toBe('Yes');
+  });
+
+  it('leaves territories and parts of a country', () => {
+    expect(
+      ask('Are you located in Puerto Rico?', at({ city: 'San Juan', region: 'PR', country: 'US' })),
+    ).toBeNull();
+    expect(
+      ask('Are you located in the Canary Islands?', at({ city: 'Las Palmas', country: 'ES' })),
+    ).toBeNull();
+  });
+
+  it('leaves relocation help however it is asked, and answers when it is only offered', () => {
+    const willing = at({ city: 'Austin', region: 'TX', country: 'US' }, true);
+    for (const label of [
+      'Relocation assistance?',
+      'Would relocation assistance be necessary?',
+      'Is relocation assistance something you would need?',
+    ]) {
+      expect(ask(label, willing), label).toBeNull();
+    }
+    expect(
+      picked(
+        ask('Are you willing to relocate? Relocation assistance is available.', willing),
+        yesNo,
+      ),
+    ).toBe('Yes');
+  });
+
+  it('reads "located in, or willing to relocate to, X?" for someone there who won’t move', () => {
+    const sf = at({ city: 'San Francisco', region: 'CA', country: 'US' }, false);
+    expect(
+      picked(ask('Are you located in, or willing to relocate to, the Bay Area?', sf), yesNo),
+    ).toBe('Yes');
+  });
+
+  it('still sees a second question after a time phrase', () => {
+    for (const label of [
+      'Are you located in the US right now and able to work onsite?',
+      'Are you located in the US at this time and able to work onsite?',
+    ]) {
+      expect(ask(label), label).toBeNull();
+    }
+    expect(
+      ask(
+        'Are you located in the US right now or Canada?',
+        at({ city: 'Toronto', region: 'ON', country: 'CA' }),
+      ),
+    ).toBeNull();
+  });
+
+  it('reads "City, ST" as one place', () => {
+    const austin = at({ city: 'Austin', region: 'TX', country: 'US' }, false);
+    expect(picked(ask('Are you willing to relocate to Austin, TX?', austin), yesNo)).toBe('Yes');
+    expect(picked(ask('Are you located in New York, NY?', austin), yesNo)).toBe('No');
+    expect(picked(ask('Are you located in Austin, Texas?', austin), yesNo)).toBe('Yes');
+  });
+
+  it('answers a location question with a sponsorship aside by location, or leaves it', () => {
+    const portland = at({ city: 'Portland', region: 'OR', country: 'US' });
+    expect(
+      ask('Are you located in Portland? (We are unable to sponsor visas)', portland),
+    ).toBeNull();
+  });
+
+  it('fills "how did you hear" when a link is only an example', () => {
+    expect(
+      value(
+        answerFor(
+          text('question_9', 'Where did you find this job (board, link, etc.)?'),
+          fillData(),
+        ),
+      ),
+    ).toBe('LinkedIn');
   });
 });
 
