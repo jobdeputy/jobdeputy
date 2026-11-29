@@ -435,10 +435,12 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const scoreColumn = screen
       .getAllByRole('columnheader')
       .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
-    expect(cell(BACKEND, scoreColumn)).toBe('No keywords to score');
+    expect(cell(BACKEND, scoreColumn)).toBe('Not scored');
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
-    await waitFor(() => expect(match().getByText('No keywords to score')).toBeTruthy());
+    await waitFor(() => expect(match().getByText('Not scored')).toBeTruthy());
+    // #165: and why, with what still tells the fit.
+    expect(match().getByText(/This version has no match score for this job/)).toBeTruthy();
     expect(match().queryByText(/Below 80%/)).toBeNull();
     expect(match().queryByText(/Ready to apply/)).toBeNull();
   });

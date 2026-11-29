@@ -319,6 +319,11 @@ async function render(
     doc.tailoring.edit
       ? `Edited résumé ready for ${company}`
       : `Tailored résumé ready for ${company}`,
+    // #165: how often a posting gives nothing to score, measured: tailored runs scored by
+    // today's code only (an edit's job may be unscored because its keywords changed since).
+    doc.tailoring.edit || draft.scoreVersion !== MATCH_SCORE_VERSION
+      ? {}
+      : { jobsUnscored: (draft.scores ?? []).filter((s) => s.tailored === null).length },
   );
   if (!ended) return 'skipped';
   // The version is ready: pruning is best effort (a retry would find the run ended).

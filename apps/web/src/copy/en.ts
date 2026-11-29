@@ -416,6 +416,8 @@ export const en = {
       scoreDash: '—',
       /** #121: a phone's row line: the résumé match. */
       compactScore: '{score}% résumé match',
+      /** #165: a version with no match for the job (the phone line; the column says scoreNone). */
+      compactNotScored: 'Résumé match not scored',
       /** #121: a phone's row line: when posted. */
       compactPosted: 'Posted {date}',
       /** The board gave no date. */
@@ -461,7 +463,15 @@ export const en = {
       score: '{score}%',
       /** #121: the match box beside Job fit, before there is a number. */
       scoreDash: '—',
-      scoreNone: 'No keywords to score',
+      /** #165: nothing in the posting counts toward a match (no keywords, or only optional ones). */
+      scoreNone: 'Not scored',
+      /**
+       * In the pane, for any unscored job: true whatever the cause (no keywords read, an edit
+       * made after they changed, or none that count), which the score doesn't record (#165).
+       */
+      scoreNoKeywords: 'This version has no match score for this job.',
+      /** With scoreNoKeywords, when the job has a Job fit. */
+      scoreFitStill: 'Its Job fit still shows how well it suits you.',
       scoreNotYet: 'Tailor your résumé below to see it.',
       scoreWorking: 'Tailoring…',
       scoreNoRuns: 'No free runs left this month, unless you use your own AI key.',

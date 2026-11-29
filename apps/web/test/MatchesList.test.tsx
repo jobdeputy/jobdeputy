@@ -446,7 +446,7 @@ describe('Matches’ table (#52 PR C)', () => {
       '86% résumé match',
       'Posted Nov 20, 2026',
     ]);
-    expect(line('Platform Engineer, Developer Experience')).toContain('No keywords to score');
+    expect(line('Platform Engineer, Developer Experience')).toContain('Résumé match not scored');
     expect(line('Staff Software Engineer, Payments')).toContain('Not tailored');
   });
 

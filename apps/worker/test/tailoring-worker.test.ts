@@ -204,7 +204,16 @@ const finished = (runs: ReturnType<typeof setup>['runs']) =>
 describe('tailoring worker', () => {
   it('structures, lists keywords, tailors, renders, and ends ready (3 calls, each stored)', async () => {
     const { deps, runs, documents, files } = setup();
-    expect(await processRecord(record(), deps)).toBe('ready');
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), deps)).toBe('ready');
+      // #165: every job scored.
+      expect(info.mock.calls.find(([m]) => m === 'Run ended')?.[1]).toMatchObject({
+        jobsUnscored: 0,
+      });
+    } finally {
+      info.mockRestore();
+    }
     expect(
       runs.saveCall.mock.calls.map(
         (c) => (c as unknown as [{ callsBefore: number }])[0].callsBefore,
@@ -874,12 +883,36 @@ describe('tailoring worker: an edited version (#124)', () => {
     );
   });
 
+  it('counts unscored jobs only from the delivery that ended the run (#165)', async () => {
+    // A tailored run (not an edit, which is never counted), ended first by another delivery.
+    const ctx = setup();
+    ctx.runs.finish.mockResolvedValue(false);
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), ctx.deps)).toBe('skipped');
+      const ended = info.mock.calls.find(([message]) => message === 'Run ended');
+      expect(ended?.[1]).toMatchObject({ ended: false });
+      expect(ended?.[1]).not.toHaveProperty('jobsUnscored');
+    } finally {
+      info.mockRestore();
+    }
+  });
+
   it('a job whose keywords are no longer cached gets no score for the edit, never a model call', async () => {
     const ctx = setup(
       { jobs: { getMany: vi.fn(async () => [job({ keywords: cached('old-hash') })]) } },
       editedVersion(),
     );
-    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), ctx.deps)).toBe('ready');
+      // #165: an edit's unscored job isn't a posting with nothing to score: not counted.
+      const ended = info.mock.calls.find(([message]) => message === 'Run ended');
+      expect(ended?.[1]).toMatchObject({ status: 'ready' });
+      expect(ended?.[1]).not.toHaveProperty('jobsUnscored');
+    } finally {
+      info.mockRestore();
+    }
     expect(ctx.deps.model).not.toHaveBeenCalled();
     const draft = (ctx.runs.saveDraft.mock.calls[0] as unknown as unknown[])[2] as {
       result: string;

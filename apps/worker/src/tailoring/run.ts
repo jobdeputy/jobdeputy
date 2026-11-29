@@ -122,7 +122,16 @@ const letter = (run: Run) => run.doc.kind === 'cover_letter';
  * Added to the "Run ended" log line (#117): issue kinds and counts only, never an issue's
  * message, which names résumé and job terms.
  */
-type RunEndedExtra = { issueKinds?: Record<string, number>[] };
+type RunEndedExtra = {
+  issueKinds?: Record<string, number>[];
+  /**
+   * #165: how many of a ready tailored version's jobs have no Résumé match (copy
+   * `matchesPage.tailor.scoreNone`): an upper bound on postings with nothing to score, since a
+   * job whose keywords the model didn't return counts too. A count only, logged only by the
+   * delivery that ended the run, so a retry or duplicate never counts a version twice.
+   */
+  jobsUnscored?: number;
+};
 
 /** Ends the run; false when it had ended already (another delivery ended it). */
 export async function finish(
@@ -156,9 +165,11 @@ export async function finish(
       },
     },
   });
+  const { jobsUnscored, ...extras } = logged;
   logger.info('Run ended', {
     // Extras first: they never replace the run's own fields below.
-    ...logged,
+    ...extras,
+    ...(ended && jobsUnscored !== undefined ? { jobsUnscored } : {}),
     documentId: doc.documentId,
     kind: doc.kind,
     status: outcome.status,
