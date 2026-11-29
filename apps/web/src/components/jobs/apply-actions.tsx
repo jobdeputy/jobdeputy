@@ -251,7 +251,7 @@ export function ApplyActions({
         </Button>
       </div>
       {/* #121: in the pane's header, so its notes are small, and shown only when they say why a
-          button is off or what to do first; otherwise they only describe the buttons (read with
+          button is off, that it's still checking, or what to do first; otherwise they only describe the buttons (read with
           them). With none shown, the box goes (`contents`), so it adds no gap. */}
       <div
         className={cn(
