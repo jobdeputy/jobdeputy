@@ -44,6 +44,9 @@ Signed in here, the person is signed in on managed login too (its cookie). The e
 |---|---|---|
 | Access, ID, refresh tokens | localStorage (Amplify's `CognitoIdentityServiceProvider.*` keys) | until sign-out or a refused refresh (refresh token: 30 days) |
 | PKCE verifier and state while away | localStorage (Amplify) | until the callback |
+| The site's last sign-out (#152) | localStorage (`jobdeputy.signedOutAt`) | until the next sign-out |
+| The extension sign-in the site last followed (#152) | localStorage (`jobdeputy.followedSignIn`) | until a newer one |
+| A sign-in without a page under way (#152) | sessionStorage (`jobdeputy.quietReturn`) | read once on the way back (2 minutes at most) |
 | Managed login's session | a cookie on `auth.<site>` (session tracking on) | 30 days of reuse by each client (#120) |
 
 ## Local development

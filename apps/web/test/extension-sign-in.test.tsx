@@ -12,8 +12,8 @@ import {
 import {
   forgetSignedIn,
   signedOutAt,
+  takeQuietReturn,
   useFollowExtensionSignIn,
-  wasQuietTry,
 } from '../src/lib/extension-sign-out.ts';
 
 afterEach(cleanup);
@@ -22,13 +22,13 @@ beforeEach(() => {
   sessionStorage.clear();
 });
 
-function Follow() {
-  useFollowExtensionSignIn();
+function Follow({ paused = false }: { paused?: boolean }) {
+  useFollowExtensionSignIn(paused);
   const { data } = useExtension();
   return <p>{data?.state ?? 'asking'}</p>;
 }
 
-function renderWith(state: ExtensionState) {
+function renderWith(state: ExtensionState, paused = false) {
   const auth = createFakeAuth({ delay: 0 });
   const quietly = vi.spyOn(auth, 'signInQuietly').mockResolvedValue(undefined);
   const link = {
@@ -40,7 +40,7 @@ function renderWith(state: ExtensionState) {
     <QueryClientProvider client={new QueryClient()}>
       <AuthContext.Provider value={auth}>
         <ExtensionContext.Provider value={link}>
-          <Follow />
+          <Follow paused={paused} />
         </ExtensionContext.Provider>
       </AuthContext.Provider>
     </QueryClientProvider>,
@@ -56,41 +56,65 @@ const ready = (signedInAt?: number): ExtensionState => ({
 });
 
 describe('one sign-in for both, both ways: following the extension (#152)', () => {
+  const settle = async () => {
+    await screen.findByText('ready');
+    await act(async () => {});
+    await act(async () => {});
+  };
+
   it('signs the site in without a page when the extension signed in after the site signed out', async () => {
     forgetSignedIn(1_000);
     const { quietly } = renderWith(ready(2_000));
-    await screen.findByText('ready');
-    await act(async () => {});
+    await settle();
     expect(quietly).toHaveBeenCalledTimes(1);
-    // Said as a quiet try: a return that can't sign in says nothing.
-    expect(wasQuietTry()).toBe(true);
+    // The way back is said as quiet, once.
+    expect(takeQuietReturn()).toBe(true);
+    expect(takeQuietReturn()).toBe(false);
   });
 
-  it('never follows a sign-in from before the site signed out, nor tries twice in a few minutes', async () => {
+  it('follows each extension sign-in once only, in any tab', async () => {
+    forgetSignedIn(1_000);
+    const first = renderWith(ready(2_000));
+    await settle();
+    expect(first.quietly).toHaveBeenCalledTimes(1);
+    cleanup();
+    // Came back unable to sign in: the same extension sign-in is never tried again.
+    const again = renderWith(ready(2_000));
+    await settle();
+    expect(again.quietly).not.toHaveBeenCalled();
+    cleanup();
+    // A newer one is.
+    const newer = renderWith(ready(3_000));
+    await settle();
+    expect(newer.quietly).toHaveBeenCalledTimes(1);
+  });
+
+  it('never follows a sign-in from before the site signed out, nor while the drawer is in use', async () => {
     forgetSignedIn(3_000);
     const older = renderWith(ready(2_000));
-    await screen.findByText('ready');
-    await act(async () => {});
+    await settle();
     expect(older.quietly).not.toHaveBeenCalled();
     cleanup();
     forgetSignedIn(1_000);
-    sessionStorage.setItem('jobdeputy.quietSignIn', String(Date.now()));
-    const again = renderWith(ready(2_000));
-    await screen.findByText('ready');
-    await act(async () => {});
-    expect(again.quietly).not.toHaveBeenCalled();
+    const paused = renderWith(ready(2_000), true);
+    await settle();
+    expect(paused.quietly).not.toHaveBeenCalled();
   });
 
   it('does nothing while the extension is signed out', async () => {
     const { quietly } = renderWith(ready());
-    await screen.findByText('ready');
-    await act(async () => {});
+    await settle();
     expect(quietly).not.toHaveBeenCalled();
   });
 
-  it('remembers when the site signed out itself', () => {
-    expect(signedOutAt()).toBe(0);
+  it('remembers when the site signed out itself, even when storage refuses it', () => {
     forgetSignedIn(5_000);
     expect(signedOutAt()).toBe(5_000);
+    const setItem = vi.spyOn(Storage.prototype, 'setItem').mockImplementation(() => {
+      throw new Error('full');
+    });
+    forgetSignedIn(9_000);
+    setItem.mockRestore();
+    expect(signedOutAt()).toBe(9_000);
   });
 });

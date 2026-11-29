@@ -20,9 +20,9 @@ import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import {
   markSignedIn,
+  takeQuietReturn,
   useFollowExtensionSignIn,
   useFollowExtensionSignOut,
-  wasQuietTry,
 } from '@/lib/extension-sign-out.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
@@ -42,6 +42,8 @@ export function App() {
   useEffect(() => {
     let current = true;
     const returning = window.location.pathname === WEB_SIGN_IN_CALLBACK_PATH;
+    // #152: back from a sign-in without a page (following the extension): never said as failed.
+    const quietReturn = returning && takeQuietReturn();
     // A return that could not be finished still leaves anyone already signed in signed in.
     let finished = false;
     const found = returning
@@ -54,7 +56,7 @@ export function App() {
           .catch(async (error: unknown) => {
             const signedIn = await session.currentUser();
             // #152: a sign-in without a page that couldn't sign in comes back quietly.
-            if (!signedIn && current && !wasQuietTry()) {
+            if (!signedIn && current && !quietReturn) {
               setFailed(error instanceof AuthError ? error.kind : 'unknown');
             }
             return signedIn;
@@ -222,13 +224,14 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
-  // #152: signed in to the extension more recently than signed out here: the site follows.
-  useFollowExtensionSignIn();
   // A sign-in that came back unfinished opens the drawer as it was left, saying so.
   const [authMode, setAuthMode] = useState<AuthMode>(() => (failed ? lastSignInMode() : 'sign-up'));
   const [authOpen, setAuthOpen] = useState(failed !== undefined);
   // Said only the first time the drawer opens.
   const [failure, setFailure] = useState(failed);
+  // #152: signed in to the extension more recently than signed out here: the site follows,
+  // never while the person is using the drawer or reading why a sign-in failed.
+  useFollowExtensionSignIn(authOpen || failure !== undefined);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
   useEffect(() => navigate('/', { replace: true }), []);

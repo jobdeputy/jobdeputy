@@ -59,34 +59,64 @@ export function signedInAt(): number {
  */
 export function forgetSignedIn(at = Date.now()): void {
   signedInHere = undefined;
+  signedOutHere = at;
   try {
     localStorage.removeItem(SIGNED_IN_AT);
-    // #152: when the site signed out, so an extension sign-in from before it is never followed.
-    localStorage.setItem(SIGNED_OUT_AT, String(at));
   } catch {
     // Nothing more to do.
   }
+  try {
+    // #152: when the site signed out, so an extension sign-in from before it is never followed.
+    localStorage.setItem(SIGNED_OUT_AT, String(at));
+  } catch {
+    // Kept for this page (`signedOutHere`).
+  }
 }
+
+/** #152: this page's own record of its sign-out (storage may refuse the write). */
+let signedOutHere = 0;
 
 /** #152: when the site last signed out itself (0: never, as far as this browser knows). */
 export function signedOutAt(): number {
   try {
     const at = Number(localStorage.getItem(SIGNED_OUT_AT));
-    return Number.isFinite(at) && at > 0 ? at : 0;
+    return Math.max(Number.isFinite(at) && at > 0 ? at : 0, signedOutHere);
   } catch {
     return Number.POSITIVE_INFINITY;
   }
 }
 
-/** #152: a sign-in without a page this tab tried just now (one at most every few minutes). */
-const QUIET_TRY = 'jobdeputy.quietSignIn';
-const QUIET_EVERY_MS = 5 * 60_000;
+/** #152: the extension sign-in the site last tried to follow (every tab: never the same twice). */
+const FOLLOWED = 'jobdeputy.followedSignIn';
+/** #152: this tab is leaving for a sign-in without a page (when; read once on the way back). */
+const QUIET_RETURN = 'jobdeputy.quietReturn';
+/** A quiet return counts only this soon after leaving (else it was something else). */
+const QUIET_RETURN_MS = 2 * 60_000;
 
-/** #152: whether the return this page opened on was a sign-in without a page (said quietly). */
-export function wasQuietTry(now = Date.now()): boolean {
+/**
+ * #152: whether the return this page opened on is the sign-in without a page it left for: read
+ * once (a later sign-in of the person's own says what went wrong, as ever).
+ */
+export function takeQuietReturn(now = Date.now()): boolean {
   try {
-    const at = Number(sessionStorage.getItem(QUIET_TRY));
-    return Number.isFinite(at) && now - at < QUIET_EVERY_MS;
+    const at = Number(sessionStorage.getItem(QUIET_RETURN));
+    sessionStorage.removeItem(QUIET_RETURN);
+    return Number.isFinite(at) && at > 0 && now - at < QUIET_RETURN_MS;
+  } catch {
+    return false;
+  }
+}
+
+/** Marks a try at `signedInAt`, or false when storage can't keep it (then never try: no loops). */
+function markTry(signedInAt: number): boolean {
+  try {
+    if (Number(localStorage.getItem(FOLLOWED)) === signedInAt) return false;
+    localStorage.setItem(FOLLOWED, String(signedInAt));
+    sessionStorage.setItem(QUIET_RETURN, String(Date.now()));
+    return (
+      Number(localStorage.getItem(FOLLOWED)) === signedInAt &&
+      sessionStorage.getItem(QUIET_RETURN) !== null
+    );
   } catch {
     return false;
   }
@@ -96,26 +126,33 @@ export function wasQuietTry(now = Date.now()): boolean {
  * #152 (one sign-in for both, both ways): while the site is signed out and the extension signed
  * in more recently than the site's own last sign-out, the site signs itself in without a page:
  * managed login answers at once from the shared session (0022), never with a password page.
- * One try per tab every few minutes: one that can't sign in comes back quietly.
+ * Each extension sign-in is followed at most once, by any tab; never while the person is using
+ * the sign-in drawer (`paused`); a tab whose session another tab made just picks it up.
  */
-export function useFollowExtensionSignIn(): void {
+export function useFollowExtensionSignIn(paused: boolean): void {
   const auth = useAuth();
   const { data, dataUpdatedAt } = useExtension({ every: FOLLOW_MS });
   const trying = useRef(false);
   // biome-ignore lint/correctness/useExhaustiveDependencies: dataUpdatedAt runs it on each look.
   useEffect(() => {
+    if (paused || trying.current) return;
     if (data?.state !== 'ready' || !data.signedIn || data.signedInAt === undefined) return;
-    if (data.signedInAt <= signedOutAt() || trying.current || wasQuietTry()) return;
+    const extensionAt = data.signedInAt;
+    if (extensionAt <= signedOutAt()) return;
     trying.current = true;
-    try {
-      sessionStorage.setItem(QUIET_TRY, String(Date.now()));
-    } catch {
-      // Without it, still one try per page load (`trying`).
-    }
-    auth.signInQuietly().catch(() => {
-      trying.current = false;
-    });
-  }, [data, dataUpdatedAt, auth]);
+    void (async () => {
+      // Signed in in another tab meanwhile: that session, not a new one.
+      if (await auth.currentUser().catch(() => null)) {
+        window.location.assign('/');
+        return;
+      }
+      if (!markTry(extensionAt)) {
+        trying.current = false;
+        return;
+      }
+      await auth.signInQuietly().catch(() => undefined);
+    })();
+  }, [data, dataUpdatedAt, auth, paused]);
 }
 
 /**
