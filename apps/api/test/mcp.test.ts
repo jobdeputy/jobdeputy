@@ -52,6 +52,7 @@ function deps(over: Partial<McpDeps> = {}) {
     documents: api({ documents: [] }),
     crawls: api({ crawls: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
+    startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
     site: 'https://app.example',
     now: () => 1_000,
     ...over,
@@ -133,6 +134,7 @@ describe('the MCP server (#122)', () => {
       annotations: { readOnlyHint: boolean };
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'find_jobs',
       'get_overview',
       'get_profile',
       'list_applications',
@@ -140,10 +142,13 @@ describe('the MCP server (#122)', () => {
       'list_resumes',
       'set_application_stage',
     ]);
-    // Every tool reads, but the one write (#122), which the assistant asks the person to confirm.
-    expect(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual([
-      'set_application_stage',
-    ]);
+    // Every tool reads, but the writes (#122), which the assistant asks the person to confirm.
+    expect(
+      tools
+        .filter((t) => !t.annotations.readOnlyHint)
+        .map((t) => t.name)
+        .sort(),
+    ).toEqual(['find_jobs', 'set_application_stage']);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -267,6 +272,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       documents: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       crawls: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       setStage: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      startCrawl: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -610,5 +616,71 @@ describe('set_application_stage (#122 write tools)', () => {
     });
     expect(body.result.isError).toBe(true);
     expect(body.result.content[0].text).toContain('stage-changed');
+  });
+});
+
+describe('find_jobs (#122 write tools)', () => {
+  const URL_ = 'https://jobs.example.com/careers';
+  it('starts a search as the app does, with the caller’s tier, and links to Search', async () => {
+    const premium = deps({
+      verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }),
+    });
+    const { body } = await rpc(premium.d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: URL_ },
+    });
+    // The person's own AI setting unless they named one: no aiSource is passed on.
+    expect(premium.d.startCrawl).toHaveBeenCalledWith(
+      expect.objectContaining({ userId: 'user-1', tier: 'premium' }),
+      { url: URL_ },
+      'req-1',
+    );
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ crawlId: 'c', status: 'queued' });
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/search');
+  });
+
+  it('passes a model the person named, and gives the app’s refusal as the tool’s error', async () => {
+    const refusal = {
+      statusCode: 422,
+      headers: {},
+      body: JSON.stringify({ code: 'ai-key-not-usable' }),
+    };
+    const { d } = deps({ startCrawl: vi.fn(async () => refusal) });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: URL_, aiSource: 'openai' },
+    });
+    expect(d.startCrawl).toHaveBeenCalledWith(
+      expect.objectContaining({ tier: 'free' }),
+      { url: URL_, aiSource: 'openai' },
+      'req-1',
+    );
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text).code).toBe('ai-key-not-usable');
+  });
+
+  it('refuses a token the routes wouldn’t take, before starting anything', async () => {
+    const nameless = deps({ verify: async () => ({ sub: 'user-1', client_id: 'mcp-client' }) });
+    const { body } = await rpc(nameless.d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: URL_ },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(nameless.d.startCrawl).not.toHaveBeenCalled();
+  });
+
+  it('is marked as a write that reads the open web', async () => {
+    const { d } = deps();
+    const list = await rpc(d, 'tools/list');
+    const tool = (list.body.result.tools as { name: string; annotations: unknown }[]).find(
+      (t) => t.name === 'find_jobs',
+    );
+    expect(tool?.annotations).toEqual({
+      readOnlyHint: false,
+      destructiveHint: false,
+      idempotentHint: false,
+      openWorldHint: true,
+    });
   });
 });

@@ -20,7 +20,14 @@ import {
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { route as auditRoute } from '../src/audit.js';
-import { type CrawlsDeps, crawlView, listSourceOf, route, STALE_CRAWL_MS } from '../src/crawls.js';
+import {
+  type CrawlsDeps,
+  crawlView,
+  listSourceOf,
+  route,
+  STALE_CRAWL_MS,
+  startCrawl,
+} from '../src/crawls.js';
 import { concurrentUpdateProblem } from '../src/errors.js';
 import { PAGES, handler as testSite } from '../src/test-site.js';
 
@@ -1168,5 +1175,55 @@ describe('premium tier (#74)', () => {
     expect(body(res).detail).toContain(
       `(${DEFAULT_PREMIUM_LIMITS.platformRunsPerWeek} a week, ${DEFAULT_PREMIUM_LIMITS.platformRunsPerMonth} a month)`,
     );
+  });
+});
+
+describe('startCrawl from an MCP client (#122)', () => {
+  const caller = { userId: 'user-a', tier: 'free' as const };
+  it('starts a search as the route does, with the person’s AI setting, the audit naming mcp', async () => {
+    const { d, repo } = deps();
+    vi.mocked(d.aiDefault).mockResolvedValue('openai');
+    vi.mocked(d.aiKeyStatus).mockResolvedValue('valid');
+    const res = await startCrawl(caller, { url: URL_ }, 'mcp', d, 'req-1');
+    expect(res.statusCode).toBe(202);
+    expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({
+      userId: 'user-a',
+      aiSource: 'openai',
+      audit: { name: 'crawl.requested', detail: { sourceId: SOURCE, client: 'mcp' } },
+    });
+    // Their own key: no free run is counted.
+    expect(vi.mocked(repo.request).mock.calls[0]?.[0].platformRuns).toBeUndefined();
+  });
+
+  it('refuses a key that doesn’t work, starting nothing', async () => {
+    const { d, repo } = deps();
+    vi.mocked(d.aiKeyStatus).mockResolvedValue('invalid');
+    const res = await startCrawl(caller, { url: URL_, aiSource: 'openai' }, 'mcp', d, 'req-1');
+    expect(res.statusCode).toBe(422);
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('applies the caller’s tier itself (it doesn’t come through route())', async () => {
+    const { d, repo } = deps();
+    await startCrawl({ ...caller, tier: 'premium' }, { url: URL_ }, 'mcp', d, 'req-1');
+    expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({
+      dailyLimit: DEFAULT_PREMIUM_LIMITS.dailyDefault,
+    });
+  });
+
+  it('is refused while the account is being deleted (410), writing nothing', async () => {
+    const { d, repo } = deps();
+    vi.mocked(d.isBeingDeleted).mockResolvedValue(true);
+    expect((await startCrawl(caller, { url: URL_ }, 'mcp', d, 'req-1')).statusCode).toBe(410);
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('records the web app as the client for the route’s own crawls', async () => {
+    const { d, repo } = deps();
+    await route(post(URL_), d);
+    expect(vi.mocked(repo.request).mock.calls[0]?.[0].audit.detail).toEqual({
+      sourceId: SOURCE,
+      client: 'web',
+    });
   });
 });

@@ -7,7 +7,9 @@ import {
   jobStage,
   jobStageBody,
   json,
+  MAX_URL_LENGTH,
   problem,
+  type Tier,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
@@ -68,6 +70,16 @@ export interface McpDeps {
     change: { stage: JobStage; from: JobStage },
     requestId: string,
   ) => Promise<HttpResponse>;
+  /**
+   * #122: a search started from a link as the app's route starts it (`startCrawl`), with the
+   * person's AI setting (their own key, or the free model) and their tier's limits, the audit
+   * naming the client `mcp`.
+   */
+  startCrawl: (
+    caller: { userId: string; tier: Tier },
+    input: { url: string; aiSource?: string },
+    requestId: string,
+  ) => Promise<HttpResponse>;
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
   /** Milliseconds now (a tool call's duration in its audit line). */
@@ -80,7 +92,7 @@ const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 const INSTRUCTIONS =
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm. Nothing here applies to a job. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
@@ -89,7 +101,7 @@ const INSTRUCTIONS =
  * server per request, JSON answers, no sessions kept). Open at API Gateway, so an unsigned call
  * gets a 401 naming where to sign in (RFC 9728); every call to `/mcp` checks the token here.
  * The tools call the app's own routes with the caller's claims, so every rule of the API (whose
- * data, the account being deleted, what a view shows) holds unchanged. Read-only for now.
+ * data, the account being deleted, what a view shows) holds unchanged.
  */
 export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promise<HttpResponse> {
   const resource = deps.resource;
@@ -400,6 +412,54 @@ function toolsFor(
     },
   );
   server.registerTool(
+    'find_jobs',
+    {
+      title: 'Find jobs from a link',
+      description:
+        'Starts a JobDeputy search from one link, after the person confirms it: a company’s careers page, one job posting, or a list of roles. JobDeputy reads the jobs there, scores each against the person’s profile, and adds the ones that fit to Matches within a few minutes (list_matches shows them). It uses the person’s AI setting (their own key, or the free model) unless `aiSource` names another: `platform`, or a provider they saved a working key for. A link already being searched answers with that search, never a second one. Each search counts toward the person’s daily limit. Nothing here applies to a job.',
+      inputSchema: {
+        url: z
+          .string()
+          .max(MAX_URL_LENGTH)
+          .describe('The careers page, job posting or list of roles, as the person gave it.'),
+        aiSource: z
+          .string()
+          .max(20)
+          .optional()
+          .describe(
+            'Only when the person asks for a model other than their setting: `platform` or a provider.',
+          ),
+      },
+      // Not read-only (it starts work and counts toward a limit); reads the open web.
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: true,
+      },
+    },
+    async ({ url, aiSource }) => {
+      // Exactly the tokens the routes take, as route() would check, and the caller's tier.
+      const caller = callerFromEvent(apiEvent('POST /me/crawls', asMcp, requestId));
+      if (!caller) {
+        return answer('find_jobs', 'find_jobs', async () =>
+          problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+        );
+      }
+      return answer(
+        'find_jobs',
+        'find_jobs',
+        () =>
+          deps.startCrawl(
+            caller,
+            { url, ...(aiSource !== undefined ? { aiSource } : {}) },
+            requestId,
+          ),
+        'search',
+      );
+    },
+  );
+  server.registerTool(
     'get_overview',
     {
       title: 'Where you stand',
@@ -524,6 +584,8 @@ function defaultDeps(): McpDeps {
     jobs: (event) => jobs.route(event, jobsDeps),
     setStage: (userId, jobId, change, requestId) =>
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId),
+    startCrawl: (caller, input, requestId) =>
+      crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId),
     documents: (event) => documents.route(event, documentsDeps),
     crawls: (event) => crawls.route(event, crawlsDeps),
     ...(process.env.SITE_URL ? { site: process.env.SITE_URL } : {}),

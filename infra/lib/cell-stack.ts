@@ -1126,8 +1126,8 @@ export class CellStack extends Stack {
             .map((client) => client.userPoolClientId)
             .join(','),
           MCP_RESOURCE: mcpResource,
-          // #122 get_overview: the person's searches (GET /me/crawls). The searches API also
-          // names the sources and AI-keys tables; the MCP server reads neither (no grant here).
+          // #122: the person's searches (get_overview) and starting one (find_jobs), as the
+          // searches API does; of the AI-keys table, a key's status only (granted below).
           CRAWLS_TABLE_NAME: crawlsTable.tableName,
           SOURCES_TABLE_NAME: sourcesTable.tableName,
           AI_KEYS_TABLE_NAME: aiKeysTable.tableName,
@@ -1168,6 +1168,30 @@ export class CellStack extends Stack {
               'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
             },
             StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
+      // find_jobs: starting a search is the searches API's own transaction (crawls.startCrawl):
+      // the crawl (PutItem; GetItem and UpdateItem to find and end a stale one), the page it
+      // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
+      // its audit entry (PutItem, above).
+      crawlsTable.grant(mcpApi.fn, 'dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
+      usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
+      // The person's own key (BYOT), decision 0023 amended 2026-11-29: whether it works, and
+      // nothing else of it. Only a Query that sets Select to SPECIFIC_ATTRIBUTES (StringEquals:
+      // a request without it is denied) and names no attribute but these (AiKeyRepository.status).
+      // No GetItem: one without a projection returns the whole item whatever the condition says.
+      // Still no KMS: the work runs where it always does, and decrypts the key there.
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:Query'],
+          resources: [aiKeysTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': ['userId', 'provider', 'status'],
+            },
+            StringEquals: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
           },
         }),
       );

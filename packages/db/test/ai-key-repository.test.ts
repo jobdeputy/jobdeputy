@@ -299,3 +299,25 @@ describe('saveSettings', () => {
     );
   });
 });
+
+describe('status (#122)', () => {
+  it('asks for the status alone, never the rest of the item', async () => {
+    const { c } = client({ items: { 'AiKeys/openai': { status: 'valid' } } });
+    expect(await repo(c).status(USER, 'openai')).toBe('valid');
+    const query = vi.mocked(c.send).mock.calls[0]?.[0] as QueryCommand;
+    // The MCP server's role may read only so (decision 0023): Select set, `status` projected.
+    expect(query.input).toMatchObject({
+      TableName: 'AiKeys',
+      KeyConditionExpression: 'userId = :userId AND provider = :provider',
+      ExpressionAttributeValues: { ':userId': USER, ':provider': 'openai' },
+      Select: 'SPECIFIC_ATTRIBUTES',
+      ProjectionExpression: '#status',
+      ExpressionAttributeNames: { '#status': 'status' },
+    });
+  });
+
+  it('is undefined when there is no key', async () => {
+    const { c } = client();
+    expect(await repo(c).status(USER, 'anthropic')).toBeUndefined();
+  });
+});
