@@ -127,3 +127,56 @@ describe('back from the secure sign-in page (#111)', () => {
     expect(auth.finishSignIn).not.toHaveBeenCalled();
   });
 });
+
+describe('the page asked for while signed out (#180)', () => {
+  function fakeAuth(entries: [string, string][] = []) {
+    const storage = new Map<string, string>(entries);
+    return createFakeAuth({
+      delay: 0,
+      storage: {
+        getItem: (key) => storage.get(key) ?? null,
+        setItem: (key, value) => void storage.set(key, value),
+        removeItem: (key) => void storage.delete(key),
+      },
+    });
+  }
+
+  it('keeps a job’s address opened signed out, and the sign-in lands there', async () => {
+    window.history.replaceState(null, '', '/matches/job-1');
+    await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
+    // The landing at its own address; the job's kept for the tab.
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toBe('/matches/job-1');
+    cleanup();
+    returning('?code=fake&state=sign-in');
+    await renderApp(fakeAuth([['jobdeputy.fake-auth.pending', 'sign-in']]), {}, undefined, {
+      extension: fakeExtension(),
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/matches/job-1'));
+    expect(window.location.search).toBe('');
+    // Once: the next sign-in lands on Matches.
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
+  });
+
+  it.each([
+    ['another site', '//evil.example/x'],
+    ['a full address', 'https://evil.example/'],
+    ['a path that is no page', '/nowhere'],
+    ['the callback itself', '/auth/callback'],
+  ])('never lands on %s', async (_name, kept) => {
+    sessionStorage.setItem('jobdeputy.return-to', kept);
+    returning('?code=fake&state=sign-in');
+    await renderApp(fakeAuth([['jobdeputy.fake-auth.pending', 'sign-in']]), {}, undefined, {
+      extension: fakeExtension(),
+    });
+    await waitFor(() => expect(window.location.pathname).not.toBe('/auth/callback'));
+    expect(window.location.pathname).toBe('/');
+  });
+
+  it('keeps nothing for a page that isn’t the app’s', async () => {
+    window.history.replaceState(null, '', '/nowhere');
+    await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
+  });
+});

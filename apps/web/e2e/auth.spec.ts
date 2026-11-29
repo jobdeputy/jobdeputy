@@ -289,6 +289,26 @@ test('signs in through the sign-in page, and comes back home', async ({ page }) 
   await expect(page).toHaveURL(/\/$/);
 });
 
+test('a job’s link opened signed out lands on that job after signing in (#180)', async ({
+  page,
+}) => {
+  await page.goto('/matches/job-from-a-link');
+  // The landing, at its own address.
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' }),
+  ).toBeVisible();
+  await expect(page).toHaveURL(/\/$/);
+  await page
+    .getByRole('button', { name: 'Sign in', exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Continue to sign in' }).click();
+  await expect(page.getByText('you@example.com')).toBeVisible();
+  // Back at the job's address (its set-up first, for this new test account), the code gone.
+  await expect(page).toHaveURL(/\/matches\/job-from-a-link$/);
+});
+
 test('a sign-in that came back unfinished reopens the drawer saying so', async ({ page }) => {
   await page.goto('/auth/callback?error=access_denied');
   const drawer = page.getByRole('dialog');

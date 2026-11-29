@@ -1,7 +1,7 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { AppNav, HOME_PAGE, isPageAt, PAGES, pageAt } from '@/components/app-shell.tsx';
+import { AppNav, HOME_PAGE, isAppPage, isPageAt, PAGES, pageAt } from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
@@ -16,6 +16,7 @@ import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
+import { rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import {
@@ -76,8 +77,16 @@ export function App() {
             .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
         }
       }
-      // The callback's address (and its one-time code) is never kept, nor offered by Back.
-      if (returning) navigate('/', { replace: true });
+      // The callback's address (and its one-time code) is never kept, nor offered by Back. #180:
+      // signed in, it lands on the page asked for while signed out, if any (else Matches).
+      if (returning) {
+        const back = email ? takeReturnTo(isAppPage) : null;
+        navigate(back ?? '/', { replace: true });
+      }
+      // #180: opened signed out at a page (a job's link): kept for after the sign-in, before the
+      // landing takes the address to `/`.
+      const asked = window.location.pathname;
+      if (!email && !returning && isAppPage(asked)) rememberReturnTo(asked);
       setUser(email);
     });
     return () => {
