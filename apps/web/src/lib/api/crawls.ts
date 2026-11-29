@@ -1,5 +1,11 @@
-import {
-  type CrawlWork,
+import { type CrawlWork, isCrawling, isReading, workDeadline } from '@jobdeputy/shared/crawl-work';
+import { githubListFromUrl } from '@jobdeputy/shared/lists';
+
+import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
+import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
+
+// #122: the "still at work" rule, shared with the MCP server's overview.
+export {
   isCrawling,
   isReading,
   LIST_STALLED_MS,
@@ -7,13 +13,6 @@ import {
   STALLED_MS,
   workDeadline,
 } from '@jobdeputy/shared/crawl-work';
-import { githubListFromUrl } from '@jobdeputy/shared/lists';
-
-// #122: the "still at work" rule, now shared with the API and the MCP server's overview.
-export { isCrawling, isReading, LIST_STALLED_MS, SCORING_START_MS, STALLED_MS, workDeadline };
-
-import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
-import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
 
 /**
  * A crawl as the API shows it (apps/api/src/crawls.ts `crawlView`, the parts the screens use): the

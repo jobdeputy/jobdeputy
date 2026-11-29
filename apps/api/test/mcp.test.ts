@@ -396,7 +396,7 @@ describe('overview (#122 review)', () => {
       undefined,
       NOW,
     );
-    expect(view.searches).toMatchObject({ running: 0 });
+    expect(view.searches).toMatchObject({ running: 0, recent: [{ status: 'stalled' }] });
     expect(steps(view)[0]).toMatch(/^Find jobs/);
   });
 
@@ -474,6 +474,19 @@ describe('overview (#122 review)', () => {
       NOW,
     );
     expect(steps(failed)).toEqual(['The default résumé couldn’t be read: upload it again.']);
+  });
+
+  it('asks for a default, not an upload, when there are résumés but none is the default', () => {
+    const view = overview(
+      { documents: { documents: [{ isDefault: false, status: 'processing' }] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(steps(view)).toEqual(['Choose which résumé is the default.']);
+    expect(steps(overview({ documents: { documents: [] } }, 'free', undefined, NOW))).toEqual([
+      'Upload a résumé.',
+    ]);
   });
 
   it('says the stage counts are the newest 50’s when there are more', () => {

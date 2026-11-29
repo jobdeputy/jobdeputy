@@ -2,7 +2,8 @@ import { crawlsCompanies, STALE_LIST_MS } from './lists.js';
 
 /**
  * Whether JobDeputy is still at work on a search: one rule for the web app (its progress and
- * "stalled"), the API (a search that stopped is replaced) and the MCP server's overview (#122).
+ * "stalled") and the MCP server's overview (#122). The API's own rule for replacing a stopped
+ * search (crawls.ts `isActive`) uses the same limits, measured from when the search was sent.
  */
 
 /** A search stuck reading its link this long has stopped (3 attempts with backoff end well within it). */

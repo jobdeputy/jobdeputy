@@ -4,7 +4,7 @@
  * reads, so Claude starts from the person's real state instead of many calls.
  */
 
-import { type CrawlWork, isCrawling } from '@jobdeputy/shared/crawl-work';
+import { type CrawlWork, isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
 
 /** The app's pages a tool answer may link to (the web app's own paths). */
 export const PAGES = {
@@ -81,7 +81,8 @@ export function overview(
     const link = pageUrl(site, page);
     next.push({ step: text, ...(link ? { link } : {}) });
   };
-  if (resumes && baseState === 'none') step('Upload a résumé and make it the default.', 'resumes');
+  if (resumes && resumes.length === 0) step('Upload a résumé.', 'resumes');
+  else if (resumes && baseState === 'none') step('Choose which résumé is the default.', 'resumes');
   if (baseState === 'unusable')
     step('The default résumé couldn’t be read: upload it again.', 'resumes');
   if (missing && missing.length > 0) step(`Fill in the profile: ${missing.join(', ')}.`, 'profile');
@@ -130,7 +131,11 @@ export function overview(
     searches: crawls
       ? {
           running,
-          recent: crawls.slice(0, 3).map((c) => ({ url: c.url, status: c.status })),
+          recent: crawls.slice(0, 3).map((c) => ({
+            url: c.url,
+            // As the count reads it: a search stuck reading its link has stalled, not "running".
+            status: isReading(c) && !isCrawling(c, now) ? 'stalled' : c.status,
+          })),
         }
       : 'unread',
     nextSteps: next,
