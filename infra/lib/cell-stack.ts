@@ -1187,7 +1187,9 @@ export class CellStack extends Stack {
       // (tailoring.startTailoring): the queued version (documents PutItem, which starts the
       // worker as the app's does), the company's lock and the month's count (usage UpdateItem,
       // above), its audit entry (PutItem, above).
-      // Only with a queued version's own attributes: never an upload's text or default flag.
+      // Only with a queued version's own attributes, so no item it puts carries an upload's text
+      // or default flag. (A policy can't stop a put from replacing an item: the transaction's
+      // attribute_not_exists condition, in TailoringRepository.request, does that.)
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['dynamodb:PutItem'],

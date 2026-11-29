@@ -119,8 +119,9 @@ export function editedStructuredKey(
 /**
  * #122: the attributes a tailored version is put with when it's asked for (the queued item,
  * `TailoringRepository.request` for a company's résumé). The MCP server's role may put a
- * document with these alone, so no tool can write an upload's text or its default flag; a test
- * keeps the repository's item within them.
+ * document with these alone, so no item it puts carries an upload's text or default flag (that
+ * the item is new is the transaction's condition: a policy can't check it); a test keeps the
+ * repository's item within them.
  */
 export const TAILORING_REQUEST_ATTRIBUTES = [
   'userId',

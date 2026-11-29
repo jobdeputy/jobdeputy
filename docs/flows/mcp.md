@@ -91,7 +91,7 @@ sequenceDiagram
 
 ## Tailoring a résumé (#122)
 
-`start_tailoring` asks for a version of the person's default résumé tailored to one company's best jobs in Matches (at most 3), after they confirm it. It goes through the same code as the Tailor button (`tailoring.startTailoring`): their AI setting or a model they name (its key's status read alone), the month's free runs when it's the free model, one at a time per company. The documents stream starts the tailoring worker, as for the app; the version is ready in the job's pane in Matches. The answer links there, and a refusal (`tailoring_allowance`, `tailoring_busy`, `no_resume`, `no_jobs`, `ai-key-not-usable`) is the tool's error, with when to try again where the app says.
+`start_tailoring` asks for a version of the person's default résumé tailored to one company's best jobs in Matches (at most 3), after they confirm it. It goes through the same code as the Tailor button (`tailoring.startTailoring`): their AI setting or a model they name (its key's status read alone), the month's free runs when it's the free model, one at a time per company. The documents stream starts the tailoring worker, as for the app; the version is ready in the job's pane in Matches. The answer links there, and a refusal (`tailoring_allowance`, `tailoring_busy`, `no_resume`, `no_jobs`, `model_needed` when their setting is no model, or a 422 on `aiSource` for a key that isn't saved or doesn't work) is the tool's error, with when to try again where the app says.
 
 ## Stored
 

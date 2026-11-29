@@ -508,8 +508,9 @@ describe('least privilege (T04)', () => {
       'Sources',
       'Usage',
     ]);
-    // Documents: an update only in `appliedJobIds` (a stage change), and a new item
-    // (start_tailoring: the queued version, as the tailoring API puts it). Never a delete.
+    // Documents: an update only in `appliedJobIds` (a stage change), and a put with a queued
+    // version's attributes alone (start_tailoring, as the tailoring API puts it; that it is a new
+    // item is the transaction's condition). Never a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),
     );
