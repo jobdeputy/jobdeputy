@@ -91,6 +91,12 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(pane.getByText('Acme · New York, NY · Hybrid · Posted Nov 20, 2026')).toBeTruthy();
     expect(pane.getByText('Strong fit')).toBeTruthy();
     expect(pane.getByText('Scored 86 of 100 against your roles.')).toBeTruthy();
+    // #121: how to apply comes first, in the header, before its Job fit and the résumé.
+    const apply = pane.getByRole('link', { name: /^Manual apply/ });
+    const fitBox = pane.getByRole('region', { name: 'Job fit' });
+    expect(apply.closest('header')).toBeTruthy();
+    expect(apply.compareDocumentPosition(fitBox) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(fitBox).getByText('Strong fit')).toBeTruthy();
     expect(
       within(pane.getByRole('list'))
         .getAllByRole('listitem')
@@ -394,7 +400,7 @@ describe('Matches’ table (#52 PR C)', () => {
         'Not given',
       ],
     ]);
-    const fit = screen.getByRole('columnheader', { name: /Fit/ });
+    const fit = screen.getByRole('columnheader', { name: /Job fit/ });
     expect(fit.getAttribute('aria-sort')).toBe('descending');
   });
 

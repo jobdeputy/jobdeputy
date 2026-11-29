@@ -113,7 +113,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const { clock } = await setUp({ crawlMs: 1000 });
     const scoreColumn = screen
       .getAllByRole('columnheader')
-      .findIndex((h) => /Résumé score/.test(h.textContent ?? ''));
+      .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
     expect(cell(BACKEND, scoreColumn)).toBe('Not tailored');
     const section = await openSection(BACKEND);
     expect(section.getByText(/10 of 10 free runs left this month/)).toBeTruthy();
@@ -320,7 +320,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     const { clock } = await setUp({ crawlMs: 1000 });
     const scoreColumn = screen
       .getAllByRole('columnheader')
-      .findIndex((h) => /Résumé score/.test(h.textContent ?? ''));
+      .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     expect(await section.findByText('Tailoring your résumé for Acme…')).toBeTruthy();
@@ -377,7 +377,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     });
     const scoreColumn = screen
       .getAllByRole('columnheader')
-      .findIndex((h) => /Résumé score/.test(h.textContent ?? ''));
+      .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
     expect(cell(BACKEND, scoreColumn)).toBe('No keywords to score');
     const section = await openSection(BACKEND);
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
@@ -397,7 +397,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     await remount();
     const scoreColumn = screen
       .getAllByRole('columnheader')
-      .findIndex((h) => /Résumé score/.test(h.textContent ?? ''));
+      .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
     expect(cell(BACKEND, scoreColumn)).toBe('Not tailored');
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));

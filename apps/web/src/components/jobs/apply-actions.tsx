@@ -250,11 +250,19 @@ export function ApplyActions({
           )}
         </Button>
       </div>
-      <div className="grid gap-1 text-sm text-muted-foreground">
-        <p id={ids.manual} className="m-0">
+      {/* #121: in the pane's header, so its notes are small, and shown only when they say why a
+          button is off, that it's still checking, or what to do first; otherwise they only describe the buttons (read with
+          them). With none shown, the box goes (`contents`), so it adds no gap. */}
+      <div
+        className={cn(
+          'grid gap-1 text-xs text-muted-foreground',
+          until === undefined && !auto.shown && 'contents',
+        )}
+      >
+        <p id={ids.manual} className={cn('m-0', until === undefined && 'sr-only')}>
           {until !== undefined ? coolingLine(job, until, cooldown) : text.manualHint}
         </p>
-        <p id={ids.auto} className="m-0">
+        <p id={ids.auto} className={cn('m-0', !auto.shown && 'sr-only')}>
           {auto.hint}
         </p>
       </div>
@@ -308,28 +316,30 @@ function coolingLine(job: JobSummary, until: string, cooldown: Cooldown | undefi
     : fill(text.coolingShort, values);
 }
 
-/** Auto apply: available, its words, and whether it says Soon (#54 PR D). */
+/**
+ * Auto apply: available, its words, whether it says Soon (#54 PR D), and whether its words are
+ * shown (#121: when they say why it is off, still checking, or to sign in first).
+ */
 function autoState(
   extension: ExtensionState | undefined,
   cooling: boolean,
   formUrl: string | null,
   /** A Greenhouse job's posting: being read, couldn't be, or read; `other`, not Greenhouse. */
   jobRead: 'loading' | 'failed' | 'read' | 'other',
-): { available: boolean; hint: string; soon: boolean } {
-  const off = (hint: string) => ({ available: false, hint, soon: false });
+): { available: boolean; hint: string; soon: boolean; shown: boolean } {
+  const off = (hint: string) => ({ available: false, hint, soon: false, shown: true });
   if (!extension) return off(text.autoChecking);
   if (extension.state === 'unsupported')
-    return { available: false, hint: text.autoHint, soon: true };
+    return { available: false, hint: text.autoHint, soon: true, shown: false };
   if (cooling) return off(text.autoCooling);
   if (!formUrl) {
+    if (jobRead === 'loading') return off(text.autoChecking);
     return off(
-      jobRead === 'loading'
-        ? text.autoChecking
-        : jobRead === 'failed'
-          ? text.autoJobFailed
-          : jobRead === 'read'
-            ? text.autoNoForm
-            : text.autoNotGreenhouse,
+      jobRead === 'failed'
+        ? text.autoJobFailed
+        : jobRead === 'read'
+          ? text.autoNoForm
+          : text.autoNotGreenhouse,
     );
   }
   if (extension.state === 'missing') return off(text.autoMissing);
@@ -337,5 +347,6 @@ function autoState(
     available: true,
     hint: extension.signedIn ? text.autoReady : text.autoSignIn,
     soon: false,
+    shown: !extension.signedIn,
   };
 }

@@ -399,8 +399,8 @@ export const en = {
         job: 'Job',
         company: 'Company',
         where: 'Where',
-        fit: 'Fit',
-        score: 'Résumé score',
+        fit: 'Job fit',
+        score: 'Résumé match',
         posted: 'Posted',
       },
       /** #51 PR C: no tailored résumé has scored the job yet. */
@@ -440,8 +440,11 @@ export const en = {
       readyNowScore: 'Your résumé for {company} is ready: {score}% match for this job.',
       /** A version's file name when it has none (never expected). */
       fileNameFallback: 'Résumé.pdf',
-      /** The score: the base résumé's, then the tailored one's (0015: shown side by side). */
-      scoreLabel: 'ATS match for this job',
+      /**
+       * The score: the base résumé's, then the tailored one's (0015: shown side by side). #121:
+       * one name everywhere, Résumé match (the ATS match of the résumé for this job).
+       */
+      scoreLabel: 'Résumé match for this job',
       score: '{score}%',
       scoreNone: 'No keywords to score',
       base: 'Your base résumé: {score}%',
@@ -878,8 +881,9 @@ export const en = {
     },
     /** The job open beside the list (#49 PR D): what it is, why it fits, the posting. */
     preview: {
-      label: 'The job you opened',
       back: 'Back to Matches',
+      /** #121: one name everywhere, Job fit (the job against your target roles). */
+      fitTitle: 'Job fit',
       close: 'Close',
       posted: 'Posted {date}',
       score: 'Scored {score} of 100 against your roles.',
