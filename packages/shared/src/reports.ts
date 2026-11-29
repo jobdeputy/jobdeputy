@@ -17,6 +17,9 @@ export const REPORT_LIMITS = {
   error: 300,
 } as const;
 
+/** The log line of a report whose alert wasn't sent: an alarm counts it (infra). */
+export const REPORT_ALERT_FAILED = 'Report saved, but its alert was not sent';
+
 /** Reports a day per account (usage `DAY#` `reports`). */
 export const REPORTS_PER_DAY = 5;
 
@@ -25,11 +28,14 @@ export const REPORT_TTL_DAYS = 180;
 
 export const createReportInput = z.strictObject({
   description: z.string().trim().min(1).max(REPORT_LIMITS.description),
-  /** The page's path only (no query string or fragment: they can carry IDs or tokens). */
+  /**
+   * The page's path only: printable ASCII (the browser's own encoding of it), no query string
+   * or fragment (they can carry IDs or tokens).
+   */
   path: z
     .string()
     .max(REPORT_LIMITS.path)
-    .regex(/^\/[^?#\s]*$/, 'A path, without a query or fragment'),
+    .regex(/^\/[\x21-\x22\x24-\x3e\x40-\x7e]*$/, 'A path, without a query or fragment'),
   appVersion: z.string().max(REPORT_LIMITS.appVersion).optional(),
   userAgent: z.string().max(REPORT_LIMITS.userAgent).optional(),
   requestIds: z
@@ -42,19 +48,15 @@ export const createReportInput = z.strictObject({
     .max(REPORT_LIMITS.requestIds)
     .default([]),
   errors: z.array(z.string().max(REPORT_LIMITS.error)).max(REPORT_LIMITS.errors).default([]),
-  /** Where it was sent from. */
-  client: z.enum(['web', 'extension']).default('web'),
 });
 export type CreateReportInput = z.infer<typeof createReportInput>;
 
 /**
- * The attributes a report is stored with (`users`, `REPORT#`): the reports API's role may put a
- * users item with these alone, so it can never write a profile or a deletion record. A test
- * keeps the repository's item within them.
+ * The attributes a report is stored with (the `reports` table, 0024): the reports API's role may
+ * put an item with these alone. A test keeps the repository's item within them.
  */
 export const REPORT_ATTRIBUTES = [
   'userId',
-  'sk',
   'type',
   'reportId',
   'description',

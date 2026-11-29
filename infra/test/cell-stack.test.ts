@@ -569,7 +569,7 @@ describe('least privilege (T04)', () => {
     ]);
   });
 
-  it('lets the reports API put only a report in users, count it, audit it, and alert (#164)', () => {
+  it('lets the reports API put only a report in its own table, count it, audit it, and alert (#164, 0024)', () => {
     expect([...new Set(actionsFor('ReportsApi'))].sort()).toEqual([
       'dynamodb:GetItem',
       'dynamodb:PutItem',
@@ -584,16 +584,16 @@ describe('least privilege (T04)', () => {
     const puts = statements.filter((st) =>
       [st.Action].flat().some((a) => a === 'dynamodb:PutItem'),
     );
-    // Users: a report's own attributes only (never a profile or a deletion record); audit: its
-    // entry.
-    const onUsers = puts.find((st) => JSON.stringify(st.Resource).includes('UsersTable'));
-    expect(onUsers?.Condition).toEqual({
+    // Reports (its own table: it can write no profile or deletion record), its own attributes;
+    // audit, its entry. Users is only read (the deletion record).
+    const onReports = puts.find((st) => JSON.stringify(st.Resource).includes('ReportsTable'));
+    expect(onReports?.Condition).toEqual({
       'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_ATTRIBUTES] },
       StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
     });
     expect(
       puts.map((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/)?.[1]).sort(),
-    ).toEqual(['Audit', 'Users']);
+    ).toEqual(['Audit', 'Reports']);
     // Its one topic: the cell's alarm topic (the alert email).
     const publish = statements.find((st) => [st.Action].flat().includes('sns:Publish'));
     expect(JSON.stringify(publish?.Resource)).toContain('Alarms');

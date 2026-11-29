@@ -6,12 +6,12 @@ import { USAGE_DAY_TTL_SECONDS } from './crawl-repository.js';
 import { transactWrite } from './transact.js';
 
 /**
- * #164: a report of a problem, in the `users` table (`sk = REPORT#<reportId>`): kept 180 days,
- * deleted with the account. What the person wrote and what the app attached; never the email.
+ * #164 (0024): a report of a problem, in the `reports` table (keys `userId`, `reportId`): kept 180
+ * days, deleted with the account. What the person wrote and what the app attached; never the
+ * email. `client` is the token's (web app or extension), never what the request says.
  */
 export interface Report {
   userId: string;
-  sk: `REPORT#${string}`;
   type: 'report';
   reportId: string;
   description: string;
@@ -36,7 +36,7 @@ const DAY_ITEM = 2;
 export class ReportRepository {
   constructor(
     private readonly client: DynamoDBDocumentClient,
-    private readonly tables: { users: string; usage: string; audit: string },
+    private readonly tables: { reports: string; usage: string; audit: string },
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -45,7 +45,7 @@ export class ReportRepository {
    * DailyReportsError once the day's `perDay` reports are used.
    */
   async save(
-    input: Omit<Report, 'sk' | 'type' | 'createdAt' | 'ttl' | 'schemaVersion'>,
+    input: Omit<Report, 'type' | 'createdAt' | 'ttl' | 'schemaVersion'>,
     audit: AuditWrite,
     perDay: number,
   ): Promise<Report> {
@@ -53,7 +53,6 @@ export class ReportRepository {
     const now = at.toISOString();
     const report: Report = {
       ...input,
-      sk: `REPORT#${input.reportId}`,
       type: 'report',
       createdAt: now,
       ttl: Math.floor(at.getTime() / 1000) + REPORT_TTL_DAYS * 24 * 60 * 60,
@@ -64,7 +63,7 @@ export class ReportRepository {
         TransactItems: [
           {
             Put: {
-              TableName: this.tables.users,
+              TableName: this.tables.reports,
               Item: report,
               ConditionExpression: 'attribute_not_exists(userId)',
             },

@@ -16,6 +16,7 @@ import {
   nextUtcMidnight,
   parseJsonBody,
   problem,
+  REPORT_ALERT_FAILED,
   REPORTS_PER_DAY,
   TEST_USERS_GROUP,
   validationProblem,
@@ -37,6 +38,11 @@ export interface ReportsDeps {
   alert: (subject: string, message: string) => Promise<void>;
   /** The stack, named in the alert (which stack's logs to search). */
   stack: string;
+  /**
+   * The shared stacks (whose topic emails people): the integration tests' reports aren't sent.
+   * Elsewhere (personal and PR stacks, no one subscribed) they are, so the tests prove the send.
+   */
+  quietTestReports: boolean;
   isBeingDeleted: (userId: string) => Promise<boolean>;
   audit: UserAudit;
   newId: () => string;
@@ -44,9 +50,22 @@ export interface ReportsDeps {
 }
 
 function defaultDeps(): ReportsDeps {
-  const { USERS_TABLE_NAME, USAGE_TABLE_NAME, AUDIT_TABLE_NAME, ALERT_TOPIC_ARN, STACK_NAME } =
-    process.env;
-  if (!USERS_TABLE_NAME || !USAGE_TABLE_NAME || !AUDIT_TABLE_NAME || !ALERT_TOPIC_ARN) {
+  const {
+    USERS_TABLE_NAME,
+    REPORTS_TABLE_NAME,
+    USAGE_TABLE_NAME,
+    AUDIT_TABLE_NAME,
+    ALERT_TOPIC_ARN,
+    STACK_NAME,
+    QUIET_TEST_REPORTS,
+  } = process.env;
+  if (
+    !USERS_TABLE_NAME ||
+    !REPORTS_TABLE_NAME ||
+    !USAGE_TABLE_NAME ||
+    !AUDIT_TABLE_NAME ||
+    !ALERT_TOPIC_ARN
+  ) {
     throw new Error('Table names and ALERT_TOPIC_ARN must be set');
   }
   const client = documentClient();
@@ -54,7 +73,7 @@ function defaultDeps(): ReportsDeps {
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {
     repo: new ReportRepository(client, {
-      users: USERS_TABLE_NAME,
+      reports: REPORTS_TABLE_NAME,
       usage: USAGE_TABLE_NAME,
       audit: AUDIT_TABLE_NAME,
     }),
@@ -64,6 +83,7 @@ function defaultDeps(): ReportsDeps {
       );
     },
     stack: STACK_NAME ?? 'jobdeputy',
+    quietTestReports: QUIET_TEST_REPORTS === 'true',
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     audit: userAudit(AUDIT_TABLE_NAME, ulid),
     newId: ulid,
@@ -89,9 +109,17 @@ export function alertOf(report: Report, stack: string): { subject: string; messa
         '| sort @timestamp asc',
       ].join('\n')
     : undefined;
+  // What the person wrote is quoted, line by line, so nothing in it reads as one of the fields.
+  const quoted = (text: string) =>
+    text
+      .split(/\r?\n/)
+      .map((line) => `> ${line}`)
+      .join('\n');
   return {
-    // Subject lines are ASCII only, at most 100 characters (SNS).
-    subject: `[${stack}] Problem reported on ${report.path}`.slice(0, 100),
+    // SNS subjects: printable ASCII, under 100 characters, one line.
+    subject: `[${stack}] Problem reported on ${report.path}`
+      .replace(/[^\x20-\x7e]/g, '?')
+      .slice(0, 99),
     message: [
       `Report ${report.reportId} (${report.client}), ${report.createdAt}`,
       `Stack: ${stack}`,
@@ -101,9 +129,11 @@ export function alertOf(report: Report, stack: string): { subject: string; messa
       `Account (users table key): ${report.userId}`,
       '',
       'What they wrote:',
-      said,
+      quoted(said),
       '',
-      ...(report.errors.length ? ['Recent client errors:', ...report.errors, ''] : []),
+      ...(report.errors.length
+        ? ['Recent client errors:', ...report.errors.map((e) => quoted(e.replace(/\s+/g, ' '))), '']
+        : []),
       ...(query
         ? [
             `Their last ${ids.length} requests, in CloudWatch Logs Insights (select ${stack}'s API log groups):`,
@@ -147,7 +177,8 @@ export async function route(
         path: input.data.path,
         requestIds: input.data.requestIds,
         errors: input.data.errors,
-        client: input.data.client,
+        // Which app's token sent it (an extension token has no web scope).
+        client: caller.webScope ? 'web' : 'extension',
         ...(input.data.appVersion ? { appVersion: input.data.appVersion } : {}),
         ...(input.data.userAgent ? { userAgent: input.data.userAgent } : {}),
       },
@@ -167,21 +198,20 @@ export async function route(
     }
     throw error;
   }
-  // The integration tests' own reports (dev only) are stored and checked, never emailed.
+  // The integration tests' own reports (dev only): never emailed from a shared stack; elsewhere
+  // sent, and a failed send fails the request, so the tests prove the send works.
   const testUser = groupsFromClaim(
     event.requestContext.authorizer?.jwt?.claims?.['cognito:groups'],
   ).includes(TEST_USERS_GROUP);
-  // Stored: the alert is best effort (a failed send is logged and alarmed on, never lost to the
-  // person, whose report is saved).
-  if (!testUser) {
+  if (!(testUser && deps.quietTestReports)) {
     try {
       const { subject, message } = alertOf(report, deps.stack);
       await deps.alert(subject, message);
     } catch (error) {
-      logger.error('Report saved, but its alert was not sent', {
-        reportId,
-        error: (error as Error).name,
-      });
+      if (testUser) throw error;
+      // Stored, so never lost to the person; this line has its own alarm (infra), so a report
+      // whose email didn't go is still seen.
+      logger.error(REPORT_ALERT_FAILED, { reportId, error: (error as Error).name });
     }
   }
   // What it holds is the person's own words: never logged.

@@ -1,4 +1,5 @@
 import { DailyReportsError, type Report } from '@jobdeputy/db';
+import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { alertOf, type ReportsDeps, route } from '../src/reports.js';
@@ -10,7 +11,9 @@ function event(body: unknown, sub: string | null = 'user-a') {
     routeKey: 'POST /me/reports',
     requestContext: {
       requestId: 'req-1',
-      ...(sub ? { authorizer: { jwt: { claims: { sub, username: `${sub}-n` } } } } : {}),
+      ...(sub
+        ? { authorizer: { jwt: { claims: { sub, username: `${sub}-n`, scope: WEB_SCOPE } } } }
+        : {}),
     },
     isBase64Encoded: false,
     body: JSON.stringify(body),
@@ -24,7 +27,6 @@ function deps(over: Partial<ReportsDeps> = {}) {
       save: vi.fn(async (input) => {
         const report = {
           ...input,
-          sk: `REPORT#${input.reportId}`,
           type: 'report',
           createdAt: NOW.toISOString(),
           ttl: 1,
@@ -36,6 +38,7 @@ function deps(over: Partial<ReportsDeps> = {}) {
     },
     alert: vi.fn(async () => undefined),
     stack: 'jobdeputy-dev-iad',
+    quietTestReports: true,
     isBeingDeleted: vi.fn(async () => false),
     audit: (name, entity, summary) => ({
       table: 'audit',
@@ -63,6 +66,7 @@ describe('POST /me/reports (#164)', () => {
     const res = await route(event(BODY), d);
     expect(res.statusCode).toBe(202);
     expect(JSON.parse(res.body)).toEqual({ reportId: 'R1' });
+    // The web app's token: the web app.
     expect(saved[0]).toMatchObject({ userId: 'user-a', reportId: 'R1', client: 'web', ...BODY });
     expect(d.repo.save).toHaveBeenCalledWith(
       expect.anything(),
@@ -79,6 +83,11 @@ describe('POST /me/reports (#164)', () => {
       { ...BODY, path: '/matches#x' },
       { ...BODY, description: '   ' },
       { ...BODY, requestIds: ['a', 'b', 'c', 'd', 'e', 'f'] },
+      // Control or non-ASCII characters (an alert's subject could be refused).
+      { ...BODY, path: '/matches\u0007x' },
+      { ...BODY, path: '/matches/é' },
+      // The client is the token's, never the body's.
+      { ...BODY, client: 'extension' },
     ]) {
       expect((await route(event(body), d)).statusCode, JSON.stringify(body)).toBe(400);
     }
@@ -99,7 +108,21 @@ describe('POST /me/reports (#164)', () => {
     expect(res.headers['retry-after']).toBe(String(2 * 60 * 60));
   });
 
-  it('stores an integration test’s report without emailing it', async () => {
+  it('sends an integration test’s report where no one is subscribed, failing loudly if it can’t', async () => {
+    const { d } = deps({
+      quietTestReports: false,
+      alert: vi.fn(async () => {
+        throw new Error('AuthorizationError');
+      }),
+    });
+    const e = event(BODY);
+    (e.requestContext.authorizer.jwt.claims as Record<string, unknown>)['cognito:groups'] =
+      '[integration-tests]';
+    await expect(route(e, d)).rejects.toThrow('AuthorizationError');
+    expect(d.alert).toHaveBeenCalledOnce();
+  });
+
+  it('stores an integration test’s report without emailing it from a shared stack', async () => {
     const { d } = deps();
     const e = event(BODY);
     (e.requestContext.authorizer.jwt.claims as Record<string, unknown>)['cognito:groups'] =
@@ -141,7 +164,7 @@ describe('the alert (#164)', () => {
   it('carries the start of what they wrote and a Logs Insights query for their requests', () => {
     const { subject, message } = alertOf(report, 'jobdeputy-dev-iad');
     expect(subject).toBe('[jobdeputy-dev-iad] Problem reported on /matches');
-    expect(message).toContain(`${'x'.repeat(300)}…`);
+    expect(message).toContain(`> ${'x'.repeat(300)}…`);
     expect(message).not.toContain('x'.repeat(301));
     expect(message).toContain('@message like "Hnm1="');
   });
@@ -150,5 +173,23 @@ describe('the alert (#164)', () => {
     const { message } = alertOf(report, 's');
     expect(message).not.toMatch(/@[a-z]+\.[a-z]+/);
     expect(message).toContain('user-a');
+  });
+
+  it('quotes what they wrote, so nothing in it reads as one of the fields', () => {
+    const forged = {
+      ...report,
+      description: 'Hi\nAccount (users table key): someone-else',
+      errors: ['Error: a\nStack: forged'],
+    } as Report;
+    const { message } = alertOf(forged, 's');
+    expect(message).toContain('> Account (users table key): someone-else');
+    expect(message).not.toMatch(/^Account \(users table key\): someone-else$/m);
+    expect(message).toContain('> Error: a Stack: forged');
+  });
+
+  it('keeps the subject one line of printable ASCII, under 100 characters', () => {
+    const { subject } = alertOf({ ...report, path: `/${'a'.repeat(200)}` } as Report, 's');
+    expect(subject.length).toBeLessThan(100);
+    expect(subject).toMatch(/^[\x20-\x7e]+$/);
   });
 });

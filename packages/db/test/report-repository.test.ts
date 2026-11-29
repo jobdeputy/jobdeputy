@@ -32,7 +32,7 @@ function setup(handler: (cmd: Cmd) => unknown = () => ({})) {
   const send = vi.fn(async (cmd: Cmd) => handler(cmd));
   const repo = new ReportRepository(
     { send } as unknown as DynamoDBDocumentClient,
-    { users: 'users', usage: 'usage', audit: 'audit' },
+    { reports: 'reports', usage: 'usage', audit: 'audit' },
     () => NOW,
   );
   return { repo, send };
@@ -43,7 +43,7 @@ describe('ReportRepository.save (#164)', () => {
     const { repo, send } = setup();
     const report = await repo.save(INPUT, AUDIT, 5);
     expect(report).toMatchObject({
-      sk: `REPORT#${REPORT}`,
+      reportId: REPORT,
       type: 'report',
       createdAt: NOW.toISOString(),
       // 180 days, then DynamoDB deletes it.
@@ -52,7 +52,7 @@ describe('ReportRepository.save (#164)', () => {
     const items = (send.mock.calls[0] as [Cmd])[0].input.TransactItems;
     expect(items).toHaveLength(3);
     expect(items[0].Put).toMatchObject({
-      TableName: 'users',
+      TableName: 'reports',
       ConditionExpression: 'attribute_not_exists(userId)',
     });
     expect(items[1].Put.TableName).toBe('audit');

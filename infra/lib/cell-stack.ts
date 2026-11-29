@@ -15,7 +15,7 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
-import { REPORT_ATTRIBUTES } from '@jobdeputy/shared/reports';
+import { REPORT_ALERT_FAILED, REPORT_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
@@ -55,6 +55,7 @@ import {
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import { HostedZone } from 'aws-cdk-lib/aws-route53';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -262,6 +263,9 @@ export class CellStack extends Stack {
     });
     // T08b2 (0009): the user's own AI keys, encrypted (stream → key-check worker).
     const aiKeysTable = userTable('AiKeysTable', 'ai-keys', 'provider', undefined, true);
+    // #164 (0024): reports of a problem, a table of their own, so the only role that writes them
+    // can write nothing else (in `users` it could have written a DELETION or a PROFILE item).
+    const reportsTable = userTable('ReportsTable', 'reports', 'reportId', 'ttl');
     /**
      * Every table keyed by userId. Account deletion erases all of them; an infra test
      * fails if a table keyed by userId is missing here (T12).
@@ -276,6 +280,7 @@ export class CellStack extends Stack {
       { table: usageTable, sortKey: 'sk' },
       { table: jobsTable, sortKey: 'jobId' },
       { table: aiKeysTable, sortKey: 'provider' },
+      { table: reportsTable, sortKey: 'reportId' },
     ];
     const documents = new Documents(this, 'Documents', {
       namePrefix: id,
@@ -386,19 +391,22 @@ export class CellStack extends Stack {
     auth.userPool.grant(me.fn, 'cognito-idp:AdminGetUser');
     usersTable.grant(me.fn, 'dynamodb:GetItem', 'dynamodb:PutItem');
 
-    // #164: a person's report of a problem: stored with their account (users `REPORT#`, deleted
-    // with it), counted per day, and sent to the alert email. Only that: a report's own
-    // attributes in users, the day's count, its audit entry, the alarm topic.
+    // #164 (0024): a person's report of a problem: stored in its own table (deleted with the
+    // account), counted per day, and sent to the alert email. Only that: a report in `reports`,
+    // the day's count, its audit entry, the alarm topic; `users` only read (the deletion record).
     const reports = new AppFunction(this, 'ReportsApi', {
       entry: 'apps/api/src/reports.ts',
       timeout: Duration.seconds(10),
       removalPolicy,
       environment: {
         USERS_TABLE_NAME: usersTable.tableName,
+        REPORTS_TABLE_NAME: reportsTable.tableName,
         USAGE_TABLE_NAME: usageTable.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
         ALERT_TOPIC_ARN: alarmTopic.topicArn,
         STACK_NAME: id,
+        // Shared stacks email people: the integration tests' reports aren't sent there.
+        ...(props.owner ? {} : { QUIET_TEST_REPORTS: 'true' }),
       },
     });
     // The deletion record (writes refused while it exists).
@@ -406,7 +414,7 @@ export class CellStack extends Stack {
     reports.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['dynamodb:PutItem'],
-        resources: [usersTable.tableArn],
+        resources: [reportsTable.tableArn],
         conditions: {
           'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_ATTRIBUTES] },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
@@ -416,6 +424,21 @@ export class CellStack extends Stack {
     usageTable.grant(reports.fn, 'dynamodb:UpdateItem');
     auditTable.grant(reports.fn, 'dynamodb:PutItem');
     alarmTopic.grantPublish(reports.fn);
+    if (!props.owner) {
+      // A report stored but not emailed: still seen.
+      const notSent = new MetricFilter(this, 'ReportAlertNotSentFilter', {
+        logGroup: reports.fn.logGroup,
+        filterPattern: FilterPattern.stringValue('$.message', '=', REPORT_ALERT_FAILED),
+        metricNamespace: 'JobDeputy/Reports',
+        metricName: 'AlertNotSent',
+        metricValue: '1',
+      });
+      alarm(
+        'ReportAlertNotSentAlarm',
+        notSent.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+        'A report of a problem was stored but its email was not sent. See docs/runbooks/alarms.md.',
+      );
+    }
 
     const userTablesJson = Stack.of(this).toJsonString(
       userTables.map(({ table, sortKey }) => ({ name: table.tableName, sortKey })),

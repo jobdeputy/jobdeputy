@@ -49,6 +49,8 @@ describe('monitoring (T13)', () => {
       'LlmMonitoringRejectedOutputsAlarm',
       'LlmMonitoringTimeoutsAlarm',
       'QueueHealthCheckerErrorAlarm',
+      // #164: a report of a problem stored but not emailed.
+      'ReportAlertNotSentAlarm',
       'TestDataReaperAlarm',
     ]);
     expect(names.length).toBeLessThanOrEqual(10);

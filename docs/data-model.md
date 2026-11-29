@@ -32,6 +32,7 @@ What is deployed today, per cell. Every table is DynamoDB on-demand (`PAY_PER_RE
 | `<stack>-audit` | `userId` (S) | `auditId` (S) | — | `ttl` (1 year) | prod only | dev: deleted; prod: kept | T06b |
 | `<stack>-usage` | `userId` (S) | `sk` (S) | — | `ttl` (`DAY#` items only: 7 days) | prod only | dev: deleted; prod: kept | T06c |
 | `<stack>-jobs` | `userId` (S) | `jobId` (S) | — | `ttl` (T08c: hidden jobs, and closed ones the user never acted on) | prod only | dev: deleted; prod: kept | T07b, `ttl` T08c; GSI `applied` (#52, [0016](decisions/0016-applications-are-job-stages.md)): `userId` + `appliedAt`, sparse, keys only |
+| `<stack>-reports` | `userId` (S) | `reportId` (S) | — | `ttl` (180 days) | prod only | dev: deleted; prod: kept | #164 ([0024](decisions/0024-reports-in-their-own-table.md)) |
 | `<stack>-ai-keys` | `userId` (S) | `provider` (S) | `NEW_IMAGE` → Pipe (inserts and updates with `status = checking`; sends `userId` and `provider`) → queue | — | prod only | dev: deleted; prod: kept | T08b2 |
 | `<stack>-ping-jobs` | `id` (S) | — | `NEW_IMAGE` → Pipe → queue | `ttl` (1 day) | — | **dev stacks only** (deleted with the stack) | T04 |
 | `<stack>-idempotency` | `id` (S) | — | — | `expiration` | — | **dev stacks only** (used by the ping worker only) | T04 |
@@ -172,7 +173,6 @@ Synthetic data. `version`, `createdAt`, `updatedAt`, and `schemaVersion` are on 
 | `EXPERIENCE#<id>` | `company`, `companyId?`, `title`, `employmentType?`, `location?`, `startDate` (yyyy-mm), `endDate?` (absent while current), `description?`, `highlights L`, `skills L` |
 | `EDUCATION#<id>` | `school`, `degree`, `field?`, `startDate?`, `endDate?`, `grade?`, `highlights L` |
 | `CERTIFICATION#<id>` | `name`, `issuer`, `issuedOn?`, `expiresOn?`, `credentialUrl?` |
-| `REPORT#<reportId>` | #164: a person's report of a problem: `reportId` (ULID), `description` (≤ 2,000), `path` (the page's path, no query or fragment), `appVersion?`, `userAgent?`, `requestIds L` (≤ 5, the last API calls'), `errors L` (≤ 5, ≤ 300 each: message and first frame), `client` (`web` or `extension`), `createdAt`, `ttl` (180 days). Never form answers, résumé text, or the email. Deleted with the account; at most 5 a day (`DAY#` `reports`). |
 | `DELETION` | The account-deletion request (T12): `username` (Cognito), `status` (`queued` → `deleting` → `done`), `requestedAt`, `ttl` (2 hours after the request). No personal details. While it exists, every write from this user is refused; it outlives any access token, then expires. |
 
 Work history and education are prefilled from the parsed résumé, and the user edits them. Application forms (for example Workday's employment history) are filled from these items.
@@ -391,6 +391,10 @@ Key: `userId`, `provider` (`openai`, `anthropic`; `stub` in dev stacks only, for
 
 Audit entries: `ai_key.saved`, `ai_key.check_requested`, `ai_key.checked` (system), `ai_key.deleted`, `ai_settings.changed`. None holds the key or its last 4 characters.
 
+## 17. `reports`: a person's reports of a problem (#164, [0024](decisions/0024-reports-in-their-own-table.md))
+
+Key: `userId`, `reportId` (ULID). `type` (`report`), `description` (≤ 2,000), `path` (the page's path: printable ASCII, no query or fragment), `appVersion?`, `userAgent?`, `requestIds L` (≤ 5, the last API calls'), `errors L` (≤ 5, ≤ 300 each: message and first frame), `client` (`web` or `extension`, the token's), `createdAt`, `ttl` (180 days), `schemaVersion`. Never form answers, résumé text, or the email. Deleted with the account; at most 5 a day (`usage` `DAY#` `reports`). Audit entry: `report.sent` (its ID only).
+
 ## 14–15. Infrastructure
 
 - `ping-jobs` (key `id`): `userId` (owner; only the owner can read it), `status`, `attempts`, `sideEffectCount`, `deliveries` (every queue delivery, including duplicates), `fail?` (dev-only test flag), `error?`, `ttl` (1 day). **Dev stacks only** (T04 test scaffolding): it holds a user ID outside the user tables, so account deletion does not reach it; in dev only test users exist, and items expire after a day.
@@ -466,4 +470,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-11-29 | Audit `job.stage_changed` `client` may be `mcp`: an assistant moved the job, on the person's confirmation (`set_application_stage`) | #122 |
 | 2026-11-29 | Audit `crawl.requested` detail gains `client` (`web` or `mcp`): an assistant started the search, on the person's confirmation (`find_jobs`) | #122 |
 | 2026-11-29 | Audit `tailoring.requested` detail gains `client` (`web` or `mcp`): an assistant asked for the version, on the person's confirmation (`start_tailoring`) | #122 |
-| 2026-11-29 | `users` `REPORT#<reportId>` (a report of a problem, 180-day `ttl`); `usage` `DAY#` `reports`; audit `report.sent` | #164 |
+| 2026-11-29 | New table `reports` (a report of a problem, 180-day `ttl`, [0024](decisions/0024-reports-in-their-own-table.md)); `usage` `DAY#` `reports`; audit `report.sent` | #164 |
