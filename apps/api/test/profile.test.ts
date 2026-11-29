@@ -63,11 +63,13 @@ function deps() {
     now: () => new Date('2026-11-28T12:00:00.000Z'),
     voluntary: {
       get: vi.fn(async () => ({ version: 0, ...DECLINED_VOLUNTARY })),
-      version: vi.fn(async () => 0),
-      save: vi.fn(async (_u: string, a: object, v: number, _audit?: unknown) => ({
-        ...a,
-        version: v + 1,
-      })),
+      state: vi.fn(async () => ({ version: 0, fromForm: false })),
+      save: vi.fn(
+        async (_u: string, a: object, v: number, _audit?: unknown, _fromForm?: boolean) => ({
+          ...a,
+          version: v + 1,
+        }),
+      ),
     },
     preferences: {
       getSearch: vi.fn(async () => undefined as unknown),
@@ -972,14 +974,14 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     expect(JSON.stringify(audit)).not.toContain('female');
     expect(JSON.stringify(audit)).not.toContain('gender');
     // Saved once: their own answers (even "decline") stay.
-    d.voluntary.version.mockResolvedValue(1);
+    d.voluntary.state.mockResolvedValue({ version: 1, fromForm: false });
     const again = await route(
       event('POST /me/profile/fill-ins', json({ voluntary: { race: 'asian' } })),
       d,
     );
     expect(JSON.parse(again.body)).toMatchObject({ saved: [], kept: ['voluntary.race'] });
     // A "decline" is never saved as an answer (it would close self-ID to later forms).
-    d.voluntary.version.mockResolvedValue(0);
+    d.voluntary.state.mockResolvedValue({ version: 0, fromForm: false });
     d.voluntary.save.mockClear();
     const declined = await route(
       event('POST /me/profile/fill-ins', json({ voluntary: { veteran: 'decline' } })),
@@ -987,6 +989,24 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     );
     expect(JSON.parse(declined.body)).toMatchObject({ saved: [], kept: ['voluntary.veteran'] });
     expect(d.voluntary.save).not.toHaveBeenCalled();
+  });
+
+  it('lets later forms fill self-ID still at decline while only forms made it, never once the person saved theirs', async () => {
+    const d = deps();
+    d.voluntary.state.mockResolvedValue({ version: 1, fromForm: true });
+    d.voluntary.get.mockResolvedValue({ version: 1, ...DECLINED_VOLUNTARY, gender: 'female' });
+    const res = await route(
+      event('POST /me/profile/fill-ins', json({ voluntary: { gender: 'male', race: 'asian' } })),
+      d,
+    );
+    expect(JSON.parse(res.body)).toMatchObject({
+      saved: ['voluntary.race'],
+      kept: ['voluntary.gender'],
+    });
+    const [, answers, version, , fromForm] = d.voluntary.save.mock.calls[0] ?? [];
+    expect(answers).toEqual({ ...DECLINED_VOLUNTARY, gender: 'female', race: 'asian' });
+    expect(version).toBe(1);
+    expect(fromForm).toBe(true);
   });
 
   it('says a part that failed as failed, keeping what the others saved', async () => {

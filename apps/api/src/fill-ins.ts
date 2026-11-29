@@ -1,5 +1,6 @@
 import { VersionConflictError } from '@jobdeputy/db';
 import {
+  createLogger,
   DECLINED_VOLUNTARY,
   FILL_IN_FIELDS,
   type FillInField,
@@ -11,6 +12,8 @@ import {
   valueAt,
 } from '@jobdeputy/shared';
 import type { ProfileDeps } from './profile.js';
+
+const logger = createLogger('api-fill-ins');
 
 /** Tries of each part over a save made meanwhile (another tab, the web app). */
 const TRIES = 3;
@@ -65,7 +68,10 @@ export async function fillIn(
     if (fields.length === 0) return;
     try {
       await run();
-    } catch {
+    } catch (error) {
+      // Said in the answer, and logged (never a value), so an alarm can see it (#117).
+      const { name, message } = error instanceof Error ? error : new Error(String(error));
+      logger.warn('Fill-in part failed', { part: fields[0]?.split('.')[0], name, message });
       for (const field of fields) if (!saved.has(field)) failed.add(field);
     }
   }
@@ -165,21 +171,45 @@ export async function fillIn(
   );
   await part(voluntaryFields, () =>
     retried(async () => {
-      // Only whether one was ever saved: nothing is decrypted to know.
-      if ((await deps.voluntary.version(userId)) !== 0) return;
+      // Only whether one was saved, and by whom: nothing is decrypted to know.
+      const { version, fromForm } = await deps.voluntary.state(userId);
+      let answers: VoluntaryAnswers;
+      let now: FillInField[];
+      if (version === 0) {
+        answers = { ...DECLINED_VOLUNTARY, ...chosen };
+        now = voluntaryFields;
+      } else if (fromForm) {
+        // Made from forms only: an answer still `decline` was never the person's choice here.
+        const current = await deps.voluntary.get(userId);
+        if (current.unreadable) return;
+        const { version: _v, unreadable: _u, ...stored } = current;
+        now = voluntaryFields.filter(
+          (field) =>
+            stored[field.slice('voluntary.'.length) as keyof VoluntaryAnswers] === 'decline',
+        );
+        if (now.length === 0) return;
+        const open = Object.fromEntries(
+          now.map((field) => {
+            const key = field.slice('voluntary.'.length) as keyof VoluntaryAnswers;
+            return [key, chosen[key]];
+          }),
+        );
+        answers = { ...stored, ...open } as VoluntaryAnswers;
+      } else return;
       await deps.voluntary.save(
         userId,
-        { ...DECLINED_VOLUNTARY, ...chosen },
-        0,
+        answers,
+        version,
         // Never with which answers, nor their values (decision 0019).
         deps.audit(
           'voluntary.filled_in',
           { type: 'voluntary', id: 'VOLUNTARY' },
           'Self-identification saved from a form',
-          { version: 1 },
+          { version: version + 1 },
         ),
+        true,
       );
-      for (const field of voluntaryFields) saved.add(field);
+      for (const field of now) saved.add(field);
     }),
   );
 

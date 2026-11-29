@@ -35,13 +35,18 @@ const ALL_UNREADABLE = Object.keys(DECLINED_VOLUNTARY) as (keyof VoluntaryAnswer
 export interface VoluntaryStore {
   /** Every answer `decline` (version 0) until the user saves. */
   get(userId: string): Promise<VoluntaryView>;
-  /** #118: the saved version (0: never saved), read without decrypting anything. */
-  version(userId: string): Promise<number>;
+  /**
+   * #118: the saved version (0: never saved) and whether only forms made it (`fromForm`), read
+   * without decrypting anything.
+   */
+  state(userId: string): Promise<{ version: number; fromForm: boolean }>;
   save(
     userId: string,
     answers: VoluntaryAnswers,
     expectedVersion: number,
     audit: AuditWrite,
+    /** #118: saved from a form's answers (the Profile page's own save leaves this out). */
+    fromForm?: boolean,
   ): Promise<VoluntaryView>;
 }
 
@@ -51,8 +56,9 @@ export function kmsVoluntaryStore(
   keyArn: string,
 ): VoluntaryStore {
   return {
-    async version(userId) {
-      return (await repo.get(userId))?.version ?? 0;
+    async state(userId) {
+      const item = await repo.get(userId);
+      return { version: item?.version ?? 0, fromForm: item?.fromForm === true };
     },
     async get(userId) {
       const item = await repo.get(userId);
@@ -86,7 +92,7 @@ export function kmsVoluntaryStore(
         ...(unreadable.length > 0 ? { unreadable } : {}),
       };
     },
-    async save(userId, answers, expectedVersion, audit) {
+    async save(userId, answers, expectedVersion, audit, fromForm = false) {
       // A stale save is refused before KMS is asked (the write checks again).
       const current = (await repo.get(userId))?.version ?? 0;
       if (current !== expectedVersion) throw new VersionConflictError(current);
@@ -98,7 +104,7 @@ export function kmsVoluntaryStore(
         }),
       );
       if (!res.CiphertextBlob) throw new Error('KMS returned no ciphertext');
-      const saved = await repo.save(userId, res.CiphertextBlob, expectedVersion, audit);
+      const saved = await repo.save(userId, res.CiphertextBlob, expectedVersion, audit, fromForm);
       return { version: saved.version, ...answers };
     },
   };

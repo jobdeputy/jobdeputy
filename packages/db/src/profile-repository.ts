@@ -111,6 +111,12 @@ export class QuestionsRepository {
  */
 export interface VoluntaryFields {
   ciphertext: Uint8Array;
+  /**
+   * #118: made from forms' answers, never saved by the person on the Profile page (their save
+   * removes it): later forms may still fill an answer it holds as `decline`. Says nothing of
+   * which answers, nor their values.
+   */
+  fromForm?: boolean;
 }
 export type Voluntary = Versioned<VoluntaryFields>;
 
@@ -130,12 +136,13 @@ export class VoluntaryRepository {
     ciphertext: Uint8Array,
     expectedVersion: number,
     audit: AuditWrite,
+    fromForm = false,
   ): Promise<Voluntary> {
     return putVersioned(
       this.client,
       this.tableName,
       { userId, sk: 'VOLUNTARY', type: 'voluntary' },
-      { ciphertext },
+      { ciphertext, ...(fromForm ? { fromForm: true } : {}) },
       expectedVersion,
       this.now(),
       audit,
