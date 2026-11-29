@@ -51,7 +51,6 @@ Every feature PR adds integration tests for its own feature, and the **whole** s
 
 - Each test user is deleted through `DELETE /me`, which erases all of its data. If that fails, the login is still removed and the run fails (`tests/integration/src/cleanup.ts`).
 - PR stacks are deleted whole. The shared dev and personal stacks also run a daily reaper that requests deletion of stale test logins and orphaned data ([runbook](runbooks/account-deletion.md)).
-- Infra tests leave no files: `infra/test/setup-temp.ts` gives each test file a temp folder of its own (CDK synthesizes every `App` without an `outdir` into a new `cdk.out*` folder there) and removes it when the file ends (#194).
 
 ## Running
 
@@ -61,6 +60,8 @@ Every feature PR adds integration tests for its own feature, and the **whole** s
 | `pnpm --filter @jobdeputy/web test` | The web app's component tests (Vitest with happy-dom); `pnpm verify` runs them too |
 | `pnpm --filter @jobdeputy/web test:e2e` | Browser tests on all seven devices (builds the app first). Once per machine: `pnpm --filter @jobdeputy/web exec playwright install chromium firefox webkit`. One device: add `--project=iphone`. Screenshots land in `apps/web/screenshots/` (git-ignored); CI posts on the PR only the screens that differ from `main`'s (compared by `e2e/compare-screenshots.ts`, within a small tolerance for anti-aliasing; every screen when there is nothing to compare with). The visual baselines (`e2e/visual.spec.ts`) are checked on Linux only: after an approved look change, run the **Update screenshot baselines** workflow (Actions tab) on the PR's own branch; it pushes the new PNGs to a `chore/screenshot-baselines-…` branch and links, in the run's summary, a pull request into that PR's branch. Merge that first, then the PR. (The very first baselines are made the same way on `main`.) |
 | `JD_OWNER=<you> JD_FULL=1 AWS_PROFILE=jobdeputy-dev-iad pnpm test:integration` | Integration tests against your personal stack; `JD_FULL=1` adds the queue-level tests |
+
+Infrastructure tests give each test file a temp folder of its own (`infra/test/setup-temp.ts`), where CDK synthesizes every `App` without an `outdir` (a new `cdk.out*` folder each). It is removed when the file finishes; one a stopped run left behind is removed by a later run after 6 hours (#194).
 
 The full suite (`JD_FULL=1`) runs automatically:
 
