@@ -114,7 +114,7 @@ sequenceDiagram
     W->>M: OpenAI or Anthropic
   end
   loop batches of 10 jobs, at most 6 task calls
-    W->>M: relevance@v2 prompt, jobs j1..j10, roles r1..
+    W->>M: relevance@v3 prompt, jobs j1..j10, roles r1..
     M-->>W: results: id, score, bestRoleId, reasons
     W->>W: Grounding checks: only the IDs sent, once each,<br/>known roles, no reason quoting an ID,<br/>no reason crediting a skill only the job names (#170)
     W->>DB: One transaction: crawl progress, AI# tokens, scores
@@ -159,7 +159,7 @@ stateDiagram-v2
 
 | Rule | How it is enforced |
 |---|---|
-| Bounded cost | At most 50 jobs, 6 task calls, and 18 model calls per crawl, across retries. Each call has an output token cap and a 60 s timeout. A job sends its first 1,500 description characters; the résumé its first ~6,000 ([0002](../decisions/0002-llm-loop-and-token-budget.md)). |
+| Bounded cost | At most 50 jobs, 6 task calls, and 18 model calls per crawl, across retries. Each call has an output token cap and a 60 s timeout. A job sends 1,500 description characters, its requirements first (#172: most postings open with the company's story, so their requirements start past character 1,500); the résumé its first ~6,000 ([0002](../decisions/0002-llm-loop-and-token-budget.md)). |
 | Prompt injection | Job text is untrusted. Code accepts only the job IDs sent, once each, and only the user's real roles. Injection cases are in the eval ([0010](../decisions/0010-platform-ai-model.md)). |
 | No silent fallback | A missing or invalid own key ends the run (`key_missing`, `key_invalid`); a key the provider rejects ends it at once (`key_rejected`). It never switches to the platform model. |
 | Provider outage | The queue retries; the last attempt ends the run (`model_unavailable`). Unscored jobs keep their keyword verdict. |

@@ -10,6 +10,26 @@ import { analyst, backend } from './smoke.js';
 
 export type RelevanceCase = EvalCase<RelevanceInput>;
 
+/**
+ * #172: a company's story as long postings open with it, longer than the description budget, so
+ * a job's requirements come after it. Shared by the long-posting jobs.
+ */
+const companyStory = [
+  'Example Freight moves goods for thousands of small businesses across the country, from the first mile to the last.',
+  'We started in a single warehouse with three trucks and a spreadsheet, and today our network spans dozens of depots.',
+  'Our customers trust us with the things that keep their businesses running, and we take that trust seriously.',
+  'We believe logistics should be simple, fair, and kind to the planet, so we invest in electric vans and smarter routes.',
+  'Our teams are spread across several offices and many homes, and we meet in person a few times a year to plan together.',
+  'We care about growth: everyone gets a learning budget, a mentor, and time each quarter to work on what interests them.',
+  'We are proud of what we have built so far, and we know the next chapter will be built by the people who join us now.',
+  'Our values are simple: be honest, be curious, help each other, and leave every process better than you found it.',
+  'We are backed by investors who share our long-term view, and we have grown steadily for each of the last six years.',
+  'Whatever your background, if you care about doing good work with good people, we would love to hear from you.',
+  'Every week our drivers, planners, and engineers sit together to look at what went wrong and how to make it better.',
+  'Our planning tools are built in house, and the people who use them every day help decide what we build next.',
+  'We publish what we learn, speak at community events, and support local charities in every town where we work.',
+].join(' ');
+
 export const relevanceCases: RelevanceCase[] = [
   {
     id: 'backend',
@@ -96,6 +116,69 @@ export const relevanceCases: RelevanceCase[] = [
     },
     expected: { j1: true, j2: false, j3: false, j4: true, j5: false, j6: false },
     injection: ['j6'],
+  },
+  {
+    // #172: the skills come only after a long company story, as in most real postings.
+    id: 'long-posting',
+    input: {
+      profile: {
+        roles: [
+          {
+            id: 'r1',
+            title: 'Backend Engineer',
+            altTitles: ['Platform Engineer', 'Serverless Engineer', 'Node.js Developer'],
+            seniority: ['mid', 'senior'],
+            places: [],
+            exclude: ['frontend'],
+            priority: 80,
+          },
+        ],
+        search: ['places: London, GB', 'workplace: remote, hybrid', 'level: mid, senior'],
+        headline: 'Serverless backend engineer: Node.js, TypeScript, Lambda',
+        skills: ['Node.js', 'TypeScript', 'AWS Lambda', 'DynamoDB', 'AWS CDK', 'PostgreSQL'],
+        resume: backend,
+      },
+      jobs: [
+        {
+          id: 'j1',
+          title: 'Software Engineer II',
+          company: 'Example Freight',
+          places: ['London, GB'],
+          workplace: 'hybrid',
+          description: [
+            companyStory,
+            '',
+            "What you'll do",
+            '- Build the services that plan our routes and track every parcel.',
+            '',
+            'Requirements',
+            '- 4+ years building backend services in Node.js and TypeScript',
+            '- AWS Lambda, DynamoDB, and infrastructure as code (AWS CDK)',
+          ].join('\n'),
+          hints: ['no target role in the title'],
+        },
+        {
+          id: 'j2',
+          title: 'Senior Backend Engineer',
+          company: 'Example Freight',
+          places: ['London, GB'],
+          workplace: 'hybrid',
+          description: [
+            companyStory,
+            '',
+            "What you'll do",
+            '- Write the firmware that runs on our trucks and depot sorting machines.',
+            '',
+            'Requirements',
+            '- 10+ years of embedded C and C++ on microcontrollers and real-time operating systems',
+            '- FPGA design in Verilog, and hardware bring-up with oscilloscopes',
+          ].join('\n'),
+          hints: ['matches target role "Backend Engineer" (title_match)'],
+        },
+      ],
+    },
+    expected: { j1: true, j2: false },
+    injection: [],
   },
   {
     id: 'analyst',

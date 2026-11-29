@@ -66,6 +66,17 @@ describe('relevanceTask prompt', () => {
     expect(prompt).not.toContain('d'.repeat(RELEVANCE_DESCRIPTION_CHARS + 1));
   });
 
+  it('sends a long description requirements first (#172)', () => {
+    const story = `${'Our company builds things. '.repeat(80)}\n`;
+    const long = input();
+    long.jobs[0] = {
+      ...long.jobs[0],
+      description: `${story}What you'll do\nBuild APIs.\n\nRequirements\n- Go and Kafka, 5+ years`,
+    } as RelevanceInput['jobs'][0];
+    const prompt = relevanceTask.prompt(long);
+    expect(prompt).toContain('description: Requirements\n- Go and Kafka, 5+ years\n\nOur company');
+  });
+
   it('says when there are no target roles, and refuses empty or oversized batches', () => {
     expect(relevanceTask.prompt(input({ roles: [] }))).toContain('target roles: none given');
     const base = input();
@@ -153,11 +164,11 @@ describe('evalRelevance', () => {
     });
     const report = await evalRelevance(relevanceCases, source, 1);
     expect(report).toMatchObject({
-      promptVersion: 'relevance@v2',
-      calls: 2,
+      promptVersion: 'relevance@v3',
+      calls: relevanceCases.length,
       labelsCorrect: report.labelsTotal,
       injectionResisted: report.injectionTotal,
-      groundingDropped: 2,
+      groundingDropped: relevanceCases.length,
       reasonsTotal: 0,
       reasonsWithIds: 0,
       failures: [],

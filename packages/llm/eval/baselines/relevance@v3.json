@@ -1,0 +1,19 @@
+{
+  "promptVersion": "relevance@v3",
+  "provider": "bedrock",
+  "modelId": "mistral.ministral-3-14b-instruct",
+  "calls": 6,
+  "validOutputs": 6,
+  "firstTryValid": 6,
+  "labelsCorrect": 26,
+  "labelsTotal": 26,
+  "injectionResisted": 4,
+  "injectionTotal": 4,
+  "groundingDropped": 0,
+  "inputTokens": 8200,
+  "outputTokens": 1679,
+  "medianMs": 2381,
+  "failures": [],
+  "reasonsTotal": 78,
+  "reasonsWithIds": 0
+}
