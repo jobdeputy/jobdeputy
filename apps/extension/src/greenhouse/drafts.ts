@@ -7,7 +7,9 @@ import {
 import type { ContentRequest, DraftJob, DraftQuestion, DraftsAnswer } from '../messages.ts';
 import { draftable } from './answers.ts';
 import { setText } from './dom.ts';
-import { isEmpty, scan, wrapperOf } from './fill.ts';
+import { DRAFT_MARK, isEmpty, scan, wrapperOf } from './fill.ts';
+
+export { DRAFT_MARK };
 
 /**
  * #160: AI-drafted answers to a form's open questions, on the person's click. The form's open
@@ -16,8 +18,6 @@ import { isEmpty, scan, wrapperOf } from './fill.ts';
  * and make their own. Nothing is saved here: the drafts live in the page's fields.
  */
 
-/** A drafted field's mark: outlined on the page until the person changes the draft. */
-export const DRAFT_MARK = 'data-jobdeputy-draft';
 /** How often the run is asked about, and how long at most (the API stops a run after an hour). */
 export const POLL_MS = 3_000;
 export const POLL_LIMIT_MS = 5 * 60_000;
@@ -63,7 +63,8 @@ const text = (node: Element | null | undefined) =>
 export function pageJob(doc: Document, companyKey: string): DraftJob {
   const fromTitle = /^Job Application for (.+) at (.+)$/.exec(doc.title.trim());
   const logo = /^(.+) Logo$/.exec(
-    doc.querySelector('img[alt$=" Logo"]')?.getAttribute('alt') ?? '',
+    // The board's own header logo only (a footer's or a partner's names another company).
+    doc.querySelector('.image-container .logo img[alt$=" Logo"]')?.getAttribute('alt') ?? '',
   );
   const companyName =
     fromTitle?.[2]?.trim() || logo?.[1]?.trim() || companyKey.replace(/^greenhouse:/, '');
@@ -113,7 +114,11 @@ export function placeDrafts(
 }
 
 export type DraftsOutcome =
-  | { ok: true; placed: number; none: number }
+  /**
+   * `none`: questions with no honest answer from the résumé; `retry`: ones the run couldn't
+   * settle (out of tries), worth another click; `asked`: false when nothing was left to ask.
+   */
+  | { ok: true; placed: number; none: number; retry: number; asked: boolean }
   | {
       ok: false;
       reason:
@@ -140,6 +145,8 @@ export type DraftsOutcome =
  */
 export interface DraftsState {
   pending?: string | undefined;
+  /** The questions the pending run was asked (unknown when it was found under way). */
+  asking?: string[] | undefined;
   refused: Set<string>;
 }
 
@@ -158,11 +165,13 @@ export async function runDrafts(
   color: string,
   state: DraftsState,
   wait: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  /** False once the panel that started the run is gone: nothing more is asked or placed. */
+  alive: () => boolean = () => true,
 ): Promise<DraftsOutcome> {
   let documentId = state.pending;
   if (!documentId) {
     const questions = draftQuestions(form(), state.refused);
-    if (questions.length === 0) return { ok: true, placed: 0, none: 0 };
+    if (questions.length === 0) return { ok: true, placed: 0, none: 0, retry: 0, asked: false };
     const asked = (await send({
       type: 'draft-answers',
       job: pageJob(doc, companyKey),
@@ -170,13 +179,21 @@ export async function runDrafts(
     }).catch(() => null)) as DraftsAnswer | null;
     if (!asked) return { ok: false, reason: 'failed' };
     if (!asked.ok) return asked;
-    if (asked.state !== 'started') return { ok: false, reason: 'failed' };
+    if (asked.state === 'started') {
+      state.asking = questions.map((q) => q.id);
+    } else if (asked.state === 'busy') {
+      // A run for this job is under way (a reload lost track of it): followed, not repeated.
+      state.asking = undefined;
+    } else {
+      return { ok: false, reason: 'failed' };
+    }
     documentId = asked.documentId;
     state.pending = documentId;
   }
   let failures = 0;
   for (let waited = 0; waited < POLL_LIMIT_MS; waited += POLL_MS) {
     await wait(POLL_MS);
+    if (!alive()) return { ok: false, reason: 'failed' };
     const now = (await send({ type: 'draft-status', documentId }).catch(
       () => null,
     )) as DraftsAnswer | null;
@@ -189,18 +206,32 @@ export async function runDrafts(
       continue;
     }
     failures = 0;
-    if (now.state === 'drafting' || now.state === 'started') continue;
+    if (now.state === 'drafting' || now.state === 'started' || now.state === 'busy') continue;
+    const asking = state.asking ?? [];
     state.pending = undefined;
+    state.asking = undefined;
+    if (now.state === 'gone') return { ok: false, reason: 'stopped' };
     if (now.state === 'failed') {
+      // No honest answer for any of them: not asked again (another click would spend a run).
+      if (now.error === 'no_honest_draft') for (const id of asking) state.refused.add(id);
       return { ok: false, reason: 'stopped', ...(now.message ? { message: now.message } : {}) };
     }
+    if (!alive()) return { ok: false, reason: 'failed' };
     const nulls = Object.keys(now.answers).filter((id) => now.answers[id] === null);
-    for (const id of nulls) state.refused.add(id);
+    // A partial run's nulls ran out of tries: worth another click. Otherwise, refusals.
+    if (now.result === 'ok') for (const id of nulls) state.refused.add(id);
     const drafted = Object.keys(now.answers).length - nulls.length;
     const placed = placeDrafts(form(), now.answers, color);
     // Drafts came, but their fields had answers by then (or the form changed): none went in.
     if (placed === 0 && drafted > 0) return { ok: false, reason: 'changed' };
-    return { ok: true, placed, none: nulls.length };
+    const partial = now.result === 'partial';
+    return {
+      ok: true,
+      placed,
+      none: partial ? 0 : nulls.length,
+      retry: partial ? nulls.length : 0,
+      asked: true,
+    };
   }
   // Still queued or drafting: the next click follows this run.
   return { ok: false, reason: 'still' };

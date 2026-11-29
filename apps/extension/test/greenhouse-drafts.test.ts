@@ -72,7 +72,7 @@ describe('the job as the page shows it (#160)', () => {
   it('falls back to the logo, then the board’s key, and to the title for a description', () => {
     document.title = 'Careers';
     document.body.innerHTML =
-      '<img alt="Acme Logo"/><div class="job__title"><h1>Engineer</h1></div>';
+      '<div class="image-container"><a class="logo"><img alt="Acme Logo"/></a></div><div class="job__title"><h1>Engineer</h1></div>';
     expect(pageJob(document, 'greenhouse:acme')).toEqual({
       title: 'Engineer',
       companyName: 'Acme',
@@ -125,12 +125,19 @@ describe('one drafting run (#160)', () => {
       { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
       { ok: true, state: 'drafting' },
       null,
-      { ok: true, state: 'ready', answers: { question_1: 'Because.', question_2: null } },
+      {
+        ok: true,
+        state: 'ready',
+        answers: { question_1: 'Because.', question_2: null },
+        result: 'ok',
+      },
     ]);
     expect(await runDrafts(() => f, document, 'greenhouse:acme', send, '', fresh(), wait)).toEqual({
       ok: true,
       placed: 1,
       none: 1,
+      retry: 0,
+      asked: true,
     });
     expect(sent[0]).toMatchObject({
       type: 'draft-answers',
@@ -192,6 +199,8 @@ describe('one drafting run (#160)', () => {
       ok: true,
       placed: 0,
       none: 0,
+      retry: 0,
+      asked: false,
     });
     expect(send).not.toHaveBeenCalled();
   });
@@ -208,10 +217,12 @@ describe('one drafting run (#160)', () => {
       reason: 'still',
     });
     expect(state.pending).toBe('01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D');
-    const ready = setup([{ ok: true, state: 'ready', answers: { question_1: 'Because.' } }]);
+    const ready = setup([
+      { ok: true, state: 'ready', answers: { question_1: 'Because.' }, result: 'ok' },
+    ]);
     expect(
       await runDrafts(() => ready.f, document, 'greenhouse:acme', ready.send, '', state, wait),
-    ).toEqual({ ok: true, placed: 1, none: 0 });
+    ).toEqual({ ok: true, placed: 1, none: 0, retry: 0, asked: true });
     expect(ready.sent).toEqual([
       { type: 'draft-status', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
     ]);
@@ -224,7 +235,12 @@ describe('one drafting run (#160)', () => {
       { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
       { ok: false, reason: 'failed' },
       { ok: false, reason: 'failed' },
-      { ok: true, state: 'ready', answers: { question_1: 'Because.', question_2: null } },
+      {
+        ok: true,
+        state: 'ready',
+        answers: { question_1: 'Because.', question_2: null },
+        result: 'ok',
+      },
     ]);
     const state = fresh();
     expect(
@@ -237,7 +253,7 @@ describe('one drafting run (#160)', () => {
         state,
         async () => {},
       ),
-    ).toEqual({ ok: true, placed: 1, none: 1 });
+    ).toEqual({ ok: true, placed: 1, none: 1, retry: 0, asked: true });
     expect(state.refused).toEqual(new Set(['question_2']));
     expect(sent).toHaveLength(4);
     // question_1 is drafted now and question_2 was refused: nothing left to ask.
@@ -247,7 +263,7 @@ describe('one drafting run (#160)', () => {
   it('places drafts in the form the page shows when they arrive, and says when none went in', async () => {
     const { send } = setup([
       { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
-      { ok: true, state: 'ready', answers: { question_1: 'Because.' } },
+      { ok: true, state: 'ready', answers: { question_1: 'Because.' }, result: 'ok' },
     ]);
     let current: ParentNode = form(area('question_1', 'Why Acme?'));
     const wait = vi.fn(async () => {
@@ -284,5 +300,120 @@ describe('one drafting run (#160)', () => {
     expect(q('What is your expected hourly rate?')).toBe(false);
     expect(q('When can you start?')).toBe(false);
     expect(q('What is your notice period?')).toBe(false);
+  });
+
+  it('a run with no honest answer for any question: none of them is offered again', async () => {
+    const { f, send } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      { ok: true, state: 'failed', error: 'no_honest_draft', message: 'No answer…' },
+    ]);
+    const state = fresh();
+    await runDrafts(
+      () => f,
+      document,
+      'greenhouse:acme',
+      send,
+      '',
+      state,
+      async () => {},
+    );
+    expect(state.refused).toEqual(new Set(['question_1', 'question_2']));
+    expect(draftQuestions(f, state.refused)).toEqual([]);
+  });
+
+  it('a partial run’s unsettled questions stay offered, and are said as worth another try', async () => {
+    const { f, send } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      {
+        ok: true,
+        state: 'ready',
+        answers: { question_1: 'Because.', question_2: null },
+        result: 'partial',
+      },
+    ]);
+    const state = fresh();
+    expect(
+      await runDrafts(
+        () => f,
+        document,
+        'greenhouse:acme',
+        send,
+        '',
+        state,
+        async () => {},
+      ),
+    ).toEqual({ ok: true, placed: 1, none: 0, retry: 1, asked: true });
+    expect(state.refused.size).toBe(0);
+    expect(draftQuestions(f, state.refused).map((q) => q.id)).toEqual(['question_2']);
+  });
+
+  it('follows a run already under way for this job (a reload lost track of it)', async () => {
+    const { f, send, sent } = setup([
+      { ok: true, state: 'busy', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2E' },
+      { ok: true, state: 'ready', answers: { question_1: 'Because.' }, result: 'ok' },
+    ]);
+    expect(
+      await runDrafts(
+        () => f,
+        document,
+        'greenhouse:acme',
+        send,
+        '',
+        fresh(),
+        async () => {},
+      ),
+    ).toEqual({ ok: true, placed: 1, none: 0, retry: 0, asked: true });
+    expect(sent[1]).toEqual({ type: 'draft-status', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2E' });
+  });
+
+  it('stops asking and places nothing once its panel is gone; a gone run is forgotten', async () => {
+    const { f, send, sent } = setup([
+      { ok: true, state: 'started', documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D' },
+      { ok: true, state: 'ready', answers: { question_1: 'Because.' }, result: 'ok' },
+    ]);
+    let alive = true;
+    const wait = async () => {
+      alive = false;
+    };
+    expect(
+      (
+        await runDrafts(
+          () => f,
+          document,
+          'greenhouse:acme',
+          send,
+          '',
+          fresh(),
+          wait,
+          () => alive,
+        )
+      ).ok,
+    ).toBe(false);
+    expect(sent).toHaveLength(1);
+    expect((document.getElementById('question_1') as HTMLTextAreaElement).value).toBe('');
+    const gone = setup([{ ok: true, state: 'gone' }]);
+    const state: DraftsState = { pending: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D', refused: new Set() };
+    expect(
+      await runDrafts(
+        () => gone.f,
+        document,
+        'greenhouse:acme',
+        gone.send,
+        '',
+        state,
+        async () => {},
+      ),
+    ).toEqual({ ok: false, reason: 'stopped' });
+    expect(state.pending).toBeUndefined();
+  });
+
+  it('reads the company from the board’s own header logo only', () => {
+    document.title = 'Careers';
+    document.body.innerHTML =
+      '<footer><img alt="Greenhouse Logo"/></footer><div class="job__title"><h1>Engineer</h1></div>';
+    expect(pageJob(document, 'greenhouse:acme').companyName).toBe('acme');
+    document.body.innerHTML =
+      '<div class="image-container"><a class="logo"><img alt="Discord Logo"/></a></div>';
+    expect(pageJob(document, 'greenhouse:discord').companyName).toBe('Discord');
   });
 });

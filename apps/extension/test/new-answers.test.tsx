@@ -671,3 +671,20 @@ describe('profile details from a form (#118)', () => {
     );
   });
 });
+
+describe('AI drafts and Save N new answers (#160)', () => {
+  it('never offers a draft the person left as it was; one they changed is theirs', () => {
+    document.body.innerHTML = `<form>
+      <div class="field-wrapper" data-jobdeputy-draft><label for="question_1">Tell us about a project you led.</label><textarea id="question_1">The AI's draft.</textarea></div>
+      <div class="field-wrapper"><label for="question_2">Describe your favourite tool.</label><textarea id="question_2">My own words.</textarea></div>
+    </form>`;
+    const form = document.querySelector('form') as HTMLFormElement;
+    expect(collectNewAnswers(form)).toEqual([
+      { question: 'Describe your favourite tool.', answer: 'My own words.' },
+    ]);
+    form.querySelector('[data-jobdeputy-draft]')?.removeAttribute('data-jobdeputy-draft');
+    expect(collectNewAnswers(form).map((a) => a.question)).toContain(
+      'Tell us about a project you led.',
+    );
+  });
+});

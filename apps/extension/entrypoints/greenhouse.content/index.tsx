@@ -198,6 +198,9 @@ export default defineContentScript({
                     (request) => browser.runtime.sendMessage(request),
                     getComputedStyle(host).getPropertyValue('--color-blue').trim(),
                     drafting,
+                    undefined,
+                    // Stops once this panel is gone (another posting, the extension reloaded).
+                    () => at === shown && !ctx.isInvalid,
                   ),
               }}
             />,

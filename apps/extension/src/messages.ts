@@ -103,8 +103,18 @@ export interface DraftQuestion {
 export type DraftsAnswer =
   | { ok: true; state: 'started'; documentId: string }
   | { ok: true; state: 'drafting' }
-  | { ok: true; state: 'ready'; answers: Record<string, string | null> }
-  | { ok: true; state: 'failed'; message?: string }
+  | {
+      ok: true;
+      state: 'ready';
+      answers: Record<string, string | null>;
+      /** partial: some questions ran out of tries (their null isn't a refusal). */
+      result: 'ok' | 'partial';
+    }
+  | { ok: true; state: 'failed'; error?: string; message?: string }
+  /** The run is gone (it ended long ago, or was never this person's). */
+  | { ok: true; state: 'gone' }
+  /** A run for this job is under way: the one to follow. */
+  | { ok: true; state: 'busy'; documentId: string }
   | {
       ok: false;
       reason:

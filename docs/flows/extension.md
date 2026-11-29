@@ -118,7 +118,7 @@ sequenceDiagram
   C->>C: the open questions (field ID, label, maxlength) and the job as the page shows it<br/>(.job__title h1, "… at {company}" in the title, .job__description)
   C->>W: draft-answers {job, questions}
   W->>A: POST /me/answer-drafts {jobId (jobIdFor the frame's posting), posting, questions}
-  A-->>W: 202 {documentId} (or 429 ai_runs / answer_drafts_daily, 409, 422)
+  A-->>W: 202 {documentId} (or 429 ai_runs / answer_drafts_daily, 422;<br/>409 answers_busy with the run under way's documentId: followed, never repeated)
   W-->>C: started (or why not)
   loop every 3 s, at most 5 minutes
     C->>W: draft-status {documentId}
@@ -130,7 +130,9 @@ sequenceDiagram
 ```
 
 - **The posting comes from Chrome**, never the message: the worker takes it from the frame's address (`contentPosting`), as for the fill. The page's own text (title, company, description, questions) is sent as data; the API caps it and the model's checks never take its words as the person's evidence.
-- **Nothing is saved by the extension:** the drafts live in the page's fields. When the person submits, #119's "Save N new answers" may offer the questions they answered, drafts included once they've made them their own; about-this-company ones never.
+- **At most six a click** (one run drafts six); the rest wait for the next click. Questions a run found no honest answer for (a ready run's nulls, or every question when it failed `no_honest_draft`) aren't offered again in that panel; a partial run's unsettled ones are.
+- **A run is followed, never repeated:** one still going after five minutes is followed on the next click; one a reload lost track of comes back with the 409 and is followed; a run gone (404) is forgotten. Polling stops once the panel that asked is gone, so drafts never go into another posting's form.
+- **Nothing is saved by the extension:** the drafts live in the page's fields. When the person submits, #119's "Save N new answers" never offers a draft still outlined (unchanged); one the person edited is theirs, and about-this-company ones never.
 
 ## Auto apply and recording the application (#54 PR D)
 

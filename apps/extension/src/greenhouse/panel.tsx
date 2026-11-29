@@ -308,7 +308,7 @@ function DraftAnswers({ drafts, now }: { drafts: Drafts; now: Progress }) {
       setBusy(false);
     }
   };
-  const said = result ? draftLine(result) : null;
+  const said = result ? draftLine(result) || null : null;
   const pending = drafts.pending?.() ?? false;
   if (count === 0 && !busy && !said && !pending) return null;
   return (
@@ -351,7 +351,9 @@ function draftLine(result: DraftsOutcome): string {
     if (result.reason === 'stopped') return result.message ?? draftText.stopped;
     return draftText[result.reason === 'signed-out' ? 'signedOut' : result.reason];
   }
-  if (result.placed === 0) return draftText.nothing;
+  // Nothing was left to ask by the click: nothing to say.
+  if (!result.asked) return '';
+  if (result.placed === 0) return result.retry > 0 ? draftText.retry : draftText.nothing;
   const placed =
     result.placed === 1
       ? draftText.placedOne
@@ -362,7 +364,13 @@ function draftLine(result: DraftsOutcome): string {
       : result.none === 1
         ? draftText.noneOne
         : fill(draftText.none, { count: String(result.none) });
-  return [placed, none].filter(Boolean).join(' ');
+  const retry =
+    result.retry === 0
+      ? ''
+      : result.retry === 1
+        ? draftText.retryOne
+        : fill(draftText.retryMany, { count: String(result.retry) });
+  return [placed, none, retry].filter(Boolean).join(' ');
 }
 
 /** What a screen reader hears when a fill ends: the count then, and what's left. */

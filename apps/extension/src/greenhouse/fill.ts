@@ -25,6 +25,8 @@ export interface Report {
 }
 
 export const LEFT_MARK = 'data-jobdeputy-left';
+/** #160: a drafted field's mark (on its wrapper), until the person changes the draft. */
+export const DRAFT_MARK = 'data-jobdeputy-draft';
 export const MAX_PASSES = 3;
 
 type Input = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;

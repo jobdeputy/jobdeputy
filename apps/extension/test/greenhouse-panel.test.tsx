@@ -270,7 +270,7 @@ describe('AI drafts in the panel (#160)', () => {
     let open = 2;
     const run = vi.fn(async () => {
       open = 0;
-      return { ok: true as const, placed: 1, none: 1 };
+      return { ok: true as const, placed: 1, none: 1, retry: 0, asked: true };
     });
     render(
       <Panel fillForm={async () => filled} goTo={() => {}} drafts={{ count: () => open, run }} />,

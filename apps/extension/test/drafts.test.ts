@@ -61,7 +61,6 @@ describe('asking for drafts, in the service worker (#160)', () => {
   it.each([
     ['ai_runs', 429, 'ai-runs'],
     ['answer_drafts_daily', 429, 'daily'],
-    ['answers_busy', 409, 'busy'],
     ['no_resume', 422, 'no-resume'],
     ['model_needed', 422, 'no-model'],
   ])('says %s as %s', async (code, status, reason) => {
@@ -83,6 +82,21 @@ describe('asking for drafts, in the service worker (#160)', () => {
     expect(await startDrafts(api, POSTING, JOB, QUESTIONS)).toEqual({ ok: false, reason: 'key' });
   });
 
+  it('follows a run under way for the job, or says busy without one', async () => {
+    const withId = apiAnswering(409, { code: 'answers_busy', documentId: DOC, detail: 'Busy.' });
+    expect(await startDrafts(withId.api, POSTING, JOB, QUESTIONS)).toEqual({
+      ok: true,
+      state: 'busy',
+      documentId: DOC,
+    });
+    const without = apiAnswering(409, { code: 'answers_busy', detail: 'Busy.' });
+    expect(await startDrafts(without.api, POSTING, JOB, QUESTIONS)).toEqual({
+      ok: false,
+      reason: 'busy',
+      message: 'Busy.',
+    });
+  });
+
   it('says any other refusal as failed', async () => {
     const { api } = apiAnswering(400, { title: 'Validation failed' });
     expect(await startDrafts(api, POSTING, JOB, QUESTIONS)).toEqual({
@@ -99,17 +113,27 @@ describe('asking for drafts, in the service worker (#160)', () => {
     });
     expect(
       await at({
-        answerDrafts: { status: 'ready', answers: { question_1: 'Because.', q2: null } },
+        answerDrafts: {
+          status: 'ready',
+          answers: { question_1: 'Because.', q2: null },
+          result: 'partial',
+        },
       }),
     ).toEqual({
       ok: true,
       state: 'ready',
       answers: { question_1: 'Because.', q2: null },
+      result: 'partial',
     });
-    expect(await at({ answerDrafts: { status: 'failed', message: 'Try again.' } })).toEqual({
+    expect(
+      await at({
+        answerDrafts: { status: 'failed', error: 'no_honest_draft', message: 'Try again.' },
+      }),
+    ).toEqual({ ok: true, state: 'failed', error: 'no_honest_draft', message: 'Try again.' });
+    // A run that's gone: forgotten, never waited on.
+    expect(await draftStatus(apiAnswering(404, { title: 'Not found' }).api, DOC)).toEqual({
       ok: true,
-      state: 'failed',
-      message: 'Try again.',
+      state: 'gone',
     });
     expect(await at({ answerDrafts: { status: 'ready', answers: { q: 3 } } })).toEqual({
       ok: false,

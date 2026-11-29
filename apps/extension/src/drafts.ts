@@ -50,6 +50,11 @@ export async function startDrafts(
       : { ok: false, reason: 'failed' };
   }
   const { code, detail } = problemOf(body);
+  // A reload lost track of the run under way: it's the one to follow.
+  const activeId = (body as { documentId?: unknown } | null)?.documentId;
+  if (status === 409 && code === 'answers_busy' && typeof activeId === 'string') {
+    return { ok: true, state: 'busy', documentId: activeId };
+  }
   // The AI setting names a key that's gone or doesn't work (no code: a validation problem).
   if (status === 422 && !code && refusesAiSource(body)) return { ok: false, reason: 'key' };
   const reason = code ? REFUSALS[code] : undefined;
@@ -61,24 +66,41 @@ export async function startDrafts(
 }
 
 export async function draftStatus(
-  api: Pick<Api, 'get'>,
+  api: Pick<Api, 'answer'>,
   documentId: string,
 ): Promise<DraftsAnswer> {
-  const res = await api.get<{
-    answerDrafts?: { status?: unknown; answers?: unknown; message?: unknown };
-  }>(`/me/answer-drafts/${documentId}`);
+  const res = await api.answer(`/me/answer-drafts/${documentId}`);
   if (!res.ok) return res;
-  const run = res.body.answerDrafts;
+  const { status, body } = res.body;
+  if (status === 404) return { ok: true, state: 'gone' };
+  if (status !== 200) return { ok: false, reason: 'failed' };
+  const run = (
+    body as {
+      answerDrafts?: {
+        status?: unknown;
+        answers?: unknown;
+        result?: unknown;
+        error?: unknown;
+        message?: unknown;
+      };
+    } | null
+  )?.answerDrafts;
   if (run?.status === 'queued' || run?.status === 'processing') {
     return { ok: true, state: 'drafting' };
   }
   if (run?.status === 'ready' && isAnswers(run.answers)) {
-    return { ok: true, state: 'ready', answers: run.answers };
+    return {
+      ok: true,
+      state: 'ready',
+      answers: run.answers,
+      result: run.result === 'partial' ? 'partial' : 'ok',
+    };
   }
   if (run?.status === 'failed') {
     return {
       ok: true,
       state: 'failed',
+      ...(typeof run.error === 'string' ? { error: run.error } : {}),
       ...(typeof run.message === 'string' ? { message: run.message } : {}),
     };
   }
