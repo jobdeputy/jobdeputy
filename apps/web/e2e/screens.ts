@@ -88,6 +88,8 @@ export const SCREENS: Screen[] = [
   // Matches with the jobs a link found, and a job open in its pane.
   { name: 'jobs-working', path: '/', open: 'Get started free', still: true, steps: toJobsWorking },
   { name: 'jobs-done', path: '/', open: 'Get started free', still: true, steps: toJobsDone },
+  // #121 slice 6: Search on a visit with runs (its compact header).
+  { name: 'search-again', path: '/', open: 'Get started free', still: true, steps: toSearchAgain },
   { name: 'jobs-failed', path: '/', open: 'Get started free', still: true, steps: toJobsFailed },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
   { name: 'jobs-preview', path: '/', open: 'Get started free', still: true, steps: toJobsPreview },
@@ -606,6 +608,13 @@ async function toMatches(page: Page) {
     .getByText('Strong fit')
     .filter({ visible: true })
     .waitFor();
+}
+
+/** #121: Search visited again after a run: the compact header, the run in the history. */
+async function toSearchAgain(page: Page) {
+  await toMatches(page);
+  await openTab(page, 'Search');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor();
 }
 
 /** #50: a GitHub list whose companies are being read (held at its second company). */

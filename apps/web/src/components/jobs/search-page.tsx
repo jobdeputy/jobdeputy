@@ -40,23 +40,21 @@ export function SearchPage({ checkEvery }: { checkEvery?: number }) {
   const latest = useLatestCrawl(checkEvery);
   const crawl = latest.data ?? null;
   useRenderAtDeadline(crawl);
-  // #121: the large header welcomes a first search only. Decided once, then kept for the visit
-  // (no jump on the first Find jobs): at once when a run is known; when none is, only from a
-  // fresh read (a list read elsewhere may be behind); compact when it can't be read.
+  // #121: the large header welcomes a first search only. Compact until a fresh read says no run
+  // was made (a list read elsewhere may be behind; a failed read says nothing), then decided
+  // once for the visit: no jump on the first Find jobs. A return visit (the usual case) draws
+  // compact at once and stays so; a first visit grows once, as its first read answers. The page
+  // never waits for it: Find jobs is there at once, offline too.
   const [welcome, setWelcome] = useState<boolean>();
   if (welcome === undefined) {
-    if (latest.data) setWelcome(false);
+    if (latest.data || latest.isError) setWelcome(false);
     else if (latest.data === null && latest.isFetchedAfterMount) setWelcome(true);
-    else if (latest.isError) setWelcome(false);
   }
-  // Until then (a first visit's first read, or a stale "none" read again), the page waits,
-  // drawn once at its size rather than jumping under the pointer.
-  if (welcome === undefined) return <div className="w-full max-w-[880px]" aria-busy="true" />;
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro
         id="search-title"
-        {...(welcome ? { eyebrow: searchText.eyebrow } : { compact: true })}
+        {...(welcome === true ? { eyebrow: searchText.eyebrow } : { compact: true })}
         title={searchText.title}
         intro={searchText.intro}
       />

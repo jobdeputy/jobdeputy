@@ -59,8 +59,6 @@ async function renderPage(api: FakeApi = heldApi()) {
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
-  // #121: Search draws once its first answer says which header it has.
-  await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' });
   return { api, queries, invalidate };
 }
 
@@ -780,10 +778,8 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
     await renderPage(api);
     // The tab already names Matches.
     expect(eyebrowOf('The best jobs at each company.')).toBeUndefined();
-    // Search, with no run yet: the large welcome from its first draw (the page waits for the
-    // answer rather than drawing compact, then growing).
-    await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' });
-    expect(eyebrowOf('Point your deputy at a company.')).toBe('Search');
+    // Search, with no run yet: the large welcome, once a fresh read says so.
+    await waitFor(() => expect(eyebrowOf('Point your deputy at a company.')).toBe('Search'));
     // Find jobs says what it takes once (the page's line and the field's hint), not a third time.
     expect(screen.queryByText(/careers page or job board/)).toBeNull();
     // A first search: no jump under the pointer; it stays until the next visit.
@@ -793,12 +789,31 @@ describe('the jobs tabs’ headers (#121 slice 6)', () => {
     expect(eyebrowOf('Point your deputy at a company.')).toBe('Search');
   });
 
-  it('Search is compact on a visit with runs, from the first draw', async () => {
+  it('Search is compact on a visit with runs, from the first draw (and never waits)', async () => {
     const api = heldApi();
     await api.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
-    await renderPage(api);
-    await screen.findByRole('heading', { level: 1, name: 'Point your deputy at a company.' });
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    const read = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'GET' && path.startsWith('/me/crawls')) await held;
+      return read(method, path, body);
+    });
+    render(
+      <QueryClientProvider
+        client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+      >
+        <ApiContext.Provider value={api}>
+          <SearchPage checkEvery={20} />
+        </ApiContext.Provider>
+      </QueryClientProvider>,
+    );
+    // Before any answer: the header and Find jobs are there at once, compact.
     expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
+    expect(input()).toBeTruthy();
+    answer?.();
     await screen.findByRole('table', { name: 'Your searches' });
     expect(eyebrowOf('Point your deputy at a company.')).toBeUndefined();
   });
