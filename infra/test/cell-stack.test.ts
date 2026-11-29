@@ -647,6 +647,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/crawls/{crawlId}',
       'GET /me/documents',
       'GET /me/documents/{documentId}',
+      'GET /me/documents/{documentId}/education',
       'GET /me/documents/{documentId}/structured',
       'GET /me/jobs',
       'GET /me/jobs/{jobId}',

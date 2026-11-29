@@ -948,6 +948,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET, HttpMethod.PUT],
       integration: documentsIntegration,
     });
+    // #159: the résumé's education only, for the extension's education rows (decision 0020).
+    httpApi.addRoutes({
+      path: '/me/documents/{documentId}/education',
+      methods: [HttpMethod.GET],
+      integration: documentsIntegration,
+    });
 
     const crawlsIntegration = new HttpLambdaIntegration('CrawlsIntegration', crawlsApi.fn);
     httpApi.addRoutes({

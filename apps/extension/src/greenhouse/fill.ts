@@ -1,6 +1,7 @@
 import type { FillData } from '../fill/data.ts';
 import { answerFor, type Question } from './answers.ts';
 import { attachFile, choose, hasChoice, isMulti, setText } from './dom.ts';
+import { fillEducation } from './education.ts';
 
 /**
  * #54 PR C: fills a Greenhouse application form with the person's answers, one field at a time,
@@ -183,7 +184,8 @@ export async function fillForm(
   { waitMs = 1500 }: { waitMs?: number } = {},
 ): Promise<Report> {
   const done = new Set<string>();
-  const filled: string[] = [];
+  // #159: the education rows first: adding one changes the form the passes below scan.
+  const filled: string[] = await fillEducation(form, data.education, waitMs);
   const files: Report['files'] = {};
   for (let pass = 0; pass < MAX_PASSES; pass++) {
     const fresh = scan(form).filter((field) => !done.has(field.key));

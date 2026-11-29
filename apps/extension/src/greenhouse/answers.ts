@@ -660,6 +660,7 @@ const NOTHING: FillData = {
   questions: [],
   resume: null,
   coverLetter: null,
+  education: [],
   unread: [],
 };
 
