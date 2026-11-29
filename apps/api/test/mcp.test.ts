@@ -366,6 +366,8 @@ describe('get_overview and links (#122)', () => {
       searches: { running: 1 },
       links: { matches: 'https://app.example/matches', profile: 'https://app.example/profile' },
     });
+    // #197: the AI model page too, where a person adds their own key (add_ai_key).
+    expect(view.links.ai).toBe('https://app.example/settings/ai');
     expect(view.nextSteps.map((s: { step: string }) => s.step)).toEqual([
       'Fill in the profile: phone, location, LinkedIn, skills.',
       'Prepare for the interviews under way.',
@@ -939,6 +941,14 @@ describe('add_ai_key (#122: keys are never typed into an assistant)', () => {
     const { body } = await rpc(d, 'tools/call', { name: 'add_ai_key', arguments: {} });
     expect(body.result.isError).toBe(true);
     expect(JSON.parse(body.result.content[0].text).detail).toMatch(/no web app/);
+    // And the assistant isn't sent to a page that isn't there.
+    const init = await rpc(d, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.body.result.instructions).toMatch(/Never ask for an AI key/);
+    expect(init.body.result.instructions).not.toMatch(/add_ai_key gives/);
   });
 
   it('tells the assistant never to ask for a key', async () => {

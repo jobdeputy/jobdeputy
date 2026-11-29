@@ -107,13 +107,15 @@ export interface McpDeps {
 /** The server as Claude sees it (`initialize`). */
 const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 
-const INSTRUCTIONS =
+/** What the assistant is told (`initialize`); the AI-key line only where there is a page for it. */
+const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs or start_tailoring, get_search and get_tailoring show how it went. ' +
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
-  'Never ask for an AI key in the conversation: add_ai_key gives the page where the person adds it. ' +
+  'Never ask for an AI key in the conversation' +
+  (site ? ': add_ai_key gives the page where the person adds it. ' : '. ') +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
 /**
@@ -267,7 +269,7 @@ function toolsFor(
   requestId: string,
   deps: McpDeps,
 ): { server: McpServer; faulted: () => boolean; called: () => number } {
-  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
+  const server = new McpServer(SERVER_INFO, { instructions: instructions(deps.site) });
   const userId = typeof claims.sub === 'string' ? claims.sub : '';
   let fault = false;
   let calls = 0;
@@ -478,10 +480,11 @@ function toolsFor(
           return link
             ? json(200, {
                 steps:
-                  'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key, and tick the consent. Once it says Ready, choose it under What runs your AI.',
+                  'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key (the model is filled in; change it only to use another), tick the consent and save. Once the key says Ready, choose it under Your AI model, at the top of the page.',
               })
             : problem(404, 'Not available', {
-                detail: 'This JobDeputy has no web app to add a key in yet.',
+                detail:
+                  'A key can’t be added from an assistant here yet: this JobDeputy has no web app. Don’t ask for the key in the conversation.',
                 requestId,
               });
         },
