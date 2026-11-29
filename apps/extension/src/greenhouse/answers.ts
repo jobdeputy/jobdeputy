@@ -3,6 +3,7 @@ import { type FillInField, fillInFits } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
+import { isIn, placeQuestion } from './place.ts';
 
 /**
  * #54 PR C: which saved answer a Greenhouse question gets, from its field ID (the form's own
@@ -183,6 +184,31 @@ const HEARD: Record<string, RegExp> = {
   other: /^other\b/,
 };
 
+/** #159: each "how did you hear" answer as typed into a text box (none for a referral). */
+const HEARD_TEXT: Record<string, string | undefined> = {
+  company_website: 'Company website',
+  job_board: 'Job board',
+  linkedin: 'LinkedIn',
+  recruiter: 'Recruiter',
+  social_media: 'Social media',
+};
+
+/**
+ * #159: whether the person is in the place a question names, from the profile's location; with
+ * relocation ("If not, would you relocate?"): yes when they're there or willing to move, no only
+ * when they're known to be elsewhere and not willing. Anything the profile can't show is left.
+ */
+function placeWant(q: Question, d: FillData, label: string): Want | null {
+  const asked = placeQuestion(label);
+  const willing = d.applicant?.willingToRelocate;
+  if (!asked) return null;
+  const there = isIn(d.person, asked.place);
+  if (!asked.relocate) return yesNoWant(q, there);
+  if (there === true || willing === true) return yesNoWant(q, true);
+  if (there === false && willing === false) return yesNoWant(q, false);
+  return null;
+}
+
 /** The self-ID answers as US forms word their options (EEO-1, VEVRAA, Section 503). */
 const VOLUNTARY: {
   [K in keyof VoluntaryAnswers]: Record<VoluntaryAnswers[K], (option: string) => boolean>;
@@ -330,9 +356,11 @@ const RULES: {
     want: (q, d) => {
       const heard = d.applicant?.heardAbout;
       const matches = heard ? HEARD[heard] : undefined;
-      return q.kind === 'choice' && matches
-        ? choice((options) => only(options, (o) => matches.test(o)))
-        : null;
+      if (q.kind === 'choice' && matches) {
+        return choice((options) => only(options, (o) => matches.test(o)));
+      }
+      // #159: a text box gets the source in words (a referral names a person: the job's own).
+      return heard ? textWant(q, HEARD_TEXT[heard]) : null;
     },
     // A referral (by whom) is the job's, never one saved at another company.
     final: true,
@@ -373,6 +401,13 @@ const RULES: {
       `${ASKS_AUTHORIZED.source}|${NAMES_AUTHORIZATION.source}|${NAMES_SPONSORSHIP.source}`,
     ),
     want: authorizationWant,
+    final: true,
+  },
+  // #159: where the person is ("located in the US?", "based in the SF Bay Area? If not, would
+  // you relocate?"), before relocation alone.
+  {
+    asks: /\b(located|based|living|residing|reside|live|work(ing)?) in\b|\b(relocat\w*|move|moving) to\b/,
+    want: placeWant,
     final: true,
   },
   {
