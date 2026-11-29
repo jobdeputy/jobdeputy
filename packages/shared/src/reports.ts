@@ -36,8 +36,17 @@ export const createReportInput = z.strictObject({
     .string()
     .max(REPORT_LIMITS.path)
     .regex(/^\/[\x21-\x22\x24-\x3e\x40-\x7e]*$/, 'A path, without a query or fragment'),
-  appVersion: z.string().max(REPORT_LIMITS.appVersion).optional(),
-  userAgent: z.string().max(REPORT_LIMITS.userAgent).optional(),
+  // One line of printable ASCII each: they go into the alert as fields (never a forged line).
+  appVersion: z
+    .string()
+    .max(REPORT_LIMITS.appVersion)
+    .regex(/^[\x20-\x7e]*$/)
+    .optional(),
+  userAgent: z
+    .string()
+    .max(REPORT_LIMITS.userAgent)
+    .regex(/^[\x20-\x7e]*$/)
+    .optional(),
   requestIds: z
     .array(
       z

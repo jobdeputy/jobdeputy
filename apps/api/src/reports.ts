@@ -70,13 +70,15 @@ function defaultDeps(): ReportsDeps {
   }
   const client = documentClient();
   const sns = new SNSClient({});
+  const now = () => new Date();
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {
-    repo: new ReportRepository(client, {
-      reports: REPORTS_TABLE_NAME,
-      usage: USAGE_TABLE_NAME,
-      audit: AUDIT_TABLE_NAME,
-    }),
+    // One clock for the day counted and the day said in a refusal.
+    repo: new ReportRepository(
+      client,
+      { reports: REPORTS_TABLE_NAME, usage: USAGE_TABLE_NAME, audit: AUDIT_TABLE_NAME },
+      now,
+    ),
     alert: async (subject, message) => {
       await sns.send(
         new PublishCommand({ TopicArn: ALERT_TOPIC_ARN, Subject: subject, Message: message }),
@@ -87,7 +89,7 @@ function defaultDeps(): ReportsDeps {
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     audit: userAudit(AUDIT_TABLE_NAME, ulid),
     newId: ulid,
-    now: () => new Date(),
+    now,
   };
 }
 
@@ -97,22 +99,25 @@ function defaultDeps(): ReportsDeps {
  * the email; the account only as the stored report's key (`userId`), so it can be looked up.
  */
 export function alertOf(report: Report, stack: string): { subject: string; message: string } {
+  // Cut by characters, never inside one (an emoji is two UTF-16 units).
+  const chars = Array.from(report.description);
   const said =
-    report.description.length > ALERT_DESCRIPTION_CHARS
-      ? `${report.description.slice(0, ALERT_DESCRIPTION_CHARS)}…`
+    chars.length > ALERT_DESCRIPTION_CHARS
+      ? `${chars.slice(0, ALERT_DESCRIPTION_CHARS).join('')}…`
       : report.description;
   const ids = report.requestIds;
+  // Every API handler logs its API Gateway requestId as `apiRequestId`.
   const query = ids.length
     ? [
         'fields @timestamp, @log, @message',
-        `| filter ${ids.map((id) => `@message like ${JSON.stringify(id)}`).join(' or ')}`,
+        `| filter apiRequestId in [${ids.map((id) => JSON.stringify(id)).join(', ')}]`,
         '| sort @timestamp asc',
       ].join('\n')
     : undefined;
   // What the person wrote is quoted, line by line, so nothing in it reads as one of the fields.
   const quoted = (text: string) =>
     text
-      .split(/\r?\n/)
+      .split(/\r\n|[\r\n\u0085\u2028\u2029]/)
       .map((line) => `> ${line}`)
       .join('\n');
   return {
@@ -177,7 +182,8 @@ export async function route(
         path: input.data.path,
         requestIds: input.data.requestIds,
         errors: input.data.errors,
-        // Which app's token sent it (an extension token has no web scope).
+        // Which app's token sent it (an extension token has no web scope). Today only the web
+        // app's reach this route (not in EXTENSION_API_ROUTES): the extension's slice adds it.
         client: caller.webScope ? 'web' : 'extension',
         ...(input.data.appVersion ? { appVersion: input.data.appVersion } : {}),
         ...(input.data.userAgent ? { userAgent: input.data.userAgent } : {}),
@@ -211,7 +217,8 @@ export async function route(
       if (testUser) throw error;
       // Stored, so never lost to the person; this line has its own alarm (infra), so a report
       // whose email didn't go is still seen.
-      logger.error(REPORT_ALERT_FAILED, { reportId, error: (error as Error).name });
+      // The account too: the report is found by its keys (runbook).
+      logger.error(REPORT_ALERT_FAILED, { userId, reportId, error: (error as Error).name });
     }
   }
   // What it holds is the person's own words: never logged.
@@ -226,6 +233,8 @@ export async function handler(
   context: Context,
 ): Promise<HttpResponse> {
   logger.addContext(context);
+  // #164: API Gateway's requestId (what the app shows and a report carries) on every line.
+  logger.appendKeys({ apiRequestId: event.requestContext.requestId });
   try {
     deps ??= defaultDeps();
     return await route(event, deps);

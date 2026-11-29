@@ -23,6 +23,10 @@ sequenceDiagram
 - The `reports` table ([0024](../decisions/0024-reports-in-their-own-table.md)) holds what the person wrote and what the app attached ([data model](../data-model.md)). Each report is deleted with the account and expires after 180 days.
 - The alert is best effort. A report whose alert couldn't be sent is still stored. Its log line has an alarm (shared stacks), so it is still seen.
 
+## Tracing
+
+Every API handler logs API Gateway's requestId as `apiRequestId` (#164). That is the `requestId` the app shows in a problem and a report carries. The alert's Logs Insights query filters on it (`filter apiRequestId in [...]`) over the stack's API log groups.
+
 ## Access
 
 The reports API's role may:

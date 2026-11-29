@@ -421,7 +421,28 @@ export class CellStack extends Stack {
         },
       }),
     );
-    usageTable.grant(reports.fn, 'dynamodb:UpdateItem');
+    // The day's count only: no other usage attribute (AI allowances, crawl counts) is reachable.
+    reports.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [usageTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': [
+              'userId',
+              'sk',
+              'reports',
+              'type',
+              'ttl',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
     auditTable.grant(reports.fn, 'dynamodb:PutItem');
     alarmTopic.grantPublish(reports.fn);
     if (!props.owner) {

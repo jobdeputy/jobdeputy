@@ -594,6 +594,23 @@ describe('least privilege (T04)', () => {
     expect(
       puts.map((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/)?.[1]).sort(),
     ).toEqual(['Audit', 'Reports']);
+    // Usage: the day's count alone, never another allowance.
+    const update = statements.find((st) => [st.Action].flat().includes('dynamodb:UpdateItem'));
+    expect(JSON.stringify(update?.Resource)).toContain('UsageTable');
+    expect(
+      (update?.Condition as Record<string, Record<string, string[]>>)[
+        'ForAllValues:StringEquals'
+      ]?.['dynamodb:Attributes'],
+    ).toEqual([
+      'userId',
+      'sk',
+      'reports',
+      'type',
+      'ttl',
+      'createdAt',
+      'updatedAt',
+      'schemaVersion',
+    ]);
     // Its one topic: the cell's alarm topic (the alert email).
     const publish = statements.find((st) => [st.Action].flat().includes('sns:Publish'));
     expect(JSON.stringify(publish?.Resource)).toContain('Alarms');

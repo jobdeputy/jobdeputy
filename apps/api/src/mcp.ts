@@ -790,6 +790,8 @@ export async function handler(
   context: Context,
 ): Promise<HttpResponse> {
   logger.addContext(context);
+  // #164: API Gateway's requestId (what the app shows and a report carries) on every line.
+  logger.appendKeys({ apiRequestId: event.requestContext.requestId });
   try {
     deps ??= defaultDeps();
     return await route(event, deps);

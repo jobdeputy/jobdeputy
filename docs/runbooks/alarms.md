@@ -73,7 +73,7 @@ The queue health check exists in shared stacks only: personal and PR stacks have
 
 `ReportAlertNotSentAlarm` (shared stacks): a person sent a report (#164), and it was stored, but its email didn't go. The reports API logged `Report saved, but its alert was not sent` with the report's ID.
 
-1. Find the report: in the reports API's log group, the line's `reportId`; in the `reports` table, the item with that `reportId` (`userId` is in the same log line's context).
+1. Find the report: the log line has its `userId` and `reportId`, the `reports` table's two keys.
 2. Read it there, and act on it as on an emailed one.
 3. Why the send failed is the line's `error` (for example the topic's policy, or SNS throttling). Fix that.
 

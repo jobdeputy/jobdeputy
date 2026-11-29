@@ -30,9 +30,12 @@ const report = (description: string, path = '/matches') => ({
 
 describe('Report a problem (#164, deployed)', () => {
   it('stores a report, refuses a path with a query, and holds the day’s limit', async () => {
-    // The limit is per UTC day: a run across midnight counts on two days (checked below).
-    const day = () => new Date().toISOString().slice(0, 10);
-    const startedOn = day();
+    // The limit is per UTC day: a run near midnight could count on two days (the server's clock,
+    // not this one), so the limit is checked only well away from it.
+    const now = new Date();
+    const toMidnight =
+      Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate() + 1) - now.getTime();
+    const awayFromMidnight = toMidnight > 5 * 60_000 && toMidnight < 24 * 60 * 60_000 - 5 * 60_000;
     const first = await callApi(api, 'POST', 'me/reports', user.accessToken, report('First.'));
     expect(first.status, JSON.stringify(first.body)).toBe(202);
     expect(first.body.reportId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
@@ -52,7 +55,7 @@ describe('Report a problem (#164, deployed)', () => {
       expect(res.status, `report ${i}`).toBe(202);
     }
     const over = await callApi(api, 'POST', 'me/reports', user.accessToken, report('Sixth.'));
-    if (day() !== startedOn) return; // Midnight UTC passed: a new day's count, never a flake.
+    if (!awayFromMidnight) return;
     expect(over.status).toBe(429);
     expect(over.body.code).toBe('reports_daily');
   });

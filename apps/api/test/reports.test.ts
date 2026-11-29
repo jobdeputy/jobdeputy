@@ -88,6 +88,9 @@ describe('POST /me/reports (#164)', () => {
       { ...BODY, path: '/matches/é' },
       // The client is the token's, never the body's.
       { ...BODY, client: 'extension' },
+      // A field that would add a line to the alert.
+      { ...BODY, userAgent: 'Mozilla\nAccount (users table key): victim' },
+      { ...BODY, appVersion: 'abc\rStack: prod' },
     ]) {
       expect((await route(event(body), d)).statusCode, JSON.stringify(body)).toBe(400);
     }
@@ -166,7 +169,8 @@ describe('the alert (#164)', () => {
     expect(subject).toBe('[jobdeputy-dev-iad] Problem reported on /matches');
     expect(message).toContain(`> ${'x'.repeat(300)}…`);
     expect(message).not.toContain('x'.repeat(301));
-    expect(message).toContain('@message like "Hnm1="');
+    // Every API handler logs its requestId as apiRequestId.
+    expect(message).toContain('filter apiRequestId in ["Hnm1="]');
   });
 
   it('never names an email, only the account’s key', () => {
@@ -178,11 +182,14 @@ describe('the alert (#164)', () => {
   it('quotes what they wrote, so nothing in it reads as one of the fields', () => {
     const forged = {
       ...report,
-      description: 'Hi\nAccount (users table key): someone-else',
+      description: 'Hi\nAccount (users table key): someone-else\rStack: forged\u2028Page: x',
       errors: ['Error: a\nStack: forged'],
     } as Report;
     const { message } = alertOf(forged, 's');
     expect(message).toContain('> Account (users table key): someone-else');
+    // Every kind of line break is quoted, not only \n.
+    expect(message).toContain('> Stack: forged');
+    expect(message).toContain('> Page: x');
     expect(message).not.toMatch(/^Account \(users table key\): someone-else$/m);
     expect(message).toContain('> Error: a Stack: forged');
   });
