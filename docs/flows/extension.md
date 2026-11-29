@@ -19,7 +19,7 @@ sequenceDiagram
   L-->>W: https://<extension ID>.chromiumapp.org/?code&state (only Chrome opens it, for this extension)
   W->>L: POST /oauth2/token (code + verifier; managed login answers the extension's origin)
   L-->>W: access (1 h), ID, refresh (30 days) tokens
-  W->>S: session {accessToken, refreshToken, expiresAt, email}
+  W->>S: session {accessToken, refreshToken, expiresAt, email, signedInAt}
   Note over S: only the extension's pages and worker can read it;<br/>gone when the browser closes
 ```
 
@@ -28,6 +28,7 @@ sequenceDiagram
 - If Chrome stops the service worker while managed login waits (a long sign-up, say), the one-time PKCE values go with it: a mark in `storage.session` lets the next popup say the sign-in was interrupted.
 - **From the site (#120, [0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)):** the site sends `site-signed-in` after its own sign-in finishes. The worker then lifts `signedOutHere` and signs in without a window (never after `refusedByApi`). It sends `site-signed-out` before its own sign-out, and the worker signs out. Both are triggers of their type alone, from the site's origins only, and never carry a token or a code. After `site-signed-out` the extension also forgets `lastEmail`, so the popup offers plain Sign in.
 - **Save N new answers (#119):** as a Greenhouse form is submitted (the capture phase of its `submit`), the content script collects the questions the person answered themselves (`collectNewAnswers`: typed text or a chosen option; never the profile's own fields, self-ID, the never-answered or ones about the company) and sends them (`form-answers`). The worker keeps them by posting in `storage.session` for 30 minutes. On the confirmation page the panel asks for the new ones (`new-answers`: those not in `GET /me/questions` by `questionKey`), each ticked; Save, on the person's own click, sends the chosen questions (`save-answers`), and the worker posts the form's own text (`POST /me/questions/answers`), then forgets them. #118: the same submit collects the profile details given on the form (`collectProfileDetails`, read by `profileDetailOf`), and the panel lists the ones the profile has none of (`GET /me/profile`, `/me/applicant`, `/me/voluntary`) under "Your profile", self-ID unticked; Save sends them to `POST /me/profile/fill-ins`. Only Greenhouse's own board has a confirmation page: a form embedded on a company's site isn't asked.
+- **Sign-in to the site (#152):** the session here keeps when it began (`signedInAt`, kept through refreshes), and `hello` reports it while signed in. A signed-out site whose own last sign-out is older signs itself in without a page (`prompt=none`), once per extension sign-in.
 - **To the site (#120, amended):** the extension's own Sign out records `signedOutAt` (`storage.local`), and `hello` reports it. When the site next asks (on focus, and every 10 s while in view) and that's newer than its own sign-in (`jobdeputy.signedInAt`), it signs itself out.
 - Known limit: "Continue as" is remembered only until the browser closes, while managed login remembers the person for its own session (30 days, #120). Signing in within that time after a restart goes straight to the last person; signing out then offers "Use a different account".
 - **Sign out** forgets the tokens at once and revokes the refresh token with Cognito's `RevokeToken` and `RevokeAssociatedSessions: LINKED` (#120). That also ends managed login's shared session, so the site's next sign-in asks again. It's sent to the Cognito API named by the token's own issuer, only `cognito-idp.<region>.amazonaws.com`. If it's refused, the extension falls back to `/oauth2/revoke`, best effort. The popup then offers **Continue as {email}** (managed login asks for the password) or **Use a different account** (`/logout`, then the sign-in form).
@@ -140,7 +141,7 @@ sequenceDiagram
 
 | What | Where | For how long |
 |---|---|---|
-| Access, ID, refresh tokens; email | `chrome.storage.session` (`session`) | until sign-out, a refused refresh, or the browser closes |
+| Access, ID, refresh tokens; email; when the sign-in began (`signedInAt`, #152) | `chrome.storage.session` (`session`) | until sign-out, a refused refresh, or the browser closes |
 | The last person's email after sign-out | `chrome.storage.session` (`lastEmail`) | until the next sign-in or the browser closes |
 | A sign-in at work | `chrome.storage.session` (`signInPending`) | until it ends, or the next popup after Chrome stopped the worker |
 | Signed out here: no silent sign-in (#111) | `chrome.storage.local` (`signedOutHere`, a flag) | until the person signs in again |

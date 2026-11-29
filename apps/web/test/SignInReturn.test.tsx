@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { AuthError } from '../src/lib/auth/index.ts';
 import type { ExtensionLink } from '../src/lib/extension.ts';
+import { forgetQuietReturn } from '../src/lib/extension-sign-out.ts';
 import { renderApp } from './render-app.tsx';
 
 function fakeExtension() {
@@ -15,6 +16,7 @@ function fakeExtension() {
 
 afterEach(() => {
   cleanup();
+  forgetQuietReturn();
   window.history.replaceState(null, '', '/');
   sessionStorage.clear();
 });
@@ -67,6 +69,25 @@ describe('back from the secure sign-in page (#111)', () => {
     const drawer = await screen.findByRole('dialog');
     expect(drawer.textContent).toContain('Set up your search desk.');
     expect(screen.getByRole('button', { name: 'Continue to create account' })).toBeTruthy();
+  });
+
+  it('says nothing when a sign-in without a page (following the extension) could not sign in (#152)', async () => {
+    sessionStorage.setItem('jobdeputy.quietReturn', String(Date.now()));
+    returning('?error=login_required&state=sign-in');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { extension: fakeExtension() });
+    expect(await screen.findByRole('heading', { level: 1 })).toBeTruthy();
+    expect(screen.queryByRole('alert')).toBeNull();
+  });
+
+  it('says a failed sign-in of the person’s own after a quiet one (#152)', async () => {
+    // The quiet way back was read once already.
+    sessionStorage.setItem('jobdeputy.quietReturn', String(Date.now() - 3 * 60_000));
+    returning('?error=access_denied');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await screen.findByRole('dialog');
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+    );
   });
 
   it('says so when the sign-in could not be finished for a connection problem', async () => {
