@@ -301,6 +301,37 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
   });
 
+  it('says a job left even after its Undo, once reopened by Forward (#121 review round 3)', async () => {
+    const api = await renderList();
+    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
+    const jobId = row.getAttribute('data-job-id');
+    openJob('Senior Backend Engineer');
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText(/is back in Matches\.$/);
+    // Forward to it: open again, and the line about it put away.
+    act(() => {
+      window.history.pushState(null, '', `/matches/${jobId}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await screen.findByRole('dialog', { name: 'Senior Backend Engineer' });
+    expect(screen.queryByText(/is back in Matches\.$/)).toBeNull();
+    // Applied in another tab; this tab's I applied fails (500), so Matches is read again
+    // without it: it leaves, saying why.
+    await api.request('PUT', `/me/jobs/${jobId}/stage`, { stage: 'applied', from: 'new' });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'PUT') throw new ApiError('server', { status: 500 });
+      return request(method, path, body);
+    });
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    expect(await screen.findByText(/is no longer in Matches/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
   it('opens the job a link names (#121); a link to a job not in Matches shows Matches', async () => {
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     await renderList(api);

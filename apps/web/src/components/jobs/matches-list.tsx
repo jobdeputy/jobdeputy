@@ -159,13 +159,19 @@ export function MatchesList({
   useEffect(() => {
     if (closed.current !== openId) closed.current = null;
   }, [openId]);
+  // A job opening, however (a row, Forward, a link), puts away the line about an earlier one.
+  const openedId = open?.jobId;
+  useEffect(() => {
+    if (openedId !== undefined) setNotice(null);
+  }, [openedId]);
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the job is found left; `close` and `lastOpen` are read as they are then.
   useEffect(() => {
     if (!left || closed.current === openId) return;
     // Said only of the job that was open here, and not over a line already about it (Forward
     // back to a job marked applied here keeps its line, and its Undo).
     const was = lastOpen?.jobId === openId ? lastOpen : null;
-    const say = was !== null && noticeNow.current?.job.jobId !== openId;
+    const now = noticeNow.current;
+    const say = was !== null && !(now?.kind === 'applied' && now.job.jobId === openId);
     // Its pane is already gone (the sheet may still hold the focus): the line takes it.
     if (say) noticeTakesFocus.current = focusFreed(...jobLayers());
     close();
