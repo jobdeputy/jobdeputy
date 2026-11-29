@@ -1292,7 +1292,7 @@ export const en = {
     signOut: 'Sign out',
     signingOut: 'Signing out…',
     /** #153: the header's mark for the premium tier. */
-    premium: { label: 'Premium', title: 'Your account has Premium’s higher limits.' },
+    premium: 'Premium',
   },
 } as const;
 

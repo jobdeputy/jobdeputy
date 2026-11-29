@@ -79,7 +79,7 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: async (page) => {
       // The test build's fake reads its tier from its storage (sessionStorage).
-      await page.evaluate(() => sessionStorage.setItem('fake:premium', '1'));
+      await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.premium', '1'));
       await toSearch(page);
       await page.getByRole('banner').getByText('Premium').locator('visible=true').waitFor();
     },

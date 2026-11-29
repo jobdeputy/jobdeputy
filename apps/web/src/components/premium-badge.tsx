@@ -10,10 +10,11 @@ import { cn } from '@/lib/utils.ts';
  * cached as free). The header has two (one per screen size, one
  * shown): both read the same query.
  */
-export function PremiumBadge({ className }: { className?: string }) {
+export function PremiumBadge({ email, className }: { email: string; className?: string }) {
   const auth = useAuth();
   const { data: tier } = useQuery({
-    queryKey: ['tier'],
+    // The person's own (a different person never sees another's).
+    queryKey: ['tier', email],
     queryFn: () => auth.tier(),
     // A change of group arrives with the next token (an hour at most): no need to ask more often.
     staleTime: 10 * 60_000,
@@ -22,13 +23,12 @@ export function PremiumBadge({ className }: { className?: string }) {
   const text = copy.signedIn.premium;
   return (
     <span
-      title={text.title}
       className={cn(
         'inline-flex min-h-6 items-center rounded-full bg-orange-soft px-[9px] text-xs font-[650] whitespace-nowrap text-ink',
         className,
       )}
     >
-      {text.label}
+      {text}
     </span>
   );
 }

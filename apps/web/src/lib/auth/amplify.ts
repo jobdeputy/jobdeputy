@@ -150,6 +150,8 @@ export const amplifyAuth: Auth = {
       const name = (error as { name?: string } | null)?.name ?? '';
       if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession())
         return 'free';
+      // No sign-in set up here: no premium either (never asked again for nothing).
+      if (error instanceof AuthError && error.kind === 'not-set-up') return 'free';
       throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
     }
   },

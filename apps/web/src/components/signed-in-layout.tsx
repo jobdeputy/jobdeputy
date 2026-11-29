@@ -10,10 +10,13 @@ import { PremiumBadge } from '@/components/premium-badge.tsx';
  * for a connection, or fails too, so nobody is ever stuck on a page.
  */
 export function SignedInLayout({
+  email,
   onSignedOut,
   nav,
   children,
 }: {
+  /** Who is signed in: the tier is theirs (#153). */
+  email: string;
   onSignedOut: () => void;
   /** The app's page list, beside `main` (not inside it): a landmark of its own. */
   nav?: ReactNode;
@@ -26,11 +29,11 @@ export function SignedInLayout({
       <header className="flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line-soft bg-header-surface px-[17px] py-1.5 sm:px-[clamp(21px,4vw,55px)]">
         <span className="inline-flex min-h-11 min-w-0 items-center gap-2 py-0.5 pe-2.5">
           {/* Phones: Premium under the wordmark, where the tagline is hidden (one header row). */}
-          <BrandMark below={<PremiumBadge className="min-h-5 px-2" />} />
+          <BrandMark below={<PremiumBadge email={email} className="min-h-5 px-2" />} />
         </span>
         <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-x-4 gap-y-1">
           <span ref={setAside} className="contents" />
-          <PremiumBadge className="hidden md:inline-flex" />
+          <PremiumBadge email={email} className="hidden md:inline-flex" />
           <SignOutButton onSignedOut={onSignedOut} messageClassName="basis-full text-end" />
         </div>
       </header>

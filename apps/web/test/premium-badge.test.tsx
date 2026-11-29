@@ -1,5 +1,5 @@
-import { cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
 
@@ -9,17 +9,22 @@ describe('the premium badge (#153)', () => {
   it('shows Premium in the header, beside Sign out, for the premium tier', async () => {
     await renderApp(createFakeAuth({ delay: 0, signedInAs: 'paid@example.com', premium: true }));
     const banner = await screen.findByRole('banner');
-    const [badge] = await within(banner).findAllByText('Premium');
-    expect(badge?.getAttribute('title')).toBe('Your account has Premium’s higher limits.');
+    await within(banner).findAllByText('Premium');
     // One for phones (under the wordmark), one beside Sign out from `md` up; CSS shows one.
     expect(within(banner).getAllByText('Premium')).toHaveLength(2);
     expect(within(banner).getByRole('button', { name: 'Sign out' })).toBeTruthy();
   });
 
   it('shows nothing for the free tier', async () => {
-    await renderApp(createFakeAuth({ delay: 0, signedInAs: 'free@example.com' }));
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'free@example.com' });
+    const tier = vi.spyOn(auth, 'tier');
+    await renderApp(auth);
     const banner = await screen.findByRole('banner');
-    await within(banner).findByRole('button', { name: 'Sign out' });
+    // Only once the tier has been read (the badge comes after Sign out).
+    await waitFor(() => expect(tier).toHaveBeenCalled());
+    await act(async () => {
+      await tier.mock.results[0]?.value;
+    });
     expect(within(banner).queryByText('Premium')).toBeNull();
   });
 });
@@ -42,7 +47,10 @@ describe('the fake tier', () => {
       },
     });
     expect(await auth.tier()).toBe('free');
-    storage.set('fake:premium', '1');
+    storage.set('jobdeputy.fake-auth.premium', '1');
     expect(await auth.tier()).toBe('premium');
+    // Signing out turns it off: the next account is its own.
+    await auth.signOut();
+    expect(storage.has('jobdeputy.fake-auth.premium')).toBe(false);
   });
 });

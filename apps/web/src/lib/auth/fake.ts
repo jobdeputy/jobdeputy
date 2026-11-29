@@ -10,6 +10,8 @@ export const FAKE_USERS: Record<SignInMode, string> = {
 /** Where the fake keeps its session and its sign-in under way, as Amplify keeps its own. */
 const SESSION_KEY = 'jobdeputy.fake-auth.user';
 const PENDING_KEY = 'jobdeputy.fake-auth.pending';
+/** #153: the test build's switch for the premium tier (screenshots, e2e); gone at sign-out. */
+const PREMIUM_KEY = 'jobdeputy.fake-auth.premium';
 
 /**
  * The test build's authentication (`--mode e2e`), so browser tests can sign in without Cognito.
@@ -54,8 +56,8 @@ export function createFakeAuth({
       return user ? `fake-token:${user}` : null;
     },
     async tier() {
-      // The test build turns it on with `fake:premium` = '1' in its storage (screenshots, e2e).
-      return (premium || read('fake:premium') === '1') && read(SESSION_KEY) ? 'premium' : 'free';
+      // The test build turns it on with PREMIUM_KEY = '1' in its storage.
+      return (premium || read(PREMIUM_KEY) === '1') && read(SESSION_KEY) ? 'premium' : 'free';
     },
     async signIn(mode) {
       await settle();
@@ -77,6 +79,7 @@ export function createFakeAuth({
     },
     async signOut() {
       storage.removeItem(SESSION_KEY);
+      storage.removeItem(PREMIUM_KEY);
       go('/');
     },
   };
