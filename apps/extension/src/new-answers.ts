@@ -1,7 +1,8 @@
+import { FILL_IN_FIELDS, type FillInField, valueAt } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { Api } from './api.ts';
 import type { Posting } from './fill/posting.ts';
-import type { NewAnswer } from './greenhouse/new-answers.ts';
+import type { NewAnswer, NewDetail } from './greenhouse/new-answers.ts';
 
 /** `chrome.storage.session` (gone when the browser closes), or a fake in tests. */
 export interface PendingStore {
@@ -14,7 +15,7 @@ export interface PendingStore {
 
 /** What the confirmation page offers to save: the new ones, none, or why it can't say. */
 export type NewAnswersState =
-  | { state: 'ready'; answers: NewAnswer[] }
+  | { state: 'ready'; answers: NewAnswer[]; details: NewDetail[] }
   | { state: 'none' }
   | { state: 'signed-out' | 'offline' | 'failed' };
 
@@ -31,6 +32,23 @@ export type SaveAnswersResult =
 /** A form's answers wait this long for its confirmation page (a slow submit, a second try). */
 export const PENDING_MS = 30 * 60_000;
 
+/** Why a call didn't answer, as the panel says it. */
+const why = (reason: string) =>
+  reason === 'signed-out' ? 'signed-out' : reason === 'offline' ? 'offline' : 'failed';
+
+/** #118: the chosen details as `POST /me/profile/fill-ins` takes them. */
+function fillInsOf(details: NewDetail[]): Record<string, unknown> {
+  const body: Record<string, Record<string, unknown> | unknown> = {};
+  for (const { field, value } of details) {
+    if (!(FILL_IN_FIELDS as readonly string[]).includes(field)) continue;
+    const [head, tail] = field.split('.');
+    if (!head) continue;
+    if (tail) body[head] = { ...((body[head] as Record<string, unknown>) ?? {}), [tail]: value };
+    else body[head] = value;
+  }
+  return body;
+}
+
 const keyOf = (posting: Posting) => `newAnswers:${posting.companyKey}/${posting.postingId}`;
 
 /**
@@ -40,18 +58,62 @@ const keyOf = (posting: Posting) => `newAnswers:${posting.companyKey}/${posting.
  * page's choice names which, never their text.
  */
 export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () => number }) {
-  async function pending(posting: Posting): Promise<NewAnswer[]> {
+  async function pending(
+    posting: Posting,
+  ): Promise<{ answers: NewAnswer[]; details: NewDetail[] }> {
     const kept = (await deps.store.get(keyOf(posting)).catch(() => undefined)) as
-      | { at?: unknown; answers?: unknown }
+      | { at?: unknown; answers?: unknown; details?: unknown }
       | undefined;
-    if (typeof kept?.at !== 'number' || !Array.isArray(kept.answers)) return [];
-    if (deps.now() - kept.at > PENDING_MS) return [];
-    return kept.answers as NewAnswer[];
+    const none = { answers: [], details: [] };
+    if (typeof kept?.at !== 'number' || !Array.isArray(kept.answers)) return none;
+    if (deps.now() - kept.at > PENDING_MS) return none;
+    return {
+      answers: kept.answers as NewAnswer[],
+      details: Array.isArray(kept.details) ? (kept.details as NewDetail[]) : [],
+    };
+  }
+
+  /**
+   * #118: the details the profile has none of now (each part read; one that can't be read offers
+   * nothing). Profile details only once a profile is saved; self-ID while unsaved or `decline`.
+   */
+  async function missing(details: NewDetail[]): Promise<NewDetail[]> {
+    if (details.length === 0) return [];
+    const part = (detail: NewDetail) =>
+      detail.field.startsWith('voluntary.')
+        ? '/me/voluntary'
+        : detail.field === 'preferredName' || detail.field.startsWith('links.')
+          ? '/me/profile'
+          : '/me/applicant';
+    const paths = [...new Set(details.map(part))];
+    const read = new Map<string, unknown>();
+    await Promise.all(
+      paths.map(async (path) => {
+        const res = await deps.api.get<unknown>(path).catch(() => null);
+        if (res?.ok) read.set(path, res.body);
+      }),
+    );
+    return details.filter((detail) => {
+      const path = part(detail);
+      if (!read.has(path)) return false;
+      const saved = read.get(path) as { version?: unknown } | null;
+      if (path === '/me/profile' && !(typeof saved?.version === 'number' && saved.version > 0)) {
+        return false;
+      }
+      const now = valueAt(saved, detail.field.replace(/^voluntary\./, ''));
+      return path === '/me/voluntary'
+        ? now === undefined || now === 'decline'
+        : now === undefined || now === '';
+    });
   }
 
   return {
     /** The form was submitted: these wait for its confirmation (none: nothing waits). */
-    async keep(posting: Posting, answers: NewAnswer[]): Promise<boolean> {
+    async keep(
+      posting: Posting,
+      answers: NewAnswer[],
+      details: NewDetail[] = [],
+    ): Promise<boolean> {
       // Ones past their time go first (never asked again, and session storage is small).
       const keys = await deps.store.keys().catch(() => [] as string[]);
       for (const key of keys) {
@@ -78,8 +140,8 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
         answers = answers.filter((answer) => !known.has(questionKey(answer.question)));
       }
       try {
-        if (answers.length === 0) await deps.store.remove(keyOf(posting));
-        else await deps.store.set(keyOf(posting), { at: deps.now(), answers });
+        if (answers.length === 0 && details.length === 0) await deps.store.remove(keyOf(posting));
+        else await deps.store.set(keyOf(posting), { at: deps.now(), answers, details });
         return true;
       } catch {
         return false;
@@ -94,8 +156,14 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
 
     /** On the confirmation page: those not saved yet (by `questionKey`, against what is now). */
     async read(posting: Posting): Promise<NewAnswersState> {
-      const waiting = await pending(posting);
-      if (waiting.length === 0) return { state: 'none' };
+      const { answers: waiting, details } = await pending(posting);
+      if (waiting.length === 0 && details.length === 0) return { state: 'none' };
+      const offered = await missing(details);
+      if (waiting.length === 0) {
+        return offered.length === 0
+          ? { state: 'none' }
+          : { state: 'ready', answers: [], details: offered };
+      }
       const saved = await deps.api.get<unknown>('/me/questions');
       if (!saved.ok)
         return {
@@ -115,38 +183,60 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
         }),
       );
       const fresh = waiting.filter((answer) => !known.has(questionKey(answer.question)));
-      return fresh.length === 0 ? { state: 'none' } : { state: 'ready', answers: fresh };
+      return fresh.length + offered.length === 0
+        ? { state: 'none' }
+        : { state: 'ready', answers: fresh, details: offered };
     },
 
-    /** Saves the ones chosen (by question), each as the form gave it; then nothing waits. */
-    async save(posting: Posting, questions: string[]): Promise<SaveAnswersResult> {
+    /**
+     * Saves the ones chosen (questions by question, details by field), each as the form gave
+     * it; then nothing waits. Questions and details are two writes: each says how it went.
+     */
+    async save(
+      posting: Posting,
+      questions: string[],
+      fields: FillInField[] = [],
+    ): Promise<SaveAnswersResult> {
       const chosen = new Set(questions.map(questionKey));
-      const answers = (await pending(posting)).filter((answer) =>
-        chosen.has(questionKey(answer.question)),
-      );
+      const waiting = await pending(posting);
+      const answers = waiting.answers.filter((answer) => chosen.has(questionKey(answer.question)));
+      const details = waiting.details.filter((detail) => fields.includes(detail.field));
       // Kept no longer (30 minutes, or saved from another tab): trying again can't help.
-      if (answers.length === 0) return { state: 'expired' };
-      const res = await deps.api.answer('/me/questions/answers', { answers }, 'POST');
-      if (!res.ok)
-        return {
-          state:
-            res.reason === 'signed-out'
-              ? 'signed-out'
-              : res.reason === 'offline'
-                ? 'offline'
-                : 'failed',
-        };
-      const { status, body } = res.body;
-      if (status !== 200) return { state: 'failed' };
-      const result = body as { skipped?: unknown[]; full?: unknown[]; invalid?: unknown[] } | null;
-      const skipped = result?.skipped?.length ?? 0;
-      const full = result?.full?.length ?? 0;
-      const invalid = result?.invalid?.length ?? 0;
+      if (answers.length + details.length === 0) return { state: 'expired' };
+      let saved = 0;
+      let full = 0;
+      let left = 0;
+      if (answers.length > 0) {
+        const res = await deps.api.answer('/me/questions/answers', { answers }, 'POST');
+        if (!res.ok) return { state: why(res.reason) };
+        const { status, body } = res.body;
+        if (status !== 200) return { state: 'failed' };
+        const result = body as {
+          skipped?: unknown[];
+          full?: unknown[];
+          invalid?: unknown[];
+        } | null;
+        const skipped = result?.skipped?.length ?? 0;
+        full = result?.full?.length ?? 0;
+        const invalid = result?.invalid?.length ?? 0;
+        saved += answers.length - skipped - full - invalid;
+        left += full + invalid;
+      }
+      if (details.length > 0) {
+        const res = await deps.api.answer('/me/profile/fill-ins', fillInsOf(details), 'POST');
+        const result =
+          res.ok && res.body.status === 200
+            ? (res.body.body as { saved?: unknown[] } | null)
+            : null;
+        const filled = result?.saved?.length ?? 0;
+        saved += filled;
+        left += details.length - filled;
+        // Questions saved but the details not: said as some not saved, never as a failure.
+        if (!result && answers.length === 0) return { state: res.ok ? 'failed' : why(res.reason) };
+      }
       await deps.store.remove(keyOf(posting)).catch(() => undefined);
-      const saved = answers.length - skipped - full - invalid;
-      if (saved === 0 && full > 0) return { state: 'full' };
-      if (saved === 0 && invalid > 0) return { state: 'rejected' };
-      const left = full + invalid;
+      if (saved === 0 && full > 0 && full === left) return { state: 'full' };
+      if (saved === 0) return { state: 'rejected' };
       return left > 0 ? { state: 'saved', saved, left } : { state: 'saved', saved };
     },
   };

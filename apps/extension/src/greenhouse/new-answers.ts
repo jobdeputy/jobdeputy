@@ -1,5 +1,5 @@
 import { ANSWER_MAX, cleanQuestion, QUESTION_MAX, questionKey } from '@jobdeputy/shared/questions';
-import { savable } from './answers.ts';
+import { type ProfileDetail, profileDetailOf, savable } from './answers.ts';
 import { chosenText } from './dom.ts';
 import { scan } from './fill.ts';
 
@@ -41,4 +41,31 @@ export function collectNewAnswers(form: ParentNode): NewAnswer[] {
     if (found.length === MAX_NEW_ANSWERS) break;
   }
   return found;
+}
+
+/** #118: a profile detail as the form gave it, with the answer as the person saw it. */
+export interface NewDetail extends ProfileDetail {
+  shown: string;
+}
+
+/**
+ * #118: as the person submits a form, the profile details they gave on it (`profileDetailOf`: a
+ * link, a name, pronouns, a plain yes or no, a self-ID choice they picked), each once. Which
+ * their profile lacks is decided on the confirmation page.
+ */
+export function collectProfileDetails(form: ParentNode): NewDetail[] {
+  const found = new Map<string, NewDetail>();
+  for (const field of scan(form)) {
+    if (field.kind !== 'text' && field.kind !== 'choice') continue;
+    const [element] = field.elements;
+    if (!element) continue;
+    const answer = (
+      field.kind === 'choice' ? chosenText(element as HTMLInputElement) : element.value
+    ).trim();
+    const detail = profileDetailOf({ id: field.key, label: field.label, kind: field.kind }, answer);
+    if (detail && !found.has(detail.field)) {
+      found.set(detail.field, { ...detail, shown: answer.slice(0, 500) });
+    }
+  }
+  return [...found.values()];
 }

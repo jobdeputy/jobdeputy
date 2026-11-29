@@ -1,10 +1,11 @@
 import type { AutoApplyAnswer, ExtensionHello } from '@jobdeputy/shared/extension';
+import { FILL_IN_FIELDS, type FillInField } from '@jobdeputy/shared/fill-ins';
 import { ANSWER_MAX, cleanQuestion, QUESTION_MAX } from '@jobdeputy/shared/questions';
 import type { ApiResult } from './api.ts';
 import type { AuthStatus, SignInOutcome } from './auth/session.ts';
 import type { FillData } from './fill/data.ts';
 import { greenhouseConfirmation, greenhousePosting, type Posting } from './fill/posting.ts';
-import { MAX_NEW_ANSWERS, type NewAnswer } from './greenhouse/new-answers.ts';
+import { MAX_NEW_ANSWERS, type NewAnswer, type NewDetail } from './greenhouse/new-answers.ts';
 import type { Readiness } from './readiness.ts';
 
 /**
@@ -68,11 +69,11 @@ export type ContentRequest =
   /** #54 PR D, on a confirmation page: record it (`new` → `applied`). */
   | { type: 'record-application' }
   /** #119, from a form as it is submitted: the questions the person answered themselves. */
-  | { type: 'form-answers'; answers: NewAnswer[] }
+  | { type: 'form-answers'; answers: NewAnswer[]; details: NewDetail[] }
   /** #119, on a confirmation page: which of those are new ("Save N new answers?"). */
   | { type: 'new-answers' }
   /** #119, on a confirmation page: save these (by question; their text is the form's). */
-  | { type: 'save-answers'; questions: string[] }
+  | { type: 'save-answers'; questions: string[]; fields: FillInField[] }
   /** #119, on a confirmation page: Don't save (nothing waits any more). */
   | { type: 'forget-answers' };
 export type FillDataResponse = ApiResult<FillData> | null;
@@ -93,13 +94,28 @@ const fits = (value: unknown, max: number, question = false) =>
   value.length <= max * 2 &&
   (question ? cleanQuestion(value) : value).length <= max;
 
+/** #118: a profile detail a form gave (its field, a value the API checks again, as shown). */
+function isDetail(value: unknown): value is NewDetail {
+  if (typeof value !== 'object' || value === null) return false;
+  const detail = value as Record<string, unknown>;
+  return (
+    Object.keys(detail).length === 3 &&
+    (FILL_IN_FIELDS as readonly unknown[]).includes(detail.field) &&
+    (typeof detail.value === 'boolean' || fits(detail.value, 500)) &&
+    fits(detail.shown, 500)
+  );
+}
+
 export function isContentRequest(value: unknown): value is ContentRequest {
   if (typeof value !== 'object' || value === null) return false;
   const message = value as Record<string, unknown>;
   const keys = Object.keys(message).length;
   if (message.type === 'form-answers') {
     return (
-      keys === 2 &&
+      keys === 3 &&
+      Array.isArray(message.details) &&
+      message.details.length <= FILL_IN_FIELDS.length &&
+      message.details.every(isDetail) &&
       Array.isArray(message.answers) &&
       message.answers.length <= MAX_NEW_ANSWERS &&
       message.answers.every(
@@ -114,11 +130,14 @@ export function isContentRequest(value: unknown): value is ContentRequest {
   }
   if (message.type === 'save-answers') {
     return (
-      keys === 2 &&
+      keys === 3 &&
       Array.isArray(message.questions) &&
-      message.questions.length > 0 &&
+      Array.isArray(message.fields) &&
+      message.questions.length + message.fields.length > 0 &&
       message.questions.length <= MAX_NEW_ANSWERS &&
-      message.questions.every((question) => fits(question, QUESTION_MAX, true))
+      message.questions.every((question) => fits(question, QUESTION_MAX, true)) &&
+      message.fields.length <= FILL_IN_FIELDS.length &&
+      message.fields.every((field) => (FILL_IN_FIELDS as readonly unknown[]).includes(field))
     );
   }
   return typeof message.type === 'string' && CONTENT_TYPES.has(message.type) && keys === 1;

@@ -3,8 +3,10 @@ import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Api } from '../src/api.ts';
+import { profileDetailOf } from '../src/greenhouse/answers.ts';
 import { ConfirmPanel } from '../src/greenhouse/confirm.tsx';
-import { collectNewAnswers } from '../src/greenhouse/new-answers.ts';
+import type { NewDetail } from '../src/greenhouse/new-answers.ts';
+import { collectNewAnswers, collectProfileDetails } from '../src/greenhouse/new-answers.ts';
 import { NewAnswersSection } from '../src/greenhouse/new-answers-section.tsx';
 import { isContentRequest } from '../src/messages.ts';
 import { createNewAnswers, PENDING_MS } from '../src/new-answers.ts';
@@ -50,11 +52,15 @@ describe('the questions the person answered themselves, as the form is submitted
 describe('what a page may send about them (#119)', () => {
   it('takes only the shapes it expects', () => {
     expect(
-      isContentRequest({ type: 'form-answers', answers: [{ question: 'Q?', answer: 'A' }] }),
+      isContentRequest({
+        type: 'form-answers',
+        answers: [{ question: 'Q?', answer: 'A' }],
+        details: [],
+      }),
     ).toBe(true);
-    expect(isContentRequest({ type: 'form-answers', answers: [] })).toBe(true);
+    expect(isContentRequest({ type: 'form-answers', answers: [], details: [] })).toBe(true);
     expect(isContentRequest({ type: 'new-answers' })).toBe(true);
-    expect(isContentRequest({ type: 'save-answers', questions: ['Q?'] })).toBe(true);
+    expect(isContentRequest({ type: 'save-answers', questions: ['Q?'], fields: [] })).toBe(true);
     for (const value of [
       { type: 'form-answers', answers: [{ question: 'Q?', answer: 'A', extra: 1 }] },
       { type: 'form-answers', answers: [{ question: '', answer: 'A' }] },
@@ -63,8 +69,8 @@ describe('what a page may send about them (#119)', () => {
         type: 'form-answers',
         answers: Array.from({ length: 51 }, () => ({ question: 'Q', answer: 'A' })),
       },
-      { type: 'save-answers', questions: [] },
-      { type: 'save-answers', questions: [7] },
+      { type: 'save-answers', questions: [], fields: [] },
+      { type: 'save-answers', questions: [7], fields: [] },
       { type: 'new-answers', extra: 1 },
       { type: 'fill-data', extra: 1 },
     ]) {
@@ -103,7 +109,11 @@ describe('kept for the confirmation page, then saved (#119)', () => {
   it('offers only those not saved yet, and saves the chosen ones as the form gave them', async () => {
     const { answers, answer, store } = setup([{ question: 'FAVOURITE LANGUAGE' }]);
     await answers.keep(posting, form1);
-    expect(await answers.read(posting)).toEqual({ state: 'ready', answers: [form1[1]] });
+    expect(await answers.read(posting)).toEqual({
+      state: 'ready',
+      answers: [form1[1]],
+      details: [],
+    });
     expect(
       await answers.save(posting, ['Your proudest project?', 'Something it never kept']),
     ).toEqual({
@@ -157,6 +167,7 @@ describe('kept for the confirmation page, then saved (#119)', () => {
 describe('Save N new answers, on the confirmation page (#119)', () => {
   const ready = {
     state: 'ready' as const,
+    details: [],
     answers: [
       { question: 'Favourite language?', answer: 'TypeScript' },
       { question: 'Your proudest project?', answer: 'A crawler' },
@@ -170,7 +181,7 @@ describe('Save N new answers, on the confirmation page (#119)', () => {
     fireEvent.click(screen.getByRole('checkbox', { name: /Your proudest project\?/ }));
     fireEvent.click(screen.getByRole('button', { name: 'Save 1 answer' }));
     expect(await screen.findByText('Saved 1 answer to your profile.')).toBeTruthy();
-    expect(save).toHaveBeenCalledWith(['Favourite language?']);
+    expect(save).toHaveBeenCalledWith(['Favourite language?'], []);
   });
 
   it('says why it can’t tell which are new, and asks again on Try again', async () => {
@@ -223,6 +234,7 @@ describe('Mark as applied and Save answers together (#119)', () => {
         answers={{
           read: async () => ({
             state: 'ready',
+            details: [],
             answers: [{ question: 'Favourite language?', answer: 'TS' }],
           }),
           save: async () => null,
@@ -258,6 +270,7 @@ describe('Mark as applied and Save answers together (#119)', () => {
 describe('what a save says, and Don’t save (#119)', () => {
   const ready = {
     state: 'ready' as const,
+    details: [],
     answers: [
       { question: 'A?', answer: '1' },
       { question: 'B?', answer: '2' },
@@ -342,7 +355,11 @@ describe('what a save says, and Don’t save (#119)', () => {
         read={async () => ({ state: 'ask', title: 'SRE', companyName: 'Acme' })}
         record={async () => null}
         answers={{
-          read: async () => ({ state: 'ready', answers: [{ question: 'A?', answer: '1' }] }),
+          read: async () => ({
+            state: 'ready',
+            answers: [{ question: 'A?', answer: '1' }],
+            details: [],
+          }),
           save: async () => null,
           trusted: () => true,
         }}
@@ -353,5 +370,189 @@ describe('what a save says, and Don’t save (#119)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Not now' }));
     fireEvent.click(screen.getByRole('button', { name: 'Don’t save' }));
     expect(await screen.findByRole('button', { name: 'JobDeputy' })).toBeTruthy();
+  });
+});
+
+describe('profile details from a form (#118)', () => {
+  const q = (id: string, label: string, kind: 'text' | 'choice' = 'text') => ({ id, label, kind });
+
+  it('reads only what maps exactly to a profile detail', () => {
+    expect(
+      profileDetailOf(q('question_1', 'LinkedIn Profile'), 'https://www.linkedin.com/in/sam'),
+    ).toEqual({
+      field: 'links.linkedin',
+      value: 'https://www.linkedin.com/in/sam',
+    });
+    expect(
+      profileDetailOf(q('question_1', 'LinkedIn Profile'), 'http://linkedin.com/in/sam'),
+    ).toBeNull();
+    expect(profileDetailOf(q('question_2', 'Preferred first name'), ' Sammy ')).toEqual({
+      field: 'preferredName',
+      value: 'Sammy',
+    });
+    expect(profileDetailOf(q('question_3', 'Are you willing to relocate?'), 'Yes.')).toEqual({
+      field: 'willingToRelocate',
+      value: true,
+    });
+    expect(
+      profileDetailOf(q('question_3', 'Are you willing to relocate?'), 'Yes, to Austin'),
+    ).toBeNull();
+    expect(profileDetailOf(q('gender', 'Gender', 'choice'), 'Female')).toEqual({
+      field: 'voluntary.gender',
+      value: 'female',
+    });
+    expect(profileDetailOf(q('gender', 'Gender', 'choice'), 'I don’t wish to answer')).toBeNull();
+    expect(profileDetailOf(q('first_name', 'First Name'), 'Sam')).toBeNull();
+    expect(
+      profileDetailOf(q('question_4', 'What are your salary expectations?'), '$150k'),
+    ).toBeNull();
+  });
+
+  it('collects them from the form as it is sent, each once', () => {
+    const details = collectProfileDetails(
+      form(`
+        <label for="question_201">LinkedIn Profile</label><input id="question_201" value="https://www.linkedin.com/in/sam">
+        <label for="question_202">LinkedIn URL</label><input id="question_202" value="https://www.linkedin.com/in/other">
+        <label for="question_203">Your pronouns</label><input id="question_203" value="they/them">
+        <label for="question_204">Favourite language?</label><input id="question_204" value="TS">
+      `),
+    );
+    expect(details).toEqual([
+      {
+        field: 'links.linkedin',
+        value: 'https://www.linkedin.com/in/sam',
+        shown: 'https://www.linkedin.com/in/sam',
+      },
+      { field: 'pronouns', value: 'they/them', shown: 'they/them' },
+    ]);
+  });
+
+  function withProfile(bodies: Record<string, unknown>) {
+    const store = new Map<string, unknown>();
+    const get = vi.fn(async (path: string) =>
+      path in bodies
+        ? { ok: true as const, body: bodies[path] }
+        : { ok: false as const, reason: 'failed' },
+    );
+    const answer = vi.fn(async (path: string, body: unknown) => ({
+      ok: true as const,
+      body: {
+        status: 200,
+        body:
+          path === '/me/profile/fill-ins'
+            ? {
+                saved: ['links.github', 'voluntary.gender'],
+                kept: [],
+                needsProfile: [],
+                failed: [],
+              }
+            : body,
+      },
+    }));
+    const answers = createNewAnswers({
+      api: { get, answer } as unknown as Api,
+      now: () => 1,
+      store: {
+        get: async (key) => store.get(key),
+        keys: async () => [...store.keys()],
+        set: async (key, value) => void store.set(key, value),
+        remove: async (key) => void store.delete(key),
+      },
+    });
+    return { answers, answer };
+  }
+
+  const details = [
+    {
+      field: 'links.linkedin' as const,
+      value: 'https://www.linkedin.com/in/new',
+      shown: 'https://www.linkedin.com/in/new',
+    },
+    {
+      field: 'links.github' as const,
+      value: 'https://github.com/sam',
+      shown: 'https://github.com/sam',
+    },
+    { field: 'pronouns' as const, value: 'they/them', shown: 'they/them' },
+    { field: 'voluntary.gender' as const, value: 'female', shown: 'Female' },
+  ];
+
+  it('offers only the details the profile has none of, then saves the chosen ones', async () => {
+    const { answers, answer } = withProfile({
+      '/me/questions': { version: 0, entries: [] },
+      '/me/profile': {
+        version: 2,
+        links: { linkedin: 'https://www.linkedin.com/in/sam', other: [] },
+      },
+      '/me/applicant': { version: 1, pronouns: 'she/her' },
+      '/me/voluntary': { version: 0, gender: 'decline' },
+    });
+    await answers.keep(posting, [], details);
+    expect(await answers.read(posting)).toEqual({
+      state: 'ready',
+      answers: [],
+      details: [details[1], details[3]],
+    });
+    expect(await answers.save(posting, [], ['links.github', 'voluntary.gender'])).toEqual({
+      state: 'saved',
+      saved: 2,
+    });
+    expect(answer).toHaveBeenCalledWith(
+      '/me/profile/fill-ins',
+      { links: { github: 'https://github.com/sam' }, voluntary: { gender: 'female' } },
+      'POST',
+    );
+  });
+
+  it('offers no profile details before a profile is saved, nor any it can’t read', async () => {
+    const { answers } = withProfile({ '/me/profile': { version: 0 } });
+    await answers.keep(posting, [], details);
+    expect(await answers.read(posting)).toEqual({ state: 'none' });
+  });
+
+  it('lists them under Your profile, self-ID unticked, and saves the ticked fields', async () => {
+    const save = vi.fn(async () => ({ state: 'saved' as const, saved: 1 }));
+    render(
+      <NewAnswersSection
+        trusted={() => true}
+        read={async () => ({
+          state: 'ready',
+          answers: [{ question: 'Favourite language?', answer: 'TS' }],
+          details: [details[1] as NewDetail, details[3] as NewDetail],
+        })}
+        save={save}
+      />,
+    );
+    expect(await screen.findByText('Save 3 new answers to your profile?')).toBeTruthy();
+    expect(screen.getByText('Your profile')).toBeTruthy();
+    expect((screen.getByRole('checkbox', { name: /Gender/ }) as HTMLInputElement).checked).toBe(
+      false,
+    );
+    expect(
+      screen.getByText('Self-identification is saved, encrypted, only if you tick it.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Save 2 answers' }));
+    await screen.findByText('Saved 1 answer to your profile.');
+    expect(save).toHaveBeenCalledWith(['Favourite language?'], ['links.github']);
+  });
+
+  it('takes details only as fields it knows, with values it can check', () => {
+    const ok = { field: 'pronouns', value: 'they/them', shown: 'they/them' };
+    expect(isContentRequest({ type: 'form-answers', answers: [], details: [ok] })).toBe(true);
+    for (const detail of [
+      { ...ok, field: 'email' },
+      { ...ok, value: 7 },
+      { ...ok, extra: 1 },
+    ]) {
+      expect(isContentRequest({ type: 'form-answers', answers: [], details: [detail] })).toBe(
+        false,
+      );
+    }
+    expect(isContentRequest({ type: 'save-answers', questions: [], fields: ['email'] })).toBe(
+      false,
+    );
+    expect(isContentRequest({ type: 'save-answers', questions: [], fields: ['pronouns'] })).toBe(
+      true,
+    );
   });
 });

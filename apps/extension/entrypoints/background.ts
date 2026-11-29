@@ -164,7 +164,7 @@ export default defineBackground(() => {
           message.type === 'new-answers'
             ? newAnswers.read(confirmed)
             : message.type === 'save-answers'
-              ? newAnswers.save(confirmed, message.questions)
+              ? newAnswers.save(confirmed, message.questions, message.fields)
               : message.type === 'forget-answers'
                 ? newAnswers.forget(confirmed)
                 : (message.type === 'application' ? readApplication : recordApplication)(
@@ -181,7 +181,10 @@ export default defineBackground(() => {
     // #119: the form is being submitted: the person's own answers wait for its confirmation.
     if (message.type === 'form-answers') {
       if (!newAnswers) sendResponse(false);
-      else newAnswers.keep(posting, message.answers).then(sendResponse, () => sendResponse(false));
+      else
+        newAnswers
+          .keep(posting, message.answers, message.details)
+          .then(sendResponse, () => sendResponse(false));
       return true;
     }
     if (message.type === 'auto-fill') {
