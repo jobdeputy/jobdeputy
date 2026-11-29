@@ -353,10 +353,10 @@ async function matches(userId: string, deps: JobsDeps) {
     for (const { rank, job } of places) {
       if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
         const until = cooling(job);
-        rows.push({
-          rank,
-          view: { ...jobSummary(job), ...(until ? { coolingDownUntil: until } : {}) },
-        });
+        const view = { ...jobSummary(job), ...(until ? { coolingDownUntil: until } : {}) };
+        // #170: ranked by the score shown (capped by the ATS match), not the AI's own.
+        const shown = view.relevance?.score;
+        rows.push({ rank: shown === undefined ? rank : { ...rank, s: shown }, view });
       }
     }
   }

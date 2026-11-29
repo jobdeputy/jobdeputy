@@ -518,6 +518,35 @@ describe('GET /me/matches (#52)', () => {
     expect(r.truncated).toBe(false);
   });
 
+  it('#170: ranks by the fit shown, capped by the ATS match', async () => {
+    const scored = (score: number) => ({
+      score,
+      reasons: [],
+      model: 'm',
+      promptVersion: 'relevance@v2',
+      inputsHash: 'h'.repeat(32),
+      scoredAt: recent,
+    });
+    const low = {
+      resumeDocumentId: 'R'.repeat(26),
+      score: 4,
+      base: 4,
+      missing: ['PyTorch'],
+      version: MATCH_SCORE_VERSION,
+      scoredAt: recent,
+    };
+    // C (95) has a 4% match: shown as 49, below A (90), B (70) and E (50).
+    const r = await call(
+      stored({
+        a: { relevance: scored(90) },
+        b: { relevance: scored(70) },
+        c: { relevance: scored(95), match: low },
+        e: { relevance: scored(50) },
+      }),
+    );
+    expect(r.titles).toEqual(['A', 'B', 'E', 'C', 'D']);
+  });
+
   it("gives each job its tailored résumé's score, only when made by today's score code (#51)", async () => {
     const match = (version: number) => ({
       resumeDocumentId: 'R'.repeat(26),

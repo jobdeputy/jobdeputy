@@ -1,4 +1,5 @@
 import { JOB_STAGES, type JobStage } from '@jobdeputy/shared/applications';
+import { FIT_GOOD, FIT_STRONG } from '@jobdeputy/shared/fit';
 import { keepPreviousData, useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
 
@@ -60,8 +61,8 @@ export type Fit = 'strong' | 'good' | 'stretch' | 'unscored';
 export function fitOf(job: Pick<JobSummary, 'relevance'>): Fit {
   const score = job.relevance?.score;
   if (score === undefined) return 'unscored';
-  if (score >= 70) return 'strong';
-  if (score >= 50) return 'good';
+  if (score >= FIT_STRONG) return 'strong';
+  if (score >= FIT_GOOD) return 'good';
   return 'stretch';
 }
 
