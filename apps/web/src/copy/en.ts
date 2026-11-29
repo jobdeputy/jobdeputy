@@ -1010,6 +1010,8 @@ export const en = {
       'Connect Claude, then ask it to find jobs, tailor your résumé and track your applications. It asks you before each change, and never takes your AI key.',
     loading: 'Loading how to connect',
     unavailable: 'Connecting an assistant isn’t available here yet.',
+    loadFailed: 'How to connect didn’t load.',
+    retry: 'Try again',
     copy: 'Copy',
     copied: 'Copied',
     copyFailed: 'Your browser didn’t allow copying. Select the text and copy it instead.',

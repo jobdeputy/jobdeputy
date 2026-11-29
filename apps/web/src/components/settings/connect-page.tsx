@@ -1,15 +1,18 @@
 import { MCP_CALLBACK_PORT } from '@jobdeputy/shared/mcp';
 import { useQuery } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useEffect, useId, useRef, useState } from 'react';
 import { ChatIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
-import { useSaying } from '@/components/setup/parts.tsx';
+import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { type McpConnect, readMcpConnect } from '@/lib/config.ts';
 import { cn } from '@/lib/utils.ts';
+
+/** How long a Copy button says Copied. */
+const COPIED_FOR_MS = 2000;
 
 /** Claude Code's one command: the server, its client ID, and the fixed port it signs in back to. */
 export function claudeCodeCommand({ url, clientId }: McpConnect): string {
@@ -39,7 +42,15 @@ export function ConnectPage({
         query={values}
         skeleton={{ kind: 'block', rows: 3 }}
         label={text.loading}
-        error={<p className="m-0 text-sm text-muted-foreground">{text.unavailable}</p>}
+        error={
+          <LoadFailed
+            error={values.error}
+            message={text.loadFailed}
+            retry={text.retry}
+            onRetry={() => values.refetch()}
+            retrying={values.isFetching}
+          />
+        }
       >
         {(connect) =>
           connect ? (
@@ -156,14 +167,20 @@ function Value({
 }) {
   const text = copy.connectPage;
   const [state, setState] = useState<'idle' | 'copied' | 'failed'>('idle');
+  // "Copied" for a moment, so a later Copy shows again that it worked.
+  const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
+  useEffect(() => () => clearTimeout(back.current), []);
   async function copyValue() {
+    clearTimeout(back.current);
     try {
       if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
       await navigator.clipboard.writeText(value);
       setState('copied');
       say(fill(text.copiedWhat, { what: label }));
+      back.current = setTimeout(() => setState('idle'), COPIED_FOR_MS);
     } catch {
       setState('failed');
+      say(text.copyFailed);
     }
   }
   const id = useId();
@@ -183,7 +200,7 @@ function Value({
             readOnly
             value={value}
             // As many lines as it needs where field-sizing is supported; else these.
-            rows={value.length > 60 ? 3 : 1}
+            rows={Math.max(1, Math.ceil(value.length / 30))}
             spellCheck={false}
             onFocus={(event) => event.currentTarget.select()}
             className={cn(box, '[field-sizing:content]')}
@@ -204,7 +221,9 @@ function Value({
         </Button>
       </div>
       {state === 'failed' && (
-        <p className="m-0 text-[0.8125rem] font-[650] text-danger-ink">{text.copyFailed}</p>
+        <p role="alert" className="m-0 text-[0.8125rem] font-[650] text-danger-ink">
+          {text.copyFailed}
+        </p>
       )}
     </div>
   );

@@ -64,12 +64,24 @@ export async function readConfig(): Promise<Config | null> {
             ),
           }
         : {}),
+      ...(mcpOf(config.mcp) ?? {}),
     };
   }
   // The deploy writes the config whole, so anything else is not ours: the app's own page means
   // there is none here; another answer came from something on the way.
   if (body.includes(APP_PAGE_MARK)) return null;
   throw new AuthError('offline');
+}
+
+/** #122: the config's MCP values, only when whole: an https address and a client ID. */
+function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
+  const { url, clientId } = (value ?? {}) as { url?: unknown; clientId?: unknown };
+  if (typeof url !== 'string' || typeof clientId !== 'string' || !clientId) return undefined;
+  try {
+    return new URL(url).protocol === 'https:' ? { mcp: { url, clientId } } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseJson(text: string): unknown {
