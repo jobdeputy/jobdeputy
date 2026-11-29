@@ -87,6 +87,7 @@ export const copy = {
       questions: 'Couldn’t read all your own questions, so some are left for you.',
       resume: 'Couldn’t get your résumé, so none is attached.',
       'cover-letter': 'Couldn’t get your cover letter, so none is attached.',
+      education: 'Couldn’t read your résumé’s education, so those rows are left for you.',
     },
     review: 'Check every answer, then click Submit yourself.',
     signedOut: 'Sign in from the JobDeputy button in your toolbar, then fill again.',

@@ -48,7 +48,7 @@ sequenceDiagram
     Note over W: invalid_grant: signed out (the person remembered for "Continue as")
   end
   W->>A: GET /me/profile, /me/documents, /me/applicant (Bearer, the API's host permission: no CORS)
-  Note over A: extension tokens reach only EXTENSION_API_ROUTES, reads only:<br/>these three, and (#54 PR C) /me/voluntary, /me/documents/{id},<br/>/me/tailorings(+/{id}), /me/cover-letters(+/{id}) for the filler;<br/>(#54 PR D) GET /me/jobs/{id} and its one write, PUT /me/jobs/{id}/stage,<br/>which takes only {stage: applied, from: new} from it (else 403 extension-stage);<br/>(#119) GET /me/questions and its add-only write, POST /me/questions/answers;<br/>(#118) POST /me/profile/fill-ins, add-only (only where the profile has none);<br/>every other route asks for the web scope (403)
+  Note over A: extension tokens reach only EXTENSION_API_ROUTES, reads only:<br/>these three, and (#54 PR C) /me/voluntary, /me/documents/{id},<br/>/me/tailorings(+/{id}), /me/cover-letters(+/{id}) for the filler;<br/>(#54 PR D) GET /me/jobs/{id} and its one write, PUT /me/jobs/{id}/stage,<br/>which takes only {stage: applied, from: new} from it (else 403 extension-stage);<br/>(#119) GET /me/questions and its add-only write, POST /me/questions/answers;<br/>(#118) POST /me/profile/fill-ins, add-only (only where the profile has none);<br/>(#159) GET /me/documents/{id}/education, the default résumé's education entries only;<br/>every other route asks for the web scope (403)
   A-->>W: 200, or 401: refresh once and try again; 401 again: signed out
   W-->>P: details and application answers saved ("3 of 10", read as the filler reads them;<br/>ready once name and email / work authorization are there), a ready résumé
 ```
@@ -65,7 +65,7 @@ sequenceDiagram
   participant F as Documents origin (S3)
   C->>W: fill-data (a message)
   Note over W: answered only for a tab of ours on job-boards.greenhouse.io;<br/>the posting comes from Chrome's address for the sender (the tab's in the top frame,<br/>which follows the board's in-page navigation; the frame's in an embed):<br/>companyKey greenhouse:<board>, jobId = sha256("ats:greenhouse:<board>:<id>")[0:32]
-  W->>A: GET /me/profile, /me/applicant, /me/voluntary, /me/questions (#119),<br/>/me/tailorings?companyKey, /me/cover-letters?jobId, /me/documents
+  W->>A: GET /me/profile, /me/applicant, /me/voluntary, /me/questions (#119),<br/>/me/tailorings?companyKey, /me/cover-letters?jobId, /me/documents,<br/>then (#159) /me/documents/{default}/education
   W->>A: GET the newest ready tailored résumé (else the default résumé's document) and letter
   A-->>W: 5-minute download links
   W->>F: GET each link (only this origin, the manifest's host; at most 10 MB; no cookies)

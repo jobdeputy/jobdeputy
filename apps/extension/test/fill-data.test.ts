@@ -73,6 +73,16 @@ function routes(overrides: Record<string, ApiResult<unknown>> = {}) {
       ],
     }),
     '/me/documents/d-default': ok({ downloadUrl: 'https://files.test/d-default' }),
+    '/me/documents/d-default/education': ok({
+      education: [
+        {
+          school: 'University of Texas at Dallas',
+          degree: 'Master of Science',
+          field: 'Computer Science',
+        },
+        { school: 'Osmania University' },
+      ],
+    }),
     ...overrides,
   };
   const get = vi.fn(
@@ -124,6 +134,15 @@ describe('readFillData (#54 PR C)', () => {
           from: 'tailored',
         },
         coverLetter: { name: 'l-1.pdf', type: 'application/pdf', base64: 'https://files.test/l-1' },
+        // #159: the default résumé's education, even with a tailored résumé attached.
+        education: [
+          {
+            school: 'University of Texas at Dallas',
+            degree: 'Master of Science',
+            field: 'Computer Science',
+          },
+          { school: 'Osmania University' },
+        ],
         unread: [],
       },
     });
@@ -298,13 +317,22 @@ describe('readFillData (#54 PR C)', () => {
     });
   });
 
+  it('says when the résumé’s education couldn’t be read, and leaves the rows (#159)', async () => {
+    const { api } = routes({
+      '/me/documents/d-default/education': { ok: false, reason: 'failed' },
+    });
+    const result = await readFillData(api, fakeFiles().files, posting);
+    expect(result.ok && result.body.education).toEqual([]);
+    expect(result.ok && result.body.unread).toContain('education');
+  });
+
   it('calls only routes the API lets extension tokens reach (EXTENSION_API_ROUTES)', async () => {
     const { api, get } = routes();
     await readFillData(api, fakeFiles().files, posting);
     const called = get.mock.calls.map(([path]) =>
       `GET ${path.split('?')[0]}`.replace(
-        /^(GET \/me\/(?:documents|tailorings|cover-letters))\/[^/]+$/,
-        '$1/{documentId}',
+        /^(GET \/me\/(?:documents|tailorings|cover-letters))\/[^/]+(\/education)?$/,
+        '$1/{documentId}$2',
       ),
     );
     expect(called.length).toBeGreaterThan(0);
