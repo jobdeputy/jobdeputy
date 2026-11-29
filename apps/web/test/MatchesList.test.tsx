@@ -17,6 +17,8 @@ function stayHere(event: MouseEvent) {
 }
 
 beforeEach(() => {
+  // #121: an open job is in the address; each test starts on Matches with none open.
+  window.history.replaceState(null, '', '/matches');
   document.addEventListener('click', stayHere, true);
   document.addEventListener('auxclick', stayHere, true);
 });
@@ -30,26 +32,19 @@ afterEach(() => {
 
 type FakeApi = ReturnType<typeof createFakeApi>;
 
-/** A screen as wide as `wide` says (Tailwind's xl: list and preview side by side). */
-function screenWide(wide: boolean) {
-  vi.stubGlobal(
-    'matchMedia',
-    (query: string) =>
-      ({
-        matches: wide && query === '(min-width: 80rem)',
-        media: query,
-        addEventListener: () => {},
-        removeEventListener: () => {},
-      }) as unknown as MediaQueryList,
-  );
-}
-
 /** Matches after one finished crawl of `url` (Acme's board: its three jobs). */
 async function renderList(
   api: FakeApi = createFakeApi({ delay: 0, crawlMs: 0 }),
   url = 'https://boards.greenhouse.io/acme',
 ) {
   await api.request('POST', '/me/crawls', { url });
+  renderMatches(api);
+  await screen.findByRole('button', { name: 'Staff Software Engineer, Payments' });
+  return api;
+}
+
+/** Matches as `api` has it, at the address the test set. */
+function renderMatches(api: FakeApi) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
@@ -58,11 +53,14 @@ async function renderList(
       </ApiContext.Provider>
     </QueryClientProvider>,
   );
-  await screen.findByRole('button', { name: 'Staff Software Engineer, Payments' });
-  return api;
 }
 
 const openJob = (title: string) => fireEvent.click(screen.getByRole('button', { name: title }));
+/** Closes the open job's sheet (#121: its address goes Back to Matches'), once it's gone. */
+async function closeJob() {
+  fireEvent.click(preview().getByRole('button', { name: /Close/ }));
+  await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+}
 const preview = () => within(screen.getByRole('region', { name: 'Senior Backend Engineer' }));
 /** Applying's alert in the open pane (not the résumé's, #51 PR C, or the letter's, PR D3). */
 function applyAlert() {
@@ -78,10 +76,13 @@ function applyAlert() {
 }
 
 describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
-  it('opens beside the list on a wide screen: the job, its fit and score, why, and the posting', async () => {
-    screenWide(true);
+  it('opens in a sheet at its own address: the job, its fit and score, why, and the posting', async () => {
     await renderList();
+    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
     openJob('Senior Backend Engineer');
+    // #121: over the table, named by the job, at the job's own address.
+    expect(screen.getByRole('dialog', { name: 'Senior Backend Engineer' })).toBeTruthy();
+    expect(window.location.pathname).toMatch(/^\/matches\/[^/]+$/);
     const pane = preview();
     // Its title takes the focus, so the change is read out.
     expect(document.activeElement).toBe(
@@ -101,22 +102,20 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(link.getAttribute('href')).toBe('https://boards.greenhouse.io/acme/jobs/1');
     expect(link.getAttribute('target')).toBe('_blank');
     expect(link.getAttribute('rel')).toBe('noopener noreferrer');
-    // The table stays, the open job's row marked.
-    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
+    // The table stays under it (hidden from the reader while the sheet is open), its row marked.
     expect(row.getAttribute('aria-expanded')).toBe('true');
     expect(row.closest('tr')?.hasAttribute('data-open')).toBe(true);
-    // Close: the preview goes, and the focus goes back to its row.
-    fireEvent.click(pane.getByRole('button', { name: 'Close' }));
-    expect(screen.queryByRole('region', { name: 'Senior Backend Engineer' })).toBeNull();
+    // Close: the sheet goes, Back to Matches' address, and the focus goes back to its row.
+    await closeJob();
+    expect(window.location.pathname).toBe('/matches');
     await waitFor(() => expect(document.activeElement).toBe(row));
     expect(row.getAttribute('aria-expanded')).toBe('false');
   });
 
-  it('is a view of its own on a narrower screen, with a way back to the list', async () => {
-    screenWide(false);
+  it('has a way back to the list (the sheet fills a phone), and the table is not read meanwhile', async () => {
     await renderList();
     openJob('Senior Backend Engineer');
-    // The table waits behind it (hidden, so it is neither seen nor read).
+    // The table waits behind it, hidden from the reader.
     expect(screen.queryByRole('table')).toBeNull();
     fireEvent.click(preview().getByRole('button', { name: /Back to Matches/ }));
     expect(await screen.findByRole('table', { name: 'Your matches' })).toBeTruthy();
@@ -128,7 +127,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('says when the board shared no text, and when the AI gave no reasons', async () => {
-    screenWide(true);
     await renderList(undefined, 'https://no-ai.example.com/careers');
     openJob('Staff Software Engineer, Payments');
     const pane = within(screen.getByRole('region', { name: 'Staff Software Engineer, Payments' }));
@@ -144,7 +142,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('says when the posting did not load, and reads it again', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     const spy = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -158,19 +155,22 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     expect(await preview().findByText(/Design and run TypeScript services on AWS/)).toBeTruthy();
   });
 
-  it('closes again when the open job’s row is pressed (the row toggles)', async () => {
-    screenWide(true);
+  it('closes on Escape, and on the browser’s Back (#121)', async () => {
     await renderList();
-    openJob('Senior Backend Engineer');
     const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
-    fireEvent.click(row);
-    expect(screen.queryByRole('region', { name: 'Senior Backend Engineer' })).toBeNull();
+    openJob('Senior Backend Engineer');
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.pathname).toBe('/matches');
     expect(row.getAttribute('aria-expanded')).toBe('false');
     await waitFor(() => expect(document.activeElement).toBe(row));
+    openJob('Senior Backend Engineer');
+    act(() => window.history.back());
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(window.location.pathname).toBe('/matches');
   });
 
   it('does not read a posting the board shared no text for', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = vi.spyOn(api, 'request');
     openJob('Staff Software Engineer, Payments');
@@ -183,7 +183,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('keeps the list’s copy of the job (read again when a crawl ends); the read adds the text', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -213,7 +212,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   }
 
   it('reads a posting time where the reader is (8 pm in New York is that day there)', async () => {
-    screenWide(true);
     // The tests run in New York (vite.config.ts): 01:00 UTC on the 4th is 8 pm on the 3rd.
     await renderList(
       listWith((job) => {
@@ -225,7 +223,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('says when the AI scored a job without giving its reasons', async () => {
-    screenWide(true);
     await renderList(
       listWith((job) => {
         job.relevance = { score: 82, reasons: [] };
@@ -237,7 +234,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('reads a date-only posting date as the day it was posted, wherever the reader is', async () => {
-    screenWide(true);
     await renderList(
       listWith((job) => {
         job.postedAt = '2026-11-03T00:00:00.000Z';
@@ -248,7 +244,6 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('says a job taken down since is gone, with nothing to try again', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -261,9 +256,9 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
   });
 
   it('shows another job when its row is pressed, its title taking the focus', async () => {
-    screenWide(true);
     await renderList();
     openJob('Senior Backend Engineer');
+    await closeJob();
     openJob('Platform Engineer, Developer Experience');
     expect(screen.queryByRole('region', { name: 'Senior Backend Engineer' })).toBeNull();
     const pane = within(
@@ -271,6 +266,91 @@ describe('a job’s pane (#49 PR D, in Matches since #52 PR C)', () => {
     );
     expect(document.activeElement).toBe(pane.getByRole('heading', { level: 2 }));
     expect(pane.getByText('Good fit')).toBeTruthy();
+  });
+
+  it('goes Back once however many times it is closed before Back lands (#121 review)', async () => {
+    await renderList();
+    openJob('Senior Backend Engineer');
+    // A browser's Back lands later (popstate); here it doesn't land at all.
+    const back = vi.spyOn(window.history, 'back').mockImplementation(() => {});
+    fireEvent.click(preview().getByRole('button', { name: /Close/ }));
+    fireEvent.keyDown(screen.getByRole('dialog'), { key: 'Escape' });
+    fireEvent.click(preview().getByRole('button', { name: /Close/ }));
+    expect(back).toHaveBeenCalledTimes(1);
+    back.mockRestore();
+  });
+
+  it('closes a job reopened by Forward after it left, keeping the line and its Undo (#121 review)', async () => {
+    await renderList();
+    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
+    const path = `/matches/${row.getAttribute('data-job-id')}`;
+    openJob('Senior Backend Engineer');
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
+    await waitFor(() => expect(window.location.pathname).toBe('/matches'));
+    // Forward to the job's address: it is no longer in Matches.
+    act(() => {
+      window.history.pushState(null, '', path);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await waitFor(() => expect(window.location.pathname).toBe('/matches'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(screen.getByText(/^Marked as applied: Senior Backend Engineer/)).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeTruthy();
+    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
+  });
+
+  it('says a job left even after its Undo, once reopened by Forward (#121 review round 3)', async () => {
+    const api = await renderList();
+    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
+    const jobId = row.getAttribute('data-job-id');
+    openJob('Senior Backend Engineer');
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    await screen.findByText(/^Marked as applied: Senior Backend Engineer/);
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }));
+    await screen.findByText(/is back in Matches\.$/);
+    // Forward to it: open again, and the line about it put away.
+    act(() => {
+      window.history.pushState(null, '', `/matches/${jobId}`);
+      window.dispatchEvent(new PopStateEvent('popstate'));
+    });
+    await screen.findByRole('dialog', { name: 'Senior Backend Engineer' });
+    expect(screen.queryByText(/is back in Matches\.$/)).toBeNull();
+    // Applied in another tab; this tab's I applied fails (500), so Matches is read again
+    // without it: it leaves, saying why.
+    await api.request('PUT', `/me/jobs/${jobId}/stage`, { stage: 'applied', from: 'new' });
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      if (method === 'PUT') throw new ApiError('server', { status: 500 });
+      return request(method, path, body);
+    });
+    fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
+    fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
+    expect(await screen.findByText(/is no longer in Matches/)).toBeTruthy();
+    expect(screen.queryByRole('dialog')).toBeNull();
+  });
+
+  it('opens the job a link names (#121); a link to a job not in Matches shows Matches', async () => {
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    await renderList(api);
+    const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
+    const jobId = row.getAttribute('data-job-id');
+    cleanup();
+    window.history.replaceState(null, '', `/matches/${jobId}`);
+    renderMatches(api);
+    expect(await screen.findByRole('dialog', { name: 'Senior Backend Engineer' })).toBeTruthy();
+    // Arrived by the link: closing replaces the address (Back would leave the app).
+    await closeJob();
+    expect(window.location.pathname).toBe('/matches');
+    cleanup();
+    window.history.replaceState(null, '', '/matches/no-such-job');
+    renderMatches(api);
+    await waitFor(() => expect(window.location.pathname).toBe('/matches'));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    // Nothing to say: it never was open here.
+    expect(screen.queryByText(/is no longer in Matches/)).toBeNull();
   });
 });
 
@@ -287,7 +367,6 @@ describe('Matches’ table (#52 PR C)', () => {
       );
 
   it('lists each job: title, company, where, fit, résumé score and posted, best fit first', async () => {
-    screenWide(true);
     await renderList();
     expect(rowTexts()).toEqual([
       [
@@ -320,7 +399,6 @@ describe('Matches’ table (#52 PR C)', () => {
   });
 
   it('sorts by when a job was posted, newest first, a job with no date last', async () => {
-    screenWide(true);
     await renderList();
     fireEvent.click(screen.getByRole('button', { name: /^Posted/ }));
     expect(rowTexts().map((cells) => cells[5])).toEqual([
@@ -350,7 +428,6 @@ describe('Matches’ table (#52 PR C)', () => {
   });
 
   it('says a job is not scored yet when the AI has not scored it', async () => {
-    screenWide(true);
     await renderList(undefined, 'https://no-ai.example.com/careers');
     expect(screen.getAllByText('Not scored yet')).toHaveLength(3);
   });
@@ -396,7 +473,6 @@ describe('Matches’ table (#52 PR C)', () => {
   });
 
   it('says when it shows only the best of more matches than it can', async () => {
-    screenWide(true);
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -415,7 +491,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     request.mock.calls.filter(([method]) => method === 'PUT');
 
   it('opens the apply page, asks if you applied, and Not yet puts the question away', async () => {
-    screenWide(true);
     await renderList();
     openJob('Senior Backend Engineer');
     const manual = preview().getByRole('link', { name: /^Manual apply/ });
@@ -436,7 +511,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('opens the posting itself when the board has no apply page', async () => {
-    screenWide(true);
     await renderList();
     openJob('Platform Engineer, Developer Experience');
     const pane = within(
@@ -448,7 +522,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('shows Auto apply as unavailable for now, saying why', async () => {
-    screenWide(true);
     await renderList();
     openJob('Senior Backend Engineer');
     // This site has no extension to hand jobs to (the unit tests' default).
@@ -461,7 +534,9 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('I applied: marks it applied, it leaves Matches, and Undo brings it back', async () => {
-    screenWide(true);
+    // Search before Matches in the history: closing goes Back once, to Matches, not past it.
+    window.history.replaceState(null, '', '/search');
+    window.history.pushState(null, '', '/matches');
     const api = await renderList();
     const request = vi.spyOn(api, 'request');
     openJob('Senior Backend Engineer');
@@ -477,6 +552,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     expect(screen.queryByRole('region', { name: 'Senior Backend Engineer' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Senior Backend Engineer' })).toBeNull();
     expect(document.activeElement).toBe(said);
+    await waitFor(() => expect(window.location.pathname).toBe('/matches'));
     // Still out once the list is read again (the API has it applied).
     await waitFor(() =>
       expect(request.mock.calls.filter(([, path]) => path === '/me/matches').length).toBe(1),
@@ -490,7 +566,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('takes the job out at once, before the list is read again', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     // Once it is saved, the list's next read never answers.
@@ -512,7 +587,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('says when it did not save, keeping the question to try again', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     const spy = vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -539,7 +613,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('closes, saying why, when the job was applied to elsewhere meanwhile', async () => {
-    screenWide(true);
     const api = await renderList();
     openJob('Senior Backend Engineer');
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
@@ -558,7 +631,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('says when Undo did not work, keeping it to try again', async () => {
-    screenWide(true);
     const api = await renderList();
     openJob('Senior Backend Engineer');
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
@@ -577,7 +649,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('asks too when Manual apply is middle-clicked (a tab behind)', async () => {
-    screenWide(true);
     await renderList();
     openJob('Senior Backend Engineer');
     fireEvent(
@@ -590,7 +661,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('leaves another job opened meanwhile open, and its focus where it is', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     let release = () => {};
@@ -602,6 +672,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
     // Another job opened while the save is on its way.
+    await closeJob();
     openJob('Platform Engineer, Developer Experience');
     const other = screen.getByRole('region', { name: 'Platform Engineer, Developer Experience' });
     const title = within(other).getByRole('heading', { level: 2 });
@@ -616,7 +687,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('drops Undo when the job was changed elsewhere meanwhile, saying so', async () => {
-    screenWide(true);
     const api = await renderList();
     openJob('Senior Backend Engineer');
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
@@ -638,13 +708,11 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('names its section by its own heading', async () => {
-    screenWide(true);
     await renderList();
     expect(screen.getByRole('region', { name: 'Your matches' })).toBeTruthy();
   });
 
   it('keeps the job and the question after a write that collided (409 try-again)', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -659,7 +727,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('leaves the focus where it went when the pane was closed before the save ended', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     let release = () => {};
@@ -670,7 +737,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     openJob('Senior Backend Engineer');
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
-    fireEvent.click(preview().getByRole('button', { name: 'Close' }));
+    await closeJob();
     const elsewhere = screen.getByRole('button', { name: /^Posted/ });
     elsewhere.focus();
     release();
@@ -679,7 +746,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('says it on the line when the pane was closed before the save ended, and the focus went back to the row', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     let release = () => {};
@@ -690,7 +756,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     openJob('Senior Backend Engineer');
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
     fireEvent.click(preview().getByRole('button', { name: 'I applied' }));
-    fireEvent.click(preview().getByRole('button', { name: 'Close' }));
+    await closeJob();
     const row = screen.getByRole('button', { name: 'Senior Backend Engineer' });
     await waitFor(() => expect(document.activeElement).toBe(row));
     release();
@@ -699,7 +765,6 @@ describe('applying from the job’s pane (#52 PR C)', () => {
   });
 
   it('puts the job back at once on Undo, before the list is read again', async () => {
-    screenWide(true);
     const api = await renderList();
     openJob('Senior Backend Engineer');
     fireEvent.click(preview().getByRole('link', { name: /^Manual apply/ }));
@@ -749,7 +814,6 @@ describe('the company cooldown (#52 PR E)', () => {
   }
 
   it('says under the company until when, and Manual apply is unavailable, saying why', async () => {
-    screenWide(true);
     const api = await renderList(undefined, COOLING);
     const day = await untilDay(api);
     expect(day).toBeTruthy();
@@ -773,7 +837,6 @@ describe('the company cooldown (#52 PR E)', () => {
   });
 
   it('a company not cooling down says nothing of it', async () => {
-    screenWide(true);
     await renderList();
     expect(screen.queryByText(/^Cooling down until/)).toBeNull();
     openJob('Senior Backend Engineer');
@@ -781,7 +844,6 @@ describe('the company cooldown (#52 PR E)', () => {
   });
 
   it('I applied refused (the list was out of date): says why, and Manual apply turns off', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     let cooling = false;
@@ -820,7 +882,6 @@ describe('the company cooldown (#52 PR E)', () => {
   });
 
   it('says the refusal in the question while the list has not caught up', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -838,7 +899,6 @@ describe('the company cooldown (#52 PR E)', () => {
   });
 
   it('a cooldown already over says nothing, and applying is open', async () => {
-    screenWide(true);
     const api = createFakeApi({ delay: 0, crawlMs: 0 });
     coolingAll(api, () => new Date(Date.now() - 1000).toISOString());
     await renderList(api);
@@ -851,7 +911,6 @@ describe('the company cooldown (#52 PR E)', () => {
     // The page's clock, moved on by hand; real time still runs for everything else.
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      screenWide(true);
       const api = createFakeApi({ delay: 0, crawlMs: 0 });
       const ends = Date.now() + 60 * 60_000;
       coolingAll(api, () => new Date(ends).toISOString());
@@ -875,7 +934,6 @@ describe('the company cooldown (#52 PR E)', () => {
   });
 
   it('a failure stays said until Manual apply is pressed again', async () => {
-    screenWide(true);
     const api = await renderList();
     const request = api.request.bind(api);
     vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
@@ -893,7 +951,6 @@ describe('the company cooldown (#52 PR E)', () => {
   it('the refusal goes once the cooldown it was about has ended', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     try {
-      screenWide(true);
       const api = await renderList();
       const request = api.request.bind(api);
       let ends: number | undefined;

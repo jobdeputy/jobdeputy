@@ -20,6 +20,8 @@ function stayHere(event: MouseEvent) {
 let writeText: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
+  // #121: an open job is in the address; each test starts on Matches with none open.
+  window.history.replaceState(null, '', '/matches');
   pressed = [];
   savedAs = [];
   document.addEventListener('click', stayHere, true);
@@ -269,7 +271,8 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
     await section.findByText('Writing your cover letter…');
     // Closed mid-run (Back to Matches), and opened again once the run has ended.
-    fireEvent.click(screen.getByRole('button', { name: /^Close/ }));
+    fireEvent.click(screen.getByRole('button', { name: /Back to Matches/ }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
     clock.now += 2000;
     const again = await openSection();
     await again.findByRole('button', { name: 'Rewrite' });
@@ -367,7 +370,8 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     fireEvent.click(dialog.getByRole('button', { name: 'Download PDF of the cover letter' }));
     await waitFor(() => expect(pressed).toEqual([expect.stringMatching(/^data:application\/pdf/)]));
     fireEvent.click(dialog.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    // Only the job's own sheet (#121) is left open.
+    await waitFor(() => expect(screen.getAllByRole('dialog')).toHaveLength(1));
     await waitFor(() => expect(document.activeElement).toBe(open));
   });
 

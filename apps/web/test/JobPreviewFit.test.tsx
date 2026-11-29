@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { JobPreview } from '../src/components/jobs/job-preview.tsx';
+import { Sheet, SheetContent } from '../src/components/ui/sheet.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { ApiContext } from '../src/lib/api/index.ts';
 import type { JobSummary } from '../src/lib/api/jobs.ts';
@@ -25,7 +26,12 @@ function show(job: JobSummary) {
   render(
     <QueryClientProvider client={queries}>
       <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
-        <JobPreview summary={job} wide onClose={() => {}} />
+        {/* #121: the pane lives in its sheet (its title is the sheet's). */}
+        <Sheet open>
+          <SheetContent aria-labelledby="job-preview-title" aria-describedby={undefined}>
+            <JobPreview summary={job} onClose={() => {}} />
+          </SheetContent>
+        </Sheet>
       </ApiContext.Provider>
     </QueryClientProvider>,
   );

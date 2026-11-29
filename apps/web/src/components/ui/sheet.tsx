@@ -23,12 +23,19 @@ const SheetClose = SheetPrimitive.Close;
 
 function SheetContent({
   className,
+  overlayClassName,
   children,
   ...props
-}: React.ComponentProps<typeof SheetPrimitive.Content>) {
+}: React.ComponentProps<typeof SheetPrimitive.Content> & {
+  /** Tunes the page behind it (a job's sheet, #121, leaves the list readable). */
+  overlayClassName?: string;
+}) {
   return (
     <SheetPrimitive.Portal>
-      <SheetPrimitive.Overlay data-slot="sheet-overlay" className={SHEET_OVERLAY} />
+      <SheetPrimitive.Overlay
+        data-slot="sheet-overlay"
+        className={cn(SHEET_OVERLAY, overlayClassName)}
+      />
       <SheetPrimitive.Content
         data-slot="sheet-content"
         className={cn(SHEET_PANEL, className)}

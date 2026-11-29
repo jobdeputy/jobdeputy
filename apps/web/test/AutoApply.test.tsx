@@ -17,6 +17,8 @@ function stayHere(event: MouseEvent) {
 }
 
 beforeEach(() => {
+  // #121: an open job is in the address; each test starts on Matches with none open.
+  window.history.replaceState(null, '', '/matches');
   document.addEventListener('click', stayHere, true);
   vi.stubGlobal(
     'matchMedia',

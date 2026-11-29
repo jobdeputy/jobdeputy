@@ -22,12 +22,35 @@ export function usePath(): string {
   return path;
 }
 
-/** Goes to `path` (a new history entry, or `replace` the current one, for a redirect). */
-export function navigate(path: string, { replace = false }: { replace?: boolean } = {}): void {
+/** Marks a history entry the app made on top of the page it came from (see `leave`). */
+const STACKED = 'jobdeputy:stacked';
+
+/**
+ * Goes to `path` (a new history entry, or `replace` the current one, for a redirect). `stacked`
+ * marks the new entry as opened over the current page (a job's sheet, #121), so `leave` can go
+ * Back to it.
+ */
+export function navigate(
+  path: string,
+  { replace = false, stacked = false }: { replace?: boolean; stacked?: boolean } = {},
+): void {
   if (window.location.pathname === path) return;
-  if (replace) window.history.replaceState(null, '', path);
-  else window.history.pushState(null, '', path);
+  const state = stacked ? { [STACKED]: true } : null;
+  if (replace) window.history.replaceState(state, '', path);
+  else window.history.pushState(state, '', path);
   window.dispatchEvent(new Event(CHANGE));
+}
+
+/**
+ * Leaves the current address for `path`, the page under it: Back, when the app opened it over
+ * that page (so Back and Forward stay as the person made them), else a replace (arrived by a
+ * link: Back would leave the app).
+ */
+export function leave(path: string): void {
+  if (window.location.pathname === path) return;
+  const state: unknown = window.history.state;
+  if (typeof state === 'object' && state !== null && STACKED in state) window.history.back();
+  else navigate(path, { replace: true });
 }
 
 /**

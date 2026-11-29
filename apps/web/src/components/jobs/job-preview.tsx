@@ -1,10 +1,10 @@
 import { type ReactNode, useEffect, useRef } from 'react';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { postedDay, whereText } from '@/components/jobs/job-text.ts';
-import { CARD_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button, buttonVariants } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
+import { SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError } from '@/lib/api/index.ts';
 import { companyName, fitOf, type Job, type JobSummary, useJob } from '@/lib/api/jobs.ts';
@@ -13,23 +13,19 @@ import { cn } from '@/lib/utils.ts';
 const text = copy.jobsPage.preview;
 
 /**
- * The job open beside the list (#49 PR D, the prototype's preview pane): what it is, its fit and
- * score, what can be done with it (`actions`: in Matches, applying, #52), why it fits (the AI's
- * reasons), then the posting's own text, read when it opens. Beside
- * the list on a wide screen; on a narrower one it is a view of its own, with a way back. Its
- * title takes the focus when it opens, so the change is announced; closing hands the focus back
- * (the caller's job, to the row that opened it).
+ * The job open (#49 PR D, the prototype's preview pane), inside its sheet (#121: the caller's
+ * Sheet, which names it by this title): what it is, its fit and score, what can be done with it
+ * (`actions`: in Matches, applying, #52), why it fits (the AI's reasons), then the posting's own
+ * text, read when it opens. Its title takes the focus when it opens, so the change is announced;
+ * closing hands the focus back (the caller's job, to the row that opened it).
  */
 export function JobPreview({
   summary,
-  wide,
   onClose,
   actions,
 }: {
   /** The job as the list has it: shown at once while the rest is read. */
   summary: JobSummary;
-  /** Beside the list (a Close button), or a view of its own (Back to Matches). */
-  wide: boolean;
   onClose: () => void;
   /** What can be done with the job, under its fit. */
   actions?: ReactNode;
@@ -48,37 +44,31 @@ export function JobPreview({
     <section
       id="job-preview"
       aria-labelledby="job-preview-title"
-      className={cn(
-        CARD_CLASS,
-        'grid content-start gap-6',
-        // Beside the list it stays in view, and scrolls on its own when taller than the window.
-        wide && 'xl:sticky xl:top-6 xl:max-h-[calc(100dvh-3rem)] xl:overflow-y-auto',
-      )}
+      className="grid content-start gap-6 px-[17px] py-6 sm:px-8 sm:py-8"
     >
       <div className="flex flex-wrap-reverse items-start justify-between gap-3">
         <p className="m-0 text-xs font-[750] tracking-[0.12em] text-muted-foreground uppercase">
           {text.label}
         </p>
-        {/* One button, its words by the layout, so a screen that changes width keeps its focus. */}
+        {/* One button, its words by the width: the sheet fills a phone, a page with a way back. */}
         <Button variant="outline" onClick={onClose}>
-          {wide ? (
-            text.close
-          ) : (
-            <>
-              <span aria-hidden="true">←</span> {text.back}
-            </>
-          )}
+          <span className="sm:hidden">
+            <span aria-hidden="true">←</span> {text.back}
+          </span>
+          <span className="max-sm:hidden">{text.close}</span>
         </Button>
       </div>
       <header className="grid gap-2">
-        <h2
-          id="job-preview-title"
-          ref={title}
-          tabIndex={-1}
-          className="m-0 font-display text-[clamp(1.5rem,4vw,2rem)] leading-tight font-medium tracking-[-0.03em] text-balance [overflow-wrap:anywhere] outline-none"
-        >
-          {summary.title}
-        </h2>
+        <SheetTitle asChild>
+          <h2
+            id="job-preview-title"
+            ref={title}
+            tabIndex={-1}
+            className="m-0 font-display text-[clamp(1.5rem,4vw,2rem)] leading-tight font-medium tracking-[-0.03em] text-balance [overflow-wrap:anywhere] outline-none"
+          >
+            {summary.title}
+          </h2>
+        </SheetTitle>
         <p className="m-0 text-sm text-muted-foreground">
           {[companyName(summary), where, postedText(summary)].filter(Boolean).join(' · ')}
         </p>

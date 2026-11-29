@@ -14,6 +14,13 @@ for (const screen of SCREENS) {
     // the unit tests' limits are (#126): a passing screen is no slower, a hang still fails.
     test.setTimeout(60_000);
     await showScreen(page, screen);
+    // #121: a job's sheet scrolls on its own over a page that can't; a full-page shot would show
+    // only its first screen. The window grows to the sheet's height, so the proof shows all of it.
+    const sheet = await page
+      .locator('[data-slot="sheet-content"]')
+      .evaluateAll((all) => Math.max(0, ...all.map((each) => each.scrollHeight)));
+    const size = page.viewportSize();
+    if (size && sheet > size.height) await page.setViewportSize({ ...size, height: sheet });
     await page.screenshot({
       path: join(SCREENSHOTS_DIR, `${screen.name}--${testInfo.project.name}.png`),
       fullPage: true,
