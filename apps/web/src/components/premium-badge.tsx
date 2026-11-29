@@ -18,6 +18,8 @@ export function PremiumBadge({ email, className }: { email: string; className?: 
     queryFn: () => auth.tier(),
     // A change of group arrives with the next token (an hour at most): no need to ask more often.
     staleTime: 10 * 60_000,
+    // Only for showing: one more try, then a focus or a reconnect asks again.
+    retry: 1,
   });
   if (tier !== 'premium') return null;
   const text = copy.signedIn.premium;

@@ -1,5 +1,5 @@
 import { act, cleanup, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
 
@@ -17,14 +17,13 @@ describe('the premium badge (#153)', () => {
 
   it('shows nothing for the free tier', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'free@example.com' });
-    const tier = vi.spyOn(auth, 'tier');
-    await renderApp(auth);
+    const { queries } = await renderApp(auth);
     const banner = await screen.findByRole('banner');
-    // Only once the tier has been read (the badge comes after Sign out).
-    await waitFor(() => expect(tier).toHaveBeenCalled());
-    await act(async () => {
-      await tier.mock.results[0]?.value;
-    });
+    // Only once the tier has been read and shown (the badge comes after Sign out).
+    await waitFor(() =>
+      expect(queries.getQueryState(['tier', 'free@example.com'])?.data).toBe('free'),
+    );
+    await act(async () => {});
     expect(within(banner).queryByText('Premium')).toBeNull();
   });
 });
@@ -52,5 +51,23 @@ describe('the fake tier', () => {
     // Signing out turns it off: the next account is its own.
     await auth.signOut();
     expect(storage.has('jobdeputy.fake-auth.premium')).toBe(false);
+  });
+
+  it('keeps its premium option for its first account only', async () => {
+    const auth = createFakeAuth({
+      delay: 0,
+      signedInAs: 'a@example.com',
+      premium: true,
+      go: () => {},
+    });
+    expect(await auth.tier()).toBe('premium');
+    await auth.signOut();
+    // Another account signs in through the same fake: its own (free) tier.
+    window.history.replaceState(null, '', '/auth/callback?code=fake&state=sign-up');
+    await auth.signIn('sign-up');
+    await auth.finishSignIn();
+    expect(await auth.currentUser()).not.toBeNull();
+    expect(await auth.tier()).toBe('free');
+    window.history.replaceState(null, '', '/');
   });
 });

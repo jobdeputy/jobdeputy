@@ -128,6 +128,9 @@ describe('amplifyAuth', () => {
       const auth = await load(body, status);
       await expect(auth.signIn('sign-in')).rejects.toMatchObject({ kind: 'not-set-up' });
       expect(amplify.signInWithRedirect).not.toHaveBeenCalled();
+      // #153: no sign-in set up, no premium, and nothing to ask again.
+      localStorage.setItem('CognitoIdentityServiceProvider.client.LastAuthUser', 'abc');
+      await expect(auth.tier()).resolves.toBe('free');
     },
   );
 

@@ -39,6 +39,8 @@ export function createFakeAuth({
 } = {}): Auth {
   if (signedInAs) storage.setItem(SESSION_KEY, signedInAs);
   const settle = () => new Promise((resolve) => setTimeout(resolve, delay));
+  // #153: the `premium` option, for this fake's first account only (gone at sign-out).
+  let premiumHere = premium;
   const read = (key: string) => {
     try {
       return storage.getItem(key);
@@ -57,7 +59,7 @@ export function createFakeAuth({
     },
     async tier() {
       // The test build turns it on with PREMIUM_KEY = '1' in its storage.
-      return (premium || read(PREMIUM_KEY) === '1') && read(SESSION_KEY) ? 'premium' : 'free';
+      return (premiumHere || read(PREMIUM_KEY) === '1') && read(SESSION_KEY) ? 'premium' : 'free';
     },
     async signIn(mode) {
       await settle();
@@ -80,6 +82,7 @@ export function createFakeAuth({
     async signOut() {
       storage.removeItem(SESSION_KEY);
       storage.removeItem(PREMIUM_KEY);
+      premiumHere = false;
       go('/');
     },
   };
