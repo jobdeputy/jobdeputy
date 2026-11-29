@@ -30,6 +30,7 @@ import {
   MAX_UPLOAD_BYTES,
   parseJsonBody,
   problem,
+  type StructuredResume,
   structuredResume,
   UPLOAD_URL_SECONDS,
   updateDocumentInput,
@@ -198,6 +199,36 @@ function view(d: Document) {
 }
 
 /** #124: no structured copy to edit yet (made on the first Tailor), or the file changed. */
+/**
+ * The document's structured copy (#124), or undefined when it has none: not ready, made for an
+ * older file, or its file gone for good or unreadable. A passing S3 error is thrown (500, try
+ * again), never said as "tailor first".
+ */
+async function structuredOf(doc: Document, deps: DocumentsDeps) {
+  const cache = doc.structured;
+  if (doc.status !== 'ready' || !cache || cache.eTag !== doc.eTag) return undefined;
+  const resume = structuredResume.safeParse(
+    await deps.readJson(cache.s3Key).catch((error: unknown) => {
+      if (['NoSuchKey', 'AccessDenied', 'SyntaxError'].includes((error as Error).name)) {
+        return undefined;
+      }
+      throw error;
+    }),
+  );
+  return resume.success ? resume.data : undefined;
+}
+
+/** #159: an education entry as the extension gets it: no entry ID, nothing else. */
+function educationView(entry: StructuredResume['education'][number]) {
+  return {
+    school: entry.school,
+    ...(entry.degree ? { degree: entry.degree } : {}),
+    ...(entry.field ? { field: entry.field } : {}),
+    ...(entry.start ? { start: entry.start } : {}),
+    ...(entry.end ? { end: entry.end } : {}),
+  };
+}
+
 const notStructured = (requestId: string) =>
   problem(409, 'Not structured yet', {
     detail: 'Tailor a résumé once first: that reads this one into sections you can edit.',
@@ -291,27 +322,25 @@ export async function route(event: Event, deps: DocumentsDeps): Promise<HttpResp
         if (!parsed.success) return validationProblem(parsed.error, requestId);
         const doc = await deps.repo.get(userId, parsed.data);
         if (!doc) return notFound();
+        const resume = await structuredOf(doc, deps);
         const cache = doc.structured;
-        if (doc.status !== 'ready' || !cache || cache.eTag !== doc.eTag) {
-          return notStructured(requestId);
-        }
-        // Its file gone for good or unreadable: as no copy. A passing S3 error is thrown (500,
-        // try again), never said as "tailor first".
-        const resume = structuredResume.safeParse(
-          await deps.readJson(cache.s3Key).catch((error: unknown) => {
-            if (['NoSuchKey', 'AccessDenied', 'SyntaxError'].includes((error as Error).name)) {
-              return undefined;
-            }
-            throw error;
-          }),
-        );
-        if (!resume.success) return notStructured(requestId);
+        if (!resume || !cache) return notStructured(requestId);
         return json(200, {
-          resume: resume.data,
+          resume,
           edited: cache.edited === true,
           // The copy as read: sent back with an edit, so a save made since is never overwritten.
           savedAt: cache.createdAt,
         });
+      }
+      case 'GET /me/documents/{documentId}/education': {
+        // #159 (decision 0020, amended): only the education entries, for the extension to fill a
+        // form's education rows; nothing else of the résumé. None until a structured copy exists.
+        const parsed = id();
+        if (!parsed.success) return validationProblem(parsed.error, requestId);
+        const doc = await deps.repo.get(userId, parsed.data);
+        if (!doc) return notFound();
+        const resume = await structuredOf(doc, deps);
+        return json(200, { education: (resume?.education ?? []).map(educationView) });
       }
       case 'PUT /me/documents/{documentId}/structured': {
         const parsed = id();

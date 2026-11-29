@@ -55,6 +55,9 @@ export const EXTENSION_API_ROUTES: readonly string[] = [
   // answers" after it: an add only (never a change or delete; those stay the web app's).
   'GET /me/questions',
   'POST /me/questions/answers',
+  // #159: the default résumé's education only (school, degree, field, dates), to fill a form's
+  // education rows: never the rest of the résumé.
+  'GET /me/documents/{documentId}/education',
   // #118: the profile's details typed on a form, in the same "Save N new answers": add-only
   // (each only where the profile has none; changing one stays the web app's).
   'POST /me/profile/fill-ins',

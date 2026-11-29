@@ -31,10 +31,33 @@ export interface FillData {
   resume: (FileData & { from: 'tailored' | 'default' }) | null;
   /** This job's newest ready cover letter; never one written for the page. */
   coverLetter: FileData | null;
+  /**
+   * #159: the default résumé's education (its entries only, never the rest of the résumé), for
+   * the form's education rows; none when it has no structured copy or couldn't be read.
+   */
+  education: Education[];
   /** What couldn't be read just now: the rest still fills, and the panel says so. */
   unread: Unread[];
 }
 export type Unread = 'answers' | 'voluntary' | 'questions' | 'resume' | 'cover-letter';
+
+/** #159: one education entry, as `GET /me/documents/{id}/education` gives it. */
+export interface Education {
+  school: string;
+  degree?: string;
+  field?: string;
+}
+const educationList = z.object({
+  education: z
+    .array(
+      z.object({
+        school: z.string().trim().min(1).max(160),
+        degree: z.string().trim().min(1).max(160).optional().catch(undefined),
+        field: z.string().trim().min(1).max(160).optional().catch(undefined),
+      }),
+    )
+    .max(6),
+});
 
 // Read defensively: an odd shape counts as not there (or unread), never as a crash. Unknown
 // fields (version, updatedAt) are dropped.
@@ -238,6 +261,21 @@ export async function readFillData(
     }
   }
 
+  // #159: the default résumé's education, whichever file is attached (tailoring never changes
+  // where someone studied). None when it can't be read: the rows are left.
+  let education: Education[] = [];
+  const base = docs === FAILED ? undefined : docs.documents.find(isAttachable);
+  if (base) {
+    const educationRead = await read(`/me/documents/${base.documentId}/education`, educationList);
+    if (educationRead !== FAILED) {
+      education = educationRead.education.map(({ school, degree, field }) => ({
+        school,
+        ...(degree ? { degree } : {}),
+        ...(field ? { field } : {}),
+      }));
+    }
+  }
+
   // Signed out only while reading the files: still nothing handed over.
   if (signedOut) return { ok: false, reason: 'signed-out' };
   const unread: Unread[] = [];
@@ -268,6 +306,7 @@ export async function readFillData(
       questions: saved119 === FAILED ? [] : saved119.entries,
       resume: resume === FAILED ? null : resume,
       coverLetter: letterFile === FAILED ? null : (letterFile ?? null),
+      education,
       unread,
     },
   };

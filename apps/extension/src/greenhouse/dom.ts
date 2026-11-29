@@ -23,6 +23,23 @@ export function setText(field: HTMLInputElement | HTMLTextAreaElement, value: st
   return field.value === value;
 }
 
+/**
+ * #159: types a search into a search-as-you-type combobox (react-select's input), keeping focus:
+ * a blur would clear it and close the menu before its options arrive.
+ */
+export function typeSearch(field: HTMLInputElement, value: string): boolean {
+  const view = field.ownerDocument.defaultView;
+  const setter = Object.getOwnPropertyDescriptor(
+    (view?.HTMLInputElement ?? HTMLInputElement).prototype,
+    'value',
+  )?.set;
+  field.focus();
+  if (setter) setter.call(field, value);
+  else field.value = value;
+  field.dispatchEvent(new Event('input', { bubbles: true }));
+  return field.value === value;
+}
+
 function bytesOf(base64: string): Uint8Array<ArrayBuffer> {
   const binary = atob(base64);
   const bytes = new Uint8Array(binary.length);

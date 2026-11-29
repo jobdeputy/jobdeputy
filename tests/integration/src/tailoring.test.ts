@@ -324,6 +324,14 @@ describe('tailored résumés (deployed)', () => {
       edited: false,
       resume: { contact: { name: 'Sam Example' } },
     });
+    // #159: its education only, as the extension reads it: the entries' own fields, nothing else.
+    const education = await callApi(api, 'GET', `me/documents/${baseId}/education`, token);
+    ok(education, 200);
+    expect(education.body.education).toEqual(
+      (structured.body.resume.education as { id: string; details: string[] }[]).map(
+        ({ id: _id, details: _details, ...entry }) => entry,
+      ),
+    );
     const saved = await callApi(api, 'PUT', `me/documents/${baseId}/structured`, token, {
       resume: { ...structured.body.resume, summary: 'My own base summary.' },
       savedAt: structured.body.savedAt,

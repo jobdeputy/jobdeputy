@@ -397,3 +397,61 @@ describe('the base résumé’s structured copy (#124)', () => {
     ).toBe(404);
   });
 });
+
+describe('the résumé’s education only, for the extension (#159)', () => {
+  const get = event('GET /me/documents/{documentId}/education', path);
+  const withEducation = {
+    ...RESUME,
+    education: [
+      {
+        id: 'e1',
+        school: 'University of Texas at Dallas',
+        degree: 'Master of Science',
+        field: 'Computer Science',
+        start: '2015',
+        end: '2017',
+        details: ['GPA 3.9', 'Thesis on ranking'],
+      },
+      { id: 'e2', school: 'Some College', details: [] },
+    ],
+  };
+
+  it('gives the education entries and nothing else of the résumé', async () => {
+    const d = deps();
+    d.repo.get.mockResolvedValueOnce(doc({ structured: STRUCTURED }));
+    d.readJson.mockResolvedValueOnce(withEducation);
+    const res = await route(get, d);
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body as string)).toEqual({
+      education: [
+        {
+          school: 'University of Texas at Dallas',
+          degree: 'Master of Science',
+          field: 'Computer Science',
+          start: '2015',
+          end: '2017',
+        },
+        { school: 'Some College' },
+      ],
+    });
+    // No entry IDs, details, summary, experience, or contact details.
+    expect(res.body).not.toContain('GPA');
+    expect(res.body).not.toContain('e1');
+  });
+
+  it('gives none, never a problem, when there is no structured copy for this file', async () => {
+    for (const found of [doc(), doc({ structured: { ...STRUCTURED, eTag: '"old"' } })]) {
+      const d = deps();
+      d.repo.get.mockResolvedValueOnce(found);
+      const res = await route(get, d);
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body as string)).toEqual({ education: [] });
+    }
+  });
+
+  it('404 for a document that isn’t the caller’s', async () => {
+    const d = deps();
+    d.repo.get.mockResolvedValueOnce(undefined);
+    expect((await route(get, d)).statusCode).toBe(404);
+  });
+});

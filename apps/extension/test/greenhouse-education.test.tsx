@@ -1,0 +1,195 @@
+import { cleanup, render, screen } from '@testing-library/react';
+import { useState } from 'react';
+import Select from 'react-select';
+import AsyncSelect from 'react-select/async';
+import { afterEach, describe, expect, it } from 'vitest';
+import { chosenText } from '../src/greenhouse/dom.ts';
+import {
+  fillEducation,
+  pickDegree,
+  pickDiscipline,
+  pickSchool,
+  schoolSearches,
+  wordsOf,
+} from '../src/greenhouse/education.ts';
+
+/** Greenhouse's 10 degrees and a few of its 72 disciplines (its job-board API, 2026-11-28). */
+const DEGREES = [
+  "Associate's Degree",
+  "Bachelor's Degree",
+  'Doctor of Medicine (M.D.)',
+  'Doctor of Philosophy (Ph.D.)',
+  "Engineer's Degree",
+  'High School',
+  'Juris Doctor (J.D.)',
+  'Master of Business Administration (M.B.A.)',
+  "Master's Degree",
+  'Other',
+];
+const DISCIPLINES = [
+  'Accounting',
+  'Computer Science',
+  'Economics',
+  'Engineering',
+  'Mathematics',
+  'Other',
+];
+/** Schools as Greenhouse names them; its search matches one unbroken piece of the name. */
+const SCHOOLS = [
+  'University of Texas - Arlington',
+  'University of Texas - Austin',
+  'University of Texas - Dallas',
+  'University of Texas Health Science Center - Houston',
+  'Stanford University',
+  'Indian Institute of Technology Bombay (IITB)',
+  'Other',
+];
+
+describe('school, degree and discipline matching (#159)', () => {
+  it('reads a name’s meaningful words', () => {
+    expect(wordsOf('University of Texas at Dallas')).toEqual(['university', 'texas', 'dallas']);
+    expect(wordsOf('Indian Institute of Technology Bombay (IITB)')).toEqual([
+      'indian',
+      'institute',
+      'technology',
+      'bombay',
+    ]);
+  });
+
+  it('searches the name, then shorter word prefixes, never one word', () => {
+    expect(schoolSearches('University of Texas at Dallas')).toEqual([
+      'University of Texas at Dallas',
+      'University of Texas',
+    ]);
+    expect(schoolSearches('Stanford University')).toEqual(['Stanford University']);
+  });
+
+  it('picks the school whose words are the résumé’s, never a near one', () => {
+    const texas = SCHOOLS.slice(0, 4);
+    expect(texas[pickSchool('University of Texas at Dallas', texas) ?? -1]).toBe(
+      'University of Texas - Dallas',
+    );
+    expect(pickSchool('University of Texas', texas)).toBeNull();
+    expect(SCHOOLS[pickSchool('IIT Bombay', SCHOOLS) ?? -1]).toBeUndefined();
+    expect(SCHOOLS[pickSchool('Indian Institute of Technology, Bombay', SCHOOLS) ?? -1]).toBe(
+      'Indian Institute of Technology Bombay (IITB)',
+    );
+  });
+
+  it('reads a degree as résumés write it, and leaves one it can’t', () => {
+    const pick = (written: string) => DEGREES[pickDegree(written, DEGREES) ?? -1] ?? null;
+    expect(pick('Master of Science')).toBe("Master's Degree");
+    expect(pick('M.S. in Computer Science')).toBe("Master's Degree");
+    expect(pick('MTech')).toBe("Master's Degree");
+    expect(pick('B.Tech')).toBe("Bachelor's Degree");
+    expect(pick('Bachelor of Engineering')).toBe("Bachelor's Degree");
+    expect(pick('BS')).toBe("Bachelor's Degree");
+    expect(pick('PhD')).toBe('Doctor of Philosophy (Ph.D.)');
+    expect(pick('MBA')).toBe('Master of Business Administration (M.B.A.)');
+    expect(pick('Certificate in Data Science')).toBeNull();
+    expect(pick('')).toBeNull();
+  });
+
+  it('reads a field: the same words, else the longest inside it, else Other', () => {
+    const pick = (field: string) => DISCIPLINES[pickDiscipline(field, DISCIPLINES) ?? -1] ?? null;
+    expect(pick('Computer Science')).toBe('Computer Science');
+    expect(pick('Computer Science and Engineering')).toBe('Computer Science');
+    expect(pick('Underwater Basket Weaving')).toBe('Other');
+    expect(pickDiscipline(undefined, DISCIPLINES)).toBeNull();
+  });
+});
+
+/** Greenhouse's education section: rows of School (searched), Degree, Discipline; Add another. */
+function Education({ filledSchool }: { filledSchool?: string }) {
+  const [rows, setRows] = useState(1);
+  const asOption = (o: string) => ({ value: o, label: o });
+  const search = async (term: string) =>
+    SCHOOLS.filter((s) => s.toLowerCase().includes(term.toLowerCase())).map(asOption);
+  return (
+    <form>
+      {Array.from({ length: rows }, (_, row) => (
+        // biome-ignore lint/suspicious/noArrayIndexKey: rows are only ever added, in order.
+        <fieldset key={row}>
+          <label htmlFor={`school--${row}`}>School</label>
+          <AsyncSelect
+            inputId={`school--${row}`}
+            instanceId={`school--${row}`}
+            classNamePrefix="select"
+            loadOptions={search}
+            {...(row === 0 && filledSchool ? { defaultValue: asOption(filledSchool) } : {})}
+          />
+          <label htmlFor={`degree--${row}`}>Degree</label>
+          <Select
+            inputId={`degree--${row}`}
+            instanceId={`degree--${row}`}
+            classNamePrefix="select"
+            options={DEGREES.map(asOption)}
+          />
+          <label htmlFor={`discipline--${row}`}>Discipline</label>
+          <Select
+            inputId={`discipline--${row}`}
+            instanceId={`discipline--${row}`}
+            classNamePrefix="select"
+            options={DISCIPLINES.map(asOption)}
+          />
+        </fieldset>
+      ))}
+      <button type="button" onClick={() => setRows((n) => n + 1)}>
+        Add another
+      </button>
+    </form>
+  );
+}
+
+afterEach(cleanup);
+
+describe('filling the education rows (#159)', () => {
+  const LOADED_MS = 3000;
+  const shown = (id: string) => chosenText(document.getElementById(id) as HTMLInputElement);
+
+  it('fills a row per entry, adding rows, choosing Other for a school the list doesn’t have', async () => {
+    render(<Education />);
+    const filled = await fillEducation(
+      document,
+      [
+        {
+          school: 'University of Texas at Dallas',
+          degree: 'Master of Science',
+          field: 'Computer Science',
+        },
+        {
+          school: 'Osmania University',
+          degree: 'B.Tech',
+          field: 'Computer Science and Engineering',
+        },
+      ],
+      LOADED_MS,
+    );
+    expect(shown('school--0')).toBe('University of Texas - Dallas');
+    expect(shown('degree--0')).toBe("Master's Degree");
+    expect(shown('discipline--0')).toBe('Computer Science');
+    expect(shown('school--1')).toBe('Other');
+    expect(shown('degree--1')).toBe("Bachelor's Degree");
+    expect(shown('discipline--1')).toBe('Computer Science');
+    expect(filled).toHaveLength(6);
+  }, 30_000);
+
+  it('keeps a row the person filled, and leaves a degree it can’t read', async () => {
+    render(<Education filledSchool="Stanford University" />);
+    await fillEducation(
+      document,
+      [{ school: 'University of Texas at Dallas', degree: 'Certificate', field: 'Mathematics' }],
+      LOADED_MS,
+    );
+    expect(shown('school--0')).toBe('Stanford University');
+    expect(screen.queryByText("Master's Degree")).toBeNull();
+    expect(shown('degree--0')).toBe('');
+  }, 30_000);
+
+  it('does nothing on a form with no education section', async () => {
+    render(<form />);
+    expect(await fillEducation(document, [{ school: 'Stanford University' }], LOADED_MS)).toEqual(
+      [],
+    );
+  });
+});
