@@ -1243,6 +1243,33 @@ export const en = {
           no: 'No, I don’t have a disability',
         } as Record<string, string>,
       },
+      /** #119: the person's own answers to questions beyond the profile. */
+      questions: {
+        title: 'Your questions',
+        empty:
+          'None yet. When a form asks something your profile doesn’t cover, your deputy offers to save your answer here, to fill in next time.',
+        why: 'Your deputy fills these in when a form asks the same question again, however it’s worded.',
+        question: 'Question {n}',
+        answer: 'Your answer',
+        add: 'Add a question',
+        remove: 'Remove',
+        removeNamed: 'Remove question {n}',
+        removed: 'Question removed.',
+        nothing: 'Nothing changed.',
+        changed:
+          'Your questions changed somewhere else. They show here now: check them, then save again.',
+        errors: {
+          questionMissing: 'Enter the question.',
+          answerMissing: 'Enter your answer.',
+          tooLong: 'Use at most {max} characters.',
+          same: 'You have this question already.',
+          noWords: 'Ask the question in words.',
+          full: 'You can keep at most {max} questions. Remove some first.',
+          tooBig: 'Your answers are too long to save together. Shorten or remove some.',
+          questionInvalid: 'Check this question.',
+          answerInvalid: 'Check this answer.',
+        },
+      },
       errors: {
         bothWork: 'Answer both questions, or neither.',
         noticeInvalid: 'Use whole days, from 0 to 365.',

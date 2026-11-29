@@ -28,6 +28,7 @@ import {
 } from '@/lib/api/answers.ts';
 import { type Done, type FactRow, Facts, Group, GroupForm } from './group.tsx';
 import type { FieldSpec, FormSpec, Resource, SaveBody } from './profile-form.tsx';
+import { QuestionsGroup } from './questions-group.tsx';
 
 /**
  * The Profile page's Application answers (#53, decision 0019): what application forms ask every
@@ -140,6 +141,7 @@ export function ApplicationAnswers({ say }: { say: (words: string) => void }) {
           editor={(done) => group.query.data && group.form(group.query.data, done)}
         />
       ))}
+      <QuestionsGroup say={say} />
       <p className="mt-[34px] mb-0 border-t border-line pt-[21px] text-sm text-muted-foreground">
         {text.neverGuessed}
       </p>
