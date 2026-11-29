@@ -1,4 +1,4 @@
-import { type ReactNode, useEffect, useRef } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { postedDay, whereText } from '@/components/jobs/job-text.ts';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -15,9 +15,11 @@ const text = copy.jobsPage.preview;
 /**
  * The job open (#49 PR D, the prototype's preview pane), inside its sheet (#121: the caller's
  * Sheet, which names it by this title): a header with what it is and how to apply (`apply`,
- * #121: first), then its Job fit, what else can be done with it
- * (`actions`), why it fits (the AI's reasons), and the posting's own text, read when it opens. Its title takes the focus when it opens, so the change is announced;
- * closing hands the focus back (the caller's job, to the row that opened it).
+ * #121: first), then one score block (Job fit and its `match`), the steps (`actions`), one
+ * About the job group (why it fits, the AI's reasons; the posting's own text, read when it opens
+ * and cut to 10 lines when longer; Open the posting), and its `footer`. Its title takes the focus
+ * when it opens, so the change is announced; closing hands the focus back (the caller's job, to
+ * the row that opened it).
  */
 export function JobPreview({
   summary,
@@ -25,6 +27,7 @@ export function JobPreview({
   apply,
   match,
   actions,
+  footer,
 }: {
   /** The job as the list has it: shown at once while the rest is read. */
   summary: JobSummary;
@@ -35,11 +38,14 @@ export function JobPreview({
   match?: ReactNode;
   /** What else can be done with the job (the résumé, the letter), under its fit. */
   actions?: ReactNode;
+  /** #121: a line at the very foot (in Matches, the free runs left). */
+  footer?: ReactNode;
 }) {
   // `summary` is the job as the list has it now (read again when a crawl's work ends); the job read
   // here only adds the posting's text, and only when the board shared one (the list says so).
   const job = useJob(summary.hasDescription === false ? null : summary.jobId);
   const title = useRef<HTMLHeadingElement>(null);
+  const heads = { about: useId(), why: useId(), posting: useId() };
   // Mounted afresh for each job (the list keys it by its ID).
   useEffect(() => {
     title.current?.focus();
@@ -119,73 +125,83 @@ export function JobPreview({
           {match}
         </div>
         {actions}
-        <section aria-labelledby="job-why-title" className="grid gap-3">
-          <h3 id="job-why-title" className="m-0 text-base font-[700]">
-            {text.whyTitle}
+        {/* #121: after the steps, the job's own story under one heading. */}
+        <section
+          aria-labelledby={heads.about}
+          className="grid gap-5 border-t border-line-soft pt-6"
+        >
+          <h3 id={heads.about} className="m-0 text-base font-[700]">
+            {text.aboutTitle}
           </h3>
-          {summary.relevance?.reasons.length ? (
-            <ul className="m-0 grid list-none gap-2 p-0">
-              {summary.relevance.reasons.map((reason, index) => (
-                <li
-                  // The AI's reasons never change order; two can read the same.
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, possibly with repeats.
-                  key={index}
-                  className="relative ps-5 text-sm [overflow-wrap:anywhere] before:absolute before:start-1 before:top-[0.55em] before:size-1.5 before:rounded-full before:bg-green before:content-['']"
-                >
-                  {reason}
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <p className="m-0 text-sm text-muted-foreground">
-              {summary.relevance ? text.whyNoReasons : text.whyNone}
-            </p>
-          )}
-        </section>
-        <section aria-labelledby="job-posting-title" className="grid gap-3">
-          <h3 id="job-posting-title" className="m-0 text-base font-[700]">
-            {text.postingTitle}
-          </h3>
-          {summary.hasDescription === false ? (
-            <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>
-          ) : (
-            <QueryRegion
-              query={job}
-              skeleton={{ kind: 'block', rows: 3 }}
-              label={text.loading}
-              error={
-                // A job taken down since the list was read: trying again can't help.
-                job.error instanceof ApiError && job.error.kind === 'not-found' ? (
-                  <p role="alert" className="m-0 text-sm text-muted-foreground">
-                    {text.gone}
-                  </p>
-                ) : (
-                  <LoadFailed
-                    key={job.errorUpdateCount}
-                    error={job.error}
-                    message={text.loadFailed}
-                    retry={text.retry}
-                    retrying={job.isFetching}
-                    onRetry={() => job.refetch()}
-                  />
-                )
-              }
+          <section aria-labelledby={heads.why} className="grid gap-3">
+            <h4 id={heads.why} className="m-0 text-sm font-[700]">
+              {text.whyTitle}
+            </h4>
+            {summary.relevance?.reasons.length ? (
+              <ul className="m-0 grid list-none gap-2 p-0">
+                {summary.relevance.reasons.map((reason, index) => (
+                  <li
+                    // The AI's reasons never change order; two can read the same.
+                    // biome-ignore lint/suspicious/noArrayIndexKey: a fixed list, possibly with repeats.
+                    key={index}
+                    className="relative ps-5 text-sm [overflow-wrap:anywhere] before:absolute before:start-1 before:top-[0.55em] before:size-1.5 before:rounded-full before:bg-green before:content-['']"
+                  >
+                    {reason}
+                  </li>
+                ))}
+              </ul>
+            ) : (
+              <p className="m-0 text-sm text-muted-foreground">
+                {summary.relevance ? text.whyNoReasons : text.whyNone}
+              </p>
+            )}
+          </section>
+          <section aria-labelledby={heads.posting} className="grid gap-3">
+            <h4 id={heads.posting} className="m-0 text-sm font-[700]">
+              {text.postingTitle}
+            </h4>
+            {summary.hasDescription === false ? (
+              <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>
+            ) : (
+              <QueryRegion
+                query={job}
+                skeleton={{ kind: 'block', rows: 3 }}
+                label={text.loading}
+                error={
+                  // A job taken down since the list was read: trying again can't help.
+                  job.error instanceof ApiError && job.error.kind === 'not-found' ? (
+                    <p role="alert" className="m-0 text-sm text-muted-foreground">
+                      {text.gone}
+                    </p>
+                  ) : (
+                    <LoadFailed
+                      key={job.errorUpdateCount}
+                      error={job.error}
+                      message={text.loadFailed}
+                      retry={text.retry}
+                      retrying={job.isFetching}
+                      onRetry={() => job.refetch()}
+                    />
+                  )
+                }
+              >
+                {(full) => <Posting job={full} />}
+              </QueryRegion>
+            )}
+          </section>
+          <div>
+            <a
+              href={summary.jobUrl}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={cn(buttonVariants({ variant: 'outline' }), 'no-underline')}
             >
-              {(full) => <Posting job={full} />}
-            </QueryRegion>
-          )}
+              {text.openPosting}
+              <span className="sr-only"> {text.newTab}</span>
+            </a>
+          </div>
         </section>
-        <div>
-          <a
-            href={summary.jobUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className={cn(buttonVariants({ variant: 'outline' }), 'no-underline')}
-          >
-            {text.openPosting}
-            <span className="sr-only"> {text.newTab}</span>
-          </a>
-        </div>
+        {footer}
       </div>
     </section>
   );
@@ -193,14 +209,59 @@ export function JobPreview({
 
 /** The posting's own words: plain text as text (never markup), its lines kept. */
 function Posting({ job }: { job: Job }) {
-  if (job.description === undefined) {
+  const [whole, setWhole] = useState(false);
+  // #121: shown to 10 lines; the toggle only when that really hides some (measured as drawn,
+  // so the sheet's width counts), checked again when the width changes.
+  const [cut, setCut] = useState(false);
+  const words = useRef<HTMLParagraphElement>(null);
+  // Set by Show less: once drawn shorter, the posting's start is brought into view.
+  const back = useRef(false);
+  const id = useId();
+  const description = job.description;
+  useLayoutEffect(() => {
+    const shown = words.current;
+    if (!shown || whole || description === undefined) return;
+    if (back.current) {
+      back.current = false;
+      shown.scrollIntoView?.({ block: 'nearest' });
+    }
+    const check = () => setCut(shown.scrollHeight > shown.clientHeight + 1);
+    check();
+    if (typeof ResizeObserver === 'undefined') return;
+    const watch = new ResizeObserver(check);
+    watch.observe(shown);
+    return () => watch.disconnect();
+  }, [whole, description]);
+  if (description === undefined) {
     return <p className="m-0 text-sm text-muted-foreground">{text.postingNone}</p>;
   }
   return (
-    <div className="grid gap-2">
-      <p className="m-0 text-sm whitespace-pre-line text-ink-soft [overflow-wrap:anywhere]">
-        {job.description}
+    <div className="grid justify-items-start gap-2">
+      <p
+        id={id}
+        ref={words}
+        className={cn(
+          'm-0 text-sm whitespace-pre-line text-ink-soft [overflow-wrap:anywhere]',
+          !whole && 'line-clamp-10',
+        )}
+      >
+        {description}
       </p>
+      {(cut || whole) && (
+        <button
+          type="button"
+          aria-expanded={whole}
+          aria-controls={id}
+          onClick={() => {
+            // Shown less: back to the posting's start, not left far below it.
+            back.current = whole;
+            setWhole((was) => !was);
+          }}
+          className="cursor-pointer text-sm font-[650] text-green-ink underline-offset-3 hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {whole ? text.postingLess : text.postingMore}
+        </button>
+      )}
       {job.descriptionTruncated && (
         <p className="m-0 text-sm text-muted-foreground">{text.postingCut}</p>
       )}

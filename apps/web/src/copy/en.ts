@@ -427,7 +427,7 @@ export const en = {
       starting: 'Starting…',
       /** The free model's runs (own-key runs are not counted). */
       allowance:
-        '{left} of {perMonth} free runs left this month, shared with cover letters. Runs with your own AI key don’t count.',
+        '{left} of {perMonth} free runs left this month, for résumés and cover letters. Runs with your own AI key don’t count.',
       allowanceNone:
         'You’ve used this month’s {perMonth} free runs for résumés and cover letters. More from {date}, or use your own AI key.',
       working: 'Tailoring your résumé for {company}…',
@@ -470,8 +470,8 @@ export const en = {
       showFewer: 'Show fewer',
       /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
       download: 'Download',
-      /** The menu's name: the visible word first, then what it saves. */
-      downloadName: 'Download the résumé',
+      /** Read after Download (not shown), naming it apart from the letter's. */
+      downloadOf: 'the résumé',
       pdf: 'PDF',
       docx: 'DOCX (Word)',
       moreName: 'More for this résumé',
@@ -582,15 +582,16 @@ export const en = {
     },
     /** #51 PR D: the job pane's cover letter, below the résumé (1 letter = 1 free run). */
     letter: {
-      title: 'Cover letter for this job',
-      intro:
-        'Your deputy writes a letter for this job from your résumé and profile, saying only what they show. It uses your newest résumé tailored for {company}, if one was made from your current default résumé.',
+      title: 'Cover letter',
+      /** #121: one line until a letter is written (optional; the free runs are said once, at the foot). */
+      none: 'Optional. Not written yet.',
+      /** In its place when the month's free runs are used. */
+      noRuns: 'Optional. No free runs left this month, unless you use your own AI key.',
+      /** Under a written letter's Rewrite, when the month's free runs are used. */
+      noRunsAgain: 'No free runs left this month for a rewrite, unless you use your own AI key.',
       start: 'Write cover letter',
       again: 'Rewrite',
       starting: 'Starting…',
-      /** The count itself is said once, in the résumé section above (the runs are shared). */
-      allowance: 'Each letter uses 1 free run. Runs with your own AI key don’t count.',
-      allowanceNone: 'No free runs left this month. More from {date}, or use your own AI key.',
       /** A refused Write (429): said in full, as the résumé section's line. */
       allowanceRefused:
         'You’ve used this month’s {perMonth} free runs for résumés and cover letters. More from {date}, or use your own AI key.',
@@ -604,6 +605,8 @@ export const en = {
       /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
       downloadPdfName: 'Download PDF of the cover letter',
       downloadDocxName: 'Download DOCX of the cover letter',
+      /** #121: read after the Download menu's word (not shown), naming it apart from the résumé's. */
+      downloadOf: 'the cover letter',
       /** The company's résumé is being tailored now: a letter asked for now won't use it. */
       tailoringNow:
         'Your résumé for {company} is being tailored. Wait for it to finish if you want this letter written from it.',
@@ -916,6 +919,8 @@ export const en = {
       /** #170: the ATS match lowered the AI's score. */
       capped:
         'Scored {from} of 100 against your roles, lowered to {score}: your résumé has {match}% of this job’s keywords.',
+      /** #121: the job's own story, after the steps: why it fits, then the posting. */
+      aboutTitle: 'About the job',
       whyTitle: 'Why it fits',
       whyNone: 'Your deputy ranked this one by keywords only: it has no AI reasons yet.',
       /** The AI scored it, and gave no reasons. */
@@ -923,6 +928,9 @@ export const en = {
       postingTitle: 'What the posting says',
       postingNone: 'The job board didn’t share this posting’s text. Open it on their site.',
       postingCut: 'The posting is longer: the rest is on their site.',
+      /** #121: a long posting shows its first lines until asked. */
+      postingMore: 'Show the whole posting',
+      postingLess: 'Show less',
       loading: 'Loading the posting',
       loadFailed: 'The posting didn’t load.',
       /** The job was taken down since the list was read. */

@@ -82,7 +82,7 @@ async function setUp({
 async function openSection(title = BACKEND) {
   fireEvent.click(screen.getByRole('button', { name: title }));
   const pane = within(screen.getByRole('region', { name: title }));
-  const region = await pane.findByRole('region', { name: 'Cover letter for this job' });
+  const region = await pane.findByRole('region', { name: 'Cover letter' });
   await waitFor(() => expect(region.getAttribute('aria-busy')).toBeNull());
   return within(region);
 }
@@ -90,6 +90,19 @@ async function openSection(title = BACKEND) {
 /** The pane's résumé section (it counts the same free runs). */
 function resumeSection() {
   return within(screen.getByRole('region', { name: 'Your résumé for Acme' }));
+}
+
+/** #121: the open job's pane (the free runs left are said once, at its foot). */
+function pane() {
+  return within(screen.getByRole('region', { name: BACKEND }));
+}
+
+/** #121: picks `item` from the letter's Download menu. */
+async function download(section: ReturnType<typeof within>, item: string) {
+  fireEvent.keyDown(await section.findByRole('button', { name: 'Download the cover letter' }), {
+    key: 'Enter',
+  });
+  fireEvent.click(await screen.findByRole('menuitem', { name: item }));
 }
 
 /** An API that answers `method path` with `answer` (or throws it), else as the fake. */
@@ -108,20 +121,23 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const { clock } = await setUp({ crawlMs: 1000 });
     const section = await openSection();
-    expect(section.getByText(/It uses your newest résumé tailored for Acme/)).toBeTruthy();
-    expect(
-      section.getByText('Each letter uses 1 free run. Runs with your own AI key don’t count.'),
-    ).toBeTruthy();
+    // #121: one line until written; the free runs are said once, at the pane's foot.
+    expect(section.getByText('Optional. Not written yet.')).toBeTruthy();
+    expect(pane().getByText(/10 of 10 free runs left this month/)).toBeTruthy();
     // Outline: Manual apply stays the pane's one main action.
-    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    const write = section.getByRole('button', { name: 'Write cover letter' });
+    write.focus();
+    fireEvent.click(write);
     expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
     expect(
       section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-disabled'),
     ).toBe('true');
-    expect(await resumeSection().findByText(/9 of 10 free runs left this month/)).toBeTruthy();
+    expect(await pane().findByText(/9 of 10 free runs left this month/)).toBeTruthy();
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
-    expect(await section.findByRole('button', { name: 'Rewrite' })).toBeTruthy();
+    const rewrite = await section.findByRole('button', { name: 'Rewrite' });
+    // Write had the focus: Rewrite, a new button in the letter's actions, takes it (round 3).
+    expect(document.activeElement).toBe(rewrite);
     expect(section.queryByText('Writing your cover letter…')).toBeNull();
     expect(section.getByText(/^Written .+, from your base résumé\.$/)).toBeTruthy();
     // Said once ready (the letter shows outside the status region).
@@ -132,8 +148,8 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     for (const name of [
       'Preview the cover letter',
       'Copy text',
-      'Download PDF of the cover letter',
-      'Download DOCX of the cover letter',
+      'Download the cover letter',
+      'Rewrite',
     ]) {
       expect(section.getByRole('button', { name })).toBeTruthy();
     }
@@ -153,7 +169,7 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
       await section.findByText(/^Written .+, from your résumé tailored for Acme\.$/),
     ).toBeTruthy();
     // The two runs counted, in both sections.
-    expect(await resumeSection().findByText(/8 of 10 free runs left/)).toBeTruthy();
+    expect(await pane().findByText(/8 of 10 free runs left/)).toBeTruthy();
   });
 
   it('copies the letter’s text (no contact lines) in the click, and says so', async () => {
@@ -317,12 +333,12 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     const section = await openSection();
     expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
-    expect(await resumeSection().findByText(/9 of 10 free runs left/)).toBeTruthy();
+    expect(await pane().findByText(/9 of 10 free runs left/)).toBeTruthy();
     used = 0;
     status = 'failed';
     await act(() => vi.advanceTimersByTimeAsync(5000));
     expect(await section.findByText('This cover letter wasn’t written.')).toBeTruthy();
-    expect(await resumeSection().findByText(/10 of 10 free runs left/)).toBeTruthy();
+    expect(await pane().findByText(/10 of 10 free runs left/)).toBeTruthy();
   });
 
   it('downloads the PDF or DOCX from fresh links read on the click', async () => {
@@ -330,11 +346,9 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     const section = await openSection();
     fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
     const read = vi.spyOn(fake, 'request');
-    fireEvent.click(
-      await section.findByRole('button', { name: 'Download PDF of the cover letter' }),
-    );
+    await download(section, 'PDF');
     await waitFor(() => expect(pressed).toEqual([expect.stringMatching(/^data:application\/pdf/)]));
-    fireEvent.click(section.getByRole('button', { name: 'Download DOCX of the cover letter' }));
+    await download(section, 'DOCX (Word)');
     await waitFor(() => expect(pressed).toHaveLength(2));
     expect(savedAs).toEqual([
       'Sam Example – Cover letter – Acme.pdf',
@@ -431,7 +445,7 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     expect(await section.findByRole('button', { name: 'Rewrite' })).toBeTruthy();
   });
 
-  it('a failed run says why, and can be tried again; no free runs left is said briefly', async () => {
+  it('a failed run says why, and can be tried again', async () => {
     await setUp({
       wrap: answering('GET', '/me/cover-letters?', () => ({
         coverLetters: [
@@ -450,11 +464,66 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     });
     const section = await openSection();
     expect(section.getByText('This cover letter wasn’t written.')).toBeTruthy();
-    // No free runs left: said briefly (the résumé section above says the count in full).
-    expect(section.getByText(/^No free runs left this month\. More from /)).toBeTruthy();
     expect(section.getByText(/Every draft said something your résumé does not show/)).toBeTruthy();
+    const write = section.getByRole('button', { name: 'Write cover letter' });
+    expect(write.getAttribute('aria-disabled')).toBeNull();
+    // The month's runs are used: said by Write, which still starts a run on the user's own key.
+    const noRuns = section.getByText(
+      'Optional. No free runs left this month, unless you use your own AI key.',
+    );
+    expect(write.getAttribute('aria-describedby')).toBe(noRuns.id);
+  });
+
+  it('says by Rewrite when no free runs are left, and both notes by Write (review round 2)', async () => {
+    await setUp({
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          const answer = await api.request<T>(m, p, body);
+          if (m === 'GET' && p.startsWith('/me/cover-letters?')) {
+            const used = { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' };
+            return { ...(answer as object), allowance: used } as T;
+          }
+          return answer;
+        },
+      }),
+    });
+    let section = await openSection();
+    // No letter yet: the line by Write says so.
     expect(
-      section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-disabled'),
+      section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-describedby'),
+    ).toBe(section.getByText(/^Optional\. No free runs left/).id);
+    // A written letter: the line under it, by Rewrite.
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    section = within(await screen.findByRole('region', { name: 'Cover letter' }));
+    const rewrite = await section.findByRole('button', { name: 'Rewrite' }, { timeout: 5000 });
+    const line = section.getByText(
+      'No free runs left this month for a rewrite, unless you use your own AI key.',
+    );
+    expect(rewrite.getAttribute('aria-describedby')).toBe(line.id);
+  });
+
+  it('a failed run with runs left drops "Not written yet" (review round 1, #121 slice 4)', async () => {
+    await setUp({
+      wrap: answering('GET', '/me/cover-letters?', () => ({
+        coverLetters: [
+          {
+            documentId: '1'.padStart(26, '0'),
+            jobId: 'x',
+            companyKey: 'greenhouse:acme',
+            status: 'failed',
+            error: 'no_honest_draft',
+            createdAt: '2026-11-25T14:00:00.000Z',
+          },
+        ],
+        allowance: { used: 1, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+      })),
+    });
+    const section = await openSection();
+    expect(section.getByText('This cover letter wasn’t written.')).toBeTruthy();
+    expect(section.queryByText('Optional. Not written yet.')).toBeNull();
+    expect(
+      section.getByRole('button', { name: 'Write cover letter' }).getAttribute('aria-describedby'),
     ).toBeNull();
   });
 
@@ -473,7 +542,7 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: BACKEND }));
     const pane = within(screen.getByRole('region', { name: BACKEND }));
-    const region = within(await pane.findByRole('region', { name: 'Cover letter for this job' }));
+    const region = within(await pane.findByRole('region', { name: 'Cover letter' }));
     expect(await region.findByText('Your cover letters didn’t load.')).toBeTruthy();
     fail = false;
     fireEvent.click(region.getByRole('button', { name: 'Try again' }));
@@ -491,11 +560,27 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     fireEvent.click(await section.findByRole('button', { name: 'Rewrite' }));
     expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
     // The letter already there stays usable meanwhile.
-    expect(section.getByRole('button', { name: 'Download PDF of the cover letter' })).toBeTruthy();
+    expect(section.getByRole('button', { name: 'Download the cover letter' })).toBeTruthy();
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
     await waitFor(() => expect(section.queryByText('Writing your cover letter…')).toBeNull());
-    expect(await resumeSection().findByText(/8 of 10 free runs left/)).toBeTruthy();
+    expect(await pane().findByText(/8 of 10 free runs left/)).toBeTruthy();
+  });
+
+  it('says the free runs left from the letters when the résumés didn’t load (#121 slice 4)', async () => {
+    await setUp({
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          if (m === 'GET' && p.startsWith('/me/tailorings?')) {
+            throw new ApiError('server', { status: 500 });
+          }
+          return api.request<T>(m, p, body);
+        },
+      }),
+    });
+    await openSection();
+    expect(await pane().findByText(/10 of 10 free runs left this month/)).toBeTruthy();
   });
 });
 
@@ -561,5 +646,5 @@ function letterReads(answer: (read: () => Promise<unknown>) => Promise<unknown>)
 /** The letter section after the résumé section changed (the pane stays open). */
 async function openSectionAgain() {
   const pane = within(screen.getByRole('region', { name: BACKEND }));
-  return within(await pane.findByRole('region', { name: 'Cover letter for this job' }));
+  return within(await pane.findByRole('region', { name: 'Cover letter' }));
 }

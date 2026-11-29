@@ -1,10 +1,16 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
 import { Alert, type Said } from '@/components/jobs/tailor-section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -27,17 +33,18 @@ const text = copy.matchesPage.letter;
 const shared = copy.matchesPage.tailor;
 
 /**
- * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter for this job", below the
- * résumé. Write cover letter starts one run (1 free run, shared with tailoring); a run at work is
- * followed every 5 s. A ready letter has Preview (a dialog laid out as its files), Copy text (the
- * body, for a form's box), the PDF and DOCX downloads (their 5-minute links read on the click),
- * and Rewrite. The newest ready letter stays shown while a rewrite works.
+ * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter", below the résumé. Until one
+ * is written, one line (#121 slice 4): optional, or no free runs left, and Write cover letter,
+ * which starts one run (1 free run, shared with tailoring); a run at work is followed every 5 s.
+ * A ready letter has Preview (a dialog laid out as its files), Copy text (the body, for a form's
+ * box), a Download menu (PDF, DOCX; their 5-minute links read on the click), and Rewrite. The
+ * newest ready letter stays shown while a rewrite works.
  */
 export function CoverLetterSection({ job }: { job: JobSummary }) {
   const api = useApi();
   const queries = useQueryClient();
   const list = useCoverLetters(job.jobId);
-  const ids = { title: useId(), status: useId(), tailoring: useId() };
+  const ids = { title: useId(), status: useId(), tailoring: useId(), none: useId() };
   // The company's résumé being tailored now (the section above's list, shared): a letter asked
   // for meanwhile is written from the résumé ready before it.
   const tailoring = isTailoring(useTailorings(job.companyKey).data?.tailorings[0]);
@@ -49,6 +56,27 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
   const working = isWriting(newest);
   const ready = letters.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
+  // The free runs used up: said by Write (a run with the user's own AI key still starts).
+  const allowance = list.data?.allowance;
+  const noRuns = allowance !== undefined && allowance.used >= allowance.perMonth;
+
+  // Write sits in the header until a letter is written, then as Rewrite in the letter's actions:
+  // a different button. When the first letter arrives while Write has the focus, Rewrite takes it
+  // (the focus would otherwise fall to the page, and the place in the sheet be lost).
+  const writeButton = useRef<HTMLButtonElement>(null);
+  const carryFocus = useRef(false);
+  const [hadReady, setHadReady] = useState(ready !== undefined);
+  if ((ready !== undefined) !== hadReady) {
+    setHadReady(ready !== undefined);
+    // Read as drawn before this change: the old button is still the one in the page.
+    carryFocus.current =
+      writeButton.current !== null && writeButton.current === document.activeElement;
+  }
+  useLayoutEffect(() => {
+    if (!carryFocus.current) return;
+    carryFocus.current = false;
+    writeButton.current?.focus();
+  });
 
   // A run seen at work here that ends ready is said (the letter shows outside the status region).
   // Seen only from the first read after the section opens: a cached list from before (the pane
@@ -123,15 +151,41 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       </section>
     );
   }
-  const allowance = list.data.allowance;
-  const left = Math.max(0, allowance.perMonth - allowance.used);
+  // #121: one line until a letter is written: its name, that it's optional, and Write.
+  const write = (
+    // Outline either way: Manual apply stays the pane's one main action.
+    <Button
+      ref={writeButton}
+      variant="outline"
+      pending={starting}
+      pendingLabel={text.starting}
+      aria-disabled={working || undefined}
+      data-unavailable={working || undefined}
+      aria-describedby={
+        working
+          ? ids.status
+          : [tailoring && ids.tailoring, noRuns && ids.none].filter(Boolean).join(' ') || undefined
+      }
+      onClick={() => {
+        if (!working) void start();
+      }}
+    >
+      {ready ? text.again : text.start}
+    </Button>
+  );
   return (
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
-      <div className="grid gap-1">
-        <Heading id={ids.title} />
-        {!ready && (
-          <p className="m-0 text-sm text-muted-foreground">{fill(text.intro, { company })}</p>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="grid gap-1">
+          <Heading id={ids.title} />
+          {/* A failed run says so below; this line would read as nothing tried. */}
+          {!ready && !working && (noRuns || !failed) && (
+            <p id={ids.none} className="m-0 text-sm text-muted-foreground">
+              {noRuns ? text.noRuns : text.none}
+            </p>
+          )}
+        </div>
+        {!ready && write}
       </div>
       {/* Always there, so the run's progress and its end (ready or failed) are read out. */}
       <div id={ids.status} role="status" className={working || failed ? 'grid gap-1' : 'sr-only'}>
@@ -152,34 +206,18 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
           </>
         )}
       </div>
-      {ready && <ReadyLetter letter={ready} company={company} />}
-      <div className="grid justify-items-start gap-2">
-        {/* Outline either way: Manual apply stays the pane's one main action. */}
-        <Button
-          variant="outline"
-          pending={starting}
-          pendingLabel={text.starting}
-          aria-disabled={working || undefined}
-          data-unavailable={working || undefined}
-          aria-describedby={working ? ids.status : tailoring ? ids.tailoring : undefined}
-          onClick={() => {
-            if (!working) void start();
-          }}
-        >
-          {ready ? text.again : text.start}
-        </Button>
-        {/* Not refused: a letter from the résumé there now may be what is wanted. */}
-        {tailoring && !working && (
-          <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
-            {fill(text.tailoringNow, { company })}
-          </p>
-        )}
-        <p className="m-0 text-sm text-muted-foreground">
-          {left > 0
-            ? text.allowance
-            : fill(text.allowanceNone, { date: momentHere(allowance.nextAt) })}
+      {ready && <ReadyLetter letter={ready} company={company} rewrite={write} />}
+      {ready && !working && noRuns && (
+        <p id={ids.none} className="m-0 text-sm text-muted-foreground">
+          {text.noRunsAgain}
         </p>
-      </div>
+      )}
+      {/* Not refused: a letter from the résumé there now may be what is wanted. */}
+      {tailoring && !working && (
+        <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
+          {fill(text.tailoringNow, { company })}
+        </p>
+      )}
       <Alert said={refusal} />
     </section>
   );
@@ -227,14 +265,28 @@ function refusalOf(
   return { words: error.kind === 'offline' ? shared.offline : shared.startFailed };
 }
 
-/** The newest ready letter: what it was written from, Preview, Copy text, and its files. */
-function ReadyLetter({ letter, company }: { letter: CoverLetter; company: string }) {
+/** The newest ready letter: what it was written from, then Preview, Copy text, Download, Rewrite. */
+function ReadyLetter({
+  letter,
+  company,
+  rewrite,
+}: {
+  letter: CoverLetter;
+  company: string;
+  rewrite: ReactNode;
+}) {
   const actions = useLetterActions(letter);
   const date = momentHere(letter.finishedAt ?? letter.createdAt);
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
+      <p className="m-0 text-sm text-muted-foreground">
+        {letter.from === 'tailored'
+          ? fill(text.fromTailored, { date, company })
+          : fill(text.fromBase, { date })}
+      </p>
       <Actions
         state={actions}
+        menu
         preview={
           <LetterPreviewButton
             documentId={letter.documentId}
@@ -242,12 +294,8 @@ function ReadyLetter({ letter, company }: { letter: CoverLetter; company: string
             footer={<Actions state={actions} />}
           />
         }
+        after={rewrite}
       />
-      <p className="m-0 text-sm text-muted-foreground">
-        {letter.from === 'tailored'
-          ? fill(text.fromTailored, { date, company })
-          : fill(text.fromBase, { date })}
-      </p>
     </div>
   );
 }
@@ -328,35 +376,86 @@ function useLetterActions(letter: CoverLetter) {
 
 type ActionsState = ReturnType<typeof useLetterActions>;
 
-/** Preview (in the pane only), Copy text, PDF (the default) and DOCX. */
-function Actions({ state, preview }: { state: ActionsState; preview?: ReactNode }) {
+/**
+ * Preview (in the pane only), Copy text, then PDF and DOCX: in the pane (`menu`, #121) one
+ * Download menu, as the résumé's; in the preview's footer, two buttons.
+ */
+function Actions({
+  state,
+  preview,
+  after,
+  menu = false,
+}: {
+  state: ActionsState;
+  preview?: ReactNode;
+  /** What follows the downloads (in the pane, Rewrite). */
+  after?: ReactNode;
+  menu?: boolean;
+}) {
   const { getting, said, copied, copyText, download } = state;
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         {preview}
         <Button variant="outline" onClick={() => void copyText()}>
           {text.copyText}
         </Button>
-        {/* Named apart from the résumé's buttons in the same pane (the visible words first). */}
-        <Button
-          variant="outline"
-          pending={getting === 'pdf'}
-          pendingLabel={shared.downloading}
-          aria-label={getting === 'pdf' ? undefined : text.downloadPdfName}
-          onClick={() => void download('pdf')}
-        >
-          {shared.downloadPdf}
-        </Button>
-        <Button
-          variant="outline"
-          pending={getting === 'docx'}
-          pendingLabel={shared.downloading}
-          aria-label={getting === 'docx' ? undefined : text.downloadDocxName}
-          onClick={() => void download('docx')}
-        >
-          {shared.downloadDocx}
-        </Button>
+        {menu ? (
+          // Not modal: the sheet under it stays as it is (no second focus trap or scroll lock).
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                pending={getting !== null}
+                pendingLabel={
+                  <>
+                    {shared.downloading}
+                    <span className="sr-only"> {text.downloadOf}</span>
+                  </>
+                }
+                // Named apart from the résumé's Download in the same pane by words read, not
+                // seen, so the name always holds the words shown (also while "Preparing…").
+              >
+                {shared.download}
+                <span className="sr-only"> {text.downloadOf}</span>
+                <span aria-hidden="true" className="text-xs text-ink-soft">
+                  ▾
+                </span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={() => void download('pdf')}>
+                {shared.pdf}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void download('docx')}>
+                {shared.docx}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <>
+            {/* Named apart from the résumé's buttons in the same pane (the visible words first). */}
+            <Button
+              variant="outline"
+              pending={getting === 'pdf'}
+              pendingLabel={shared.downloading}
+              aria-label={getting === 'pdf' ? undefined : text.downloadPdfName}
+              onClick={() => void download('pdf')}
+            >
+              {shared.downloadPdf}
+            </Button>
+            <Button
+              variant="outline"
+              pending={getting === 'docx'}
+              pendingLabel={shared.downloading}
+              aria-label={getting === 'docx' ? undefined : text.downloadDocxName}
+              onClick={() => void download('docx')}
+            >
+              {shared.downloadDocx}
+            </Button>
+          </>
+        )}
+        {after}
       </div>
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
       <p role="status" className={copied ? 'm-0 text-sm text-green-ink' : 'sr-only'}>

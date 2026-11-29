@@ -130,13 +130,15 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
     expect(cell(BACKEND, scoreColumn)).toBe('Not tailored');
     const section = await openSection(BACKEND);
-    expect(section.getByText(/10 of 10 free runs left this month/)).toBeTruthy();
+    // #121: said once, at the pane's foot.
+    const pane = within(screen.getByRole('region', { name: BACKEND }));
+    expect(pane.getByText(/10 of 10 free runs left this month/)).toBeTruthy();
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     // Followed while it works: the button waits, and says why.
     expect(await section.findByText('Tailoring your résumé for Acme…')).toBeTruthy();
     const again = section.getByRole('button', { name: 'Tailor résumé' });
     expect(again.getAttribute('aria-disabled')).toBe('true');
-    expect(await section.findByText(/9 of 10 free runs left/)).toBeTruthy();
+    expect(await pane.findByText(/9 of 10 free runs left/)).toBeTruthy();
     // The fake's run ends 2 stages later; the next check (5 s) finds it ready.
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
@@ -197,6 +199,30 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     expect(
       read.mock.calls.filter(([m, p]) => m === 'GET' && /^\/me\/tailorings\/\d+$/.test(p)),
     ).toHaveLength(2);
+  });
+
+  it('names a pending Download by the words it shows, and what it saves (review, #121 slice 4)', async () => {
+    let answer: (() => void) | undefined;
+    const held = new Promise<void>((done) => {
+      answer = done;
+    });
+    await setUp({
+      wrap: answering('GET', '/me/tailorings/', async () => {
+        await held;
+        throw new ApiError('server', { status: 500 });
+      }),
+    });
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    const trigger = await section.findByRole('button', { name: 'Download the résumé' });
+    // Its name holds the words shown ("Download", then words read only).
+    expect(trigger.getAttribute('aria-label')).toBeNull();
+    await choose(section, 'Download the résumé', 'PDF');
+    // While its link is read, the name is the "Preparing…" seen, still named apart (round 3).
+    expect(await section.findByRole('button', { name: 'Preparing… the résumé' })).toBe(trigger);
+    answer?.();
+    await section.findByText('The download didn’t start. Try again.');
+    expect(await section.findByRole('button', { name: 'Download the résumé' })).toBe(trigger);
   });
 
   it('says when a download could not start', async () => {
@@ -276,32 +302,43 @@ describe('tailoring in the job pane (#51 PR C)', () => {
   });
 
   it('a version made before this job showed offers Re-tailor, and warns of a résumé partly read', async () => {
-    await setUp({
-      wrap: answering('GET', '/me/tailorings?', () => ({
-        tailorings: [
-          {
-            documentId: '1'.padStart(26, '0'),
-            companyKey: 'greenhouse:acme',
-            jobIds: ['other'],
-            status: 'ready',
-            result: 'ok',
-            scores: [
-              { jobId: 'other', base: 50, tailored: 90, missingProven: [], missingUnproven: [] },
-            ],
-            coverage: 0.6,
-            createdAt: '2026-11-25T14:00:00.000Z',
-            finishedAt: '2026-11-25T14:02:00.000Z',
-          },
-        ],
-        allowance: { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
-      })),
+    const used = { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' };
+    // The letters' list has the same count (the foot line reads whichever was read last).
+    const sameCount = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        const answer = await api.request<T>(m, p, body);
+        if (m === 'GET' && p.startsWith('/me/cover-letters?')) {
+          return { ...(answer as object), allowance: used } as T;
+        }
+        return answer;
+      },
     });
+    const tailorings = answering('GET', '/me/tailorings?', () => ({
+      tailorings: [
+        {
+          documentId: '1'.padStart(26, '0'),
+          companyKey: 'greenhouse:acme',
+          jobIds: ['other'],
+          status: 'ready',
+          result: 'ok',
+          scores: [
+            { jobId: 'other', base: 50, tailored: 90, missingProven: [], missingUnproven: [] },
+          ],
+          coverage: 0.6,
+          createdAt: '2026-11-25T14:00:00.000Z',
+          finishedAt: '2026-11-25T14:02:00.000Z',
+        },
+      ],
+      allowance: used,
+    }));
+    await setUp({ wrap: (api) => tailorings(sameCount(api)) });
     const section = await openSection(BACKEND);
     expect(match().getByText('Made before this job showed. Re-tailor to include it.')).toBeTruthy();
     expect(section.getByText(/Part of your résumé couldn’t be read/)).toBeTruthy();
     expect(section.getByRole('button', { name: MORE })).toBeTruthy();
     expect(
-      section.getByText(
+      within(screen.getByRole('region', { name: BACKEND })).getByText(
         /You’ve used this month’s 10 free runs for résumés and cover letters\. More from/,
       ),
     ).toBeTruthy();

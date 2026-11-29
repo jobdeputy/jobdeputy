@@ -241,7 +241,7 @@ sequenceDiagram
 ```
 
 - The score shown is the **newest ready** version's, for this job; while a new run works, it stays. A version made before this job showed says so and offers Re-tailor.
-- **#121 slice 3:** the score sits in the **Résumé match** box beside **Job fit** at the top of the pane (one score block; a dash until the company is tailored). The résumé card below holds its actions in one row: **Preview**, a **Download** menu (PDF, DOCX), and **⋯** (Edit, Re-tailor). The keywords still missing are collapsed under one line ("Raise your score: N skills to check"), as chips, at most 8 until Show all.
+- **#121 slice 3:** the score sits in the **Résumé match** box beside **Job fit** at the top of the pane (one score block; a dash until the company is tailored). The résumé card below holds its actions in one row: **Preview**, a **Download** menu (PDF, DOCX), and **⋯** (Edit, Re-tailor). The keywords still missing are collapsed under one line ("Raise your score: N skills to check"), as chips, at most 8 until Show all. **Slice 4:** the cover letter is one line ("Optional. Not written yet." and Write) until a letter is written; the free runs left (shared by résumés and letters) are said once, at the pane's foot.
 - `GET /me/matches` gives each job `match` (`score`, `base`, `resumeDocumentId`) only when made by today's `MATCH_SCORE_VERSION`.
 - Below 80% applying is still allowed (decision 0015); Manual apply is unchanged.
 - **Preview** (PR C2) opens a wide dialog: `GET /me/tailorings/{id}` once, its `resume` laid out from `resumeBlocks` (the PDF and DOCX's own blocks), with the downloads under it.

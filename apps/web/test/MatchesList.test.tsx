@@ -66,7 +66,7 @@ const preview = () => within(screen.getByRole('region', { name: 'Senior Backend 
 function applyAlert() {
   const sections = [
     screen.queryByRole('region', { name: /^Your résumé for/ }),
-    screen.queryByRole('region', { name: 'Cover letter for this job' }),
+    screen.queryByRole('region', { name: 'Cover letter' }),
   ];
   const alerts = preview()
     .getAllByRole('alert')
