@@ -14,6 +14,7 @@ import {
   EXTENSION_STORE_IDS,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
+import { MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
 import {
   Aspects,
   CfnOutput,
@@ -29,6 +30,7 @@ import {
   CorsHttpMethod,
   HttpApi,
   HttpMethod,
+  HttpNoneAuthorizer,
   HttpStage,
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
@@ -1086,6 +1088,66 @@ export class CellStack extends Stack {
         'TEST_LIST_HOST',
         `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`,
       );
+    }
+
+    // #122 (decision 0023): the MCP server, where people sign in through managed login. Open at
+    // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
+    // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
+    // the web app's or the extension's. Its tools call the app's own routes in-process, read-only:
+    // only reads are granted here, and no KMS (self-identification is never read).
+    if (auth.mcpClient) {
+      const mcpApi = new AppFunction(this, 'McpApi', {
+        entry: 'apps/api/src/mcp.ts',
+        timeout: Duration.seconds(15),
+        removalPolicy,
+        environment: {
+          MCP_CLIENT_IDS: [auth.mcpClient, ...(auth.testsClient ? [auth.testsClient] : [])]
+            .map((client) => client.userPoolClientId)
+            .join(','),
+          USER_POOL_ID: auth.userPool.userPoolId,
+          CELL: props.cell,
+          VOLUNTARY_KMS_KEY_ARN: cellKeyArn,
+          USERS_TABLE_NAME: usersTable.tableName,
+          PREFERENCES_TABLE_NAME: preferencesTable.tableName,
+          AUDIT_TABLE_NAME: auditTable.tableName,
+          USAGE_TABLE_NAME: usageTable.tableName,
+          JOBS_TABLE_NAME: jobsTable.tableName,
+          DOCUMENTS_TABLE_NAME: documentsTable.tableName,
+          DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
+          CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
+        },
+      });
+      usersTable.grant(mcpApi.fn, 'dynamodb:GetItem');
+      preferencesTable.grant(mcpApi.fn, 'dynamodb:GetItem');
+      usageTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
+      jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
+      documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['ssm:GetParameter'],
+          resources: [crawlLimits.parameterArn],
+        }),
+      );
+      // A profile not saved yet shows the sign-in email (as GET /me/profile does).
+      auth.userPool.grant(mcpApi.fn, 'cognito-idp:AdminGetUser');
+      const mcpIntegration = new HttpLambdaIntegration('McpIntegration', mcpApi.fn);
+      const open = new HttpNoneAuthorizer();
+      httpApi.addRoutes({
+        path: MCP_PATH,
+        methods: [HttpMethod.POST, HttpMethod.GET, HttpMethod.DELETE],
+        integration: mcpIntegration,
+        authorizer: open,
+      });
+      for (const path of [MCP_RESOURCE_METADATA_PATH, MCP_RESOURCE_METADATA_PATH + MCP_PATH]) {
+        httpApi.addRoutes({
+          path,
+          methods: [HttpMethod.GET],
+          integration: mcpIntegration,
+          authorizer: open,
+        });
+      }
+      // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
+      new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });
     }
 
     // With a trailing slash (the integration tests join paths onto it); the web app's apiUrl is

@@ -1,0 +1,169 @@
+import type { HttpResponse } from '@jobdeputy/shared';
+import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { describe, expect, it, vi } from 'vitest';
+import { type McpDeps, route } from '../src/mcp.js';
+
+const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
+const CLAIMS = {
+  sub: 'user-1',
+  username: 'user-1-n',
+  client_id: 'mcp-client',
+  scope: 'openid email',
+};
+
+function event(
+  routeKey: string,
+  { token, body }: { token?: string; body?: unknown } = {},
+): APIGatewayProxyEventV2 {
+  return {
+    routeKey,
+    rawPath: routeKey.split(' ')[1],
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    isBase64Encoded: false,
+    requestContext: { domainName: DOMAIN, requestId: 'req-1' },
+  } as unknown as APIGatewayProxyEventV2;
+}
+
+const ok = (body: unknown): HttpResponse => ({
+  statusCode: 200,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+function deps(over: Partial<McpDeps> = {}) {
+  const seen: APIGatewayProxyEventV2WithJWTAuthorizer[] = [];
+  const api = (body: unknown) =>
+    vi.fn(async (e: APIGatewayProxyEventV2WithJWTAuthorizer) => {
+      seen.push(e);
+      return ok(body);
+    });
+  const d: McpDeps = {
+    verify: async (token) => (token === 'good' ? CLAIMS : undefined),
+    issuer: () => 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool',
+    profile: api({ version: 1, firstName: 'Ada' }),
+    jobs: api({ companies: [] }),
+    documents: api({ documents: [] }),
+    now: () => 1_000,
+    ...over,
+  };
+  return { d, seen };
+}
+
+/** A JSON-RPC call to `/mcp` with a good token. */
+async function rpc(d: McpDeps, method: string, params: unknown = {}) {
+  const res = await route(
+    event('POST /mcp', { token: 'good', body: { jsonrpc: '2.0', id: 1, method, params } }),
+    d,
+  );
+  return { res, body: res.body ? JSON.parse(res.body) : undefined };
+}
+
+describe('the MCP server (#122)', () => {
+  it('says where to sign in (RFC 9728), at the root and at its own path', async () => {
+    const { d } = deps();
+    for (const key of [
+      'GET /.well-known/oauth-protected-resource',
+      'GET /.well-known/oauth-protected-resource/mcp',
+    ]) {
+      const res = await route(event(key), d);
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({
+        resource: `https://${DOMAIN}/mcp`,
+        authorization_servers: ['https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool'],
+        scopes_supported: ['openid', 'email'],
+        bearer_methods_supported: ['header'],
+        resource_name: 'JobDeputy',
+      });
+    }
+  });
+
+  it('answers an unsigned or bad call with a 401 that names the metadata, and nothing else', async () => {
+    const { d, seen } = deps();
+    const unsigned = await route(event('POST /mcp', { body: {} }), d);
+    expect(unsigned.statusCode).toBe(401);
+    expect(unsigned.headers['www-authenticate']).toBe(
+      `Bearer resource_metadata="https://${DOMAIN}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    const bad = await route(event('POST /mcp', { token: 'forged', body: {} }), d);
+    expect(bad.statusCode).toBe(401);
+    expect(bad.headers['www-authenticate']).toContain('error="invalid_token"');
+    // A verifier that throws is a bad token too, never a 500.
+    const throwing = deps({ verify: async () => Promise.reject(new Error('jwks down')) });
+    expect(
+      (await route(event('POST /mcp', { token: 'good', body: {} }), throwing.d)).statusCode,
+    ).toBe(401);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('takes POST only (no event stream, no sessions)', async () => {
+    const { d } = deps();
+    for (const key of ['GET /mcp', 'DELETE /mcp']) {
+      const res = await route(event(key, { token: 'good' }), d);
+      expect(res.statusCode).toBe(405);
+      expect(res.headers.allow).toBe('POST');
+    }
+  });
+
+  it('starts, and lists four read-only tools', async () => {
+    const { d } = deps();
+    const init = await rpc(d, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.res.statusCode).toBe(200);
+    expect(init.body.result.serverInfo).toMatchObject({ name: 'jobdeputy' });
+    expect(init.res.headers['mcp-session-id']).toBeUndefined();
+
+    const list = await rpc(d, 'tools/list');
+    const tools = list.body.result.tools as {
+      name: string;
+      annotations: { readOnlyHint: boolean };
+    }[];
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'get_profile',
+      'list_applications',
+      'list_matches',
+      'list_resumes',
+    ]);
+    expect(tools.every((t) => t.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it('calls the app’s own route as the caller, and gives its JSON', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ companies: [] });
+    expect(seen[0]?.routeKey).toBe('GET /me/matches');
+    expect(seen[0]?.requestContext.authorizer.jwt.claims).toEqual(CLAIMS);
+
+    await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+    expect(seen[1]?.routeKey).toBe('GET /me/profile');
+    await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
+    expect(seen[2]?.routeKey).toBe('GET /me/documents');
+  });
+
+  it('passes a cursor on to the applications page, and a refused call is the tool’s error', async () => {
+    const jobs = vi.fn(
+      async (_e: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<HttpResponse> => ({
+        statusCode: 400,
+        headers: { 'content-type': 'application/problem+json' },
+        body: JSON.stringify({ title: 'Invalid request', status: 400 }),
+      }),
+    );
+    const { d } = deps({ jobs });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'list_applications',
+      arguments: { cursor: 'abc' },
+    });
+    expect(jobs.mock.calls[0]?.[0].routeKey).toBe('GET /me/applications');
+    expect(jobs.mock.calls[0]?.[0].queryStringParameters).toEqual({ cursor: 'abc' });
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({ status: 400 });
+  });
+});

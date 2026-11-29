@@ -5,6 +5,7 @@ import {
   WEB_SIGN_IN_CALLBACK_PATH,
 } from '@jobdeputy/shared';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
+import { MCP_CALLBACK_URLS, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { Aws, CfnResource, Duration, Fn, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import {
@@ -87,6 +88,8 @@ export class Auth extends Construct {
   /** Where the web client's managed login may return (#111); none without web origins. */
   readonly webCallbackUrls: readonly string[];
   readonly testsClient?: UserPoolClient;
+  /** #122: the MCP server's sign-in client (where the web app signs in through managed login). */
+  readonly mcpClient?: UserPoolClient;
 
   constructor(scope: Construct, id: string, props: AuthProps) {
     super(scope, id);
@@ -153,6 +156,28 @@ export class Auth extends Construct {
     const oauthClients: { id: string; client: UserPoolClient }[] = [];
     if (webOAuth) oauthClients.push({ id: 'WebBranding', client: this.webClient });
 
+    // #122 (decision 0023): Claude and other assistants, through the MCP server. Public (no
+    // secret: Claude Code runs on the person's machine), authorization code only (PKCE), back
+    // only to Claude's hosted apps or Claude Code's fixed local port. Its tokens carry no web
+    // scope, so the API's routes refuse them; only the MCP server accepts this client. Alongside
+    // the web app (managed login is up only then).
+    if (webOAuth) {
+      this.mcpClient = this.userPool.addClient('McpClient', {
+        userPoolClientName: 'mcp',
+        authFlows: { userSrp: false },
+        generateSecret: false,
+        preventUserExistenceErrors: true,
+        enableTokenRevocation: true,
+        supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+        oAuth: {
+          flows: { authorizationCodeGrant: true },
+          scopes: MCP_SCOPES.map((scope) => OAuthScope.custom(scope)),
+          callbackUrls: [...MCP_CALLBACK_URLS],
+        },
+        ...tokenValidity,
+      });
+    }
+
     if (props.extensionIds.length > 0) {
       // Public (no secret: an extension can't keep one), authorization code only (the extension
       // sends PKCE), back to the extension's own chromiumapp.org address, which only Chrome can
@@ -175,6 +200,9 @@ export class Auth extends Construct {
       oauthClients.push({ id: 'ExtensionBranding', client });
       this.extension = { client };
     }
+    // Last in the chain of managed login's changes (one at a time): after the web app's and the
+    // extension's.
+    if (this.mcpClient) oauthClients.push({ id: 'McpBranding', client: this.mcpClient });
 
     // #120: one sign-in for the web app and the extension. Managed login's shared (SSO) session is
     // reused by each client for as long as its refresh tokens last (Cognito's default: an hour,

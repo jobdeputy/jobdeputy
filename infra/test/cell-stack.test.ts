@@ -20,6 +20,15 @@ import { MAX_RECEIVES } from '../lib/cell-stack.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
 import { checkGuards } from '../lib/guards.js';
 
+/** #122 (decision 0023): the MCP server's routes, open at API Gateway; its Lambda checks tokens. */
+const MCP_OPEN_ROUTES = [
+  'DELETE /mcp',
+  'GET /.well-known/oauth-protected-resource',
+  'GET /.well-known/oauth-protected-resource/mcp',
+  'GET /mcp',
+  'POST /mcp',
+];
+
 function devTemplate(env: Record<string, string> = {}): Template {
   const app = buildApp({ stage: 'dev', env });
   const stack = app.node.findChild('jobdeputy-dev-iad');
@@ -248,7 +257,8 @@ describe('Cognito (T05)', () => {
     const clients = Object.values(
       t.findResources('AWS::Cognito::UserPoolClientSessionConfigurationAttachment'),
     );
-    expect(clients).toHaveLength(2);
+    // The web app, the extension, and the MCP server (#122).
+    expect(clients).toHaveLength(3);
     for (const client of clients) {
       expect(client.Properties.SSOSession).toEqual({ MaxValidityMinutes: 43200 });
       expect(client.DependsOn).toContain(trackingId);
@@ -285,7 +295,7 @@ describe('Cognito (T05)', () => {
       brandings
         .map((b) => (b.Properties.ClientId.Ref as string).replace(/[0-9A-F]{8}$/, ''))
         .sort(),
-    ).toEqual(['AuthUserPoolExtensionClient', 'AuthUserPoolWebClient']);
+    ).toEqual(['AuthUserPoolExtensionClient', 'AuthUserPoolMcpClient', 'AuthUserPoolWebClient']);
     expect(new Set(brandings.map((b) => JSON.stringify(b.Properties.Settings))).size).toBe(1);
   });
 
@@ -340,11 +350,14 @@ describe('Cognito (T05)', () => {
     }
     // …one look after the other.
     const looks = t.findResources('AWS::Cognito::ManagedLoginBranding');
-    const [webLook, extensionLook] = ['WebBranding', 'ExtensionBranding'].map(
-      (name) => Object.keys(looks).find((id) => id.startsWith(`Auth${name}`)) ?? '',
-    );
+    const [webLook, extensionLook, mcpLook] = [
+      'WebBranding',
+      'ExtensionBranding',
+      'McpBranding',
+    ].map((name) => Object.keys(looks).find((id) => id.startsWith(`Auth${name}`)) ?? '');
     expect(looks[webLook ?? '']?.DependsOn).toContain(customId);
     expect(looks[extensionLook ?? '']?.DependsOn).toContain(webLook);
+    expect(looks[mcpLook ?? '']?.DependsOn).toContain(extensionLook);
     // The domain's own attribute: no lookup function.
     expect(Object.keys(t.findResources('Custom::AWS'))).toEqual([]);
     // The extension builds against it, and the web app reads it from its config.
@@ -409,7 +422,8 @@ describe('Cognito (T05)', () => {
   });
 
   it('has a tests client only in dev, and protects prod pools from deletion', () => {
-    t.resourceCountIs('AWS::Cognito::UserPoolClient', 3);
+    // The web app, the extension, the MCP server (#122), and the tests.
+    t.resourceCountIs('AWS::Cognito::UserPoolClient', 4);
     const prod = buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-lhr');
     const pt = Template.fromStack(prod as never);
     // #54: prod trusts only the store item's ID (the dev key is public); none yet, so prod has
@@ -438,6 +452,18 @@ describe('least privilege (T04)', () => {
       ),
     );
   }
+
+  it('lets the MCP server only read, and never decrypt (#122, decision 0023)', () => {
+    const actions = [...new Set(actionsFor('McpApi'))].sort();
+    expect(actions).toEqual([
+      'cognito-idp:AdminGetUser',
+      'dynamodb:BatchGetItem',
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'ssm:GetParameter',
+    ]);
+    expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
+  });
 
   it('gives each function only the DynamoDB calls it makes', () => {
     const api = actionsFor('PingApiFn').filter((a) => a.startsWith('dynamodb:'));
@@ -557,8 +583,10 @@ describe('HTTP API (T04)', () => {
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });
 
-  it('requires a Cognito token on every product API route', () => {
-    // The dev test site is a separate API (see below); the product API has no open route.
+  it('requires a Cognito token on every product API route but the MCP server’s (#122)', () => {
+    // The dev test site is a separate API (see below). The product API's only open routes are the
+    // MCP server's (decision 0023): its 401 must say where to sign in, so its Lambda checks the
+    // token itself (tested in apps/api/test/mcp.test.ts and the integration tests).
     const routes = Object.fromEntries(
       Object.entries(t.findResources('AWS::ApiGatewayV2::Route')).filter(
         ([id]) => !id.startsWith('TestSiteApi'),
@@ -569,10 +597,14 @@ describe('HTTP API (T04)', () => {
         .map((r) => r.Properties.RouteKey)
         .sort(),
     ).toEqual([
+      'DELETE /mcp',
       'DELETE /me',
       'DELETE /me/ai-keys/{provider}',
       'DELETE /me/documents/{documentId}',
       'DELETE /me/roles/{roleId}',
+      'GET /.well-known/oauth-protected-resource',
+      'GET /.well-known/oauth-protected-resource/mcp',
+      'GET /mcp',
       'GET /me',
       'GET /me/ai-keys',
       'GET /me/ai-settings',
@@ -600,6 +632,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/tailorings/{documentId}',
       'GET /me/voluntary',
       'GET /ping-jobs/{id}',
+      'POST /mcp',
       'POST /me/ai-keys/{provider}/check',
       'POST /me/cover-letters',
       'POST /me/crawls',
@@ -626,7 +659,9 @@ describe('HTTP API (T04)', () => {
       'PUT /me/voluntary',
     ]);
     for (const route of Object.values(routes)) {
-      const open = route.Properties.RouteKey === 'GET /test-site/{page}';
+      const open =
+        route.Properties.RouteKey === 'GET /test-site/{page}' ||
+        MCP_OPEN_ROUTES.includes(route.Properties.RouteKey);
       expect(route.Properties.AuthorizationType, route.Properties.RouteKey).toBe(
         open ? 'NONE' : 'JWT',
       );

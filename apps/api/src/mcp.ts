@@ -1,0 +1,265 @@
+import { createLogger, type HttpResponse, json } from '@jobdeputy/shared';
+import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
+import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
+import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import type {
+  APIGatewayProxyEventV2,
+  APIGatewayProxyEventV2WithJWTAuthorizer,
+  Context,
+} from 'aws-lambda';
+import { z } from 'zod';
+import * as documents from './documents.js';
+import * as jobs from './jobs.js';
+import * as profile from './profile.js';
+
+const logger = createLogger('api-mcp');
+
+/** An API route of the app's own, called in-process with the MCP caller's verified claims. */
+type ApiRoute = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => Promise<HttpResponse>;
+
+export interface McpDeps {
+  /**
+   * The claims of a valid access token from this cell's pool issued to an MCP client (decision
+   * 0023), or undefined for anything else (another client's token, an expired or forged one).
+   */
+  verify: (token: string) => Promise<Record<string, unknown> | undefined>;
+  /** The pool's issuer: the authorization server the resource metadata names. */
+  issuer: () => string;
+  profile: ApiRoute;
+  jobs: ApiRoute;
+  documents: ApiRoute;
+  /** Milliseconds now (a tool call's duration in its audit line). */
+  now: () => number;
+}
+
+/** The server as Claude sees it (`initialize`). */
+const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
+
+const INSTRUCTIONS =
+  'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
+  'These tools read the signed-in person’s own JobDeputy data only. Nothing here applies to a job.';
+
+/**
+ * #122 (decision 0023): JobDeputy as a remote MCP server (Streamable HTTP, stateless: a new
+ * server per request, JSON answers, no sessions kept). Open at API Gateway, so an unsigned call
+ * gets a 401 naming where to sign in (RFC 9728); every call to `/mcp` checks the token here.
+ * The tools call the app's own routes with the caller's claims, so every rule of the API (whose
+ * data, the account being deleted, what a view shows) holds unchanged. Read-only for now.
+ */
+export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promise<HttpResponse> {
+  const origin = `https://${event.requestContext.domainName}`;
+  const resource = origin + MCP_PATH;
+  const metadataUrl = origin + MCP_RESOURCE_METADATA_PATH + MCP_PATH;
+  switch (event.routeKey) {
+    case `GET ${MCP_RESOURCE_METADATA_PATH}`:
+    case `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`:
+      return json(200, {
+        resource,
+        // Cognito: clients read its OpenID discovery (it has no RFC 8414 document).
+        authorization_servers: [deps.issuer()],
+        scopes_supported: [...MCP_SCOPES],
+        bearer_methods_supported: ['header'],
+        resource_name: 'JobDeputy',
+      });
+    case `POST ${MCP_PATH}`:
+      break;
+    default:
+      // No server-sent events stream and no sessions to end (stateless): POST only.
+      return {
+        statusCode: 405,
+        headers: { allow: 'POST', 'content-type': 'application/json' },
+        body: JSON.stringify({ error: 'Method not allowed' }),
+      };
+  }
+
+  const header = event.headers.authorization ?? '';
+  const token = /^Bearer (\S+)$/i.exec(header)?.[1];
+  const claims = token ? await deps.verify(token).catch(() => undefined) : undefined;
+  if (!claims) {
+    const challenge = [`resource_metadata="${metadataUrl}"`];
+    if (token) challenge.push('error="invalid_token"');
+    return {
+      statusCode: 401,
+      headers: {
+        'content-type': 'application/json',
+        'www-authenticate': `Bearer ${challenge.join(', ')}`,
+      },
+      body: JSON.stringify({ error: token ? 'invalid_token' : 'unauthorized' }),
+    };
+  }
+
+  const server = toolsFor(claims, event.requestContext.requestId, deps);
+  // Stateless (no session ID made or kept) and JSON answers, not an event stream.
+  const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
+  await server.connect(transport);
+  try {
+    const body = event.body
+      ? event.isBase64Encoded
+        ? Buffer.from(event.body, 'base64').toString('utf8')
+        : event.body
+      : undefined;
+    const answer = await transport.handleRequest(
+      new Request(resource, {
+        method: 'POST',
+        headers: requestHeaders(event.headers),
+        ...(body !== undefined ? { body } : {}),
+      }),
+    );
+    const headers: Record<string, string> = {};
+    answer.headers.forEach((value, name) => {
+      headers[name] = value;
+    });
+    return { statusCode: answer.status, headers, body: await answer.text() };
+  } finally {
+    await server.close();
+  }
+}
+
+/** The request's headers for the transport, never the bearer token (it is checked above). */
+function requestHeaders(headers: APIGatewayProxyEventV2['headers']): Headers {
+  const out = new Headers();
+  for (const [name, value] of Object.entries(headers)) {
+    if (value !== undefined && name.toLowerCase() !== 'authorization') out.set(name, value);
+  }
+  return out;
+}
+
+/** The server for one caller: each tool reads only that caller's data, through the API. */
+function toolsFor(claims: Record<string, unknown>, requestId: string, deps: McpDeps): McpServer {
+  const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
+  const userId = typeof claims.sub === 'string' ? claims.sub : '';
+
+  /** Calls an app route as this caller; its JSON is the tool's answer, a problem its error. */
+  const call = async (
+    tool: string,
+    api: ApiRoute,
+    routeKey: string,
+    query?: Record<string, string>,
+  ): Promise<CallToolResult> => {
+    const started = deps.now();
+    let outcome = 'error';
+    try {
+      const res = await api(apiEvent(routeKey, claims, requestId, query));
+      outcome = String(res.statusCode);
+      if (res.statusCode >= 200 && res.statusCode < 300) {
+        return { content: [{ type: 'text', text: res.body }] };
+      }
+      return { isError: true, content: [{ type: 'text', text: res.body }] };
+    } finally {
+      // The audit of every tool call: who, which, how it went, how long. Never values.
+      logger.info('MCP tool call', { userId, tool, outcome, ms: deps.now() - started });
+    }
+  };
+
+  const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
+  server.registerTool(
+    'get_profile',
+    {
+      title: 'Your profile',
+      description:
+        'The person’s JobDeputy profile: name, contact details, links, skills, languages, experience and education.',
+      annotations: readOnly,
+    },
+    () => call('get_profile', deps.profile, 'GET /me/profile'),
+  );
+  server.registerTool(
+    'list_matches',
+    {
+      title: 'Your matches',
+      description:
+        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s match score and stage.',
+      annotations: readOnly,
+    },
+    () => call('list_matches', deps.jobs, 'GET /me/matches'),
+  );
+  server.registerTool(
+    'list_applications',
+    {
+      title: 'Your applications',
+      description:
+        'Jobs the person has applied to, newest first, with each one’s stage (Applied, Interviewing, Offer, Rejected, Withdrawn). Pass `cursor` from a previous answer’s `nextCursor` for more.',
+      inputSchema: { cursor: z.string().min(1).max(2048).optional() },
+      annotations: readOnly,
+    },
+    ({ cursor }) =>
+      call(
+        'list_applications',
+        deps.jobs,
+        'GET /me/applications',
+        cursor !== undefined ? { cursor } : undefined,
+      ),
+  );
+  server.registerTool(
+    'list_resumes',
+    {
+      title: 'Your résumés',
+      description:
+        'The person’s uploaded résumés (title, status, which one is the default), newest first. No file contents.',
+      annotations: readOnly,
+    },
+    () => call('list_resumes', deps.documents, 'GET /me/documents'),
+  );
+  return server;
+}
+
+/** An API Gateway event for one of the app's routes, carrying the MCP caller's claims. */
+function apiEvent(
+  routeKey: string,
+  claims: Record<string, unknown>,
+  requestId: string,
+  query?: Record<string, string>,
+): APIGatewayProxyEventV2WithJWTAuthorizer {
+  return {
+    routeKey,
+    ...(query ? { queryStringParameters: query } : {}),
+    headers: {},
+    requestContext: { requestId, authorizer: { jwt: { claims, scopes: [] } } },
+  } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
+}
+
+let deps: McpDeps | undefined;
+
+function defaultDeps(): McpDeps {
+  const { USER_POOL_ID, MCP_CLIENT_IDS } = process.env;
+  if (!USER_POOL_ID || !MCP_CLIENT_IDS) {
+    throw new Error('USER_POOL_ID and MCP_CLIENT_IDS must be set');
+  }
+  const verifier = CognitoJwtVerifier.create({
+    userPoolId: USER_POOL_ID,
+    tokenUse: 'access',
+    clientId: MCP_CLIENT_IDS.split(','),
+  });
+  const profileDeps = profile.defaultDeps();
+  const jobsDeps = jobs.defaultDeps();
+  const documentsDeps = documents.defaultDeps();
+  return {
+    verify: async (token) => {
+      try {
+        return (await verifier.verify(token)) as unknown as Record<string, unknown>;
+      } catch {
+        return undefined;
+      }
+    },
+    issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
+    profile: (event) => profile.route(event, profileDeps),
+    jobs: (event) => jobs.route(event, jobsDeps),
+    documents: (event) => documents.route(event, documentsDeps),
+    now: () => Date.now(),
+  };
+}
+
+export async function handler(
+  event: APIGatewayProxyEventV2,
+  context: Context,
+): Promise<HttpResponse> {
+  logger.addContext(context);
+  try {
+    deps ??= defaultDeps();
+    return await route(event, deps);
+  } catch (error) {
+    logger.error('Unhandled error', { error: error as Error });
+    return json(500, { error: 'Internal error' });
+  }
+}

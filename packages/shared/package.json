@@ -17,6 +17,7 @@
     "./fill-ins": "./src/fill-ins.ts",
     "./lists": "./src/lists.ts",
     "./match-score": "./src/match-score.ts",
+    "./mcp": "./src/mcp.ts",
     "./profile": "./src/profile.ts",
     "./questions": "./src/questions.ts",
     "./resume": "./src/resume.ts",

@@ -206,6 +206,12 @@ importers:
       '@jobdeputy/shared':
         specifier: workspace:*
         version: link:../../packages/shared
+      '@modelcontextprotocol/sdk':
+        specifier: 1.32.0
+        version: 1.32.0(zod@4.6.6)
+      aws-jwt-verify:
+        specifier: 5.2.1
+        version: 5.2.1
       ulid:
         specifier: 3.0.2
         version: 3.0.2
@@ -2681,6 +2687,10 @@ packages:
     resolution: {integrity: sha512-bTbgEmNuN6UMDAyhGFWOAnriafSu7j0cAjaFKRw1/WEs6RE5g062D2v2+YE8Dw6qw7RgNGQPH5Nv47TsK5kZSQ==}
     engines: {node: '>= 18.0.0'}
     hasBin: true
+
+  aws-jwt-verify@5.2.1:
+    resolution: {integrity: sha512-J+buA4M+qvQDk58WXFBLkDodkEX3DDL1ac5XFQPW3opxAsaLXYu5hYnlSHsaBRDBUXBAn695kE/cw/mdyJKwJg==}
+    engines: {node: '>=18.0.0'}
 
   axe-core@4.14.0:
     resolution: {integrity: sha512-9WTZxEjsZ7b13TH8JPmbV2z8CHbl80/2hm3XPEG4JgNdQLK81IBRXmSxHfMAOkSqQeRxT/0dwNDz2GOm3zzpcQ==}
@@ -6511,6 +6521,8 @@ snapshots:
       constructs: 10.8.1
 
   aws-cdk@2.1143.0: {}
+
+  aws-jwt-verify@5.2.1: {}
 
   axe-core@4.14.0: {}
 
