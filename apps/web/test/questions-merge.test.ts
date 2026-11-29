@@ -59,9 +59,11 @@ describe('mergeRows: what was typed, onto what is saved now (#119)', () => {
     };
     const typed = [row('new-1', 'Notice period?', 'a month')];
     const merged = mergeRows(typed, opened, fresh);
-    expect(merged.map((r) => `${r.id} ${r.question} ${r.answer}`)).toEqual([
-      // The typing kept, on the saved entry: saving updates it, never a second one.
-      'E Notice period? a month',
+    expect(merged.map((r) => `${r.id ?? 'new'} ${r.question} ${r.answer}`)).toEqual([
+      // The saved one shown first, never overwritten unseen; the typing after it, as the same
+      // question (said when saved).
+      'E Notice period 2 weeks',
+      'new Notice period? a month',
       'A Removed here? changed elsewhere',
     ]);
   });

@@ -122,15 +122,20 @@ function rowsOf(saved: SavedQuestions): Row[] {
  */
 function entriesOf(rows: Row[], opened: SavedQuestions) {
   const was = new Map(opened.entries.map((entry) => [entry.id, entry.question]));
-  return rows
-    .map((row) => ({
-      ...row,
-      // A saved question left as it was is sent as it was (cleaning twice could change it).
-      question:
-        row.id && was.get(row.id) === row.question ? row.question : cleanQuestion(row.question),
-      answer: row.answer.trim(),
-    }))
-    .filter((row) => row.question !== '' || row.answer !== '');
+  return (
+    rows
+      .map((row) => ({
+        ...row,
+        // A saved question left as it was is sent as it was (cleaning twice could change it).
+        question:
+          row.id && was.get(row.id) === row.question ? row.question : cleanQuestion(row.question),
+        /** As typed (trimmed): marks alone are words to fix, not an empty field. */
+        typed: row.question.trim(),
+        answer: row.answer.trim(),
+      }))
+      // A new row left wholly empty is dropped; a saved one emptied is said (Remove removes).
+      .filter((row) => row.id !== undefined || row.typed !== '' || row.answer !== '')
+  );
 }
 
 const sameEntry = (a: SavedQuestion | undefined, b: SavedQuestion | undefined) =>
@@ -155,12 +160,14 @@ export function mergeRows(rows: Row[], opened: SavedQuestions, fresh: SavedQuest
   const merged: Row[] = [];
   for (const row of rows) {
     if (!row.id) {
-      // A question typed here that was saved meanwhile: one row, the saved entry with the typing.
+      // A question typed here that was saved meanwhile: the saved one shown first (never
+      // overwritten unseen), then the typing, which then reads as the same question.
       const same = added.get(questionKey(row.question));
       if (same && !taken.has(same.id)) {
         taken.add(same.id);
-        merged.push({ ...row, id: same.id });
-      } else merged.push(row);
+        merged.push({ key: same.id, id: same.id, question: same.question, answer: same.answer });
+      }
+      merged.push(row);
     } else {
       const current = now.get(row.id);
       if (!current) continue;
@@ -191,7 +198,8 @@ function check(rows: ReturnType<typeof entriesOf>): { rows: RowErrors; form?: st
   for (const row of rows) {
     const wrong: RowErrors[string] = {};
     const key = questionKey(row.question);
-    if (row.question === '') wrong.question = errors.questionMissing;
+    if (row.typed === '') wrong.question = errors.questionMissing;
+    else if (row.question === '') wrong.question = errors.noWords;
     else if (row.question.length > QUESTION_MAX) {
       wrong.question = fill(errors.tooLong, { max: String(QUESTION_MAX) });
     } else if (key === '') wrong.question = errors.noWords;
@@ -352,10 +360,15 @@ function QuestionsForm({
         fresh !== null &&
         fresh.version > version &&
         fresh.entries.length === entries.length &&
-        fresh.entries.every(
-          (entry, at) =>
-            entry.question === entries[at]?.question && entry.answer === entries[at]?.answer,
-        );
+        fresh.entries.every((entry, at) => {
+          const sent = entries[at];
+          return (
+            sent !== undefined &&
+            (sent.id === undefined || sent.id === entry.id) &&
+            entry.question === sent.question &&
+            entry.answer === sent.answer
+          );
+        });
       if (these) onSaved();
       else if (fresh) {
         // Saved, or not, alongside other changes: shown merged, to check and save again.

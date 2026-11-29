@@ -418,6 +418,26 @@ describe('Your questions (#119)', () => {
     expect(await facts('Your questions')).toEqual(['Typed here?: No', 'Saved elsewhere?: Yes']);
   });
 
+  it('says a question of marks alone needs words, and a saved one emptied needs its text', async () => {
+    const api = await onProfile(undefined, undefined, (fake) => {
+      void fake.request('PUT', '/me/questions', {
+        version: 0,
+        entries: [{ question: 'Saved?', answer: 'Yes' }],
+      });
+    });
+    expect(await facts('Your questions')).toEqual(['Saved?: Yes']);
+    const form = await edit('Your questions');
+    choose(form, 'Question 1', '');
+    choose(form, 'Your answer, Question 1', '');
+    fireEvent.click(within(form).getByRole('button', { name: 'Add a question' }));
+    choose(form, 'Question 2', '(Required)');
+    choose(form, 'Your answer, Question 2', 'x');
+    save(form);
+    expect(await within(form).findByText('Enter the question.')).toBeTruthy();
+    expect(within(form).getByText('Ask the question in words.')).toBeTruthy();
+    expect((await questions(api)).entries).toHaveLength(1);
+  });
+
   it('opens at Add a question when none are saved yet', async () => {
     await onProfile();
     const form = await edit('Your questions');
