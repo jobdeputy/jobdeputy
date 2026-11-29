@@ -5,7 +5,7 @@ import { Field } from '@/components/auth/fields.tsx';
 import { KeyIcon, SparkIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
-import { LoadFailed, refusalText, useSaying, waitText } from '@/components/setup/parts.tsx';
+import { LoadFailed, refusalText, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -46,7 +46,8 @@ export function AiPage({ checkEvery = KEY_CHECK_EVERY_MS }: { checkEvery?: numbe
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="ai-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
       <QueryRegion
-        query={model}
+        // Reading again while a key is checked is quiet: no "Updating…" every 2 seconds.
+        query={{ ...model, isFetching: model.isFetching && !model.data }}
         skeleton={{ kind: 'block', rows: 4 }}
         label={text.loading}
         error={
@@ -282,11 +283,17 @@ function KeyCard({
 
   function failed(caught: unknown): string {
     if (caught instanceof ApiError && caught.code === 'key-check-limit-reached') {
-      return fill(text.checkLimit, {
-        count: String(model.checksPerDay),
-        wait: waitText(caught.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS),
+      // It resets at midnight UTC: when that is here, as a time (a day's wait in minutes reads
+      // badly).
+      const seconds = caught.retryAfterSeconds ?? DEFAULT_RETRY_AFTER_SECONDS;
+      const time = new Date(Date.now() + seconds * 1000).toLocaleTimeString(undefined, {
+        hour: 'numeric',
+        minute: '2-digit',
       });
+      return fill(text.checkLimit, { count: String(model.checksPerDay), time });
     }
+    const field = caught instanceof ApiError ? caught.fieldErrors?.[0]?.message : undefined;
+    if (field) return fill(text.keyRefused, { reason: field });
     return refusalText(caught);
   }
 
@@ -312,11 +319,15 @@ function KeyCard({
   async function remove() {
     setRemoving({ pending: true, error: null });
     setError(null);
-    const wasDefault = model.settings.defaultSource === provider;
+    // As saved now (a pick of this key may have been saved since this card last rendered).
+    const current = queryClient.getQueryData<AiModel>(AI_QUERY_KEY) ?? model;
+    const wasDefault = current.settings.defaultSource === provider;
     try {
       await api.request('DELETE', `/me/ai-keys/${provider}`);
       await refresh();
       setRemoving(null);
+      // The Remove that opened the sheet is gone: focus goes to the card's Add key.
+      requestAnimationFrame(() => editButton.current?.focus());
       say(fill(wasDefault ? text.removedDefault : text.removed, { provider: providerName }));
     } catch (caught) {
       // Already gone (another tab): what is saved now is what to show.
@@ -550,7 +561,10 @@ function KeyForm({
       <Field
         label={text.key}
         type="password"
-        autoComplete="off"
+        // A provider's secret, not this site's password: kept out of password managers.
+        autoComplete="new-password"
+        data-1p-ignore=""
+        data-lpignore="true"
         spellCheck={false}
         autoFocus
         value={apiKey}

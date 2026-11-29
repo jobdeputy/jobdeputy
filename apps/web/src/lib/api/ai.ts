@@ -64,7 +64,12 @@ export function isStalledCheck(key: AiKey, now: number): boolean {
   const id = `${key.provider}:${key.updatedAt}`;
   const seen = checkSeen.get(id) ?? now;
   checkSeen.set(id, seen);
-  return now - seen >= KEY_CHECK_STALLED_MS;
+  // Or, once long past even a clock a few minutes off, by the key's own time: a page opened (or
+  // reloaded) on a check stuck long ago needn't watch it for another 10 minutes.
+  return (
+    now - seen >= KEY_CHECK_STALLED_MS ||
+    now - Date.parse(key.updatedAt) >= 2 * KEY_CHECK_STALLED_MS
+  );
 }
 
 export const AI_QUERY_KEY = ['ai-model'] as const;

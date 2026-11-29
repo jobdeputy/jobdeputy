@@ -1,4 +1,4 @@
-import { KEY_CHECKS_PER_DAY, saveAiKeyInput } from '@jobdeputy/shared/ai';
+import { KEY_CHECKS_PER_DAY, saveAiKeyInput, updateAiSettingsInput } from '@jobdeputy/shared/ai';
 import { applicantInput, DECLINED_VOLUNTARY, voluntaryInput } from '@jobdeputy/shared/applicant';
 import {
   cooldownUntil,
@@ -455,7 +455,10 @@ export function createFakeApi({
         return (aiSettings.get(me) ?? { defaultSource: 'platform', version: 0 }) as T;
       }
       if (path === '/me/ai-settings' && method === 'PUT') {
-        const { defaultSource, version } = body as { defaultSource: string; version: number };
+        // The API's own schema: an unknown source is refused, as there.
+        const parsed = updateAiSettingsInput(false).safeParse(body);
+        if (!parsed.success) throw refused(parsed.error.issues);
+        const { defaultSource, version } = parsed.data;
         const current = aiSettings.get(me) ?? { defaultSource: 'platform', version: 0 };
         if (version !== current.version) {
           throw new ApiError('conflict', { status: 409, code: 'conflict' });

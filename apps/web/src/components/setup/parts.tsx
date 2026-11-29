@@ -49,7 +49,7 @@ export function refusalText(error: unknown): string {
 }
 
 /** A wait in words: "1 second", "30 seconds", "2 minutes". */
-export function waitText(seconds: number): string {
+function waitText(seconds: number): string {
   const units = copy.setUp.errors.units;
   return seconds < 60
     ? plural(units.seconds, seconds)

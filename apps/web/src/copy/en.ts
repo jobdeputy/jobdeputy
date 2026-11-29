@@ -1011,7 +1011,7 @@ export const en = {
       openai: 'Your OpenAI key',
       anthropic: 'Your Anthropic key',
       platform: 'JobDeputy’s free model',
-      platformNote: 'Free, within your plan’s monthly runs',
+      platformNote: 'Free, within your plan’s free runs',
       none: 'Keyword filtering',
       noneNote: 'No AI: searches keep jobs by keywords; tailoring needs a model',
       /** A key option's state. */
@@ -1102,7 +1102,9 @@ export const en = {
         keep: 'Keep key',
       },
       /** 429 key-check-limit-reached. */
-      checkLimit: 'You can save or check keys {count} times a day. Try again in {wait}.',
+      checkLimit: 'You can save or check keys {count} times a day. You can again from {time}.',
+      /** 400: the API refused the key as it was sent. */
+      keyRefused: 'This key wasn’t accepted: {reason}',
     },
   },
   /** The Résumés page: the files the deputy tailors from (#33). */
