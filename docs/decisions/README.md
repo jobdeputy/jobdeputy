@@ -26,6 +26,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0020](0020-browser-extension-sign-in-and-permissions.md) | The browser extension signs in through Cognito managed login and asks only for the job sites it fills | Accepted |
 | [0021](0021-one-sign-in-through-managed-login.md) | The web app and the extension sign in on one managed login page, at `auth.<site>` | Accepted |
 | [0022](0022-shared-sign-in-lasts-as-long-as-the-tokens.md) | One sign-in lasts 30 days for both the web app and the extension, and one sign-out ends both | Accepted |
+| [0023](0023-mcp-server-sign-in-through-cognito.md) | JobDeputy as a remote MCP server for Claude, signed in through our own Cognito login | Accepted |
 
 ## Template
 

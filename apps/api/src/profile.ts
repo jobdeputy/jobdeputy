@@ -65,7 +65,8 @@ export interface ProfileDeps {
   audit: UserAudit;
 }
 
-function defaultDeps(): ProfileDeps {
+/** Also the MCP server's (#122), which calls this feature's routes in-process. */
+export function defaultDeps(): ProfileDeps {
   const {
     USERS_TABLE_NAME,
     PREFERENCES_TABLE_NAME,

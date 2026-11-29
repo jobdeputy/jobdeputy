@@ -1,0 +1,59 @@
+# 0023: JobDeputy as a remote MCP server, signed in through our own Cognito login
+
+- **Status:** Accepted
+- **Date:** 2026-11-28
+- **Task:** #122
+
+## Context
+
+People should be able to use JobDeputy from their AI assistant (Claude first) as well as from the web app and the extension. Claude connects to remote MCP servers over Streamable HTTP and signs in with OAuth 2.1 and PKCE. It gets a client ID in one of three ways:
+
+- Dynamic Client Registration (RFC 7591);
+- a Client ID Metadata Document;
+- a client ID the person types in (or, for a connector listed in Claude's directory, one Anthropic holds for it).
+
+Cognito, our only sign-in, supports neither of the first two.
+
+## Options considered
+
+1. **One ready-made public Cognito client for MCP (chosen).**
+   - **Directory users:** once we're listed, Anthropic holds the client ID, so they paste nothing.
+   - **Claude Code plugin:** it carries the ID.
+   - **Until then:** someone adding JobDeputy by hand pastes the public client ID once.
+   - **What stays the same:** sign-in is our managed login, reusing an existing session (0022).
+2. **Our own OAuth server in front of Cognito**, with Client ID Metadata Documents or DCR, its own tokens, and refresh tokens in DynamoDB. That's no paste, ever, but it's large, security-critical code that holds sessions. Refused for now: a directory listing removes the paste without it.
+3. **A local MCP server** (an npm package on the person's machine). Refused: it needs an install, and doesn't work in claude.ai or on mobile.
+
+## Decision
+
+- **Sign-in:** the `McpClient` in `infra/lib/constructs/auth.ts`:
+  - Public, with no secret (Claude Code runs on the person's machine).
+  - Authorization code with PKCE only. Scopes `openid email`, never the web app's scope.
+  - Revocable refresh tokens, with the shared 30-day session of 0022.
+  - It returns only to `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` (Anthropic asks for both; the callback may move), and to Claude Code's fixed `http://localhost:47823/callback` (`--callback-port 47823`), because Cognito matches the port too.
+  - Its ID is a stack output (`McpClientId`).
+- **The server:** `POST /mcp` on the existing HTTP API, served by `apps/api/src/mcp.ts` (the MCP SDK's web-standard Streamable HTTP transport). It's **stateless**: a new server for each request, JSON answers, no sessions, no event stream. `GET` and `DELETE` get a 405.
+- **Open at API Gateway, checked in the Lambda:**
+  - **Why:** API Gateway's own 401 can't carry the `WWW-Authenticate` header Claude needs to find where to sign in (RFC 9728).
+  - **What's open:** the MCP routes and the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`; no root document, which RFC 9728 would have name the origin). The metadata names the pool's issuer, and Claude reads Cognito's OpenID discovery from there.
+  - **Which tokens pass:** every call to `/mcp` checks its token with `aws-jwt-verify`. It must be an access token from this pool, issued to the MCP client (on dev stacks, also to the tests' client). A token from the web app or the extension is refused.
+  - **Pinned:** the infra test lists these routes, by name, as the product API's only open routes.
+- **Tools:**
+  - They call the app's own routes in-process with the caller's verified claims, so every API rule holds unchanged: whose data, the account being deleted, what each view shows.
+  - The first set is **read-only**: `get_profile`, `list_matches`, `list_applications`, `list_resumes`.
+  - The Lambda is granted reads only and **no KMS**, so self-identification answers can't be read (0019). An infra test pins this.
+  - Write tools come later, each confirmed by the person in their assistant. Submitting an application is never one of them.
+- **Audit:** one log line per tool call, with the user, tool, outcome and duration, including a call the SDK refused before a tool ran (an unknown name, input that doesn't fit). Never values.
+- **One message per request:** a JSON-RPC batch gets a 400 (the 2025-06-18 spec dropped batches), so one request runs at most one tool call within API Gateway's throttle (decision 0005).
+- **Silent reuse:** with the shared session of 0022, Connect completes with no page for someone already signed in, as the maintainer asked. That relies on Claude tying the OAuth `state` to the sign-in it started (RFC 6749 §10.12), so an authorize link started by someone else can't link another person's account. The by-hand connect also checks this.
+- **Clients:** server-side and native clients only: Claude's hosted apps call from Anthropic's servers, and Claude Code from the person's machine. The open routes keep the API's CORS (the site's origin only), so a client running in a web page (such as the MCP Inspector) can't connect.
+- **Faults:** a tool that hits a fault of ours (a route that throws or answers 5xx) makes the whole reply a generic 500, logged, never its message, and API Gateway's 5xx alarm counts it. A token that can't be checked because the pool's keys can't be fetched gets a 503, never a 401, so Claude doesn't send the person back to sign in.
+- **Callers:** the routes always see an MCP caller without the web app's scope, as a real MCP token has, whichever client's token it was (dev stacks also take the tests' client).
+
+## Consequences
+
+- **Pasting the client ID:** someone adding JobDeputy by hand before it's listed pastes it once. The web app will show it on a "Connect to Claude" page.
+- **Claude Code:** it needs `--client-id <McpClientId> --callback-port 47823`, unless the plugin carries both.
+- **The two open routes:** each one answers without a token only with the metadata, a 401, or a 405.
+- **Discovery:** Claude must use Cognito's OpenID discovery, because Cognito has no RFC 8414 document. MCP clients on the 2025-11-25 spec try both.
+- **The `resource` parameter (RFC 8707):** Cognito takes it without complaint. The token is still bound to us by its client ID, which only the MCP server accepts.

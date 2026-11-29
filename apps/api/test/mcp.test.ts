@@ -1,0 +1,242 @@
+import type { HttpResponse } from '@jobdeputy/shared';
+import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { describe, expect, it, vi } from 'vitest';
+import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
+
+const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
+const CLAIMS = {
+  sub: 'user-1',
+  username: 'user-1-n',
+  client_id: 'mcp-client',
+  scope: 'openid email',
+};
+
+function event(
+  routeKey: string,
+  { token, body }: { token?: string; body?: unknown } = {},
+): APIGatewayProxyEventV2 {
+  return {
+    routeKey,
+    rawPath: routeKey.split(' ')[1],
+    headers: {
+      ...(token ? { authorization: `Bearer ${token}` } : {}),
+      'content-type': 'application/json',
+      accept: 'application/json, text/event-stream',
+    },
+    ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
+    isBase64Encoded: false,
+    requestContext: { domainName: DOMAIN, requestId: 'req-1' },
+  } as unknown as APIGatewayProxyEventV2;
+}
+
+const ok = (body: unknown): HttpResponse => ({
+  statusCode: 200,
+  headers: { 'content-type': 'application/json' },
+  body: JSON.stringify(body),
+});
+
+function deps(over: Partial<McpDeps> = {}) {
+  const seen: APIGatewayProxyEventV2WithJWTAuthorizer[] = [];
+  const api = (body: unknown) =>
+    vi.fn(async (e: APIGatewayProxyEventV2WithJWTAuthorizer) => {
+      seen.push(e);
+      return ok(body);
+    });
+  const d: McpDeps = {
+    verify: async (token) => (token === 'good' ? CLAIMS : undefined),
+    issuer: () => 'https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool',
+    profile: api({ version: 1, firstName: 'Ada' }),
+    jobs: api({ companies: [] }),
+    documents: api({ documents: [] }),
+    now: () => 1_000,
+    ...over,
+  };
+  return { d, seen };
+}
+
+/** A JSON-RPC call to `/mcp` with a good token. */
+async function rpc(d: McpDeps, method: string, params: unknown = {}) {
+  const res = await route(
+    event('POST /mcp', { token: 'good', body: { jsonrpc: '2.0', id: 1, method, params } }),
+    d,
+  );
+  return { res, body: res.body ? JSON.parse(res.body) : undefined };
+}
+
+describe('the MCP server (#122)', () => {
+  it('says where to sign in (RFC 9728), for /mcp only', async () => {
+    const { d } = deps();
+    // A root document would have to name the origin as its resource: none.
+    expect((await route(event('GET /.well-known/oauth-protected-resource'), d)).statusCode).toBe(
+      405,
+    );
+    for (const key of ['GET /.well-known/oauth-protected-resource/mcp']) {
+      const res = await route(event(key), d);
+      expect(res.statusCode).toBe(200);
+      expect(JSON.parse(res.body)).toEqual({
+        resource: `https://${DOMAIN}/mcp`,
+        authorization_servers: ['https://cognito-idp.us-east-1.amazonaws.com/us-east-1_pool'],
+        scopes_supported: ['openid', 'email'],
+        bearer_methods_supported: ['header'],
+        resource_name: 'JobDeputy',
+      });
+    }
+  });
+
+  it('answers an unsigned or bad call with a 401 that names the metadata, and nothing else', async () => {
+    const { d, seen } = deps();
+    const unsigned = await route(event('POST /mcp', { body: {} }), d);
+    expect(unsigned.statusCode).toBe(401);
+    expect(unsigned.headers['www-authenticate']).toBe(
+      `Bearer resource_metadata="https://${DOMAIN}/.well-known/oauth-protected-resource/mcp"`,
+    );
+    const bad = await route(event('POST /mcp', { token: 'forged', body: {} }), d);
+    expect(bad.statusCode).toBe(401);
+    expect(bad.headers['www-authenticate']).toContain('error="invalid_token"');
+    // A token that can't be checked now (the keys can't be fetched) is our fault: a 503, never
+    // "sign in again".
+    const throwing = deps({ verify: async () => Promise.reject(new Error('jwks down')) });
+    const down = await route(event('POST /mcp', { token: 'good', body: {} }), throwing.d);
+    expect(down.statusCode).toBe(503);
+    expect(down.headers['www-authenticate']).toBeUndefined();
+    expect(seen).toHaveLength(0);
+  });
+
+  it('takes POST only (no event stream, no sessions)', async () => {
+    const { d } = deps();
+    for (const key of ['GET /mcp', 'DELETE /mcp']) {
+      const res = await route(event(key, { token: 'good' }), d);
+      expect(res.statusCode).toBe(405);
+      expect(res.headers.allow).toBe('POST');
+    }
+  });
+
+  it('starts, and lists four read-only tools', async () => {
+    const { d } = deps();
+    const init = await rpc(d, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.res.statusCode).toBe(200);
+    expect(init.body.result.serverInfo).toMatchObject({ name: 'jobdeputy' });
+    expect(init.res.headers['mcp-session-id']).toBeUndefined();
+
+    const list = await rpc(d, 'tools/list');
+    const tools = list.body.result.tools as {
+      name: string;
+      annotations: { readOnlyHint: boolean };
+    }[];
+    expect(tools.map((t) => t.name).sort()).toEqual([
+      'get_profile',
+      'list_applications',
+      'list_matches',
+      'list_resumes',
+    ]);
+    expect(tools.every((t) => t.annotations.readOnlyHint)).toBe(true);
+  });
+
+  it('calls the app’s own route as the caller, and gives its JSON', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toEqual({ companies: [] });
+    expect(seen[0]?.routeKey).toBe('GET /me/matches');
+    // Always as an MCP caller: never with the web app's scope, whichever client's token it was.
+    expect(seen[0]?.requestContext.authorizer.jwt.claims).toEqual({
+      ...CLAIMS,
+      scope: 'openid email',
+    });
+
+    await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+    expect(seen[1]?.routeKey).toBe('GET /me/profile');
+    await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
+    expect(seen[2]?.routeKey).toBe('GET /me/documents');
+  });
+
+  it('passes a cursor on to the applications page, and a refused call is the tool’s error', async () => {
+    const jobs = vi.fn(
+      async (_e: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<HttpResponse> => ({
+        statusCode: 400,
+        headers: { 'content-type': 'application/problem+json' },
+        body: JSON.stringify({ title: 'Invalid request', status: 400 }),
+      }),
+    );
+    const { d } = deps({ jobs });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'list_applications',
+      arguments: { cursor: 'abc' },
+    });
+    expect(jobs.mock.calls[0]?.[0].routeKey).toBe('GET /me/applications');
+    expect(jobs.mock.calls[0]?.[0].queryStringParameters).toEqual({ cursor: 'abc' });
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({ status: 400 });
+  });
+
+  it('never tells a fault of ours to Claude: a 5xx, logged', async () => {
+    const thrown = deps({
+      jobs: async () => {
+        throw new Error('User: arn:aws:sts::123:assumed-role/McpApi is not authorized');
+      },
+    });
+    const a = await rpc(thrown.d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(a.res.statusCode).toBe(500);
+    expect(a.res.body).not.toContain('arn:aws');
+    const failing = deps({
+      documents: async () => ({ statusCode: 500, headers: {}, body: '{"title":"Internal error"}' }),
+    });
+    const b = await rpc(failing.d, 'tools/call', { name: 'list_resumes', arguments: {} });
+    expect(b.res.statusCode).toBe(500);
+  });
+});
+
+describe('isTokenFault (#122)', () => {
+  it('reads a bad token as one, and a key-fetch failure as ours', async () => {
+    const errors = await import('aws-jwt-verify/error');
+    expect(isTokenFault(new errors.JwtExpiredError('expired', 1))).toBe(true);
+    expect(isTokenFault(new errors.CognitoJwtInvalidClientIdError('client', 'web', ['mcp']))).toBe(
+      true,
+    );
+    expect(isTokenFault(new errors.JwtParseError('bad'))).toBe(true);
+    expect(isTokenFault(new errors.FetchError('https://x', 'down'))).toBe(false);
+    expect(isTokenFault(new Error('anything'))).toBe(false);
+  });
+});
+
+describe('refusedToolCall (#122: every tool call audited)', () => {
+  const call = (name: unknown) => ({
+    jsonrpc: '2.0',
+    id: 1,
+    method: 'tools/call',
+    params: { name },
+  });
+  it('names a tool call no tool ran for, and nothing else', () => {
+    expect(refusedToolCall(JSON.stringify(call('nope')), 0)).toBe('nope');
+    expect(refusedToolCall(JSON.stringify(call(7)), 0)).toBe('(none)');
+    expect(refusedToolCall(JSON.stringify(call('list_matches')), 1)).toBeUndefined();
+    expect(refusedToolCall(JSON.stringify({ method: 'tools/list' }), 0)).toBeUndefined();
+    expect(refusedToolCall('not json', 0)).toBeUndefined();
+    expect(refusedToolCall(undefined, 0)).toBeUndefined();
+  });
+
+  it('takes one message per request: a batch runs nothing', async () => {
+    const { d, seen } = deps();
+    const res = await route(
+      event('POST /mcp', { token: 'good', body: [call('list_matches'), call('list_matches')] }),
+      d,
+    );
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error.code).toBe(-32600);
+    expect(seen).toHaveLength(0);
+  });
+
+  it('refuses a cursor that doesn’t fit before the tool runs, and still answers', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'list_applications',
+      arguments: { cursor: '' },
+    });
+    expect(body.result?.isError ?? body.error).toBeTruthy();
+    expect(seen).toHaveLength(0);
+  });
+});

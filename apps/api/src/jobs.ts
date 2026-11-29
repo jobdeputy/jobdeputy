@@ -66,7 +66,8 @@ export interface JobsDeps {
   now: () => Date;
 }
 
-function defaultDeps(): JobsDeps {
+/** Also the MCP server's (#122), which calls this feature's routes in-process. */
+export function defaultDeps(): JobsDeps {
   const {
     JOBS_TABLE_NAME,
     USAGE_TABLE_NAME,

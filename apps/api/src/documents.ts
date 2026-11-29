@@ -141,7 +141,8 @@ export function attachment(fileName: string): string {
   return `attachment; filename="${ascii}"; filename*=UTF-8''${utf8}`;
 }
 
-function defaultDeps(): DocumentsDeps {
+/** Also the MCP server's (#122), which calls this feature's routes in-process. */
+export function defaultDeps(): DocumentsDeps {
   const {
     DOCUMENTS_TABLE_NAME,
     DOCUMENTS_BUCKET_NAME,
