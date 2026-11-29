@@ -504,10 +504,50 @@ describe('profile details from a form (#118)', () => {
     );
   });
 
-  it('offers no profile details before a profile is saved, nor any it can’t read', async () => {
-    const { answers } = withProfile({ '/me/profile': { version: 0 } });
-    await answers.keep(posting, [], details);
+  it('offers no profile details before a profile is saved, and says when it can’t read them', async () => {
+    const before = withProfile({ '/me/profile': { version: 0 } });
+    await before.answers.keep(posting, [], [details[1] as NewDetail]);
+    expect(await before.answers.read(posting)).toEqual({ state: 'none' });
+    const unread = withProfile({});
+    await unread.answers.keep(posting, [], details);
+    expect(await unread.answers.read(posting)).toEqual({ state: 'failed' });
+  });
+
+  it('never offers self-ID the person declined themselves, nor a link the profile has under another name', async () => {
+    const { answers } = withProfile({
+      '/me/profile': { version: 2, links: { website: 'https://me.dev', other: [] } },
+      '/me/voluntary': { version: 1, gender: 'decline' },
+    });
+    await answers.keep(
+      posting,
+      [],
+      [
+        { field: 'links.portfolio', value: 'https://me.dev', shown: 'https://me.dev' },
+        details[3] as NewDetail,
+      ],
+    );
     expect(await answers.read(posting)).toEqual({ state: 'none' });
+  });
+
+  it('keeps a detail whose part failed waiting, for Try again', async () => {
+    const { answers, answer } = withProfile({
+      '/me/profile': { version: 2, links: { other: [] } },
+      '/me/voluntary': { version: 0, gender: 'decline' },
+    });
+    answer.mockResolvedValueOnce({
+      ok: true,
+      body: {
+        status: 200,
+        body: { saved: ['links.github'], kept: [], needsProfile: [], failed: ['voluntary.gender'] },
+      },
+    } as never);
+    await answers.keep(posting, [], [details[1] as NewDetail, details[3] as NewDetail]);
+    expect(await answers.save(posting, [], ['links.github', 'voluntary.gender'])).toEqual({
+      state: 'saved',
+      saved: 1,
+      left: 1,
+    });
+    expect(await answers.save(posting, [], ['voluntary.gender'])).toMatchObject({ state: 'saved' });
   });
 
   it('lists them under Your profile, self-ID unticked, and saves the ticked fields', async () => {

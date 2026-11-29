@@ -74,3 +74,26 @@ export interface FillInsResult {
   needsProfile: FillInField[];
   failed: FillInField[];
 }
+
+/** #118: details (each a field and its value) as `POST /me/profile/fill-ins` takes them. */
+export function fillInsBody(
+  details: readonly { field: FillInField; value: string | boolean }[],
+): Record<string, unknown> {
+  const body: Record<string, unknown> = {};
+  for (const { field, value } of details) {
+    if (!(FILL_IN_FIELDS as readonly string[]).includes(field)) continue;
+    const [head, tail] = field.split('.') as [string, string | undefined];
+    if (tail)
+      body[head] = {
+        ...((body[head] as Record<string, unknown> | undefined) ?? {}),
+        [tail]: value,
+      };
+    else body[head] = value;
+  }
+  return body;
+}
+
+/** #118: whether the API would take this one detail as it is (checked by its own rules). */
+export function fillInFits(detail: { field: FillInField; value: string | boolean }): boolean {
+  return fillInsInput.safeParse(fillInsBody([detail])).success;
+}

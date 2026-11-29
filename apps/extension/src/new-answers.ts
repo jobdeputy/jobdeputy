@@ -1,4 +1,4 @@
-import { FILL_IN_FIELDS, type FillInField, valueAt } from '@jobdeputy/shared/fill-ins';
+import { type FillInField, fillInsBody, valueAt } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { Api } from './api.ts';
 import type { Posting } from './fill/posting.ts';
@@ -36,19 +36,6 @@ export const PENDING_MS = 30 * 60_000;
 const why = (reason: string) =>
   reason === 'signed-out' ? 'signed-out' : reason === 'offline' ? 'offline' : 'failed';
 
-/** #118: the chosen details as `POST /me/profile/fill-ins` takes them. */
-function fillInsOf(details: NewDetail[]): Record<string, unknown> {
-  const body: Record<string, Record<string, unknown> | unknown> = {};
-  for (const { field, value } of details) {
-    if (!(FILL_IN_FIELDS as readonly string[]).includes(field)) continue;
-    const [head, tail] = field.split('.');
-    if (!head) continue;
-    if (tail) body[head] = { ...((body[head] as Record<string, unknown>) ?? {}), [tail]: value };
-    else body[head] = value;
-  }
-  return body;
-}
-
 const keyOf = (posting: Posting) => `newAnswers:${posting.companyKey}/${posting.postingId}`;
 
 /**
@@ -77,8 +64,10 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
    * #118: the details the profile has none of now (each part read; one that can't be read offers
    * nothing). Profile details only once a profile is saved; self-ID while unsaved or `decline`.
    */
-  async function missing(details: NewDetail[]): Promise<NewDetail[]> {
-    if (details.length === 0) return [];
+  async function missing(
+    details: NewDetail[],
+  ): Promise<{ offered: NewDetail[]; failure?: 'signed-out' | 'offline' | 'failed' }> {
+    if (details.length === 0) return { offered: [] };
     const part = (detail: NewDetail) =>
       detail.field.startsWith('voluntary.')
         ? '/me/voluntary'
@@ -87,24 +76,50 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
           : '/me/applicant';
     const paths = [...new Set(details.map(part))];
     const read = new Map<string, unknown>();
+    let failure: 'signed-out' | 'offline' | 'failed' | undefined;
     await Promise.all(
       paths.map(async (path) => {
         const res = await deps.api.get<unknown>(path).catch(() => null);
         if (res?.ok) read.set(path, res.body);
+        else failure = res ? why(res.reason) : 'failed';
       }),
     );
-    return details.filter((detail) => {
+    const offered = details.filter((detail) => {
       const path = part(detail);
       if (!read.has(path)) return false;
-      const saved = read.get(path) as { version?: unknown } | null;
-      if (path === '/me/profile' && !(typeof saved?.version === 'number' && saved.version > 0)) {
-        return false;
+      const saved = read.get(path) as {
+        version?: unknown;
+        links?: Record<string, unknown>;
+        unreadable?: unknown[];
+        fromForm?: unknown;
+      } | null;
+      const key = detail.field.replace(/^voluntary\./, '');
+      const now = valueAt(saved, key);
+      if (path === '/me/voluntary') {
+        // Never saved, or made from forms only and still `decline` (never one the person
+        // declined on the Profile page, nor one that can't be read back).
+        if (saved?.version === 0) return true;
+        if (
+          saved?.fromForm !== true ||
+          (Array.isArray(saved.unreadable) && saved.unreadable.length > 0)
+        )
+          return false;
+        return now === 'decline';
       }
-      const now = valueAt(saved, detail.field.replace(/^voluntary\./, ''));
-      return path === '/me/voluntary'
-        ? now === undefined || now === 'decline'
-        : now === undefined || now === '';
+      if (path === '/me/profile') {
+        if (!(typeof saved?.version === 'number' && saved.version > 0)) return false;
+        // A link the profile has under another name (the filler fills Portfolio with the
+        // website): never offered as a new one.
+        if (
+          detail.field.startsWith('links.') &&
+          Object.values(saved.links ?? {}).includes(detail.value)
+        ) {
+          return false;
+        }
+      }
+      return now === undefined || now === '';
     });
+    return { offered, ...(failure ? { failure } : {}) };
   }
 
   return {
@@ -158,11 +173,11 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
     async read(posting: Posting): Promise<NewAnswersState> {
       const { answers: waiting, details } = await pending(posting);
       if (waiting.length === 0 && details.length === 0) return { state: 'none' };
-      const offered = await missing(details);
+      const { offered, failure } = await missing(details);
       if (waiting.length === 0) {
-        return offered.length === 0
-          ? { state: 'none' }
-          : { state: 'ready', answers: [], details: offered };
+        if (offered.length > 0) return { state: 'ready', answers: [], details: offered };
+        // Nothing could be read: said (signed out, offline), never quietly nothing.
+        return failure ? { state: failure } : { state: 'none' };
       }
       const saved = await deps.api.get<unknown>('/me/questions');
       if (!saved.ok)
@@ -205,7 +220,10 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       if (answers.length + details.length === 0) return { state: 'expired' };
       let saved = 0;
       let full = 0;
-      let left = 0;
+      /** Not saved for a reason trying again can't change (profile full, refused as they are). */
+      let refused = 0;
+      /** Details a part failed to save just now: they wait again, for Try again. */
+      let retry: NewDetail[] = [];
       if (answers.length > 0) {
         const res = await deps.api.answer('/me/questions/answers', { answers }, 'POST');
         if (!res.ok) return { state: why(res.reason) };
@@ -216,27 +234,39 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
           full?: unknown[];
           invalid?: unknown[];
         } | null;
+        // Skipped: saved already (another tab): neither saved now nor a problem.
         const skipped = result?.skipped?.length ?? 0;
         full = result?.full?.length ?? 0;
         const invalid = result?.invalid?.length ?? 0;
         saved += answers.length - skipped - full - invalid;
-        left += full + invalid;
+        refused += full + invalid;
       }
       if (details.length > 0) {
-        const res = await deps.api.answer('/me/profile/fill-ins', fillInsOf(details), 'POST');
+        const res = await deps.api.answer('/me/profile/fill-ins', fillInsBody(details), 'POST');
         const result =
           res.ok && res.body.status === 200
-            ? (res.body.body as { saved?: unknown[] } | null)
+            ? (res.body.body as { saved?: unknown[]; failed?: unknown[] } | null)
             : null;
-        const filled = result?.saved?.length ?? 0;
-        saved += filled;
-        left += details.length - filled;
-        // Questions saved but the details not: said as some not saved, never as a failure.
-        if (!result && answers.length === 0) return { state: res.ok ? 'failed' : why(res.reason) };
+        if (!result) {
+          // Nothing saved of these: they wait again (Try again sends them).
+          if (answers.length === 0) return { state: res.ok ? 'failed' : why(res.reason) };
+          retry = details;
+        } else {
+          saved += result.saved?.length ?? 0;
+          // Kept (the profile has it now) and needs-profile aren't failures; failed parts wait.
+          const failed = new Set(result.failed ?? []);
+          retry = details.filter((detail) => failed.has(detail.field));
+        }
       }
-      await deps.store.remove(keyOf(posting)).catch(() => undefined);
-      if (saved === 0 && full > 0 && full === left) return { state: 'full' };
-      if (saved === 0) return { state: 'rejected' };
+      if (retry.length > 0) {
+        await deps.store
+          .set(keyOf(posting), { at: deps.now(), answers: [], details: retry })
+          .catch(() => undefined);
+      } else await deps.store.remove(keyOf(posting)).catch(() => undefined);
+      const left = refused + retry.length;
+      if (saved === 0 && full > 0 && left === full) return { state: 'full' };
+      if (saved === 0 && retry.length > 0) return { state: 'failed' };
+      if (saved === 0 && refused > 0) return { state: 'rejected' };
       return left > 0 ? { state: 'saved', saved, left } : { state: 'saved', saved };
     },
   };

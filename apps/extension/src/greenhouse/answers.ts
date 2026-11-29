@@ -1,5 +1,5 @@
 import type { VoluntaryAnswers } from '@jobdeputy/shared/applicant';
-import type { FillInField } from '@jobdeputy/shared/fill-ins';
+import { type FillInField, fillInFits } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
@@ -448,7 +448,10 @@ export function profileDetailOf(question: Question, answer: string): ProfileDeta
   const rule = RULES.find(({ asks }) => asks.test(norm(question.label)));
   if (!rule?.detail) return null;
   const value = rule.detail.read(answer);
-  return value === undefined ? null : { field: rule.detail.field, value };
+  if (value === undefined) return null;
+  const detail = { field: rule.detail.field, value };
+  // Only what the API takes as it is (one it refuses would fail the whole save).
+  return fillInFits(detail) ? detail : null;
 }
 
 /** What a question gets, or null to leave it for the person. */

@@ -78,6 +78,11 @@ async function serve(context: BrowserContext, { listed = true } = {}) {
     if (route.request().method() === 'POST') {
       // #119: "Save N new answers", the extension's other write.
       seen.push(`POST ${path} ${route.request().postData()}`);
+      // #118: the fill-ins' own answer (every detail sent, saved).
+      if (path === '/me/profile/fill-ins') {
+        const sent = Object.keys(JSON.parse(route.request().postData() ?? '{}'));
+        return route.fulfill({ json: { saved: sent, kept: [], needsProfile: [], failed: [] } });
+      }
       return route.fulfill({
         json: { version: 1, entries: [], skipped: [], full: [], invalid: [] },
       });
@@ -412,6 +417,14 @@ test('after a submit, the confirmation page offers to save the person’s own an
     // A question no rule names, answered by the person; then their own click sends the form (its
     // other required questions let go here: their choices have no options before its scripts).
     await tab.locator('#question_39226991002').fill('A quiet room, please.');
+    // #118: a profile detail the profile has none of (its pronouns), as another form asks it.
+    await tab.evaluate(() => {
+      const wrapper = document.createElement('div');
+      wrapper.innerHTML =
+        '<label for="question_118">Your pronouns</label><input id="question_118" type="text">';
+      document.querySelector('.application--questions')?.append(wrapper);
+    });
+    await tab.locator('#question_118').fill('they/them');
     await tab.evaluate(() => {
       for (const field of document.querySelectorAll('[required]'))
         field.removeAttribute('required');
@@ -437,14 +450,17 @@ test('after a submit, the confirmation page offers to save the person’s own an
       .toContainEqual(expect.stringMatching(/^newAnswers:/));
     await tab.goto(CONFIRMATION);
     const panel = tab.getByRole('region', { name: 'JobDeputy' });
-    await expect(panel.getByText('Save 1 new answer to your profile?')).toBeVisible();
+    await expect(panel.getByText('Save 2 new answers to your profile?')).toBeVisible();
+    await expect(panel.getByText('Your profile', { exact: true })).toBeVisible();
     await tab.screenshot({ path: 'screenshots/greenhouse-confirmation-answers.png' });
-    await panel.getByRole('button', { name: 'Save 1 answer' }).click();
-    await expect(panel.getByText('Saved 1 answer to your profile.')).toBeVisible();
+    await panel.getByRole('button', { name: 'Save 2 answers' }).click();
+    await expect(panel.getByText('Saved 2 answers to your profile.')).toBeVisible();
     const posted = seen.filter((entry) => entry.startsWith('POST '));
-    expect(posted).toHaveLength(1);
+    expect(posted).toHaveLength(2);
     expect(posted[0]).toContain('/me/questions/answers');
     expect(posted[0]).toContain('A quiet room, please.');
+    expect(posted[1]).toContain('/me/profile/fill-ins');
+    expect(posted[1]).toContain('"pronouns":"they/them"');
   } finally {
     await close();
   }

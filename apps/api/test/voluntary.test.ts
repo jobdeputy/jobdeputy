@@ -33,14 +33,16 @@ function fakeKms() {
 }
 
 function repo() {
-  const items = new Map<string, { version: number; ciphertext: Uint8Array }>();
+  const items = new Map<string, { version: number; ciphertext: Uint8Array; fromForm?: boolean }>();
   return {
     items,
     get: vi.fn(async (u: string) => items.get(u) as never),
-    save: vi.fn(async (u: string, ciphertext: Uint8Array, v: number) => {
-      items.set(u, { version: v + 1, ciphertext });
-      return { version: v + 1, ciphertext } as never;
-    }),
+    save: vi.fn(
+      async (u: string, ciphertext: Uint8Array, v: number, _audit?: unknown, fromForm = false) => {
+        items.set(u, { version: v + 1, ciphertext, ...(fromForm ? { fromForm } : {}) });
+        return { version: v + 1, ciphertext } as never;
+      },
+    ),
   };
 }
 
@@ -70,6 +72,21 @@ describe('kmsVoluntaryStore (#53)', () => {
       KeyId: KEY,
       EncryptionContext: { userId: 'u1', purpose: 'voluntary-self-id' },
     });
+  });
+
+  it('says what only forms made, without decrypting to say so (#118)', async () => {
+    const kms = fakeKms();
+    const r = repo();
+    const store = kmsVoluntaryStore(r, kms as never, KEY);
+    expect(await store.state('u1')).toEqual({ version: 0, fromForm: false });
+    await store.save('u1', answers, 0, audit, true);
+    kms.send.mockClear();
+    expect(await store.state('u1')).toEqual({ version: 1, fromForm: true });
+    expect(kms.send).not.toHaveBeenCalled();
+    expect(await store.get('u1')).toEqual({ version: 1, ...answers, fromForm: true });
+    // The person's own save after it: theirs, no longer made from forms.
+    await store.save('u1', answers, 1, audit);
+    expect(await store.get('u1')).toEqual({ version: 2, ...answers });
   });
 
   it("can't read another user's ciphertext (the context names the user)", async () => {
