@@ -170,17 +170,24 @@ function Value({
   // "Copied" for a moment, so a later Copy shows again that it worked.
   const back = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   useEffect(() => () => clearTimeout(back.current), []);
+  // Each Copy's own number: only the newest one's result shows.
+  const attempt = useRef(0);
   async function copyValue() {
+    const mine = ++attempt.current;
     clearTimeout(back.current);
+    // A failure shown again is a new alert, so it is read again.
+    setState('idle');
     try {
       if (!navigator.clipboard?.writeText) throw new Error('no clipboard');
       await navigator.clipboard.writeText(value);
+      if (mine !== attempt.current) return;
       setState('copied');
       say(fill(text.copiedWhat, { what: label }));
+      clearTimeout(back.current);
       back.current = setTimeout(() => setState('idle'), COPIED_FOR_MS);
     } catch {
       // Said by the alert below.
-      setState('failed');
+      if (mine === attempt.current) setState('failed');
     }
   }
   const id = useId();
@@ -194,8 +201,10 @@ function Value({
       el.style.height = `${el.scrollHeight + 2}px`;
     };
     fit();
-    window.addEventListener('resize', fit);
-    return () => window.removeEventListener('resize', fit);
+    // Whenever its width changes (the window, the button beside it saying Copied).
+    const watch = new ResizeObserver(fit);
+    watch.observe(el);
+    return () => watch.disconnect();
   }, []);
   // A read-only field: labelled, selectable and copyable by hand too; long values (the command)
   // wrap in a box of their own height.

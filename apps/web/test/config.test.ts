@@ -26,8 +26,9 @@ describe('the site’s config: its MCP values (#122)', () => {
 
   it('drops MCP values that aren’t whole, or not over https', async () => {
     for (const mcp of [
-      { url: 'http://api.example/mcp', clientId: 'mcp-client' },
-      { url: 'not a url', clientId: 'mcp-client' },
+      // A valid client ID, so these reach the address checks.
+      { url: 'http://api.example/mcp', clientId: 'mcpclient' },
+      { url: 'not a url', clientId: 'mcpclient' },
       { url: 'https://api.example/mcp' },
       { url: 'https://api.example/mcp', clientId: '' },
       // Nothing a shell would read, in a command people paste into their terminal.
