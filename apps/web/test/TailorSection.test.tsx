@@ -302,8 +302,19 @@ describe('tailoring in the job pane (#51 PR C)', () => {
   });
 
   it('a version made before this job showed offers Re-tailor, and warns of a résumé partly read', async () => {
-    await setUp({
-      wrap: answering('GET', '/me/tailorings?', () => ({
+    const used = { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' };
+    // The letters' list has the same count (the foot line reads whichever was read last).
+    const sameCount = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        const answer = await api.request<T>(m, p, body);
+        if (m === 'GET' && p.startsWith('/me/cover-letters?')) {
+          return { ...(answer as object), allowance: used } as T;
+        }
+        return answer;
+      },
+    });
+    const tailorings = answering('GET', '/me/tailorings?', () => ({
         tailorings: [
           {
             documentId: '1'.padStart(26, '0'),
@@ -319,9 +330,9 @@ describe('tailoring in the job pane (#51 PR C)', () => {
             finishedAt: '2026-11-25T14:02:00.000Z',
           },
         ],
-        allowance: { used: 10, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
-      })),
-    });
+        allowance: used,
+      }));
+    await setUp({ wrap: (api) => tailorings(sameCount(api)) });
     const section = await openSection(BACKEND);
     expect(match().getByText('Made before this job showed. Re-tailor to include it.')).toBeTruthy();
     expect(section.getByText(/Part of your résumé couldn’t be read/)).toBeTruthy();
