@@ -84,7 +84,7 @@ export const copy = {
     unread: {
       answers: 'Couldn’t read all your application answers.',
       voluntary: 'Couldn’t read all your self-ID answers, so those are left for you.',
-      questions: 'Couldn’t read your own questions, so those are left for you.',
+      questions: 'Couldn’t read all your own questions, so some are left for you.',
       resume: 'Couldn’t get your résumé, so none is attached.',
       'cover-letter': 'Couldn’t get your cover letter, so none is attached.',
     },

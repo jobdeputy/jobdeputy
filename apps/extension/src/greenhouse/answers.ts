@@ -328,6 +328,8 @@ const RULES: {
         ? choice((options) => only(options, (o) => matches.test(o)))
         : null;
     },
+    // A referral (by whom) is the job's, never one saved at another company.
+    final: true,
   },
   { asks: /linkedin/, want: (q, d) => textWant(q, d.person.links.linkedin) },
   { asks: /github/, want: (q, d) => textWant(q, d.person.links.github) },
@@ -396,7 +398,7 @@ export const NEVER_ANSWERED = new RegExp(
     // Criminal history.
     String.raw`\bcriminal\b|\bconvict|\bfelon|\bmisdemea|\bguilty\b|\bno contest\b|\bnolo\b|\b(pending )?charges?\b.*\b(pending|against|filed)|\barrest|\b(criminal )?offen[cs]es?\b`,
     // Earlier employment with the company.
-    String.raw`\b(worked|been employed|employed) (for|at|by) (us|here|this company)\b|\b(worked|employed) here\b|\bever (worked|been employed) (for|at|by)\b|\bpreviously (worked|been employed) (for|at|by)\b|\bformer employee\b`,
+    String.raw`\b(worked|been employed|employed) (for|at|by) (us|here|(this|our|the) company)\b|\b(worked|employed) here\b|\bever (worked|been employed) (for|at|by)\b|\bpreviously (worked|been employed) (for|at|by)\b|\bformer employee\b`,
   ].join('|'),
 );
 
@@ -407,12 +409,18 @@ export const NEVER_ANSWERED = new RegExp(
  */
 export const ABOUT_THIS_COMPANY = new RegExp(
   [
-    String.raw`\bwhy\b[^?]*\b(work|join|apply|applying|interested)\b[^?]*\b(here|us|our|this (company|role|position|team|job|opportunity))\b`,
-    String.raw`\bwhy (us|our company|this company|this role|this position|this opportunity)\b`,
-    String.raw`\b(interests?|interested|excites?|excited|attracts?|draws?) you\b[^?]*\b(us|our|this|here|working (here|at|for))\b`,
-    String.raw`\binterested in (this|our) (opportunity|role|position|company|team|job)\b`,
-    String.raw`\b(want|like) to work (here|for us|at our|with us)\b`,
-    String.raw`\bwhat do you know about (us|our)\b`,
+    String.raw`\bwhy\b[^?]*\b(work|join|joining|apply|applying|interested)\b[^?]*\b(here|us|our|(this|the) (company|role|position|team|job|opportunity))\b`,
+    String.raw`\bwhy (us|our company|(this|the) (company|role|position|opportunity|team))\b`,
+    String.raw`\b(interests?|interested|excites?|excited|attracts?|draws?) you\b[^?]*\b(us|our|this|here|the (company|role|position|team|job|opportunity)|working (here|at|for))\b`,
+    String.raw`\binterested in (this|our|the) (opportunity|role|position|company|team|job)\b`,
+    String.raw`\b(want|like) to work (here|for us|at our|with us)\b|\bwant (this|the) (job|role|position)\b`,
+    String.raw`\bwhat do you know about (us|our|the company)\b`,
+    // Referrals and people here: the job's own.
+    String.raw`\b(who|which employee) referred you\b|\breferr(er|al)'?s? name\b|\breferred by\b`,
+    String.raw`\b(know|related to) (anyone|someone|any(one)? employees?) (who )?(works?|working|employed) (here|at|for)\b|\brelatives?\b[^?]*\b(work|working|employed)\b`,
+    String.raw`\b(applied|interviewed) (to|at|with|for|here)\b[^?]*\bbefore\b|\bapplied here\b`,
+    // Where the job is decides these: never an answer saved for another one.
+    String.raw`\bvisa\b|\bcitizen(ship)?\b|\bgreen card\b|\bpermanent resid|\bh-?1b\b|\bwork permit\b`,
   ].join('|'),
 );
 
@@ -422,6 +430,8 @@ export const ABOUT_THIS_COMPANY = new RegExp(
  * form's marks and filler words ignored). A choice takes the one option that is the answer.
  */
 function savedWant(question: Question, data: FillData): Want | null {
+  // The boxes beside a file ("Enter manually"): a résumé or letter, never a saved answer.
+  if (/^(resume|cover_letter)[_-]text$/.test(question.id)) return null;
   const label = norm(question.label);
   if (NEVER_ANSWERED.test(label) || ABOUT_THIS_COMPANY.test(label)) return null;
   const key = questionKey(question.label);
@@ -429,6 +439,8 @@ function savedWant(question: Question, data: FillData): Want | null {
   const saved = data.questions.find((entry) => questionKey(entry.question) === key);
   if (!saved) return null;
   if (question.kind === 'text') return { kind: 'text', value: saved.answer };
-  const answer = norm(saved.answer);
-  return choice((options) => only(options, (option) => norm(option) === answer));
+  // As the profile's yes/no: a trailing full stop on either side is no difference.
+  const bare = (text: string) => text.replace(/[.!]+$/, '');
+  const answer = bare(norm(saved.answer));
+  return choice((options) => only(options, (option) => bare(option) === answer));
 }
