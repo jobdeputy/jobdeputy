@@ -27,6 +27,12 @@ import {
   MAX_SKILLS,
   profileInput,
 } from '@jobdeputy/shared/profile';
+import {
+  entryBytes,
+  QUESTIONS_MAX_BYTES,
+  questionsInput,
+  type SavedQuestion,
+} from '@jobdeputy/shared/questions';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import {
   createTailoringInput,
@@ -70,6 +76,18 @@ interface FakeDocument {
   view: Record<string, unknown> & { documentId: string; fileName: string };
   /** When its file arrived; the server check runs from then. */
   uploadedAt?: number;
+}
+
+/** A ULID-shaped ID (Crockford's letters, as the API's), for an entry made here. */
+function fakeUlid(salt: number): string {
+  const letters = '0123456789ABCDEFGHJKMNPQRSTVWXYZ';
+  let id = '01J';
+  let seed = Date.now() + salt * 7919 + Math.floor(Math.random() * 1e6);
+  while (id.length < 26) {
+    id += letters[seed % 32];
+    seed = Math.floor(seed / 32) + Math.floor(Math.random() * 1e6);
+  }
+  return id;
 }
 
 /**
@@ -396,6 +414,54 @@ export function createFakeApi({
         };
         profiles.set(me, next);
         return next as T;
+      }
+      if (path === '/me/questions') {
+        // As the API (apps/api/src/questions.ts): one list, versioned, replaced whole.
+        const key = `${me} ${path}`;
+        const stored = (answers.get(key) as
+          | { version: number; entries: SavedQuestion[] }
+          | undefined) ?? {
+          version: 0,
+          entries: [],
+        };
+        if (method === 'GET') return stored as T;
+        if (method === 'PUT') {
+          const checked = questionsInput.safeParse(body);
+          if (!checked.success) throw refused(checked.error.issues);
+          if (checked.data.version !== stored.version) {
+            throw new ApiError('conflict', { status: 409, code: 'conflict' });
+          }
+          const byId = new Map(stored.entries.map((entry) => [entry.id, entry]));
+          if (checked.data.entries.some((entry) => entry.id && !byId.has(entry.id))) {
+            throw new ApiError('invalid', { status: 400, code: 'unknown-question' });
+          }
+          const bytes = checked.data.entries.reduce((sum, entry) => sum + entryBytes(entry), 0);
+          if (bytes > QUESTIONS_MAX_BYTES) {
+            throw new ApiError('invalid', { status: 422, code: 'questions-too-large' });
+          }
+          const savedAt = new Date().toISOString();
+          const entries = checked.data.entries.map((entry, at): SavedQuestion => {
+            const kept = entry.id ? byId.get(entry.id) : undefined;
+            if (kept && kept.question === entry.question && kept.answer === entry.answer)
+              return kept;
+            return {
+              id: kept?.id ?? fakeUlid(at),
+              question: entry.question,
+              answer: entry.answer,
+              savedAt,
+            };
+          });
+          // Nothing changed: no new version, as the API.
+          if (
+            entries.length === stored.entries.length &&
+            entries.every((entry, at) => entry === stored.entries[at])
+          ) {
+            return stored as T;
+          }
+          const next = { version: stored.version + 1, entries };
+          answers.set(key, next);
+          return next as T;
+        }
       }
       if (path === '/me/applicant' || path === '/me/voluntary') {
         // As the API (apps/api/src/profile.ts): one item each, versioned, replaced whole; the
