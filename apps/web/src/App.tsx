@@ -18,6 +18,7 @@ import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
+import { markSignedIn, useFollowExtensionSignOut } from '@/lib/extension-sign-out.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
 /**
@@ -58,6 +59,7 @@ export function App() {
       // Only for a sign-in that just finished, never someone signed in before.
       // Then the extension's state is asked again (it may say signed in now).
       if (finished && email) {
+        markSignedIn();
         void extension
           .tell('site-signed-in')
           .then(() => queries.invalidateQueries({ queryKey: ['extension'] }));
@@ -92,6 +94,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     queryClient.clear();
     onSignedOut();
   };
+  // #120: signing out in the extension signs the site out too.
+  useFollowExtensionSignOut(signedOut);
   const step =
     setUpStep === 'done'
       ? null

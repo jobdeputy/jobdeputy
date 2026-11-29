@@ -80,6 +80,11 @@ export interface ExtensionHello {
   version: string;
   /** Signed in now (the extension may still sign in without a window when asked to apply). */
   signedIn: boolean;
+  /**
+   * #120: when the person last signed out in the extension itself (ms since the epoch), so the
+   * site signs out too when that is newer than its own sign-in. Never a site sign-out's.
+   */
+  signedOutAt?: number;
 }
 
 export type AutoApplyAnswer =
