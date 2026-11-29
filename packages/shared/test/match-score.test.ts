@@ -324,7 +324,6 @@ describe('TermIndex.matches (#170)', () => {
     ['Software Engineer', 'SDE I at Example'],
     ['Principal Product Manager', 'Product Manager'],
     ['Machine Learning Engineer', 'Senior ML Engineer'],
-    ['Senior Engineer', 'Software Engineer'],
     ['SWE', 'Software Developer'],
   ])('finds the title %s in %j, whatever the level', (term, text) => {
     expect(new TermIndex(text).matches(title(term))).toBe(true);
@@ -336,6 +335,8 @@ describe('TermIndex.matches (#170)', () => {
     ['Tech Lead', 'Worked on tech debt'],
     ['Sales Associate', 'Sales targets'],
     ['Software Development Manager', 'Software Engineer'],
+    ['Principal Engineer', 'Partnered with engineers'],
+    ['Senior Engineer', 'Software Engineer'],
   ])('does not find the title %s in %j', (term, text) => {
     expect(new TermIndex(text).matches(title(term))).toBe(false);
   });
@@ -447,7 +448,7 @@ describe('the #170 postings', () => {
 
   it('drops long soft skills and what work produces when grounding, and keeps skills', () => {
     const posting =
-      'You bring product and business intuition and an adversarial mindset, lead cross-functional technical initiatives, turn experiment results into roadmap decisions with cross-functional teams, and own A/B testing, Results Pipelines, Application Insights, and data insights tooling.';
+      'You bring product and business intuition and an adversarial mindset, lead cross-functional technical initiatives, turn experiment results into roadmap decisions with cross-functional teams, and own A/B testing, Results Pipelines, Application Insights, and data insights tooling as head of insights.';
     const { kept, dropped } = groundKeywords(
       [
         ...k('soft_skill', true, 'product and business intuition', 'adversarial mindset'),
@@ -455,6 +456,7 @@ describe('the #170 postings', () => {
         ...k('soft_skill', true, 'cross-functional teams'),
         ...k('hard_skill', true, 'experiment results', 'A/B testing', 'Results Pipelines'),
         ...k('hard_skill', true, 'data insights tooling', 'Application Insights'),
+        ...k('title', true, 'head of insights'),
       ],
       posting,
     );
@@ -465,6 +467,7 @@ describe('the #170 postings', () => {
       'Results Pipelines',
       'data insights tooling',
       'Application Insights',
+      'head of insights',
     ]);
     expect(dropped).toBe(4);
   });

@@ -386,7 +386,9 @@ export class TermIndex {
   matches(keyword: JobKeyword): boolean {
     if (this.has(keyword.term)) return true;
     if (keyword.kind === 'title') {
+      // One word left ("engineer" of "Principal Engineer") would match "worked with engineers".
       const core = titleTokens(normalisedTokens(keyword.term));
+      if (core.length < 2) return false;
       this.titles ??= titleTokens(this.tokens);
       return countTokens(this.titles, core) > 0;
     }
@@ -460,7 +462,8 @@ export function groundKeywords(
       key === '' ||
       size > MAX_TERM_TOKENS ||
       (keyword.kind === 'soft_skill' && size > MAX_SOFT_SKILL_TOKENS) ||
-      (size > 1 &&
+      ((keyword.kind === 'hard_skill' || keyword.kind === 'soft_skill') &&
+        size > 1 &&
         keyword.term === keyword.term.toLowerCase() &&
         OUTCOME_ENDINGS.has(key.slice(key.lastIndexOf(' ') + 1))) ||
       !index.has(keyword.term)
