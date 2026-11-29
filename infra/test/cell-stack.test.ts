@@ -471,16 +471,47 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server only read, and never decrypt (#122, decision 0023)', () => {
+  it('lets the MCP server read, change a job’s stage only, and never decrypt (#122, decision 0023)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
       'dynamodb:BatchGetItem',
       'dynamodb:GetItem',
+      // #122 write tools (0023, amended 2026-11-29): set_application_stage's own transaction.
+      'dynamodb:PutItem',
       'dynamodb:Query',
+      'dynamodb:UpdateItem',
       'ssm:GetParameter',
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
+    // Its writes reach only the stage change's tables (the job, its audit entry, the APPLIED#
+    // usage item, the versions it was applied with), and a document only in `appliedJobIds`.
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('McpApi'))
+      .flatMap(
+        ([, policy]) => policy.Properties.PolicyDocument.Statement as Record<string, unknown>[],
+      );
+    const writes = statements.filter((st) =>
+      [st.Action].flat().some((a) => a === 'dynamodb:PutItem' || a === 'dynamodb:UpdateItem'),
+    );
+    const tables = new Set(
+      writes.flatMap((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/g) ?? []),
+    );
+    expect([...tables].map((id) => id.replace(/Table[0-9A-F]{8}$/, '')).sort()).toEqual([
+      'Audit',
+      'Documents',
+      'Jobs',
+      'Usage',
+    ]);
+    const documentWrite = writes.find((st) =>
+      JSON.stringify(st.Resource).includes('DocumentsTable'),
+    );
+    expect(documentWrite?.Condition).toEqual({
+      'ForAllValues:StringEquals': {
+        'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
+      },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
     // Never the person's own AI keys (BYOT): no statement on that table (#122 get_overview).
     const policies = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([id]) =>
       id.startsWith('McpApi'),

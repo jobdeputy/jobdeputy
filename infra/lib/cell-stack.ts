@@ -1110,8 +1110,9 @@ export class CellStack extends Stack {
     // #122 (decision 0023): the MCP server, where people sign in through managed login. Open at
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
-    // the web app's or the extension's. Its tools call the app's own routes in-process, read-only:
-    // only reads are granted here, and no KMS (self-identification is never read).
+    // the web app's or the extension's. Its tools call the app's own routes in-process: reads,
+    // and (#122) one write tool's stage change, whose writes alone are granted below; no KMS
+    // (self-identification is never read) and never the AI-keys table.
     if (auth.mcpClient) {
       // The server's URL: its resource server's identifier and what its metadata advertises,
       // from one value so the two never differ (Cognito matches `resource` exactly).
@@ -1151,6 +1152,25 @@ export class CellStack extends Stack {
       jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
       documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
       crawlsTable.grant(mcpApi.fn, 'dynamodb:Query');
+      // #122 write tools: changing a job's stage (set_application_stage) is the jobs API's own
+      // transaction (jobs.changeStage): the job (UpdateItem), its audit entry (PutItem), the
+      // company's APPLIED# usage item (PutItem), and the versions it was applied with marked
+      // (only `appliedJobIds`, returning nothing), with the same limits as the jobs function.
+      jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
+      auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
+      usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:UpdateItem'],
+          resources: [documentsTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['ssm:GetParameter'],

@@ -12,7 +12,7 @@ import { DEFAULT_CRAWL_LIMITS, MATCH_SCORE_VERSION } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { COMPANY_PAGE_READS, type JobsDeps, route } from '../src/jobs.js';
+import { COMPANY_PAGE_READS, changeStage, type JobsDeps, route } from '../src/jobs.js';
 
 const J1 = 'a'.repeat(32);
 const NOW = new Date('2026-10-10T12:00:00.000Z');
@@ -885,6 +885,42 @@ describe('PUT /me/jobs/{jobId}/stage (#52)', () => {
     const rule = d.applications.guard.mock.calls[0]?.[1] as () => Promise<unknown>;
     expect(d.applications.guard.mock.calls[0]?.[0]).toBe('user-a');
     expect(await rule()).toEqual({ limit: 3, days: 30 });
+  });
+
+  it('#122: an MCP client is refused while the account is being deleted, nothing written', async () => {
+    const d = { ...deps(), isBeingDeleted: vi.fn(async () => true) };
+    const res = await changeStage(
+      'user-a',
+      J1,
+      { stage: 'applied', from: 'new' },
+      'mcp',
+      d,
+      'req-1',
+    );
+    expect(res.statusCode).toBe(410);
+    expect(d.repo.setStage).not.toHaveBeenCalled();
+  });
+
+  it('#122: an MCP client moves any stage the app allows, the audit naming mcp, its narrow view', async () => {
+    const d = deps({
+      setStage: vi.fn(async () => ({
+        kind: 'ok' as const,
+        job: job({ status: 'interviewing', stageAt: NOW.toISOString() }),
+      })),
+    });
+    const res = await changeStage(
+      'user-a',
+      J1,
+      { stage: 'interviewing', from: 'applied' },
+      'mcp',
+      d,
+      'req-1',
+    );
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(res.body as string)).toMatchObject({ status: 'interviewing' });
+    expect(vi.mocked(d.repo.setStage).mock.calls[0]?.[3]).toMatchObject({
+      entry: { detail: { from: 'applied', stage: 'interviewing', client: 'mcp' } },
+    });
   });
 
   it('409 stage-changed when the job moved meanwhile; 404 when it is gone', async () => {

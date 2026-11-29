@@ -1,5 +1,14 @@
+import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, region, stackOutputs, type TestUser } from './stack.js';
+import {
+  callApi,
+  createTestUser,
+  region,
+  stackName,
+  stackOutputs,
+  type TestUser,
+} from './stack.js';
 
 /**
  * #122 (decision 0023): the deployed MCP server. Its routes are open at API Gateway, so the
@@ -77,7 +86,7 @@ describe('the MCP server (#122, deployed)', () => {
     expect(forged.headers.get('www-authenticate')).toContain('error="invalid_token"');
   });
 
-  it('starts, lists its read-only tools, and reads only the caller’s own data', async () => {
+  it('starts, lists its tools, and reads only the caller’s own data', async () => {
     const init = await mcp(alice.accessToken, 'initialize', {
       protocolVersion: '2025-06-18',
       capabilities: {},
@@ -93,6 +102,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_applications',
       'list_matches',
       'list_resumes',
+      'set_application_stage',
     ]);
 
     const call = async (name: string) => {
@@ -133,5 +143,67 @@ describe('the MCP server (#122, deployed)', () => {
       searches: { running: 0 },
     });
     expect(view.nextSteps.length).toBeGreaterThan(0);
+  });
+
+  // #122 write tools: the stage change's own transaction, on the deployed grants (the job, its
+  // audit entry, the APPLIED# usage item), for the caller's own job only.
+  it('moves the caller’s own job through its stages, and never another person’s', async () => {
+    const userId = (token: string): string =>
+      JSON.parse(Buffer.from(token.split('.')[1] ?? '', 'base64url').toString()).sub;
+    const jobId = 'c'.repeat(32);
+    const now = new Date().toISOString();
+    const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
+    await db.send(
+      new PutCommand({
+        TableName: `${stackName()}-jobs`,
+        Item: {
+          userId: userId(alice.accessToken),
+          jobId,
+          type: 'job',
+          dedupeKey: 'url:https://example.com/mcp-role',
+          title: 'MCP Role',
+          jobUrl: 'https://example.com/mcp-role',
+          companyKey: 'site:example.com',
+          companyName: 'Example Test Co',
+          locations: [],
+          contentHash: 'seeded',
+          extraction: { method: 'schema_org', version: 1 },
+          firstCrawlId: 'c',
+          lastCrawlId: 'c',
+          firstSeenAt: now,
+          lastSeenAt: now,
+          status: 'new',
+          starred: false,
+          createdAt: now,
+          updatedAt: now,
+          schemaVersion: 1,
+        },
+      }),
+    );
+    const move = async (token: string, stage: string, from: string) =>
+      (
+        await mcp(token, 'tools/call', {
+          name: 'set_application_stage',
+          arguments: { jobId, stage, from },
+        })
+      ).body.result;
+
+    const applied = await move(alice.accessToken, 'applied', 'new');
+    expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(applied.content[0].text)).toMatchObject({ jobId, status: 'applied' });
+    const interviewing = await move(alice.accessToken, 'interviewing', 'applied');
+    expect(JSON.parse(interviewing.content[0].text)).toMatchObject({ status: 'interviewing' });
+    // The same change again (a retry): it's where it was asked to be, so not an error.
+    const again = await move(alice.accessToken, 'interviewing', 'applied');
+    expect(again.isError, again.content?.[0]?.text).toBeFalsy();
+    // As the app shows it.
+    const job = await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken);
+    expect(job.body.status).toBe('interviewing');
+    // Bob can't reach Alice's job: his own data only.
+    const theirs = await move(bob.accessToken, 'rejected', 'interviewing');
+    expect(theirs.isError).toBe(true);
+    expect((await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body.status).toBe(
+      'interviewing',
+    );
   });
 });
