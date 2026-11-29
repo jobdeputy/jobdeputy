@@ -3,6 +3,7 @@ import { DECLINED_VOLUNTARY } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { type ProfileDeps, route } from '../src/profile.js';
+import type { VoluntaryView } from '../src/voluntary.js';
 
 const ROLE_ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
 const stored = { userId: 'user-a', sk: 'PROFILE', type: 'profile', schemaVersion: 1, version: 1 };
@@ -62,7 +63,7 @@ function deps() {
     },
     now: () => new Date('2026-11-28T12:00:00.000Z'),
     voluntary: {
-      get: vi.fn(async () => ({ version: 0, ...DECLINED_VOLUNTARY })),
+      get: vi.fn(async (): Promise<VoluntaryView> => ({ version: 0, ...DECLINED_VOLUNTARY })),
       state: vi.fn(async () => ({ version: 0, fromForm: false })),
       save: vi.fn(
         async (_u: string, a: object, v: number, _audit?: unknown, _fromForm?: boolean) => ({
@@ -1007,6 +1008,21 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     expect(answers).toEqual({ ...DECLINED_VOLUNTARY, gender: 'female', race: 'asian' });
     expect(version).toBe(1);
     expect(fromForm).toBe(true);
+  });
+
+  it('never writes over a self-ID answer it can’t read back, saying it failed, and still fills the rest', async () => {
+    const d = deps();
+    d.voluntary.state.mockResolvedValue({ version: 1, fromForm: true });
+    d.voluntary.get.mockResolvedValue({ version: 1, ...DECLINED_VOLUNTARY, unreadable: ['race'] });
+    const res = await route(
+      event('POST /me/profile/fill-ins', json({ voluntary: { race: 'asian', gender: 'male' } })),
+      d,
+    );
+    expect(JSON.parse(res.body)).toMatchObject({
+      saved: ['voluntary.gender'],
+      failed: ['voluntary.race'],
+    });
+    expect(d.voluntary.save.mock.calls[0]?.[1]).toMatchObject({ gender: 'male', race: 'decline' });
   });
 
   it('says a part that failed as failed, keeping what the others saved', async () => {

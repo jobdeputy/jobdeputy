@@ -64,14 +64,23 @@ export async function fillIn(
   const needsProfile = new Set<FillInField>();
   const failed = new Set<FillInField>();
   /** One part at a time: a part that fails is said as such, never the others' saves undone. */
-  async function part(fields: readonly FillInField[], run: () => Promise<void>) {
+  async function part(
+    name: 'profile' | 'applicant' | 'voluntary',
+    fields: readonly FillInField[],
+    run: () => Promise<void>,
+  ) {
     if (fields.length === 0) return;
     try {
       await run();
     } catch (error) {
-      // Said in the answer, and logged (never a value), so an alarm can see it (#117).
-      const { name, message } = error instanceof Error ? error : new Error(String(error));
-      logger.warn('Fill-in part failed', { part: fields[0]?.split('.')[0], name, message });
+      // Said in the answer, and logged (never a value), so an alarm can see it (#117). Self-ID's
+      // errors by their name only: a message there could quote an answer (0019).
+      const thrown = error instanceof Error ? error : new Error(String(error));
+      logger.warn('Fill-in part failed', {
+        part: name,
+        error: thrown.name,
+        ...(name === 'voluntary' ? {} : { message: thrown.message }),
+      });
       for (const field of fields) if (!saved.has(field)) failed.add(field);
     }
   }
@@ -80,7 +89,7 @@ export async function fillIn(
   const profileFields = sent.filter(
     (field) => field === 'preferredName' || field.startsWith('links.'),
   );
-  await part(profileFields, () =>
+  await part('profile', profileFields, () =>
     retried(async () => {
       const profile = await deps.profiles.get(userId);
       if (!profile) {
@@ -134,7 +143,7 @@ export async function fillIn(
     (field): field is 'pronouns' | 'willingToRelocate' | 'over18' =>
       field === 'pronouns' || field === 'willingToRelocate' || field === 'over18',
   );
-  await part(applicantFields, () =>
+  await part('applicant', applicantFields, () =>
     retried(async () => {
       const applicant = await deps.applicants.get(userId);
       const fields: Record<string, unknown> = applicant
@@ -169,7 +178,7 @@ export async function fillIn(
   const voluntaryFields = sent.filter(
     (field) => field.startsWith('voluntary.') && field.slice('voluntary.'.length) in chosen,
   );
-  await part(voluntaryFields, () =>
+  await part('voluntary', voluntaryFields, () =>
     retried(async () => {
       // Only whether one was saved, and by whom: nothing is decrypted to know.
       const { version, fromForm } = await deps.voluntary.state(userId);
@@ -181,10 +190,18 @@ export async function fillIn(
       } else if (fromForm) {
         // Made from forms only: an answer still `decline` was never the person's choice here.
         const current = await deps.voluntary.get(userId);
-        if (current.unreadable) return;
-        const { version: _v, unreadable: _u, ...stored } = current;
+        const { version: _v, unreadable = [], ...stored } = current;
+        // An answer that can't be read back is never written over: said as failed, logged.
+        const unread = voluntaryFields.filter((field) =>
+          unreadable.includes(field.slice('voluntary.'.length) as keyof VoluntaryAnswers),
+        );
+        if (unread.length > 0) {
+          logger.warn('Fill-in part failed', { part: 'voluntary', error: 'Unreadable' });
+          for (const field of unread) failed.add(field);
+        }
         now = voluntaryFields.filter(
           (field) =>
+            !unread.includes(field) &&
             stored[field.slice('voluntary.'.length) as keyof VoluntaryAnswers] === 'decline',
         );
         if (now.length === 0) return;

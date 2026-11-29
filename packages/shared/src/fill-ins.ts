@@ -1,6 +1,10 @@
 import { z } from 'zod';
-import { voluntaryAnswers } from './applicant.js';
-import { httpsUrl, text } from './profile.js';
+import { applicantInput, voluntaryAnswers } from './applicant.js';
+import { profileInput } from './profile.js';
+
+// The very rules the Profile page's own saves check (so a filled-in value always saves again).
+const links = profileInput.shape.links.unwrap().shape;
+const applicant = applicantInput.shape;
 
 /**
  * #118: `POST /me/profile/fill-ins`, details the person typed on an application form that their
@@ -10,18 +14,18 @@ import { httpsUrl, text } from './profile.js';
  */
 export const fillInsInput = z
   .strictObject({
-    preferredName: text(100).optional(),
+    preferredName: profileInput.shape.preferredName,
     links: z
       .strictObject({
-        linkedin: httpsUrl.optional(),
-        github: httpsUrl.optional(),
-        portfolio: httpsUrl.optional(),
-        website: httpsUrl.optional(),
+        linkedin: links.linkedin,
+        github: links.github,
+        portfolio: links.portfolio,
+        website: links.website,
       })
       .optional(),
-    pronouns: z.string().trim().min(1).max(40).optional(),
-    willingToRelocate: z.boolean().optional(),
-    over18: z.boolean().optional(),
+    pronouns: applicant.pronouns,
+    willingToRelocate: applicant.willingToRelocate,
+    over18: applicant.over18,
     /** Self-ID (0019): only while the person never saved theirs; encrypted as ever. */
     voluntary: voluntaryAnswers.partial().optional(),
   })
