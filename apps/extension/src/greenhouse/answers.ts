@@ -309,7 +309,15 @@ function authorizationWant(q: Question, d: FillData, label: string): Want | null
 }
 
 /** Each company's own questions, by what their label asks. The first rule that names it wins. */
-const RULES: { asks: RegExp; want: (q: Question, d: FillData, label: string) => Want | null }[] = [
+const RULES: {
+  asks: RegExp;
+  want: (q: Question, d: FillData, label: string) => Want | null;
+  /**
+   * #119: its "no answer" is final, never filled from a saved answer instead: the right answer
+   * depends on the job (work authorization: where the role is), so one saved elsewhere is a guess.
+   */
+  final?: true;
+}[] = [
   // First: a "how did you hear" question may name LinkedIn as an example, and isn't a link.
   {
     asks: /how did you (hear|find|learn)|where did you (hear|find|learn)|how you heard|referral source/,
@@ -342,6 +350,7 @@ const RULES: { asks: RegExp; want: (q: Question, d: FillData, label: string) => 
       `${ASKS_AUTHORIZED.source}|${NAMES_AUTHORIZATION.source}|${NAMES_SPONSORSHIP.source}`,
     ),
     want: authorizationWant,
+    final: true,
   },
   { asks: /relocat/, want: (q, d) => yesNoWant(q, d.applicant?.willingToRelocate) },
   {
@@ -366,8 +375,10 @@ export function answerFor(question: Question, data: FillData): Want | null {
   if (question.kind === 'file') return null;
   const label = norm(question.label);
   const rule = RULES.find(({ asks }) => asks.test(label));
-  // The profile first; a question it can't answer may still have a saved answer.
-  return (rule ? rule.want(question, data, label) : null) ?? savedWant(question, data);
+  if (!rule) return savedWant(question, data);
+  // The profile first; a question it has no answer for may still have a saved one (a choice
+  // the profile's answer can't be picked from stays the profile's: left for the person).
+  return rule.want(question, data, label) ?? (rule.final ? null : savedWant(question, data));
 }
 
 /**
@@ -379,13 +390,13 @@ export const NEVER_ANSWERED = new RegExp(
   [
     // Signatures, statements, consents.
     String.raw`\bsignature\b|\bsign (here|below|your)\b|\be-?sign`,
-    String.raw`\bconsent\b|\battest|\bcertify\b|\backnowledge|\bi (agree|understand|confirm|declare)\b`,
+    String.raw`\bconsent\b|\battest|\bcertify\b|\backnowledge|\bi (agree|understand|confirm|declare)\b|\b(do you |you )?agree (to|that)\b|\bopt[ -]in\b`,
     String.raw`\bterms (and|&|of) (conditions|service|use)\b|\bprivacy (policy|notice|statement)\b`,
-    String.raw`\bbackground (check|screening)|\bauthori[sz]e\b.*\b(check|release|verify)`,
+    String.raw`\bbackground (check|screening)|\bauthori[sz]e\b.*\b(check|release|verify|contact)`,
     // Criminal history.
     String.raw`\bcriminal\b|\bconvict|\bfelon|\bmisdemea|\bguilty\b|\bno contest\b|\bnolo\b|\b(pending )?charges?\b.*\b(pending|against|filed)|\barrest|\b(criminal )?offen[cs]es?\b`,
     // Earlier employment with the company.
-    String.raw`\b(worked|been employed|employed) (for|at|with|by|here)\b|\b(former|previous(ly)?|past) employ|\bever (worked|been employed)`,
+    String.raw`\b(worked|been employed|employed) (for|at|by) (us|here|this company)\b|\b(worked|employed) here\b|\bever (worked|been employed) (for|at|by)\b|\bpreviously (worked|been employed) (for|at|by)\b|\bformer employee\b`,
   ].join('|'),
 );
 
@@ -394,8 +405,16 @@ export const NEVER_ANSWERED = new RegExp(
  * one company is never reused at another, nor offered to save. They need the person's own words
  * each time.
  */
-export const ABOUT_THIS_COMPANY =
-  /\bwhy\b.*\b(here|us|join|our|this (company|role|position|team|job))\b|\b(interest(s|ed)?|excite[sd]?) you about (us|our|this|the (company|role|team|position))\b|\bwhat do you know about (us|our)\b|\bwhy (this|our) (company|role|team|position)\b/;
+export const ABOUT_THIS_COMPANY = new RegExp(
+  [
+    String.raw`\bwhy\b[^?]*\b(work|join|apply|applying|interested)\b[^?]*\b(here|us|our|this (company|role|position|team|job|opportunity))\b`,
+    String.raw`\bwhy (us|our company|this company|this role|this position|this opportunity)\b`,
+    String.raw`\b(interests?|interested|excites?|excited|attracts?|draws?) you\b[^?]*\b(us|our|this|here|working (here|at|for))\b`,
+    String.raw`\binterested in (this|our) (opportunity|role|position|company|team|job)\b`,
+    String.raw`\b(want|like) to work (here|for us|at our|with us)\b`,
+    String.raw`\bwhat do you know about (us|our)\b`,
+  ].join('|'),
+);
 
 /**
  * #119: a question no rule names, answered from the person's own saved answers ("Your

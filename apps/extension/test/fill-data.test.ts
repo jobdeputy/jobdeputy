@@ -370,6 +370,7 @@ describe('readFillDataSigningIn (#111)', () => {
       posting,
     );
     expect(odd.ok && odd.body.questions).toEqual([{ question: 'Kept?', answer: 'Yes' }]);
-    expect(odd.ok && odd.body.unread).not.toContain('questions');
+    // The skipped ones are said.
+    expect(odd.ok && odd.body.unread).toContain('questions');
   });
 });

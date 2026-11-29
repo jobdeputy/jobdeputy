@@ -272,6 +272,12 @@ describe('your own saved answers (#119)', () => {
     ).toBe('2 weeks');
   });
 
+  it('leaves work authorization for the person when the profile has no answer, saved or not', () => {
+    const label = 'Will you now or in the future require sponsorship for this role?';
+    const saved = fillData({ applicant: {}, questions: [{ question: label, answer: 'No' }] });
+    expect(answerFor(text('question_11', label), saved)).toBeNull();
+  });
+
   it('never answers what the deputy never answers, nor a question about this company, even when saved', () => {
     expect(ask('Have you ever been convicted of a crime?')).toBeNull();
     expect(ask('Why do you want to work here?')).toBeNull();
@@ -288,6 +294,8 @@ describe('what the deputy never answers (#119)', () => {
     'I certify that the information above is true',
     'I agree to the terms and conditions',
     'Do you consent to a background check?',
+    'Do you agree to receive text messages?',
+    'Do you authorize Acme to contact your references?',
   ])('%s', (label) => {
     expect(NEVER_ANSWERED.test(label.toLowerCase())).toBe(true);
   });
@@ -296,6 +304,9 @@ describe('what the deputy never answers (#119)', () => {
     'Do you have offensive security experience?',
     'Are you eligible for a sign-on bonus?',
     'In terms of travel, how often can you be on site?',
+    'Have you worked with Kubernetes?',
+    'Have you worked at a startup?',
+    'What was your previous employer?',
   ])('fills harmless questions: %s', (label) => {
     expect(NEVER_ANSWERED.test(label.toLowerCase())).toBe(false);
   });
@@ -305,9 +316,18 @@ describe('what the deputy never answers (#119)', () => {
       'why do you want to work here?',
       'why do you want to join us?',
       'what interests you about this role?',
+      'why are you interested in this opportunity?',
+      'what interests you about working here?',
+      'what excites you about working at our company?',
     ]) {
       expect(ABOUT_THIS_COMPANY.test(label), label).toBe(true);
     }
-    expect(ABOUT_THIS_COMPANY.test('why did you choose engineering?')).toBe(false);
+    for (const label of [
+      'why did you choose engineering?',
+      'why did you leave your last role? tell us more',
+      'why are you looking for a position in the us?',
+    ]) {
+      expect(ABOUT_THIS_COMPANY.test(label), label).toBe(false);
+    }
   });
 });

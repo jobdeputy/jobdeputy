@@ -151,12 +151,14 @@ function newestReady(list: z.infer<typeof generated>[]) {
  * entry by entry: one this build can't use (the API's limits may grow) is skipped, never the rest.
  */
 const savedEntry = z.object({ question: z.string(), answer: z.string() });
-const yourQuestions = z.object({ entries: z.array(z.unknown()) }).transform(({ entries }) => ({
-  entries: entries.flatMap((entry) => {
+const yourQuestions = z.object({ entries: z.array(z.unknown()) }).transform(({ entries }) => {
+  const read = entries.flatMap((entry) => {
     const parsed = savedEntry.safeParse(entry);
     return parsed.success ? [parsed.data] : [];
-  }),
-}));
+  });
+  // Skipped ones are said, as the panel says other answers it couldn't read.
+  return { entries: read, dropped: read.length < entries.length };
+});
 
 export async function readFillData(
   api: Api,
@@ -247,7 +249,7 @@ export async function readFillData(
           Object.entries(selfId.values).filter(([key]) => !selfId.unreadable.includes(key)),
         ) as Partial<VoluntaryAnswers>);
   if (selfId === FAILED || selfId.dropped || selfId.unreadable.length > 0) unread.push('voluntary');
-  if (saved119 === FAILED) unread.push('questions');
+  if (saved119 === FAILED || saved119.dropped) unread.push('questions');
   if (resume === FAILED) unread.push('resume');
   if (letterFile === FAILED) unread.push('cover-letter');
   return {
