@@ -5,13 +5,12 @@ import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
 import {
-  FailedAssertionError,
   JwtInvalidClaimError,
+  JwtInvalidSignatureAlgorithmError,
   JwtInvalidSignatureError,
   JwtParseError,
   JwtWithoutValidKidError,
   KidNotFoundInJwksError,
-  WaitPeriodNotYetEndedJwkError,
 } from 'aws-jwt-verify/error';
 import type {
   APIGatewayProxyEventV2,
@@ -119,6 +118,15 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
       ? Buffer.from(event.body, 'base64').toString('utf8')
       : event.body
     : undefined;
+  // One JSON-RPC message per request (the 2025-06-18 spec dropped batches): a batch would run up
+  // to the SDK's 100 tool calls behind one request of API Gateway's throttle (decision 0005).
+  if (body !== undefined && body.trimStart().startsWith('[')) {
+    return json(400, {
+      jsonrpc: '2.0',
+      id: null,
+      error: { code: -32600, message: 'One JSON-RPC message per request (no batches)' },
+    });
+  }
   try {
     await server.connect(transport);
     const answer = await transport.handleRequest(
@@ -130,8 +138,14 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     );
     // A tool call the SDK refused before any tool ran (an unknown name, input that doesn't fit)
     // gets its audit line too.
-    for (const name of refusedToolCalls(body, called())) {
-      logger.info('MCP tool call', { userId: claims.sub, tool: name, outcome: 'refused', ms: 0 });
+    const refused = refusedToolCall(body, called());
+    if (refused !== undefined) {
+      logger.info('MCP tool call', {
+        userId: claims.sub,
+        tool: refused,
+        outcome: 'refused',
+        ms: 0,
+      });
     }
     // A tool hit a fault of ours: a 5xx (the API's alarm counts it), never its message.
     if (faulted()) return json(500, { error: 'Internal error' });
@@ -146,24 +160,21 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
 }
 
 /**
- * The names of the `tools/call` requests in a body (one request, or a batch) beyond the `ran` the
- * tools themselves logged: the SDK refused those before a tool ran.
+ * The tool a `tools/call` body named when no tool ran (`ran` 0): the SDK refused it before (an
+ * unknown name, input that doesn't fit). Undefined for anything else.
  */
-export function refusedToolCalls(body: string | undefined, ran: number): string[] {
-  let parsed: unknown;
+export function refusedToolCall(body: string | undefined, ran: number): string | undefined {
+  if (ran > 0 || body === undefined) return undefined;
+  let message: unknown;
   try {
-    parsed = body !== undefined ? JSON.parse(body) : undefined;
+    message = JSON.parse(body);
   } catch {
-    return [];
+    return undefined;
   }
-  const names = [parsed]
-    .flat()
-    .filter(
-      (m): m is { method: string; params?: { name?: unknown } } =>
-        typeof m === 'object' && m !== null && (m as { method?: unknown }).method === 'tools/call',
-    )
-    .map((m) => (typeof m.params?.name === 'string' ? m.params.name.slice(0, 64) : '(none)'));
-  return names.slice(ran);
+  if (typeof message !== 'object' || message === null) return undefined;
+  const { method, params } = message as { method?: unknown; params?: { name?: unknown } };
+  if (method !== 'tools/call') return undefined;
+  return typeof params?.name === 'string' ? params.name.slice(0, 64) : '(none)';
 }
 
 /** The request's headers for the transport, never the bearer token (it is checked above). */
@@ -291,11 +302,10 @@ function apiEvent(
 const TOKEN_FAULTS = [
   JwtParseError,
   JwtInvalidSignatureError,
-  FailedAssertionError,
+  JwtInvalidSignatureAlgorithmError,
   JwtInvalidClaimError,
   JwtWithoutValidKidError,
   KidNotFoundInJwksError,
-  WaitPeriodNotYetEndedJwkError,
 ];
 
 export function isTokenFault(error: unknown): boolean {

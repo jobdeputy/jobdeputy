@@ -1,7 +1,7 @@
 import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { isTokenFault, type McpDeps, refusedToolCalls, route } from '../src/mcp.js';
+import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
 const CLAIMS = {
@@ -203,21 +203,31 @@ describe('isTokenFault (#122)', () => {
   });
 });
 
-describe('refusedToolCalls (#122: every tool call audited)', () => {
+describe('refusedToolCall (#122: every tool call audited)', () => {
   const call = (name: unknown) => ({
     jsonrpc: '2.0',
     id: 1,
     method: 'tools/call',
     params: { name },
   });
-  it('names the tool calls no tool logged, in one request or a batch', () => {
-    expect(refusedToolCalls(JSON.stringify(call('nope')), 0)).toEqual(['nope']);
-    expect(refusedToolCalls(JSON.stringify(call('list_matches')), 1)).toEqual([]);
-    expect(
-      refusedToolCalls(JSON.stringify([call('a'), { method: 'tools/list' }, call(7)]), 0),
-    ).toEqual(['a', '(none)']);
-    expect(refusedToolCalls('not json', 0)).toEqual([]);
-    expect(refusedToolCalls(undefined, 0)).toEqual([]);
+  it('names a tool call no tool ran for, and nothing else', () => {
+    expect(refusedToolCall(JSON.stringify(call('nope')), 0)).toBe('nope');
+    expect(refusedToolCall(JSON.stringify(call(7)), 0)).toBe('(none)');
+    expect(refusedToolCall(JSON.stringify(call('list_matches')), 1)).toBeUndefined();
+    expect(refusedToolCall(JSON.stringify({ method: 'tools/list' }), 0)).toBeUndefined();
+    expect(refusedToolCall('not json', 0)).toBeUndefined();
+    expect(refusedToolCall(undefined, 0)).toBeUndefined();
+  });
+
+  it('takes one message per request: a batch runs nothing', async () => {
+    const { d, seen } = deps();
+    const res = await route(
+      event('POST /mcp', { token: 'good', body: [call('list_matches'), call('list_matches')] }),
+      d,
+    );
+    expect(res.statusCode).toBe(400);
+    expect(JSON.parse(res.body).error.code).toBe(-32600);
+    expect(seen).toHaveLength(0);
   });
 
   it('refuses a cursor that doesn’t fit before the tool runs, and still answers', async () => {
