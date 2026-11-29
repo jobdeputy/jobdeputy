@@ -674,7 +674,17 @@ export function compare(report: EvalReport, baseline: EvalReport | undefined) {
   if (report.noiseTotal && baseline.noiseTotal !== undefined) {
     const now = rate(report.noiseKept ?? 0, report.noiseTotal, 0);
     const before = baseline.noiseTotal ? rate(baseline.noiseKept ?? 0, baseline.noiseTotal, 0) : 0;
-    if (now > before + TOLERANCE) {
+    // As runs failed (#128): more kept than chance explains against the baseline's own sample,
+    // or past the ceiling. A fixed margin over 18 phrases failed on one phrase (6%, unchanged
+    // prompt), and two (11%) on the rerun.
+    const chance = moreFailedByChance(
+      report.noiseKept ?? 0,
+      report.noiseTotal,
+      baseline.noiseKept ?? 0,
+      baseline.noiseTotal,
+    );
+    const pastCeiling = before <= RUN_CEILING && now > RUN_CEILING;
+    if (now > before + TOLERANCE && (chance < RUN_SIGNIFICANCE || pastCeiling)) {
       regressions.push(`non-keywords kept ${pct(now)} (baseline ${pct(before)})`);
     }
   }

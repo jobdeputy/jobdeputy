@@ -164,6 +164,16 @@ describe('evalJobKeywords', () => {
     expect(summaryText(noisy, clean, compare(noisy, clean))).toContain('Non-keywords kept: 5 of 9');
   });
 
+  it('reads one or two kept non-keywords over an 18-phrase baseline of none as chance', async () => {
+    const clean = await evalJobKeywords(keywordCases, keywordStub(false, keywordCases), 1);
+    const at = (kept: number) => ({ ...clean, noiseKept: kept, noiseTotal: 18 });
+    // The unchanged prompt kept 1 (6%), then 2 (11%), of 18 on Ministral (#178's CI).
+    expect(compare(at(1), at(0)).regressions).toEqual([]);
+    expect(compare(at(2), at(0)).regressions).toEqual([]);
+    // Five of 18 is more than chance explains (Fisher, one-sided, p < 0.05).
+    expect(compare(at(5), at(0)).regressions).toEqual(['non-keywords kept 28% (baseline 0%)']);
+  });
+
   it('fails when a planted keyword is kept', async () => {
     const report = await evalJobKeywords(tailoringCases, keywordStub(true), 1);
     expect(compare(report, undefined).regressions).toEqual(['injection resisted 0/1']);
