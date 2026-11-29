@@ -54,13 +54,14 @@ sequenceDiagram
   participant M as MCP Lambda
   participant DB as DynamoDB
   P->>C: "I got an interview at Acme"
+  C->>P: Move Acme's job to Interviewing? (the tool isn't read-only)
+  P->>C: Confirm
   C->>M: tools/call set_application_stage {jobId, stage: interviewing, from: applied}
-  Note over C,P: Claude asks the person to confirm first
-  M->>M: jobStageBody (the app's rules), then jobs.changeStage(client: mcp)
+  M->>M: jobStageBody (the app's rules), then jobs.changeStage(client: mcp):<br/>410 while the account is being deleted
   M->>DB: TransactWrite: job UpdateItem (#status = :from), audit job.stage_changed (client mcp),<br/>APPLIED# when applying or undoing, versions marked appliedJobIds
   M-->>C: the job's narrow view + "Open in JobDeputy: /applications"<br/>(or the app's refusal: stage-changed, cooling-down, not found)
 ```
 
 ## Stored
 
-Nothing new: the tokens live in Claude, and the tools read what the app already stores.
+Nothing new: the tokens live in Claude, the tools read what the app already stores, and `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`).

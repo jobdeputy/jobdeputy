@@ -531,6 +531,15 @@ describe('set_application_stage (#122 write tools)', () => {
     expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/applications');
   });
 
+  it('links an undone apply to Matches, where the job is again', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'new', from: 'applied' },
+    });
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+  });
+
   it('refuses a change the app never makes, without calling it', async () => {
     const { d } = deps();
     const { body } = await rpc(d, 'tools/call', {

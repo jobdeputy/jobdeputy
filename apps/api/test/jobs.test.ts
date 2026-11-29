@@ -887,6 +887,20 @@ describe('PUT /me/jobs/{jobId}/stage (#52)', () => {
     expect(await rule()).toEqual({ limit: 3, days: 30 });
   });
 
+  it('#122: an MCP client is refused while the account is being deleted, nothing written', async () => {
+    const d = { ...deps(), isBeingDeleted: vi.fn(async () => true) };
+    const res = await changeStage(
+      'user-a',
+      J1,
+      { stage: 'applied', from: 'new' },
+      'mcp',
+      d,
+      'req-1',
+    );
+    expect(res.statusCode).toBe(410);
+    expect(d.repo.setStage).not.toHaveBeenCalled();
+  });
+
   it('#122: an MCP client moves any stage the app allows, the audit naming mcp, its narrow view', async () => {
     const d = deps({
       setStage: vi.fn(async () => ({

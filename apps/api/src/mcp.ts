@@ -353,6 +353,10 @@ function toolsFor(
       },
     },
     async ({ jobId, stage, from }) => {
+      // A token without its person (as the routes refuse one without verified claims).
+      if (!userId) {
+        return { isError: true, content: [{ type: 'text', text: 'Not signed in' }] };
+      }
       // The app's own rules for a change (a new job only to applied, undo only from applied).
       const change = jobStageBody.safeParse({ stage, from });
       if (!change.success) {
@@ -365,7 +369,8 @@ function toolsFor(
         'set_application_stage',
         'set_application_stage',
         () => deps.setStage(userId, jobId, change.data, requestId),
-        'applications',
+        // Back to new (an apply undone): the job is in Matches again.
+        change.data.stage === 'new' ? 'matches' : 'applications',
       );
     },
   );

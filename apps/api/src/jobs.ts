@@ -594,6 +594,17 @@ export async function changeStage(
   deps: JobsDeps,
   requestId: string,
 ): Promise<HttpResponse> {
+  // The route refuses writes while the account is being deleted before it gets here; an MCP
+  // client calls this directly, so it's refused here (nothing written after the deletion).
+  if (client === 'mcp') {
+    const blocked = await refuseWritesWhileDeleting(
+      'PUT /me/jobs/{jobId}/stage',
+      userId,
+      deps.isBeingDeleted,
+      requestId,
+    );
+    if (blocked) return blocked;
+  }
   const view = client === 'web' ? jobView : extensionJobView;
   try {
     const result = await deps.repo.setStage(
