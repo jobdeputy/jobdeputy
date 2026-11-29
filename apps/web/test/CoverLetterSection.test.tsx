@@ -393,7 +393,7 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
   it.each([
     ['no_resume', 422, 'invalid', /Upload a résumé/, 'Go to Résumés'],
     ['cover_letter_busy', 409, 'conflict', /already being written/, undefined],
-    ['model_needed', 422, 'invalid', /Cover letters need an AI model/, undefined],
+    ['model_needed', 422, 'invalid', /Cover letters need an AI model/, 'Go to AI model'],
     ['no_jobs', 422, 'invalid', /This job has closed or is no longer shown/, undefined],
     ['no_company', 422, 'invalid', /couldn’t find this company’s name/, undefined],
     [

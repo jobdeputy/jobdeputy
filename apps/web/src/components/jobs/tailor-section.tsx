@@ -330,7 +330,7 @@ function refusalOf(
     case 'tailoring_busy':
       return { words: text.busy };
     case 'model_needed':
-      return { words: text.modelNeeded };
+      return { words: text.modelNeeded, link: { label: text.toAiModel, path: '/settings/ai' } };
     case 'no_resume':
       return { words: text.noResume, link: { label: text.toResumes, path: '/resumes' } };
     case 'no_jobs':

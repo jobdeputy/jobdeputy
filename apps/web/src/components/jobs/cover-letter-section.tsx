@@ -252,7 +252,7 @@ function refusalOf(
     case 'cover_letter_busy':
       return { words: text.busy };
     case 'model_needed':
-      return { words: text.modelNeeded };
+      return { words: text.modelNeeded, link: { label: shared.toAiModel, path: '/settings/ai' } };
     case 'no_resume':
       return { words: shared.noResume, link: { label: shared.toResumes, path: '/resumes' } };
     case 'no_jobs':

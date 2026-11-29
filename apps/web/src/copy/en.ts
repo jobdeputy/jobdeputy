@@ -580,7 +580,9 @@ export const en = {
       /** POST refusals (apps/api/src/tailoring.ts codes). */
       busy: 'A tailoring for this company is already running.',
       modelNeeded:
-        'Tailoring needs an AI model. Choose the free one, or a key you saved, in your AI settings.',
+        'Tailoring needs an AI model. Choose the free one, or a key you saved, on the AI model page.',
+      /** #197: the link with `modelNeeded` (the cover letter's too). */
+      toAiModel: 'Go to AI model',
       noResume: 'Upload a résumé (PDF or DOCX with text) and make it your default first.',
       toResumes: 'Go to Résumés',
       noJobs: 'This company has no jobs shown for you now.',
@@ -647,7 +649,7 @@ export const en = {
       /** POST refusals (apps/api/src/cover-letters.ts codes). */
       busy: 'A cover letter for this job is already being written.',
       modelNeeded:
-        'Cover letters need an AI model. Choose the free one, or a key you saved, in your AI settings.',
+        'Cover letters need an AI model. Choose the free one, or a key you saved, on the AI model page.',
       noJobs: 'This job has closed or is no longer shown, so no letter can be written for it.',
       noCompany: 'We couldn’t find this company’s name, so a letter can’t be written for it.',
       /** The answer to Write was lost: it may have started (and used a free run). */
