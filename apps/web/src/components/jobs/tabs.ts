@@ -28,10 +28,10 @@ export function tabAt(path: string): JobsTab {
 }
 
 /**
- * #121: a job open in Matches has its own address, `/matches/<jobId>`, so Back closes it and a
- * link can open it. The tabs that open jobs; Applications joins in #121's last slice.
+ * #121: a job open in Matches or Applications has its own address (`/matches/<jobId>`,
+ * `/applications/<jobId>`), so Back closes it and a link can open it. The tabs that open jobs.
  */
-const JOB_TABS: readonly string[] = [HOME_TAB.path];
+const JOB_TABS: readonly string[] = [HOME_TAB.path, APPLICATIONS_TAB.path];
 
 /** The address of `jobId` open in `tab`. */
 export function jobPath(tab: JobsTabPath, jobId: string): string {

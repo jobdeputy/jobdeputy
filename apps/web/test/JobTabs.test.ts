@@ -12,10 +12,13 @@ describe('a job’s own address (#121)', () => {
   });
 
   it('names no job at a tab’s own address, a tab that opens none, or a deeper path', () => {
-    for (const path of ['/matches', '/search/x', '/applications/x', '/matches/a/b', '/profile/x']) {
+    for (const path of ['/matches', '/search/x', '/applications', '/matches/a/b', '/profile/x']) {
       expect(jobAt(path)).toBeNull();
       expect(withoutJob(path)).toBe(path);
     }
+    // #121 slice 7: Applications opens jobs too.
+    expect(jobAt('/applications/x')).toBe('x');
+    expect(withoutJob('/applications/x')).toBe('/applications');
     // A broken escape is no job (and no crash).
     expect(jobAt('/matches/%E0%A4%A')).toBeNull();
   });

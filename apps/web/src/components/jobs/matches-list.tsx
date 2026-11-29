@@ -18,6 +18,8 @@ import {
 import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
+import { JobSheet } from '@/components/jobs/job-sheet.tsx';
+import { focusFreed, jobLayers, sheetPanel } from '@/components/jobs/job-sheet-focus.ts';
 import { postedDay, postedTime, whereText } from '@/components/jobs/job-text.ts';
 import {
   JOBS_TABLE_SKELETON,
@@ -37,7 +39,6 @@ import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
-import { Sheet, SheetContent } from '@/components/ui/sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useApi } from '@/lib/api/index.ts';
 import {
@@ -383,48 +384,36 @@ export function MatchesList({
             )}
           </QueryRegion>
         </div>
-        {/* #121: the job in a sheet over the table (filling a phone), one scroll; the table
-            keeps its columns under it. Escape, a click outside, and Back close it. */}
-        <Sheet open={open !== null} onOpenChange={(isOpen) => !isOpen && close()}>
-          <SheetContent
-            aria-labelledby="job-preview-title"
-            aria-describedby={undefined}
-            // It fills the screen below `sm`, where its button says Back to Matches.
-            className="w-screen sm:w-[560px]"
-            // The list stays readable beside it: dimmed, not blurred.
-            overlayClassName="bg-ink/16 backdrop-blur-none"
-            onOpenAutoFocus={(event) => event.preventDefault()}
-            onCloseAutoFocus={focusAfterClose}
-          >
-            {shown && (
-              <JobPreview
-                key={shown.jobId}
-                summary={shown}
-                onClose={close}
-                apply={
-                  <ApplyActions
-                    job={shown}
-                    {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
-                    onApplied={() =>
-                      leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
-                    }
-                    onGone={() => leave(shown, { kind: 'left', job: shown })}
-                    onFailed={() => void refetch()}
-                    onReturn={() => void refetch()}
-                  />
-                }
-                match={<ResumeMatch job={shown} />}
-                footer={<RunsLeft job={shown} />}
-                actions={
-                  <>
-                    <TailorSection job={shown} onWorking={watch} />
-                    <CoverLetterSection job={shown} />
-                  </>
-                }
-              />
-            )}
-          </SheetContent>
-        </Sheet>
+        {/* #121: the job in a sheet over the table. */}
+        <JobSheet open={open !== null} onClose={close} onCloseAutoFocus={focusAfterClose}>
+          {shown && (
+            <JobPreview
+              key={shown.jobId}
+              summary={shown}
+              onClose={close}
+              apply={
+                <ApplyActions
+                  job={shown}
+                  {...(matches.data?.cooldown ? { cooldown: matches.data.cooldown } : {})}
+                  onApplied={() =>
+                    leave(shown, { kind: 'applied', job: shown, undo: 'ready', tries: 0 })
+                  }
+                  onGone={() => leave(shown, { kind: 'left', job: shown })}
+                  onFailed={() => void refetch()}
+                  onReturn={() => void refetch()}
+                />
+              }
+              match={<ResumeMatch job={shown} />}
+              footer={<RunsLeft job={shown} />}
+              actions={
+                <>
+                  <TailorSection job={shown} onWorking={watch} />
+                  <CoverLetterSection job={shown} />
+                </>
+              }
+            />
+          )}
+        </JobSheet>
       </div>
     </section>
   );
@@ -620,33 +609,5 @@ function NoticeLine({
         </p>
       )}
     </div>
-  );
-}
-
-/**
- * Whether a line replacing what just went (`gone`: a job's pane and row, Undo's line) may take the
- * focus: only if the focus was in it, or is lost. Never from where the person has moved on to.
- */
-/** The job's sheet, while it is in the page (open, or sliding out). */
-function sheetPanel(): Element | null {
-  return document.querySelector('[data-slot="sheet-content"]');
-}
-
-/**
- * The job's sheet and the dialogs opened from it (a résumé's Preview or Edit, portaled outside
- * it): focus in any of them goes when the job does.
- */
-function jobLayers(): Element[] {
-  return [...document.querySelectorAll('[data-slot="sheet-content"], [role="dialog"]')];
-}
-
-function focusFreed(...gone: (Element | null)[]): boolean {
-  const at = document.activeElement;
-  return (
-    at === null ||
-    at === document.body ||
-    // WebKit can keep a removed element as the active one: its focus is lost all the same.
-    !at.isConnected ||
-    gone.some((each) => each?.contains(at))
   );
 }

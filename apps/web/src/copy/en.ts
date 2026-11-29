@@ -721,6 +721,10 @@ export const en = {
     intro: 'Keep each one’s stage up to date as you hear back.',
     list: {
       title: 'Your applications',
+      /** #121: a link to an application whose own read failed (not gone): Try again. */
+      linkFailed: 'That application didn’t load.',
+      /** #121: in an open job's header, in place of applying (it's done). */
+      appliedOn: 'You applied on {date}.',
       loading: 'Loading your applications',
       loadFailed: 'Your applications didn’t load.',
       retry: 'Try again',
@@ -915,6 +919,8 @@ export const en = {
     /** The job open beside the list (#49 PR D): what it is, why it fits, the posting. */
     preview: {
       back: 'Back to Matches',
+      /** #121: the same, for a job opened from Applications. */
+      backApplications: 'Back to Applications',
       /** #121: one name everywhere, Job fit (the job against your target roles). */
       fitTitle: 'Job fit',
       /** #121: the Job fit box before the job is scored. */

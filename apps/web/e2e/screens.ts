@@ -208,6 +208,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toApplicationsSent,
   },
+  // #121 slice 7: a row opens its job over Applications (applied: when, in place of applying).
+  {
+    name: 'applications-job',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toApplicationsJob,
+  },
   // #125: its Change sheet: the company's ready résumés (the recorded one marked) and letters.
   {
     name: 'applications-sent-change',
@@ -832,6 +840,15 @@ async function toApplicationsSentChange(page: Page) {
     .getByRole('dialog', { name: 'What did you send?' })
     .getByRole('radio', { name: /Recorded$/ })
     .waitFor();
+}
+
+/** #121: a job applied to with its tailored résumé, opened from Applications. */
+async function toApplicationsJob(page: Page) {
+  await toApplicationsSent(page);
+  await page.getByRole('button', { name: 'Senior Backend Engineer', exact: true }).click();
+  const pane = page.getByRole('dialog', { name: 'Senior Backend Engineer' });
+  await pane.getByText(/^You applied on /).waitFor();
+  await pane.getByRole('region', { name: 'Résumé match' }).getByText('86%').waitFor();
 }
 
 /** A link that could not be read, its reason beside it. */
