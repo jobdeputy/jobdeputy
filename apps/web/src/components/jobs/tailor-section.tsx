@@ -15,7 +15,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
-import { coverLetterListsKey } from '@/lib/api/cover-letters.ts';
+import { coverLetterListsKey, useCoverLetters } from '@/lib/api/cover-letters.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
@@ -155,8 +155,6 @@ export function TailorSection({
       </section>
     );
   }
-  const allowance = list.data.allowance;
-  const left = Math.max(0, allowance.perMonth - allowance.used);
   return (
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
       <div className="grid gap-1">
@@ -242,16 +240,32 @@ export function TailorSection({
           </Button>
         </div>
       )}
-      <p className="m-0 text-sm text-muted-foreground">
-        {left > 0
-          ? fill(text.allowance, { left: String(left), perMonth: String(allowance.perMonth) })
-          : fill(text.allowanceNone, {
-              perMonth: String(allowance.perMonth),
-              date: momentHere(allowance.nextAt),
-            })}
-      </p>
       <Alert said={refusal} />
     </section>
+  );
+}
+
+/**
+ * #121: the free runs left, said once at the foot of the job (résumés and cover letters share
+ * them). It reads the same lists as the résumé and letter cards (no new request), so a run
+ * counted shows here.
+ */
+export function RunsLeft({ job }: { job: JobSummary }) {
+  const list = useTailorings(job.companyKey);
+  // The letters' list has the same count: said from it when the résumés' didn't load.
+  const letters = useCoverLetters(job.jobId);
+  const allowance = list.data?.allowance ?? letters.data?.allowance;
+  if (!allowance) return null;
+  const left = Math.max(0, allowance.perMonth - allowance.used);
+  return (
+    <p className="m-0 text-sm text-muted-foreground">
+      {left > 0
+        ? fill(text.allowance, { left: String(left), perMonth: String(allowance.perMonth) })
+        : fill(text.allowanceNone, {
+            perMonth: String(allowance.perMonth),
+            date: momentHere(allowance.nextAt),
+          })}
+    </p>
   );
 }
 

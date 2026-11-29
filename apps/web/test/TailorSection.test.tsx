@@ -130,13 +130,15 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       .findIndex((h) => /Résumé match/.test(h.textContent ?? ''));
     expect(cell(BACKEND, scoreColumn)).toBe('Not tailored');
     const section = await openSection(BACKEND);
-    expect(section.getByText(/10 of 10 free runs left this month/)).toBeTruthy();
+    // #121: said once, at the pane's foot.
+    const pane = within(screen.getByRole('region', { name: BACKEND }));
+    expect(pane.getByText(/10 of 10 free runs left this month/)).toBeTruthy();
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     // Followed while it works: the button waits, and says why.
     expect(await section.findByText('Tailoring your résumé for Acme…')).toBeTruthy();
     const again = section.getByRole('button', { name: 'Tailor résumé' });
     expect(again.getAttribute('aria-disabled')).toBe('true');
-    expect(await section.findByText(/9 of 10 free runs left/)).toBeTruthy();
+    expect(await pane.findByText(/9 of 10 free runs left/)).toBeTruthy();
     // The fake's run ends 2 stages later; the next check (5 s) finds it ready.
     clock.now += 2000;
     await act(() => vi.advanceTimersByTimeAsync(5000));
@@ -301,7 +303,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
     expect(section.getByText(/Part of your résumé couldn’t be read/)).toBeTruthy();
     expect(section.getByRole('button', { name: MORE })).toBeTruthy();
     expect(
-      section.getByText(
+      within(screen.getByRole('region', { name: BACKEND })).getByText(
         /You’ve used this month’s 10 free runs for résumés and cover letters\. More from/,
       ),
     ).toBeTruthy();

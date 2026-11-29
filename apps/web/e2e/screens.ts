@@ -716,7 +716,7 @@ async function toResumePreview(page: Page) {
 async function toCoverLetter(page: Page) {
   await toMatches(page);
   await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
-  const section = page.getByRole('region', { name: 'Cover letter for this job' });
+  const section = page.getByRole('region', { name: 'Cover letter' });
   await section.getByRole('button', { name: 'Write cover letter' }).click();
   await section.getByText(/from your base résumé\.$/).waitFor({ timeout: 15_000 });
   await section.getByRole('button', { name: 'Rewrite' }).waitFor();
@@ -726,7 +726,7 @@ async function toCoverLetter(page: Page) {
 async function toLetterPreview(page: Page) {
   await toCoverLetter(page);
   await page
-    .getByRole('region', { name: 'Cover letter for this job' })
+    .getByRole('region', { name: 'Cover letter' })
     .getByRole('button', { name: 'Preview' })
     .click();
   await page

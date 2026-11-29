@@ -5,6 +5,12 @@ import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
 import { Alert, type Said } from '@/components/jobs/tailor-section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu.tsx';
 import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -123,15 +129,31 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       </section>
     );
   }
-  const allowance = list.data.allowance;
-  const left = Math.max(0, allowance.perMonth - allowance.used);
+  // #121: one line until a letter is written: its name, that it's optional, and Write.
+  const write = (
+    // Outline either way: Manual apply stays the pane's one main action.
+    <Button
+      variant="outline"
+      pending={starting}
+      pendingLabel={text.starting}
+      aria-disabled={working || undefined}
+      data-unavailable={working || undefined}
+      aria-describedby={working ? ids.status : tailoring ? ids.tailoring : undefined}
+      onClick={() => {
+        if (!working) void start();
+      }}
+    >
+      {ready ? text.again : text.start}
+    </Button>
+  );
   return (
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
-      <div className="grid gap-1">
-        <Heading id={ids.title} />
-        {!ready && (
-          <p className="m-0 text-sm text-muted-foreground">{fill(text.intro, { company })}</p>
-        )}
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
+        <div className="grid gap-1">
+          <Heading id={ids.title} />
+          {!ready && !working && <p className="m-0 text-sm text-muted-foreground">{text.none}</p>}
+        </div>
+        {!ready && write}
       </div>
       {/* Always there, so the run's progress and its end (ready or failed) are read out. */}
       <div id={ids.status} role="status" className={working || failed ? 'grid gap-1' : 'sr-only'}>
@@ -152,34 +174,13 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
           </>
         )}
       </div>
-      {ready && <ReadyLetter letter={ready} company={company} />}
-      <div className="grid justify-items-start gap-2">
-        {/* Outline either way: Manual apply stays the pane's one main action. */}
-        <Button
-          variant="outline"
-          pending={starting}
-          pendingLabel={text.starting}
-          aria-disabled={working || undefined}
-          data-unavailable={working || undefined}
-          aria-describedby={working ? ids.status : tailoring ? ids.tailoring : undefined}
-          onClick={() => {
-            if (!working) void start();
-          }}
-        >
-          {ready ? text.again : text.start}
-        </Button>
-        {/* Not refused: a letter from the résumé there now may be what is wanted. */}
-        {tailoring && !working && (
-          <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
-            {fill(text.tailoringNow, { company })}
-          </p>
-        )}
-        <p className="m-0 text-sm text-muted-foreground">
-          {left > 0
-            ? text.allowance
-            : fill(text.allowanceNone, { date: momentHere(allowance.nextAt) })}
+      {ready && <ReadyLetter letter={ready} company={company} rewrite={write} />}
+      {/* Not refused: a letter from the résumé there now may be what is wanted. */}
+      {tailoring && !working && (
+        <p id={ids.tailoring} className="m-0 text-sm font-[650] text-ink-soft">
+          {fill(text.tailoringNow, { company })}
         </p>
-      </div>
+      )}
       <Alert said={refusal} />
     </section>
   );
@@ -227,14 +228,28 @@ function refusalOf(
   return { words: error.kind === 'offline' ? shared.offline : shared.startFailed };
 }
 
-/** The newest ready letter: what it was written from, Preview, Copy text, and its files. */
-function ReadyLetter({ letter, company }: { letter: CoverLetter; company: string }) {
+/** The newest ready letter: what it was written from, then Preview, Copy text, Download, Rewrite. */
+function ReadyLetter({
+  letter,
+  company,
+  rewrite,
+}: {
+  letter: CoverLetter;
+  company: string;
+  rewrite: ReactNode;
+}) {
   const actions = useLetterActions(letter);
   const date = momentHere(letter.finishedAt ?? letter.createdAt);
   return (
-    <div className="grid gap-2">
+    <div className="grid gap-3">
+      <p className="m-0 text-sm text-muted-foreground">
+        {letter.from === 'tailored'
+          ? fill(text.fromTailored, { date, company })
+          : fill(text.fromBase, { date })}
+      </p>
       <Actions
         state={actions}
+        menu
         preview={
           <LetterPreviewButton
             documentId={letter.documentId}
@@ -242,12 +257,8 @@ function ReadyLetter({ letter, company }: { letter: CoverLetter; company: string
             footer={<Actions state={actions} />}
           />
         }
+        after={rewrite}
       />
-      <p className="m-0 text-sm text-muted-foreground">
-        {letter.from === 'tailored'
-          ? fill(text.fromTailored, { date, company })
-          : fill(text.fromBase, { date })}
-      </p>
     </div>
   );
 }
@@ -328,35 +339,80 @@ function useLetterActions(letter: CoverLetter) {
 
 type ActionsState = ReturnType<typeof useLetterActions>;
 
-/** Preview (in the pane only), Copy text, PDF (the default) and DOCX. */
-function Actions({ state, preview }: { state: ActionsState; preview?: ReactNode }) {
+/**
+ * Preview (in the pane only), Copy text, then PDF and DOCX: in the pane (`menu`, #121) one
+ * Download menu, as the résumé's; in the preview's footer, two buttons.
+ */
+function Actions({
+  state,
+  preview,
+  after,
+  menu = false,
+}: {
+  state: ActionsState;
+  preview?: ReactNode;
+  /** What follows the downloads (in the pane, Rewrite). */
+  after?: ReactNode;
+  menu?: boolean;
+}) {
   const { getting, said, copied, copyText, download } = state;
   return (
     <div className="grid gap-2">
-      <div className="flex flex-wrap items-center gap-3">
+      <div className="flex flex-wrap items-center gap-2">
         {preview}
         <Button variant="outline" onClick={() => void copyText()}>
           {text.copyText}
         </Button>
-        {/* Named apart from the résumé's buttons in the same pane (the visible words first). */}
-        <Button
-          variant="outline"
-          pending={getting === 'pdf'}
-          pendingLabel={shared.downloading}
-          aria-label={getting === 'pdf' ? undefined : text.downloadPdfName}
-          onClick={() => void download('pdf')}
-        >
-          {shared.downloadPdf}
-        </Button>
-        <Button
-          variant="outline"
-          pending={getting === 'docx'}
-          pendingLabel={shared.downloading}
-          aria-label={getting === 'docx' ? undefined : text.downloadDocxName}
-          onClick={() => void download('docx')}
-        >
-          {shared.downloadDocx}
-        </Button>
+        {menu ? (
+          // Not modal: the sheet under it stays as it is (no second focus trap or scroll lock).
+          <DropdownMenu modal={false}>
+            <DropdownMenuTrigger asChild>
+              <Button
+                variant="outline"
+                pending={getting !== null}
+                pendingLabel={shared.downloading}
+                // Named apart from the résumé's Download in the same pane (visible words first).
+                aria-label={text.downloadName}
+              >
+                {shared.download}
+                <span aria-hidden="true" className="text-xs text-ink-soft">
+                  ▾
+                </span>
+              </Button>
+            </DropdownMenuTrigger>
+            <DropdownMenuContent>
+              <DropdownMenuItem onSelect={() => void download('pdf')}>
+                {shared.pdf}
+              </DropdownMenuItem>
+              <DropdownMenuItem onSelect={() => void download('docx')}>
+                {shared.docx}
+              </DropdownMenuItem>
+            </DropdownMenuContent>
+          </DropdownMenu>
+        ) : (
+          <>
+            {/* Named apart from the résumé's buttons in the same pane (the visible words first). */}
+            <Button
+              variant="outline"
+              pending={getting === 'pdf'}
+              pendingLabel={shared.downloading}
+              aria-label={getting === 'pdf' ? undefined : text.downloadPdfName}
+              onClick={() => void download('pdf')}
+            >
+              {shared.downloadPdf}
+            </Button>
+            <Button
+              variant="outline"
+              pending={getting === 'docx'}
+              pendingLabel={shared.downloading}
+              aria-label={getting === 'docx' ? undefined : text.downloadDocxName}
+              onClick={() => void download('docx')}
+            >
+              {shared.downloadDocx}
+            </Button>
+          </>
+        )}
+        {after}
       </div>
       {/* One element, its words changed: a status region mounted with its words is often not read. */}
       <p role="status" className={copied ? 'm-0 text-sm text-green-ink' : 'sr-only'}>

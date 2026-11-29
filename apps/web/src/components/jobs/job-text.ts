@@ -45,3 +45,13 @@ export function dayHere(iso: string | undefined): string | null {
   const at = iso ? Date.parse(iso) : Number.NaN;
   return Number.isNaN(at) ? null : DAY_HERE.format(at);
 }
+
+/** More than the 10 lines shown: by its own lines, or by length (about 60 characters a line). */
+export function isLong(description: string): boolean {
+  // A trailing line break adds no line.
+  const lines = description.trimEnd().split('\n');
+  return lines.length > POSTING_LINES || description.length > POSTING_LINES * 60;
+}
+
+/** The posting's lines shown until Show the whole posting (Tailwind's `line-clamp-10`). */
+const POSTING_LINES = 10;
