@@ -28,7 +28,7 @@ sequenceDiagram
 - A session left from before that blocks a new sign-in is forgotten here only (no `/logout`, which would race the page's own leaving).
 - A sign-in that comes back unfinished (`?error=`, or no sign-in to finish) reopens the drawer as it was left (sign in or create an account, kept in sessionStorage) saying so. Back from the sign-in page brings the landing page back with its button ready.
 - Back from the callback is a fresh page load: focus starts at the top, as on any load.
-- **The page asked for (#180):** opened signed out at one of the app's pages (a job's link, `/matches/<jobId>`), its path is kept in sessionStorage (`jobdeputy.return-to`) before the landing takes the address to `/`; a sign-in that finishes lands there, once. Only a path that is one of the app's pages is kept or followed (one leading slash, no `//` or `\`, `isAppPage`), so no other site's address can come back from it (no open redirect).
+- **The page asked for (#180):** opened signed out at one of the app's pages (a job's link, `/matches/<jobId>`), its address (path, query and fragment) is kept in sessionStorage (`jobdeputy.return-to`) before the landing takes the address to `/`; a reload of the landing keeps it, a signed-in load or one at another address forgets it, and a sign-in that finishes lands there, once. Only an app page's path is kept (`isAppPage`); when followed, it is checked again: one leading slash, no `//` or `\`, the same origin, and an app page, so no other site's address can come back from it (no open redirect).
 - The person's email comes from the ID token (`email` scope); managed login gives no login ID.
 
 ## Signing out

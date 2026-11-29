@@ -85,12 +85,14 @@ export function App() {
         navigate(back ?? '/', { replace: true });
       }
       // #180: opened signed out at a page (a job's link): kept for after the sign-in, before the
-      // landing takes the address to `/`. Opened at no page, or signed in: anything kept from
-      // before is forgotten, so a later sign-in never lands on an old page.
+      // landing takes the address to `/`. The landing itself (`/`: a reload, or Back from the
+      // sign-in page) keeps it. Signed in, or opened at another address: forgotten, so a later
+      // sign-in never lands on an old page.
       if (!returning) {
         const { pathname, search, hash } = window.location;
-        if (!email && isAppPage(pathname)) rememberReturnTo(pathname + search + hash);
-        else forgetReturnTo();
+        if (email) forgetReturnTo();
+        else if (isAppPage(pathname)) rememberReturnTo(pathname + search + hash);
+        else if (pathname !== '/') forgetReturnTo();
       }
       setUser(email);
     });

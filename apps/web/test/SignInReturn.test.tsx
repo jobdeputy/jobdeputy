@@ -172,7 +172,26 @@ describe('the page asked for while signed out (#180)', () => {
       extension: fakeExtension(),
     });
     await waitFor(() => expect(window.location.pathname).not.toBe('/auth/callback'));
-    expect(window.location.pathname).toBe('/');
+    // Home (the landing's `/`, or Matches once a profile is read), never what was kept.
+    expect(['/', '/matches']).toContain(window.location.pathname);
+  });
+
+  it('keeps what was kept through a reload of the landing (#180 round 2)', async () => {
+    sessionStorage.setItem('jobdeputy.return-to', '/matches/job-1');
+    window.history.replaceState(null, '', '/');
+    await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
+    await screen.findByRole('heading', { level: 1, name: 'You set it up. Your deputy applies.' });
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toBe('/matches/job-1');
+  });
+
+  it('forgets what was kept once signed in', async () => {
+    sessionStorage.setItem('jobdeputy.return-to', '/matches/job-1');
+    window.history.replaceState(null, '', '/');
+    await renderApp(fakeAuth([['jobdeputy.fake-auth.user', 'you@example.com']]), {}, undefined, {
+      extension: fakeExtension(),
+    });
+    await screen.findByText('you@example.com');
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
   });
 
   it('keeps nothing for a page that isn’t the app’s, and forgets what was kept before', async () => {
