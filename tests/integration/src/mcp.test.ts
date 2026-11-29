@@ -77,6 +77,7 @@ describe('the MCP server (#122, deployed)', () => {
 
     const list = await mcp(alice.accessToken, 'tools/list');
     expect(list.body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      'add_ai_key',
       'find_jobs',
       'get_overview',
       'get_profile',

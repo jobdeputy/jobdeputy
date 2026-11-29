@@ -97,6 +97,10 @@ sequenceDiagram
 
 Read-only, through the app's own routes: `get_search` (a search's progress, what it found and added), `list_tailorings` (a company's versions and the month's free runs used) and `get_tailoring` (one version: Résumé match per job, the résumé, and PDF and DOCX links). The links are presigned for 5 minutes by the MCP Lambda, which may read only a version's own files; the assistant passes them on as they are, and asks again for fresh ones.
 
+## Bringing your own key (#122)
+
+A key is never typed into the assistant. `add_ai_key` answers with a link to the AI model page (`/settings/ai`) and the steps; the person adds the key there (saved encrypted, its consent given), and from then on `find_jobs` and `start_tailoring` use it when it is their setting. The server's instructions tell the assistant never to ask for a key.
+
 ## Stored
 
 Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `start_tailoring` only what the Tailor button writes (the queued version, the company's lock and the month's count, `tailoring.requested` with `client` `mcp`).

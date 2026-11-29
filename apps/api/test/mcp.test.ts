@@ -140,6 +140,7 @@ describe('the MCP server (#122)', () => {
       annotations: { readOnlyHint: boolean };
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'add_ai_key',
       'find_jobs',
       'get_overview',
       'get_profile',
@@ -914,5 +915,39 @@ describe('seeing what was started (#122)', () => {
     for (const name of ['get_search', 'list_tailorings', 'get_tailoring']) {
       expect(tools.find((t) => t.name === name)?.annotations.readOnlyHint, name).toBe(true);
     }
+  });
+});
+
+describe('add_ai_key (#122: keys are never typed into an assistant)', () => {
+  it('links to the AI model page, reading nothing, and is read-only', async () => {
+    const { d, seen } = deps();
+    const { body } = await rpc(d, 'tools/call', { name: 'add_ai_key', arguments: {} });
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text).steps).toMatch(/Keys you own/);
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/settings/ai');
+    expect(seen).toHaveLength(0);
+    const list = await rpc(d, 'tools/list');
+    const tool = (
+      list.body.result.tools as { name: string; annotations: { readOnlyHint: boolean } }[]
+    ).find((t) => t.name === 'add_ai_key');
+    expect(tool?.annotations.readOnlyHint).toBe(true);
+  });
+
+  it('says so where the stack has no web app to link to', async () => {
+    const { d: withSite } = deps();
+    const { site: _site, ...d } = withSite;
+    const { body } = await rpc(d, 'tools/call', { name: 'add_ai_key', arguments: {} });
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text).detail).toMatch(/no web app/);
+  });
+
+  it('tells the assistant never to ask for a key', async () => {
+    const { d } = deps();
+    const init = await rpc(d, 'initialize', {
+      protocolVersion: '2025-06-18',
+      capabilities: {},
+      clientInfo: { name: 'test', version: '1' },
+    });
+    expect(init.body.result.instructions).toMatch(/Never ask for an AI key/);
   });
 });

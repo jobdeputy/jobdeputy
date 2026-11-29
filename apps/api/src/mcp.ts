@@ -113,6 +113,7 @@ const INSTRUCTIONS =
   'After find_jobs or start_tailoring, get_search and get_tailoring show how it went. ' +
   'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
+  'Never ask for an AI key in the conversation: add_ai_key gives the page where the person adds it. ' +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
 /**
@@ -457,6 +458,34 @@ function toolsFor(
         undefined,
         'matches',
         { documentId },
+      ),
+  );
+  // #122 (decided: keys are never typed into an assistant): the page where the person adds one.
+  server.registerTool(
+    'add_ai_key',
+    {
+      title: 'Use your own AI key',
+      description:
+        'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model. Use it when they want their own model, or when a tool said a key is missing or doesn’t work. Never ask for the key itself in the conversation.',
+      annotations: readOnly,
+    },
+    () =>
+      answer(
+        'add_ai_key',
+        'add_ai_key',
+        async () => {
+          const link = pageUrl(deps.site, 'ai');
+          return link
+            ? json(200, {
+                steps:
+                  'Open the link. Under Keys you own, choose Add key for OpenAI or Anthropic, paste the key, and tick the consent. Once it says Ready, choose it under What runs your AI.',
+              })
+            : problem(404, 'Not available', {
+                detail: 'This JobDeputy has no web app to add a key in yet.',
+                requestId,
+              });
+        },
+        'ai',
       ),
   );
   // #122 write tools (aligned 2026-11-28): each changes only the person's own data, and the
