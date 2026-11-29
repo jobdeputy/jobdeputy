@@ -12,7 +12,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Field, TextAreaField } from '@/components/auth/fields.tsx';
-import { LoadFailed } from '@/components/setup/parts.tsx';
+import { LoadFailed, refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -120,9 +120,16 @@ function rowsOf(saved: SavedQuestions): Row[] {
  * The rows to send: a row left wholly empty is dropped; the rest as typed, trimmed, a question
  * without a form's marks ("(optional)", "*"), as the extension saves them.
  */
-function entriesOf(rows: Row[]) {
+function entriesOf(rows: Row[], opened: SavedQuestions) {
+  const was = new Map(opened.entries.map((entry) => [entry.id, entry.question]));
   return rows
-    .map((row) => ({ ...row, question: cleanQuestion(row.question), answer: row.answer.trim() }))
+    .map((row) => ({
+      ...row,
+      // A saved question left as it was is sent as it was (cleaning twice could change it).
+      question:
+        row.id && was.get(row.id) === row.question ? row.question : cleanQuestion(row.question),
+      answer: row.answer.trim(),
+    }))
     .filter((row) => row.question !== '' || row.answer !== '');
 }
 
@@ -137,10 +144,24 @@ const sameEntry = (a: SavedQuestion | undefined, b: SavedQuestion | undefined) =
 export function mergeRows(rows: Row[], opened: SavedQuestions, fresh: SavedQuestions): Row[] {
   const was = new Map(opened.entries.map((entry) => [entry.id, entry]));
   const now = new Map(fresh.entries.map((entry) => [entry.id, entry]));
+  const kept = new Set(rows.flatMap((row) => (row.id ? [row.id] : [])));
+  // Saved since this form opened (elsewhere, or by a save whose answer was lost), by question.
+  const added = new Map(
+    fresh.entries
+      .filter((entry) => !was.has(entry.id))
+      .map((entry) => [questionKey(entry.question), entry]),
+  );
+  const taken = new Set<string>();
   const merged: Row[] = [];
   for (const row of rows) {
-    if (!row.id) merged.push(row);
-    else {
+    if (!row.id) {
+      // A question typed here that was saved meanwhile: one row, the saved entry with the typing.
+      const same = added.get(questionKey(row.question));
+      if (same && !taken.has(same.id)) {
+        taken.add(same.id);
+        merged.push({ ...row, id: same.id });
+      } else merged.push(row);
+    } else {
       const current = now.get(row.id);
       if (!current) continue;
       merged.push(
@@ -151,7 +172,11 @@ export function mergeRows(rows: Row[], opened: SavedQuestions, fresh: SavedQuest
     }
   }
   for (const entry of fresh.entries) {
-    if (!was.has(entry.id)) {
+    const before = was.get(entry.id);
+    const addedHere = !before && !taken.has(entry.id);
+    // Removed here but changed elsewhere meanwhile: shown again, never removed unseen.
+    const changedSinceRemoved = before && !kept.has(entry.id) && !sameEntry(before, entry);
+    if (addedHere || changedSinceRemoved) {
       merged.push({ key: entry.id, id: entry.id, question: entry.question, answer: entry.answer });
     }
   }
@@ -226,6 +251,10 @@ function QuestionsForm({
   // The row to focus once drawn (one just added, or the one after a removed one).
   const [focusKey, setFocusKey] = useState<string | null>(null);
   useOpenAtFirstField(form);
+  // Nothing saved yet: Add is the one thing to do (Edit, which had the focus, is gone).
+  useEffect(() => {
+    if (form.current && !form.current.querySelector('input, textarea')) addButton.current?.focus();
+  }, []);
   useEffect(() => {
     // Set on every mount: React's development check mounts, unmounts and mounts again.
     here.current = true;
@@ -262,7 +291,7 @@ function QuestionsForm({
     event.preventDefault();
     if (pending) return;
     setRefusal(null);
-    const entries = entriesOf(rows);
+    const entries = entriesOf(rows, opened);
     const found = check(entries);
     flushSync(() => setErrors(found.rows));
     const first = entries.find((row) => found.rows[row.key]);
@@ -328,7 +357,13 @@ function QuestionsForm({
             entry.question === entries[at]?.question && entry.answer === entries[at]?.answer,
         );
       if (these) onSaved();
-      else setRefusal(errorsText.unknownOutcome);
+      else if (fresh) {
+        // Saved, or not, alongside other changes: shown merged, to check and save again.
+        setRows((typed) => mergeRows(typed, opened, fresh));
+        setOpened(fresh);
+        setErrors({});
+        setRefusal(errorsText.unknownOutcome);
+      } else setRefusal(errorsText.unknownOutcome);
     } else if (kind === 'conflict') {
       const fresh = await reread();
       if (!here.current) return;
@@ -343,18 +378,24 @@ function QuestionsForm({
     } else if (code === 'questions-too-large') setRefusal(text.errors.tooBig);
     else if (kind === 'signed-out') setRefusal(errorsText.signedOut);
     else if (kind === 'invalid' && error instanceof ApiError && error.fieldErrors.length > 0) {
-      // The API's own checks, put on the rows they name (`entries.N.question`).
+      // The API's own checks, in this page's words, on the rows they name (`entries.N.question`).
       const found: RowErrors = {};
-      for (const { path, message } of error.fieldErrors) {
+      for (const { path } of error.fieldErrors) {
         const [, at, field] = path.split('.');
         const row = entries[Number(at)];
-        if (row && (field === 'question' || field === 'answer')) {
-          found[row.key] = { ...found[row.key], [field]: message };
+        if (row && field === 'question') {
+          found[row.key] = { ...found[row.key], question: text.errors.questionInvalid };
+        } else if (row && field === 'answer') {
+          found[row.key] = { ...found[row.key], answer: text.errors.answerInvalid };
         }
       }
-      setErrors(found);
-      setRefusal(Object.keys(found).length > 0 ? null : errorsText.saveFailed);
-    } else setRefusal(errorsText.saveFailed);
+      flushSync(() => setErrors(found));
+      const first = entries.find((row) => found[row.key]);
+      if (first) {
+        const tag = found[first.key]?.question ? 'input' : 'textarea';
+        form.current?.querySelector<HTMLElement>(`[data-row="${first.key}"] ${tag}`)?.focus();
+      } else setRefusal(errorsText.cannotSave);
+    } else setRefusal(refusalText(error));
   }
 
   return (
@@ -369,55 +410,59 @@ function QuestionsForm({
       {rows.length === 0 && (
         <p className="m-0 text-[0.9375rem] text-muted-foreground">{text.empty}</p>
       )}
-      {rows.map((row, at) => {
-        const n = at + 1;
-        const wrong = errors[row.key];
-        return (
-          <div
-            key={row.key}
-            data-row={row.key}
-            className="grid min-w-0 gap-[13px] border-b border-line-soft pb-[21px] last-of-type:border-b-0"
-          >
-            <Field
-              label={fill(text.question, { n: String(n) })}
-              value={row.question}
-              maxLength={QUESTION_MAX + 50}
-              readOnly={pending}
-              error={wrong?.question ?? null}
-              onChange={(event) => {
-                const value = event.target.value;
-                change(row.key, 'question', value);
-              }}
-            />
-            <TextAreaField
-              label={text.answer}
-              aria-label={`${text.answer}, ${fill(text.question, { n: String(n) })}`}
-              value={row.answer}
-              maxLength={ANSWER_MAX + 50}
-              readOnly={pending}
-              error={wrong?.answer ?? null}
-              onChange={(event) => {
-                const value = event.target.value;
-                change(row.key, 'answer', value);
-              }}
-            />
-            <div>
-              <Button
-                type="button"
-                variant="outline"
-                aria-label={fill(text.removeNamed, { n: String(n) })}
-                disabled={pending}
-                onClick={() => {
-                  remove(row.key);
-                }}
+      {rows.length > 0 && (
+        <div className="grid min-w-0 gap-[21px]">
+          {rows.map((row, at) => {
+            const n = at + 1;
+            const wrong = errors[row.key];
+            return (
+              <div
+                key={row.key}
+                data-row={row.key}
+                className="grid min-w-0 gap-[13px] border-b border-line-soft pb-[21px] last:border-b-0 last:pb-0"
               >
-                {text.remove}
-              </Button>
-            </div>
-          </div>
-        );
-      })}
-      <div>
+                <Field
+                  label={fill(text.question, { n: String(n) })}
+                  value={row.question}
+                  maxLength={QUESTION_MAX + 50}
+                  readOnly={pending}
+                  error={wrong?.question ?? null}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    change(row.key, 'question', value);
+                  }}
+                />
+                <TextAreaField
+                  label={text.answer}
+                  aria-label={`${text.answer}, ${fill(text.question, { n: String(n) })}`}
+                  value={row.answer}
+                  maxLength={ANSWER_MAX + 50}
+                  readOnly={pending}
+                  error={wrong?.answer ?? null}
+                  onChange={(event) => {
+                    const value = event.target.value;
+                    change(row.key, 'answer', value);
+                  }}
+                />
+                <div>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    aria-label={fill(text.removeNamed, { n: String(n) })}
+                    disabled={pending}
+                    onClick={() => {
+                      remove(row.key);
+                    }}
+                  >
+                    {text.remove}
+                  </Button>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+      <div className="grid justify-items-start gap-1.5">
         <Button
           ref={addButton}
           type="button"
@@ -429,6 +474,11 @@ function QuestionsForm({
         >
           {text.add}
         </Button>
+        {rows.length >= MAX_QUESTIONS && (
+          <p className="m-0 text-[0.8125rem] text-muted-foreground">
+            {fill(text.errors.full, { max: String(MAX_QUESTIONS) })}
+          </p>
+        )}
       </div>
       {refusal && (
         <p role="alert" className="m-0 text-[0.875rem] font-[650] text-danger-ink">

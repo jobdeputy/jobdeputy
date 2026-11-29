@@ -47,4 +47,22 @@ describe('mergeRows: what was typed, onto what is saved now (#119)', () => {
       'Added elsewhere? sure',
     ]);
   });
+
+  it('shows again one removed here that was changed elsewhere, and one row for a question saved meanwhile', () => {
+    const opened = { version: 1, entries: [entry('A', 'Removed here?', 'old')] };
+    const fresh = {
+      version: 2,
+      entries: [
+        entry('A', 'Removed here?', 'changed elsewhere'),
+        entry('E', 'Notice period', '2 weeks'),
+      ],
+    };
+    const typed = [row('new-1', 'Notice period?', 'a month')];
+    const merged = mergeRows(typed, opened, fresh);
+    expect(merged.map((r) => `${r.id} ${r.question} ${r.answer}`)).toEqual([
+      // The typing kept, on the saved entry: saving updates it, never a second one.
+      'E Notice period? a month',
+      'A Removed here? changed elsewhere',
+    ]);
+  });
 });

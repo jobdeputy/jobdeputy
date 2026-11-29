@@ -418,6 +418,16 @@ describe('Your questions (#119)', () => {
     expect(await facts('Your questions')).toEqual(['Typed here?: No', 'Saved elsewhere?: Yes']);
   });
 
+  it('opens at Add a question when none are saved yet', async () => {
+    await onProfile();
+    const form = await edit('Your questions');
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        within(form).getByRole('button', { name: 'Add a question' }),
+      ),
+    );
+  });
+
   it('closes without saving when nothing changed', async () => {
     const api = await onProfile();
     const form = await edit('Your questions');

@@ -1266,6 +1266,8 @@ export const en = {
           noWords: 'Ask the question in words.',
           full: 'You can keep at most {max} questions. Remove some first.',
           tooBig: 'Your answers are too long to save together. Shorten or remove some.',
+          questionInvalid: 'Check this question.',
+          answerInvalid: 'Check this answer.',
         },
       },
       errors: {
