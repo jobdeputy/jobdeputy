@@ -105,6 +105,9 @@ export function JobsTable<Row>({
                     HEAD_CLASS,
                     column.sortValue ? 'p-0' : 'p-[13px]',
                     column.numeric && 'text-end',
+                    // #121: a phone's row is its title cell alone (the line under it says the
+                    // rest), so its other headers go too: one column, as each row has.
+                    compact && !column.title && '@max-[694px]:hidden',
                   )}
                 >
                   {column.sortValue ? (
@@ -117,13 +120,14 @@ export function JobsTable<Row>({
                       )}
                     >
                       {column.label}
-                      {/* #121: the arrow only on the sorted column (and on hover or focus). */}
+                      {/* #121: the arrow strong on the sorted column; faint on the others (a cue
+                          for touch, with no hover), full on hover or focus. */}
                       <span
                         aria-hidden="true"
                         className={cn(
                           'tracking-normal',
                           !sorted &&
-                            'opacity-0 transition-opacity duration-180 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100 motion-reduce:transition-none',
+                            'opacity-35 transition-opacity duration-180 group-hover/sort:opacity-100 group-focus-visible/sort:opacity-100 motion-reduce:transition-none',
                         )}
                       >
                         {sorted === 'ascending' ? '↑' : sorted === 'descending' ? '↓' : '↑↓'}
@@ -171,14 +175,14 @@ export function JobsTable<Row>({
                     {column.cell(row)}
                     {compact && column.title && (
                       <>
-                        <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft @min-[695px]:hidden">
+                        <div className="mt-1 text-[0.8125rem] font-normal text-ink-soft @min-[694px]:hidden">
                           {compact(row)}
                         </div>
                         <span
                           aria-hidden="true"
                           className="pointer-events-none absolute end-3 top-1/2 -translate-y-1/2 text-lg text-ink-soft opacity-0 transition-opacity duration-180 group-focus-within/row:opacity-100 group-hover/row:opacity-100 motion-reduce:transition-none @max-[694px]:opacity-100"
                         >
-                          ›
+                          {text.chevron}
                         </span>
                       </>
                     )}

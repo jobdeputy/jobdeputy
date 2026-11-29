@@ -519,21 +519,30 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
 
 /**
  * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
- * and the résumé match once tailored, on one line.
+ * the résumé match once tailored, and when it was posted, on one line (the cells it stands for
+ * are hidden there).
  */
 function compactLine(job: JobSummary) {
   const until = coolingUntil(job);
+  const posted = postedDay(job);
   const parts = [
     companyName(job),
-    whereText(job) || null,
-    job.match?.score != null ? fill(text.compactScore, { score: String(job.match.score) }) : null,
     until === undefined ? null : fill(text.coolingDown, { date: momentHere(until) }),
+    whereText(job) || null,
+    !job.match
+      ? null
+      : job.match.score === null
+        ? copy.matchesPage.tailor.scoreNone
+        : fill(text.compactScore, { score: String(job.match.score) }),
+    posted ? fill(text.compactPosted, { date: posted }) : null,
   ].filter((part): part is string => part !== null);
   return (
     <span className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
       <FitLabel fit={fitOf(job)} />
-      <span aria-hidden="true">·</span>
-      <span className="[overflow-wrap:anywhere]">{parts.join(' · ')}</span>
+      <span aria-hidden="true">{copy.jobsTable.separator}</span>
+      <span className="[overflow-wrap:anywhere]">
+        {parts.join(` ${copy.jobsTable.separator} `)}
+      </span>
     </span>
   );
 }

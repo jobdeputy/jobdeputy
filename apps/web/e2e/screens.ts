@@ -601,7 +601,11 @@ async function toJobsDone(page: Page) {
 async function toMatches(page: Page) {
   await toJobsDone(page);
   await openTab(page, 'Matches');
-  await page.getByRole('table', { name: 'Your matches' }).getByText('Strong fit').filter({ visible: true }).waitFor();
+  await page
+    .getByRole('table', { name: 'Your matches' })
+    .getByText('Strong fit')
+    .filter({ visible: true })
+    .waitFor();
 }
 
 /** #50: a GitHub list whose companies are being read (held at its second company). */
@@ -657,7 +661,7 @@ async function toMatchesTailored(
   }
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
-  if (await table.isVisible()) await table.getByText(score).waitFor();
+  if (await table.isVisible()) await table.getByText(score).filter({ visible: true }).waitFor();
 }
 
 /** #170: a "skills-gap" company's job tailored: a 4% match, its fit lowered to a stretch. */

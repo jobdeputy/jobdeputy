@@ -339,6 +339,10 @@ export const en = {
       ascending: 'Sorted by {column}, ascending.',
       descending: 'Sorted by {column}, descending.',
     },
+    /** #121: a phone row's mark that it opens (not read out: the title says so). */
+    chevron: '›',
+    /** #121: between the parts of a phone row's line (not read out). */
+    separator: '·',
   },
   /** The Search tab (#52): Find jobs, and the runs so far. */
   searchPage: {
@@ -409,6 +413,8 @@ export const en = {
       scoreDash: '—',
       /** #121: a phone's row line: the résumé match. */
       compactScore: '{score}% résumé match',
+      /** #121: a phone's row line: when posted. */
+      compactPosted: 'Posted {date}',
       /** The board gave no date. */
       postedNone: 'Not given',
       /** The board gave no place. */

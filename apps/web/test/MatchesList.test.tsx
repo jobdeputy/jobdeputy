@@ -412,6 +412,21 @@ describe('Matches’ table (#52 PR C)', () => {
     expect(fit.getAttribute('aria-sort')).toBe('descending');
   });
 
+  it('says a row’s columns in one line under its title, for phones (#121 slice 5)', async () => {
+    await renderList();
+    const table = screen.getByRole('table', { name: 'Your matches' });
+    const first = within(table).getAllByRole('row')[1] as HTMLElement;
+    const title = within(first).getAllByRole('cell')[0] as HTMLElement;
+    // Every hidden cell's words are in the line: fit, company, where, posted.
+    expect(title.textContent).toContain('Strong fit');
+    expect(title.textContent).toContain('Acme · New York, NY · Hybrid · Posted Nov 20, 2026');
+    // Its other headers go with their cells there: one column, as each row has.
+    const heads = within(table).getAllByRole('columnheader');
+    expect(heads.filter((h) => h.className.includes('@max-[694px]:hidden'))).toHaveLength(
+      heads.length - 1,
+    );
+  });
+
   it('sorts by when a job was posted, newest first, a job with no date last', async () => {
     await renderList();
     fireEvent.click(screen.getByRole('button', { name: /^Posted/ }));
