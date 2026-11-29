@@ -12,6 +12,7 @@ import {
   greenhousePosting,
 } from '../../src/fill/posting.ts';
 import { ConfirmPanel } from '../../src/greenhouse/confirm.tsx';
+import { draftQuestions, runDrafts } from '../../src/greenhouse/drafts.ts';
 import { watchProgress } from '../../src/greenhouse/fill.ts';
 import { collectNewAnswers, collectProfileDetails } from '../../src/greenhouse/new-answers.ts';
 import { Panel } from '../../src/greenhouse/panel.tsx';
@@ -183,6 +184,18 @@ export default defineContentScript({
                   getComputedStyle(host).getPropertyValue('--color-orange').trim(),
                 )
               }
+              // #160: AI drafts of the form's open questions, outlined in the panel's blue.
+              drafts={{
+                count: () => draftQuestions(findForm() ?? form).length,
+                run: () =>
+                  runDrafts(
+                    findForm() ?? form,
+                    document,
+                    posting.companyKey,
+                    (request) => browser.runtime.sendMessage(request),
+                    getComputedStyle(host).getPropertyValue('--color-blue').trim(),
+                  ),
+              }}
             />,
           );
           return root;

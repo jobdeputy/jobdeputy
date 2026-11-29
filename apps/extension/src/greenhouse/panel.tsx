@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { copy, fill } from '../copy.ts';
 import { DevTag } from '../dev-tag.tsx';
+import type { DraftsOutcome } from './drafts.ts';
 import type { Progress } from './fill.ts';
 import type { Outcome } from './run.ts';
-import { primary, quiet } from './styles.ts';
+import { primary, quiet, secondary } from './styles.ts';
 
 const text = copy.panel;
 
@@ -18,8 +19,14 @@ export function Panel({
   watchProgress,
   autoFill,
   embedded = false,
+  drafts,
 }: {
   fillForm: () => Promise<Outcome>;
+  /**
+   * #160: the form's open questions AI may draft (counted now), and one drafting run on the
+   * person's click.
+   */
+  drafts?: Drafts;
   /**
    * #54 PR D: whether Auto apply opened this tab for this job, asked once when the panel shows;
    * yes fills at once, as the button would.
@@ -119,7 +126,12 @@ export function Panel({
         </p>
       )}
       {outcome?.ok && (
-        <Summary outcome={outcome} goTo={goTo} {...(watchProgress ? { watchProgress } : {})} />
+        <Summary
+          outcome={outcome}
+          goTo={goTo}
+          {...(watchProgress ? { watchProgress } : {})}
+          {...(drafts ? { drafts } : {})}
+        />
       )}
 
       {outcome?.ok ? (
@@ -145,14 +157,21 @@ export function Panel({
   );
 }
 
+export interface Drafts {
+  count: () => number;
+  run: () => Promise<DraftsOutcome>;
+}
+
 function Summary({
   outcome,
   goTo,
   watchProgress,
+  drafts,
 }: {
   outcome: Extract<Outcome, { ok: true }>;
   goTo: (id: string) => void;
   watchProgress?: (onChange: (now: Progress) => void) => () => void;
+  drafts?: Drafts;
 }) {
   const { report } = outcome;
   // Where the form stands as of the fill, then kept true as the person answers the rest: the
@@ -222,6 +241,7 @@ function Summary({
           ))}
         </ul>
       )}
+      {drafts && <DraftAnswers drafts={drafts} now={now} />}
       {required.length > 0 && (
         <section
           aria-labelledby="jobdeputy-left"
@@ -259,6 +279,82 @@ function Summary({
       <p className="m-0 text-sm font-[650]">{text.review}</p>
     </div>
   );
+}
+
+const draftText = text.drafts;
+
+/**
+ * #160: "Draft N answers with AI" while the form has open questions AI may draft (counted again
+ * as the person answers), then what the run drafted. One run at a time.
+ */
+function DraftAnswers({ drafts, now }: { drafts: Drafts; now: Progress }) {
+  const [busy, setBusy] = useState(false);
+  const [result, setResult] = useState<DraftsOutcome | null>(null);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: counted again as the form changes.
+  const count = useMemo(() => drafts.count(), [drafts, now, result]);
+  const running = useRef(false);
+  const start = async () => {
+    if (running.current) return;
+    running.current = true;
+    setBusy(true);
+    try {
+      setResult(await drafts.run());
+    } catch {
+      setResult({ ok: false, reason: 'failed' });
+    } finally {
+      running.current = false;
+      setBusy(false);
+    }
+  };
+  const said = result ? draftLine(result) : null;
+  if (count === 0 && !busy && !said) return null;
+  return (
+    <div className="grid gap-1.5">
+      {said && (
+        <p
+          role={result?.ok ? undefined : 'alert'}
+          className={`m-0 text-sm ${result?.ok ? 'text-ink' : 'text-destructive'}`}
+        >
+          {said}
+        </p>
+      )}
+      {(count > 0 || busy) && (
+        <>
+          <button type="button" className={secondary} disabled={busy} onClick={() => void start()}>
+            {busy
+              ? draftText.drafting
+              : count === 1
+                ? draftText.actionOne
+                : fill(draftText.action, { count: String(count) })}
+          </button>
+          {!busy && <p className="m-0 text-xs text-muted-foreground">{draftText.note}</p>}
+        </>
+      )}
+      <p role="status" className="sr-only">
+        {busy ? draftText.drafting : (said ?? '')}
+      </p>
+    </div>
+  );
+}
+
+/** What a drafting run says: what went in and what needs the person's words, or why not. */
+function draftLine(result: DraftsOutcome): string {
+  if (!result.ok) {
+    if (result.reason === 'stopped') return result.message ?? draftText.stopped;
+    return draftText[result.reason === 'signed-out' ? 'signedOut' : result.reason];
+  }
+  if (result.placed === 0) return draftText.nothing;
+  const placed =
+    result.placed === 1
+      ? draftText.placedOne
+      : fill(draftText.placed, { count: String(result.placed) });
+  const none =
+    result.none === 0
+      ? ''
+      : result.none === 1
+        ? draftText.noneOne
+        : fill(draftText.none, { count: String(result.none) });
+  return [placed, none].filter(Boolean).join(' ');
 }
 
 /** What a screen reader hears when a fill ends: the count then, and what's left. */

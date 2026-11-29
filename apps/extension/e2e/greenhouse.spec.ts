@@ -21,6 +21,10 @@ const POSTING = 'https://job-boards.greenhouse.io/acme/jobs/4001001';
 const EMBED = 'https://job-boards.greenhouse.io/embed/job_app?for=acme&token=4001001';
 const CONFIRMATION = `${POSTING}/confirmation`;
 const PDF = Buffer.from('%PDF-1.7\n% JobDeputy e2e résumé\n');
+/** #160: a posting whose form has an open question, its drafting run, and the question. */
+const OPEN_POSTING = 'https://job-boards.greenhouse.io/acme/jobs/4001002';
+const DRAFTS_ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
+const OPEN_QUESTION = `<div class="field-wrapper"><div class="text-input-wrapper"><div class="input-wrapper"><label id="question_90000001-label" for="question_90000001" class="label label">Why do you want to work at Acme?<span aria-hidden="true">*</span></label><textarea id="question_90000001" class="input input__multi-line" aria-label="Why do you want to work at Acme?" aria-required="true" rows="4"></textarea></div></div></div>`;
 
 const page = (body: string) =>
   `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Apply</title></head>
@@ -59,6 +63,17 @@ async function serve(context: BrowserContext, { listed = true } = {}) {
     '/me/tailorings/t1': { downloads: { pdf: `${settings.filesOrigin}/t1.pdf`, docx: 'x' } },
     [`/me/cover-letters?jobId=${jobId}`]: { coverLetters: [] },
     '/me/documents': { documents: [] },
+    // #160: the drafting run, ready.
+    [`/me/answer-drafts/${DRAFTS_ID}`]: {
+      answerDrafts: {
+        documentId: DRAFTS_ID,
+        status: 'ready',
+        result: 'ok',
+        answers: {
+          question_90000001: 'I would like to bring my work on reliable APIs to Acme.',
+        },
+      },
+    },
     // #54 PR D: the job, as an extension token sees it (in the list, stage New).
     ...(listed
       ? {
@@ -78,6 +93,13 @@ async function serve(context: BrowserContext, { listed = true } = {}) {
     if (route.request().method() === 'POST') {
       // #119: "Save N new answers", the extension's other write.
       seen.push(`POST ${path} ${route.request().postData()}`);
+      // #160: a drafting run, asked for (its drafts are read below, by its ID).
+      if (path === '/me/answer-drafts') {
+        return route.fulfill({
+          status: 202,
+          json: { answerDrafts: { documentId: DRAFTS_ID, status: 'queued' } },
+        });
+      }
       // #118: the fill-ins' own answer (every detail sent, saved).
       if (path === '/me/profile/fill-ins') {
         const sent = Object.keys(JSON.parse(route.request().postData() ?? '{}'));
@@ -478,6 +500,60 @@ test('on the confirmation page of a job not in the list, there is nothing to rec
     await expect(panel.getByText(/isn’t in your JobDeputy list/)).toBeVisible();
     await expect(panel.getByRole('button', { name: 'Mark as applied' })).toHaveCount(0);
     expect(seen.filter((entry) => entry.startsWith('PUT '))).toHaveLength(0);
+  } finally {
+    await close();
+  }
+});
+
+test('AI drafts an open question on the person’s click, into its field, outlined (#160)', async () => {
+  test.skip(!settings, 'a build without sign-in settings');
+  const { context, close } = await withExtension();
+  try {
+    const seen = await serve(context);
+    await context.route(OPEN_POSTING, (route) =>
+      route.fulfill({
+        body: `<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Job Application for Senior Engineer at Acme</title></head>
+  <body style="font-family: system-ui, sans-serif; max-width: 680px; margin: 32px auto; padding: 0 16px">
+  <div class="job__title"><h1>Senior Engineer</h1></div><div class="job__description"><p>Build the APIs that move Acme's parcels.</p></div>
+  ${FORM.replace('<div class="application--questions">', `<div class="application--questions">${OPEN_QUESTION}`)}</body></html>`,
+        contentType: 'text/html',
+      }),
+    );
+    await signIn(context);
+    const tab = await context.newPage();
+    await tab.setViewportSize({ width: 1280, height: 800 });
+    await tab.goto(OPEN_POSTING);
+    const panel = tab.getByRole('region', { name: 'JobDeputy' });
+    await panel.getByRole('button', { name: 'Fill this application' }).click();
+    const draft = panel.getByRole('button', { name: 'Draft 1 answer with AI' });
+    await expect(draft).toBeVisible();
+    await expect(panel.getByText(/Uses 1 AI run/)).toBeVisible();
+    await tab.screenshot({ path: 'screenshots/greenhouse-drafts-offer.png' });
+
+    await draft.click();
+    await expect(
+      panel.getByText(/^Drafted 1 answer from your résumé/, { exact: false }).first(),
+    ).toBeVisible({ timeout: 15_000 });
+    expect(await value(tab, 'question_90000001')).toBe(
+      'I would like to bring my work on reliable APIs to Acme.',
+    );
+    await expect(tab.locator('[data-jobdeputy-draft]')).toHaveCount(1);
+    await tab.locator('#question_90000001').scrollIntoViewIfNeeded();
+    await tab.screenshot({ path: 'screenshots/greenhouse-drafts-placed.png' });
+    // One run asked, with the page's job and the open question; never submitted.
+    const asked = seen.filter((call) => call.startsWith('POST /me/answer-drafts '));
+    expect(asked).toHaveLength(1);
+    const body = JSON.parse(asked[0]?.slice('POST /me/answer-drafts '.length) ?? '{}');
+    expect(body.posting).toEqual({
+      companyKey: 'greenhouse:acme',
+      title: 'Senior Engineer',
+      companyName: 'Acme',
+      description: "Build the APIs that move Acme's parcels.",
+    });
+    expect(body.questions).toEqual([
+      { id: 'question_90000001', question: 'Why do you want to work at Acme?' },
+    ]);
+    expect(tab.url()).toBe(OPEN_POSTING);
   } finally {
     await close();
   }

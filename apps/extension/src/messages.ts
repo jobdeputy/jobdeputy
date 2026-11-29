@@ -1,3 +1,9 @@
+import {
+  ANSWER_DRAFT_QUESTIONS_MAX,
+  ANSWER_FIELD_ID_CHARS,
+  ANSWER_POSTING_CHARS,
+  ANSWER_QUESTION_CHARS,
+} from '@jobdeputy/shared/answer-drafts';
 import type { AutoApplyAnswer, ExtensionHello } from '@jobdeputy/shared/extension';
 import { FILL_IN_FIELDS, type FillInField } from '@jobdeputy/shared/fill-ins';
 import { ANSWER_MAX, cleanQuestion, QUESTION_MAX } from '@jobdeputy/shared/questions';
@@ -75,7 +81,43 @@ export type ContentRequest =
   /** #119, on a confirmation page: save these (by question; their text is the form's). */
   | { type: 'save-answers'; questions: string[]; fields: FillInField[] }
   /** #119, on a confirmation page: Don't save (nothing waits any more). */
-  | { type: 'forget-answers' };
+  | { type: 'forget-answers' }
+  /** #160, from a form, on the person's click: AI drafts of its open questions (one AI run). */
+  | { type: 'draft-answers'; job: DraftJob; questions: DraftQuestion[] }
+  /** #160: how that run stands, and its drafts once ready. */
+  | { type: 'draft-status'; documentId: string };
+
+/** #160: the job as the page shows it (the API uses it when the job isn't in the list). */
+export interface DraftJob {
+  title: string;
+  companyName: string;
+  description: string;
+}
+/** #160: an open question, by its field's ID (the draft comes back by it). */
+export interface DraftQuestion {
+  id: string;
+  question: string;
+  maxChars?: number;
+}
+/** #160: the worker's answer to `draft-answers` and `draft-status`. */
+export type DraftsAnswer =
+  | { ok: true; state: 'started'; documentId: string }
+  | { ok: true; state: 'drafting' }
+  | { ok: true; state: 'ready'; answers: Record<string, string | null> }
+  | { ok: true; state: 'failed'; message?: string }
+  | {
+      ok: false;
+      reason:
+        | 'signed-out'
+        | 'offline'
+        | 'failed'
+        | 'ai-runs'
+        | 'daily'
+        | 'busy'
+        | 'no-resume'
+        | 'no-model';
+      message?: string;
+    };
 export type FillDataResponse = ApiResult<FillData> | null;
 
 const CONTENT_TYPES = new Set([
@@ -106,10 +148,60 @@ function isDetail(value: unknown): value is NewDetail {
   );
 }
 
+/** A string of 1 to `max` characters. */
+const within = (value: unknown, max: number) =>
+  typeof value === 'string' && value.trim().length > 0 && value.length <= max;
+
+function isDraftJob(value: unknown): value is DraftJob {
+  if (typeof value !== 'object' || value === null) return false;
+  const job = value as Record<string, unknown>;
+  return (
+    Object.keys(job).length === 3 &&
+    within(job.title, 300) &&
+    within(job.companyName, 200) &&
+    within(job.description, ANSWER_POSTING_CHARS)
+  );
+}
+
+function isDraftQuestion(value: unknown): value is DraftQuestion {
+  if (typeof value !== 'object' || value === null) return false;
+  const question = value as Record<string, unknown>;
+  const keys = Object.keys(question).length;
+  return (
+    (keys === 2 || (keys === 3 && 'maxChars' in question)) &&
+    typeof question.id === 'string' &&
+    question.id.length > 0 &&
+    question.id.length <= ANSWER_FIELD_ID_CHARS &&
+    within(question.question, ANSWER_QUESTION_CHARS) &&
+    (question.maxChars === undefined ||
+      (Number.isInteger(question.maxChars) &&
+        (question.maxChars as number) >= 1 &&
+        (question.maxChars as number) <= 100_000))
+  );
+}
+
+const DOCUMENT_ID = /^[0-9A-HJKMNP-TV-Z]{26}$/;
+
 export function isContentRequest(value: unknown): value is ContentRequest {
   if (typeof value !== 'object' || value === null) return false;
   const message = value as Record<string, unknown>;
   const keys = Object.keys(message).length;
+  if (message.type === 'draft-answers') {
+    return (
+      keys === 3 &&
+      isDraftJob(message.job) &&
+      Array.isArray(message.questions) &&
+      message.questions.length > 0 &&
+      message.questions.length <= ANSWER_DRAFT_QUESTIONS_MAX &&
+      message.questions.every(isDraftQuestion) &&
+      new Set(message.questions.map((q: DraftQuestion) => q.id)).size === message.questions.length
+    );
+  }
+  if (message.type === 'draft-status') {
+    return (
+      keys === 2 && typeof message.documentId === 'string' && DOCUMENT_ID.test(message.documentId)
+    );
+  }
   if (message.type === 'form-answers') {
     return (
       keys === 3 &&

@@ -48,7 +48,7 @@ sequenceDiagram
     Note over W: invalid_grant: signed out (the person remembered for "Continue as")
   end
   W->>A: GET /me/profile, /me/documents, /me/applicant (Bearer, the API's host permission: no CORS)
-  Note over A: extension tokens reach only EXTENSION_API_ROUTES, reads only:<br/>these three, and (#54 PR C) /me/voluntary, /me/documents/{id},<br/>/me/tailorings(+/{id}), /me/cover-letters(+/{id}) for the filler;<br/>(#54 PR D) GET /me/jobs/{id} and its one write, PUT /me/jobs/{id}/stage,<br/>which takes only {stage: applied, from: new} from it (else 403 extension-stage);<br/>(#119) GET /me/questions and its add-only write, POST /me/questions/answers;<br/>(#118) POST /me/profile/fill-ins, add-only (only where the profile has none);<br/>(#159) GET /me/documents/{id}/education, the default résumé's education entries only;<br/>every other route asks for the web scope (403)
+  Note over A: extension tokens reach only EXTENSION_API_ROUTES, reads only:<br/>these three, and (#54 PR C) /me/voluntary, /me/documents/{id},<br/>/me/tailorings(+/{id}), /me/cover-letters(+/{id}) for the filler;<br/>(#54 PR D) GET /me/jobs/{id} and its one write, PUT /me/jobs/{id}/stage,<br/>which takes only {stage: applied, from: new} from it (else 403 extension-stage);<br/>(#119) GET /me/questions and its add-only write, POST /me/questions/answers;<br/>(#118) POST /me/profile/fill-ins, add-only (only where the profile has none);<br/>(#159) GET /me/documents/{id}/education, the default résumé's education entries only;<br/>(#160) POST /me/answer-drafts (one AI run, on a click) and GET /me/answer-drafts/{id};<br/>every other route asks for the web scope (403)
   A-->>W: 200, or 401: refresh once and try again; 401 again: signed out
   W-->>P: details and application answers saved ("3 of 10", read as the filler reads them;<br/>ready once name and email / work authorization are there), a ready résumé
 ```
@@ -103,6 +103,34 @@ sequenceDiagram
 - The panel says a résumé or letter was attached only when it was; nothing when the person's own file was already there; and that the page didn't take it, when it didn't.
 - Each question is matched to a saved answer by its field ID (the form's own fields, the US self-ID questions) or its label (each company's questions: links, preferred name, pronouns, work authorization and sponsorship for the US or the saved country it names (never when it names only another place, a short name like "UK" or "EU" included; "US" in capitals counts, "us" doesn't; New England or New Jersey aren't Britain or Jersey; "will you need sponsorship?" gets the sponsorship answer even with a "without sponsorship" hint; "authorized … without sponsorship" needs both). A yes or no goes into a text box only when its label is itself a yes/no question, relocation, 18+, how you heard, salary, notice, start date). A choice is made only when exactly one option fits (a plain Yes or No for yes/no questions); otherwise it's left.
 - Only a summary (labels, counts, which résumé) stays in the panel; the answers are gone once the fill ends.
+
+## AI drafts of a form's open questions (#160)
+
+After a fill, the panel offers **Draft N answers with AI** while the form has open long answers (text areas `draftable` allows: no rule, profile field or saved answer covers them; never legal, consent, self-ID, security-code or factual questions such as referrals, visas, pay, dates or how they heard). One click is one AI run (the person's AI setting chooses the model).
+
+```mermaid
+sequenceDiagram
+  actor U as Person
+  participant C as Content script (form)
+  participant W as Service worker
+  participant A as API
+  U->>C: Draft N answers with AI
+  C->>C: the open questions (field ID, label, maxlength) and the job as the page shows it<br/>(.job__title h1, "… at {company}" in the title, .job__description)
+  C->>W: draft-answers {job, questions}
+  W->>A: POST /me/answer-drafts {jobId (jobIdFor the frame's posting), posting, questions}
+  A-->>W: 202 {documentId} (or 429 ai_runs / answer_drafts_daily, 409, 422)
+  W-->>C: started (or why not)
+  loop every 3 s, at most 5 minutes
+    C->>W: draft-status {documentId}
+    W->>A: GET /me/answer-drafts/{documentId}
+    A-->>W: queued / processing / ready {answers} / failed {message}
+  end
+  C->>C: each draft into its field while still empty, outlined (blue, solid) until edited
+  C-->>U: "Drafted N answers from your résumé… M need your own words"
+```
+
+- **The posting comes from Chrome**, never the message: the worker takes it from the frame's address (`contentPosting`), as for the fill. The page's own text (title, company, description, questions) is sent as data; the API caps it and the model's checks never take its words as the person's evidence.
+- **Nothing is saved by the extension:** the drafts live in the page's fields. When the person submits, #119's "Save N new answers" may offer the questions they answered, drafts included once they've made them their own; about-this-company ones never.
 
 ## Auto apply and recording the application (#54 PR D)
 

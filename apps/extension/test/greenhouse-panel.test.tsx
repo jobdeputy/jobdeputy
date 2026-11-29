@@ -264,3 +264,53 @@ describe('Auto apply on the form (#54 PR D)', () => {
     expect(fillForm).not.toHaveBeenCalled();
   });
 });
+
+describe('AI drafts in the panel (#160)', () => {
+  it('offers to draft the open questions, then says what it drafted and what needs the person', async () => {
+    let open = 2;
+    const run = vi.fn(async () => {
+      open = 0;
+      return { ok: true as const, placed: 1, none: 1 };
+    });
+    render(
+      <Panel fillForm={async () => filled} goTo={() => {}} drafts={{ count: () => open, run }} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill this application' }));
+    const draft = await screen.findByRole('button', { name: 'Draft 2 answers with AI' });
+    expect(screen.getByText(/Uses 1 AI run/)).toBeTruthy();
+    fireEvent.click(draft);
+    // Shown, and said once to a screen reader.
+    expect(
+      await screen.findAllByText(
+        /Drafted 1 answer from your résumé\. It’s outlined: read it and make it yours\. 1 needs your own words/,
+      ),
+    ).toHaveLength(2);
+    expect(run).toHaveBeenCalledTimes(1);
+    // Nothing open any more: no button.
+    expect(screen.queryByRole('button', { name: /Draft .* with AI/ })).toBeNull();
+  });
+
+  it('says why drafting couldn’t run, and offers it again', async () => {
+    const run = vi.fn(async () => ({ ok: false as const, reason: 'ai-runs' as const }));
+    render(
+      <Panel fillForm={async () => filled} goTo={() => {}} drafts={{ count: () => 1, run }} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill this application' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Draft 1 answer with AI' }));
+    expect((await screen.findByRole('alert')).textContent).toMatch(/free AI runs are used/);
+    expect(screen.getByRole('button', { name: 'Draft 1 answer with AI' })).toBeTruthy();
+  });
+
+  it('shows no drafting without open questions', async () => {
+    render(
+      <Panel
+        fillForm={async () => filled}
+        goTo={() => {}}
+        drafts={{ count: () => 0, run: vi.fn() }}
+      />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Fill this application' }));
+    await screen.findByText('12 of 40 questions answered');
+    expect(screen.queryByRole('button', { name: /with AI/ })).toBeNull();
+  });
+});
