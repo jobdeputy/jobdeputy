@@ -1,4 +1,12 @@
-import { createLogger, type HttpResponse, json } from '@jobdeputy/shared';
+import {
+  createLogger,
+  type HttpResponse,
+  type JobStage,
+  jobId as jobIdSchema,
+  jobStage,
+  jobStageBody,
+  json,
+} from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -48,6 +56,16 @@ export interface McpDeps {
   jobs: ApiRoute;
   documents: ApiRoute;
   crawls: ApiRoute;
+  /**
+   * #122 write tools: a job's stage changed as the app's route does it (`changeStage`), on the
+   * person's confirmation in their assistant, the audit naming the client `mcp`.
+   */
+  setStage: (
+    userId: string,
+    jobId: string,
+    change: { stage: JobStage; from: JobStage },
+    requestId: string,
+  ) => Promise<HttpResponse>;
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
   /** Milliseconds now (a tool call's duration in its audit line). */
@@ -60,7 +78,7 @@ const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 const INSTRUCTIONS =
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
-  'These tools read the signed-in person’s own JobDeputy data only; nothing here applies to a job. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
@@ -224,20 +242,29 @@ function toolsFor(
   const asMcp = { ...claims, scope: MCP_SCOPES.join(' ') };
 
   /** Calls an app route as this caller; its JSON is the tool's answer, a problem its error. */
-  const call = async (
+  const call = (
     tool: string,
     api: ApiRoute,
     routeKey: string,
     query?: Record<string, string>,
+    page?: Page,
+  ): Promise<CallToolResult> =>
+    answer(tool, routeKey, () => api(apiEvent(routeKey, asMcp, requestId, query)), page);
+
+  /** A tool's answer from the app's own handling (a route, or a write's function). */
+  const answer = async (
+    tool: string,
+    what: string,
+    run: () => Promise<HttpResponse>,
     page?: Page,
   ): Promise<CallToolResult> => {
     calls += 1;
     const started = deps.now();
     let outcome = 'error';
     try {
-      const res = await api(apiEvent(routeKey, asMcp, requestId, query));
+      const res = await run();
       outcome = String(res.statusCode);
-      if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
+      if (res.statusCode >= 500) throw new Error(`${what} answered ${res.statusCode}`);
       if (res.statusCode >= 200 && res.statusCode < 300) {
         // Where it lives in the app, for the person to open.
         const link = page ? pageUrl(deps.site, page) : undefined;
@@ -308,6 +335,39 @@ function toolsFor(
       annotations: readOnly,
     },
     () => call('list_resumes', deps.documents, 'GET /me/documents', undefined, 'resumes'),
+  );
+  // #122 write tools (aligned 2026-11-28): each changes only the person's own data, and the
+  // assistant asks the person to confirm it first (not read-only). Nothing here applies to a job.
+  server.registerTool(
+    'set_application_stage',
+    {
+      title: 'Change an application’s stage',
+      description:
+        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job.',
+      inputSchema: { jobId: jobIdSchema, stage: jobStage, from: jobStage },
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ jobId, stage, from }) => {
+      // The app's own rules for a change (a new job only to applied, undo only from applied).
+      const change = jobStageBody.safeParse({ stage, from });
+      if (!change.success) {
+        return {
+          isError: true,
+          content: [{ type: 'text', text: change.error.issues.map((i) => i.message).join('; ') }],
+        };
+      }
+      return answer(
+        'set_application_stage',
+        'set_application_stage',
+        () => deps.setStage(userId, jobId, change.data, requestId),
+        'applications',
+      );
+    },
   );
   server.registerTool(
     'get_overview',
@@ -432,6 +492,8 @@ function defaultDeps(): McpDeps {
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
     profile: (event) => profile.route(event, profileDeps),
     jobs: (event) => jobs.route(event, jobsDeps),
+    setStage: (userId, jobId, change, requestId) =>
+      jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId),
     documents: (event) => documents.route(event, documentsDeps),
     crawls: (event) => crawls.route(event, crawlsDeps),
     ...(process.env.SITE_URL ? { site: process.env.SITE_URL } : {}),

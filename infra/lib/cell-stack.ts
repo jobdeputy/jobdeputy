@@ -1151,6 +1151,25 @@ export class CellStack extends Stack {
       jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
       documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
       crawlsTable.grant(mcpApi.fn, 'dynamodb:Query');
+      // #122 write tools: changing a job's stage (set_application_stage) is the jobs API's own
+      // transaction (jobs.changeStage): the job (UpdateItem), its audit entry (PutItem), the
+      // company's APPLIED# usage item (PutItem), and the versions it was applied with marked
+      // (only `appliedJobIds`, returning nothing), with the same limits as the jobs function.
+      jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
+      auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
+      usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:UpdateItem'],
+          resources: [documentsTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': ['userId', 'documentId', 'appliedJobIds', 'pruningAt'],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['ssm:GetParameter'],

@@ -51,6 +51,7 @@ function deps(over: Partial<McpDeps> = {}) {
     jobs: api({ companies: [] }),
     documents: api({ documents: [] }),
     crawls: api({ crawls: [] }),
+    setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     site: 'https://app.example',
     now: () => 1_000,
     ...over,
@@ -137,8 +138,12 @@ describe('the MCP server (#122)', () => {
       'list_applications',
       'list_matches',
       'list_resumes',
+      'set_application_stage',
     ]);
-    expect(tools.every((t) => t.annotations.readOnlyHint)).toBe(true);
+    // Every tool reads, but the one write (#122), which the assistant asks the person to confirm.
+    expect(tools.filter((t) => !t.annotations.readOnlyHint).map((t) => t.name)).toEqual([
+      'set_application_stage',
+    ]);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -261,6 +266,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       jobs: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       documents: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       crawls: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      setStage: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -504,5 +510,51 @@ describe('overview (#122 review)', () => {
     expect(pageUrl('https://dev.jobdeputy.com', 'matches')).toBe(
       'https://dev.jobdeputy.com/matches',
     );
+  });
+});
+
+describe('set_application_stage (#122 write tools)', () => {
+  const JOB = 'a'.repeat(32);
+  it('changes the caller’s own job as the app does, the audit naming mcp, with a link', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(d.setStage).toHaveBeenCalledWith(
+      'user-1',
+      JOB,
+      { stage: 'interviewing', from: 'applied' },
+      'req-1',
+    );
+    expect(body.result.isError).toBeUndefined();
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/applications');
+  });
+
+  it('refuses a change the app never makes, without calling it', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'offer', from: 'new' },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toMatch(/A new job can only move to applied/);
+    expect(d.setStage).not.toHaveBeenCalled();
+  });
+
+  it('gives the app’s own refusal (a job changed meanwhile) as the tool’s error', async () => {
+    const { d } = deps({
+      setStage: vi.fn(async () => ({
+        statusCode: 409,
+        headers: {},
+        body: JSON.stringify({ code: 'stage-changed', detail: 'This job was changed elsewhere.' }),
+      })),
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'rejected', from: 'applied' },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[0].text).toContain('stage-changed');
   });
 });

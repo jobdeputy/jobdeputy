@@ -23,6 +23,7 @@ import {
   createLogger,
   fitScore,
   type HttpResponse,
+  type JobStage,
   jobId as jobIdSchema,
   jobStageBody,
   jobsPageQuery,
@@ -483,50 +484,14 @@ export async function route(event: Event, deps: JobsDeps): Promise<HttpResponse>
           requestId,
         });
       }
-      try {
-        const result = await deps.repo.setStage(
-          caller.userId,
-          id.data,
-          { stage, from },
-          deps.audit(
-            'job.stage_changed',
-            { type: 'job', id: id.data },
-            `Stage ${from} → ${stage}`,
-            // Which client moved it: the extension records applications too (#54 PR D).
-            { from, stage, client: caller.webScope ? 'web' : 'extension' },
-          ),
-          () => expiresAt(deps),
-          // Read only when applying or undoing: later stages never need the admin's limits.
-          deps.applications.guard(caller.userId, async () => {
-            const limits = await deps.limits();
-            return { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
-          }),
-        );
-        if (result.kind === 'cooling-down') {
-          return problem(409, 'Cooling down', {
-            detail: `You reached the limit of ${plural(result.limit, 'application')} to this company in ${plural(result.days, 'day')}.`,
-            code: 'cooling-down',
-            until: result.until,
-            requestId,
-            job: toView(result.job),
-          });
-        }
-        if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
-        if (result.kind === 'conflict') {
-          // With the job as it is now, so the app can show its real stage without asking again.
-          return problem(409, 'Conflict', {
-            detail: 'This job was changed elsewhere. Reload, then try again.',
-            code: 'stage-changed',
-            requestId,
-            job: toView(result.job),
-          });
-        }
-        return json(200, toView(result.job));
-      } catch (error) {
-        const busy = concurrentUpdateProblem(error, requestId);
-        if (busy) return busy;
-        throw error;
-      }
+      return changeStage(
+        caller.userId,
+        id.data,
+        { stage, from },
+        caller.webScope ? 'web' : 'extension',
+        deps,
+        requestId,
+      );
     }
     case 'PUT /me/jobs/{jobId}/sent': {
       // #125: the web app only (an extension token never reaches it: not in EXTENSION_API_ROUTES).
@@ -612,5 +577,66 @@ export async function handler(event: Event, context: Context): Promise<HttpRespo
   } catch (error) {
     logger.error('Unhandled error', { error: error as Error });
     return problem(500, 'Internal error', { requestId: event.requestContext.requestId });
+  }
+}
+
+/**
+ * Moves a job to another stage, as the person saw it (`from`), with the audit entry naming the
+ * client: the web app, the extension (only New to Applied, checked by the route) or (#122) an
+ * MCP client on the person's confirmation in it. The extension's and MCP's answers show the
+ * job's narrow view.
+ */
+export async function changeStage(
+  userId: string,
+  jobId: string,
+  { stage, from }: { stage: JobStage; from: JobStage },
+  client: 'web' | 'extension' | 'mcp',
+  deps: JobsDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const view = client === 'web' ? jobView : extensionJobView;
+  try {
+    const result = await deps.repo.setStage(
+      userId,
+      jobId,
+      { stage, from },
+      deps.audit(
+        'job.stage_changed',
+        { type: 'job', id: jobId },
+        `Stage ${from} → ${stage}`,
+        // Which client moved it: the extension records applications too (#54 PR D).
+        { from, stage, client },
+      ),
+      () => expiresAt(deps),
+      // Read only when applying or undoing: later stages never need the admin's limits.
+      deps.applications.guard(userId, async () => {
+        const limits = await deps.limits();
+        return { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
+      }),
+    );
+    if (result.kind === 'cooling-down') {
+      return problem(409, 'Cooling down', {
+        detail: `You reached the limit of ${plural(result.limit, 'application')} to this company in ${plural(result.days, 'day')}.`,
+        code: 'cooling-down',
+        until: result.until,
+        requestId,
+        job: view(result.job),
+      });
+    }
+    if (result.kind === 'not-found') return problem(404, 'Not found', { requestId });
+    if (result.kind === 'conflict') {
+      // With the job as it is now, so the app can show its real stage without asking again.
+      return problem(409, 'Conflict', {
+        detail: 'This job was changed elsewhere. Reload, then try again.',
+        code: 'stage-changed',
+        requestId,
+        job: view(result.job),
+      });
+    }
+    return json(200, view(result.job));
+  } catch (error) {
+    const busy = concurrentUpdateProblem(error, requestId);
+    if (busy) return busy;
+    throw error;
   }
 }
