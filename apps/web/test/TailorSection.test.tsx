@@ -950,7 +950,7 @@ describe('the Résumé match box (#121 slice 3, review round 1)', () => {
     });
     await openSection(BACKEND);
     expect(
-      match().getByText('No free runs left this month. Your own AI key still works.'),
+      match().getByText('No free runs left this month, unless you use your own AI key.'),
     ).toBeTruthy();
   });
 
@@ -984,5 +984,97 @@ describe('the Résumé match box (#121 slice 3, review round 1)', () => {
     await openSection(BACKEND);
     expect(match().getByText('Tailoring…')).toBeTruthy();
     expect(match().queryByText(/Re-tailor to include it/)).toBeNull();
+  });
+});
+
+describe('Re-tailor from ⋯, said (#121 slice 3, review round 3)', () => {
+  it('says the start in place of an earlier failure while the request is on its way', async () => {
+    let release: (() => void) | undefined;
+    await setUp({
+      wrap: (api) => {
+        const listed = answering('GET', '/me/tailorings?', () => ({
+          tailorings: [
+            {
+              documentId: '2'.padStart(26, '0'),
+              companyKey: 'greenhouse:acme',
+              jobIds: [],
+              status: 'failed',
+              message: 'The model stopped early.',
+              createdAt: '2026-11-25T14:30:00.000Z',
+            },
+            {
+              documentId: '1'.padStart(26, '0'),
+              companyKey: 'greenhouse:acme',
+              jobIds: ['other'],
+              status: 'ready',
+              result: 'ok',
+              scores: [],
+              createdAt: '2026-11-25T14:00:00.000Z',
+              finishedAt: '2026-11-25T14:02:00.000Z',
+            },
+          ],
+          allowance: { used: 1, perMonth: 10, nextAt: '2026-12-01T00:00:00.000Z' },
+        }))(api);
+        return {
+          ...listed,
+          async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+            if (m === 'POST' && p === '/me/tailorings') {
+              // Held until the test lets it go (slow network), then refused.
+              await new Promise<void>((done) => {
+                release = done;
+              });
+              throw new ApiError('conflict', { status: 409, code: 'tailoring_busy' });
+            }
+            return listed.request<T>(m, p, body);
+          },
+        };
+      },
+    });
+    const section = await openSection(BACKEND);
+    expect(section.getByText('This tailoring didn’t finish.')).toBeTruthy();
+    await choose(section, MORE, 'Re-tailor');
+    expect(await section.findByText('Starting a new version…')).toBeTruthy();
+    expect(section.queryByText('This tailoring didn’t finish.')).toBeNull();
+    release?.();
+    // Refused: the alert says why, and the start is no longer said.
+    expect(
+      await section.findByText('A tailoring for this company is already running.'),
+    ).toBeTruthy();
+    await waitFor(() => expect(section.queryByText('Starting a new version…')).toBeNull());
+  });
+
+  it('a refused re-tailor never says an earlier run’s "ready" again', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    let refuse = false;
+    const { clock } = await setUp({
+      crawlMs: 1000,
+      wrap: (api) => ({
+        ...api,
+        async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+          if (refuse && m === 'POST' && p === '/me/tailorings') {
+            throw new ApiError('conflict', { status: 409, code: 'tailoring_busy' });
+          }
+          return api.request<T>(m, p, body);
+        },
+      }),
+    });
+    const section = await openSection(BACKEND);
+    fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+    await section.findByText('Tailoring your résumé for Acme…');
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    const statuses = () =>
+      section
+        .getAllByRole('status')
+        .map((s) => s.textContent)
+        .join(' | ');
+    await waitFor(() => expect(statuses()).toContain('is ready: 86% match'));
+    refuse = true;
+    await choose(section, MORE, 'Re-tailor');
+    expect(
+      await section.findByText('A tailoring for this company is already running.'),
+    ).toBeTruthy();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(statuses()).not.toContain('is ready');
   });
 });

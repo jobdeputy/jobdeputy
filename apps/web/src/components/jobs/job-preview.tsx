@@ -99,7 +99,7 @@ export function JobPreview({
                 String(summary.relevance.score)
               ) : (
                 <span aria-hidden="true" className="text-ink-soft">
-                  —
+                  {text.fitDash}
                 </span>
               )}
             </p>

@@ -451,7 +451,8 @@ export const en = {
       scoreNone: 'No keywords to score',
       scoreNotYet: 'Tailor your résumé below to see it.',
       scoreWorking: 'Tailoring…',
-      scoreNoRuns: 'No free runs left this month. Your own AI key still works.',
+      scoreNoRuns: 'No free runs left this month, unless you use your own AI key.',
+      scoreRunFailed: 'The last run didn’t finish. Try again below.',
       scoreFailed: 'Not read yet.',
       base: 'Base résumé {score}%',
       baseNone: 'Base résumé not scored',
@@ -463,6 +464,8 @@ export const en = {
       gaps: 'Raise your score: {count} skills to check',
       gapsOne: 'Raise your score: 1 skill to check',
       gapsLine: 'Adding the skills you have, then re-tailoring, can raise your match.',
+      /** Only keywords the résumé already backs: nothing to add, a re-tailor may fit them in. */
+      gapsLineProven: 'Your résumé backs these. Re-tailoring may fit them in.',
       showAll: 'Show all {count}',
       showFewer: 'Show fewer',
       /** #121: the résumé's actions: Preview, a Download menu, and ⋯ (Edit, Re-tailor). */
@@ -904,6 +907,8 @@ export const en = {
       back: 'Back to Matches',
       /** #121: one name everywhere, Job fit (the job against your target roles). */
       fitTitle: 'Job fit',
+      /** #121: the Job fit box before the job is scored. */
+      fitDash: '—',
       close: 'Close',
       posted: 'Posted {date}',
       /** Under the score's number (#121): what it is out of, and against what. */

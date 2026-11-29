@@ -77,8 +77,11 @@ export function TailorSection({
   const working = isTailoring(newest);
   const ready = versions.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
-  // Never beside a failure, or a refusal (its alert says it).
-  const startingSaid = startingShown && !!ready && !working && !failed && refusal === null;
+  // Said in place of an earlier failure (a new start is what matters now); never beside a
+  // refusal (its alert says it).
+  const startingSaid = startingShown && !!ready && !working && refusal === null;
+  // The status line says why Edit and Re-tailor wait: a run at work, or one starting.
+  const waitSaid = working || startingSaid;
 
   useEffect(() => {
     if (working) onWorking?.(job.companyKey);
@@ -106,6 +109,8 @@ export function TailorSection({
   async function start() {
     setStarting(true);
     setRefusal(null);
+    // An earlier run's "ready" is old news once a new one is asked for (even if it's refused).
+    setJustReady(null);
     try {
       const { tailoring } = await requestTailoring(api, job.companyKey);
       // Shown at once (and followed), before the list is read again.
@@ -196,7 +201,7 @@ export function TailorSection({
               : fill(text.readyNowScore, { company, score: String(justReady.score) })}
           </p>
         )}
-        {failed && (
+        {failed && !startingSaid && (
           <>
             <p className="m-0 font-[650] text-danger-ink">
               {newest?.editedFrom ? text.editFailedTitle : text.failedTitle}
@@ -216,7 +221,7 @@ export function TailorSection({
           company={company}
           busy={working || starting}
           working={working}
-          statusId={ids.status}
+          statusId={waitSaid ? ids.status : undefined}
           onRetailor={() => {
             if (!working && !starting) void start();
           }}
@@ -338,8 +343,8 @@ function ReadyVersion({
   busy: boolean;
   /** A run at work (not only asked for): "Re-tailor to use it" is being done. */
   working: boolean;
-  /** The section's status line: says why Edit and Re-tailor wait. */
-  statusId: string;
+  /** The section's status line, while it says why Edit and Re-tailor wait. */
+  statusId: string | undefined;
   onRetailor: () => void;
 }) {
   const score = version.scores?.find((s) => s.jobId === job.jobId);
@@ -412,7 +417,9 @@ function Gaps({
         <span>{count === 1 ? text.gapsOne : fill(text.gaps, { count: String(count) })}</span>
       </summary>
       <div className="grid gap-4 px-3 pt-1 pb-3">
-        <p className="m-0 text-sm text-muted-foreground">{text.gapsLine}</p>
+        <p className="m-0 text-sm text-muted-foreground">
+          {children ? text.gapsLine : text.gapsLineProven}
+        </p>
         {proven.length > 0 && (
           <div className="grid gap-2">
             <h4 className="m-0 text-sm font-[700]">{text.missingProven}</h4>
@@ -470,8 +477,8 @@ function DownloadMenu({ state }: { state: DownloadsState }) {
           variant="outline"
           pending={getting !== null}
           pendingLabel={text.downloading}
-          // Named apart from the cover letter's Download in the same pane (visible words first).
-          aria-label={getting === null ? text.downloadName : undefined}
+          // Always (also while pending): named apart from the letter's Download in the same pane.
+          aria-label={text.downloadName}
         >
           {text.download}
           <span aria-hidden="true" className="text-xs text-ink-soft">
@@ -501,7 +508,7 @@ function MoreMenu({
   version: Tailoring;
   company: string;
   busy: boolean;
-  statusId: string;
+  statusId: string | undefined;
   onRetailor: () => void;
 }) {
   const button = useRef<HTMLButtonElement>(null);
@@ -585,6 +592,7 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
   if (list.isPending) line = null;
   else if (!list.data) line = text.scoreFailed;
   else if (!score && isTailoring(versions[0])) line = text.scoreWorking;
+  else if (!ready && versions[0]?.status === 'failed') line = text.scoreRunFailed;
   else if (!ready) {
     const { used, perMonth } = list.data.allowance;
     line = used >= perMonth ? text.scoreNoRuns : text.scoreNotYet;
