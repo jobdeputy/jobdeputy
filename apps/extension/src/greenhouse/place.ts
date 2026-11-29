@@ -38,14 +38,28 @@ const MORE_ASKED =
   /^\s+(?:and|while|with|but|plus)\b|^\s+(?:for|at)\s+(?!(?:this|the) (?:role|position|job|opportunity)\b|(?:the |this )?(?:present )?(?:time|moment)\b|present\b)/;
 
 function placeAfter(label: string, lead: RegExp): string | null | undefined {
-  const match = new RegExp(`${lead.source} ${PLACE}`).exec(label);
+  // "relocate to, the Bay Area": a comma may follow the lead.
+  const match = new RegExp(`${lead.source},?\\s+${PLACE}`).exec(label);
   if (!match?.[1]) return undefined;
-  const named = match[1].trim() + (match[2] ? ' area' : '');
+  let named = match[1].trim() + (match[2] ? ' area' : '');
+  // No place here at all ("located in, or willing to relocate to, …"): nothing to read.
+  if (/^(or|a|an|this|that|which|what|your|one|any)\b/.test(named)) return undefined;
   // An abbreviation's last dot ("the U.S. or Canada"): the place ends after it.
   let rest = label.slice(match.index + match[0].length);
   if (/(^|\.)[a-z]$/.test(named) && rest.startsWith('.')) rest = rest.slice(1);
+  // "Austin, TX": a city with its US state is one place.
+  const withState =
+    /^\s*,\s*([a-z]{2}|[a-z]+(?: [a-z]+)?)\b(?=\s*(?:\?|$|,|\.| or | and | if ))/.exec(rest);
+  if (withState?.[1] && stateCode(withState[1]) && !match[2]) {
+    named = `${named}, ${withState[1]}`;
+    rest = rest.slice(withState[0].length);
+  }
+  // A time phrase adds nothing, but what follows it still counts ("right now and able to …").
+  rest = rest.replace(
+    /^\s+(?:right now|currently|at present|(?:at|in) (?:the |this )?(?:present )?(?:time|moment))\b/,
+    '',
+  );
   if (MORE_PLACES.test(rest) || MORE_ASKED.test(rest)) return null;
-  if (/^(or|a|an|this|that|which|what|your|one|any)\b/.test(named)) return undefined;
   return named;
 }
 
@@ -133,7 +147,37 @@ const COUNTRY_ALIASES: Record<string, string[]> = {
   US: ['us', 'u.s', 'u.s.', 'usa', 'u.s.a', 'u.s.a.', 'united states of america'],
   GB: ['uk', 'u.k', 'u.k.', 'great britain', 'britain'],
   AE: ['uae', 'u.a.e', 'u.a.e.'],
+  // Names forms still use beside Intl's.
+  TR: ['turkey'],
+  CZ: ['czech republic'],
+  CI: ['ivory coast'],
+  MM: ['myanmar', 'burma'],
+  BA: ['bosnia and herzegovina', 'bosnia'],
+  MK: ['macedonia'],
+  SZ: ['swaziland'],
+  HK: ['hong kong'],
+  KR: ['korea', 'republic of korea'],
 };
+
+/** Retired codes Intl still names, after the current ones: never read. */
+const RETIRED = new Set([
+  'UK',
+  'FX',
+  'SU',
+  'YU',
+  'DY',
+  'HV',
+  'RH',
+  'NH',
+  'TP',
+  'BU',
+  'ZR',
+  'DD',
+  'CS',
+  'AN',
+  'YD',
+  'QU',
+]);
 
 /** Every country by the names a place question uses, lazily (Intl's English names). */
 let countries: Map<string, string> | undefined;
@@ -145,14 +189,40 @@ function countryOf(named: string): string | undefined {
     for (const a of letters) {
       for (const b of letters) {
         const name = display.of(a + b);
-        if (name && name !== a + b) countries.set(clean(name), a + b);
+        // The first code for a name: a retired code Intl still names (UK, SU, YU) never
+        // replaces the current one (GB, RU, RS).
+        if (name && name !== a + b && !RETIRED.has(a + b) && !countries.has(clean(name))) {
+          countries.set(clean(name), a + b);
+        }
       }
     }
     for (const [code, names] of Object.entries(COUNTRY_ALIASES)) {
       for (const name of names) countries.set(name, code);
     }
     // Groupings that aren't countries (Intl names them too).
-    for (const code of ['EU', 'EZ', 'UN', 'QO', 'ZZ', 'XA', 'XB']) {
+    // Groupings, and territories or parts of a country (Puerto Rico is in the US).
+    for (const code of [
+      'EU',
+      'EZ',
+      'UN',
+      'QO',
+      'ZZ',
+      'XA',
+      'XB',
+      'PR',
+      'GU',
+      'VI',
+      'AS',
+      'MP',
+      'UM',
+      'IC',
+      'EA',
+      'CQ',
+      'AC',
+      'DG',
+      'TA',
+      'CP',
+    ]) {
       const name = display.of(code);
       if (name) countries.delete(clean(name));
     }
@@ -309,6 +379,9 @@ export function knownPlace(place: string): boolean {
   const named = asked.replace(/ area$/, '');
   const area = / area$/.test(asked) || named === 'new york';
   if (countryOf(named)) return true;
+  // "Austin, TX": a city with its US state.
+  const withState = /^.+, ([a-z]+(?: [a-z]+)?)$/.exec(asked);
+  if (withState?.[1] && stateCode(withState[1])) return true;
   if (
     METROS.some(
       (m) => m.names.test(named) || m.names.test(asked) || (area && m.areaNames?.test(named)),
@@ -366,6 +439,15 @@ export function isIn(person: Person, place: string): boolean | undefined {
     if (!states.includes(state)) return false;
     return city !== undefined && metro.cities.includes(city) ? true : undefined;
   }
-  // A city alone ("based in Portland?") is never answered: the same name is in other states.
+  // "Austin, TX": in it when the city and state are the profile's; out of it when the state
+  // isn't. A city alone ("based in Portland?") is never answered: the name is in other states.
+  const withState = /^(.+), ([a-z]+(?: [a-z]+)?)$/.exec(asked);
+  const stateAsked = withState?.[2] ? stateCode(withState[2]) : undefined;
+  if (withState && stateAsked) {
+    if (country !== 'US') return false;
+    if (state === undefined) return undefined;
+    if (state !== stateAsked) return false;
+    return city === clean(withState[1] ?? '') ? true : undefined;
+  }
   return undefined;
 }

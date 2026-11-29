@@ -186,7 +186,7 @@ const HEARD: Record<string, RegExp> = {
 
 /** #159: a question about help with a move, not willingness to make one. */
 const NEEDS_HELP =
-  /\b(requir\w*|need\w*|expect\w*|request\w*|want\w*|seek\w*|looking for|like|interested in|anticipat\w*)\b[^?]{0,40}(assistance|\bpackage|stipend|reimburs|\bsupport\b|\bhelp\b)|(assistance|\bpackage|stipend|\bsupport)\b[^?]{0,20}\b(required|needed|requested)\b|\b(will|would|do) (you|the company) (cover|pay)\b/;
+  /(?<!\b(is|are) (available|provided|offered)[^?]*)(?:^|[^a-z])(assistance|\bpackage\b|stipend|reimburs)(?![^?.]*\b(is|are) (available|provided|offered)\b)|\b(requir\w*|need\w*|expect\w*|request\w*|want\w*|seek\w*|looking for|like|interested in|anticipat\w*)\b[^?]{0,40}(assistance|\bpackage|stipend|reimburs|\bsupport\b|\bhelp\b)|(assistance|\bpackage|stipend|\bsupport)\b[^?]{0,20}\b(required|needed|requested)\b|\b(will|would|do) (you|the company) (cover|pay)\b/;
 
 /**
  * #159: the rule that answers a label: the first that names it, the place rule only for a place
@@ -196,10 +196,7 @@ function ruleFor(label: string) {
   // A location question that mentions sponsorship only in passing ("Are you located in the US?
   // (We can't sponsor visas)") is about the location.
   const aboutWhere =
-    ASKS_WHERE.test(label) &&
-    !ASKS_AUTHORIZED.test(label) &&
-    !ASKS_NEED.test(label) &&
-    placeAnswers(label);
+    ASKS_WHERE.test(label) && !ASKS_AUTHORIZED.test(label) && !ASKS_NEED.test(label);
   return RULES.find(({ asks, want }) => {
     if (!asks.test(label)) return false;
     if (want === authorizationWant && aboutWhere) return false;
@@ -398,7 +395,7 @@ const RULES: {
       // #159: a text box gets the source in words (a referral names a person: the job's own),
       // never a follow-up box ("If Other, please specify").
       if (
-        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\burl\b|\blink\b|(please (provide|enter|share|include)|\bdetails?\b)[^?]*\b(if|other|referr\w*)\b|\b(if|other|referr\w*)\b[^?]*(please (provide|enter|share|include)|\bdetails?\b)|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
+        /\bif (you )?(selected|chose|answered|other|referred|were referred)|please specify|\b(provide|enter|paste|share|include)\b[^?]*\b(url|link)\b|(please (provide|enter|share|include)|\bdetails?\b)[^?]*\b(if|other|referr\w*)\b|\b(if|other|referr\w*)\b[^?]*(please (provide|enter|share|include)|\bdetails?\b)|\b(who|whom) referred|referred by|\bwhich employee|\b((their|the|your) )?referr(er|al)'?s? name\b|\bemployee name\b|\bname,? if applicable|\bname of\b|\blist (their|the|a) name/.test(
           label,
         )
       ) {
@@ -590,7 +587,13 @@ export function answerFor(question: Question, data: FillData): Want | null {
   if (question.kind === 'file') return null;
   const label = norm(question.label);
   const rule = ruleFor(label);
-  if (!rule) return savedWant(question, data);
+  // Where the person is, with sponsorship in it, that no rule can answer: left, never a saved
+  // answer from another job ("Are you based in the US and require sponsorship?").
+  if (!rule) {
+    return ASKS_WHERE.test(label) && NAMES_SPONSORSHIP.test(label)
+      ? null
+      : savedWant(question, data);
+  }
   // A location question that names sponsorship is never answered from one saved elsewhere.
   const final = rule.final || (rule.want === placeWant && NAMES_SPONSORSHIP.test(label));
   // The profile first; a question it has no answer for may still have a saved one (a choice
