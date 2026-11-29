@@ -836,6 +836,38 @@ describe('seeing what was started (#122)', () => {
     });
   });
 
+  it('says a search whose scoring stopped has stalled scoring, its jobs kept', async () => {
+    const scored = {
+      crawlId: CRAWL,
+      status: 'succeeded',
+      createdAt: '2026-01-01T00:00:00.000Z',
+      finishedAt: '2026-01-01T00:01:00.000Z',
+      relevance: { status: 'running' },
+    };
+    const { d } = deps({
+      crawls: vi.fn(async () => ok(scored)),
+      now: () => Date.parse('2026-01-02'),
+    });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      status: 'succeeded',
+      scoring: 'stalled',
+    });
+    // Still scoring within its time: no such mark.
+    const fresh = deps({
+      crawls: vi.fn(async () => ok(scored)),
+      now: () => Date.parse('2026-01-01T00:02:00.000Z'),
+    });
+    const now = await rpc(fresh.d, 'tools/call', {
+      name: 'get_search',
+      arguments: { crawlId: CRAWL },
+    });
+    expect(JSON.parse(now.body.result.content[0].text).scoring).toBeUndefined();
+  });
+
   it('refuses an ID that isn’t one before reading anything', async () => {
     const { d, seen } = deps();
     const { body } = await rpc(d, 'tools/call', {

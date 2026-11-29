@@ -4,7 +4,7 @@
  * reads, so Claude starts from the person's real state instead of many calls.
  */
 
-import { type CrawlWork, isCrawling, isReading } from '@jobdeputy/shared/crawl-work';
+import { type CrawlWork, isCrawling, isReading, workDeadline } from '@jobdeputy/shared/crawl-work';
 
 /**
  * A search's status as the assistant is told it (get_overview, get_search), as the count reads
@@ -12,6 +12,18 @@ import { type CrawlWork, isCrawling, isReading } from '@jobdeputy/shared/crawl-w
  */
 export function searchStatus(c: CrawlWork, now: number): string {
   return isReading(c) && !isCrawling(c, now) ? 'stalled' : c.status;
+}
+
+/**
+ * A search as get_search tells it: stalled where it stopped (searchStatus), and a search that
+ * succeeded but whose AI scoring stopped, or never started, in its time has `scoring: 'stalled'`
+ * (as the Search page shows it), so the assistant never waits on either.
+ */
+export function searchView<T extends CrawlWork>(c: T, now: number): T & { scoring?: 'stalled' } {
+  const status = searchStatus(c, now);
+  const scoringStalled =
+    c.status === 'succeeded' && workDeadline(c) !== null && !isCrawling(c, now);
+  return { ...c, status, ...(scoringStalled ? { scoring: 'stalled' as const } : {}) };
 }
 
 /** The app's pages a tool answer may link to (the web app's own paths). */

@@ -13,6 +13,7 @@ import {
   problem,
   type Tier,
   tailoringId as tailoringIdSchema,
+  tailoringsQuery,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
@@ -39,7 +40,7 @@ import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
-import { type OverviewReads, overview, type Page, pageUrl, searchStatus } from './mcp-overview.js';
+import { type OverviewReads, overview, type Page, pageUrl, searchView } from './mcp-overview.js';
 import * as profile from './profile.js';
 import * as tailoring from './tailoring.js';
 
@@ -394,7 +395,7 @@ function toolsFor(
     {
       title: 'A search’s progress',
       description:
-        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `stalled`: it stopped before finishing; the person can start it again (find_jobs).',
+        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `status: stalled`: it stopped reading the page; the person can start it again (find_jobs). `scoring: stalled`: it found jobs but stopped scoring them; they are in the app, unscored.',
       inputSchema: {
         crawlId: crawlIdSchema.describe(
           'The search’s crawlId, as find_jobs or get_overview gives it.',
@@ -411,12 +412,10 @@ function toolsFor(
             apiEvent('GET /me/crawls/{crawlId}', asMcp, requestId, undefined, { crawlId }),
           );
           if (res.statusCode !== 200) return res;
-          // Stalled as get_overview says it, so the assistant never waits on one that stopped.
+          // Stalled as get_overview and the Search page say it (reading, or its scoring), so the
+          // assistant never waits on one that stopped.
           const crawl = JSON.parse(res.body) as CrawlWork;
-          return {
-            ...res,
-            body: JSON.stringify({ ...crawl, status: searchStatus(crawl, deps.now()) }),
-          };
+          return { ...res, body: JSON.stringify(searchView(crawl, deps.now())) };
         },
         'search',
       ),
@@ -428,10 +427,9 @@ function toolsFor(
       description:
         'The tailored versions of the person’s résumé for one company (`companyKey`, as list_matches shows it), newest first, each with its status and Résumé match, and how many of the month’s free tailored résumés and cover letters they have used.',
       inputSchema: {
-        companyKey: z
-          .string()
-          .max(MAX_COMPANY_KEY)
-          .describe('The company, as list_matches shows it (its companyKey).'),
+        companyKey: tailoringsQuery.shape.companyKey.describe(
+          'The company, as list_matches shows it (its companyKey).',
+        ),
       },
       annotations: readOnly,
     },
@@ -443,7 +441,7 @@ function toolsFor(
     {
       title: 'A tailored résumé',
       description:
-        'One tailored version (start_tailoring and list_tailorings give its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are, and call this again for fresh ones.',
+        'One tailored version (start_tailoring and list_tailorings give its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
       inputSchema: {
         documentId: tailoringIdSchema.describe(
           'The version’s documentId, as start_tailoring (its tailoring) or list_tailorings gives it.',
