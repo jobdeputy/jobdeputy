@@ -88,7 +88,10 @@ export class Auth extends Construct {
   /** Where the web client's managed login may return (#111); none without web origins. */
   readonly webCallbackUrls: readonly string[];
   readonly testsClient?: UserPoolClient;
-  /** #122: the MCP server's sign-in client (where the web app signs in through managed login). */
+  /**
+   * #122: the MCP server's sign-in client: only where managed login is up (the web app has
+   * origins). Never the web app's scope or return addresses.
+   */
   readonly mcpClient?: UserPoolClient;
 
   constructor(scope: Construct, id: string, props: AuthProps) {

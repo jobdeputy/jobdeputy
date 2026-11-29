@@ -34,7 +34,7 @@ Cognito, our only sign-in, supports neither of the first two.
 - **The server:** `POST /mcp` on the existing HTTP API, served by `apps/api/src/mcp.ts` (the MCP SDK's web-standard Streamable HTTP transport). It's **stateless**: a new server for each request, JSON answers, no sessions, no event stream. `GET` and `DELETE` get a 405.
 - **Open at API Gateway, checked in the Lambda:**
   - **Why:** API Gateway's own 401 can't carry the `WWW-Authenticate` header Claude needs to find where to sign in (RFC 9728).
-  - **What's open:** the MCP routes and the protected-resource metadata (`/.well-known/oauth-protected-resource`, also with `/mcp` after it). The metadata names the pool's issuer, and Claude reads Cognito's OpenID discovery from there.
+  - **What's open:** the MCP routes and the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp`; no root document, which RFC 9728 would have name the origin). The metadata names the pool's issuer, and Claude reads Cognito's OpenID discovery from there.
   - **Which tokens pass:** every call to `/mcp` checks its token with `aws-jwt-verify`. It must be an access token from this pool, issued to the MCP client (on dev stacks, also to the tests' client). A token from the web app or the extension is refused.
   - **Pinned:** the infra test lists these routes, by name, as the product API's only open routes.
 - **Tools:**
@@ -43,6 +43,8 @@ Cognito, our only sign-in, supports neither of the first two.
   - The Lambda is granted reads only and **no KMS**, so self-identification answers can't be read (0019). An infra test pins this.
   - Write tools come later, each confirmed by the person in their assistant. Submitting an application is never one of them.
 - **Audit:** one log line per tool call, with the user, tool, outcome and duration. Never values.
+- **Faults:** a tool that hits a fault of ours (a route that throws or answers 5xx) makes the whole reply a generic 500, logged, never its message, and API Gateway's 5xx alarm counts it. A token that can't be checked because the pool's keys can't be fetched gets a 503, never a 401, so Claude doesn't send the person back to sign in.
+- **Callers:** the routes always see an MCP caller without the web app's scope, as a real MCP token has, whichever client's token it was (dev stacks also take the tests' client).
 
 ## Consequences
 

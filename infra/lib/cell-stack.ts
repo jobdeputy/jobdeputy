@@ -1138,14 +1138,13 @@ export class CellStack extends Stack {
         integration: mcpIntegration,
         authorizer: open,
       });
-      for (const path of [MCP_RESOURCE_METADATA_PATH, MCP_RESOURCE_METADATA_PATH + MCP_PATH]) {
-        httpApi.addRoutes({
-          path,
-          methods: [HttpMethod.GET],
-          integration: mcpIntegration,
-          authorizer: open,
-        });
-      }
+      // Its protected-resource metadata, for /mcp (RFC 9728).
+      httpApi.addRoutes({
+        path: MCP_RESOURCE_METADATA_PATH + MCP_PATH,
+        methods: [HttpMethod.GET],
+        integration: mcpIntegration,
+        authorizer: open,
+      });
       // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
       new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });
     }

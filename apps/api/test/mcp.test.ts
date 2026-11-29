@@ -1,7 +1,7 @@
 import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { type McpDeps, route } from '../src/mcp.js';
+import { isTokenFault, type McpDeps, route } from '../src/mcp.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
 const CLAIMS = {
@@ -64,12 +64,13 @@ async function rpc(d: McpDeps, method: string, params: unknown = {}) {
 }
 
 describe('the MCP server (#122)', () => {
-  it('says where to sign in (RFC 9728), at the root and at its own path', async () => {
+  it('says where to sign in (RFC 9728), for /mcp only', async () => {
     const { d } = deps();
-    for (const key of [
-      'GET /.well-known/oauth-protected-resource',
-      'GET /.well-known/oauth-protected-resource/mcp',
-    ]) {
+    // A root document would have to name the origin as its resource: none.
+    expect((await route(event('GET /.well-known/oauth-protected-resource'), d)).statusCode).toBe(
+      405,
+    );
+    for (const key of ['GET /.well-known/oauth-protected-resource/mcp']) {
       const res = await route(event(key), d);
       expect(res.statusCode).toBe(200);
       expect(JSON.parse(res.body)).toEqual({
@@ -92,11 +93,12 @@ describe('the MCP server (#122)', () => {
     const bad = await route(event('POST /mcp', { token: 'forged', body: {} }), d);
     expect(bad.statusCode).toBe(401);
     expect(bad.headers['www-authenticate']).toContain('error="invalid_token"');
-    // A verifier that throws is a bad token too, never a 500.
+    // A token that can't be checked now (the keys can't be fetched) is our fault: a 503, never
+    // "sign in again".
     const throwing = deps({ verify: async () => Promise.reject(new Error('jwks down')) });
-    expect(
-      (await route(event('POST /mcp', { token: 'good', body: {} }), throwing.d)).statusCode,
-    ).toBe(401);
+    const down = await route(event('POST /mcp', { token: 'good', body: {} }), throwing.d);
+    expect(down.statusCode).toBe(503);
+    expect(down.headers['www-authenticate']).toBeUndefined();
     expect(seen).toHaveLength(0);
   });
 
@@ -140,7 +142,11 @@ describe('the MCP server (#122)', () => {
     expect(body.result.isError).toBeUndefined();
     expect(JSON.parse(body.result.content[0].text)).toEqual({ companies: [] });
     expect(seen[0]?.routeKey).toBe('GET /me/matches');
-    expect(seen[0]?.requestContext.authorizer.jwt.claims).toEqual(CLAIMS);
+    // Always as an MCP caller: never with the web app's scope, whichever client's token it was.
+    expect(seen[0]?.requestContext.authorizer.jwt.claims).toEqual({
+      ...CLAIMS,
+      scope: 'openid email',
+    });
 
     await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
     expect(seen[1]?.routeKey).toBe('GET /me/profile');
@@ -165,5 +171,34 @@ describe('the MCP server (#122)', () => {
     expect(jobs.mock.calls[0]?.[0].queryStringParameters).toEqual({ cursor: 'abc' });
     expect(body.result.isError).toBe(true);
     expect(JSON.parse(body.result.content[0].text)).toMatchObject({ status: 400 });
+  });
+
+  it('never tells a fault of ours to Claude: a 5xx, logged', async () => {
+    const thrown = deps({
+      jobs: async () => {
+        throw new Error('User: arn:aws:sts::123:assumed-role/McpApi is not authorized');
+      },
+    });
+    const a = await rpc(thrown.d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(a.res.statusCode).toBe(500);
+    expect(a.res.body).not.toContain('arn:aws');
+    const failing = deps({
+      documents: async () => ({ statusCode: 500, headers: {}, body: '{"title":"Internal error"}' }),
+    });
+    const b = await rpc(failing.d, 'tools/call', { name: 'list_resumes', arguments: {} });
+    expect(b.res.statusCode).toBe(500);
+  });
+});
+
+describe('isTokenFault (#122)', () => {
+  it('reads a bad token as one, and a key-fetch failure as ours', async () => {
+    const errors = await import('aws-jwt-verify/error');
+    expect(isTokenFault(new errors.JwtExpiredError('expired', 1))).toBe(true);
+    expect(isTokenFault(new errors.CognitoJwtInvalidClientIdError('client', 'web', ['mcp']))).toBe(
+      true,
+    );
+    expect(isTokenFault(new errors.JwtParseError('bad'))).toBe(true);
+    expect(isTokenFault(new errors.FetchError('https://x', 'down'))).toBe(false);
+    expect(isTokenFault(new Error('anything'))).toBe(false);
   });
 });

@@ -4,6 +4,15 @@ import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
 import { CognitoJwtVerifier } from 'aws-jwt-verify';
+import {
+  FailedAssertionError,
+  JwtInvalidClaimError,
+  JwtInvalidSignatureError,
+  JwtParseError,
+  JwtWithoutValidKidError,
+  KidNotFoundInJwksError,
+  WaitPeriodNotYetEndedJwkError,
+} from 'aws-jwt-verify/error';
 import type {
   APIGatewayProxyEventV2,
   APIGatewayProxyEventV2WithJWTAuthorizer,
@@ -22,7 +31,8 @@ type ApiRoute = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => Promise<Http
 export interface McpDeps {
   /**
    * The claims of a valid access token from this cell's pool issued to an MCP client (decision
-   * 0023), or undefined for anything else (another client's token, an expired or forged one).
+   * 0023), or undefined for a bad one (another client's, expired, forged). Rejects when it can't
+   * tell (the pool's keys can't be fetched): never read as a bad token.
    */
   verify: (token: string) => Promise<Record<string, unknown> | undefined>;
   /** The pool's issuer: the authorization server the resource metadata names. */
@@ -53,7 +63,7 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
   const resource = origin + MCP_PATH;
   const metadataUrl = origin + MCP_RESOURCE_METADATA_PATH + MCP_PATH;
   switch (event.routeKey) {
-    case `GET ${MCP_RESOURCE_METADATA_PATH}`:
+    // Only the document for /mcp (RFC 9728: a root document would have to name the origin).
     case `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`:
       return json(200, {
         resource,
@@ -76,7 +86,18 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
 
   const header = event.headers.authorization ?? '';
   const token = /^Bearer (\S+)$/i.exec(header)?.[1];
-  const claims = token ? await deps.verify(token).catch(() => undefined) : undefined;
+  let claims: Record<string, unknown> | undefined;
+  try {
+    claims = token ? await deps.verify(token) : undefined;
+  } catch (error) {
+    // The token can't be checked now: a fault of ours, never "sign in again".
+    logger.error('MCP token check failed', { error: error as Error });
+    return {
+      statusCode: 503,
+      headers: { 'content-type': 'application/json', 'retry-after': '5' },
+      body: JSON.stringify({ error: 'temporarily_unavailable' }),
+    };
+  }
   if (!claims) {
     const challenge = [`resource_metadata="${metadataUrl}"`];
     if (token) challenge.push('error="invalid_token"');
@@ -90,7 +111,7 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     };
   }
 
-  const server = toolsFor(claims, event.requestContext.requestId, deps);
+  const { server, faulted } = toolsFor(claims, event.requestContext.requestId, deps);
   // Stateless (no session ID made or kept) and JSON answers, not an event stream.
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   await server.connect(transport);
@@ -107,6 +128,8 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
         ...(body !== undefined ? { body } : {}),
       }),
     );
+    // A tool hit a fault of ours: a 5xx (the API's alarm counts it), never its message.
+    if (faulted()) return json(500, { error: 'Internal error' });
     const headers: Record<string, string> = {};
     answer.headers.forEach((value, name) => {
       headers[name] = value;
@@ -126,10 +149,21 @@ function requestHeaders(headers: APIGatewayProxyEventV2['headers']): Headers {
   return out;
 }
 
-/** The server for one caller: each tool reads only that caller's data, through the API. */
-function toolsFor(claims: Record<string, unknown>, requestId: string, deps: McpDeps): McpServer {
+/**
+ * The server for one caller: each tool reads only that caller's data, through the API.
+ * `faulted`: a tool hit a fault of ours (a route that threw or answered 5xx).
+ */
+function toolsFor(
+  claims: Record<string, unknown>,
+  requestId: string,
+  deps: McpDeps,
+): { server: McpServer; faulted: () => boolean } {
   const server = new McpServer(SERVER_INFO, { instructions: INSTRUCTIONS });
   const userId = typeof claims.sub === 'string' ? claims.sub : '';
+  let fault = false;
+  // The routes see an MCP caller as one: never with the web app's scope, whichever client's
+  // token it was (dev stacks also take the tests' client).
+  const asMcp = { ...claims, scope: MCP_SCOPES.join(' ') };
 
   /** Calls an app route as this caller; its JSON is the tool's answer, a problem its error. */
   const call = async (
@@ -141,12 +175,18 @@ function toolsFor(claims: Record<string, unknown>, requestId: string, deps: McpD
     const started = deps.now();
     let outcome = 'error';
     try {
-      const res = await api(apiEvent(routeKey, claims, requestId, query));
+      const res = await api(apiEvent(routeKey, asMcp, requestId, query));
       outcome = String(res.statusCode);
+      if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
       if (res.statusCode >= 200 && res.statusCode < 300) {
         return { content: [{ type: 'text', text: res.body }] };
       }
+      // The caller's own problem (a bad cursor, say): its safe problem details.
       return { isError: true, content: [{ type: 'text', text: res.body }] };
+    } catch (error) {
+      fault = true;
+      logger.error('MCP tool failed', { tool, error: error as Error });
+      return { isError: true, content: [{ type: 'text', text: 'Internal error' }] };
     } finally {
       // The audit of every tool call: who, which, how it went, how long. Never values.
       logger.info('MCP tool call', { userId, tool, outcome, ms: deps.now() - started });
@@ -201,7 +241,7 @@ function toolsFor(claims: Record<string, unknown>, requestId: string, deps: McpD
     },
     () => call('list_resumes', deps.documents, 'GET /me/documents'),
   );
-  return server;
+  return { server, faulted: () => fault };
 }
 
 /** An API Gateway event for one of the app's routes, carrying the MCP caller's claims. */
@@ -217,6 +257,21 @@ function apiEvent(
     headers: {},
     requestContext: { requestId, authorizer: { jwt: { claims, scopes: [] } } },
   } as unknown as APIGatewayProxyEventV2WithJWTAuthorizer;
+}
+
+/** What the verifier says of the token itself (malformed, forged, expired, another client's). */
+const TOKEN_FAULTS = [
+  JwtParseError,
+  JwtInvalidSignatureError,
+  FailedAssertionError,
+  JwtInvalidClaimError,
+  JwtWithoutValidKidError,
+  KidNotFoundInJwksError,
+  WaitPeriodNotYetEndedJwkError,
+];
+
+export function isTokenFault(error: unknown): boolean {
+  return TOKEN_FAULTS.some((fault) => error instanceof fault);
 }
 
 let deps: McpDeps | undefined;
@@ -238,8 +293,10 @@ function defaultDeps(): McpDeps {
     verify: async (token) => {
       try {
         return (await verifier.verify(token)) as unknown as Record<string, unknown>;
-      } catch {
-        return undefined;
+      } catch (error) {
+        // The token's own fault: a bad token. Anything else (the keys can't be fetched): rethrown.
+        if (isTokenFault(error)) return undefined;
+        throw error;
       }
     },
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,

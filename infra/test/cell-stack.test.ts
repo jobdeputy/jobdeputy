@@ -23,7 +23,6 @@ import { checkGuards } from '../lib/guards.js';
 /** #122 (decision 0023): the MCP server's routes, open at API Gateway; its Lambda checks tokens. */
 const MCP_OPEN_ROUTES = [
   'DELETE /mcp',
-  'GET /.well-known/oauth-protected-resource',
   'GET /.well-known/oauth-protected-resource/mcp',
   'GET /mcp',
   'POST /mcp',
@@ -602,7 +601,6 @@ describe('HTTP API (T04)', () => {
       'DELETE /me/ai-keys/{provider}',
       'DELETE /me/documents/{documentId}',
       'DELETE /me/roles/{roleId}',
-      'GET /.well-known/oauth-protected-resource',
       'GET /.well-known/oauth-protected-resource/mcp',
       'GET /mcp',
       'GET /me',

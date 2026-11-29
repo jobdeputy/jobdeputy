@@ -11,15 +11,16 @@ import { callApi, createTestUser, region, stackOutputs, type TestUser } from './
 let api: string;
 let outputs: Record<string, string>;
 let alice: TestUser;
+let bob: TestUser;
 
 beforeAll(async () => {
   outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
-  alice = await createTestUser(outputs);
+  [alice, bob] = await Promise.all([createTestUser(outputs), createTestUser(outputs)]);
 });
 
 afterAll(async () => {
-  await alice?.delete();
+  await Promise.allSettled([alice?.delete(), bob?.delete()]);
 });
 
 /** One JSON-RPC call to /mcp, as Claude sends it (JSON, and it takes an event stream too). */
@@ -99,8 +100,17 @@ describe('the MCP server (#122, deployed)', () => {
       expect(res.body.result.isError, `${name}: ${res.body.result.content?.[0]?.text}`).toBeFalsy();
       return JSON.parse(res.body.result.content[0].text);
     };
-    // A new account: the profile not saved yet shows the sign-in email (GET /me/profile's own).
-    expect(await call('get_profile')).toMatchObject({ version: 0, email: alice.email });
+    // Another person's saved profile is theirs alone: Alice's, not saved yet, shows her sign-in
+    // email (GET /me/profile's own).
+    const saved = await callApi(api, 'PUT', 'me/profile', bob.accessToken, {
+      version: 0,
+      firstName: 'Bob',
+      lastName: 'Other',
+    });
+    expect(saved.status).toBe(200);
+    const own = await call('get_profile');
+    expect(own).toMatchObject({ version: 0, email: alice.email });
+    expect(own.firstName).toBeUndefined();
     expect(await call('list_matches')).toBeTypeOf('object');
     expect((await call('list_applications')).jobs).toEqual([]);
     expect((await call('list_resumes')).documents).toEqual([]);
