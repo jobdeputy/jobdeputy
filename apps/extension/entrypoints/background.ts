@@ -4,6 +4,7 @@ import { createApi } from '../src/api.ts';
 import { createAuth } from '../src/auth/session.ts';
 import { DEV_BUILD } from '../src/build.ts';
 import { copy } from '../src/copy.ts';
+import { draftStatus, startDrafts } from '../src/drafts.ts';
 import { readFillDataSigningIn } from '../src/fill/data.ts';
 import { createFiles } from '../src/fill/files.ts';
 import { AUTO_APPLY_KEY, createHandoff, type Opened } from '../src/handoff.ts';
@@ -185,6 +186,16 @@ export default defineBackground(() => {
         newAnswers
           .keep(posting, message.answers, message.details)
           .then(sendResponse, () => sendResponse(false));
+      return true;
+    }
+    // #160: on the person's click, AI drafts of the form's open questions, and their run.
+    if (message.type === 'draft-answers' || message.type === 'draft-status') {
+      if (!api) sendResponse({ ok: false, reason: 'failed' });
+      else
+        (message.type === 'draft-answers'
+          ? startDrafts(api, posting, message.job, message.questions)
+          : draftStatus(api, message.documentId)
+        ).then(sendResponse, () => sendResponse({ ok: false, reason: 'failed' }));
       return true;
     }
     if (message.type === 'auto-fill') {

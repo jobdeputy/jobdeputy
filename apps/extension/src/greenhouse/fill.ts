@@ -25,12 +25,14 @@ export interface Report {
 }
 
 export const LEFT_MARK = 'data-jobdeputy-left';
+/** #160: a drafted field's mark (on its wrapper), until the person changes the draft. */
+export const DRAFT_MARK = 'data-jobdeputy-draft';
 export const MAX_PASSES = 3;
 
 type Input = HTMLInputElement | HTMLTextAreaElement | HTMLSelectElement;
 /** What the filler answers, or `other`: a field only the person answers (a checkbox, a date…). */
 type Kind = Question['kind'] | 'other';
-interface Field {
+export interface Field {
   /** The element's ID, or `name:<name>` for a checkbox or radio group without one. */
   key: string;
   kind: Kind;
@@ -155,7 +157,7 @@ export function scan(form: ParentNode): Field[] {
   return fields;
 }
 
-function isEmpty(field: Field): boolean {
+export function isEmpty(field: Field): boolean {
   const [element] = field.elements;
   if (!element) return true;
   if (field.kind === 'choice') return !hasChoice(element as HTMLInputElement);
@@ -169,7 +171,7 @@ function isEmpty(field: Field): boolean {
 }
 
 /** Where to draw the outline: the field's wrapper, so the label is inside it too. */
-function wrapperOf(element: Input): HTMLElement {
+export function wrapperOf(element: Input): HTMLElement {
   return (
     element.closest<HTMLElement>('.field-wrapper') ??
     element.closest<HTMLElement>('fieldset') ??

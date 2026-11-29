@@ -156,6 +156,8 @@ async function request(
       return problem(409, 'Already drafting', {
         detail: 'Answers for this job are being drafted. Wait for them to finish.',
         code: 'answers_busy',
+        // #160 C: the run under way, for the extension to follow (a reload lost track of it).
+        ...(error.activeId ? { documentId: error.activeId } : {}),
         requestId,
       });
     }

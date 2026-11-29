@@ -704,3 +704,40 @@ function savedWant(question: Question, data: FillData): Want | null {
   const answer = bare(norm(saved.answer));
   return choice((options) => only(options, (option) => bare(option) === answer));
 }
+
+/**
+ * #160: facts only the person knows, never drafted by AI (a draft would be a guess): who referred
+ * them, people they know here, applying before, visa and citizenship, pay, dates, and how they
+ * heard of the job.
+ */
+const FACTS_ONLY = new RegExp(
+  [
+    String.raw`\b(who|which employee) referred you\b|\breferr(er|al)'?s? name\b|\breferred by\b`,
+    String.raw`\b(do|does) you (know|have) (anyone|someone|any(one)?|friends|family|relatives)\b[^?]*\b(work|works|working|employed|here|at)\b|\brelated to (anyone|someone|an? employee)\b|\brelatives?\b[^?]*\b(work|working|employed)\b`,
+    String.raw`\bhave you (ever )?(previously )?(applied|interviewed)\b|\b(previously|before) (applied|interviewed)\b|\bapplied (here|to us|with us|to this company)\b`,
+    String.raw`\bvisa\b|\bcitizen(ship)?\b|\bgreen card\b|\bpermanent resid|\bh-?1b\b|\bwork permit\b|\bsponsor`,
+    String.raw`\bsalary\b|\bcompensation\b|\bpay (range|expectations?)\b|\bexpected (pay|salary)\b|\b(hourly|daily|day|pay|bill(ing)?) rate\b`,
+    String.raw`\bstart date\b|\bwhen (can|could|would) you (start|begin|join)\b|\bnotice period\b|\bearliest (start|date|you can)\b|\b(date|when) (are you|you are|you'?re) available\b|\bavailability to start\b`,
+    String.raw`\bhow did you (hear|find|learn)\b|\bwhere did you (hear|find|see)\b`,
+  ].join('|'),
+);
+
+/**
+ * #160: an open question the person may ask AI to draft: a long answer (a text area) no rule,
+ * profile field or saved answer covers, and never one the deputy never answers, a self-ID or
+ * security question, Greenhouse's own rows, the box beside a file, or a fact only they know.
+ * About this company ("Why us?") is drafted: for this company, from this posting.
+ */
+export function draftable(question: Question): boolean {
+  if (question.kind !== 'text') return false;
+  if (/^(resume|cover_letter)[_-]text$/.test(question.id) || GREENHOUSE_OWN.test(question.id)) {
+    return false;
+  }
+  if (byId(question, NOTHING) !== undefined) return false;
+  const label = norm(question.label);
+  if (!label || ruleFor(label)) return false;
+  if (/\b(security|verification|confirmation) code\b/.test(label) || SELF_ID.test(label)) {
+    return false;
+  }
+  return !NEVER_ANSWERED.test(label) && !FACTS_ONLY.test(label);
+}

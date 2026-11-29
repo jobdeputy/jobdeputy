@@ -1,6 +1,7 @@
 import { ANSWER_MAX, cleanQuestion, QUESTION_MAX, questionKey } from '@jobdeputy/shared/questions';
 import { type ProfileDetail, profileDetailOf, savable } from './answers.ts';
 import { chosenText } from './dom.ts';
+import { isUnchangedDraft } from './drafted.ts';
 import { scan } from './fill.ts';
 
 /** One question the person answered themselves on a form, and their answer, as sent to save. */
@@ -30,6 +31,8 @@ export function collectNewAnswers(form: ParentNode): NewAnswer[] {
     const question = cleanQuestion(field.label);
     if (!question || question.length > QUESTION_MAX) continue;
     if (!savable({ id: field.key, label: field.label, kind: field.kind })) continue;
+    // #160: an AI draft the person never changed isn't theirs to save.
+    if (field.kind === 'text' && isUnchangedDraft(field.key, element.value)) continue;
     const answer = (
       field.kind === 'choice' ? chosenText(element as HTMLInputElement) : element.value
     ).trim();

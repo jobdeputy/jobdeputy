@@ -186,7 +186,10 @@ describe('POST /me/answer-drafts (#160)', () => {
 
     const busy = setup();
     busy.answers.request.mockRejectedValueOnce(new TailoringBusyError(DOC));
-    expect(JSON.parse((await route(post(BODY), busy.deps)).body).code).toBe('answers_busy');
+    expect(JSON.parse((await route(post(BODY), busy.deps)).body)).toMatchObject({
+      code: 'answers_busy',
+      documentId: DOC,
+    });
 
     const none = setup({ documents: { list: vi.fn(async () => []) } } as Partial<TailoringDeps>);
     const res = await route(post(BODY), none.deps);
