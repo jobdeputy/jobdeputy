@@ -121,7 +121,11 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   const tab = tabAt(path);
   usePageAddress(pages, path, page === HOME_PAGE ? tab.label : page.label);
   return (
-    <SignedInLayout onSignedOut={signedOut} nav={pages ? <AppNav path={page.path} /> : undefined}>
+    <SignedInLayout
+      email={email}
+      onSignedOut={signedOut}
+      nav={pages ? <AppNav path={page.path} /> : undefined}
+    >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
           while offline. The region holds the page's width and gutters. */}

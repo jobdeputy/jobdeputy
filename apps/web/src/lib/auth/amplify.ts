@@ -1,4 +1,9 @@
-import { WEB_SCOPES, WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
+import {
+  groupsFromClaim,
+  PREMIUM_GROUP,
+  WEB_SCOPES,
+  WEB_SIGN_IN_CALLBACK_PATH,
+} from '@jobdeputy/shared/auth';
 import { readConfig } from '../config.ts';
 import { type Auth, AuthError, type FinishedSignIn, type SignInMode } from './types.ts';
 
@@ -130,6 +135,23 @@ export const amplifyAuth: Auth = {
     } catch (error) {
       const name = (error as { name?: string } | null)?.name ?? '';
       if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession()) return null;
+      throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
+    }
+  },
+  async tier() {
+    if (!hasStoredSession()) return 'free';
+    try {
+      const session = await within(configure().then(({ fetchAuthSession }) => fetchAuthSession()));
+      const groups = groupsFromClaim(session.tokens?.accessToken.payload['cognito:groups']);
+      return groups.includes(PREMIUM_GROUP) ? 'premium' : 'free';
+    } catch (error) {
+      // A session gone for good is nobody's tier; anything else may read on another try (the
+      // badge asks again, never caching a free tier it didn't read).
+      const name = (error as { name?: string } | null)?.name ?? '';
+      if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession())
+        return 'free';
+      // No sign-in set up here: no premium either (never asked again for nothing).
+      if (error instanceof AuthError && error.kind === 'not-set-up') return 'free';
       throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
     }
   },

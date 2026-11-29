@@ -1291,6 +1291,8 @@ export const en = {
   signedIn: {
     signOut: 'Sign out',
     signingOut: 'Signing out…',
+    /** #153: the header's mark for the premium tier. */
+    premium: 'Premium',
   },
 } as const;
 

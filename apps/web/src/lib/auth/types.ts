@@ -5,6 +5,8 @@
  * it and finishes the sign-in it returns with. `amplify.ts` implements it against Cognito;
  * `fake.ts` is the test build's stand-in.
  */
+import type { Tier } from '@jobdeputy/shared/crawl';
+
 /** What a return from managed login finished (#120). */
 export interface FinishedSignIn {
   email: string;
@@ -21,6 +23,13 @@ export type Auth = {
    * time), and `not-set-up` where sign-in is not configured.
    */
   accessToken(): Promise<string | null>;
+  /**
+   * #153: the signed-in person's tier as their token says (the Cognito group `premium`), for
+   * showing only: the API holds every limit itself. `free` when nobody is signed in; fails
+   * `offline` when the token can't be read now. A change of group shows once the token is next
+   * refreshed (an hour at most).
+   */
+  tier(): Promise<Tier>;
   /**
    * Leaves for managed login: its sign-in form, or its create-account form (`sign-up`). Resolves
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.

@@ -10,6 +10,8 @@ export const FAKE_USERS: Record<SignInMode, string> = {
 /** Where the fake keeps its session and its sign-in under way, as Amplify keeps its own. */
 const SESSION_KEY = 'jobdeputy.fake-auth.user';
 const PENDING_KEY = 'jobdeputy.fake-auth.pending';
+/** #153: the test build's switch for the premium tier (screenshots, e2e); gone at sign-out. */
+const PREMIUM_KEY = 'jobdeputy.fake-auth.premium';
 
 /**
  * The test build's authentication (`--mode e2e`), so browser tests can sign in without Cognito.
@@ -23,6 +25,7 @@ export function createFakeAuth({
   storage = memoryStorage(),
   go = (url: string) => window.location.assign(url),
   signedInAs,
+  premium = false,
 }: {
   delay?: number;
   /** The test build passes sessionStorage; unit tests keep each fake's own. */
@@ -31,9 +34,13 @@ export function createFakeAuth({
   go?: (url: string) => void;
   /** Starts signed in as this person (unit tests). */
   signedInAs?: string;
+  /** #153: the person is in the `premium` group. */
+  premium?: boolean;
 } = {}): Auth {
   if (signedInAs) storage.setItem(SESSION_KEY, signedInAs);
   const settle = () => new Promise((resolve) => setTimeout(resolve, delay));
+  // #153: the `premium` option, for this fake's first account only (gone at sign-out).
+  let premiumHere = premium;
   const read = (key: string) => {
     try {
       return storage.getItem(key);
@@ -49,6 +56,10 @@ export function createFakeAuth({
     async accessToken() {
       const user = read(SESSION_KEY);
       return user ? `fake-token:${user}` : null;
+    },
+    async tier() {
+      // The test build turns it on with PREMIUM_KEY = '1' in its storage.
+      return (premiumHere || read(PREMIUM_KEY) === '1') && read(SESSION_KEY) ? 'premium' : 'free';
     },
     async signIn(mode) {
       await settle();
@@ -78,6 +89,8 @@ export function createFakeAuth({
     },
     async signOut() {
       storage.removeItem(SESSION_KEY);
+      storage.removeItem(PREMIUM_KEY);
+      premiumHere = false;
       go('/');
     },
   };
