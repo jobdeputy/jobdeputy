@@ -58,7 +58,7 @@ describe('the AI model page (#197)', () => {
     fireEvent.click(within(card('OpenAI')).getByRole('button', { name: 'Add key for OpenAI' }));
     // Tried empty: the key's and the consent's reasons, and nothing sent.
     fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
-    expect(await screen.findByText(/at least 20|Too small/i)).toBeTruthy();
+    expect(await screen.findByText('Paste your OpenAI key.')).toBeTruthy();
     expect(screen.getByText(/Tick this to save the key/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
     await addKey('OpenAI', OPENAI_KEY);
@@ -68,7 +68,7 @@ describe('the AI model page (#197)', () => {
     // Now it can run the AI.
     await waitFor(() => expect(option(/Your OpenAI key/)).toHaveProperty('disabled', false));
     fireEvent.click(option(/Your OpenAI key/));
-    expect(await screen.findByText('Saved. Your deputy now uses Your OpenAI key.')).toBeTruthy();
+    expect(await screen.findByText('Saved. Your deputy now uses your OpenAI key.')).toBeTruthy();
     expect(option(/Your OpenAI key/)).toHaveProperty('checked', true);
   });
 
@@ -85,7 +85,7 @@ describe('the AI model page (#197)', () => {
     await addKey('OpenAI', OPENAI_KEY);
     await waitFor(() => expect(option(/Your OpenAI key/)).toHaveProperty('disabled', false));
     fireEvent.click(option(/Your OpenAI key/));
-    await screen.findByText(/now uses Your OpenAI key/);
+    await screen.findByText(/now uses your OpenAI key/);
     fireEvent.click(within(card('OpenAI')).getByRole('button', { name: 'Remove for OpenAI' }));
     // Asked first; keeping it changes nothing.
     fireEvent.click(await screen.findByRole('button', { name: 'Keep key' }));
@@ -94,6 +94,8 @@ describe('the AI model page (#197)', () => {
     fireEvent.click(await screen.findByRole('button', { name: 'Remove key' }));
     await waitFor(() => expect(within(card('OpenAI')).getByText('Not connected')).toBeTruthy());
     await waitFor(() => expect(option(/JobDeputy’s free model/)).toHaveProperty('checked', true));
+    // The earlier "now uses your OpenAI key" no longer holds, so it is gone.
+    expect(screen.queryByText(/now uses your OpenAI key/)).toBeNull();
     expect(await api.request('GET', '/me/ai-settings')).toMatchObject({
       defaultSource: 'platform',
     });
@@ -133,5 +135,44 @@ describe('the AI model page (#197)', () => {
     expect(window.location.pathname).toBe('/settings/ai');
     expect(document.title).toBe('AI model · JobDeputy');
     expect(nav.getByRole('link', { name: 'AI model' }).getAttribute('aria-current')).toBe('page');
+  });
+
+  it('says, in its own words, a key that won’t be taken, before sending it', async () => {
+    await renderPage();
+    fireEvent.click(within(card('OpenAI')).getByRole('button', { name: 'Add key for OpenAI' }));
+    const key = screen.getByLabelText('API key');
+    const save = () => fireEvent.click(screen.getByRole('button', { name: 'Save key' }));
+    fireEvent.change(key, { target: { value: `sk-ant-${'z'.repeat(30)}` } });
+    save();
+    expect(await screen.findByText(/This is an Anthropic key/)).toBeTruthy();
+    fireEvent.change(key, { target: { value: `pk-${'z'.repeat(30)}` } });
+    expect(await screen.findByText('OpenAI keys start with sk-.')).toBeTruthy();
+    fireEvent.change(key, { target: { value: 'sk-short' } });
+    expect(await screen.findByText(/20 to 300 characters/)).toBeTruthy();
+    fireEvent.change(screen.getByLabelText('Model'), { target: { value: '' } });
+    expect(await screen.findByText(/Write the model as OpenAI names it/)).toBeTruthy();
+  });
+
+  it('offers Check again for a check that never finished, and blocks it while one runs', async () => {
+    const button = () =>
+      within(card('OpenAI')).getByRole('button', { name: 'Check again for OpenAI' });
+    // A check asked for just now, still running: Check again waits for it.
+    await renderPage(createFakeApi({ delay: 0, checkMs: 60 * 60_000 }));
+    await addKey('OpenAI', OPENAI_KEY);
+    await waitFor(() => expect(within(card('OpenAI')).getByText('Being checked now')).toBeTruthy());
+    expect(button().getAttribute('aria-disabled')).toBe('true');
+    cleanup();
+    // One asked for 3 minutes ago and never answered: it stopped; it can be asked again.
+    const stalled = createFakeApi({
+      delay: 0,
+      checkMs: 60 * 60_000,
+      now: () => Date.now() - 3 * 60_000,
+    });
+    await renderPage(stalled);
+    await addKey('OpenAI', OPENAI_KEY);
+    await waitFor(() =>
+      expect(within(card('OpenAI')).getByText(/The check didn’t finish/)).toBeTruthy(),
+    );
+    expect(button().getAttribute('aria-disabled')).toBeNull();
   });
 });

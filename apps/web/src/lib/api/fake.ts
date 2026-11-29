@@ -480,6 +480,7 @@ export function createFakeApi({
           if (!saved) throw new ApiError('not-found', { status: 404 });
           countCheck(me);
           saved.checkUntil = now() + checkMs;
+          saved.updatedAt = new Date(now()).toISOString();
           return aiKeyView(saved) as T;
         }
         if (!keyPath[2] && method === 'PUT') {
@@ -1485,7 +1486,6 @@ interface FakeCrawl {
 /** Counted across every fake, as résumés are. */
 let lastCrawl = 0;
 
-/** A body the API's schema refuses: a 400 naming each wrong field. */
 /** #197: a saved key in the fake: the key itself stays here, as it stays encrypted in the API. */
 interface FakeAiKey {
   provider: string;
@@ -1498,6 +1498,7 @@ interface FakeAiKey {
   checkUntil: number;
 }
 
+/** A body the API's schema refuses: a 400 naming each wrong field. */
 function refused(issues: { path: PropertyKey[]; message: string }[]): ApiError {
   return new ApiError('invalid', {
     status: 400,

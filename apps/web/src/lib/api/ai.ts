@@ -44,6 +44,18 @@ export interface AiModel {
 /** While a key is being checked, the page asks again this often. */
 export const KEY_CHECK_EVERY_MS = 2000;
 
+/**
+ * A check takes seconds (one test request to the provider); one still going after this has
+ * stopped (its worker failed), so the page stops asking and offers Check again.
+ */
+export const KEY_CHECK_STALLED_MS = 2 * 60 * 1000;
+
+/** Whether a key's check has stopped without an answer (by when it was asked for). */
+export function isStalledCheck(key: AiKey, now: number): boolean {
+  const asked = Date.parse(key.updatedAt);
+  return key.status === 'checking' && !(now - asked < KEY_CHECK_STALLED_MS);
+}
+
 export const AI_QUERY_KEY = ['ai-model'] as const;
 
 /** Both reads the page needs, together: the keys and the default. */
@@ -69,8 +81,13 @@ export function useAiModel(checkEvery = KEY_CHECK_EVERY_MS) {
   const api = useApi();
   return useQuery({
     ...aiModelQuery(api),
+    // Until every check has an answer, or has stalled.
     refetchInterval: (query) =>
-      query.state.data?.keys.some((key) => key.status === 'checking') ? checkEvery : false,
+      query.state.data?.keys.some(
+        (key) => key.status === 'checking' && !isStalledCheck(key, Date.now()),
+      )
+        ? checkEvery
+        : false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });

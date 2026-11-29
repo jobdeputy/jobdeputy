@@ -995,7 +995,6 @@ export const en = {
       },
     },
   },
-  /** The Résumés page: the files the deputy tailors from (#33). */
   /** #197: the AI model page (the round 7 prototype's ai-preview: Settings, AI & credits). */
   aiPage: {
     eyebrow: 'Settings',
@@ -1022,8 +1021,15 @@ export const en = {
       /** A key option with no key saved: where to add one. */
       addBelow: 'Not connected · add a key below',
       notWorking: 'Doesn’t work',
-      /** Read out, and shown, once saved. */
+      /** Read out, and shown, once saved: "Saved. Your deputy now uses your OpenAI key." */
       saved: 'Saved. Your deputy now uses {source}.',
+      /** Each source as `saved` names it, mid-sentence. */
+      savedNames: {
+        openai: 'your OpenAI key',
+        anthropic: 'your Anthropic key',
+        platform: 'JobDeputy’s free model',
+        none: 'keyword filtering, with no AI',
+      },
       changed: 'This was changed elsewhere. It shows what is saved now: choose again.',
       notUsable: 'That key doesn’t work. Check it or replace it first.',
     },
@@ -1036,6 +1042,17 @@ export const en = {
       ending: 'Ending {last4}',
       checkedOn: 'checked {date}',
       checkingNow: 'Being checked now',
+      /** A check that didn't finish in its time (the worker failed): it can be asked again. */
+      checkStalled: 'The check didn’t finish. Check it again.',
+      /** Why a key doesn't work (AiKeyError), in the site's voice. */
+      reasons: {
+        rejected: 'The provider rejected this key. Check it, or create a new one.',
+        'model-not-found': 'This key can’t use that model, or the model’s name is wrong.',
+        'no-credit': 'This key has no credit or quota left with the provider.',
+        'model-refused': 'The provider refused a test request with this model.',
+        'check-failed':
+          'We couldn’t reach the provider to check this key. Check it again in a while.',
+      },
       model: 'Model {model}',
       add: 'Add key',
       replace: 'Replace key',
@@ -1058,6 +1075,14 @@ export const en = {
         consent:
           'Send my job data and profile, including my whole résumé (to tailor it), to {provider} with this key. It leaves JobDeputy’s Region.',
         consentRequired: 'Tick this to save the key: your data goes to {provider} with it.',
+        /** Why the key or model typed won't be taken, before anything is sent. */
+        keyMissing: 'Paste your {provider} key.',
+        keyLength: 'A key is 20 to 300 characters long. Paste it whole.',
+        keyCharacters: 'A key has only letters, digits, - and _. Paste it without spaces.',
+        keyPrefix: '{provider} keys start with {prefix}.',
+        keyIsAnthropic:
+          'This is an Anthropic key (it starts with sk-ant-). Add it under Anthropic.',
+        modelFormat: 'Write the model as {provider} names it, such as {model}.',
         save: 'Save key',
         saving: 'Saving',
         cancel: 'Cancel',
@@ -1076,6 +1101,7 @@ export const en = {
       checkLimit: 'You can save or check keys {count} times a day. Try again tomorrow.',
     },
   },
+  /** The Résumés page: the files the deputy tailors from (#33). */
   resumesPage: {
     /** #124: a ready résumé's Edit: the sections tailoring reads from it. */
     edit: {
