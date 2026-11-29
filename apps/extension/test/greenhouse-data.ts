@@ -37,6 +37,7 @@ export function fillData(overrides: Partial<FillData> = {}): FillData {
       from: 'tailored',
     },
     coverLetter: null,
+    questions: [],
     unread: [],
     ...overrides,
   };

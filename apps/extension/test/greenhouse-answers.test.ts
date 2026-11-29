@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { answerFor, type Question, type Want } from '../src/greenhouse/answers.ts';
+import {
+  ABOUT_THIS_COMPANY,
+  answerFor,
+  NEVER_ANSWERED,
+  type Question,
+  type Want,
+} from '../src/greenhouse/answers.ts';
 import { fillData } from './greenhouse-data.ts';
 
 const text = (id: string, label = id): Question => ({ id, label, kind: 'text' });
@@ -225,5 +231,139 @@ describe('answerFor (#54 PR C)', () => {
     expect(answerFor(choice('question_9', 'Are you over 18?'), bare)).toBeNull();
     // A text answer never goes into a choice, and a file never into text.
     expect(answerFor(choice('question_10', 'LinkedIn'), data)).toBeNull();
+  });
+});
+
+describe('your own saved answers (#119)', () => {
+  const data = fillData({
+    applicant: {},
+    questions: [
+      { question: 'What is your favourite programming language?', answer: 'TypeScript' },
+      { question: 'Do you have a driving licence?', answer: 'Yes' },
+      { question: 'Have you ever been convicted of a crime?', answer: 'No' },
+      { question: 'Why do you want to work here?', answer: 'Acme’s mission.' },
+      { question: 'What is your notice period?', answer: 'A month' },
+    ],
+  });
+  const ask = (label: string) => answerFor(text('question_9', label), data);
+
+  it('fills a question no rule names from the saved answer, however it is worded', () => {
+    expect(value(ask('What is your favourite programming language? *'))).toBe('TypeScript');
+    expect(value(ask('WHAT is your favourite programming language (optional)'))).toBe('TypeScript');
+    expect(ask('What is your favourite programming framework?')).toBeNull();
+  });
+
+  it('chooses the one option that is the saved answer, else leaves it', () => {
+    const licence = answerFor(choice('question_10', 'Do you have a driving licence?'), data);
+    expect(picked(licence, ['No', 'Yes'])).toBe('Yes');
+    expect(picked(licence, ['Yes, a full one', 'No'])).toBeNull();
+  });
+
+  it('uses a saved answer when the profile has none for a question its rules name', () => {
+    expect(value(ask('What is your notice period?'))).toBe('A month');
+    // With the profile's answer, the profile's.
+    expect(
+      value(
+        answerFor(
+          text('question_9', 'What is your notice period?'),
+          fillData({ questions: data.questions }),
+        ),
+      ),
+    ).toBe('2 weeks');
+  });
+
+  it('leaves work authorization for the person when the profile has no answer, saved or not', () => {
+    const label = 'Will you now or in the future require sponsorship for this role?';
+    const saved = fillData({ applicant: {}, questions: [{ question: label, answer: 'No' }] });
+    expect(answerFor(text('question_11', label), saved)).toBeNull();
+  });
+
+  it('never answers what the deputy never answers, nor a question about this company, even when saved', () => {
+    expect(ask('Have you ever been convicted of a crime?')).toBeNull();
+    expect(ask('Why do you want to work here?')).toBeNull();
+  });
+});
+
+describe('what the deputy never answers (#119)', () => {
+  it.each([
+    'Have you ever pleaded guilty to a misdemeanor?',
+    'Do you have any pending charges against you?',
+    'Have you previously been employed by Acme?',
+    'Have you ever worked for us before?',
+    'Have you worked for our company before?',
+    'Signature',
+    'I certify that the information above is true',
+    'I agree to the terms and conditions',
+    'Do you consent to a background check?',
+    'Do you agree to receive text messages?',
+    'Do you authorize Acme to contact your references?',
+  ])('%s', (label) => {
+    expect(NEVER_ANSWERED.test(label.toLowerCase())).toBe(true);
+  });
+
+  it.each([
+    'Do you have offensive security experience?',
+    'Are you eligible for a sign-on bonus?',
+    'In terms of travel, how often can you be on site?',
+    'Have you worked with Kubernetes?',
+    'Have you worked at a startup?',
+    'What was your previous employer?',
+  ])('fills harmless questions: %s', (label) => {
+    expect(NEVER_ANSWERED.test(label.toLowerCase())).toBe(false);
+  });
+
+  it('knows questions about this company itself', () => {
+    for (const label of [
+      'why do you want to work here?',
+      'why do you want to join us?',
+      'what interests you about this role?',
+      'why are you interested in this opportunity?',
+      'what interests you about working here?',
+      'what excites you about working at our company?',
+    ]) {
+      expect(ABOUT_THIS_COMPANY.test(label), label).toBe(true);
+    }
+    for (const label of [
+      'what interests you about the role?',
+      'why are you interested in the position?',
+      'what excites you about the company?',
+      'why do you want this job?',
+      'why are you interested in joining the team?',
+      'who referred you?',
+      'do you know anyone who works here?',
+      'do you have relatives working for the company?',
+      'have you applied to this company before?',
+      'do you need a visa to work in this location?',
+      'are you a citizen?',
+      'do you hold a green card?',
+    ]) {
+      expect(ABOUT_THIS_COMPANY.test(label), label).toBe(true);
+    }
+    for (const label of [
+      'why did you choose engineering?',
+      'why did you leave your last role? tell us more',
+      'why are you looking for a position in the us?',
+    ]) {
+      expect(ABOUT_THIS_COMPANY.test(label), label).toBe(false);
+    }
+  });
+
+  it('never fills the boxes beside a file, nor a referral from a saved answer; a trailing stop is no difference', () => {
+    const data = fillData({
+      applicant: {},
+      questions: [
+        { question: 'Cover letter', answer: 'Dear Acme…' },
+        { question: 'How did you hear about us?', answer: 'Referred by Jane at Acme' },
+        { question: 'Do you have a driving licence?', answer: 'Yes' },
+      ],
+    });
+    expect(answerFor(text('cover_letter_text', 'Cover letter'), data)).toBeNull();
+    expect(answerFor(text('question_12', 'How did you hear about us?'), data)).toBeNull();
+    expect(
+      picked(answerFor(choice('question_13', 'Do you have a driving licence?'), data), [
+        'Yes.',
+        'No.',
+      ]),
+    ).toBe('Yes.');
   });
 });

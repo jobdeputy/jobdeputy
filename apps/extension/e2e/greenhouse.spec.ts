@@ -44,6 +44,8 @@ async function serve(context: BrowserContext, { listed = true } = {}) {
     },
     '/me/applicant': { version: 1, workAuthorization: [], workSetups: [], over18: true },
     '/me/voluntary': { version: 0 },
+    // #119: none saved yet.
+    '/me/questions': { version: 0, entries: [] },
     '/me/tailorings?companyKey=greenhouse%3Aacme': {
       tailorings: [
         {

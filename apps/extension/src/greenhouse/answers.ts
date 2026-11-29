@@ -1,4 +1,5 @@
 import type { VoluntaryAnswers } from '@jobdeputy/shared/applicant';
+import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
 
@@ -308,7 +309,15 @@ function authorizationWant(q: Question, d: FillData, label: string): Want | null
 }
 
 /** Each company's own questions, by what their label asks. The first rule that names it wins. */
-const RULES: { asks: RegExp; want: (q: Question, d: FillData, label: string) => Want | null }[] = [
+const RULES: {
+  asks: RegExp;
+  want: (q: Question, d: FillData, label: string) => Want | null;
+  /**
+   * #119: its "no answer" is final, never filled from a saved answer instead: the right answer
+   * depends on the job (work authorization: where the role is), so one saved elsewhere is a guess.
+   */
+  final?: true;
+}[] = [
   // First: a "how did you hear" question may name LinkedIn as an example, and isn't a link.
   {
     asks: /how did you (hear|find|learn)|where did you (hear|find|learn)|how you heard|referral source/,
@@ -319,6 +328,8 @@ const RULES: { asks: RegExp; want: (q: Question, d: FillData, label: string) => 
         ? choice((options) => only(options, (o) => matches.test(o)))
         : null;
     },
+    // A referral (by whom) is the job's, never one saved at another company.
+    final: true,
   },
   { asks: /linkedin/, want: (q, d) => textWant(q, d.person.links.linkedin) },
   { asks: /github/, want: (q, d) => textWant(q, d.person.links.github) },
@@ -341,6 +352,7 @@ const RULES: { asks: RegExp; want: (q: Question, d: FillData, label: string) => 
       `${ASKS_AUTHORIZED.source}|${NAMES_AUTHORIZATION.source}|${NAMES_SPONSORSHIP.source}`,
     ),
     want: authorizationWant,
+    final: true,
   },
   { asks: /relocat/, want: (q, d) => yesNoWant(q, d.applicant?.willingToRelocate) },
   {
@@ -365,5 +377,70 @@ export function answerFor(question: Question, data: FillData): Want | null {
   if (question.kind === 'file') return null;
   const label = norm(question.label);
   const rule = RULES.find(({ asks }) => asks.test(label));
-  return rule ? rule.want(question, data, label) : null;
+  if (!rule) return savedWant(question, data);
+  // The profile first; a question it has no answer for may still have a saved one (a choice
+  // the profile's answer can't be picked from stays the profile's: left for the person).
+  return rule.want(question, data, label) ?? (rule.final ? null : savedWant(question, data));
+}
+
+/**
+ * Questions the deputy never answers, even with an answer the person saved (the Profile page says
+ * so): legal statements and signatures, consents, criminal history, and whether they worked
+ * somewhere before. Left for the person, and never offered to save.
+ */
+export const NEVER_ANSWERED = new RegExp(
+  [
+    // Signatures, statements, consents.
+    String.raw`\bsignature\b|\bsign (here|below|your)\b|\be-?sign`,
+    String.raw`\bconsent\b|\battest|\bcertify\b|\backnowledge|\bi (agree|understand|confirm|declare)\b|\b(do you |you )?agree (to|that)\b|\bopt[ -]in\b`,
+    String.raw`\bterms (and|&|of) (conditions|service|use)\b|\bprivacy (policy|notice|statement)\b`,
+    String.raw`\bbackground (check|screening)|\bauthori[sz]e\b.*\b(check|release|verify|contact)`,
+    // Criminal history.
+    String.raw`\bcriminal\b|\bconvict|\bfelon|\bmisdemea|\bguilty\b|\bno contest\b|\bnolo\b|\b(pending )?charges?\b.*\b(pending|against|filed)|\barrest|\b(criminal )?offen[cs]es?\b`,
+    // Earlier employment with the company.
+    String.raw`\b(worked|been employed|employed) (for|at|by) (us|here|(this|our|the) company)\b|\b(worked|employed) here\b|\bever (worked|been employed) (for|at|by)\b|\bpreviously (worked|been employed) (for|at|by)\b|\bformer employee\b`,
+  ].join('|'),
+);
+
+/**
+ * Questions about this company itself ("Why do you want to work here?"): an answer written for
+ * one company is never reused at another, nor offered to save. They need the person's own words
+ * each time.
+ */
+export const ABOUT_THIS_COMPANY = new RegExp(
+  [
+    String.raw`\bwhy\b[^?]*\b(work|join|joining|apply|applying|interested)\b[^?]*\b(here|us|our|(this|the) (company|role|position|team|job|opportunity))\b`,
+    String.raw`\bwhy (us|our company|(this|the) (company|role|position|opportunity|team))\b`,
+    String.raw`\b(interests?|interested|excites?|excited|attracts?|draws?) you\b[^?]*\b(us|our|this|here|the (company|role|position|team|job|opportunity)|working (here|at|for))\b`,
+    String.raw`\binterested in (this|our|the) (opportunity|role|position|company|team|job)\b`,
+    String.raw`\b(want|like) to work (here|for us|at our|with us)\b|\bwant (this|the) (job|role|position)\b`,
+    String.raw`\bwhat do you know about (us|our|the company)\b`,
+    // Referrals and people here: the job's own.
+    String.raw`\b(who|which employee) referred you\b|\breferr(er|al)'?s? name\b|\breferred by\b`,
+    String.raw`\b(know|related to) (anyone|someone|any(one)? employees?) (who )?(works?|working|employed) (here|at|for)\b|\brelatives?\b[^?]*\b(work|working|employed)\b`,
+    String.raw`\b(applied|interviewed) (to|at|with|for|here)\b[^?]*\bbefore\b|\bapplied here\b`,
+    // Where the job is decides these: never an answer saved for another one.
+    String.raw`\bvisa\b|\bcitizen(ship)?\b|\bgreen card\b|\bpermanent resid|\bh-?1b\b|\bwork permit\b`,
+  ].join('|'),
+);
+
+/**
+ * #119: a question no rule names, answered from the person's own saved answers ("Your
+ * questions"), matched as the API matches them (`questionKey`: case, accents, punctuation, a
+ * form's marks and filler words ignored). A choice takes the one option that is the answer.
+ */
+function savedWant(question: Question, data: FillData): Want | null {
+  // The boxes beside a file ("Enter manually"): a résumé or letter, never a saved answer.
+  if (/^(resume|cover_letter)[_-]text$/.test(question.id)) return null;
+  const label = norm(question.label);
+  if (NEVER_ANSWERED.test(label) || ABOUT_THIS_COMPANY.test(label)) return null;
+  const key = questionKey(question.label);
+  if (!key) return null;
+  const saved = data.questions.find((entry) => questionKey(entry.question) === key);
+  if (!saved) return null;
+  if (question.kind === 'text') return { kind: 'text', value: saved.answer };
+  // As the profile's yes/no: a trailing full stop on either side is no difference.
+  const bare = (text: string) => text.replace(/[.!]+$/, '');
+  const answer = bare(norm(saved.answer));
+  return choice((options) => only(options, (option) => bare(option) === answer));
 }
