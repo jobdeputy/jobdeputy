@@ -530,7 +530,7 @@ function compactLine(job: JobSummary) {
     match: !job.match
       ? text.scoreNone
       : job.match.score === null
-        ? copy.matchesPage.tailor.scoreNone
+        ? text.compactNotScored
         : fill(text.compactScore, { score: String(job.match.score) }),
     posted: posted ? fill(text.compactPosted, { date: posted }) : null,
   }).filter((part): part is [string, string] => part[1] !== null);

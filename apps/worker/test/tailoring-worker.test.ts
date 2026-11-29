@@ -909,9 +909,10 @@ describe('tailoring worker: an edited version (#124)', () => {
     const info = vi.spyOn(logger, 'info');
     try {
       expect(await processRecord(record(), ctx.deps)).toBe('ready');
-      // #165: counted in the run's log line, so how often it happens can be measured.
+      // #165: an edit's unscored job isn't a posting with nothing to score: not counted.
       const ended = info.mock.calls.find(([message]) => message === 'Run ended');
-      expect(ended?.[1]).toMatchObject({ status: 'ready', jobsUnscored: 1 });
+      expect(ended?.[1]).toMatchObject({ status: 'ready' });
+      expect(ended?.[1]).not.toHaveProperty('jobsUnscored');
     } finally {
       info.mockRestore();
     }
