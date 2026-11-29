@@ -6,6 +6,7 @@ import {
   MAX_JOB_KEYWORDS,
   matchScore,
   normalisedTokens,
+  resumeIndex,
   TermIndex,
   termKey,
 } from '../src/match-score.js';
@@ -262,38 +263,59 @@ describe('structured résumé', () => {
 describe('TermIndex.matches (#170)', () => {
   const degree = (term: string): JobKeyword => ({ term, kind: 'education', required: true });
   const title = (term: string): JobKeyword => ({ term, kind: 'title', required: true });
+  /** A résumé's text with its education entries, each "degree\nfield" (resumeIndex). */
+  const educated = (text: string, ...education: string[]) => new TermIndex(text, { education });
 
   it.each([
     ["Master's degree in Computer Science", 'Master of Science in Computer Science'],
-    [
-      "Master's degree in Computer Science",
-      'Master of Science\nComputer Science\nExample University',
-    ],
+    ["Master's degree in Computer Science", 'Master of Science\nComputer Science'],
     ["Master's degree in Computer Science or a related field", 'M.S. in Computer Science'],
-    ["Master's in CS", 'MS in Computer Science'],
+    ["Master's in CS", 'MS\nComputer Science'],
+    ["Master's degree in Computer Science", 'MS in CS'],
     ["Bachelor's degree", 'Master of Science in Physics'],
     ["Bachelor's degree in Computer Science, Engineering, or Mathematics", 'BS in Mathematics'],
-    ['BS/MS in Computer Science', 'B.Tech, Computer Science'],
+    ['BS/MS in Computer Science', 'B.Tech\nComputer Science'],
     ["Bachelor's degree or equivalent experience", 'BSc Economics'],
     ['PhD in Machine Learning', 'Ph.D. in ML'],
     ['a degree in Physics', 'BA in Physics'],
     ["Bachelor's degree in Computer Science", 'Bachelor of Technology in Computer Science'],
-  ])('finds the degree %s in %j', (term, text) => {
-    expect(new TermIndex(text).matches(degree(term))).toBe(true);
+    [
+      "Bachelor's degree in Computer Science and Engineering",
+      'B.Eng\nComputer Science and Engineering',
+    ],
+    ["Master's degree", 'Master of Business Administration'],
+    ['MBA', 'MBA\nFinance'],
+  ])('finds the degree %s in the education entry %j', (term, entry) => {
+    expect(educated('', entry).matches(degree(term))).toBe(true);
   });
 
   it.each([
     ["Master's degree in Computer Science", 'Bachelor of Science in Computer Science'],
     ["Master's degree in Computer Science", 'Master of Business Administration'],
     ['PhD', 'Master of Science in Physics'],
-    ["Master's degree", 'Certified Scrum Master'],
-    ["Master's degree", 'Merged fixes into the master branch'],
-    ["Master's degree", 'Ran master data management for 3 teams'],
-    ["Master's degree", 'MS Office and MS Teams'],
-    ['a degree in Physics', 'Physics simulations in Python'],
-    ['BS/MS in Computer Science', 'Boston, MA\nComputer Science club'],
-  ])('does not find the degree %s in %j', (term, text) => {
-    expect(new TermIndex(text).matches(degree(term))).toBe(false);
+    ['MBA', 'M.S. in Physics'],
+    ["Bachelor's degree in Computer Science and Engineering", 'Bachelor of Science in Biology'],
+    ['a degree in Physics', 'Physics'],
+  ])('does not find the degree %s in the education entry %j', (term, entry) => {
+    expect(educated('', entry).matches(degree(term))).toBe(false);
+  });
+
+  it('finds degrees only in education entries, the field in the same entry', () => {
+    const text =
+      'Master Electrician\nCertified Scrum Master\nMerged into the master branch\nBoston\nMA\nMS Office\nComputer science tutoring\nLed the CS team';
+    for (const term of ["Master's degree", "Master's degree in Computer Science"]) {
+      expect(educated(text, 'B.A. in History').matches(degree(term)), term).toBe(false);
+      expect(new TermIndex(text).matches(degree(term)), term).toBe(false);
+    }
+    expect(
+      educated('', 'Master of Science in Physics', 'BS in Computer Science').matches(
+        degree("Master's degree in Computer Science"),
+      ),
+    ).toBe(false);
+    // Plain text still matches a degree as written.
+    expect(new TermIndex('Bachelor degree in Physics').matches(degree("Bachelor's degree"))).toBe(
+      true,
+    );
   });
 
   it.each([
@@ -302,6 +324,8 @@ describe('TermIndex.matches (#170)', () => {
     ['Software Engineer', 'SDE I at Example'],
     ['Principal Product Manager', 'Product Manager'],
     ['Machine Learning Engineer', 'Senior ML Engineer'],
+    ['Senior Engineer', 'Software Engineer'],
+    ['SWE', 'Software Developer'],
   ])('finds the title %s in %j, whatever the level', (term, text) => {
     expect(new TermIndex(text).matches(title(term))).toBe(true);
   });
@@ -309,14 +333,21 @@ describe('TermIndex.matches (#170)', () => {
   it.each([
     ['Staff Software Engineer', 'Staff Data Scientist'],
     ['Machine Learning Engineer', 'Software Engineer'],
-    ['Lead', 'Team member'],
+    ['Tech Lead', 'Worked on tech debt'],
+    ['Sales Associate', 'Sales targets'],
+    ['Software Development Manager', 'Software Engineer'],
   ])('does not find the title %s in %j', (term, text) => {
     expect(new TermIndex(text).matches(title(term))).toBe(false);
   });
 
-  it('matches other kinds as written, seniority words included', () => {
+  it('matches other kinds as written: no title synonyms or seniority, no degree words', () => {
     expect(new TermIndex('Python').matches(hard('Senior Python'))).toBe(false);
     expect(new TermIndex('Kubernetes').matches(hard('k8s'))).toBe(true);
+    expect(
+      new TermIndex('Software Development Engineer').matches(hard('software development')),
+    ).toBe(true);
+    expect(new TermIndex('Certified Scrum Master').matches(hard('Scrum'))).toBe(true);
+    expect(new TermIndex('Led the CS team').matches(hard('Computer Science'))).toBe(false);
   });
 });
 
@@ -387,7 +418,7 @@ describe('the #170 postings', () => {
     certifications: [],
     projects: [],
   };
-  const index = new TermIndex(resumeText(resume));
+  const index = resumeIndex(resume);
 
   it('scores the ML job low, honestly: the résumé has none of its ML stack', () => {
     const { score, matched } = matchScore(mlJob, index);
@@ -416,14 +447,14 @@ describe('the #170 postings', () => {
 
   it('drops long soft skills and what work produces when grounding, and keeps skills', () => {
     const posting =
-      'You bring product and business intuition and an adversarial mindset, lead cross-functional technical initiatives, turn experiment results into roadmap decisions with cross-functional teams, and own A/B testing, Results Pipelines, and data insights tooling.';
+      'You bring product and business intuition and an adversarial mindset, lead cross-functional technical initiatives, turn experiment results into roadmap decisions with cross-functional teams, and own A/B testing, Results Pipelines, Application Insights, and data insights tooling.';
     const { kept, dropped } = groundKeywords(
       [
         ...k('soft_skill', true, 'product and business intuition', 'adversarial mindset'),
         ...k('soft_skill', true, 'cross-functional technical initiatives', 'roadmap decisions'),
         ...k('soft_skill', true, 'cross-functional teams'),
         ...k('hard_skill', true, 'experiment results', 'A/B testing', 'Results Pipelines'),
-        ...k('hard_skill', true, 'data insights tooling'),
+        ...k('hard_skill', true, 'data insights tooling', 'Application Insights'),
       ],
       posting,
     );
@@ -433,6 +464,7 @@ describe('the #170 postings', () => {
       'A/B testing',
       'Results Pipelines',
       'data insights tooling',
+      'Application Insights',
     ]);
     expect(dropped).toBe(4);
   });

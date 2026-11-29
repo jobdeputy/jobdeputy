@@ -2,8 +2,8 @@ import {
   type JobKeyword,
   MATCH_THRESHOLD,
   matchScore,
+  resumeIndex,
   resumeSkillGroup,
-  resumeText,
   type StructuredResume,
   TermIndex,
 } from '@jobdeputy/shared';
@@ -106,7 +106,7 @@ export function resumePromptText(base: StructuredResume): string {
 export function splitByEvidence(keywords: readonly JobKeyword[], evidence: TermIndex) {
   const proven: JobKeyword[] = [];
   const unproven: JobKeyword[] = [];
-  for (const k of keywords) (evidence.matches(k) ? proven : unproven).push(k);
+  for (const k of keywords) (evidence.has(k.term) ? proven : unproven).push(k);
   return { proven, unproven };
 }
 
@@ -236,8 +236,8 @@ export function scoreEdited(
   jobs: readonly { id: string; keywords: readonly JobKeyword[] }[],
 ): { status: 'ok' | 'partial'; scores: JobScore[] } {
   const index = evidenceIndex({ base: base ?? resume, evidence: [...evidence] });
-  const edited = new TermIndex(resumeText(resume));
-  const baseIndex = base ? new TermIndex(resumeText(base)) : undefined;
+  const edited = resumeIndex(resume);
+  const baseIndex = base ? resumeIndex(base) : undefined;
   const scores = jobs.map((job) => {
     const now = matchScore([...job.keywords], edited);
     const missing = splitByEvidence(now.missing, index);
@@ -264,7 +264,7 @@ export async function tailorResume(
   options: TailorRunOptions = {},
 ): Promise<TailorRun> {
   const index = evidenceIndex(input);
-  const baseIndex = new TermIndex(resumeText(input.base));
+  const baseIndex = resumeIndex(input.base);
   const baseScores = input.jobs.map((job) => matchScore(job.keywords, baseIndex).score);
   const attempts: TailorAttempt[] = [];
   let best: TailorAttempt | undefined;
@@ -291,7 +291,7 @@ export async function tailorResume(
     if (result.status === 'ok') {
       const parts = plainParts(result.output);
       const resume = assembleResume(input.base, parts);
-      const tailoredIndex = new TermIndex(resumeText(resume));
+      const tailoredIndex = resumeIndex(resume);
       attempt.resume = resume;
       attempt.issues = checkTailored(
         input.base,

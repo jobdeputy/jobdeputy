@@ -154,7 +154,7 @@ describe('evalJobKeywords', () => {
     expect(noise).toBe(9);
     expect(clean).toMatchObject({ noiseKept: 0, noiseTotal: noise, failures: [] });
     expect(clean.labelsCorrect).toBe(clean.labelsTotal);
-    // Grounding drops 4 itself: those ending in what work produces, and the long soft skill.
+    // Grounding drops 4 itself, each ending in what work produces (the stub lists all as hard skills).
     expect(noisy).toMatchObject({ noiseKept: 5, noiseTotal: noise });
     expect(noisy.failures).toContain(
       'staff-ml-chat: j1 kept "shared data standards", not a keyword',
