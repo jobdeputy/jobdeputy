@@ -1,0 +1,249 @@
+import { z } from 'zod';
+import { claimIssues, type LetterContext, type LetterIssue } from '../letter-checks.js';
+import type { ModelSource } from '../models.js';
+import { dataBlock } from '../prompt.js';
+import { defineTask, runTask, type TaskResult } from '../task.js';
+import { resumePromptText } from './tailor-resume.js';
+
+// #160: the person's own answers to an application form's open questions ("Why do you want to
+// work here?"), drafted on their click for them to check and edit. Written only from their
+// résumé, confirmed skills and the job, checked like a cover letter (letter-checks.ts
+// `claimIssues`); 1 call plus at most 2 repairs of the answers that failed (decision 0002).
+
+/** Calls per run (decision 0002): the drafts, then at most two repairs. */
+export const ANSWER_DRAFTS_MAX_ITERATIONS = 3;
+/** Questions one run drafts (a form's open questions, beyond the ones saved answers fill). */
+export const ANSWER_QUESTIONS_MAX = 10;
+/** Characters of the job's description sent to the model (as job-keywords). */
+export const ANSWER_DESCRIPTION_CHARS = 6_000;
+/** The longest answer, whatever the form allows. */
+export const ANSWER_MAX_CHARS = 2_000;
+/** Saved answers sent as examples of the person's own voice. */
+export const VOICE_MAX = 5;
+
+/** Partial reasons that end the run rather than trying again. */
+const STOPPING = new Set(['cancelled', 'timeout']);
+
+export interface DraftQuestion {
+  /** The form field's ID: drafts come back by it. */
+  id: string;
+  question: string;
+  /** The field's own limit, when the form shows one. */
+  maxChars?: number;
+}
+
+export interface AnswerDraftsInput extends LetterContext {
+  questions: DraftQuestion[];
+  /** The person's own saved answers (#119), for their voice only, never their facts. */
+  voice: { question: string; answer: string }[];
+  /** A repair: the previous drafts of the questions still failing, and what was wrong. */
+  repair?: { drafts: Record<string, string>; fixes: Record<string, string[]> };
+}
+
+export const answerDraftsOutput = z
+  .object({
+    answers: z
+      .array(
+        z
+          .object({
+            id: z.string().min(1).max(200),
+            // Null: the material doesn't show enough to answer honestly.
+            answer: z.string().trim().min(1).max(ANSWER_MAX_CHARS).nullable(),
+          })
+          .strict(),
+      )
+      .max(ANSWER_QUESTIONS_MAX),
+  })
+  .strict();
+
+export type AnswerDraftsOutput = z.infer<typeof answerDraftsOutput>;
+
+/** An answer's own limit: the form's, else ANSWER_MAX_CHARS. */
+const limitOf = (q: DraftQuestion) => Math.min(q.maxChars ?? ANSWER_MAX_CHARS, ANSWER_MAX_CHARS);
+
+export const answerDraftsTask = defineTask<AnswerDraftsInput, AnswerDraftsOutput>({
+  name: 'answer-drafts',
+  version: 1,
+  system: `You draft a person's answers to the open questions on a job application form, from their résumé, keeping every word true. The person will check and edit every answer before sending it.
+Return one answer per question, by the question's id, in the person's own voice: first person, plain, specific.
+Rules:
+- Use only what the résumé and the confirmed skills show: their own employers, titles, schools, tools and numbers. Never invent employers, schools, titles, tools, achievements, or numbers.
+- If the résumé does not show enough to answer a question honestly, answer null for it. Never fill a gap with something general or made up.
+- Say about the company only what the job's description says; never praise it with claims of your own.
+- Never write a "never claim" keyword at all, not even as something to learn.
+- Never add qualities, impact, or scale the résumé does not state (for example "expert", "scalable", "robust").
+- Keep within each question's limit (characters). Without one, write 60 to 180 words; a question asking for one fact (a number, a name, yes or no) gets a short answer.
+- The examples of the person's own answers show how they write, never facts to reuse.
+- No placeholders such as [Company]. No links, emails, or phone numbers. No greeting or sign-off.
+- Plain text only: no Markdown, headings, or bullet points.`,
+  schema: answerDraftsOutput,
+  limits: { maxTokens: 3_000, totalTokens: 40_000, timeoutMs: 120_000 },
+  prompt: (input) => {
+    const { company, resume, evidence, job, questions, voice, repair } = input;
+    return [
+      dataBlock('company', company),
+      dataBlock(
+        'job',
+        [
+          `title: ${job.title}`,
+          `never claim: ${unproven(input).join('; ') || 'none'}`,
+          `description: ${job.description.slice(0, ANSWER_DESCRIPTION_CHARS)}`,
+        ].join('\n'),
+      ),
+      dataBlock('resume', resumePromptText(resume)),
+      dataBlock('confirmed_skills', evidence.join('; ') || 'none'),
+      ...(voice.length > 0
+        ? [
+            dataBlock(
+              'their_own_answers',
+              voice
+                .slice(0, VOICE_MAX)
+                .map((v) => `Q: ${v.question}\nA: ${v.answer}`)
+                .join('\n\n'),
+            ),
+          ]
+        : []),
+      dataBlock(
+        'questions',
+        JSON.stringify(
+          questions.map((q) => ({ id: q.id, question: q.question, limit: limitOf(q) })),
+        ),
+      ),
+      ...(repair
+        ? [
+            dataBlock('previous_drafts', JSON.stringify(repair.drafts)),
+            dataBlock(
+              'fixes',
+              Object.entries(repair.fixes)
+                .map(([id, fixes]) => `${id}:\n${fixes.map((f) => `- ${f}`).join('\n')}`)
+                .join('\n'),
+            ),
+            'Your previous drafts of these questions are above. Return corrected answers that fix every item in fixes and keep the rest.',
+          ]
+        : []),
+      'Draft the answers to these questions.',
+    ].join('\n\n');
+  },
+});
+
+/** The job's keywords the person hasn't shown (never claimed). */
+function unproven(context: LetterContext): string[] {
+  const shown = `${JSON.stringify(context.resume)}\n${context.evidence.join('\n')}`.toLowerCase();
+  return context.job.keywords
+    .filter((k) => k.kind !== 'title' && !shown.includes(k.term.toLowerCase()))
+    .map((k) => k.term);
+}
+
+/** What's wrong with one drafted answer: the claims checks, and its length. */
+export function checkAnswer(
+  context: LetterContext,
+  question: DraftQuestion,
+  answer: string,
+): LetterIssue[] {
+  const issues = claimIssues(context, answer);
+  const limit = limitOf(question);
+  if (answer.length > limit) {
+    issues.push({
+      kind: 'length',
+      message: `the answer has ${answer.length} characters: write at most ${limit}`,
+    });
+  }
+  return issues;
+}
+
+export interface AnswerDraftsAttempt {
+  iteration: number;
+  result: TaskResult<AnswerDraftsOutput>;
+  /** Each asked question's issues (none: it passed). */
+  issues: Record<string, LetterIssue[]>;
+}
+
+export interface AnswerDraftsRun {
+  /** Each question's answer: a checked draft, or null (none honest, or not enough material). */
+  answers: Record<string, string | null>;
+  /** ok: every question got a checked draft or an honest null; partial: some ran out of tries. */
+  status: 'ok' | 'partial';
+  attempts: AnswerDraftsAttempt[];
+}
+
+export interface AnswerDraftsOptions {
+  /** Stores the call (usage) before the next one starts; may throw to stop the run. */
+  onCall?: (attempt: AnswerDraftsAttempt) => Promise<void>;
+  /** Asked before each call: false stops the run (for example, too little time left). */
+  canStart?: () => boolean;
+  signal?: AbortSignal;
+}
+
+/**
+ * One drafting run (decision 0002): every question at once, then a repair of only the answers
+ * that failed a check, at most ANSWER_DRAFTS_MAX_ITERATIONS calls. An answer that passes is kept
+ * as it is; one still failing at the end is null, never an unchecked draft.
+ */
+export async function writeAnswerDrafts(
+  input: Omit<AnswerDraftsInput, 'repair'>,
+  source: ModelSource,
+  options: AnswerDraftsOptions = {},
+): Promise<AnswerDraftsRun> {
+  const questions = input.questions.slice(0, ANSWER_QUESTIONS_MAX);
+  const byId = new Map(questions.map((q) => [q.id, q]));
+  const answers: Record<string, string | null> = {};
+  const attempts: AnswerDraftsAttempt[] = [];
+  let open = questions;
+  let repair: AnswerDraftsInput['repair'];
+  for (
+    let iteration = 1;
+    iteration <= ANSWER_DRAFTS_MAX_ITERATIONS && open.length > 0;
+    iteration++
+  ) {
+    if (options.canStart && !options.canStart()) break;
+    let result: TaskResult<AnswerDraftsOutput>;
+    try {
+      result = await runTask(
+        answerDraftsTask,
+        { ...input, questions: open, ...(repair ? { repair } : {}) },
+        source,
+        options.signal ? { signal: options.signal } : {},
+      );
+    } catch (error) {
+      // As letters: a provider error on the first call goes to the queue; after that the run
+      // ends with what it has, so a retry never repeats finished calls (decision 0002).
+      if (attempts.length === 0) throw error;
+      break;
+    }
+    const attempt: AnswerDraftsAttempt = { iteration, result, issues: {} };
+    attempts.push(attempt);
+    if (result.status === 'ok') {
+      const drafts: Record<string, string> = {};
+      const fixes: Record<string, string[]> = {};
+      for (const { id, answer } of result.output.answers) {
+        const question = byId.get(id);
+        // Only the questions asked this time; an answer already kept stays as it is.
+        if (!question || !open.some((q) => q.id === id)) continue;
+        if (answer === null) {
+          answers[id] = null;
+          attempt.issues[id] = [];
+          continue;
+        }
+        const issues = checkAnswer(input, question, answer);
+        attempt.issues[id] = issues;
+        if (issues.length === 0) answers[id] = answer;
+        else {
+          drafts[id] = answer;
+          fixes[id] = issues.map((i) => i.message);
+        }
+      }
+      open = open.filter((q) => !(q.id in answers));
+      repair = Object.keys(drafts).length > 0 ? { drafts, fixes } : undefined;
+    }
+    await options.onCall?.(attempt);
+    const previous = attempts[attempts.length - 2];
+    if (
+      result.status === 'partial' &&
+      (STOPPING.has(result.reason) || previous?.result.status === 'partial')
+    )
+      break;
+  }
+  // Never an unchecked draft: a question still open has no answer.
+  for (const q of open) answers[q.id] = null;
+  return { answers, status: open.length === 0 ? 'ok' : 'partial', attempts };
+}

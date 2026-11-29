@@ -303,21 +303,18 @@ const words = (text: string) => text.split(/\s+/).filter(Boolean).length;
  * Checks a letter's paragraphs (plainLetter's) against the résumé, the confirmed skills, and the
  * job. Returns every issue found; an empty list means the letter may be stored.
  */
-export function checkLetter(context: LetterContext, paragraphs: readonly string[]): LetterIssue[] {
+/**
+ * #160: what a text written from someone's résumé may not claim, shared by cover letters and
+ * drafted answers: placeholders, numbers the résumé lacks, links or contact details, the job's
+ * keywords without evidence, names from nowhere, and qualities the résumé doesn't state.
+ */
+export function claimIssues(context: LetterContext, text: string): LetterIssue[] {
   const { company, resume, evidence, job } = context;
   const issues: LetterIssue[] = [];
   const add = (kind: LetterIssueKind, message: string) => {
     if (!issues.some((i) => i.message === message)) issues.push({ kind, message });
   };
-  const text = paragraphs.join('\n');
   const original = baseText(resume);
-
-  if (GREETING_WORD.test(paragraphs[0] ?? ''))
-    add('greeting', 'start with the first sentence: the greeting is added for you');
-
-  const count = words(text);
-  if (count < LETTER_WORDS.min || count > LETTER_WORDS.max)
-    add('length', `the letter has ${count} words: write 250 to 350`);
 
   for (const match of text.match(PLACEHOLDER) ?? [])
     add('placeholder', `remove the placeholder "${match}": write the real words or leave it out`);
@@ -393,6 +390,25 @@ export function checkLetter(context: LetterContext, paragraphs: readonly string[
     if (!new RegExp(`\\b${puffPattern(word)}\\b`, 'i').test(stated))
       add('puffery', `remove "${match}": the résumé does not say so`);
   }
+  return issues;
+}
+
+export function checkLetter(context: LetterContext, paragraphs: readonly string[]): LetterIssue[] {
+  const { company } = context;
+  const issues: LetterIssue[] = [];
+  const add = (kind: LetterIssueKind, message: string) => {
+    if (!issues.some((i) => i.message === message)) issues.push({ kind, message });
+  };
+  const text = paragraphs.join('\n');
+
+  if (GREETING_WORD.test(paragraphs[0] ?? ''))
+    add('greeting', 'start with the first sentence: the greeting is added for you');
+
+  const count = words(text);
+  if (count < LETTER_WORDS.min || count > LETTER_WORDS.max)
+    add('length', `the letter has ${count} words: write 250 to 350`);
+
+  for (const issue of claimIssues(context, text)) add(issue.kind, issue.message);
 
   if (!companyNames(company).some((name) => namesPhrase(text, name)))
     add('company-missing', `name the company, ${companyName(company)}, at least once`);
