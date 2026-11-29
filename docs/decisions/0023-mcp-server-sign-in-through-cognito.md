@@ -40,7 +40,7 @@ Cognito, our only sign-in, supports neither of the first two.
   - **Pinned:** the infra test lists these routes, by name, as the product API's only open routes.
 - **Tools:**
   - They call the app's own routes in-process with the caller's verified claims, so every API rule holds unchanged: whose data, the account being deleted, what each view shows.
-  - The first set is **read-only**: `get_profile`, `list_matches`, `list_applications`, `list_resumes`.
+  - The first set is **read-only**: `get_profile`, `list_matches`, `list_applications`, `list_resumes`, and (amended 2026-11-28) **`get_overview`**, the "start here" tool: plan, what the profile is missing, résumés, matches, applications by stage, searches running, next steps. It reads the same routes, plus the person's searches (`GET /me/crawls`, a read of the searches table only: never the AI-keys table, which an infra test pins). Each answer ends with a link to its page in the app (`SITE_URL`), where the stack has a site.
   - The Lambda is granted reads only and **no KMS**, so self-identification answers can't be read (0019). An infra test pins this.
   - Write tools come later, each confirmed by the person in their assistant. Submitting an application is never one of them.
 - **Audit:** one log line per tool call, with the user, tool, outcome and duration, including a call the SDK refused before a tool ran (an unknown name, input that doesn't fit). Never values.

@@ -50,6 +50,7 @@ import {
   updateCrawlSettingsInput,
   validationProblem,
 } from '@jobdeputy/shared';
+import { STALLED_MS } from '@jobdeputy/shared/crawl-work';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
@@ -61,7 +62,7 @@ const logger = createLogger('api-crawls');
  * An active crawl older than this has stopped (3 attempts with backoff finish well
  * within it), so a new submit replaces it instead of waiting for it forever.
  */
-export const STALE_CRAWL_MS = 15 * 60 * 1000;
+export const STALE_CRAWL_MS = STALLED_MS;
 
 export interface CrawlsDeps {
   repo: Pick<
@@ -94,7 +95,8 @@ export interface CrawlsDeps {
   testListHost?: string;
 }
 
-function defaultDeps(): CrawlsDeps {
+/** Also the MCP server's (#122), which reads the caller's searches in-process. */
+export function defaultDeps(): CrawlsDeps {
   const {
     CRAWLS_TABLE_NAME,
     SOURCES_TABLE_NAME,

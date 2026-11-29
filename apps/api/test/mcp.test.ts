@@ -2,6 +2,7 @@ import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
+import { overview, pageUrl } from '../src/mcp-overview.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
 const CLAIMS = {
@@ -49,6 +50,8 @@ function deps(over: Partial<McpDeps> = {}) {
     profile: api({ version: 1, firstName: 'Ada' }),
     jobs: api({ companies: [] }),
     documents: api({ documents: [] }),
+    crawls: api({ crawls: [] }),
+    site: 'https://app.example',
     now: () => 1_000,
     ...over,
   };
@@ -112,7 +115,7 @@ describe('the MCP server (#122)', () => {
     }
   });
 
-  it('starts, and lists four read-only tools', async () => {
+  it('starts, and lists five read-only tools', async () => {
     const { d } = deps();
     const init = await rpc(d, 'initialize', {
       protocolVersion: '2025-06-18',
@@ -129,6 +132,7 @@ describe('the MCP server (#122)', () => {
       annotations: { readOnlyHint: boolean };
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'get_overview',
       'get_profile',
       'list_applications',
       'list_matches',
@@ -256,6 +260,7 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       profile: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       jobs: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       documents: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
+      crawls: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -288,6 +293,216 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
     expect(elsewhere.statusCode).toBe(401);
     expect(elsewhere.headers['www-authenticate']).toBe(
       'Bearer resource_metadata="https://abc.example/.well-known/oauth-protected-resource/mcp", error="invalid_token"',
+    );
+  });
+});
+
+describe('get_overview and links (#122)', () => {
+  const ok = (body: unknown) => async () => ({
+    statusCode: 200,
+    headers: { 'content-type': 'application/json' },
+    body: JSON.stringify(body),
+  });
+
+  it('says where the person stands, from the app’s own reads, with links and next steps', async () => {
+    const jobs = vi.fn(
+      async (e: APIGatewayProxyEventV2WithJWTAuthorizer): Promise<HttpResponse> =>
+        ok(
+          e.routeKey === 'GET /me/matches'
+            ? { jobs: [{ status: 'new' }, { status: 'new' }], truncated: false }
+            : { jobs: [{ status: 'applied' }, { status: 'interviewing' }] },
+        )(),
+    );
+    const { d } = deps({
+      verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }),
+      profile: ok({ version: 3, firstName: 'Ada', lastName: 'Lovelace', skills: [] }),
+      jobs,
+      documents: ok({ documents: [{ status: 'ready', isDefault: true }] }),
+      crawls: ok({
+        crawls: [
+          {
+            status: 'running',
+            url: 'https://boards.greenhouse.io/acme',
+            createdAt: new Date(500).toISOString(),
+            updatedAt: new Date(500).toISOString(),
+          },
+        ],
+      }),
+    });
+    const { body } = await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
+    const view = JSON.parse(body.result.content[0].text);
+    expect(view).toMatchObject({
+      name: 'Ada Lovelace',
+      plan: 'Premium',
+      profile: { missing: ['phone', 'location', 'LinkedIn', 'skills'] },
+      resumes: { count: 1, defaultReady: true },
+      matches: { count: 2 },
+      applications: { count: 2, byStage: { applied: 1, interviewing: 1 } },
+      searches: { running: 1 },
+      links: { matches: 'https://app.example/matches', profile: 'https://app.example/profile' },
+    });
+    expect(view.nextSteps.map((s: { step: string }) => s.step)).toEqual([
+      'Fill in the profile: phone, location, LinkedIn, skills.',
+      'Prepare for the interviews under way.',
+    ]);
+    // Read as the app's routes, as an MCP caller.
+    expect(jobs.mock.calls.map(([e]) => e.routeKey).sort()).toEqual([
+      'GET /me/applications',
+      'GET /me/matches',
+    ]);
+  });
+
+  it('says what couldn’t be read, and a fault of ours is a 5xx', async () => {
+    const { d } = deps({ crawls: async () => ({ statusCode: 404, headers: {}, body: '{}' }) });
+    const { body } = await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
+    expect(JSON.parse(body.result.content[0].text).searches).toBe('unread');
+    const broken = deps({
+      documents: async () => {
+        throw new Error('dynamo down');
+      },
+    });
+    expect(
+      (await rpc(broken.d, 'tools/call', { name: 'get_overview', arguments: {} })).res.statusCode,
+    ).toBe(500);
+  });
+
+  it('links each read to its page in the app, and none where there is no site', async () => {
+    const { d } = deps();
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(body.result.content[1]).toEqual({
+      type: 'text',
+      text: 'Open in JobDeputy: https://app.example/matches',
+    });
+    const { site: _site, ...noSite } = deps().d;
+    const plain = await rpc(noSite, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(plain.body.result.content).toHaveLength(1);
+  });
+});
+
+describe('overview (#122 review)', () => {
+  const NOW = Date.parse('2026-11-28T12:00:00Z');
+  const ago = (ms: number) => new Date(NOW - ms).toISOString();
+  const steps = (view: ReturnType<typeof overview>) => view.nextSteps.map((s) => s.step);
+
+  it('never calls a search that stopped long ago running, and suggests finding jobs', () => {
+    const view = overview(
+      {
+        matches: { jobs: [] },
+        crawls: {
+          crawls: [{ status: 'running', createdAt: ago(60 * 60_000), updatedAt: ago(60 * 60_000) }],
+        },
+      },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({ running: 0, recent: [{ status: 'stalled' }] });
+    expect(steps(view)[0]).toMatch(/^Find jobs/);
+  });
+
+  it('counts a search still being scored as under way, and says nothing of finding jobs', () => {
+    const view = overview(
+      {
+        matches: { jobs: [] },
+        crawls: {
+          crawls: [
+            {
+              status: 'succeeded',
+              relevance: { status: 'running' },
+              createdAt: ago(3 * 60_000),
+              finishedAt: ago(60_000),
+            },
+          ],
+        },
+      },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({ running: 1 });
+    expect(steps(view).some((s) => s.startsWith('Find jobs'))).toBe(false);
+    // Searches unread: never "find jobs" on a guess.
+    expect(steps(overview({ matches: { jobs: [] } }, 'free', undefined, NOW))).toEqual([]);
+  });
+
+  it('counts a finished search whose scoring hasn’t started yet as under way (the web app’s rule)', () => {
+    const waiting = {
+      status: 'succeeded',
+      aiSource: 'platform',
+      stats: { jobsRelevant: 4 },
+      createdAt: ago(4 * 60_000),
+      finishedAt: ago(60_000),
+    };
+    const view = overview(
+      { matches: { jobs: [] }, crawls: { crawls: [waiting] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.searches).toMatchObject({ running: 1 });
+    // A list stuck before queuing any company has stopped after 15 minutes, as the API says.
+    const stuck = {
+      status: 'running',
+      kind: 'list',
+      createdAt: ago(30 * 60_000),
+      updatedAt: ago(30 * 60_000),
+    };
+    expect(
+      overview({ crawls: { crawls: [stuck] } }, 'free', undefined, NOW).searches,
+    ).toMatchObject({
+      running: 0,
+    });
+  });
+
+  it('knows a résumé still being read from none, and an unusable one', () => {
+    const reading = overview(
+      { documents: { documents: [{ isDefault: true, status: 'processing' }] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(reading.resumes).toMatchObject({
+      count: 1,
+      defaultReady: false,
+      defaultBeingRead: true,
+    });
+    expect(steps(reading)).toEqual([]);
+    const failed = overview(
+      { documents: { documents: [{ isDefault: true, status: 'failed' }] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(steps(failed)).toEqual(['The default résumé couldn’t be read: upload it again.']);
+  });
+
+  it('asks for a default, not an upload, when there are résumés but none is the default', () => {
+    const view = overview(
+      { documents: { documents: [{ isDefault: false, status: 'processing' }] } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(steps(view)).toEqual(['Choose which résumé is the default.']);
+    expect(steps(overview({ documents: { documents: [] } }, 'free', undefined, NOW))).toEqual([
+      'Upload a résumé.',
+    ]);
+  });
+
+  it('says the stage counts are the newest 50’s when there are more', () => {
+    const view = overview(
+      { applications: { jobs: [{ status: 'applied' }], nextCursor: 'c' } },
+      'free',
+      undefined,
+      NOW,
+    );
+    expect(view.applications).toMatchObject({ more: true, byStageOfNewest: true });
+  });
+
+  it('gives no link, never a failure, for a site that isn’t an address', () => {
+    expect(pageUrl('dev.jobdeputy.com', 'matches')).toBeUndefined();
+    expect(pageUrl('https://dev.jobdeputy.com', 'matches')).toBe(
+      'https://dev.jobdeputy.com/matches',
     );
   });
 });

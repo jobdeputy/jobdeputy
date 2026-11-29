@@ -1114,6 +1114,13 @@ export class CellStack extends Stack {
             .map((client) => client.userPoolClientId)
             .join(','),
           MCP_RESOURCE: mcpResource,
+          // #122 get_overview: the person's searches (GET /me/crawls). The searches API also
+          // names the sources and AI-keys tables; the MCP server reads neither (no grant here).
+          CRAWLS_TABLE_NAME: crawlsTable.tableName,
+          SOURCES_TABLE_NAME: sourcesTable.tableName,
+          AI_KEYS_TABLE_NAME: aiKeysTable.tableName,
+          // Links to the app's pages in tool answers (none where the stack has no site).
+          ...(props.siteOrigin ? { SITE_URL: props.siteOrigin } : {}),
           USER_POOL_ID: auth.userPool.userPoolId,
           CELL: props.cell,
           VOLUNTARY_KMS_KEY_ARN: cellKeyArn,
@@ -1132,6 +1139,7 @@ export class CellStack extends Stack {
       usageTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
       jobsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:BatchGetItem');
       documentsTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');
+      crawlsTable.grant(mcpApi.fn, 'dynamodb:Query');
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['ssm:GetParameter'],

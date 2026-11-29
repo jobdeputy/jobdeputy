@@ -1,6 +1,18 @@
-import { crawlsCompanies, githubListFromUrl, STALE_LIST_MS } from '@jobdeputy/shared/lists';
+import { type CrawlWork, isCrawling, isReading, workDeadline } from '@jobdeputy/shared/crawl-work';
+import { githubListFromUrl } from '@jobdeputy/shared/lists';
+
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
+
+// #122: the "still at work" rule, shared with the MCP server's overview.
+export {
+  isCrawling,
+  isReading,
+  LIST_STALLED_MS,
+  SCORING_START_MS,
+  STALLED_MS,
+  workDeadline,
+} from '@jobdeputy/shared/crawl-work';
 
 /**
  * A crawl as the API shows it (apps/api/src/crawls.ts `crawlView`, the parts the screens use): the
@@ -51,75 +63,7 @@ export interface CrawlList {
 /** How often a crawl at work is asked about again. */
 export const CRAWL_CHECK_EVERY_MS = 3000;
 
-/**
- * How long after a crawl ends its AI scoring may take to start (a separate worker, through a
- * queue: seconds, normally). Past it, a crawl with no scoring is taken as done, so the page never
- * waits forever on a scoring that was never queued.
- */
-export const SCORING_START_MS = 5 * 60 * 1000;
-
-/**
- * How long a crawl may stay at one stage before the page takes it as stalled: reading (the API
- * ends a crawl this old, STALE_CRAWL_MS, when the next link is sent) or scoring (6 model calls at
- * most, each with its own timeout).
- */
-export const STALLED_MS = 15 * 60 * 1000;
-
-/**
- * #50: how long a list run may go without moving on (a company queued, started, or ended) once it
- * crawls its companies: the API's own limit, shared.
- */
-export const LIST_STALLED_MS = STALE_LIST_MS;
-
-type Followed = Pick<
-  Crawl,
-  | 'status'
-  | 'relevance'
-  | 'aiSource'
-  | 'stats'
-  | 'createdAt'
-  | 'startedAt'
-  | 'finishedAt'
-  | 'kind'
-  | 'list'
-  | 'updatedAt'
->;
-
-/** Whether the deputy is still reading the link. */
-export function isReading(crawl: Pick<Crawl, 'status'>): boolean {
-  return crawl.status === 'queued' || crawl.status === 'running';
-}
-
-/**
- * When the deputy's current stage stops counting as work (epoch ms): reading from when the crawl
- * started; scoring, or waiting for it to start, from when the crawl ended. Null once it is done.
- * The AI scores a crawl's jobs in a separate step after the crawl succeeds, only when it used AI
- * and kept some jobs, so a crawl like that with no scoring yet is still at work.
- */
-export function workDeadline(crawl: Followed): number | null {
-  if (isReading(crawl)) {
-    // A list run is stalled as the API sees it: crawling its companies, once it stops moving on;
-    // before that, 15 minutes from when it was sent.
-    if (crawlsCompanies(crawl)) {
-      return Date.parse(crawl.updatedAt ?? crawl.createdAt) + LIST_STALLED_MS;
-    }
-    if (crawl.kind === 'list') return Date.parse(crawl.createdAt) + STALLED_MS;
-    return Date.parse(crawl.startedAt ?? crawl.createdAt) + STALLED_MS;
-  }
-  if (crawl.status !== 'succeeded') return null;
-  const ended = Date.parse(crawl.finishedAt ?? '');
-  if (crawl.relevance) return crawl.relevance.status === 'running' ? ended + STALLED_MS : null;
-  const scores = crawl.aiSource !== undefined && crawl.aiSource !== 'none';
-  const kept = (crawl.stats?.jobsRelevant ?? 0) > 0;
-  return scores && kept ? ended + SCORING_START_MS : null;
-}
-
-/** Whether the deputy is still at work on it: reading the link, or scoring what it found. */
-export function isCrawling(crawl: Followed, now = Date.now()): boolean {
-  const deadline = workDeadline(crawl);
-  // An unreadable date (an old item) never holds the page: NaN compares false.
-  return deadline !== null && now < deadline;
-}
+type Followed = CrawlWork;
 
 /** At work too long without moving on: shown as stalled, not as done. */
 export function isStalled(crawl: Followed, now = Date.now()): boolean {

@@ -88,6 +88,7 @@ describe('the MCP server (#122, deployed)', () => {
 
     const list = await mcp(alice.accessToken, 'tools/list');
     expect(list.body.result.tools.map((t: { name: string }) => t.name).sort()).toEqual([
+      'get_overview',
       'get_profile',
       'list_applications',
       'list_matches',
@@ -122,5 +123,15 @@ describe('the MCP server (#122, deployed)', () => {
     expect(mine.status).toBe(200);
     expect(await call('get_profile')).toMatchObject({ version: 1, firstName: 'Ada' });
     expect((await call('list_resumes')).documents).toEqual([]);
+    // #122: where Alice stands, from the same reads (a new account: nothing yet, next steps).
+    const view = await call('get_overview');
+    expect(view).toMatchObject({
+      plan: 'Free',
+      resumes: { count: 0, defaultReady: false },
+      matches: { count: 0 },
+      applications: { count: 0 },
+      searches: { running: 0 },
+    });
+    expect(view.nextSteps.length).toBeGreaterThan(0);
   });
 });

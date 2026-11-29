@@ -10,6 +10,7 @@
     "./auth": "./src/auth.ts",
     "./cover-letter": "./src/cover-letter.ts",
     "./crawl": "./src/crawl.ts",
+    "./crawl-work": "./src/crawl-work.ts",
     "./documents": "./src/documents.ts",
     "./extension": "./src/extension.ts",
     "./job-id": "./src/job-id.ts",

@@ -481,6 +481,16 @@ describe('least privilege (T04)', () => {
       'ssm:GetParameter',
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
+    // Never the person's own AI keys (BYOT): no statement on that table (#122 get_overview).
+    const policies = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([id]) =>
+      id.startsWith('McpApi'),
+    );
+    const aiKeys = Object.keys(t.findResources('AWS::DynamoDB::Table')).find((id) =>
+      id.startsWith('AiKeysTable'),
+    );
+    expect(aiKeys).toBeDefined();
+    expect(policies.length).toBeGreaterThan(0);
+    expect(JSON.stringify(policies)).not.toContain(aiKeys);
   });
 
   it('gives each function only the DynamoDB calls it makes', () => {

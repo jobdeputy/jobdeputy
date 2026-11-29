@@ -1,4 +1,5 @@
 import { createLogger, type HttpResponse, json } from '@jobdeputy/shared';
+import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -18,8 +19,10 @@ import type {
   Context,
 } from 'aws-lambda';
 import { z } from 'zod';
+import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import * as jobs from './jobs.js';
+import { type OverviewReads, overview, type Page, pageUrl } from './mcp-overview.js';
 import * as profile from './profile.js';
 
 const logger = createLogger('api-mcp');
@@ -44,6 +47,9 @@ export interface McpDeps {
   profile: ApiRoute;
   jobs: ApiRoute;
   documents: ApiRoute;
+  crawls: ApiRoute;
+  /** The web app's origin, for links to its pages (none where the stack has no site). */
+  site?: string;
   /** Milliseconds now (a tool call's duration in its audit line). */
   now: () => number;
 }
@@ -53,7 +59,10 @@ const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 
 const INSTRUCTIONS =
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
-  'These tools read the signed-in person’s own JobDeputy data only. Nothing here applies to a job.';
+  'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
+  'These tools read the signed-in person’s own JobDeputy data only; nothing here applies to a job. ' +
+  'Pass on the JobDeputy links answers give as clickable links. ' +
+  'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
 /**
  * #122 (decision 0023): JobDeputy as a remote MCP server (Streamable HTTP, stateless: a new
@@ -220,6 +229,7 @@ function toolsFor(
     api: ApiRoute,
     routeKey: string,
     query?: Record<string, string>,
+    page?: Page,
   ): Promise<CallToolResult> => {
     calls += 1;
     const started = deps.now();
@@ -229,7 +239,14 @@ function toolsFor(
       outcome = String(res.statusCode);
       if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
       if (res.statusCode >= 200 && res.statusCode < 300) {
-        return { content: [{ type: 'text', text: res.body }] };
+        // Where it lives in the app, for the person to open.
+        const link = page ? pageUrl(deps.site, page) : undefined;
+        return {
+          content: [
+            { type: 'text', text: res.body },
+            ...(link ? [{ type: 'text' as const, text: `Open in JobDeputy: ${link}` }] : []),
+          ],
+        };
       }
       // The caller's own problem (a bad cursor, say): its safe problem details.
       return { isError: true, content: [{ type: 'text', text: res.body }] };
@@ -252,7 +269,7 @@ function toolsFor(
         'The person’s JobDeputy profile: name, contact details, links, skills, languages, experience and education.',
       annotations: readOnly,
     },
-    () => call('get_profile', deps.profile, 'GET /me/profile'),
+    () => call('get_profile', deps.profile, 'GET /me/profile', undefined, 'profile'),
   );
   server.registerTool(
     'list_matches',
@@ -262,7 +279,7 @@ function toolsFor(
         'Jobs JobDeputy found that fit the person, the best few per company, with each job’s match score and stage.',
       annotations: readOnly,
     },
-    () => call('list_matches', deps.jobs, 'GET /me/matches'),
+    () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
   );
   server.registerTool(
     'list_applications',
@@ -279,6 +296,7 @@ function toolsFor(
         deps.jobs,
         'GET /me/applications',
         cursor !== undefined ? { cursor } : undefined,
+        'applications',
       ),
   );
   server.registerTool(
@@ -289,7 +307,68 @@ function toolsFor(
         'The person’s uploaded résumés (title, status, which one is the default), newest first. No file contents.',
       annotations: readOnly,
     },
-    () => call('list_resumes', deps.documents, 'GET /me/documents'),
+    () => call('list_resumes', deps.documents, 'GET /me/documents', undefined, 'resumes'),
+  );
+  server.registerTool(
+    'get_overview',
+    {
+      title: 'Where you stand',
+      description:
+        'Start here. The person’s JobDeputy at a glance: plan, what the profile is missing, résumés, how many matches, applications by stage, searches running, suggested next steps, and links to each page in the app.',
+      annotations: readOnly,
+    },
+    async (): Promise<CallToolResult> => {
+      calls += 1;
+      const started = deps.now();
+      let outcome = 'error';
+      try {
+        // Each read as the app's own route; one that can't be read is said, never a guess.
+        const unread: string[] = [];
+        const read = async (api: ApiRoute, routeKey: string, query?: Record<string, string>) => {
+          const res = await api(apiEvent(routeKey, asMcp, requestId, query));
+          if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
+          if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(res.body);
+          unread.push(`${routeKey} ${res.statusCode}`);
+          return undefined;
+        };
+        const [p, m, a, d, c] = await Promise.all([
+          read(deps.profile, 'GET /me/profile'),
+          read(deps.jobs, 'GET /me/matches'),
+          read(deps.jobs, 'GET /me/applications', { limit: '50' }),
+          read(deps.documents, 'GET /me/documents'),
+          read(deps.crawls, 'GET /me/crawls', { limit: '10' }),
+        ]);
+        const reads: OverviewReads = {
+          profile: p,
+          matches: m,
+          applications: a,
+          documents: d,
+          crawls: c,
+        };
+        // The plan by the one rule every route uses (callerFromEvent).
+        const tier = groupsFromClaim(claims['cognito:groups']).includes(PREMIUM_GROUP)
+          ? 'premium'
+          : 'free';
+        // The audit says which reads weren't there (routes and statuses only, never values).
+        outcome = unread.length > 0 ? `200 partial: ${unread.join(', ')}` : '200';
+        return {
+          content: [
+            { type: 'text', text: JSON.stringify(overview(reads, tier, deps.site, deps.now())) },
+          ],
+        };
+      } catch (error) {
+        fault = true;
+        logger.error('MCP tool failed', { tool: 'get_overview', error: error as Error });
+        return { isError: true, content: [{ type: 'text', text: 'Internal error' }] };
+      } finally {
+        logger.info('MCP tool call', {
+          userId,
+          tool: 'get_overview',
+          outcome,
+          ms: deps.now() - started,
+        });
+      }
+    },
   );
   return { server, faulted: () => fault, called: () => calls };
 }
@@ -338,6 +417,7 @@ function defaultDeps(): McpDeps {
   const profileDeps = profile.defaultDeps();
   const jobsDeps = jobs.defaultDeps();
   const documentsDeps = documents.defaultDeps();
+  const crawlsDeps = crawls.defaultDeps();
   return {
     verify: async (token) => {
       try {
@@ -353,6 +433,8 @@ function defaultDeps(): McpDeps {
     profile: (event) => profile.route(event, profileDeps),
     jobs: (event) => jobs.route(event, jobsDeps),
     documents: (event) => documents.route(event, documentsDeps),
+    crawls: (event) => crawls.route(event, crawlsDeps),
+    ...(process.env.SITE_URL ? { site: process.env.SITE_URL } : {}),
     now: () => Date.now(),
   };
 }
