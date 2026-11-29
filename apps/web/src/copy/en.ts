@@ -995,7 +995,11 @@ export const en = {
       },
     },
   },
-  /** #197: the AI model page (the round 7 prototype's ai-preview: Settings, AI & credits). */
+  /**
+   * #197: the AI model page (the round 7 prototype's ai-preview: Settings, AI & credits). #122:
+   * the MCP server's get_ai_key_link quotes its labels in its steps ("Keys you own", "Add key",
+   * "Ready", "Your AI model"; apps/api/src/mcp.ts): change them there too.
+   */
   aiPage: {
     eyebrow: 'Settings',
     title: 'What runs your AI.',
