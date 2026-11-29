@@ -618,11 +618,13 @@ describe('a row opens its job (#121 slice 7)', () => {
     expect(await screen.findByRole('dialog', { name: BACKEND })).toBeTruthy();
   });
 
-  it('just shows Applications for a link to a job not among them', async () => {
+  it('just shows Applications for a link to a job not among them, at its own address', async () => {
     const { api } = await setUp([BACKEND]);
     window.history.replaceState(null, '', '/applications/not-one-of-them');
     renderPage(api);
     await screen.findByRole('button', { name: BACKEND });
     expect(screen.queryByRole('dialog')).toBeNull();
+    // Not left naming it: a later read (More applications) never opens it unasked.
+    await waitFor(() => expect(window.location.pathname).toBe('/applications'));
   });
 });

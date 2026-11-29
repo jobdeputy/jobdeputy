@@ -92,6 +92,14 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
   useEffect(() => {
     if (closed.current !== openId) closed.current = null;
   }, [openId]);
+  // The address names a job not among the rows read (it left Applications elsewhere, or a link
+  // to an older one): Applications' own address again, so the job never opens later unasked
+  // (More applications) and Back never returns to it.
+  const left = openId !== null && rows !== undefined && !open;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs when the job is found missing; `close` reads the address as it is then.
+  useEffect(() => {
+    if (left) close();
+  }, [left, openId]);
   /** A row: opens its job, at its own address, over Applications. */
   function show(job: JobSummary) {
     closed.current = null;
@@ -262,7 +270,9 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
       aria-labelledby="applications-list-title"
       className="grid gap-5"
       onFocus={(event) => {
-        lastFocused.current = event.target;
+        // Only focus in the page itself: focus in the job's pane (a portal, its events still
+        // reach here) is the pane's, and `focusAfterClose` places it once it goes.
+        if (event.currentTarget.contains(event.target)) lastFocused.current = event.target;
       }}
     >
       <h2
@@ -365,13 +375,7 @@ export function ApplicationsList({ pageSize }: { pageSize?: number | undefined }
             summary={shown}
             onClose={close}
             back={copy.jobsPage.preview.backApplications}
-            apply={
-              shown.appliedAt ? (
-                <p className="m-0 text-sm font-[650] text-ink-soft">
-                  {fill(text.appliedOn, { date: dayHere(shown.appliedAt) ?? '' })}
-                </p>
-              ) : undefined
-            }
+            apply={<AppliedOn job={shown} />}
             match={<ResumeMatch job={shown} />}
             footer={<RunsLeft job={shown} />}
             actions={
@@ -452,6 +456,15 @@ function columnsFor(
       ),
     },
   ];
+}
+
+/** #121: an open job's header in Applications: when it was applied (nothing if not known). */
+function AppliedOn({ job }: { job: JobSummary }) {
+  const day = dayHere(job.appliedAt);
+  if (!day) return null;
+  return (
+    <p className="m-0 text-sm font-[650] text-ink-soft">{fill(text.appliedOn, { date: day })}</p>
+  );
 }
 
 /** How long the status line stays empty before new words (long enough to count as a change). */
