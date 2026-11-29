@@ -593,6 +593,7 @@ export async function route(event: Event, base: CrawlsDeps): Promise<HttpRespons
       if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
       const input = createCrawlInput.safeParse(body);
       if (!input.success) return validationProblem(input.error, requestId);
+      // Only the web app's tokens reach this route (not in EXTENSION_API_ROUTES).
       return startCrawl(caller, input.data, 'web', deps, requestId);
     }
     case 'GET /me/crawls': {

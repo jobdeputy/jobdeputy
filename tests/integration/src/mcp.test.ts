@@ -267,7 +267,10 @@ describe('the MCP server (#122, deployed)', () => {
       url: new URL('test-site/jobs?page=53', testSite).href,
     });
     expect(inherited.isError, inherited.content?.[0]?.text).toBeFalsy();
-    expect(JSON.parse(inherited.content[0].text)).toMatchObject({ aiSource: 'stub' });
+    const second = JSON.parse(inherited.content[0].text);
+    expect(second).toMatchObject({ aiSource: 'stub' });
+    // Ended before the account is deleted (afterAll), so no work runs for a deleted account.
+    await ended(second.crawlId);
 
     // Alice has no key: naming one is refused, starting nothing.
     const refused = await find(alice.accessToken, {
@@ -276,5 +279,5 @@ describe('the MCP server (#122, deployed)', () => {
     });
     expect(refused.isError).toBe(true);
     expect(JSON.parse(refused.content[0].text).code).toBe('ai-key-not-usable');
-  }, 240_000);
+  }, 480_000);
 });

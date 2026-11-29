@@ -289,8 +289,18 @@ function toolsFor(
           ],
         };
       }
-      // The caller's own problem (a bad cursor, say): its safe problem details.
-      return { isError: true, content: [{ type: 'text', text: res.body }] };
+      // The caller's own problem (a bad cursor, say): its safe problem details, and when to try
+      // again where the app says (a 429's Retry-After: the assistant can't read the header).
+      const retryAfter = res.headers?.['retry-after'];
+      return {
+        isError: true,
+        content: [
+          { type: 'text', text: res.body },
+          ...(retryAfter
+            ? [{ type: 'text' as const, text: `Try again in ${retryAfter} seconds.` }]
+            : []),
+        ],
+      };
     } catch (error) {
       fault = true;
       logger.error('MCP tool failed', { tool, error: error as Error });

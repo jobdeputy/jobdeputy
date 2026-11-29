@@ -658,6 +658,22 @@ describe('find_jobs (#122 write tools)', () => {
     );
     expect(body.result.isError).toBe(true);
     expect(JSON.parse(body.result.content[0].text).code).toBe('ai-key-not-usable');
+    expect(body.result.content).toHaveLength(1);
+  });
+
+  it('says when to try again where the app does (a 429’s Retry-After)', async () => {
+    const busy = {
+      statusCode: 429,
+      headers: { 'retry-after': '60' },
+      body: JSON.stringify({ code: 'too-many-active-crawls' }),
+    };
+    const { d } = deps({ startCrawl: vi.fn(async () => busy) });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: URL_ },
+    });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.content[1].text).toBe('Try again in 60 seconds.');
   });
 
   it('refuses a token the routes wouldn’t take, before starting anything', async () => {
