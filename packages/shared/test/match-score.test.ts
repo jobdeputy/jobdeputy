@@ -285,6 +285,13 @@ describe('TermIndex.matches (#170)', () => {
     ],
     ["Master's degree", 'Master of Business Administration'],
     ['MBA', 'MBA\nFinance'],
+    ['MBA or equivalent', 'MBA\nFinance'],
+    ["Master's degree or MBA", 'MBA\nFinance'],
+    ["Master's degree or MBA", 'Master of Science in Physics'],
+    ["Master's degree in Computer Science", 'MS Computer Science'],
+    ["Master's degree in Computer Science", 'MS, Computer Science'],
+    ["Master's degree in Computer Science", 'MS / Computer Science'],
+    ["Bachelor's degree in Economics", 'BA Economics'],
   ])('finds the degree %s in the education entry %j', (term, entry) => {
     expect(educated('', entry).matches(degree(term))).toBe(true);
   });
@@ -294,6 +301,7 @@ describe('TermIndex.matches (#170)', () => {
     ["Master's degree in Computer Science", 'Master of Business Administration'],
     ['PhD', 'Master of Science in Physics'],
     ['MBA', 'M.S. in Physics'],
+    ['MBA or equivalent', 'M.S. in Physics'],
     ["Bachelor's degree in Computer Science and Engineering", 'Bachelor of Science in Biology'],
     ['a degree in Physics', 'Physics'],
   ])('does not find the degree %s in the education entry %j', (term, entry) => {

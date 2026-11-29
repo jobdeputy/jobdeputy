@@ -303,12 +303,12 @@ const DEGREE_LEVEL: ReadonlyMap<string, number> = new Map([
 const NAMED_DEGREES: ReadonlySet<string> = new Set(['=mba']);
 /**
  * Two-letter degrees that are also ordinary words ("MS Office", "MA" for Massachusetts), so not
- * aliases: in an education entry, a degree as "MS in Physics", "B.A. of Arts", or alone on its
- * line (the entry's degree).
+ * aliases: in an education entry, a degree as "MS in Physics", "B.A. of Arts", or at the start of
+ * a line ("MS", "MS Computer Science", "BA, Economics": the entry's degree).
  */
 const SHORT_DEGREE_IN_ENTRY: [RegExp, number][] = [
-  [/\bB\.?[AS]\.?(?=\s+(?:in|of)\s)|^[ \t]*B\.?[AS]\.?[ \t]*$/m, 1],
-  [/\bM\.?[AS]\.?(?=\s+(?:in|of)\s)|^[ \t]*M\.?[AS]\.?[ \t]*$/m, 2],
+  [/\bB\.?[AS]\.?(?=\s+(?:in|of)\s)|^[ \t]*B\.?[AS]\.?(?=[ \t,/]|$)/m, 1],
+  [/\bM\.?[AS]\.?(?=\s+(?:in|of)\s)|^[ \t]*M\.?[AS]\.?(?=[ \t,/]|$)/m, 2],
 ];
 /** In a degree keyword, "BS/MS" names the degrees, whatever follows them. */
 const SHORT_DEGREE_IN_KEYWORD: [RegExp, number][] = [
@@ -397,11 +397,13 @@ export class TermIndex {
   }
 
   private hasDegree(term: string): boolean {
-    const tokens = normalisedTokens(term);
-    if (tokens.some((t) => NAMED_DEGREES.has(t))) {
-      return this.educationEntries().some((entry) => entry.index.has(term));
-    }
+    const all = normalisedTokens(term);
+    const named = all.filter((t) => NAMED_DEGREES.has(t));
+    if (named.some((t) => this.educationEntries().some((e) => e.index.tokensHave(t)))) return true;
+    // "Master's degree or MBA": any master's meets the rest; "MBA or equivalent" needs the MBA.
+    const tokens = all.filter((t) => !NAMED_DEGREES.has(t));
     const levels = degreeLevels(tokens, term, SHORT_DEGREE_IN_KEYWORD);
+    if (named.length > 0 && levels.length === 0) return false;
     const fields = degreeFields(term);
     if (levels.length === 0 && fields.length === 0) return false;
     // With no level, "a degree in Physics" needs any degree, in that field.
@@ -411,6 +413,11 @@ export class TermIndex {
         entry.level >= needed &&
         (fields.length === 0 || fields.some((field) => entry.index.has(field))),
     );
+  }
+
+  /** Whether the text has this normalised token (an alias's canonical one, "=mba"). */
+  tokensHave(token: string): boolean {
+    return this.tokens.includes(token);
   }
 
   private educationEntries(): EducationEntry[] {
