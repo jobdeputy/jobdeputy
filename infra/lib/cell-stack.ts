@@ -865,6 +865,10 @@ export class CellStack extends Stack {
       autoDeploy: true,
       throttle: isProd ? { rateLimit: 50, burstLimit: 100 } : { rateLimit: 5, burstLimit: 10 },
     });
+    // #122: the MCP server's URL: its resource server's identifier, what its metadata advertises,
+    // and what the web app's Connect page shows, from one value so they never differ (Cognito
+    // matches `resource` exactly).
+    const mcpUrl = `${stage.url}${MCP_PATH.slice(1)}`;
 
     // What the web app needs from this cell, read by the web stack at deploy time (#14, #33):
     // its /config.json (sign-in IDs and the API's address) and the origins its CSP lets it call
@@ -893,6 +897,11 @@ export class CellStack extends Stack {
           // #54 PR D: the extensions the web app may hand a job to (Auto apply): the ones this
           // cell trusts, and only where it has the extension's sign-in.
           ...(auth.extension ? { extensionIds: [...trustedExtensionIds] } : {}),
+          // #122: the Connect page's two values for an assistant: the MCP server and its public
+          // OAuth client (PKCE, no secret), where the cell has one.
+          ...(auth.mcpClient
+            ? { mcp: { url: mcpUrl, clientId: auth.mcpClient.userPoolClientId } }
+            : {}),
         }),
       });
       new StringParameter(this, 'WebConnectSrc', {
@@ -1118,9 +1127,7 @@ export class CellStack extends Stack {
     // writes alone are granted below. Of the AI-keys table, a key's status only; no KMS
     // (self-identification answers and keys are never read).
     if (auth.mcpClient) {
-      // The server's URL: its resource server's identifier and what its metadata advertises,
-      // from one value so the two never differ (Cognito matches `resource` exactly).
-      const mcpResource = `${stage.url}${MCP_PATH.slice(1)}`;
+      const mcpResource = mcpUrl;
       const mcpApi = new AppFunction(this, 'McpApi', {
         entry: 'apps/api/src/mcp.ts',
         timeout: Duration.seconds(15),

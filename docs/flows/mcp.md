@@ -101,6 +101,10 @@ Read-only, through the app's own routes: `get_search` (a search's progress, what
 
 A key is never typed into the assistant. `get_ai_key_link` answers with a link to the AI model page (`/settings/ai`) and the steps; the person adds the key there (saved encrypted, its consent given), and from then on `find_jobs` and `start_tailoring` use it when it is their setting. The server's instructions tell the assistant never to ask for a key. `get_overview`'s links include the page (`links.ai`).
 
+## Connecting (#122)
+
+The web app's Connect page (`/settings/connect`) shows a person how to add JobDeputy to their assistant. Its two values come from `/config.json` `mcp` (shared stacks, written by the cell from the same URL the server's resource server is named by): the server's address and the MCP client's ID (a public client, PKCE, no secret; Cognito registers no clients itself, so Claude's custom connector takes it under Advanced settings). Claude Code takes one command with both and the fixed callback port.
+
 ## Stored
 
 Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `start_tailoring` only what the Tailor button writes (the queued version, the company's lock and the month's count, `tailoring.requested` with `client` `mcp`).

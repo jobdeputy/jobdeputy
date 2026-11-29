@@ -13,6 +13,25 @@ export interface Config {
   readonly authDomain?: string;
   /** #54 PR D: the browser extensions this cell trusts, which Auto apply may hand a job to. */
   readonly extensionIds?: readonly string[];
+  /** #122: the MCP server and its public OAuth client, for the Connect page (shared stacks). */
+  readonly mcp?: McpConnect;
+}
+
+/** What an assistant is given to connect to JobDeputy (#122): the server, and the client ID. */
+export interface McpConnect {
+  readonly url: string;
+  readonly clientId: string;
+}
+
+/**
+ * The Connect page's values: the cell's from /config.json, or none where it has no MCP server. The
+ * test build (`--mode e2e`, no config) shows example ones, so its screens show the page in full.
+ */
+export async function readMcpConnect(): Promise<McpConnect | null> {
+  if (import.meta.env.MODE === 'e2e') {
+    return { url: 'https://api.jobdeputy.example/mcp', clientId: 'example-client-id' };
+  }
+  return (await readConfig())?.mcp ?? null;
 }
 
 const CONFIG_URL = '/config.json';
@@ -45,12 +64,27 @@ export async function readConfig(): Promise<Config | null> {
             ),
           }
         : {}),
+      ...(mcpOf(config.mcp) ?? {}),
     };
   }
   // The deploy writes the config whole, so anything else is not ours: the app's own page means
   // there is none here; another answer came from something on the way.
   if (body.includes(APP_PAGE_MARK)) return null;
   throw new AuthError('offline');
+}
+
+/** #122: the config's MCP values, only when whole: an https address and a client ID. */
+function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
+  const { url, clientId } = (value ?? {}) as { url?: unknown; clientId?: unknown };
+  // Both go into a command a person runs in their terminal (Claude Code): a Cognito client ID
+  // (letters and digits) and an https address with nothing a shell would read.
+  if (typeof url !== 'string' || typeof clientId !== 'string') return undefined;
+  if (!/^[A-Za-z0-9]{1,128}$/.test(clientId) || !/^[A-Za-z0-9.:/_-]+$/.test(url)) return undefined;
+  try {
+    return new URL(url).protocol === 'https:' ? { mcp: { url, clientId } } : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 function parseJson(text: string): unknown {

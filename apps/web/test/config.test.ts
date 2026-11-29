@@ -1,0 +1,43 @@
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { readConfig } from '../src/lib/config.ts';
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** /config.json answering `body`. */
+function serving(body: unknown) {
+  vi.stubGlobal(
+    'fetch',
+    vi.fn(async () => new Response(JSON.stringify(body), { status: 200 })),
+  );
+}
+
+const BASE = { userPoolId: 'pool', userPoolClientId: 'web-client' };
+
+describe('the site’s config: its MCP values (#122)', () => {
+  it('keeps the MCP server and its client ID, for the Connect page', async () => {
+    serving({ ...BASE, mcp: { url: 'https://api.example/mcp', clientId: 'mcpclient1' } });
+    expect((await readConfig())?.mcp).toEqual({
+      url: 'https://api.example/mcp',
+      clientId: 'mcpclient1',
+    });
+  });
+
+  it('drops MCP values that aren’t whole, or not over https', async () => {
+    for (const mcp of [
+      // A valid client ID, so these reach the address checks.
+      { url: 'http://api.example/mcp', clientId: 'mcpclient' },
+      { url: 'not a url', clientId: 'mcpclient' },
+      { url: 'https://api.example/mcp' },
+      { url: 'https://api.example/mcp', clientId: '' },
+      // Nothing a shell would read, in a command people paste into their terminal.
+      { url: 'https://api.example/mcp', clientId: 'abc; rm -rf ~' },
+      { url: 'https://api.example/mcp?a=1&b=2', clientId: 'mcpclient' },
+      'https://api.example/mcp',
+    ]) {
+      serving({ ...BASE, mcp });
+      expect((await readConfig())?.mcp, JSON.stringify(mcp)).toBeUndefined();
+    }
+  });
+});
