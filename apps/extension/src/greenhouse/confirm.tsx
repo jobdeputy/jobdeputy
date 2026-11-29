@@ -69,6 +69,11 @@ export function ConfirmPanel({
   const [answersShown, setAnswersShown] = useState(false);
   const [busy, setBusy] = useState(false);
   const [application, setApplication] = useState<Application | null>(null);
+  // Both parts put away (Not now, then Don't save or a save): the panel closes.
+  const state0 = application?.state;
+  useEffect(() => {
+    if (markHidden && state0 === 'ask' && !answersShown) setShown(false);
+  }, [markHidden, state0, answersShown]);
   /** The last step that failed, to try again: the read, or the record. */
   const [failedStep, setFailedStep] = useState<'read' | 'record'>('read');
 
@@ -179,7 +184,13 @@ export function ConfirmPanel({
           {text.retry}
         </button>
       )}
-      {answers && <NewAnswersSection {...answers} onShown={setAnswersShown} />}
+      {answers && (
+        <NewAnswersSection
+          {...answers}
+          muted={state === 'signed-out' || state === 'offline'}
+          onShown={setAnswersShown}
+        />
+      )}
     </section>
   );
 }

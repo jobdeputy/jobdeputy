@@ -24,6 +24,8 @@ export type SaveAnswersResult =
   | { state: 'saved'; saved: number; left?: number }
   | { state: 'full' }
   | { state: 'expired' }
+  /** The API kept none of them as they are (trying again can't change that). */
+  | { state: 'rejected' }
   | { state: 'signed-out' | 'offline' | 'failed' };
 
 /** A form's answers wait this long for its confirmation page (a slow submit, a second try). */
@@ -60,6 +62,20 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
         if (typeof kept?.at !== 'number' || deps.now() - kept.at > PENDING_MS) {
           await deps.store.remove(key).catch(() => undefined);
         }
+      }
+      // Ones the deputy filled from the person's saved answers aren't theirs to keep here: only
+      // what isn't saved yet waits (what is, read now; if that can't be read, the confirmation
+      // page's read leaves them out).
+      const saved = await deps.api.get<unknown>('/me/questions').catch(() => null);
+      const entries = saved?.ok ? (saved.body as { entries?: unknown } | null)?.entries : null;
+      if (Array.isArray(entries)) {
+        const known = new Set(
+          entries.flatMap((entry) => {
+            const question = (entry as { question?: unknown } | null)?.question;
+            return typeof question === 'string' ? [questionKey(question)] : [];
+          }),
+        );
+        answers = answers.filter((answer) => !known.has(questionKey(answer.question)));
       }
       try {
         if (answers.length === 0) await deps.store.remove(keyOf(posting));
@@ -129,7 +145,7 @@ export function createNewAnswers(deps: { store: PendingStore; api: Api; now: () 
       await deps.store.remove(keyOf(posting)).catch(() => undefined);
       const saved = answers.length - skipped - full - invalid;
       if (saved === 0 && full > 0) return { state: 'full' };
-      if (saved === 0 && invalid > 0) return { state: 'failed' };
+      if (saved === 0 && invalid > 0) return { state: 'rejected' };
       const left = full + invalid;
       return left > 0 ? { state: 'saved', saved, left } : { state: 'saved', saved };
     },

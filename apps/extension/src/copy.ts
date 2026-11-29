@@ -138,6 +138,7 @@ export const copy = {
     failed: 'Couldn’t save your answers. Try again.',
     expired: 'These answers are no longer kept. Submit a form again to save its answers.',
     readFailed: 'Couldn’t check which of your answers are new. Try again.',
+    rejected: 'JobDeputy couldn’t keep these answers as they are.',
     retry: 'Try again',
   },
 };

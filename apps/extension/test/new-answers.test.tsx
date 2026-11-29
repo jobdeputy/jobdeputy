@@ -276,11 +276,23 @@ describe('what a save says, and Don’t save (#119)', () => {
     expect(
       await screen.findByText('Saved 1 answer to your profile. 1 couldn’t be saved.'),
     ).toBeTruthy();
-    // Done: no question left asking.
-    expect(screen.queryByText('Save 2 new answers to your profile?')).toBeNull();
+    // Done: no question left asking on screen (kept only to name the group for screen readers).
+    expect(screen.getByText('Save 2 new answers to your profile?').className).toBe('sr-only');
     cleanup();
     const forget = vi.fn();
     render(<NewAnswersSection read={async () => ready} save={vi.fn()} forget={forget} />);
+    // A click the page made is ignored.
+    fireEvent.click(await screen.findByRole('button', { name: 'Don’t save' }));
+    expect(forget).not.toHaveBeenCalled();
+    cleanup();
+    render(
+      <NewAnswersSection
+        trusted={() => true}
+        read={async () => ready}
+        save={vi.fn()}
+        forget={forget}
+      />,
+    );
     fireEvent.click(await screen.findByRole('button', { name: 'Don’t save' }));
     expect(forget).toHaveBeenCalledTimes(1);
   });
@@ -305,5 +317,40 @@ describe('what a save says, and Don’t save (#119)', () => {
       saved: 1,
       left: 1,
     });
+  });
+
+  it('keeps only answers not saved yet (never ones filled from saved answers), and says when none could be kept', async () => {
+    const { answers, store, answer } = setup([{ question: 'A?' }]);
+    await answers.keep(posting, [
+      { question: 'A?', answer: 'filled from the saved one' },
+      { question: 'B?', answer: 'typed' },
+    ]);
+    expect(store.get('newAnswers:greenhouse:acme/123')).toMatchObject({
+      answers: [{ question: 'B?', answer: 'typed' }],
+    });
+    answer.mockResolvedValueOnce({
+      ok: true,
+      body: { status: 200, body: { skipped: [], full: [], invalid: ['B?'] } },
+    } as never);
+    expect(await answers.save(posting, ['B?'])).toEqual({ state: 'rejected' });
+  });
+
+  it('closes the panel once both parts are put away', async () => {
+    render(
+      <ConfirmPanel
+        trusted={() => true}
+        read={async () => ({ state: 'ask', title: 'SRE', companyName: 'Acme' })}
+        record={async () => null}
+        answers={{
+          read: async () => ({ state: 'ready', answers: [{ question: 'A?', answer: '1' }] }),
+          save: async () => null,
+          trusted: () => true,
+        }}
+      />,
+    );
+    await screen.findByRole('button', { name: 'Save 1 answer' });
+    fireEvent.click(screen.getByRole('button', { name: 'Not now' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Don’t save' }));
+    expect(await screen.findByRole('button', { name: 'JobDeputy' })).toBeTruthy();
   });
 });

@@ -204,7 +204,9 @@ export default defineContentScript({
       'submit',
       (event) => {
         const form = event.target;
-        // The person's own submit only: a page's script can't make answers wait to be saved.
+        // A submit the browser made (a page's dispatched event is ignored). A page's script can
+        // still submit with `requestSubmit()`: what protects the person is that nothing is saved
+        // without their own click on Save, seeing each answer.
         // Only Greenhouse's own board has a confirmation page to ask on: an embed keeps nothing.
         if (!event.isTrusted || embedded) return;
         if (!(form instanceof HTMLFormElement) || on === null || on.startsWith('confirm:')) return;

@@ -17,6 +17,7 @@ export function NewAnswersSection({
   read,
   save,
   forget,
+  muted = false,
   onShown,
   trusted = (event) => event.nativeEvent.isTrusted,
 }: {
@@ -24,6 +25,8 @@ export function NewAnswersSection({
   save: (questions: string[]) => Promise<SaveAnswersResult | null>;
   /** Don't save: nothing waits any more. */
   forget?: () => void;
+  /** The panel already says why it can't reach JobDeputy: no second message here. */
+  muted?: boolean;
   /** Whether the section is showing (the panel closes on Not now only when it isn't). */
   onShown?: (shown: boolean) => void;
   trusted?: (event: MouseEvent<HTMLButtonElement>) => boolean;
@@ -56,9 +59,12 @@ export function NewAnswersSection({
   }, [read, reading]);
 
   const showing = !hidden && found !== null && found.state !== 'none';
+  // Only answers to save hold the panel open (a failed read doesn't keep Not now from closing it).
+  const offering = showing && found?.state === 'ready';
   // biome-ignore lint/correctness/useExhaustiveDependencies: said only when it changes.
-  useEffect(() => onShown?.(showing), [showing]);
+  useEffect(() => onShown?.(offering), [offering]);
   if (!showing || !found) return null;
+  if (found.state !== 'ready' && muted) return null;
   if (found.state !== 'ready') {
     // Couldn't say which are new: said, with Try again (never dropped without a word).
     return (
@@ -98,7 +104,11 @@ export function NewAnswersSection({
     }
   }
 
-  const done = result?.state === 'saved' || result?.state === 'full' || result?.state === 'expired';
+  const done =
+    result?.state === 'saved' ||
+    result?.state === 'full' ||
+    result?.state === 'expired' ||
+    result?.state === 'rejected';
   const problem = result && !done;
   return (
     <fieldset
@@ -106,11 +116,10 @@ export function NewAnswersSection({
       aria-labelledby={`${id}-title`}
     >
       <div className="grid gap-1">
-        {!done && (
-          <h3 id={`${id}-title`} className="m-0 text-sm font-[650]">
-            {counted(text.title, answers.length)}
-          </h3>
-        )}
+        {/* Kept for screen readers once done (it names the group), shown only while asking. */}
+        <h3 id={`${id}-title`} className={done ? 'sr-only' : 'm-0 text-sm font-[650]'}>
+          {counted(text.title, answers.length)}
+        </h3>
         {!done && <p className="m-0 text-xs text-muted-foreground">{text.why}</p>}
       </div>
       {!done && (
@@ -170,7 +179,9 @@ export function NewAnswersSection({
             type="button"
             className={`${quiet} justify-self-center`}
             disabled={busy}
-            onClick={() => {
+            onClick={(event) => {
+              // The person's own click only (as Save), so the page can't throw them away.
+              if (!trusted(event)) return;
               setHidden(true);
               forget?.();
             }}
