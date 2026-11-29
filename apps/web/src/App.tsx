@@ -16,7 +16,7 @@ import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
-import { rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
+import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
 import {
@@ -30,8 +30,9 @@ import { navigate, usePath } from '@/lib/router.ts';
 /**
  * The app: the public landing page (the story of what the deputy does, and the way in), or, for a
  * signed-in person, their page. The boot ends once it knows which. Back from the secure sign-in
- * page (#111) at `/auth/callback`, it first finishes that sign-in, then goes home; one that did not
- * finish reopens the drawer saying so.
+ * page (#111) at `/auth/callback`, it first finishes that sign-in, then goes to the page asked for
+ * while signed out (#180, a job's link), else home; one that did not finish reopens the drawer
+ * saying so.
  */
 export function App() {
   const session = useAuth();
@@ -84,9 +85,13 @@ export function App() {
         navigate(back ?? '/', { replace: true });
       }
       // #180: opened signed out at a page (a job's link): kept for after the sign-in, before the
-      // landing takes the address to `/`.
-      const asked = window.location.pathname;
-      if (!email && !returning && isAppPage(asked)) rememberReturnTo(asked);
+      // landing takes the address to `/`. Opened at no page, or signed in: anything kept from
+      // before is forgotten, so a later sign-in never lands on an old page.
+      if (!returning) {
+        const { pathname, search, hash } = window.location;
+        if (!email && isAppPage(pathname)) rememberReturnTo(pathname + search + hash);
+        else forgetReturnTo();
+      }
       setUser(email);
     });
     return () => {

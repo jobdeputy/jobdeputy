@@ -4,28 +4,47 @@
  */
 const KEY = 'jobdeputy.return-to';
 
-/** Kept for the tab: the app's own path only (the caller checks it is one of its pages). */
-export function rememberReturnTo(path: string): void {
+/**
+ * Kept for the tab: the app's own address (path, query and fragment; the caller checks its path
+ * is one of its pages).
+ */
+export function rememberReturnTo(address: string): void {
   try {
-    sessionStorage.setItem(KEY, path);
+    sessionStorage.setItem(KEY, address);
   } catch {
     // Storage unavailable: the sign-in lands on Matches.
   }
 }
 
+/** Forgotten: the tab was opened at no page, or signed in (a later sign-in starts afresh). */
+export function forgetReturnTo(): void {
+  try {
+    sessionStorage.removeItem(KEY);
+  } catch {
+    // Storage unavailable: nothing was kept.
+  }
+}
+
 /**
- * The path kept, once (it is forgotten as it is read), if `isAppPage` takes it: never another
- * site's address (no open redirect), nor a path that isn't a page.
+ * The address kept, once (it is forgotten as it is read), if `isAppPage` takes its path: never
+ * another site's address (no open redirect), nor a path that isn't a page.
  */
 export function takeReturnTo(isAppPage: (path: string) => boolean): string | null {
-  let path: string | null = null;
+  let kept: string | null = null;
   try {
-    path = sessionStorage.getItem(KEY);
+    kept = sessionStorage.getItem(KEY);
     sessionStorage.removeItem(KEY);
   } catch {
     return null;
   }
-  // Same-origin paths only: one slash, then the app's own page.
-  if (!path || !path.startsWith('/') || path.startsWith('//') || path.includes('\\')) return null;
-  return isAppPage(path) ? path : null;
+  // Same-origin only: one slash, then the app's own page (read as the browser would).
+  if (!kept || !kept.startsWith('/') || kept.startsWith('//') || kept.includes('\\')) return null;
+  let url: URL;
+  try {
+    url = new URL(kept, window.location.origin);
+  } catch {
+    return null;
+  }
+  if (url.origin !== window.location.origin || !isAppPage(url.pathname)) return null;
+  return url.pathname + url.search + url.hash;
 }

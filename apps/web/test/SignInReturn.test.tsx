@@ -142,18 +142,20 @@ describe('the page asked for while signed out (#180)', () => {
   }
 
   it('keeps a job’s address opened signed out, and the sign-in lands there', async () => {
-    window.history.replaceState(null, '', '/matches/job-1');
+    window.history.replaceState(null, '', '/matches/job-1?from=email#about');
     await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
     // The landing at its own address; the job's kept for the tab.
     await waitFor(() => expect(window.location.pathname).toBe('/'));
-    expect(sessionStorage.getItem('jobdeputy.return-to')).toBe('/matches/job-1');
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toBe('/matches/job-1?from=email#about');
     cleanup();
     returning('?code=fake&state=sign-in');
     await renderApp(fakeAuth([['jobdeputy.fake-auth.pending', 'sign-in']]), {}, undefined, {
       extension: fakeExtension(),
     });
     await waitFor(() => expect(window.location.pathname).toBe('/matches/job-1'));
-    expect(window.location.search).toBe('');
+    // Its query and fragment come back too; the sign-in's code does not.
+    expect(window.location.search).toBe('?from=email');
+    expect(window.location.hash).toBe('#about');
     // Once: the next sign-in lands on Matches.
     expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
   });
@@ -173,7 +175,8 @@ describe('the page asked for while signed out (#180)', () => {
     expect(window.location.pathname).toBe('/');
   });
 
-  it('keeps nothing for a page that isn’t the app’s', async () => {
+  it('keeps nothing for a page that isn’t the app’s, and forgets what was kept before', async () => {
+    sessionStorage.setItem('jobdeputy.return-to', '/matches/job-1');
     window.history.replaceState(null, '', '/nowhere');
     await renderApp(fakeAuth(), {}, undefined, { extension: fakeExtension() });
     await waitFor(() => expect(window.location.pathname).toBe('/'));
