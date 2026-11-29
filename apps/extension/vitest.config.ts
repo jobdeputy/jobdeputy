@@ -5,8 +5,8 @@ export default defineConfig({
     environment: 'happy-dom',
     include: ['test/**/*.test.{ts,tsx}'],
     setupFiles: ['test/setup.ts'],
-    // Generous timeouts (docs/testing.md): the Greenhouse filler waits up to 1.5 s per choice
-    // widget, so a form with several took 5.3–6.3 s under a full parallel `pnpm verify`.
+    // Generous timeouts (docs/testing.md): forms and panels render in real time, several times
+    // slower under a full parallel `pnpm verify` (the react-select test has its own, #144).
     testTimeout: 15_000,
   },
 });
