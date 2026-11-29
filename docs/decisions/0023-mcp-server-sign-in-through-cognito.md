@@ -7,6 +7,7 @@
 ## Context
 
 People should be able to use JobDeputy from their AI assistant (Claude first) as well as from the web app and the extension. Claude connects to remote MCP servers over Streamable HTTP and signs in with OAuth 2.1 and PKCE. It gets a client ID in one of three ways:
+
 - Dynamic Client Registration (RFC 7591);
 - a Client ID Metadata Document;
 - a client ID the person types in (or, for a connector listed in Claude's directory, one Anthropic holds for it).
