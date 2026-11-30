@@ -54,6 +54,11 @@ describe('boardFromUrl', () => {
       'https://apply.workable.com/api/v1/widget/accounts/acme?details=true',
       { ats: 'workable', slug: 'acme' },
     ],
+    ['https://apply.workable.com/api/v3/accounts/acme/jobs', { ats: 'workable', slug: 'acme' }],
+    [
+      'https://apply.workable.com/api/v2/accounts/acme/jobs/a1b2c3d4e5',
+      { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
+    ],
     [
       'https://acme.wd5.myworkdayjobs.com/External',
       { ats: 'workday', host: 'acme.wd5.myworkdayjobs.com', tenant: 'acme', site: 'External' },
@@ -92,6 +97,7 @@ describe('boardFromUrl', () => {
     'https://apply.workable.com/j/A1B2C3D4E5',
     'https://apply.workable.com/',
     'https://www.workable.com/acme',
+    'https://apply.workable.com/favicon.ico',
     'https://acme.wd5.myworkdayjobs.com/',
     'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs',
     'https://evil.example/jobs.lever.co/acme',
@@ -136,6 +142,12 @@ describe('boardFromHtml', () => {
       '<a href="https://www.workable.com/">Powered by Workable</a>' +
       '<a href="https://apply.workable.com/acme/j/A1B2C3D4E5/">Engineer</a>';
     expect(boardFromHtml(html)).toEqual({ ats: 'workable', slug: 'acme' });
+  });
+  it('names no board when a page has a Workable link beside another board (never guessed)', () => {
+    const html =
+      '<a href="https://boards.greenhouse.io/embed/job_board?for=acme">Jobs</a>' +
+      '<a href="https://apply.workable.com/partner/">Partner jobs</a>';
+    expect(boardFromHtml(html)).toBeUndefined();
   });
 
   it('finds an embedded board (entities decoded)', () => {

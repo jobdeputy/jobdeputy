@@ -271,7 +271,7 @@ So the same job is stored once per user, and a re-crawl updates it.
 | `companyKey` | S | yes | Who is hiring, until the shared company list exists ([#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)): `greenhouse:acme`, `lever:acme`, `ashby:acme`, `workable:acme` (#64), `workday:<host>/<site>`, or `site:<domain>`. Lowercase. |
 | `locations` | L | yes, may be empty | `{text, city?, region?, country?}`: `text` as the site wrote it; the parts only when the site gives them; `country` only as an ISO 3166 alpha-2 code. At most 20. Empty when the list only says "3 Locations". |
 | `contentHash` | S | yes | Hash of what the user reads except the description (title, company, places, workplace, type, salary, apply link); a change, or a new `descriptionHash`, means re-score |
-| `companyName` | S | no | As the site wrote it, at most 200 characters. Lever, Ashby, and Workday lists do not give it; the app then shows the board. |
+| `companyName` | S | no | As the site wrote it, at most 200 characters. Lever, Ashby, and Workday lists do not give it, nor a Workable posting read alone (#64); the app then shows the board. |
 | `companyId` | S | no | Resolved from `companyKey` once `companies` exists ([#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)) |
 | `applyUrl` | S | no | Only when it differs from `jobUrl`; same rules |
 | `ats` | S | no | `greenhouse`, `lever`, `ashby`, `workday`, or `workable` (#64); absent for a company's own site |

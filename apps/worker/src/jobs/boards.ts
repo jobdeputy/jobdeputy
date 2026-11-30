@@ -138,11 +138,22 @@ export function boardFromUrl(url: URL): Board | undefined {
     case 'apply.workable.com': {
       // /api/v1/widget/accounts/acme (the feed itself)
       if (parts[0] === 'api') {
-        const found = parts[2] === 'widget' && parts[3] === 'accounts' ? slug(parts[4]) : undefined;
-        return found ? { ats: 'workable', slug: found } : undefined;
+        // /api/v1/widget/accounts/acme (the feed), /api/v{1,2,3}/accounts/acme[/jobs[/<code>]]
+        const widget = parts[2] === 'widget';
+        const at = widget ? 4 : 3;
+        const found = parts[at - 1] === 'accounts' ? slug(parts[at]) : undefined;
+        const job =
+          !widget && parts[at + 1] === 'jobs'
+            ? match(WORKABLE_SHORTCODE, parts[at + 2])?.toUpperCase()
+            : undefined;
+        return found ? withJob({ ats: 'workable', slug: found }, job) : undefined;
       }
       // /acme[/j/<shortcode>[/apply]]; `/j/<shortcode>` alone names no account.
-      const found = parts[0] && !WORKABLE_RESERVED.has(parts[0]) ? slug(parts[0]) : undefined;
+      // An account never has a dot (root files: favicon.ico, robots.txt).
+      const found =
+        parts[0] && !WORKABLE_RESERVED.has(parts[0]) && !parts[0].includes('.')
+          ? slug(parts[0])
+          : undefined;
       // Shortcodes are upper case; a link may not be.
       const job = parts[1] === 'j' ? match(WORKABLE_SHORTCODE, parts[2])?.toUpperCase() : undefined;
       return found ? withJob({ ats: 'workable', slug: found }, job) : undefined;

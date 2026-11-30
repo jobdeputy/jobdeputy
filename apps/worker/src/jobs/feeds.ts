@@ -197,7 +197,18 @@ function workableLocation(place: Json, { rowState = false } = {}): RawLocation {
 function workablePlaces(posting: Json, { row = false } = {}): RawLocation[] {
   const all = list(posting.locations).filter(isObject);
   if (all.length > 0) {
-    return all.filter((place) => place.hidden !== true).map((place) => workableLocation(place));
+    const shown = all.filter((place) => place.hidden !== true);
+    if (shown.length > 0) return shown.map((place) => workableLocation(place));
+    // Every place hidden: only their countries, never a city, so the country filter still knows
+    // where the job is (a job in Mexico never reaches the US as "doesn't say").
+    const countries = new Map<string, RawLocation>();
+    for (const place of all) {
+      const name = filled(place.country);
+      if (name && !countries.has(name)) {
+        countries.set(name, { text: name, country: filled(place.countryCode) ?? name });
+      }
+    }
+    return [...countries.values()];
   }
   if (isObject(posting.location)) return [workableLocation(posting.location)];
   // A widget row's own city and country; a posting has none outside `location`.
@@ -253,8 +264,12 @@ function workable(data: unknown, board: Extract<Board, { ats: 'workable' }>, now
       // The same links as a posting read alone (the feed's `/j/<code>` names no account).
       ...(typeof posting.shortcode === 'string'
         ? workablePage(board.slug, posting.shortcode)
-        : { jobUrl: posting.url ?? posting.shortlink, applyUrl: posting.application_url }),
-      postedAt: isoDate(posting.published_on ?? posting.created_at, now),
+        : {
+            // A blank link is none: never the board's own page.
+            jobUrl: filled(posting.url) ?? filled(posting.shortlink),
+            applyUrl: filled(posting.application_url),
+          }),
+      postedAt: isoDate(filled(posting.published_on) ?? posting.created_at, now),
     } satisfies RawJob;
   });
 }
@@ -273,6 +288,8 @@ function workablePosting(
   if (!isObject(data) || typeof data.shortcode !== 'string') {
     throw new FeedFormatError('No posting');
   }
+  // A posting no longer open (closed, archived) is not a job to show.
+  if (filled(data.state) !== undefined && data.state !== 'published') return [];
   const type = typeof data.type === 'string' ? (WORKABLE_TYPES[data.type] ?? data.type) : undefined;
   const employmentType = employmentTypeFrom(type);
   const workplace =

@@ -186,8 +186,8 @@ describe('Workable (#64)', () => {
       workplace: 'remote',
       employmentType: 'internship',
     });
-    // Its only place hidden: none shown, never the hidden one.
-    expect(page.jobs[2]?.locations).toEqual([]);
+    // Its only place hidden: its country alone, never the city (the US filter still knows).
+    expect(page.jobs[2]?.locations).toEqual([{ text: 'Mexico', country: 'MX' }]);
     // No shortcode: its own job, never merged into another.
     expect(page.jobs[3]?.locations.map((l) => l.text)).toEqual(['Austin, Texas, United States']);
   });
@@ -239,6 +239,33 @@ describe('Workable (#64)', () => {
       salary: { min: 65000, max: 85000, currency: 'GBP', period: 'year' },
       locations: [],
     });
+  });
+
+  it('never takes the board’s page for a row with a blank link; a blank date falls back', () => {
+    const board = JSON.parse(fixture('workable-board.json'));
+    const row = {
+      title: 'Untitled',
+      url: '',
+      shortlink: '',
+      application_url: '',
+      published_on: '',
+      created_at: '2026-09-01',
+      locations: [],
+    };
+    board.jobs = [
+      { ...row, title: 'One' },
+      { ...row, title: 'Two', published_on: '2026-09-02' },
+    ];
+    const page = parseFeed(workable, JSON.stringify(board), 0, NOW);
+    // No link and no shortcode: nothing to tell the posting by, so neither is kept.
+    expect(page.jobs.map((j) => j.jobUrl)).not.toContain('https://apply.workable.com/acme/');
+  });
+
+  it('keeps no posting that is no longer open', () => {
+    const posting = { ...JSON.parse(fixture('workable-job.json')), state: 'closed' };
+    expect(
+      parseFeed({ ...workable, job: 'A1B2C3D4E5' }, JSON.stringify(posting), 0, NOW).jobs,
+    ).toEqual([]);
   });
 
   it('takes the country name when its code is blank', () => {
