@@ -150,6 +150,10 @@ export function jobSummary(j: JobSummaryItem) {
     ...(j.stageAt ? { stageAt: j.stageAt } : {}),
     ...(j.appliedResumeId ? { appliedResumeId: j.appliedResumeId } : {}),
     ...(j.appliedCoverLetterId ? { appliedCoverLetterId: j.appliedCoverLetterId } : {}),
+    // #188: the job's ready cover letter (the worker links it once the letter ended ready).
+    ...(j.materials?.coverLetterDocumentId
+      ? { materials: { coverLetterDocumentId: j.materials.coverLetterDocumentId } }
+      : {}),
     starred: j.starred,
     // T08c: whether it is shown, and why it was kept or dropped (absent before its first filter).
     ...(j.filter

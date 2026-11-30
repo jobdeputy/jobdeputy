@@ -25,7 +25,7 @@ import {
   useCoverLetterFiles,
   useCoverLetters,
 } from '@/lib/api/cover-letters.ts';
-import { ApiError, useApi } from '@/lib/api/index.ts';
+import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { isTailoring, tailoringsKey, useTailorings } from '@/lib/api/tailorings.ts';
 import { saveFile } from '@/lib/save-file.ts';
@@ -41,7 +41,14 @@ const shared = copy.matchesPage.tailor;
  * box), a Download menu (PDF, DOCX; their 5-minute links read on the click), and Rewrite. The
  * newest ready letter stays shown while a rewrite works.
  */
-export function CoverLetterSection({ job }: { job: JobSummary }) {
+export function CoverLetterSection({
+  job,
+  onWorking,
+}: {
+  job: JobSummary;
+  /** #188: a letter for the job is at work: Matches follows it (`LetterWatcher`). */
+  onWorking?: (jobId: string) => void;
+}) {
   const api = useApi();
   const queries = useQueryClient();
   const list = useCoverLetters(job.jobId);
@@ -55,6 +62,9 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
   const letters = list.data?.coverLetters ?? [];
   const newest = letters[0];
   const working = isWriting(newest);
+  useEffect(() => {
+    if (working) onWorking?.(job.jobId);
+  }, [working, onWorking, job.jobId]);
   const ready = letters.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
   // The free runs used up: said by Write (a run with the user's own AI key still starts).
@@ -100,11 +110,7 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       // which counts the same runs, reads the count again.
       void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
     }
-    if (wasWorking.current && !working && newest?.status === 'ready') {
-      setJustReady(true);
-      // #188: Matches says the job's letter is ready: it reads the job's link again.
-      void queries.invalidateQueries({ queryKey: matchesKey });
-    }
+    if (wasWorking.current && !working && newest?.status === 'ready') setJustReady(true);
     if (working) setJustReady(false);
     wasWorking.current = working;
   }, [working, newest, fetching, queries, job.companyKey]);
@@ -471,4 +477,48 @@ function Actions({
       <Alert said={said} />
     </div>
   );
+}
+
+/** #188: how many times Matches is read again for a letter's link, 2 s apart. */
+const LINK_READS = 3;
+
+/**
+ * #188: follows a job's letter from Matches itself, so its end is seen even once the pane that
+ * started it closes. Once it ends ready, Matches is read again until its row names the letter
+ * (the worker links the job just after the letter ends), at most `LINK_READS` times; then
+ * `onDone` stops following.
+ */
+export function LetterWatcher({
+  jobId,
+  linkedId,
+  onDone,
+}: {
+  jobId: string;
+  /** The letter Matches' row for the job names now, if any. */
+  linkedId: string | undefined;
+  onDone: (jobId: string) => void;
+}) {
+  const queries = useQueryClient();
+  const list = useCoverLetters(jobId);
+  const newest = list.data?.coverLetters[0];
+  const working = isWriting(newest);
+  const stopped = isFinal(list.error);
+  const [reads, setReads] = useState(0);
+  useEffect(() => {
+    // Signed out, or the first read failed (nothing to poll from): not followed any more.
+    if (stopped || (list.isError && !list.data)) {
+      onDone(jobId);
+      return;
+    }
+    if (!list.data || working) return;
+    // Ended failed (nothing new to say), already named, or read enough times: done.
+    if (newest?.status !== 'ready' || linkedId === newest.documentId || reads >= LINK_READS) {
+      onDone(jobId);
+      return;
+    }
+    void queries.invalidateQueries({ queryKey: matchesKey });
+    const next = setTimeout(() => setReads((n) => n + 1), 2000);
+    return () => clearTimeout(next);
+  }, [list.data, list.isError, working, stopped, newest, linkedId, reads, queries, onDone, jobId]);
+  return null;
 }

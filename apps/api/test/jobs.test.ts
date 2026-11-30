@@ -581,6 +581,23 @@ describe('GET /me/matches (#52)', () => {
     expect(byTitle.C).not.toHaveProperty('match');
   });
 
+  it('says which job has a ready cover letter, and nothing else of its materials (#188)', async () => {
+    const jobs = stored({
+      a: { materials: { resumeDocumentId: 'R'.repeat(26), coverLetterDocumentId: 'L'.repeat(26) } },
+      b: { materials: { resumeDocumentId: 'R'.repeat(26) } },
+    });
+    const getSummaries = vi.fn(async (_u: string, ids: string[]) =>
+      jobs.filter((j) => ids.includes(j.jobId)),
+    );
+    const res = await route(event('GET /me/matches'), deps({ getSummaries }, shown));
+    const byTitle = Object.fromEntries(
+      JSON.parse(res.body as string).jobs.map((j: { title: string }) => [j.title, j]),
+    );
+    expect(byTitle.A.materials).toEqual({ coverLetterDocumentId: 'L'.repeat(26) });
+    expect(byTitle.B).not.toHaveProperty('materials');
+    expect(byTitle.C).not.toHaveProperty('materials');
+  });
+
   it('leaves out jobs applied to, closed, hidden, or not seen in 30 days; no refill', async () => {
     const r = await call(
       stored({

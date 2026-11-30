@@ -5,6 +5,7 @@ import { MatchesList } from '../src/components/jobs/matches-list.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { type ApiClient, ApiContext, type ApiMethod } from '../src/lib/api/index.ts';
+import type { JobSummary } from '../src/lib/api/jobs.ts';
 
 /** Links pressed here never navigate (happy-dom would follow them); their addresses are kept. */
 let pressed: string[] = [];
@@ -178,6 +179,55 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
       .find(Boolean);
     // The row of this job (behind the open pane, so hidden from the accessibility tree).
     expect(row && within(row).getByRole('button', { name: BACKEND, hidden: true })).toBeTruthy();
+  });
+
+  it('says the letter is ready in Matches even when its pane closed while it was written (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { clock } = await setUp({ crawlMs: 1000 });
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
+    // The pane closes while the letter is written: Matches follows it anyway.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
+  });
+
+  it('reads Matches again when the job’s link to its letter came after the letter ended (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The first read of Matches that has the letter answers without it (the worker links the
+    // job just after the letter ends).
+    let lagging = true;
+    const lag = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        const answer = await api.request<T>(m, p, body);
+        if (m !== 'GET' || p !== '/me/matches') return answer;
+        const jobs = (answer as { jobs: JobSummary[] }).jobs;
+        if (!lagging || !jobs.some((j) => j.materials)) return answer;
+        lagging = false;
+        return { ...answer, jobs: jobs.map(({ materials: _m, ...j }) => j) } as T;
+      },
+    });
+    const { clock } = await setUp({ crawlMs: 1000, wrap: lag });
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await section.findByRole('button', { name: 'Rewrite' });
+    // Matches was read once without the link; the row says nothing yet.
+    await waitFor(() => expect(lagging).toBe(false));
+    expect(screen.queryAllByText('Cover letter ready')).toHaveLength(0);
+    // 2 s later it is read again, and the row says so.
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
   });
 
   it('says a letter written after tailoring was written from the tailored résumé', async () => {

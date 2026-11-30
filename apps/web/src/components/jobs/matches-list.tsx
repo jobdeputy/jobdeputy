@@ -15,7 +15,7 @@ import {
   nextCoolingEnd,
   useRedrawAt,
 } from '@/components/jobs/cooldown.ts';
-import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
+import { CoverLetterSection, LetterWatcher } from '@/components/jobs/cover-letter-section.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
@@ -40,6 +40,7 @@ import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { jobsWritingLetters } from '@/lib/api/cover-letters.ts';
 import { useApi } from '@/lib/api/index.ts';
 import {
   companyName,
@@ -113,6 +114,25 @@ export function MatchesList({
   const watch = useCallback(
     (companyKey: string) =>
       setWatching((was) => (was.has(companyKey) ? was : new Set(was).add(companyKey))),
+    [],
+  );
+  // #188: jobs whose letter is being written, followed here to their end (LetterWatcher), so
+  // the row says the letter is ready even once the pane closes; rebuilt from the cache too.
+  const [letters, setLetters] = useState<ReadonlySet<string>>(
+    () => new Set(jobsWritingLetters(queries)),
+  );
+  const watchLetter = useCallback(
+    (jobId: string) => setLetters((was) => (was.has(jobId) ? was : new Set(was).add(jobId))),
+    [],
+  );
+  const unwatchLetter = useCallback(
+    (jobId: string) =>
+      setLetters((was) => {
+        if (!was.has(jobId)) return was;
+        const next = new Set(was);
+        next.delete(jobId);
+        return next;
+      }),
     [],
   );
   const unwatch = useCallback(
@@ -313,6 +333,16 @@ export function MatchesList({
       {[...watching].map((companyKey) => (
         <RunWatcher key={companyKey} companyKey={companyKey} onDone={unwatch} />
       ))}
+      {[...letters].map((jobId) => (
+        <LetterWatcher
+          key={jobId}
+          jobId={jobId}
+          linkedId={
+            matches.data?.jobs.find((j) => j.jobId === jobId)?.materials?.coverLetterDocumentId
+          }
+          onDone={unwatchLetter}
+        />
+      ))}
       <h2
         id="matches-list-title"
         ref={heading}
@@ -408,7 +438,7 @@ export function MatchesList({
               actions={
                 <>
                   <TailorSection job={shown} onWorking={watch} />
-                  <CoverLetterSection job={shown} />
+                  <CoverLetterSection job={shown} onWorking={watchLetter} />
                 </>
               }
             />
@@ -499,9 +529,9 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
         return (
           <>
             {score}
-            <span className="mt-0.5 block text-xs whitespace-nowrap text-muted-foreground">
-              {text.letterReady}
-            </span>
+            {/* A pause when read out, not one run-on phrase. */}
+            <span className="sr-only">, </span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">{text.letterReady}</span>
           </>
         );
       },
