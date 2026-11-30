@@ -157,6 +157,29 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     expect(section.queryByText(/Your deputy writes a letter/)).toBeNull();
   });
 
+  it('says in Matches that the job’s letter is ready once its run ends ready (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { clock } = await setUp({ crawlMs: 1000 });
+    // No letter yet: the row says nothing of one.
+    expect(screen.queryAllByText('Cover letter ready')).toHaveLength(0);
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await section.findByRole('button', { name: 'Rewrite' });
+    // Matches is read again: the job's row (its cell and its phone line) says so, in words.
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
+    const row = screen
+      .getAllByText('Cover letter ready')
+      .map((el) => el.closest('tr'))
+      .find(Boolean);
+    // The row of this job (behind the open pane, so hidden from the accessibility tree).
+    expect(row && within(row).getByRole('button', { name: BACKEND, hidden: true })).toBeTruthy();
+  });
+
   it('says a letter written after tailoring was written from the tailored résumé', async () => {
     await setUp();
     await openSection();

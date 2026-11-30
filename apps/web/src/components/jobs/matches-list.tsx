@@ -481,20 +481,29 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortFirst: 'descending',
       numeric: true,
       cell: (job) => {
-        // #121: a dash, not words, so the column scans; read out as words.
-        if (!job.match) {
-          return (
-            <span className="text-muted-foreground">
-              <span aria-hidden="true">{text.scoreDash}</span>
-              <span className="sr-only">{text.scoreNone}</span>
+        const score = !job.match ? (
+          // #121: a dash, not words, so the column scans; read out as words.
+          <span className="text-muted-foreground">
+            <span aria-hidden="true">{text.scoreDash}</span>
+            <span className="sr-only">{text.scoreNone}</span>
+          </span>
+        ) : job.match.score === null ? (
+          // Tailored, with no keyword that counts for this job.
+          <span className="text-muted-foreground">{copy.matchesPage.tailor.scoreNone}</span>
+        ) : (
+          `${job.match.score}%`
+        );
+        // #188: what else is ready to apply with, under the résumé's match.
+        if (!job.materials?.coverLetterDocumentId) return score;
+        // Its own line, aligned as the cell is (end on wide tables, start once rows stack).
+        return (
+          <>
+            {score}
+            <span className="mt-0.5 block text-xs whitespace-nowrap text-muted-foreground">
+              {text.letterReady}
             </span>
-          );
-        }
-        // Tailored, with no keyword that counts for this job.
-        if (job.match.score === null) {
-          return <span className="text-muted-foreground">{copy.matchesPage.tailor.scoreNone}</span>;
-        }
-        return `${job.match.score}%`;
+          </>
+        );
       },
     },
     {
@@ -532,6 +541,7 @@ function compactLine(job: JobSummary) {
       : job.match.score === null
         ? text.compactNotScored
         : fill(text.compactScore, { score: String(job.match.score) }),
+    letter: job.materials?.coverLetterDocumentId ? text.letterReady : null,
     posted: posted ? fill(text.compactPosted, { date: posted }) : null,
   }).filter((part): part is [string, string] => part[1] !== null);
   return (

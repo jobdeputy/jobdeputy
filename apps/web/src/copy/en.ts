@@ -418,6 +418,8 @@ export const en = {
       compactScore: '{score}% résumé match',
       /** #165: a version with no match for the job (the phone line; the column says scoreNone). */
       compactNotScored: 'Résumé match not scored',
+      /** #188: the job's cover letter is ready (under the résumé match, and on the phone line). */
+      letterReady: 'Cover letter ready',
       /** #121: a phone's row line: when posted. */
       compactPosted: 'Posted {date}',
       /** The board gave no date. */

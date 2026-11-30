@@ -151,6 +151,8 @@ export const JOB_SUMMARY_FIELDS = [
   'relevance',
   // #51 PR C: the tailored résumé's score (Matches' Score column).
   'match',
+  // #188: the job's tailored résumé and ready cover letter (Matches says a letter is ready).
+  'materials',
   'ttl',
 ] as const;
 

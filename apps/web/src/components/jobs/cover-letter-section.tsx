@@ -26,7 +26,7 @@ import {
   useCoverLetters,
 } from '@/lib/api/cover-letters.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
-import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
+import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { isTailoring, tailoringsKey, useTailorings } from '@/lib/api/tailorings.ts';
 import { saveFile } from '@/lib/save-file.ts';
 
@@ -100,7 +100,11 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       // which counts the same runs, reads the count again.
       void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
     }
-    if (wasWorking.current && !working && newest?.status === 'ready') setJustReady(true);
+    if (wasWorking.current && !working && newest?.status === 'ready') {
+      setJustReady(true);
+      // #188: Matches says the job's letter is ready: it reads the job's link again.
+      void queries.invalidateQueries({ queryKey: matchesKey });
+    }
     if (working) setJustReady(false);
     wasWorking.current = working;
   }, [working, newest, fetching, queries, job.companyKey]);

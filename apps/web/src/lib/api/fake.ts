@@ -766,9 +766,16 @@ export function createFakeApi({
                     : {}),
                 }
               : job;
+            // #188: as the worker, the job points at its newest letter once that ended ready.
+            const ready = (letters.get(me) ?? []).find(
+              (l) => l.jobId === String(job.jobId) && letterView(l).status === 'ready',
+            );
+            const linked = ready
+              ? { ...scored, materials: { coverLetterDocumentId: ready.documentId } }
+              : scored;
             return moved
               ? {
-                  ...scored,
+                  ...linked,
                   status: moved.stage,
                   appliedAt: moved.appliedAt,
                   stageAt: moved.stageAt,
@@ -777,7 +784,7 @@ export function createFakeApi({
                     ? { appliedCoverLetterId: moved.appliedCoverLetterId }
                     : {}),
                 }
-              : { ...scored, status: 'new' };
+              : { ...linked, status: 'new' };
           });
       /** #51 PR C: the newest ready version's score for the job, as the worker stores it. */
       const matchOf = (jobId: string) => {

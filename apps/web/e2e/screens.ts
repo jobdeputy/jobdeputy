@@ -183,6 +183,14 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toLetterPreview,
   },
+  // #188: back in Matches, the job's row says its cover letter is ready.
+  {
+    name: 'matches-letter-ready',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toLetterReady,
+  },
   // #52 PR E: a company cooling down: the table says until when, and Manual apply is off.
   {
     name: 'matches-cooling',
@@ -790,6 +798,15 @@ async function toCoverLetter(page: Page) {
   await section.getByRole('button', { name: 'Write cover letter' }).click();
   await section.getByText(/from your base résumé\.$/).waitFor({ timeout: 15_000 });
   await section.getByRole('button', { name: 'Rewrite' }).waitFor();
+}
+
+/** #188: the letter written, the pane closed: the row says the letter is ready. */
+async function toLetterReady(page: Page) {
+  await toCoverLetter(page);
+  await page.keyboard.press('Escape');
+  await page.getByRole('dialog').waitFor({ state: 'detached' });
+  // The cell on a wide table, the phone line on a narrow one: whichever is shown.
+  await page.getByText('Cover letter ready').filter({ visible: true }).first().waitFor();
 }
 
 /** #51 PR D3: the ready letter's Preview opened: the letter laid out as its files. */
