@@ -18,7 +18,7 @@ import { LogGroup } from 'aws-cdk-lib/aws-logs';
 import { describe, expect, it } from 'vitest';
 import { MAX_RECEIVES as WORKER_MAX_RECEIVES } from '../../apps/worker/src/ping-worker.js';
 import { buildApp, parseAlertEmails, signInDomainFromContext } from '../lib/build-app.js';
-import { MAX_RECEIVES } from '../lib/cell-stack.js';
+import { MAX_RECEIVES, openRouteThrottle, STAGE_THROTTLE } from '../lib/cell-stack.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
 import { checkGuards } from '../lib/guards.js';
 
@@ -895,6 +895,49 @@ describe('HTTP API (T04)', () => {
       StageName: '$default',
       DefaultRouteSettings: { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
     });
+  });
+
+  it('holds each route open without a token to its own limit, made after the route (#209)', () => {
+    const [id, stage] = Object.entries(t.findResources('AWS::ApiGatewayV2::Stage')).find(
+      ([, r]) => r.Properties.StageName === '$default',
+    ) ?? [undefined, undefined];
+    expect(id).toBeDefined();
+    expect(stage?.Properties.RouteSettings).toEqual({
+      'POST /mcp': { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 4 },
+      'GET /mcp': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'DELETE /mcp': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'GET /.well-known/oauth-protected-resource/mcp': {
+        ThrottlingRateLimit: 1,
+        ThrottlingBurstLimit: 2,
+      },
+    });
+    // Each route exists before the stage that names it (else: route not found).
+    const routeIds = Object.entries(t.findResources('AWS::ApiGatewayV2::Route'))
+      .filter(([, r]) => MCP_OPEN_ROUTES.includes(r.Properties.RouteKey))
+      .map(([routeId]) => routeId);
+    expect(routeIds).toHaveLength(MCP_OPEN_ROUTES.length);
+    expect(stage?.DependsOn).toEqual(expect.arrayContaining(routeIds));
+  });
+
+  it('keeps all open routes together within the stage rate, in prod and dev (#209)', () => {
+    for (const stage of ['prod', 'dev'] as const) {
+      const limits = [...MCP_OPEN_ROUTES, 'POST /mcp/other'].map((key) =>
+        openRouteThrottle(stage, key),
+      );
+      for (const limit of limits) {
+        expect(limit.burst).toBeLessThanOrEqual(STAGE_THROTTLE[stage].burst);
+      }
+      // Each bucket adds to the stage's, so today's four together stay within its rate.
+      const sum = MCP_OPEN_ROUTES.reduce(
+        (total, key) => total + openRouteThrottle(stage, key).rate,
+        0,
+      );
+      expect(sum).toBeLessThanOrEqual(STAGE_THROTTLE[stage].rate);
+    }
+    expect(openRouteThrottle('prod', 'POST /mcp')).toEqual({ rate: 10, burst: 20 });
+    // Only the routes named get more; GET /mcp (always 405) and a new open route start small.
+    expect(openRouteThrottle('prod', 'GET /mcp')).toEqual({ rate: 2, burst: 4 });
+    expect(openRouteThrottle('prod', 'POST /mcp/other')).toEqual({ rate: 2, burst: 4 });
   });
 
   it('runs Node 22 on ARM64', () => {

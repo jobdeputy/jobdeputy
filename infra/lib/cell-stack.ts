@@ -30,9 +30,11 @@ import {
   Stack,
   type StackProps,
   Tags,
+  Token,
 } from 'aws-cdk-lib';
 import {
   CfnRoute,
+  type CfnStage,
   CorsHttpMethod,
   HttpApi,
   HttpMethod,
@@ -111,6 +113,41 @@ const WORKER_TIMEOUT = Duration.seconds(30);
 const CRAWL_WORKER_TIMEOUT = Duration.seconds(180);
 /** T04 decision: 3 tries, then the dead-letter queue. Must match the worker's MAX_RECEIVES. */
 export const MAX_RECEIVES = 3;
+
+interface Throttle {
+  readonly rate: number;
+  readonly burst: number;
+}
+
+/**
+ * #209: the API stage's limit. It is one bucket for every route that has no limit of its own
+ * (load-tested on a personal stack: a flood on one route refused another route's requests).
+ */
+export const STAGE_THROTTLE: Record<'prod' | 'dev', Throttle> = {
+  prod: { rate: 50, burst: 100 },
+  dev: { rate: 5, burst: 10 },
+};
+
+/**
+ * #209: the limit of a route open without a token (the MCP server's, which checks its own). Each
+ * has its own gateway bucket, apart from the stage's: a flood on one stays off the signed-in
+ * routes' share (load-tested). It still runs the MCP function, which shares the account's Lambda
+ * concurrency with the others (docs/security.md, Open). Requests the stage refuses before any
+ * route (no or a bad token, unknown paths, preflights) never used the stage's bucket either.
+ * POST /mcp carries the assistants' calls and the metadata is read on every connect and expired
+ * token; GET and DELETE always answer 405 on this stateless server, so they, and any open route
+ * added later, start small. All of them together stay within the stage's own rate (decision
+ * 0005: buckets add up, they are not shared).
+ */
+export function openRouteThrottle(stage: 'prod' | 'dev', routeKey: string): Throttle {
+  const prod = stage === 'prod';
+  if (routeKey === `POST ${MCP_PATH}`)
+    return prod ? { rate: 10, burst: 20 } : { rate: 2, burst: 4 };
+  if (routeKey === `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`) {
+    return prod ? { rate: 5, burst: 10 } : { rate: 1, burst: 2 };
+  }
+  return prod ? { rate: 2, burst: 4 } : { rate: 1, burst: 2 };
+}
 
 /** The SSM parameter that holds a shared cell's web sign-in config (its user pool and client). */
 export function webSignInParameter(stage: StageName, cell: CellId): string {
@@ -929,11 +966,12 @@ export class CellStack extends Stack {
         'The API returned server errors (5xx). See docs/runbooks/alarms.md.',
       );
     }
+    const stageThrottle = STAGE_THROTTLE[isProd ? 'prod' : 'dev'];
     const stage = new HttpStage(this, 'DefaultStage', {
       httpApi,
       stageName: '$default',
       autoDeploy: true,
-      throttle: isProd ? { rateLimit: 50, burstLimit: 100 } : { rateLimit: 5, burstLimit: 10 },
+      throttle: { rateLimit: stageThrottle.rate, burstLimit: stageThrottle.burst },
     });
     // #122: the MCP server's URL: its resource server's identifier, what its metadata advertises,
     // and what the web app's Connect page shows, from one value so they never differ (Cognito
@@ -1304,19 +1342,42 @@ export class CellStack extends Stack {
       auth.userPool.grant(mcpApi.fn, 'cognito-idp:AdminGetUser');
       const mcpIntegration = new HttpLambdaIntegration('McpIntegration', mcpApi.fn);
       const open = new HttpNoneAuthorizer();
-      httpApi.addRoutes({
-        path: MCP_PATH,
-        methods: [HttpMethod.POST, HttpMethod.GET, HttpMethod.DELETE],
-        integration: mcpIntegration,
-        authorizer: open,
-      });
-      // Its protected-resource metadata, for /mcp (RFC 9728).
-      httpApi.addRoutes({
-        path: MCP_RESOURCE_METADATA_PATH + MCP_PATH,
-        methods: [HttpMethod.GET],
-        integration: mcpIntegration,
-        authorizer: open,
-      });
+      const openRoutes = [
+        ...httpApi.addRoutes({
+          path: MCP_PATH,
+          methods: [HttpMethod.POST, HttpMethod.GET, HttpMethod.DELETE],
+          integration: mcpIntegration,
+          authorizer: open,
+        }),
+        // Its protected-resource metadata, for /mcp (RFC 9728).
+        ...httpApi.addRoutes({
+          path: MCP_RESOURCE_METADATA_PATH + MCP_PATH,
+          methods: [HttpMethod.GET],
+          integration: mcpIntegration,
+          authorizer: open,
+        }),
+      ];
+      // #209: these routes take requests without a token, so each has its own limit
+      // (openRouteThrottle). The stage names each route by its key, so it is made after them;
+      // the keys come from the routes themselves, so the two never differ. Merged into any
+      // route settings already there.
+      const cfnStage = stage.node.defaultChild as CfnStage;
+      if (Token.isUnresolved(cfnStage.routeSettings)) {
+        throw new Error('The stage route settings are a token; set them in one place.');
+      }
+      const existing = (cfnStage.routeSettings ?? {}) as Record<string, unknown>;
+      cfnStage.routeSettings = {
+        ...existing,
+        ...Object.fromEntries(
+          openRoutes.map((route) => {
+            const key = (route.node.defaultChild as CfnRoute).routeKey;
+            const limit = openRouteThrottle(isProd ? 'prod' : 'dev', key);
+            // Raw CloudFormation (the property is free-form JSON), so its own key names.
+            return [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }];
+          }),
+        ),
+      };
+      for (const route of openRoutes) cfnStage.node.addDependency(route);
       // #122: Claude sends the MCP server's URL as `resource` (RFC 8707), and managed login
       // refuses the code (invalid_grant) unless that URL is one of the pool's resource servers.
       // Registered, the access token is bound to it (`aud`, checked by the server), refreshes
