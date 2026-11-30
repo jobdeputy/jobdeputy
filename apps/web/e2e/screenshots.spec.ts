@@ -25,7 +25,7 @@ for (const screen of SCREENS) {
       // #217: an open menu places itself again for the taller window; shot before that, it
       // showed above its button one run and below it the next. Its place is read until two reads
       // agree (the page's clock may be faked, so its frames prove nothing).
-      await menusSettled(page);
+      await menusSettled(page, sheet);
     }
     await page.screenshot({
       path: join(SCREENSHOTS_DIR, `${screen.name}--${testInfo.project.name}.png`),
@@ -53,17 +53,25 @@ test.describe('without JavaScript', () => {
   });
 });
 
-/** Where each open menu or popover is, until two reads 100 ms apart agree (at most 3 s). */
-async function menusSettled(page: Page) {
+/**
+ * Once the page has its new height, each open menu or popover's place, read until three reads
+ * 100 ms apart agree. Never settled within 10 s: the test fails (a moving shot is no proof).
+ */
+async function menusSettled(page: Page, height: number) {
+  // Polled on a real interval: the page's clock may be faked, its frames too.
+  await page.waitForFunction((h) => window.innerHeight === h, height, { polling: 100 });
   const places = () =>
     page
       .locator('[data-radix-popper-content-wrapper]')
       .evaluateAll((all) => all.map((each) => JSON.stringify(each.getBoundingClientRect())).join());
   let was = await places();
-  for (let read = 0; read < 30; read++) {
+  let same = 0;
+  for (let read = 0; read < 100; read++) {
     await new Promise((done) => setTimeout(done, 100));
     const now = await places();
-    if (now === was) return;
+    same = now === was ? same + 1 : 0;
+    if (same === 2) return;
     was = now;
   }
+  throw new Error('An open menu was still moving 10 s after the window grew.');
 }

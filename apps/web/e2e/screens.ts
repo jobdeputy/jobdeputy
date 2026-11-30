@@ -33,9 +33,10 @@ const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
 /**
  * #217: every other screen starts at this moment (in UTC, the config's zone), so a date or time
  * on it ("Nov 25, 2026 at 3:00 PM", a cooldown's end) reads the same each run and only a real
- * change shows as one. Its clock then runs as usual (the fake API's crawls move on). A screen
- * stays within the minute: the specs' 60 s limit keeps it so (raise that, and pause here instead).
- * Not CLOCK_START: the paused screens' baselines were made at that one, and show no date.
+ * change shows as one. Its clock then runs as usual (the fake API's crawls move on), so a
+ * screen must reach its shot within a minute of starting (today's longest takes about 20 s);
+ * one that can't should be paused instead, as `clockUpTo` screens are. Not CLOCK_START: the
+ * paused screens' baselines were made at that one, and show no date.
  */
 export const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
 const CLOCK_STEP = 100;
