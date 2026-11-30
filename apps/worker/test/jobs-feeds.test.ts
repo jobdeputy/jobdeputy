@@ -154,15 +154,16 @@ describe('Workable (#64)', () => {
     expect(page.jobs.map((j) => [j.externalId, j.title])).toEqual([
       ['A1B2C3D4E5', 'Backend Engineer'],
       ['F6G7H8J9K0', 'Design Intern'],
+      ['H1H2H3H4H5', 'Field Technician'],
+      [undefined, 'Office Manager'],
     ]);
     expect(page.jobs[0]).toMatchObject({
       companyKey: 'workable:acme',
       companyName: 'Acme Robotics',
-      // A hidden place is left out.
+      // A hidden place is left out; the feed's second row of the posting adds its place.
       locations: [
         { text: 'Austin, Texas, United States', city: 'Austin', region: 'Texas', country: 'US' },
         { text: 'Toronto, Ontario, Canada', city: 'Toronto', region: 'Ontario', country: 'CA' },
-        // The feed's second row of the same posting: its place joins this job.
         {
           text: 'Hartford, Connecticut, United States',
           city: 'Hartford',
@@ -171,11 +172,12 @@ describe('Workable (#64)', () => {
         },
       ],
       employmentType: 'full_time',
-      description: 'About the role\n\nBuild APIs.',
       jobUrl: 'https://apply.workable.com/j/A1B2C3D4E5',
       applyUrl: 'https://apply.workable.com/j/A1B2C3D4E5/apply',
       postedAt: '2026-09-20T00:00:00.000Z',
     });
+    // The list has no descriptions: each is read from its posting (descriptions.ts).
+    expect(page.jobs[0]?.description).toBeUndefined();
     expect(page.jobs[0]?.workplace).toBeUndefined();
     // No places listed: the posting's own (its country alone here).
     expect(page.jobs[1]).toMatchObject({
@@ -183,20 +185,38 @@ describe('Workable (#64)', () => {
       workplace: 'remote',
       employmentType: 'internship',
     });
+    // Its only place hidden: none shown, never the hidden one.
+    expect(page.jobs[2]?.locations).toEqual([]);
+    // No shortcode: its own job, never merged into another.
+    expect(page.jobs[3]?.locations.map((l) => l.text)).toEqual(['Austin, Texas, United States']);
   });
 
-  it('keeps only the posting a link pointed at', () => {
+  it('reads one posting from its own endpoint, with its description and requirements', () => {
     const page = parseFeed(
-      { ...workable, job: 'F6G7H8J9K0' },
-      fixture('workable-board.json'),
+      { ...workable, job: 'A1B2C3D4E5' },
+      fixture('workable-job.json'),
       0,
       NOW,
     );
-    expect(page.jobs.map((j) => j.externalId)).toEqual(['F6G7H8J9K0']);
+    expect(page.jobs).toHaveLength(1);
+    expect(page.jobs[0]).toMatchObject({
+      externalId: 'A1B2C3D4E5',
+      title: 'Backend Engineer',
+      locations: [
+        { text: 'Austin, Texas, United States', city: 'Austin', region: 'Texas', country: 'US' },
+      ],
+      workplace: 'hybrid',
+      employmentType: 'full_time',
+      description: 'About the role\n\nBuild APIs.\n\n- Go or TypeScript',
+      jobUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/',
+      applyUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/apply/',
+      postedAt: '2026-09-20T00:00:00.000Z',
+    });
   });
 
-  it('fails on a feed that is not the widget’s', () => {
+  it('fails on a feed or posting that is not what it should be', () => {
     expect(() => parseFeed(workable, '{"results":[]}', 0, NOW)).toThrow('No jobs list');
+    expect(() => parseFeed({ ...workable, job: 'A1B2C3D4E5' }, '{}', 0, NOW)).toThrow('No posting');
   });
 });
 

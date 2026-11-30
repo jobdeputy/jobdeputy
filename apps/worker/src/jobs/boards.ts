@@ -5,7 +5,8 @@ import { decodeEntities } from './text.js';
  * A careers page on one of them is read from its feed, not its HTML: complete, structured,
  * and small. SmartRecruiters is left out on purpose: its robots.txt forbids its API to us.
  * Workable (#64): its documented public endpoint (`workable.com/api/accounts/<account>`)
- * redirects to the jobs widget's feed on `apply.workable.com`, whose robots.txt allows all.
+ * redirects to the jobs widget's feed on `apply.workable.com`, whose robots.txt allows all;
+ * one posting is read where its own careers page reads it (`/api/v2/accounts/<a>/jobs/<code>`).
  *
  * `job` is set when a link points at one posting: then only that posting is read (its
  * own endpoint where the board has one), not the whole board. T08 reuses these endpoints
@@ -142,7 +143,8 @@ export function boardFromUrl(url: URL): Board | undefined {
       }
       // /acme[/j/<shortcode>[/apply]]; `/j/<shortcode>` alone names no account.
       const found = parts[0] && !WORKABLE_RESERVED.has(parts[0]) ? slug(parts[0]) : undefined;
-      const job = parts[1] === 'j' ? match(WORKABLE_SHORTCODE, parts[2]) : undefined;
+      // Shortcodes are upper case; a link may not be.
+      const job = parts[1] === 'j' ? match(WORKABLE_SHORTCODE, parts[2])?.toUpperCase() : undefined;
       return found ? withJob({ ats: 'workable', slug: found }, job) : undefined;
     }
   }
@@ -162,7 +164,7 @@ export function boardFromUrl(url: URL): Board | undefined {
 
 /** Links to a board host, in attributes or scripts. Bounded: the page is at most 5 MB. */
 const BOARD_LINK =
-  /https?:\/\/[a-z0-9.-]{1,200}\.(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|myworkdaysite\.com|workable\.com)(?:[/?][^\s"'<>\\)]{0,500})?/gi;
+  /https?:\/\/(?:[a-z0-9.-]{1,200}\.(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|myworkdaysite\.com)|apply\.workable\.com)(?:[/?][^\s"'<>\\)]{0,500})?/gi;
 const MAX_LINKS = 2000;
 
 /**
@@ -224,9 +226,12 @@ export function feedRequest(board: Board, offset = 0): FeedRequest {
         url: `https://api.ashbyhq.com/posting-api/job-board/${name(board.slug)}?includeCompensation=true`,
       };
     case 'workable':
-      // The same: one request, descriptions included (`details=true`), filtered for a posting.
+      // The list without descriptions (with them, a large board passes 5 MB, and it has no
+      // paging); one posting comes with its description.
       return {
-        url: `https://apply.workable.com/api/v1/widget/accounts/${name(board.slug)}?details=true`,
+        url: board.job
+          ? `https://apply.workable.com/api/v2/accounts/${name(board.slug)}/jobs/${name(board.job)}`
+          : `https://apply.workable.com/api/v1/widget/accounts/${name(board.slug)}`,
       };
     case 'workday': {
       const base = `https://${board.host}/wday/cxs/${name(board.tenant)}/${name(board.site)}`;

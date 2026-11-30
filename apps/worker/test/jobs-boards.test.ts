@@ -45,6 +45,11 @@ describe('boardFromUrl', () => {
       'https://apply.workable.com/acme/j/A1B2C3D4E5/apply',
       { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
     ],
+    // A shortcode written in lower case is still the posting's.
+    [
+      'https://apply.workable.com/acme/j/a1b2c3d4e5',
+      { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
+    ],
     [
       'https://apply.workable.com/api/v1/widget/accounts/acme?details=true',
       { ats: 'workable', slug: 'acme' },
@@ -174,8 +179,11 @@ describe('feedRequest', () => {
     expect(feedRequest({ ats: 'lever', slug: 'acme', eu: true }, 50)).toEqual({
       url: `https://api.eu.lever.co/v0/postings/acme?mode=json&limit=${FEED_PAGE_SIZE.lever}&skip=50`,
     });
+    expect(feedRequest({ ats: 'workable', slug: 'acme' })).toEqual({
+      url: 'https://apply.workable.com/api/v1/widget/accounts/acme',
+    });
     expect(feedRequest({ ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' })).toEqual({
-      url: 'https://apply.workable.com/api/v1/widget/accounts/acme?details=true',
+      url: 'https://apply.workable.com/api/v2/accounts/acme/jobs/A1B2C3D4E5',
     });
     expect(feedRequest({ ats: 'ashby', slug: 'acme' })).toEqual({
       url: 'https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true',

@@ -1,0 +1,31 @@
+{
+  "id": 123,
+  "shortcode": "A1B2C3D4E5",
+  "title": "Backend Engineer",
+  "remote": false,
+  "location": {
+    "city": "Austin",
+    "country": "United States",
+    "countryCode": "US",
+    "region": "Texas"
+  },
+  "locations": [
+    {
+      "city": "Austin",
+      "country": "United States",
+      "countryCode": "US",
+      "region": "Texas",
+      "hidden": false
+    }
+  ],
+  "published": "2026-09-20T00:00:00.000Z",
+  "type": "full",
+  "workplace": "hybrid",
+  "language": "en",
+  "department": ["Engineering"],
+  "description": "<p><strong>About the role</strong></p><p>Build APIs.</p>",
+  "requirements": "<ul><li>Go or TypeScript</li></ul>",
+  "benefits": "",
+  "state": "published",
+  "isInternal": false
+}

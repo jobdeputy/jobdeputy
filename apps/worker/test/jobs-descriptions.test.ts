@@ -62,6 +62,12 @@ describe('postingBoard', () => {
     expect(postingBoard(workday, job('w', { jobUrl: 'not a url' }))).toBeUndefined();
   });
 
+  it('Workable (#64): the posting by its shortcode', () => {
+    const board = { ats: 'workable', slug: 'acme' } as const;
+    expect(postingBoard(board, job('A1B2C3D4E5'))).toEqual({ ...board, job: 'A1B2C3D4E5' });
+    expect(postingBoard(board, job('x', { externalId: undefined }))).toBeUndefined();
+  });
+
   it('Ashby: none (its list has descriptions)', () => {
     expect(postingBoard({ ats: 'ashby', slug: 'acme' }, job('a'))).toBeUndefined();
   });
