@@ -11,7 +11,7 @@ personal data.
 | Anyone on the internet | the site (CloudFront), the API's open routes (`/mcp` and its metadata), the sign-in pages; on dev only, the test-site API (public, holds no data) | exhausting limits, XSS on the site, account enumeration |
 | A signed-in user | every `/me/*` route with their own token | reading or changing another user's data, cost (crawls, AI runs), SSRF through a link they give |
 | The extension | only `EXTENSION_API_ROUTES` | a page posting messages to it |
-| An MCP client (Claude, ChatGPT) | `/mcp` with a token from its own client | another resource's token, writes beyond what was granted |
+| An MCP client (Claude; ChatGPT later, through the same client) | `/mcp` with a token from its own client | another resource's token, writes beyond what was granted |
 | A job site the crawler reads, or a Greenhouse form the extension fills | the crawler and the LLM prompts; the extension's content script, and its question text in AI answer drafts | SSRF via redirects, prompt injection |
 
 ## Controls, and where they live
@@ -26,9 +26,9 @@ personal data.
 | SSRF | URL rules, a connect-time check of every resolved address (IPv4 inside IPv6 included), DNS pinned in the dispatcher, redirects followed by hand. Every crawler fetch goes through it. | `apps/worker/src/fetch/` |
 | Site | CSP `script-src 'self'` (no inline script), `object-src 'none'`, `frame-ancestors 'none'`, `form-action 'self'`; HSTS, framing denied, `strict-origin-when-cross-origin` referrer. No raw HTML rendering. | `infra/lib/web-stack.ts` |
 | CORS | The site's origin only, on the API and the documents bucket; a stack without a site origin has no CORS rule. | `infra/lib/cell-stack.ts`, `infra/lib/constructs/documents.ts` |
-| Sign-in | Cognito Essentials, `preventUserExistenceErrors` on every client (sign-in, reset and confirmation; not sign-up, see Accepted risks), optional OTP MFA, email-only recovery. The tests client and test users exist on dev only. | `infra/lib/constructs/auth.ts` (decisions 0021, 0022) |
+| Sign-in | Cognito Essentials, `preventUserExistenceErrors` on every client (sign-in, reset and confirmation; not sign-up, see Accepted risks), optional OTP MFA, email-only recovery. The tests client and test users exist on dev only; dev pools also accept the local web origin (Vite) as a sign-in callback. | `infra/lib/constructs/auth.ts` (decisions 0021, 0022) |
 | Logs | No email, answers, résumé text, self-ID values or keys in log lines. | every `logger` call |
-| Limits | The stage's default route throttle (prod 50 rps, dev 5; most likely one bucket per route, see #209); crawls and lists per day; platform AI runs per week and month; tailorings and their edits per month; answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
+| Limits | The stage's default route throttle (prod 50 rps, dev 5; most likely one bucket per route, see #209); crawls and lists per day; platform AI runs per week and month; platform-model tailorings (and cover letters) and all edits per month (own-key tailorings have no monthly cap, #212); answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
 | Dependencies | A nightly audit in the alert email; fixes follow the alarms runbook (the first fixed release at least two weeks old). | `docs/runbooks/alarms.md` |
 
 ## Accepted risks
@@ -48,4 +48,5 @@ personal data.
 | [#210](https://github.com/jobdeputy/jobdeputy/issues/210): dependency advisories through the MCP SDK | Fix in review |
 | IAM least privilege proven with `aws iam simulate-principal-policy`, per function role | Needs AWS access |
 | An automated scan (OWASP ZAP baseline) against dev | Needs AWS access |
+| [#212](https://github.com/jobdeputy/jobdeputy/issues/212): own-key tailorings have no monthly cap | To decide |
 | [#154](https://github.com/jobdeputy/jobdeputy/issues/154): account sharing | Before launch |
