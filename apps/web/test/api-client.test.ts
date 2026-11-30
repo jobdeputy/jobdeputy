@@ -57,7 +57,8 @@ describe('the API client', () => {
     await client().request('GET', '/me/profile');
     answer(404, '{}', { 'apigw-requestid': 'Hnm2=' });
     await failure(client().request('GET', '/me/profile'));
-    expect(reportContext().requestIds).toEqual(['Hnm1=', 'Hnm2=']);
+    // The failed call first.
+    expect(reportContext().requestIds).toEqual(['Hnm2=', 'Hnm1=']);
   });
 
   it('gives a read a time limit, and an empty answer is undefined', async () => {

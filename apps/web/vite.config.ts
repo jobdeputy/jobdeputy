@@ -6,9 +6,12 @@ import { htmlCopy } from './html-copy.ts';
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), htmlCopy()],
-  // #164: the build's commit (CI sets GITHUB_SHA), which a report of a problem attaches.
+  // #164: the build's commit (CI sets GITHUB_SHA), which a report of a problem attaches; the
+  // test build's is fixed, so its screenshots never differ by commit.
   define: {
-    __APP_VERSION__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 12) ?? 'local'),
+    __APP_VERSION__: JSON.stringify(
+      mode === 'e2e' ? 'e2e' : process.env.GITHUB_SHA?.slice(0, 12) || 'local',
+    ),
   },
   // Always this port: dev stacks let managed login return only to it (LOCAL_WEB_ORIGIN, #111).
   server: { port: 5173, strictPort: true },

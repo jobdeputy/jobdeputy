@@ -7,7 +7,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy, fill, plural } from '@/copy/index.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
-import { reportContext } from '@/lib/report-context.ts';
+import { clearReportContext, reportContext } from '@/lib/report-context.ts';
 
 /** What a report attaches besides the person's words, read when the sheet opens. */
 function attachments() {
@@ -85,6 +85,8 @@ function ReportSheet({
     setError(null);
     try {
       await api.request('POST', '/me/reports', { description: what.trim(), ...attached });
+      // Sent: the next report starts from what happens after this one.
+      clearReportContext();
       setState('sent');
       // The form (and its focused button) is gone: Close is where focus goes.
       requestAnimationFrame(() => close.current?.focus());
@@ -92,10 +94,18 @@ function ReportSheet({
       setState('idle');
       setError(
         caught instanceof ApiError && caught.code === 'reports_daily'
-          ? fill(text.daily, { count: String(REPORTS_PER_DAY) })
+          ? fill(text.daily, {
+              count: String(REPORTS_PER_DAY),
+              // The day resets at midnight UTC: when that is here.
+              time: new Date(
+                Date.now() + (caught.retryAfterSeconds ?? 3600) * 1000,
+              ).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+            })
           : caught instanceof ApiError && caught.kind === 'unsure'
             ? text.unsure
-            : refusalText(caught),
+            : caught instanceof ApiError && caught.kind === 'invalid'
+              ? text.invalid
+              : refusalText(caught),
       );
     }
   }
@@ -112,9 +122,8 @@ function ReportSheet({
   return (
     <Sheet
       open={open}
-      onOpenChange={(next) => {
-        if (state !== 'sending') onOpenChange(next);
-      }}
+      // Closes even while sending (a send that never answers must not trap the page).
+      onOpenChange={onOpenChange}
     >
       <SheetContent
         data-report-sheet=""
@@ -194,12 +203,7 @@ function ReportSheet({
               <Button type="submit" pending={state === 'sending'} pendingLabel={text.sending}>
                 {text.send}
               </Button>
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => onOpenChange(false)}
-                disabled={state === 'sending'}
-              >
+              <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
                 {text.cancel}
               </Button>
             </div>

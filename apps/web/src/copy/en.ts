@@ -1039,7 +1039,9 @@ export const en = {
     cancel: 'Cancel',
     close: 'Close',
     sent: 'Thanks. Your report is sent, and we’ll look into it.',
-    daily: 'You’ve sent today’s {count} reports. You can send another tomorrow.',
+    daily: 'You’ve sent today’s {count} reports. You can send another from {time}.',
+    /** 400: the report wasn't accepted as it is. */
+    invalid: 'This report wasn’t accepted as it is. Shorten what you wrote, then send it again.',
     /** The answer was lost: it may have been sent. */
     unsure:
       'We couldn’t tell whether your report was sent. It may have been: send it again only if it matters, as it may arrive twice.',

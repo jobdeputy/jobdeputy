@@ -140,9 +140,10 @@ export function createApiClient(deps: {
         // the API before the connection dropped, so it must not be sent twice blindly.
         throw new ApiError(method === 'GET' ? 'offline' : 'unsure', { cause: error });
       }
-      // #164: the call's requestId, which a report of a problem attaches.
+      // #164: the call's requestId, which a report of a problem attaches (a failed one is kept
+      // ahead of routine polling); never a report's own.
       const requestId = response.headers?.get?.('apigw-requestid');
-      if (requestId) recordRequestId(requestId);
+      if (requestId && path !== '/me/reports') recordRequestId(requestId, !response.ok);
       let text: string;
       try {
         text = await response.text();
