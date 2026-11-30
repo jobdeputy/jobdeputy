@@ -194,6 +194,16 @@ describe('the alert (#164)', () => {
     expect(message).toContain('> Error: a Stack: forged');
   });
 
+  it('drops characters that change how the text reads without being seen', () => {
+    const { message } = alertOf(
+      { ...report, description: 'safe \u202Ereversed\u202C text\u0007' } as Report,
+      's',
+    );
+    expect(message).toContain('> safe reversed text');
+    // biome-ignore lint/suspicious/noControlCharactersInRegex: checks that they were removed.
+    expect(message).not.toMatch(/[\u202a-\u202e\u0007]/);
+  });
+
   it('keeps the subject one line of printable ASCII, under 100 characters', () => {
     const { subject } = alertOf({ ...report, path: `/${'a'.repeat(200)}` } as Report, 's');
     expect(subject.length).toBeLessThan(100);

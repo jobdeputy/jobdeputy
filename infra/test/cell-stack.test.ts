@@ -8,7 +8,7 @@ import {
   extensionRedirectUrl,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
-import { REPORT_ATTRIBUTES } from '@jobdeputy/shared/reports';
+import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
@@ -594,20 +594,15 @@ describe('least privilege (T04)', () => {
     expect(
       puts.map((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/)?.[1]).sort(),
     ).toEqual(['Audit', 'Reports']);
-    // Usage: the day's count alone, never another allowance.
-    const update = statements.find((st) => [st.Action].flat().includes('dynamodb:UpdateItem'));
-    expect(JSON.stringify(update?.Resource)).toContain('UsageTable');
-    const held = update?.Condition as Record<string, Record<string, string[]>> | undefined;
-    expect(held?.['ForAllValues:StringEquals']?.['dynamodb:Attributes']).toEqual([
-      'userId',
-      'sk',
-      'reports',
-      'type',
-      'ttl',
-      'createdAt',
-      'updatedAt',
-      'schemaVersion',
-    ]);
+    // Its one update: the day's count, in its own table (never usage, never an allowance).
+    const updates = statements.filter((st) => [st.Action].flat().includes('dynamodb:UpdateItem'));
+    expect(updates).toHaveLength(1);
+    expect(JSON.stringify(updates[0]?.Resource)).toContain('ReportsTable');
+    expect(updates[0]?.Condition).toEqual({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_DAY_ATTRIBUTES] },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
+    expect(JSON.stringify(statements)).not.toContain('UsageTable');
     // Its one topic: the cell's alarm topic (the alert email).
     const publish = statements.find((st) => [st.Action].flat().includes('sns:Publish'));
     expect(JSON.stringify(publish?.Resource)).toContain('Alarms');

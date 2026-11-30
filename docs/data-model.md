@@ -222,7 +222,7 @@ Key: `userId`, `crawlId` (ULID).
 | `APPLIED#<companyKey>` | #52 PR E ([0013](decisions/0013-apply-flow-rules.md)): `companyKey`, `applied M<jobId, appliedAt>` (the company's applications in the last 365 days, the longest window an admin can set; the cooldown counts those in the current window; an apply undone before any later stage is taken out), `version N` (replaced whole in the stage change's transaction, only at the version read), `ttl` (365 days after the newest; at once when empty). |
 | `AIWEEK#<yyyy-Www>` | T08b3: `platformRunIds SS` (the crawls, and #160 answer drafts, that used a free platform AI run this ISO week; at most `platformRunsPerWeek`), `ttl` (8 weeks). |
 | `AI#<yyyy-mm>#<keySource>#<provider>#<modelId>` | T08b3: token use in a month for one model: `keySource` (`platform` or `own`), `provider`, `modelId`, `month`, `calls N`, `inputTokens N`, `outputTokens N`, `runs N`, and per task `task_<task>_calls`, `task_<task>_inputTokens`, `task_<task>_outputTokens` (`-` in a task name becomes `_`). Written in the same transaction as the task's result (T08d). |
-| `DAY#<yyyy-mm-dd>` | `crawls N` (T06c), `answerDrafts N` (#160: answer-drafting runs, any AI source; at most 50), `lists N` (#50: list runs, also counted in `crawls`; at most the admin's `listsPerDay`), `keyChecks N` (T08b2: key saves and re-checks, at most 5), `reports N` (#164: reports of a problem, at most 5), `applications N`, `ttl` (7 days). Enforces daily caps. Days are UTC. |
+| `DAY#<yyyy-mm-dd>` | `crawls N` (T06c), `answerDrafts N` (#160: answer-drafting runs, any AI source; at most 50), `lists N` (#50: list runs, also counted in `crawls`; at most the admin's `listsPerDay`), `keyChecks N` (T08b2: key saves and re-checks, at most 5), `applications N`, `ttl` (7 days). Enforces daily caps. Days are UTC. |
 | `MONTH#<yyyy-mm>` | `crawls N` (T06c), `platformRunIds SS` (T08b3: crawls, and #160 answer drafts, that used a free platform AI run this month; at most `platformRunsPerMonth`), `tailoringRunIds SS` (#51: tailored versions on the free platform model this month; at most 10; given back when no model call was made), `applications N`. Token use moved to the `AI#` items. |
 | `TAILOR#<companyKey>` | #51: `companyKey`, `activeId?` and `activeSince?`: the company's tailoring run in progress (one at a time; taken over after 60 minutes). |
 | `LETTER#<jobId>` | #51 PR D: the same for a job's cover-letter run (`companyKey` is the job's company): one letter per job at a time, beside the company's résumé run. When the run ends it expires a day later (`ttl`, set with `activeId = :id`; taking the lock again removes it), so they never pile up. |
@@ -393,7 +393,9 @@ Audit entries: `ai_key.saved`, `ai_key.check_requested`, `ai_key.checked` (syste
 
 ## 17. `reports`: a person's reports of a problem (#164, [0024](decisions/0024-reports-in-their-own-table.md))
 
-Key: `userId`, `reportId` (ULID). `type` (`report`), `description` (≤ 2,000), `path` (the page's path: printable ASCII, no query or fragment), `appVersion?`, `userAgent?`, `requestIds L` (≤ 5, the last API calls'), `errors L` (≤ 5, ≤ 300 each: message and first frame), `client` (`web` or `extension`, the token's), `createdAt`, `ttl` (180 days), `schemaVersion`. Never form answers, résumé text, or the email. Deleted with the account; at most 5 a day (`usage` `DAY#` `reports`). Audit entry: `report.sent` (its ID only).
+Key: `userId`, `reportId` (ULID). `type` (`report`), `description` (≤ 2,000), `path` (the page's path: printable ASCII, no query or fragment), `appVersion?`, `userAgent?`, `requestIds L` (≤ 5, the last API calls'), `errors L` (≤ 5, ≤ 300 each: message and first frame), `client` (`web` or `extension`, the token's), `createdAt`, `ttl` (180 days), `schemaVersion`. Never form answers, résumé text, or the email. Deleted with the account. Audit entry: `report.sent` (its ID only).
+
+The day's count is in the same table, `reportId = DAY#<yyyy-mm-dd>`: `type` (`report_day`), `count` (at most 5), `ttl` (7 days), so the reports API's role never touches `usage`.
 
 ## 14–15. Infrastructure
 
@@ -470,4 +472,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-11-29 | Audit `job.stage_changed` `client` may be `mcp`: an assistant moved the job, on the person's confirmation (`set_application_stage`) | #122 |
 | 2026-11-29 | Audit `crawl.requested` detail gains `client` (`web` or `mcp`): an assistant started the search, on the person's confirmation (`find_jobs`) | #122 |
 | 2026-11-29 | Audit `tailoring.requested` detail gains `client` (`web` or `mcp`): an assistant asked for the version, on the person's confirmation (`start_tailoring`) | #122 |
-| 2026-11-29 | New table `reports` (a report of a problem, 180-day `ttl`, [0024](decisions/0024-reports-in-their-own-table.md)); `usage` `DAY#` `reports`; audit `report.sent` | #164 |
+| 2026-11-29 | New table `reports` (a report of a problem, 180-day `ttl`, and the day's count `DAY#<date>`, [0024](decisions/0024-reports-in-their-own-table.md)); audit `report.sent` | #164 |

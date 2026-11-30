@@ -8,6 +8,7 @@ import {
   parseJsonBody,
   pingJobId,
   problem,
+  setRequestKeys,
   validationProblem,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
@@ -111,8 +112,9 @@ export async function handler(
   context: Context,
 ): Promise<HttpResponse> {
   logger.addContext(context);
-  // #164: API Gateway's requestId (what the app shows and a report carries) on every line.
-  logger.appendKeys({ apiRequestId: event.requestContext.requestId });
+  // #164: API Gateway's requestId (what the app shows and a report carries) on every line,
+  // the helpers' loggers' too.
+  setRequestKeys({ apiRequestId: event.requestContext.requestId });
   try {
     deps ??= defaultDeps();
     return await route(event, deps);

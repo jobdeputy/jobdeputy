@@ -13,7 +13,7 @@ sequenceDiagram
   W->>W: attaches the page's path (no query), the app version, the browser,<br/>the last 5 requestIds and client errors (shown before sending)
   W->>A: POST /me/reports
   A->>A: 410 while the account is being deleted; checks the body (createReportInput)
-  A->>DB: TransactWrite: reports <id> (180-day ttl) + audit report.sent + usage DAY# reports (≤ 5)
+  A->>DB: TransactWrite: reports <id> (180-day ttl) + audit report.sent + reports DAY#<date> count (≤ 5)
   A-->>W: 202 {reportId} (or 429 reports_daily, with Retry-After)
   A->>T: Publish: the report's ID, page, start of what they wrote (quoted), and a Logs Insights<br/>query for its requestIds (never the email; integration-test users' only where no one subscribes)
 ```
@@ -31,7 +31,8 @@ Every API handler logs API Gateway's requestId as `apiRequestId` (#164). That is
 
 The reports API's role may:
 - `PutItem` in `reports`, with a report's own attributes only (`REPORT_ATTRIBUTES`);
-- update the usage item and put the audit entry;
+- update the day's count, in the same table;
+- put the audit entry;
 - read `users` (the deletion record);
 - publish to the cell's alarm topic.
 

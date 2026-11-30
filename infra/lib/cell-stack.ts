@@ -15,7 +15,11 @@ import {
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH } from '@jobdeputy/shared/mcp';
-import { REPORT_ALERT_FAILED, REPORT_ATTRIBUTES } from '@jobdeputy/shared/reports';
+import {
+  REPORT_ALERT_FAILED,
+  REPORT_ATTRIBUTES,
+  REPORT_DAY_ATTRIBUTES,
+} from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
@@ -392,8 +396,9 @@ export class CellStack extends Stack {
     usersTable.grant(me.fn, 'dynamodb:GetItem', 'dynamodb:PutItem');
 
     // #164 (0024): a person's report of a problem: stored in its own table (deleted with the
-    // account), counted per day, and sent to the alert email. Only that: a report in `reports`,
-    // the day's count, its audit entry, the alarm topic; `users` only read (the deletion record).
+    // account), counted per day there, and sent to the alert email. Only that: a report and the
+    // day's count in `reports`, its audit entry, the alarm topic; `users` only read (the deletion
+    // record). Never `usage`.
     const reports = new AppFunction(this, 'ReportsApi', {
       entry: 'apps/api/src/reports.ts',
       timeout: Duration.seconds(10),
@@ -401,7 +406,6 @@ export class CellStack extends Stack {
       environment: {
         USERS_TABLE_NAME: usersTable.tableName,
         REPORTS_TABLE_NAME: reportsTable.tableName,
-        USAGE_TABLE_NAME: usageTable.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
         ALERT_TOPIC_ARN: alarmTopic.topicArn,
         STACK_NAME: id,
@@ -421,24 +425,13 @@ export class CellStack extends Stack {
         },
       }),
     );
-    // The day's count only: no other usage attribute (AI allowances, crawl counts) is reachable.
+    // The day's count, in the reports table itself (`DAY#<date>`): the role never touches usage.
     reports.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['dynamodb:UpdateItem'],
-        resources: [usageTable.tableArn],
+        resources: [reportsTable.tableArn],
         conditions: {
-          'ForAllValues:StringEquals': {
-            'dynamodb:Attributes': [
-              'userId',
-              'sk',
-              'reports',
-              'type',
-              'ttl',
-              'createdAt',
-              'updatedAt',
-              'schemaVersion',
-            ],
-          },
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_DAY_ATTRIBUTES] },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },
       }),

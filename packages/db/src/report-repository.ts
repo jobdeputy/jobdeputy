@@ -26,7 +26,7 @@ export interface Report {
   schemaVersion: 1;
 }
 
-/** The day's reports are used (usage `DAY#` `reports`). */
+/** The day's reports are used (the reports table's `DAY#<date>` count). */
 export class DailyReportsError extends Error {
   override name = 'DailyReportsError';
 }
@@ -36,7 +36,7 @@ const DAY_ITEM = 2;
 export class ReportRepository {
   constructor(
     private readonly client: DynamoDBDocumentClient,
-    private readonly tables: { reports: string; usage: string; audit: string },
+    private readonly tables: { reports: string; audit: string },
     private readonly now: () => Date = () => new Date(),
   ) {}
 
@@ -70,17 +70,18 @@ export class ReportRepository {
           },
           auditPut(audit, input.userId, at),
           {
+            // The day's count, in the reports table itself (0024): the role never touches usage.
             Update: {
-              TableName: this.tables.usage,
-              Key: { userId: input.userId, sk: `DAY#${utcDay(at)}` },
+              TableName: this.tables.reports,
+              Key: { userId: input.userId, reportId: `DAY#${utcDay(at)}` },
               UpdateExpression:
-                'SET reports = if_not_exists(reports, :zero) + :one, #type = :day, #ttl = :ttl, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one',
-              ConditionExpression: 'attribute_not_exists(reports) OR reports < :perDay',
-              ExpressionAttributeNames: { '#type': 'type', '#ttl': 'ttl' },
+                'SET #count = if_not_exists(#count, :zero) + :one, #type = :day, #ttl = :ttl, createdAt = if_not_exists(createdAt, :now), updatedAt = :now, schemaVersion = :one',
+              ConditionExpression: 'attribute_not_exists(#count) OR #count < :perDay',
+              ExpressionAttributeNames: { '#type': 'type', '#ttl': 'ttl', '#count': 'count' },
               ExpressionAttributeValues: {
                 ':zero': 0,
                 ':one': 1,
-                ':day': 'usage_day',
+                ':day': 'report_day',
                 ':ttl': Math.floor(at.getTime() / 1000) + USAGE_DAY_TTL_SECONDS,
                 ':now': now,
                 ':perDay': perDay,

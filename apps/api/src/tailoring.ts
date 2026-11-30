@@ -33,6 +33,7 @@ import {
   parseJsonBody,
   problem,
   rankShown,
+  setRequestKeys,
   structuredResume,
   TAILORING_EDITS_PER_MONTH,
   TAILORING_ERRORS,
@@ -464,8 +465,9 @@ let deps: TailoringDeps | undefined;
 
 export async function handler(event: Event, context: Context): Promise<HttpResponse> {
   logger.addContext(context);
-  // #164: API Gateway's requestId (what the app shows and a report carries) on every line.
-  logger.appendKeys({ apiRequestId: event.requestContext.requestId });
+  // #164: API Gateway's requestId (what the app shows and a report carries) on every line,
+  // the helpers' loggers' too.
+  setRequestKeys({ apiRequestId: event.requestContext.requestId });
   try {
     deps ??= defaultDeps();
     return await route(event, deps);

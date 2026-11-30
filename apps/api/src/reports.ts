@@ -18,6 +18,7 @@ import {
   problem,
   REPORT_ALERT_FAILED,
   REPORTS_PER_DAY,
+  setRequestKeys,
   TEST_USERS_GROUP,
   validationProblem,
 } from '@jobdeputy/shared';
@@ -28,6 +29,17 @@ import { type UserAudit, userAudit } from './audited.js';
 import { concurrentUpdateProblem } from './errors.js';
 
 const logger = createLogger('api-reports');
+
+/** How long the alert may take, its tries included, before it counts as not sent. */
+const ALERT_TIMEOUT_MS = 3000;
+
+/**
+ * Characters that change how text reads in the email without being seen: control characters
+ * (line breaks are quoted separately) and the bidirectional overrides and marks.
+ */
+const UNSEEN =
+  // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the characters it removes.
+  /[\u0000-\u0009\u000b\u000c\u000e-\u001f\u007f-\u009f\u200e\u200f\u202a-\u202e\u2066-\u2069]/g;
 
 /** How much of the description the alert email carries; the rest is in the stored report. */
 const ALERT_DESCRIPTION_CHARS = 300;
@@ -53,35 +65,31 @@ function defaultDeps(): ReportsDeps {
   const {
     USERS_TABLE_NAME,
     REPORTS_TABLE_NAME,
-    USAGE_TABLE_NAME,
     AUDIT_TABLE_NAME,
     ALERT_TOPIC_ARN,
     STACK_NAME,
     QUIET_TEST_REPORTS,
   } = process.env;
-  if (
-    !USERS_TABLE_NAME ||
-    !REPORTS_TABLE_NAME ||
-    !USAGE_TABLE_NAME ||
-    !AUDIT_TABLE_NAME ||
-    !ALERT_TOPIC_ARN
-  ) {
+  if (!USERS_TABLE_NAME || !REPORTS_TABLE_NAME || !AUDIT_TABLE_NAME || !ALERT_TOPIC_ARN) {
     throw new Error('Table names and ALERT_TOPIC_ARN must be set');
   }
   const client = documentClient();
-  const sns = new SNSClient({});
+  // Short and few tries: a slow send ends in the catch (logged, alarmed, the report kept) well
+  // before the function's 10 s, never as a timeout after the report was stored.
+  const sns = new SNSClient({ maxAttempts: 2 });
   const now = () => new Date();
   const account = new AccountRepository(client, USERS_TABLE_NAME);
   return {
     // One clock for the day counted and the day said in a refusal.
     repo: new ReportRepository(
       client,
-      { reports: REPORTS_TABLE_NAME, usage: USAGE_TABLE_NAME, audit: AUDIT_TABLE_NAME },
+      { reports: REPORTS_TABLE_NAME, audit: AUDIT_TABLE_NAME },
       now,
     ),
     alert: async (subject, message) => {
       await sns.send(
         new PublishCommand({ TopicArn: ALERT_TOPIC_ARN, Subject: subject, Message: message }),
+        { abortSignal: AbortSignal.timeout(ALERT_TIMEOUT_MS) },
       );
     },
     stack: STACK_NAME ?? 'jobdeputy',
@@ -100,11 +108,11 @@ function defaultDeps(): ReportsDeps {
  */
 export function alertOf(report: Report, stack: string): { subject: string; message: string } {
   // Cut by characters, never inside one (an emoji is two UTF-16 units).
-  const chars = Array.from(report.description);
+  const chars = Array.from(report.description.replace(UNSEEN, ''));
   const said =
     chars.length > ALERT_DESCRIPTION_CHARS
       ? `${chars.slice(0, ALERT_DESCRIPTION_CHARS).join('')}…`
-      : report.description;
+      : chars.join('');
   const ids = report.requestIds;
   // Every API handler logs its API Gateway requestId as `apiRequestId`.
   const query = ids.length
@@ -137,7 +145,11 @@ export function alertOf(report: Report, stack: string): { subject: string; messa
       quoted(said),
       '',
       ...(report.errors.length
-        ? ['Recent client errors:', ...report.errors.map((e) => quoted(e.replace(/\s+/g, ' '))), '']
+        ? [
+            'Recent client errors:',
+            ...report.errors.map((e) => quoted(e.replace(UNSEEN, '').replace(/\s+/g, ' '))),
+            '',
+          ]
         : []),
       ...(query
         ? [
@@ -233,8 +245,9 @@ export async function handler(
   context: Context,
 ): Promise<HttpResponse> {
   logger.addContext(context);
-  // #164: API Gateway's requestId (what the app shows and a report carries) on every line.
-  logger.appendKeys({ apiRequestId: event.requestContext.requestId });
+  // #164: API Gateway's requestId (what the app shows and a report carries) on every line,
+  // the helpers' loggers' too.
+  setRequestKeys({ apiRequestId: event.requestContext.requestId });
   try {
     deps ??= defaultDeps();
     return await route(event, deps);

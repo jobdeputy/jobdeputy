@@ -20,7 +20,7 @@ export const REPORT_LIMITS = {
 /** The log line of a report whose alert wasn't sent: an alarm counts it (infra). */
 export const REPORT_ALERT_FAILED = 'Report saved, but its alert was not sent';
 
-/** Reports a day per account (usage `DAY#` `reports`). */
+/** Reports a day per account (the reports table's `DAY#<date>` count). */
 export const REPORTS_PER_DAY = 5;
 
 /** How long a report is kept (its `ttl`). */
@@ -77,5 +77,20 @@ export const REPORT_ATTRIBUTES = [
   'client',
   'createdAt',
   'ttl',
+  'schemaVersion',
+] as const;
+
+/**
+ * The day's count (`reportId = DAY#<yyyy-mm-dd>` in the reports table): the attributes the
+ * reports API's role may update, so it never touches `usage` (no allowance is reachable).
+ */
+export const REPORT_DAY_ATTRIBUTES = [
+  'userId',
+  'reportId',
+  'type',
+  'count',
+  'ttl',
+  'createdAt',
+  'updatedAt',
   'schemaVersion',
 ] as const;

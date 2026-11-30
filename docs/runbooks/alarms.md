@@ -77,6 +77,8 @@ The queue health check exists in shared stacks only: personal and PR stacks have
 2. Read it there, and act on it as on an emailed one.
 3. Why the send failed is the line's `error` (for example the topic's policy, or SNS throttling). Fix that.
 
+This alarm notifies through the same topic, so if the topic itself is broken (its policy, or the topic deleted), this alarm can't email anyone either. The reports are still stored, and the `ReportAlertNotSent` metric shows them in CloudWatch.
+
 ## Test-data reaper failed or found leftovers (dev only)
 
 `…TestDataReaperAlarm…`

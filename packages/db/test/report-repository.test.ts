@@ -1,5 +1,5 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { REPORT_ATTRIBUTES } from '@jobdeputy/shared';
+import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { DailyReportsError, ReportRepository } from '../src/index.js';
 
@@ -32,7 +32,7 @@ function setup(handler: (cmd: Cmd) => unknown = () => ({})) {
   const send = vi.fn(async (cmd: Cmd) => handler(cmd));
   const repo = new ReportRepository(
     { send } as unknown as DynamoDBDocumentClient,
-    { reports: 'reports', usage: 'usage', audit: 'audit' },
+    { reports: 'reports', audit: 'audit' },
     () => NOW,
   );
   return { repo, send };
@@ -56,10 +56,11 @@ describe('ReportRepository.save (#164)', () => {
       ConditionExpression: 'attribute_not_exists(userId)',
     });
     expect(items[1].Put.TableName).toBe('audit');
+    // The day's count in the reports table itself, never usage.
     expect(items[2].Update).toMatchObject({
-      TableName: 'usage',
-      Key: { userId: USER, sk: 'DAY#2026-11-29' },
-      ConditionExpression: 'attribute_not_exists(reports) OR reports < :perDay',
+      TableName: 'reports',
+      Key: { userId: USER, reportId: 'DAY#2026-11-29' },
+      ConditionExpression: 'attribute_not_exists(#count) OR #count < :perDay',
     });
     expect(items[2].Update.ExpressionAttributeValues[':perDay']).toBe(5);
   });
@@ -86,5 +87,20 @@ describe('ReportRepository.save (#164)', () => {
     expect(Object.keys(item).filter((k) => !allowed.includes(k))).toEqual([]);
     // Every one of them, when all are present.
     expect(Object.keys(item).sort()).toEqual([...REPORT_ATTRIBUTES].sort());
+  });
+
+  it('updates the day’s count with the attributes the reports API’s role allows', async () => {
+    const { repo, send } = setup();
+    await repo.save(INPUT, AUDIT, 5);
+    const update = (send.mock.calls[0] as [Cmd])[0].input.TransactItems[2].Update;
+    const used = [
+      ...Object.keys(update.Key),
+      ...Object.values(update.ExpressionAttributeNames as Record<string, string>),
+      'createdAt',
+      'updatedAt',
+      'schemaVersion',
+    ];
+    const allowed: readonly string[] = REPORT_DAY_ATTRIBUTES;
+    expect(used.filter((name) => !allowed.includes(name))).toEqual([]);
   });
 });
