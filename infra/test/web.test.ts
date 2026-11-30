@@ -278,7 +278,8 @@ describe('web app hosting (decision 0011)', () => {
         AllowOrigins: ['https://dev.jobdeputy.com'],
         AllowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
         AllowHeaders: ['authorization', 'content-type'],
-        ExposeHeaders: ['retry-after'],
+        // #164: each call's requestId, which a report of a problem attaches.
+        ExposeHeaders: ['retry-after', 'apigw-requestid'],
         MaxAge: 3600,
       },
     });

@@ -23,6 +23,13 @@ sequenceDiagram
 - The `reports` table ([0024](../decisions/0024-reports-in-their-own-table.md)) holds what the person wrote and what the app attached ([data model](../data-model.md)). Each report is deleted with the account and expires after 180 days.
 - The alert is best effort. A report whose alert couldn't be sent is still stored. Its log line has an alarm (shared stacks), so it is still seen.
 
+## In the web app
+
+**Report a problem** sits in the signed-in header (on phones, its icon alone). It opens a sheet that shows exactly what is sent with the person's words.
+- **Attached:** the page's path (never its query), the build's commit, the browser, the last 5 API requests' IDs, and the last 5 unhandled errors.
+- **Where those come from:** the API client records each response's `apigw-requestid`; CORS exposes it to the site. `watchErrors` records errors.
+- **The limit:** the day's limit is said in words.
+
 ## Tracing
 
 Every API handler logs API Gateway's requestId as `apiRequestId` (#164). That is the `requestId` the app shows in a problem and a report carries. The alert's Logs Insights query filters on it (`filter apiRequestId in [...]`) over the stack's API log groups.

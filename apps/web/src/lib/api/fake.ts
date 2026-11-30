@@ -35,6 +35,7 @@ import {
   questionsInput,
   type SavedQuestion,
 } from '@jobdeputy/shared/questions';
+import { createReportInput, REPORTS_PER_DAY } from '@jobdeputy/shared/reports';
 import type { StructuredResume } from '@jobdeputy/shared/resume';
 import {
   createTailoringInput,
@@ -168,6 +169,8 @@ export function createFakeApi({
     }
     keyChecks.set(me, used + 1);
   }
+  /** #164: reports each person sent (the day's count). */
+  const reportsSent = new Map<string, number>();
   /** The order jobs were applied to in, to keep same-moment ones newest first. */
   let stageOrder = 0;
   let lastRole = 0;
@@ -513,6 +516,21 @@ export function createFakeApi({
           }
           return undefined as T;
         }
+      }
+      // #164: a report of a problem, as apps/api/src/reports.ts takes it (5 a day).
+      if (path === '/me/reports' && method === 'POST') {
+        const checked = createReportInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        const sent = (reportsSent.get(me) ?? 0) + 1;
+        if (sent > REPORTS_PER_DAY) {
+          throw new ApiError('too-many', {
+            status: 429,
+            code: 'reports_daily',
+            retryAfterSeconds: 3600,
+          });
+        }
+        reportsSent.set(me, sent);
+        return { reportId: `R${sent}` } as T;
       }
       if (path === '/me/questions') {
         // As the API (apps/api/src/questions.ts): one list, versioned, replaced whole.

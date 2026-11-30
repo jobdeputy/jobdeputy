@@ -6,6 +6,10 @@ import { htmlCopy } from './html-copy.ts';
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), htmlCopy()],
+  // #164: the build's commit (CI sets GITHUB_SHA), which a report of a problem attaches.
+  define: {
+    __APP_VERSION__: JSON.stringify(process.env.GITHUB_SHA?.slice(0, 12) ?? 'local'),
+  },
   // Always this port: dev stacks let managed login return only to it (LOCAL_WEB_ORIGIN, #111).
   server: { port: 5173, strictPort: true },
   // Preview would follow the dev server's strictPort; it may move to a free port as before.

@@ -896,8 +896,9 @@ export class CellStack extends Stack {
                 CorsHttpMethod.DELETE,
               ],
               allowHeaders: ['authorization', 'content-type'],
-              // Read by the app on a 429 (the crawl and AI routes send it).
-              exposeHeaders: ['retry-after'],
+              // Read by the app on a 429 (the crawl and AI routes send it); #164: each call's
+              // requestId, which a report of a problem attaches.
+              exposeHeaders: ['retry-after', 'apigw-requestid'],
               maxAge: Duration.hours(1),
             },
           }

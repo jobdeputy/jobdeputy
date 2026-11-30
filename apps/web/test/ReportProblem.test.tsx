@@ -1,0 +1,58 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it } from 'vitest';
+import { createFakeApi } from '../src/lib/api/fake.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { clearReportContext, recordRequestId } from '../src/lib/report-context.ts';
+import { renderApp } from './render-app.tsx';
+
+afterEach(() => {
+  cleanup();
+  clearReportContext();
+  window.history.replaceState(null, '', '/');
+});
+
+async function signedIn() {
+  const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
+  const api = createFakeApi({ delay: 0, checkMs: 0 });
+  await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+  await renderApp(auth, {}, api);
+  await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' });
+  return api;
+}
+
+const open = async () => {
+  fireEvent.click(screen.getByRole('button', { name: 'Report a problem' }));
+  return within(await screen.findByRole('dialog', { name: 'Report a problem' }));
+};
+
+describe('Report a problem (#164)', () => {
+  it('is in the header, says what is sent with it, and sends it', async () => {
+    await signedIn();
+    recordRequestId('Hnm1=');
+    const sheet = await open();
+    // What goes with it, shown before sending: the page, never a query.
+    expect(sheet.getByText(/^This page: \//)).toBeTruthy();
+    expect(sheet.getByText(/App version: /)).toBeTruthy();
+    expect(sheet.getByText(/Your last \d+ requests to JobDeputy/)).toBeTruthy();
+    expect(sheet.getByText('Never your answers, résumés, or email.')).toBeTruthy();
+    // Nothing to send yet: says why, sends nothing.
+    fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
+    expect(await sheet.findByText(/Say what happened/)).toBeTruthy();
+    fireEvent.change(sheet.getByLabelText('What happened?'), {
+      target: { value: 'Tailor did nothing.' },
+    });
+    fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
+    expect(await sheet.findByText(/Your report is sent/)).toBeTruthy();
+  });
+
+  it('says when the day’s reports are used', async () => {
+    const api = await signedIn();
+    for (let i = 0; i < 5; i += 1) {
+      await api.request('POST', '/me/reports', { description: `#${i}`, path: '/matches' });
+    }
+    const sheet = await open();
+    fireEvent.change(sheet.getByLabelText('What happened?'), { target: { value: 'Again.' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
+    await waitFor(() => expect(sheet.getByText(/today’s 5 reports/)).toBeTruthy());
+  });
+});

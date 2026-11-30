@@ -281,6 +281,21 @@ export const SCREENS: Screen[] = [
   },
   // #122: the Connect page (the test build's example server and client ID).
   { name: 'connect', path: '/', open: 'Get started free', still: true, steps: toConnect },
+  // #164: Report a problem, its sheet open over Matches (what is sent with it, shown).
+  {
+    name: 'report-problem',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toJobs(page);
+      await page.getByRole('button', { name: 'Report a problem' }).click();
+      await page
+        .getByRole('dialog', { name: 'Report a problem' })
+        .getByLabel('What happened?')
+        .waitFor();
+    },
+  },
   // #197: the AI model page (the free model chosen, no key yet), then Add key's form open.
   { name: 'ai-model', path: '/', open: 'Get started free', still: true, steps: toAiModel },
   {

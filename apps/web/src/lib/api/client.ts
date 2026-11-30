@@ -5,6 +5,8 @@
  * sign-in calls do, since one given up on could still succeed.
  */
 
+import { recordRequestId } from '../report-context.ts';
+
 /** What went wrong, in the screens' terms. */
 export type ApiErrorKind =
   /** No answer, or no network: try again. */
@@ -138,6 +140,9 @@ export function createApiClient(deps: {
         // the API before the connection dropped, so it must not be sent twice blindly.
         throw new ApiError(method === 'GET' ? 'offline' : 'unsure', { cause: error });
       }
+      // #164: the call's requestId, which a report of a problem attaches.
+      const requestId = response.headers?.get?.('apigw-requestid');
+      if (requestId) recordRequestId(requestId);
       let text: string;
       try {
         text = await response.text();
