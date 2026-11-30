@@ -153,6 +153,8 @@ async function readBoard(
   rowCap = Number.POSITIVE_INFINITY,
 ) {
   let rows = 0;
+  /** The site refused us (403, 429): nothing more is asked of it in this crawl. */
+  let blocked = false;
   let first: FetchedPage | undefined;
   let skipped = 0;
   let partial: PartialReason | undefined;
@@ -172,9 +174,10 @@ async function readBoard(
         throw error instanceof FeedFormatError ? unreadable(board, error) : error;
       }
       if (error instanceof Stop) partial = error.reason;
-      else if (error instanceof FetchError || error instanceof FeedFormatError)
+      else if (error instanceof FetchError || error instanceof FeedFormatError) {
         partial = 'page_failed';
-      else throw error;
+        blocked = error instanceof FetchError && error.code === 'blocked';
+      } else throw error;
       break;
     }
     first ??= page;
@@ -194,7 +197,7 @@ async function readBoard(
     if (feed.nextOffset === undefined || feed.nextOffset <= offset) break;
     offset = feed.nextOffset;
   }
-  return { page: first, jobs: [...byId.values()], skipped, partial };
+  return { page: first, jobs: [...byId.values()], skipped, partial, blocked };
 }
 
 /** A site read only through its search, never whole: what it no longer lists is not gone. */
@@ -216,7 +219,9 @@ export function searches(board: Board, search: ReadOptions['search']): [Board, .
     const words = term.words.replace(/\s+/g, ' ').trim().slice(0, 100);
     if (words === '' || seen.has(words.toLowerCase())) continue;
     seen.add(words.toLowerCase());
-    const where = board.country ?? term.country ?? search?.country;
+    // A link's place goes with the link's country (else the user's), not each role's.
+    const where =
+      board.country ?? (board.place ? search?.country : (term.country ?? search?.country));
     found.push({ ...board, query: words, ...(where ? { country: where } : {}) });
     if (found.length >= MAX_SEARCHES) break;
   }
@@ -230,6 +235,8 @@ export function searches(board: Board, search: ReadOptions['search']): [Board, .
  * only makes the crawl partial.
  */
 async function readSearches([head, ...rest]: [Board, ...Board[]], paced: Pacer, now: Date) {
+  // One board, or one search: read as it is, within the crawl's own limits only.
+  if (rest.length === 0) return readBoard(head, paced, now);
   const byId = new Map<string, ExtractedJob>();
   // Each search gets an equal share of what is left (so one that finds few leaves room), and
   // reads at most that many rows (so one that repeats another's jobs leaves requests).
@@ -239,19 +246,27 @@ async function readSearches([head, ...rest]: [Board, ...Board[]], paced: Pacer, 
   };
   // The first search's first page must succeed: its errors fail the crawl.
   const first = await read(head, rest.length + 1);
-  let { skipped, partial } = first;
+  let { skipped, partial, blocked } = first;
   for (const [i, board] of rest.entries()) {
-    // Only the crawl's own limits stop the other searches; a failed page of one does not.
-    if (partial !== undefined && partial !== 'page_failed') break;
+    // The crawl's own limits, or a site that refused us, stop the other searches; a page
+    // that failed otherwise does not.
+    if (blocked || (partial !== undefined && partial !== 'page_failed')) break;
+    // Defensive: the shares keep the crawl from filling before the last search.
+    if (byId.size >= CRAWL_LIMITS.maxJobs) {
+      partial = 'max_jobs';
+      break;
+    }
     try {
       const next = await read(board, rest.length - i);
       skipped += next.skipped;
       partial = next.partial ?? partial;
+      blocked = next.blocked;
     } catch (error) {
       if (error instanceof Stop) partial = error.reason;
-      else if (error instanceof FetchError || error instanceof FeedFormatError)
+      else if (error instanceof FetchError || error instanceof FeedFormatError) {
         partial ??= 'page_failed';
-      else throw error;
+        blocked = error instanceof FetchError && error.code === 'blocked';
+      } else throw error;
     }
   }
   return { page: first.page, jobs: [...byId.values()], skipped, partial };

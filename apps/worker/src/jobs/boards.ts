@@ -136,7 +136,11 @@ function amazon(url: URL, parts: string[]): Board | undefined {
     url.searchParams.get(name)?.replace(/\s+/g, ' ').trim().slice(0, AMAZON_QUERY_MAX);
   const query = words('base_query');
   const place = words('loc_query');
-  const country = match(AMAZON_COUNTRY, url.searchParams.get('country')?.toUpperCase());
+  // The site's own filter links say `country[]=IND` or `normalized_country_code[]=IND`.
+  const country = ['country', 'country[]', 'normalized_country_code[]']
+    .flatMap((name) => url.searchParams.getAll(name))
+    .map((value) => match(AMAZON_COUNTRY, value.trim().toUpperCase()))
+    .find((value) => value !== undefined);
   return {
     ats: 'amazon',
     ...(query ? { query } : {}),

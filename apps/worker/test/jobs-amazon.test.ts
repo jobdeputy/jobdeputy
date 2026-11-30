@@ -2,7 +2,13 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { FetchError, type FetchedPage } from '../src/fetch/fetcher.js';
 import { type Board, boardFromUrl, boardKey, feedRequest } from '../src/jobs/boards.js';
-import { crawlSearch, type FetchFn, readJobs, searches } from '../src/jobs/crawl-jobs.js';
+import {
+  CRAWL_LIMITS,
+  crawlSearch,
+  type FetchFn,
+  readJobs,
+  searches,
+} from '../src/jobs/crawl-jobs.js';
 import { postingBoard } from '../src/jobs/descriptions.js';
 import { amazonPostedAt, FeedFormatError, parseFeed } from '../src/jobs/feeds.js';
 import { boardUrl } from '../src/lists/pick-companies.js';
@@ -80,6 +86,15 @@ describe('Amazon links', () => {
     ['https://www.amazon.jobs/jobs/10615996', { ats: 'amazon', job: '10615996' }],
     // Not a country code, not a posting, not a search: read as pages, or not at all.
     ['https://www.amazon.jobs/en/search?country=United+States', { ats: 'amazon' }],
+    // The site's own filter links.
+    [
+      'https://www.amazon.jobs/en/search?country%5B%5D=IND&country=&base_query=sde',
+      { ats: 'amazon', query: 'sde', country: 'IND' },
+    ],
+    [
+      'https://www.amazon.jobs/en/search?normalized_country_code%5B%5D=gbr',
+      { ats: 'amazon', country: 'GBR' },
+    ],
     ['https://www.amazon.jobs/en/jobs/abc', undefined],
     ['https://www.amazon.jobs/en/teams/aws', undefined],
     ['https://www.amazon.jobs/en/internal/jobs', undefined],
@@ -151,8 +166,8 @@ describe('Amazon results', () => {
     const page = parseFeed({ ats: 'amazon' }, FIXTURE, 0, NOW);
     expect(page.skipped).toBe(0);
     expect(page.total).toBe(559);
-    // Three jobs on a page of 100: the last page.
-    expect(page.nextOffset).toBeUndefined();
+    // Three jobs of 559: paging follows the search's count, even on a short page.
+    expect(page.nextOffset).toBe(3);
     const [onsite, two, virtual] = page.jobs;
     expect(onsite).toMatchObject({
       ats: 'amazon',
@@ -330,6 +345,13 @@ describe("Amazon searches for the user's roles", () => {
     ]);
   });
 
+  it("a link's place goes with the link's country, else the user's, never a role's", () => {
+    const terms = [{ words: 'SDE', country: 'GBR' }];
+    expect(searches({ ats: 'amazon', place: 'Seattle, WA' }, { terms, country: 'USA' })).toEqual([
+      { ats: 'amazon', place: 'Seattle, WA', query: 'SDE', country: 'USA' },
+    ]);
+  });
+
   it("a link's own words are searched as given, in the user's country unless it names one", () => {
     const terms = [{ words: 'SDE' }];
     expect(searches({ ats: 'amazon', query: 'robotics' }, { terms, country: 'IND' })).toEqual([
@@ -472,18 +494,58 @@ describe('reading Amazon', () => {
     expect(reading.extraction).not.toHaveProperty('partial');
   });
 
+  it('a site that refuses us (403, 429) is asked nothing more in this crawl', async () => {
+    const fetch = vi.fn<FetchFn>(async (url) => {
+      if (url === page('SDE', 0)) return json(url, results(1, 100, 1000));
+      throw new FetchError('blocked', false, url);
+    });
+    const reading = await readJobs(
+      'https://www.amazon.jobs/',
+      fetch,
+      options(terms('SDE', 'PM', 'ML')),
+    );
+    // SDE's second page is refused: PM and ML are not searched.
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([page('SDE', 0), page('SDE', 100)]);
+    expect(reading.extraction).toMatchObject({ partial: { reason: 'page_failed' } });
+  });
+
+  it('one board of another site is not cut at 500 rows read (skipped rows still page on)', async () => {
+    const lever = (skip: number) =>
+      `https://api.lever.co/v0/postings/acme?mode=json&limit=50&skip=${skip}`;
+    const fetch = vi.fn<FetchFn>(async (url) => {
+      const skip = Number(new URL(url).searchParams.get('skip'));
+      const rows = Array.from({ length: 50 }, (_, i) => ({
+        id: `00000000-0000-4000-8000-${String(skip + i).padStart(12, '0')}`,
+        // One row without a title: skipped.
+        ...(skip + i === 7 ? {} : { text: `Engineer ${skip + i}` }),
+        hostedUrl: `https://jobs.lever.co/acme/${skip + i}`,
+        categories: {},
+      }));
+      return json(url, JSON.stringify(skip < 600 ? rows : []));
+    });
+    const reading = await readJobs('https://jobs.lever.co/acme', fetch, {
+      now: NOW,
+      sleep: async () => {},
+    });
+    // 600 open jobs: the crawl reads 500 and is partial, so none of the rest is closed.
+    expect(fetch).toHaveBeenCalledWith(lever(500), {});
+    expect(reading.complete).toBe(false);
+    expect(reading.jobs).toHaveLength(CRAWL_LIMITS.maxJobs);
+  });
+
   it("a posting the search can't find is gone (a failed crawl, nothing closed)", async () => {
     const url = search({ base_query: '999', result_limit: '10' });
     const fetch = vi.fn<FetchFn>(async () => json(url, FIXTURE));
     await expect(
       readJobs('https://www.amazon.jobs/en/jobs/999/gone', fetch, { now: NOW }),
     ).rejects.toMatchObject({ code: 'not_found' });
-    // Found, but not readable as a job (no title): not a posting to keep either.
+    // Found, but not readable as a job (no title): the format changed. The crawl fails as
+    // unreadable, and nothing is closed.
     const untitled = JSON.stringify({ error: null, hits: 1, jobs: [{ id_icims: '999' }] });
     const found = vi.fn<FetchFn>(async () => json(url, untitled));
     await expect(
       readJobs('https://www.amazon.jobs/en/jobs/999/gone', found, { now: NOW }),
-    ).rejects.toMatchObject({ code: 'not_found' });
+    ).rejects.toMatchObject({ code: 'unreadable_feed' });
   });
 
   it('a link to one posting reads that posting, and is complete', async () => {

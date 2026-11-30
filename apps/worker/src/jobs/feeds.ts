@@ -525,15 +525,17 @@ export function parseFeed(board: Board, body: string, offset: number, now: Date)
       const raws = amazon(data, board, now);
       const page = finalizeJobs(raws, context);
       if (board.job) {
-        // The search didn't find the posting: gone, as a 404 says on the other boards.
-        if (page.jobs.length === 0)
-          throw new FetchError('not_found', false, `amazon: ${board.job}`);
+        // The search didn't find the posting: gone, as a 404 says on the other boards. Found
+        // but not readable as a job: the format changed (a failed crawl, nothing closed).
+        if (raws.length === 0) throw new FetchError('not_found', false, `amazon: ${board.job}`);
+        if (page.jobs.length === 0) throw new FeedFormatError('The posting could not be read');
         return page;
       }
       const hits = isObject(data) && typeof data.hits === 'number' ? data.hits : undefined;
+      // By the search's count when it gives one (a page may hold fewer than asked for).
       const more =
-        raws.length === FEED_PAGE_SIZE.amazon &&
-        (hits === undefined || offset + raws.length < hits);
+        raws.length > 0 &&
+        (hits === undefined ? raws.length === FEED_PAGE_SIZE.amazon : offset + raws.length < hits);
       return {
         ...page,
         ...(hits !== undefined ? { total: hits } : {}),
