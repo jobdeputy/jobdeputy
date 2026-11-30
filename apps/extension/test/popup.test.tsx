@@ -60,6 +60,15 @@ describe('Popup (#54)', () => {
     expect(sent).toContainEqual({ type: 'sign-in', different: false });
   });
 
+  it("says a refused Google sign-in in the popup's own words (#222)", async () => {
+    const { send } = worker({ status: signedOut, 'sign-in': 'needs-password' });
+    render(<Popup version="0.1.0" send={send} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Sign in' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Your account with this email can’t use Google sign-in yet. Sign in with your email and password.',
+    );
+  });
+
   it('shows a sign-in at work, without a second button to start another', async () => {
     const { send } = worker({ status: { ...signedOut, signingIn: true, lastEmail: 'a@b.co' } });
     render(<Popup version="0.1.0" send={send} />);
