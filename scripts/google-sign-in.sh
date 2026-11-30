@@ -4,8 +4,9 @@
 #   scripts/google-sign-in.sh <stack id> <Google OAuth client ID> [--profile <AWS profile>]
 #   e.g. scripts/google-sign-in.sh jobdeputy-dev-iad 1234-abc.apps.googleusercontent.com --profile jobdeputy-dev-iad
 #
-# Asks for the client secret without showing it, and sends it to SSM on stdin, so it is never in
-# the shell history, the process list, or the repo. Writes:
+# Asks for the client secret without showing it, and hands it to the AWS CLI in a file only you can
+# read (removed at once), so it is never in the shell history, the process list, or the repo.
+# Writes:
 #   /jobdeputy/<stack>/google-sign-in/client-id      (String)
 #   /jobdeputy/<stack>/google-sign-in/client-secret  (SecureString, the AWS managed key: free)
 #   /jobdeputy/<stack>/google-sign-in/revision       (String: a new one each run, so the next deploy
@@ -16,7 +17,7 @@
 set -euo pipefail
 
 if [[ $# -lt 2 ]]; then
-  sed -n '2,17p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,/^set -euo/p' "$0" | grep '^#' | sed 's/^# \{0,1\}//'
   exit 64
 fi
 stack="$1"
@@ -38,9 +39,14 @@ echo
 prefix="/jobdeputy/$stack/google-sign-in"
 aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --overwrite \
   --name "$prefix/client-id" --type String --value "$client_id" >/dev/null
-printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' "$prefix/client-secret" "$secret" |
-  aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --cli-input-json file:///dev/stdin >/dev/null
+# The CLI can't read its input from a pipe here, so a file only you can read, removed at once.
+input="$(mktemp)"
+trap 'rm -f "$input"' EXIT
+chmod 600 "$input"
+printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' "$prefix/client-secret" "$secret" >"$input"
 unset secret
+aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --cli-input-json "file://$input" >/dev/null
+rm -f "$input"
 aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --overwrite \
   --name "$prefix/revision" --type String --value "$(date -u +%Y%m%dT%H%M%SZ)" >/dev/null
 echo "Stored Google sign-in for $stack. Turn it on for the stack and deploy (see the top of this script)."
