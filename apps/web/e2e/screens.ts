@@ -38,7 +38,7 @@ const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
  * one that can't should be paused instead, as `clockUpTo` screens are. Not CLOCK_START: the
  * paused screens' baselines were made at that one, and show no date.
  */
-export const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
+const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
 const CLOCK_STEP = 100;
 
 export const SCREENS: Screen[] = [
