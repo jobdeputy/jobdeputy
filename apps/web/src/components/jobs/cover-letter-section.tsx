@@ -509,8 +509,9 @@ export function LetterWatcher({
   const [counted, setCounted] = useState<{ documentId?: string; reads: number }>({ reads: 0 });
   const reads = counted.documentId === newest?.documentId ? counted.reads : 0;
   useEffect(() => {
-    // Signed out, or the first read failed (nothing to poll from): not followed any more.
-    if (stopped || (list.isError && !list.data)) {
+    // Signed out (or the account closed): reading again can't help, so it isn't followed. Any
+    // other failed read leaves it followed (Matches still reads it on the next crawl or focus).
+    if (stopped) {
       onDone(jobId);
       return;
     }
@@ -524,6 +525,6 @@ export function LetterWatcher({
     const documentId = newest.documentId;
     const next = setTimeout(() => setCounted({ documentId, reads: reads + 1 }), 2000);
     return () => clearTimeout(next);
-  }, [list.data, list.isError, working, stopped, newest, linkedId, reads, queries, onDone, jobId]);
+  }, [list.data, working, stopped, newest, linkedId, reads, queries, onDone, jobId]);
   return null;
 }
