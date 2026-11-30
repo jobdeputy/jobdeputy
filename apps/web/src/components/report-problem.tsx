@@ -5,7 +5,7 @@ import { AlertIcon } from '@/components/icons.tsx';
 import { refusalText } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
-import { copy, fill } from '@/copy/index.ts';
+import { copy, fill, plural } from '@/copy/index.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import { reportContext } from '@/lib/report-context.ts';
 
@@ -13,8 +13,8 @@ import { reportContext } from '@/lib/report-context.ts';
 function attachments() {
   const { requestIds, errors } = reportContext();
   return {
-    // The path only: a query or fragment can carry IDs or tokens, so it never leaves.
-    path: window.location.pathname,
+    // The path only (a query or fragment can carry IDs or tokens), within the API's limit.
+    path: window.location.pathname.slice(0, REPORT_LIMITS.path),
     appVersion: __APP_VERSION__,
     // One printable line (the API takes nothing else).
     userAgent: navigator.userAgent.replace(/[^\x20-\x7e]/g, '').slice(0, REPORT_LIMITS.userAgent),
@@ -32,27 +32,39 @@ function attachments() {
 export function ReportProblem() {
   const text = copy.reportProblem;
   const [open, setOpen] = useState(false);
+  // A new form each time it opens (what is attached is read then), kept mounted so it slides out.
+  const [opened, setOpened] = useState(0);
   return (
     <>
       {/* Phones: the icon alone (the header keeps one row); its name is still read out. */}
       <Button
         variant="outline"
         className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
-        onClick={() => setOpen(true)}
+        onClick={() => {
+          setOpened((n) => n + 1);
+          setOpen(true);
+        }}
         aria-label={text.open}
       >
         <AlertIcon className="size-[18px]" />
         <span className="hidden sm:inline">{text.open}</span>
       </Button>
-      {open && <ReportSheet onOpenChange={setOpen} />}
+      {opened > 0 && <ReportSheet key={opened} open={open} onOpenChange={setOpen} />}
     </>
   );
 }
 
-function ReportSheet({ onOpenChange }: { onOpenChange: (open: boolean) => void }) {
+function ReportSheet({
+  open,
+  onOpenChange,
+}: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
   const text = copy.reportProblem;
   const api = useApi();
   const field = useRef<HTMLTextAreaElement>(null);
+  const close = useRef<HTMLButtonElement>(null);
   // Read once, as it opens: what the person sees is what is sent.
   const [attached] = useState(attachments);
   const [what, setWhat] = useState('');
@@ -74,12 +86,16 @@ function ReportSheet({ onOpenChange }: { onOpenChange: (open: boolean) => void }
     try {
       await api.request('POST', '/me/reports', { description: what.trim(), ...attached });
       setState('sent');
+      // The form (and its focused button) is gone: Close is where focus goes.
+      requestAnimationFrame(() => close.current?.focus());
     } catch (caught) {
       setState('idle');
       setError(
         caught instanceof ApiError && caught.code === 'reports_daily'
           ? fill(text.daily, { count: String(REPORTS_PER_DAY) })
-          : refusalText(caught),
+          : caught instanceof ApiError && caught.kind === 'unsure'
+            ? text.unsure
+            : refusalText(caught),
       );
     }
   }
@@ -89,22 +105,19 @@ function ReportSheet({ onOpenChange }: { onOpenChange: (open: boolean) => void }
     fill(text.attachedVersion, { version: attached.appVersion }),
     fill(text.attachedBrowser, { browser: attached.userAgent }),
     attached.requestIds.length
-      ? fill(text.attachedRequests, { count: String(attached.requestIds.length) })
+      ? plural(text.attachedRequests, attached.requestIds.length)
       : text.attachedNoRequests,
-    ...(attached.errors.length
-      ? [fill(text.attachedErrors, { count: String(attached.errors.length) })]
-      : []),
   ];
 
   return (
     <Sheet
-      open
+      open={open}
       onOpenChange={(next) => {
         if (state !== 'sending') onOpenChange(next);
       }}
     >
       <SheetContent
-        data-slot="report-sheet"
+        data-report-sheet=""
         className="grid content-start gap-3 px-[18px] pt-[60px] pb-8 md:px-10 md:pt-16 md:pb-10"
         onOpenAutoFocus={(event) => {
           event.preventDefault();
@@ -122,7 +135,7 @@ function ReportSheet({ onOpenChange }: { onOpenChange: (open: boolean) => void }
             <p role="status" className="m-0 text-[0.9375rem] font-[650] text-green-ink">
               {text.sent}
             </p>
-            <Button variant="outline" onClick={() => onOpenChange(false)}>
+            <Button ref={close} variant="outline" onClick={() => onOpenChange(false)}>
               {text.close}
             </Button>
           </div>
@@ -152,6 +165,23 @@ function ReportSheet({ onOpenChange }: { onOpenChange: (open: boolean) => void }
                     {item}
                   </li>
                 ))}
+                {/* Each error as it reads: free text, so the person sees it before it is sent. */}
+                {attached.errors.length > 0 && (
+                  <li className="break-words">
+                    {plural(text.attachedErrors, attached.errors.length)}
+                    <ul className="m-0 mt-1 grid list-none gap-1 p-0">
+                      {attached.errors.map((e, i) => (
+                        <li
+                          // biome-ignore lint/suspicious/noArrayIndexKey: two errors can read the same.
+                          key={i}
+                          className="rounded-[10px] bg-paper-deep px-2.5 py-1.5 font-mono text-[0.75rem] break-all text-ink"
+                        >
+                          {e}
+                        </li>
+                      ))}
+                    </ul>
+                  </li>
+                )}
               </ul>
               <p className="m-0 text-sm text-muted-foreground">{text.attachedPrivacy}</p>
             </section>

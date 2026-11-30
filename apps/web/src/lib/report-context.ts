@@ -21,14 +21,27 @@ export function recordRequestId(id: string): void {
 
 /** An error the app didn't handle: its message and the first line of its stack, cut short. */
 export function recordError(error: unknown): void {
-  const e = error instanceof Error ? error : new Error(String(error));
-  // Its own frame only: a thrown value that isn't an Error has none (never this function's).
+  const e = error instanceof Error ? error : new Error(describe(error));
+  // Its own first frame (V8's `at fn (url:1:2)`, or Firefox's and Safari's `fn@url:1:2`); a thrown
+  // value that isn't an Error has none (never this function's).
   const frame =
     error instanceof Error
-      ? (e.stack?.split('\n').find((line) => line.trim().startsWith('at ')) ?? '')
+      ? (e.stack
+          ?.split('\n')
+          .map((line) => line.trim())
+          .find((line) => line.startsWith('at ') || /@.+:\d+:\d+$/.test(line)) ?? '')
       : '';
   const text = `${e.name}: ${e.message}${frame ? ` ${frame.trim()}` : ''}`.replace(/\s+/g, ' ');
   keep(errors, text.slice(0, REPORT_LIMITS.error), REPORT_LIMITS.errors);
+}
+
+/** A thrown value that isn't an Error, in words (some can't even be turned into a string). */
+function describe(value: unknown): string {
+  try {
+    return String(value);
+  } catch {
+    return Object.prototype.toString.call(value);
+  }
 }
 
 /** What a report would attach now. */
@@ -42,7 +55,7 @@ export function watchErrors(target: Window = window): void {
   target.addEventListener('unhandledrejection', (event) => recordError(event.reason));
 }
 
-/** For tests: forgets what was kept. */
+/** Forgets what was kept (on sign-out: it was that person's; and in tests). */
 export function clearReportContext(): void {
   requestIds.length = 0;
   errors.length = 0;

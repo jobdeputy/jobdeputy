@@ -26,4 +26,14 @@ describe('what a report attaches (#164)', () => {
     expect(errors[1]).toBe('Error: a thrown string');
     expect(errors[2]?.length).toBe(300);
   });
+
+  it('keeps Firefox’s and Safari’s first frame too, and a value that can’t be a string', () => {
+    const error = new TypeError('x is undefined');
+    error.stack = 'load@https://app.example/a.js:1:2\nrun@https://app.example/a.js:3:4';
+    recordError(error);
+    recordError(Object.create(null));
+    const { errors } = reportContext();
+    expect(errors[0]).toBe('TypeError: x is undefined load@https://app.example/a.js:1:2');
+    expect(errors[1]).toBe('Error: [object Object]');
+  });
 });

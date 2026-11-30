@@ -1024,9 +1024,15 @@ export const en = {
     attachedPage: 'This page: {path}',
     attachedVersion: 'App version: {version}',
     attachedBrowser: 'Your browser: {browser}',
-    attachedRequests: 'Your last {count} requests to JobDeputy (their IDs only)',
+    attachedRequests: {
+      one: 'Your last request to JobDeputy (its ID only)',
+      other: 'Your last {count} requests to JobDeputy (their IDs only)',
+    },
     attachedNoRequests: 'No requests to JobDeputy yet',
-    attachedErrors: '{count} recent errors in the app',
+    attachedErrors: {
+      one: 'A recent error in the app, as it reads',
+      other: '{count} recent errors in the app, as they read',
+    },
     attachedPrivacy: 'Never your answers, résumés, or email.',
     send: 'Send report',
     sending: 'Sending',
@@ -1034,6 +1040,9 @@ export const en = {
     close: 'Close',
     sent: 'Thanks. Your report is sent, and we’ll look into it.',
     daily: 'You’ve sent today’s {count} reports. You can send another tomorrow.',
+    /** The answer was lost: it may have been sent. */
+    unsure:
+      'We couldn’t tell whether your report was sent. It may have been: send it again only if it matters, as it may arrive twice.',
   },
   /** #122: the Connect page: how to use JobDeputy from an AI assistant (MCP). */
   connectPage: {

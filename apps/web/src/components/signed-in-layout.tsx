@@ -4,6 +4,7 @@ import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
 import { ReportProblem } from '@/components/report-problem.tsx';
+import { clearReportContext } from '@/lib/report-context.ts';
 
 /**
  * The frame of every signed-in page (#33): a plain header (the brand, what the page puts there
@@ -37,7 +38,14 @@ export function SignedInLayout({
           <PremiumBadge email={email} className="hidden md:inline-flex" />
           {/* #164: always reachable once signed in. */}
           <ReportProblem />
-          <SignOutButton onSignedOut={onSignedOut} messageClassName="basis-full text-end" />
+          <SignOutButton
+            onSignedOut={() => {
+              // #164: what a report would attach was this person's: never the next one's.
+              clearReportContext();
+              onSignedOut();
+            }}
+            messageClassName="basis-full text-end"
+          />
         </div>
       </header>
       <div

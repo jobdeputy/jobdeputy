@@ -2,7 +2,12 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, describe, expect, it } from 'vitest';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
-import { clearReportContext, recordRequestId } from '../src/lib/report-context.ts';
+import {
+  clearReportContext,
+  recordError,
+  recordRequestId,
+  reportContext,
+} from '../src/lib/report-context.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(() => {
@@ -29,11 +34,14 @@ describe('Report a problem (#164)', () => {
   it('is in the header, says what is sent with it, and sends it', async () => {
     await signedIn();
     recordRequestId('Hnm1=');
+    recordError(new Error('Could not read the page'));
     const sheet = await open();
     // What goes with it, shown before sending: the page, never a query.
     expect(sheet.getByText(/^This page: \//)).toBeTruthy();
     expect(sheet.getByText(/App version: /)).toBeTruthy();
-    expect(sheet.getByText(/Your last \d+ requests to JobDeputy/)).toBeTruthy();
+    expect(sheet.getByText(/Your last request to JobDeputy/)).toBeTruthy();
+    // Each error as it reads (free text): seen before it is sent.
+    expect(sheet.getByText(/^Error: Could not read the page/)).toBeTruthy();
     expect(sheet.getByText('Never your answers, résumés, or email.')).toBeTruthy();
     // Nothing to send yet: says why, sends nothing.
     fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
@@ -54,5 +62,12 @@ describe('Report a problem (#164)', () => {
     fireEvent.change(sheet.getByLabelText('What happened?'), { target: { value: 'Again.' } });
     fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
     await waitFor(() => expect(sheet.getByText(/today’s 5 reports/)).toBeTruthy());
+  });
+
+  it('forgets what it would attach once the person signs out', async () => {
+    await signedIn();
+    recordRequestId('Hnm9=');
+    fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    await waitFor(() => expect(reportContext().requestIds).toEqual([]));
   });
 });
