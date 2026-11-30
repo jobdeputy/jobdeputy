@@ -12,7 +12,7 @@ import {
   watchProgress,
 } from '../src/greenhouse/fill.ts';
 import { fillData } from './greenhouse-data.ts';
-import { GreenhouseForm } from './greenhouse-form.tsx';
+import { GreenhouseForm, JobBoardsForm } from './greenhouse-form.tsx';
 
 afterEach(() => {
   cleanup();
@@ -323,5 +323,41 @@ describe('a working form with Greenhouse’s choice widget (react-select)', () =
       globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
     }
     await waitFor(() => expect(outlined()).toBe(false), { timeout: LOADED_MS });
+  }, 45_000);
+});
+
+describe('job-boards.greenhouse.io: selects that open on a press, and the demographic survey', () => {
+  const LOADED_MS = 15_000;
+  // The live form left every choice and the self-ID survey empty: its selects ignore ArrowDown,
+  // and its survey's questions have numeric IDs.
+  it('opens each select with a press, fills the survey by its labels, and skips the phone search', async () => {
+    render(<JobBoardsForm />);
+    const form = document.getElementById('application-form') as HTMLFormElement;
+    expect(scan(form).map((field) => field.key)).not.toContain('iti-0__search-input');
+    const actEnvironment = globalThis.IS_REACT_ACT_ENVIRONMENT;
+    globalThis.IS_REACT_ACT_ENVIRONMENT = false;
+    const report = await fillForm(form, fillData(), { waitMs: LOADED_MS }).finally(() => {
+      globalThis.IS_REACT_ACT_ENVIRONMENT = actEnvironment;
+    });
+    expect(report.filled).toEqual([
+      // Formatted by the page as it took it: still filled.
+      'Phone',
+      // Searched by the city, and the one place in its state chosen.
+      'Location (City)',
+      'Are you currently located in the US?',
+      'Gender',
+      // One question: "Hispanic or Latino: No", so the race.
+      'Race and Ethnicity',
+      'Veteran Status',
+      'Disability Status',
+    ]);
+    expect((document.getElementById('phone') as HTMLInputElement).value).toBe('+1 555-010-0');
+    expect(screen.getByText('Asian')).toBeTruthy();
+    expect(screen.getByText('I am not a protected veteran')).toBeTruthy();
+    expect(screen.getByText('Austin, Texas, United States')).toBeTruthy();
+    // Another question than the self-ID gender: the person's.
+    expect(report.left).toEqual([
+      { id: '4033068002', label: 'Gender Identity (optional)', required: false },
+    ]);
   }, 45_000);
 });

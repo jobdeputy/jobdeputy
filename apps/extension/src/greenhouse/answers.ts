@@ -3,7 +3,7 @@ import { type FillInField, fillInFits } from '@jobdeputy/shared/fill-ins';
 import { questionKey } from '@jobdeputy/shared/questions';
 import type { FillData } from '../fill/data.ts';
 import type { FileData } from '../fill/files.ts';
-import { ASKS_WHERE, isIn, knownPlace, placeQuestion } from './place.ts';
+import { ASKS_WHERE, cityPick, isIn, knownPlace, placeQuestion } from './place.ts';
 
 /**
  * #54 PR C: which saved answer a Greenhouse question gets, from its field ID (the form's own
@@ -15,6 +15,8 @@ export type Want =
   | { kind: 'text'; value: string }
   /** The option to choose: its index, or null when no option (or more than one) fits. */
   | { kind: 'choice'; pick: (options: string[]) => number | null }
+  /** A search-as-you-type choice: `term` typed, then the option `pick` names among the results. */
+  | { kind: 'search'; term: string; pick: (options: string[]) => number | null }
   | { kind: 'file'; file: FileData };
 
 export interface Question {
@@ -268,7 +270,9 @@ const VOLUNTARY: {
   },
   veteran: {
     protected: (o) => /identify as (one or more|a protected)|^i am a (protected )?veteran/.test(o),
-    not_protected: (o) => /not a protected veteran|^i am not a/.test(o),
+    // Not "I identify as a veteran but not a protected veteran": a veteran's own answer.
+    not_protected: (o) =>
+      /^(i am )?not a protected veteran|^i am not a (protected )?veteran/.test(o),
     decline: (o) => DECLINE.test(o),
   },
   disability: {
@@ -287,6 +291,49 @@ const VOLUNTARY_IDS: Record<string, keyof VoluntaryAnswers> = {
   disability_status: 'disability',
 };
 
+/**
+ * Greenhouse's demographic survey (job-boards.greenhouse.io): the same US self-ID questions with
+ * numeric field IDs (`4033064002`), known by their exact labels. Its "(optional)" questions (gender
+ * identity, a race list taking several answers, LGBTQ+) are other questions, never these.
+ */
+const DEMOGRAPHIC_LABELS: [RegExp, keyof VoluntaryAnswers][] = [
+  [/^gender$/, 'gender'],
+  [/^(are you )?hispanic( or |\/)latino\??$/, 'hispanicLatino'],
+  [/^race( and| &| or|\/)? ?ethnicity$|^race$/, 'race'],
+  [/^veteran status$/, 'veteran'],
+  [/^disability status$/, 'disability'],
+];
+
+/** Which self-ID answer a question asks for: by Greenhouse's field ID, or its survey's label. */
+function voluntaryKeyOf(question: Question): keyof VoluntaryAnswers | undefined {
+  const byFieldId = VOLUNTARY_IDS[question.id];
+  if (byFieldId || !/^\d+$/.test(question.id)) return byFieldId;
+  const label = norm(question.label);
+  return DEMOGRAPHIC_LABELS.find(([asks]) => asks.test(label))?.[1];
+}
+
+const HISPANIC = /hispanic|latin[oaex]/;
+
+/**
+ * The demographic survey's race, which may be one question with "Hispanic or Latino" among its
+ * options (EEO-1's combined form, where that answer comes first): then both answers are needed,
+ * and "Hispanic or Latino: yes" chooses it. Without that option, the race alone, as before.
+ */
+function surveyRaceWant(data: FillData): Want | null {
+  const race = data.voluntary?.race;
+  const hispanic = data.voluntary?.hispanicLatino;
+  if (race === undefined && hispanic === undefined) return null;
+  const raceMatches = race === undefined ? undefined : VOLUNTARY.race[race];
+  return choice((options) => {
+    const combined = options.some((option) => HISPANIC.test(norm(option)));
+    if (!combined) return raceMatches ? only(options, raceMatches) : null;
+    if (hispanic === 'yes') return only(options, (o) => HISPANIC.test(o) && !DECLINE.test(o));
+    if (hispanic === 'no' && raceMatches) return only(options, raceMatches);
+    if (hispanic === 'decline' && race === 'decline') return only(options, (o) => DECLINE.test(o));
+    return null;
+  });
+}
+
 function voluntaryWant(data: FillData, key: keyof VoluntaryAnswers): Want | null {
   const answer = data.voluntary?.[key];
   if (answer === undefined) return null;
@@ -303,7 +350,8 @@ function byId(question: Question, data: FillData): Want | null | undefined {
     case 'last_name':
       return textWant(question, person.lastName);
     case 'preferred_name':
-      return textWant(question, person.preferredName);
+      // No preferred name saved: the person goes by their first name.
+      return textWant(question, person.preferredName ?? person.firstName);
     case 'email':
       return textWant(question, person.email);
     case 'phone':
@@ -325,8 +373,15 @@ function byId(question: Question, data: FillData): Want | null | undefined {
       return data.resume ? { kind: 'file', file: data.resume } : null;
     case 'cover_letter':
       return data.coverLetter ? { kind: 'file', file: data.coverLetter } : null;
+    case 'candidate-location': {
+      // Greenhouse's "Location (City)": its place search, by the profile's city.
+      const pick = question.kind === 'choice' ? cityPick(person) : null;
+      const city = person.location?.city;
+      return pick && city ? { kind: 'search', term: city, pick } : null;
+    }
   }
-  const voluntary = VOLUNTARY_IDS[question.id];
+  const voluntary = voluntaryKeyOf(question);
+  if (voluntary === 'race' && /^\d+$/.test(question.id)) return surveyRaceWant(data);
   return voluntary ? voluntaryWant(data, voluntary) : undefined;
 }
 
@@ -357,15 +412,136 @@ function authorizationWant(q: Question, d: FillData, label: string): Want | null
   const auth = authorizationFor(d, label, q.label);
   if (!auth) return null;
   if (ASKS_NEED.test(label)) {
-    return ASKS_AUTHORIZED.test(label) ? null : yesNoWant(q, auth.needsSponsorship);
+    return ASKS_AUTHORIZED.test(label) ? null : withLeading(q, auth.needsSponsorship);
   }
   if (WITHOUT_SPONSORSHIP.test(label)) {
-    return yesNoWant(q, auth.authorized && !auth.needsSponsorship);
+    return withStatement(yesNoWant(q, auth.authorized && !auth.needsSponsorship), auth);
   }
   if (NAMES_SPONSORSHIP.test(label) && !ASKS_AUTHORIZED.test(label)) {
-    return yesNoWant(q, auth.needsSponsorship);
+    return withLeading(q, auth.needsSponsorship);
   }
-  return yesNoWant(q, auth.authorized);
+  return withStatement(yesNoWant(q, auth.authorized), auth);
+}
+
+/** A statement option adds a condition the profile can't confirm: a citizenship, a visa. */
+const STATEMENT_NEEDS =
+  /citizen|nationality|permanent resident|green card|\bpermit\b|\bvisa\b|\bopt\b|\bcpt\b|\bead\b|\bh-?1b\b|\bstatus\b/;
+
+/**
+ * #159: an authorization question whose options are statements, not Yes and No ("I am authorized
+ * to work in the United States for any employer", "I require sponsorship…", "I am not authorized
+ * …"): the one statement that says what the profile does, never one naming more than it knows.
+ */
+function statementPick(auth: { authorized: boolean; needsSponsorship: boolean }) {
+  return (options: string[]) => {
+    const says = (option: string) => {
+      if (STATEMENT_NEEDS.test(option)) return false;
+      const sponsor = /\b(require|need)s?\b[^.]*\bsponsor/.test(option);
+      const notAuthorized = /\bnot (currently |legally )?(authori[sz]ed|eligible)\b/.test(option);
+      if (auth.needsSponsorship) return sponsor && !/\b(not|no|without|don'?t)\b/.test(option);
+      if (!auth.authorized) return notAuthorized && !sponsor;
+      return (
+        /\b(authori[sz]ed|eligible)\b/.test(option) &&
+        !notAuthorized &&
+        !sponsor &&
+        !/\bsponsor|\bonly\b|\bunknown\b|present employer|current employer|\bunsure\b/.test(option)
+      );
+    };
+    return only(options, says);
+  };
+}
+
+/** A Yes/No authorization answer, or, when the options are statements, the one that fits. */
+function withStatement(
+  want: Want | null,
+  auth: { authorized: boolean; needsSponsorship: boolean },
+): Want | null {
+  if (want?.kind !== 'choice') return want;
+  const plain = want.pick;
+  const statement = statementPick(auth);
+  // "Yes, no restriction." beside "Yes, but I will need sponsorship…": without sponsorship needed,
+  // only a yes that names none.
+  const leading = leadingPick(auth.authorized, (option) =>
+    auth.authorized && !auth.needsSponsorship ? !/sponsor/.test(option) : true,
+  );
+  return choice(
+    (options) =>
+      plain(options) ?? (options.some(isYesNo) ? null : (leading(options) ?? statement(options))),
+  );
+}
+
+/**
+ * An answer that starts with Yes or No and says it in words ("No, I will not require
+ * sponsorship"): only on the authorization questions, whose words restate the answer. The one
+ * such option, never one naming a condition the profile can't confirm (a visa, a citizenship).
+ */
+function leadingPick(answer: boolean, fits: (option: string) => boolean = () => true) {
+  const word = answer ? 'yes' : 'no';
+  return (options: string[]) =>
+    only(
+      options,
+      (option) =>
+        new RegExp(`^${word}\\b[,.:;\\s-]`).test(option) &&
+        !STATEMENT_NEEDS.test(option) &&
+        fits(option),
+    );
+}
+
+/** A sponsorship answer: Yes or No, or the one option that starts so and says it in words. */
+function withLeading(q: Question, answer: boolean): Want | null {
+  const want = yesNoWant(q, answer);
+  if (want?.kind !== 'choice') return want;
+  const plain = want.pick;
+  const leading = leadingPick(answer);
+  return choice((options) => plain(options) ?? (options.some(isYesNo) ? null : leading(options)));
+}
+
+/** A plain Yes or No option: a form offering them is a yes/no question, never statements. */
+const isYesNo = (option: string) => /^(yes|no)\.?$/.test(norm(option));
+
+/** A pronouns choice: the option that is the saved pronouns ("They/them"), spacing aside. */
+function pronounsWant(q: Question, pronouns: string | undefined): Want | null {
+  if (!pronouns) return null;
+  if (q.kind !== 'choice') return textWant(q, pronouns);
+  const bare = (text: string) => norm(text).replace(/\s+/g, '');
+  const saved = bare(pronouns);
+  // "They/them" is "They / Them / Theirs" too, never "They/them and she/her".
+  return choice((options) =>
+    only(options, (option) => {
+      const listed = bare(option);
+      return listed === saved || (listed.startsWith(`${saved}/`) && /^[a-z/]+$/.test(listed));
+    }),
+  );
+}
+
+/** The person's country: a choice names it (or one of its other names), a text box gets its name. */
+function countryWant(q: Question, code: string | undefined): Want | null {
+  if (!code) return null;
+  if (q.kind === 'text') return textWant(q, countryName(code));
+  // In a list of countries, its code is its name too ("US", "UK"), and "the" may lead.
+  const names = [...countryNames(code), code.toLowerCase()];
+  return choice((options) =>
+    only(options, (option) => names.includes(option.replace(/\.$/, '').replace(/^the /, ''))),
+  );
+}
+
+/**
+ * A company's own self-ID questions, worded as such. Not "gender identity" or "sexual orientation"
+ * (other questions), and not a free-text box.
+ */
+const SELF_ID_ASKS = {
+  gender:
+    /^(what is your |please (select|identify) your |voluntary self-identification of )?gender\??$|^i identify my gender as\b|^(what is your |please (select|identify) your )?sex\??$/,
+  hispanicLatino: /^are you hispanic( or |\/)latin[oax]\??$|^hispanic( or |\/)latin[oax]\??$/,
+  race: /^(what is your |please (select|identify) your |voluntary self-identification of )?race( (and|or|\/) ?ethnicity)?\??$/,
+  veteran:
+    /^(what is your |please (select|identify) your |voluntary self-identification of )?(protected )?veteran status\??$/,
+  disability:
+    /^(what is your |please (select|identify) your |voluntary self-identification of )?disability( status)?\??$/,
+} satisfies Partial<Record<keyof VoluntaryAnswers, RegExp>>;
+
+function selfIdWant(q: Question, d: FillData, key: keyof VoluntaryAnswers): Want | null {
+  return q.kind === 'choice' ? voluntaryWant(d, key) : null;
 }
 
 /** Each company's own questions, by what their label asks. The first rule that names it wins. */
@@ -385,7 +561,7 @@ const RULES: {
 }[] = [
   // First: a "how did you hear" question may name LinkedIn as an example, and isn't a link.
   {
-    asks: /how did you (hear|find|learn)|where did you (hear|find|learn)|how you heard|referral source/,
+    asks: /how did you (first )?(hear|find|learn)|where did you (first )?(hear|find|learn)|how you (first )?heard|referral source/,
     want: (q, d, label) => {
       const heard = d.applicant?.heardAbout;
       const matches = heard ? HEARD[heard] : undefined;
@@ -426,14 +602,20 @@ const RULES: {
     want: (q, d) => textWant(q, d.person.links.website ?? d.person.links.portfolio),
     detail: { field: 'links.website', read: link },
   },
+  // The profile's first and last names are the legal ones (the preferred name is its own).
+  { asks: /^legal (first|given) name\??$/, want: (q, d) => textWant(q, d.person.firstName) },
+  {
+    asks: /^legal (last|family) name\??$|^legal surname\??$/,
+    want: (q, d) => textWant(q, d.person.lastName),
+  },
   {
     asks: /preferred (first )?name|name you('d| would) (prefer|like)|prefer to be called/,
-    want: (q, d) => textWant(q, d.person.preferredName),
+    want: (q, d) => textWant(q, d.person.preferredName ?? d.person.firstName),
     detail: { field: 'preferredName', read: (answer) => shortText(answer, 100) },
   },
   {
     asks: /pronoun/,
-    want: (q, d) => textWant(q, d.applicant?.pronouns),
+    want: (q, d) => pronounsWant(q, d.applicant?.pronouns),
     detail: { field: 'pronouns', read: (answer) => shortText(answer, 40) },
   },
   // After the link, name and pronoun rules: their labels may mention sponsorship in passing.
@@ -459,6 +641,26 @@ const RULES: {
       NEEDS_HELP.test(label) ? null : yesNoWant(q, d.applicant?.willingToRelocate),
     detail: { field: 'willingToRelocate', read: plainYesNo },
   },
+  {
+    asks: /\bcountry of (residence|residency)\b|\b(which|what) country (do|are) you (currently )?(live|living|reside|residing|based|located) in\b|\bcountry (you|where you) (currently )?(live|reside)\b/,
+    want: (q, d) => countryWant(q, d.person.location?.country),
+    final: true,
+  },
+  // A company's own wording of the US self-ID questions: the saved self-ID answers, choices only,
+  // and only the one option that is the answer. Never a saved plain-text answer instead.
+  { asks: SELF_ID_ASKS.gender, want: (q, d) => selfIdWant(q, d, 'gender'), final: true },
+  {
+    asks: SELF_ID_ASKS.hispanicLatino,
+    want: (q, d) => selfIdWant(q, d, 'hispanicLatino'),
+    final: true,
+  },
+  {
+    asks: SELF_ID_ASKS.race,
+    want: (q, d) => (q.kind === 'choice' ? surveyRaceWant(d) : null),
+    final: true,
+  },
+  { asks: SELF_ID_ASKS.veteran, want: (q, d) => selfIdWant(q, d, 'veteran'), final: true },
+  { asks: SELF_ID_ASKS.disability, want: (q, d) => selfIdWant(q, d, 'disability'), final: true },
   {
     asks: /\b18 years|at least 18|over (the age of )?18|age of 18|18 or older/,
     want: (q, d) => yesNoWant(q, d.applicant?.over18),
@@ -525,7 +727,7 @@ export interface ProfileDetail {
  */
 export function profileDetailOf(question: Question, answer: string): ProfileDetail | null {
   if (!answer.trim()) return null;
-  const voluntary = VOLUNTARY_IDS[question.id];
+  const voluntary = voluntaryKeyOf(question);
   if (voluntary) {
     const chosen = norm(answer);
     const values = Object.entries(VOLUNTARY[voluntary] as Record<string, (o: string) => boolean>)

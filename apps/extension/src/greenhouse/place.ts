@@ -451,3 +451,33 @@ export function isIn(person: Person, place: string): boolean | undefined {
   }
   return undefined;
 }
+
+/**
+ * Greenhouse's "Location (City)" options, as its place search words them ("San Francisco,
+ * California, United States"): the one that is the profile's city, in its country, and in its
+ * region when one is saved. A city name found in two regions with none saved (Hyderabad in
+ * Telangana and in Andhra Pradesh) is the person's to choose. The same place listed twice is one.
+ */
+export function cityPick(person: Person): ((options: string[]) => number | null) | null {
+  const where = person.location;
+  if (!where?.city) return null;
+  const city = clean(where.city);
+  const region = where.region ? clean(where.region).replace(/\.$/, '') : undefined;
+  const state = where.country === 'US' ? stateCode(where.region) : undefined;
+  return (options) => {
+    const places = new Set<string>();
+    let first: number | null = null;
+    options.forEach((option, index) => {
+      const parts = option.split(',').map(clean);
+      const last = parts.at(-1);
+      if (parts.length < 2 || !last || parts[0] !== city || countryOf(last) !== where.country) {
+        return;
+      }
+      const middle = parts.slice(1, -1).join(', ');
+      if (region !== undefined && (state ? stateCode(middle) !== state : middle !== region)) return;
+      places.add(parts.join(', '));
+      first ??= index;
+    });
+    return places.size === 1 ? first : null;
+  };
+}

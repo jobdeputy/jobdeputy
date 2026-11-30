@@ -6,6 +6,7 @@ import { afterEach, describe, expect, it } from 'vitest';
 import { chosenText } from '../src/greenhouse/dom.ts';
 import {
   fillEducation,
+  monthYear,
   pickDegree,
   pickDiscipline,
   pickSchool,
@@ -129,14 +130,38 @@ describe('school, degree and discipline matching (#159)', () => {
   });
 });
 
+const MONTH_NAMES = [
+  'January',
+  'February',
+  'March',
+  'April',
+  'May',
+  'June',
+  'July',
+  'August',
+  'September',
+  'October',
+  'November',
+  'December',
+];
+
+/** A year box, as Greenhouse's (a number input whose value React keeps). */
+function YearBox({ id }: { id: string }) {
+  const [value, setValue] = useState('');
+  return <input id={id} type="number" value={value} onChange={(e) => setValue(e.target.value)} />;
+}
+
 /** Greenhouse's education section: rows of School (searched), Degree, Discipline; Add another. */
 function Education({
   filledSchool,
   delayMs = 0,
   canAdd = true,
+  withDates = false,
 }: {
   filledSchool?: string;
   delayMs?: number;
+  /** Each row's start and end, a month chosen and a year typed (Anduril's form). */
+  withDates?: boolean;
   /** The education section offers "Add another" (the employment section always does). */
   canAdd?: boolean;
 }) {
@@ -174,6 +199,21 @@ function Education({
             classNamePrefix="select"
             options={DISCIPLINES.map(asOption)}
           />
+          {withDates
+            ? (['start', 'end'] as const).map((which) => (
+                <div key={which}>
+                  <label htmlFor={`${which}-month--${row}`}>{which} month</label>
+                  <Select
+                    inputId={`${which}-month--${row}`}
+                    instanceId={`${which}-month--${row}`}
+                    classNamePrefix="select"
+                    options={MONTH_NAMES.map(asOption)}
+                  />
+                  <label htmlFor={`${which}-year--${row}`}>{which} year</label>
+                  <YearBox id={`${which}-year--${row}`} />
+                </div>
+              ))
+            : null}
         </fieldset>
       ))}
       {canAdd ? (
@@ -316,5 +356,52 @@ describe('filling the education rows (#159)', () => {
     expect(shown('degree--0')).toBe("Master's Degree");
     expect(shown('school--1')).toBe('University of Texas - Dallas');
     expect(filled).toContain('School 2');
+  }, 30_000);
+});
+
+describe('education dates (live forms, 2026-11-29)', () => {
+  it('reads a résumé date as a month and a year, or a year alone, or nothing', () => {
+    expect(monthYear('Aug 2018')).toEqual({ month: 8, year: 2018 });
+    expect(monthYear('August, 2018')).toEqual({ month: 8, year: 2018 });
+    expect(monthYear('Sept. 2019')).toEqual({ month: 9, year: 2019 });
+    expect(monthYear('Expected May 2025')).toEqual({ month: 5, year: 2025 });
+    expect(monthYear('05/2019')).toEqual({ month: 5, year: 2019 });
+    expect(monthYear('2019-05')).toEqual({ month: 5, year: 2019 });
+    expect(monthYear('2019')).toEqual({ year: 2019 });
+    expect(monthYear('Present')).toEqual({});
+    expect(monthYear('Spring 2020')).toEqual({});
+    expect(monthYear('13/2019')).toEqual({});
+    expect(monthYear(undefined)).toEqual({});
+  });
+
+  it("fills a row's start and end where the form asks, a year alone only in the year", async () => {
+    render(<Education withDates />);
+    const filled = await fillEducation(
+      document,
+      [
+        {
+          school: 'University of Texas at Dallas',
+          degree: 'Master of Science',
+          field: 'Computer Science',
+          start: 'Aug 2016',
+          end: '2018',
+        },
+      ],
+      3000,
+    );
+    const shown = (id: string) => chosenText(document.getElementById(id) as HTMLInputElement);
+    const typed = (id: string) => (document.getElementById(id) as HTMLInputElement).value;
+    expect(shown('start-month--0')).toBe('August');
+    expect(typed('start-year--0')).toBe('2016');
+    expect(shown('end-month--0')).toBe('');
+    expect(typed('end-year--0')).toBe('2018');
+    expect(filled).toEqual([
+      'School',
+      'Degree',
+      'Discipline',
+      'Start date month',
+      'Start date year',
+      'End date year',
+    ]);
   }, 30_000);
 });
