@@ -1,7 +1,8 @@
 name: ZAP baseline
 
 # #167: an OWASP ZAP baseline scan of the dev site, started by hand (Actions → ZAP baseline →
-# Run workflow). The baseline spiders the site for a minute and only reads what comes back
+# Run workflow). The baseline spiders the site for a minute (and with the AJAX spider, which runs
+# the app in a browser, for the routes it builds) and only reads what comes back
 # (passive rules: headers, cookies, CSP, information leaks); it sends no attacks, so it is safe
 # against the shared dev stage. The HTML and JSON reports are uploaded as an artifact; findings
 # go into docs/security.md by hand. No AWS access and no secrets.
@@ -35,13 +36,21 @@ jobs:
           mkdir -p reports && chmod 777 reports
           docker run --rm -v "$PWD/reports:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \
-            zap-baseline.py -t "$TARGET" -m 1 -I -r report.html -J report.json
+            zap-baseline.py -t "$TARGET" -m 1 -j -I -r report.html -J report.json
       - name: Summary
         if: always()
         run: |
-          if [ -f reports/report.json ]; then
-            jq -r '.site[].alerts[] | "\(.riskdesc)\t\(.name)\t\(.count) instance(s)"' reports/report.json \
-              | sort -r | tee -a "$GITHUB_STEP_SUMMARY"
+          if [ ! -f reports/report.json ]; then
+            echo "No report: the scan did not finish (see its step)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          fi
+          rows=$(jq -r '[.site[].alerts[]] | sort_by(.riskcode | tonumber) | reverse | .[]
+            | "| \(.riskdesc) | \(.name) | \(.count) |"' reports/report.json)
+          if [ -z "$rows" ]; then
+            echo "No alerts." >> "$GITHUB_STEP_SUMMARY"
+          else
+            { echo "| Risk | Alert | Instances |"; echo "|---|---|---|"; echo "$rows"; } \
+              | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: always()
