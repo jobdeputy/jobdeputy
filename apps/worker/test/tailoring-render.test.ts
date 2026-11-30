@@ -2,6 +2,7 @@ import { inflateSync } from 'node:zlib';
 import {
   type CoverLetter,
   letterBlocks,
+  RESUME_HEADINGS,
   resumeBlocks,
   type StructuredResume,
 } from '@jobdeputy/shared';
@@ -137,6 +138,50 @@ describe('renderResumePdf', { timeout: 20_000 }, () => {
     expect(read.pageCount).toBeGreaterThan(1);
     expect(read.text).toContain('Shipped feature 7-7 for the team.');
   });
+});
+
+// #166: what an ATS reads back from each file: the standard section headings, in order, and
+// every date in one format, whatever format the résumé wrote them in.
+describe('both files for an ATS (#166)', { timeout: 20_000 }, () => {
+  const mixed: StructuredResume = {
+    ...resume,
+    experience: [
+      {
+        ...(resume.experience[0] as StructuredResume['experience'][number]),
+        start: '03/2021',
+        end: 'current',
+      },
+      ...resume.experience.slice(1),
+    ],
+  };
+  for (const [kind, render] of [
+    ['pdf', renderResumePdf],
+    ['docx', renderResumeDocx],
+  ] as const) {
+    it(`${kind}: standard headings in order, and dates in one format`, async () => {
+      const read = await extractDocumentText(new Uint8Array(await render(mixed)), kind);
+      const text = words(read.text);
+      // Each heading as its own line (the PDF shows it in capitals), never a word in the body.
+      const lines = read.text.split('\n').map((line) => words(line).toLowerCase());
+      // Every standard heading the résumé has a section for, each found after the one before
+      // it, in RESUME_HEADINGS' order (never the template's own list).
+      const has = new Set(
+        resumeBlocks(mixed)
+          .filter((b) => b.kind === 'heading')
+          .map((b) => b.text),
+      );
+      const expected = Object.values(RESUME_HEADINGS).filter((h) => has.has(h));
+      expect(expected).toEqual(expect.arrayContaining(['Skills', 'Experience', 'Education']));
+      let after = -1;
+      for (const heading of expected) {
+        const at = lines.indexOf(heading.toLowerCase(), after + 1);
+        expect(at, heading).toBeGreaterThan(after);
+        after = at;
+      }
+      expect(text).toContain('Mar 2021 – Present');
+      expect(text).not.toContain('03/2021');
+    });
+  }
 });
 
 // #144: as above (rendering, then reading back), well past 5 s under a full parallel run.

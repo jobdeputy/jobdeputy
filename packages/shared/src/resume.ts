@@ -127,6 +127,76 @@ export type ResumeBlock =
 /** The name a résumé shows when it has no usable one (neither the résumé's nor the profile's). */
 export const FALLBACK_RESUME_NAME = 'Résumé';
 
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Each month's English names (full, short, and "Sept") to its number, 1–12. */
+const MONTH_NUMBERS = new Map<string, number>(
+  [
+    'january',
+    'february',
+    'march',
+    'april',
+    'may',
+    'june',
+    'july',
+    'august',
+    'september',
+    'october',
+    'november',
+    'december',
+  ].flatMap((full, i) => [
+    [full, i + 1],
+    [full.slice(0, 3), i + 1],
+  ]),
+).set('sept', 9);
+
+/**
+ * #166: a date as every file shows it: `Mon YYYY`, the year alone when that is all it says, and
+ * `Present` for now. Only what it reads without doubt is reformatted (`03/2021`, `2021-03`,
+ * `March 2021`, `Mar. 2021`, `Sept 2021`, `Current`); anything else stays as written, so a date
+ * never changes meaning: ISO's `2021-03` is read, but not when its "month" is the next year's last
+ * two digits (`2008-09`, `2011-12`: as likely an academic or fiscal year), which stays as written.
+ */
+export function displayDate(
+  value: string | undefined,
+  /** The other date of its entry reads as a month: an ISO `2008-09` beside it is one too. */
+  isoMonth = false,
+): string | undefined {
+  // What a file can hold, without zero-width marks text extraction leaves.
+  const date =
+    value === undefined
+      ? value
+      : printable(value)
+          .replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
+          .trim();
+  if (!date) return date;
+  const word = date.replace(/[.,;:!]+$/, '');
+  if (
+    /^(?:(?:to|till|until)\s+)?(present|present day|presently|current|currently|now|today|date|ongoing|till date|till now)$/i.test(
+      word,
+    )
+  ) {
+    return 'Present';
+  }
+  const monthYear = (month: number, year: string) =>
+    month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${year}` : date;
+  let m = /^(\d{1,2})\s*[/.-]\s*(\d{4})$/.exec(date);
+  if (m) return monthYear(Number(m[1]), m[2] as string);
+  // ISO's `2021-03` only (`2010/11` is a year range), and never an academic year's `2008-09`.
+  m = /^(\d{4})-(\d{2})$/.exec(date);
+  if (m) {
+    const [year, month] = [Number(m[1]), Number(m[2])];
+    return !isoMonth && month === (year + 1) % 100 ? date : monthYear(month, m[1] as string);
+  }
+  // A two-digit year (`Mar '21`) stays as written: its century is a guess.
+  m = /^([A-Za-z]{3,9})(?:\.\s*|,?\s+|\s*[-/]\s*)(\d{4})$/.exec(date);
+  if (m) {
+    const month = MONTH_NUMBERS.get((m[1] as string).toLowerCase());
+    return month ? monthYear(month, m[2] as string) : date;
+  }
+  return date;
+}
+
 /** The section headings, in order; ATSs look for these words. */
 export const RESUME_HEADINGS = {
   summary: 'Summary',
@@ -183,7 +253,20 @@ export function resumeBlocks(resume: StructuredResume): ResumeBlock[] {
     const kept = body.filter((b) => (b.kind === 'skills' ? b.items : b.text) !== '');
     if (kept.length > 0) blocks.push({ kind: 'heading', text: heading }, ...kept);
   };
-  const dates = (start?: string, end?: string) => joined(' – ', start, end);
+  // #166: one date format in every file (an ATS reads them best that way).
+  const dates = (start?: string, end?: string) => {
+    // An ISO date that could be an academic year (`2008-09`) is a month when its entry's other
+    // date reads as one; two of them (`2005-06 – 2008-09`) are years and stay as written.
+    const isMonth = (shown?: string) =>
+      shown === 'Present' || /^[A-Z][a-z]{2} \d{4}$/.test(shown ?? '');
+    let from = displayDate(start);
+    let to = displayDate(end);
+    if (isMonth(to)) from = displayDate(start, true);
+    if (isMonth(from)) to = displayDate(end, true);
+    // A start that means now says nothing an end of Present doesn't.
+    if (from === 'Present' && (to === 'Present' || !to)) return to ? 'Present' : '';
+    return joined(' – ', from, to);
+  };
   const meta = (...values: (string | undefined)[]): ResumeBlock[] => {
     const text = joined(' | ', ...values);
     return text ? [{ kind: 'meta', text }] : [];
@@ -232,7 +315,7 @@ export function resumeBlocks(resume: StructuredResume): ResumeBlock[] {
     RESUME_HEADINGS.certifications,
     resume.certifications.map((x) => ({
       kind: 'paragraph',
-      text: joined(', ', x.name, x.issuer, x.date),
+      text: joined(', ', x.name, x.issuer, displayDate(x.date)),
     })),
   );
   section(

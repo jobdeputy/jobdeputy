@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { printable, RESUME_HEADINGS, resumeBlocks, type StructuredResume } from '../src/resume.js';
+import {
+  displayDate,
+  printable,
+  RESUME_HEADINGS,
+  resumeBlocks,
+  type StructuredResume,
+} from '../src/resume.js';
 import { cutAtWord } from '../src/text.js';
 
 const full: StructuredResume = {
@@ -146,5 +152,102 @@ describe('cutAtWord', () => {
     expect(cutAtWord('one two three four', 15)).toBe('one two three');
     expect(cutAtWord('abcdefghijklmnop', 5)).toBe('abcde');
     expect(cutAtWord('abcd😀efgh', 5)).toBe('abcd');
+  });
+});
+
+describe('displayDate (#166)', () => {
+  it('shows every date it reads without doubt as Mon YYYY, the year alone, or Present', () => {
+    expect(
+      [
+        '03/2021',
+        '3/2021',
+        '2021-03',
+        '2022-11',
+        '03/2021\u200b',
+        'Jan-2019',
+        'Mar/2021',
+        'March 2021',
+        'Mar. 2021',
+        'mar 2021',
+        'Sept 2021',
+        'September, 2021',
+        '2019',
+        'Present',
+        'current',
+        'Now',
+        'Till date',
+        'Present.',
+        'Currently',
+        'to present',
+        'Mar.2021',
+      ].map((date) => displayDate(date)),
+    ).toEqual([
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Nov 2022',
+      'Mar 2021',
+      'Jan 2019',
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Sep 2021',
+      'Sep 2021',
+      '2019',
+      'Present',
+      'Present',
+      'Present',
+      'Present',
+      'Present',
+      'Present',
+      'Present',
+      'Mar 2021',
+    ]);
+  });
+
+  it('leaves anything else as written, so no date changes meaning', () => {
+    for (const date of [
+      '13/2021',
+      'Spring 2021',
+      'Q3 2021',
+      '12 March 2021',
+      'Marzo 2021',
+      // An academic or fiscal year, never a month.
+      '2011-12',
+      '2010-11',
+      '2008-09',
+      '2000-01',
+      '2021/3',
+    ]) {
+      expect(displayDate(date)).toBe(date);
+    }
+    expect(displayDate(undefined)).toBeUndefined();
+    expect(displayDate('  ')).toBe('');
+  });
+
+  it('is how resumeBlocks shows an entry’s and a certification’s dates', () => {
+    const blocks = resumeBlocks({
+      ...full,
+      experience: [{ ...full.experience[0], start: '03/2021', end: 'current' }],
+      certifications: [{ ...full.certifications[0], date: '06/2022' }],
+    } as StructuredResume);
+    expect(blocks.some((b) => b.kind === 'meta' && b.text.includes('Mar 2021 – Present'))).toBe(
+      true,
+    );
+    expect(blocks.some((b) => b.kind === 'paragraph' && b.text.endsWith('Jun 2022'))).toBe(true);
+  });
+
+  it('reads an entry’s dates together: an ISO month beside a month; two academic years stay', () => {
+    const shown = (start: string, end: string) =>
+      resumeBlocks({
+        ...full,
+        experience: [{ ...full.experience[0], start, end }],
+      } as StructuredResume).find((b) => b.kind === 'meta')?.text;
+    expect(shown('2010-10', '2010-11')).toContain('Oct 2010 – Nov 2010');
+    expect(shown('2001-01', '2001-02')).toContain('Jan 2001 – Feb 2001');
+    expect(shown('2005-06', '2008-09')).toContain('2005-06 – 2008-09');
+    // A start that means now, beside Present: Present once.
+    expect(shown('Current', 'Present')).toMatch(/\| Present$/);
   });
 });
