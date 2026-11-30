@@ -149,7 +149,10 @@ async function readBoard(
   now: Date,
   byId = new Map<string, ExtractedJob>(),
   cap: number = CRAWL_LIMITS.maxJobs,
+  /** Rows to read at most, new or not: a search that repeats another's jobs still stops. */
+  rowCap = Number.POSITIVE_INFINITY,
 ) {
+  let rows = 0;
   let first: FetchedPage | undefined;
   let skipped = 0;
   let partial: PartialReason | undefined;
@@ -176,6 +179,7 @@ async function readBoard(
     }
     first ??= page;
     skipped += feed.skipped;
+    rows += feed.jobs.length + feed.skipped;
     for (const job of feed.jobs) if (!byId.has(job.jobId)) byId.set(job.jobId, job);
     // Stop paging at a full crawl (or this search's share), a last page, or a feed that does
     // not move forward.
@@ -186,6 +190,7 @@ async function readBoard(
       }
       break;
     }
+    if (rows >= rowCap) break;
     if (feed.nextOffset === undefined || feed.nextOffset <= offset) break;
     offset = feed.nextOffset;
   }
@@ -226,22 +231,22 @@ export function searches(board: Board, search: ReadOptions['search']): [Board, .
  */
 async function readSearches([head, ...rest]: [Board, ...Board[]], paced: Pacer, now: Date) {
   const byId = new Map<string, ExtractedJob>();
-  // Each search gets an equal share of what is left, so one that finds few leaves room.
-  const capAt = (searchesLeft: number) =>
-    Math.min(
-      CRAWL_LIMITS.maxJobs,
-      byId.size + Math.ceil((CRAWL_LIMITS.maxJobs - byId.size) / searchesLeft),
-    );
+  // Each search gets an equal share of what is left (so one that finds few leaves room), and
+  // reads at most that many rows (so one that repeats another's jobs leaves requests).
+  const read = (board: Board, searchesLeft: number) => {
+    const share = Math.ceil((CRAWL_LIMITS.maxJobs - byId.size) / searchesLeft);
+    return readBoard(board, paced, now, byId, byId.size + share, share);
+  };
   // The first search's first page must succeed: its errors fail the crawl.
-  const first = await readBoard(head, paced, now, byId, capAt(rest.length + 1));
+  const first = await read(head, rest.length + 1);
   let { skipped, partial } = first;
   for (const [i, board] of rest.entries()) {
     // Only the crawl's own limits stop the other searches; a failed page of one does not.
     if (partial !== undefined && partial !== 'page_failed') break;
     try {
-      const read = await readBoard(board, paced, now, byId, capAt(rest.length - i));
-      skipped += read.skipped;
-      partial = read.partial ?? partial;
+      const next = await read(board, rest.length - i);
+      skipped += next.skipped;
+      partial = next.partial ?? partial;
     } catch (error) {
       if (error instanceof Stop) partial = error.reason;
       else if (error instanceof FetchError || error instanceof FeedFormatError)

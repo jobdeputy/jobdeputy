@@ -67,7 +67,7 @@ describe('Amazon links', () => {
     ['https://www.amazon.jobs/en', { ats: 'amazon' }],
     [
       'https://www.amazon.jobs/en/search?base_query=software+engineer&loc_query=Seattle&country=usa',
-      { ats: 'amazon', query: 'software engineer', country: 'USA' },
+      { ats: 'amazon', query: 'software engineer', place: 'Seattle', country: 'USA' },
     ],
     [
       'https://amazon.jobs/en-gb/search.json?base_query=%20data%20%20scientist%20',
@@ -126,6 +126,19 @@ describe('Amazon requests', () => {
     });
   });
 
+  it("a link's place is searched too", () => {
+    expect(feedRequest({ ats: 'amazon', query: 'sde', place: 'Seattle, WA' })).toEqual({
+      url: search({
+        base_query: 'sde',
+        loc_query: 'Seattle, WA',
+        country: 'USA',
+        sort: 'recent',
+        result_limit: '100',
+        offset: '0',
+      }),
+    });
+  });
+
   it('one posting: found by its number', () => {
     expect(feedRequest({ ats: 'amazon', job: '10507104' })).toEqual({
       url: search({ base_query: '10507104', result_limit: '10' }),
@@ -144,7 +157,8 @@ describe('Amazon results', () => {
     expect(onsite).toMatchObject({
       ats: 'amazon',
       externalId: '10507104',
-      companyName: 'Amazon.com Services LLC',
+      // The row says "Amazon.com Services LLC": one company to the user.
+      companyName: 'Amazon',
       title: 'Flight Monitor, Amazon - Prime Air',
       locations: [{ text: 'Katy, Texas, USA', city: 'Katy', region: 'TX', country: 'US' }],
       employmentType: 'full_time',
@@ -205,6 +219,28 @@ describe('Amazon results', () => {
     expect(job).not.toHaveProperty('postedAt');
   });
 
+  it("a row whose places don't read keeps its country", () => {
+    const body = JSON.stringify({
+      error: null,
+      hits: 1,
+      jobs: [
+        {
+          id_icims: '2',
+          title: 'Engineer',
+          job_path: '/en/jobs/2/engineer',
+          location: 'IN, KA, Bangalore',
+          locations: ['{bad'],
+          city: 'Bangalore',
+          state: 'KA',
+          country_code: 'IND',
+        },
+      ],
+    });
+    expect(parseFeed({ ats: 'amazon' }, body, 0, NOW).jobs[0]?.locations).toEqual([
+      { text: 'IN, KA, Bangalore', city: 'Bangalore', region: 'KA', country: 'IN' },
+    ]);
+  });
+
   it('a changed format, or a failed search, fails the crawl', () => {
     expect(() => parseFeed({ ats: 'amazon' }, '{"results":[]}', 0, NOW)).toThrow(FeedFormatError);
     expect(() => parseFeed({ ats: 'amazon' }, '{"error":"Bad request","jobs":[]}', 0, NOW)).toThrow(
@@ -216,6 +252,7 @@ describe('Amazon results', () => {
     ['November 27, 2026', '2026-11-27T00:00:00.000Z'],
     ['december 5, 2026', undefined], // in the future: not a posting date
     ['2026-11-01', undefined],
+    ['February 30, 2026', undefined], // no such day
     [42, undefined],
   ])('posted %s', (value, expected) => {
     expect(amazonPostedAt(value, NOW)).toBe(expected);
@@ -408,11 +445,44 @@ describe('reading Amazon', () => {
     expect(reading.extraction).toMatchObject({ partial: { reason: 'page_failed' } });
   });
 
+  it("a search that repeats another's jobs stops at its share, leaving the next role room", async () => {
+    const pages: Record<string, string> = {
+      [page('SDE', 0)]: results(1, 100, 1000),
+      [page('SDE', 100)]: results(101, 100, 1000),
+      [page('ML', 0)]: results(2001, 3, 3),
+    };
+    // "Software Engineer" finds SDE's jobs again, on every page.
+    for (let offset = 0; offset < 1000; offset += 100) {
+      pages[page('Software Engineer', offset)] = results(1 + (offset % 200), 100, 1000);
+    }
+    const fetch = serving(pages);
+    const reading = await readJobs(
+      'https://www.amazon.jobs/',
+      fetch,
+      options(terms('SDE', 'Software Engineer', 'ML')),
+    );
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      page('SDE', 0),
+      page('SDE', 100),
+      page('Software Engineer', 0),
+      page('Software Engineer', 100),
+      page('ML', 0),
+    ]);
+    expect(reading.jobs).toHaveLength(203);
+    expect(reading.extraction).not.toHaveProperty('partial');
+  });
+
   it("a posting the search can't find is gone (a failed crawl, nothing closed)", async () => {
     const url = search({ base_query: '999', result_limit: '10' });
     const fetch = vi.fn<FetchFn>(async () => json(url, FIXTURE));
     await expect(
       readJobs('https://www.amazon.jobs/en/jobs/999/gone', fetch, { now: NOW }),
+    ).rejects.toMatchObject({ code: 'not_found' });
+    // Found, but not readable as a job (no title): not a posting to keep either.
+    const untitled = JSON.stringify({ error: null, hits: 1, jobs: [{ id_icims: '999' }] });
+    const found = vi.fn<FetchFn>(async () => json(url, untitled));
+    await expect(
+      readJobs('https://www.amazon.jobs/en/jobs/999/gone', found, { now: NOW }),
     ).rejects.toMatchObject({ code: 'not_found' });
   });
 

@@ -122,7 +122,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
   A[Submitted URL] --> B{A job-board link?<br/>Greenhouse, Lever, Ashby, Workday, Workable, Amazon}
-  B -->|yes| F[Read the board's JSON feed<br/>following pages: Lever, Workday]
+  B -->|yes| F[Read the board's JSON feed<br/>following pages: Lever, Workday, Amazon<br/>Amazon: its public search, for the link's words<br/>or up to 3 of the user's roles; never complete,<br/>so it never closes jobs]
   B -->|no| C[Fetch the page]
   C --> D{What is on the page?}
   D -->|redirected to a board| F

@@ -23,10 +23,11 @@ export type Board =
   | { ats: 'workable'; slug: string; job?: string }
   /**
    * `query`: the search words (the link's `base_query`, or one of the user's roles); none means
-   * the crawl searches for the user's roles. `country`: ISO 3166 alpha-3 (`USA`), as Amazon's
+   * the crawl searches for the user's roles. `place`: the link's `loc_query` ("Seattle, WA").
+   * `country`: ISO 3166 alpha-3 (`USA`), as Amazon's
    * search takes it. `job`: the posting's number (`amazon.jobs/en/jobs/<number>/<title>`).
    */
-  | { ats: 'amazon'; query?: string; country?: string; job?: string }
+  | { ats: 'amazon'; query?: string; place?: string; country?: string; job?: string }
   /** `job` is the path after `/job/`, for example `US-CA-Santa-Clara/Engineer_JR123`. */
   | { ats: 'workday'; host: string; tenant: string; site: string; job?: string };
 
@@ -130,15 +131,16 @@ function amazon(url: URL, parts: string[]): Board | undefined {
   ) {
     return undefined;
   }
-  const query = url.searchParams
-    .get('base_query')
-    ?.replace(/\s+/g, ' ')
-    .trim()
-    .slice(0, AMAZON_QUERY_MAX);
+  // Its words, place and country are kept; other filters (categories, schedule) are not.
+  const words = (name: string) =>
+    url.searchParams.get(name)?.replace(/\s+/g, ' ').trim().slice(0, AMAZON_QUERY_MAX);
+  const query = words('base_query');
+  const place = words('loc_query');
   const country = match(AMAZON_COUNTRY, url.searchParams.get('country')?.toUpperCase());
   return {
     ats: 'amazon',
     ...(query ? { query } : {}),
+    ...(place ? { place } : {}),
     ...(country ? { country } : {}),
   };
 }
@@ -301,6 +303,7 @@ export function feedRequest(board: Board, offset = 0): FeedRequest {
           ? { base_query: board.job, result_limit: '10' }
           : {
               ...(board.query ? { base_query: board.query } : {}),
+              ...(board.place ? { loc_query: board.place } : {}),
               country: board.country ?? AMAZON_DEFAULT_COUNTRY,
               sort: 'recent',
               result_limit: String(FEED_PAGE_SIZE.amazon),

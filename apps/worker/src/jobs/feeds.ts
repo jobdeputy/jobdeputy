@@ -346,10 +346,16 @@ export function amazonPostedAt(value: unknown, now: Date): string | undefined {
   const parts = /^\s*([A-Za-z]{3,9})\s+(\d{1,2}),\s*(\d{4})\s*$/.exec(value);
   const month = parts ? MONTHS.indexOf(parts[1]?.toLowerCase() ?? '') : -1;
   if (!parts || month < 0) return undefined;
-  return isoDate(Date.UTC(Number(parts[3]), month, Number(parts[2])), now);
+  const day = Number(parts[2]);
+  const date = new Date(Date.UTC(Number(parts[3]), month, day));
+  // "February 30" is no date (Date.UTC would roll it into March).
+  if (date.getUTCDate() !== day) return undefined;
+  return isoDate(date.getTime(), now);
 }
 
 const AMAZON_MAX_PLACES = 20;
+/** Amazon's country codes (alpha-3) for ours (alpha-2), for a row whose places don't read. */
+const AMAZON_ALPHA2: Record<string, string> = { USA: 'US', GBR: 'GB', IND: 'IN', CAN: 'CA' };
 
 /**
  * An Amazon job's places. Each of `locations` is a JSON string (city, region, `countryIso2a`,
@@ -375,10 +381,12 @@ function amazonPlaces(job: Json): { places: RawLocation[]; remote: boolean } {
     places.push({ ...(text ? { text } : {}), city, region, country });
   }
   if (places.length === 0) {
+    const code = filled(job.country_code);
     places.push({
       text: job.location,
       city: filled(job.city),
       region: filled(job.state),
+      country: code ? AMAZON_ALPHA2[code.toUpperCase()] : undefined,
     });
   }
   // Remote only when every place is: an office job that also lists "Virtual" is not.
@@ -403,7 +411,9 @@ function amazon(data: unknown, board: Extract<Board, { ats: 'amazon' }>, now: Da
       return {
         ats: 'amazon',
         externalId: job.id_icims,
-        companyName: filled(job.company_name) ?? 'Amazon',
+        // Rows name legal entities ("Amazon.com Services LLC", "Amazon Kuiper Manufacturing
+        // Enterprises LLC"); it is one company to the user, as its key says.
+        companyName: 'Amazon',
         title: job.title,
         locations: places,
         ...(remote ? { workplace: 'remote' as const } : {}),
@@ -516,7 +526,8 @@ export function parseFeed(board: Board, body: string, offset: number, now: Date)
       const page = finalizeJobs(raws, context);
       if (board.job) {
         // The search didn't find the posting: gone, as a 404 says on the other boards.
-        if (raws.length === 0) throw new FetchError('not_found', false, `amazon: ${board.job}`);
+        if (page.jobs.length === 0)
+          throw new FetchError('not_found', false, `amazon: ${board.job}`);
         return page;
       }
       const hits = isObject(data) && typeof data.hits === 'number' ? data.hits : undefined;
