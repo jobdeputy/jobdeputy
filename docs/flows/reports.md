@@ -26,6 +26,7 @@ sequenceDiagram
 ## In the web app
 
 **Report a problem** sits in the signed-in header (on phones, its icon alone). It opens a sheet that shows exactly what is sent with the person's words.
+
 - **Attached:** the page's path (never its query), the build's commit, the browser, the last 5 API requests' IDs, and the last 5 unhandled errors.
 - **Where those come from:** the API client records each response's `apigw-requestid`; CORS exposes it to the site. `watchErrors` records errors.
 - **The limit:** the day's limit is said in words.
