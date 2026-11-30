@@ -415,6 +415,11 @@ interface Candidate {
   matchedBy: FilterReason;
 }
 
+/** "Backend engineer | Kafka, AWS" or "Backend engineer at Acme": the first part is the job. */
+export function headlineTitle(headline: string | undefined): string | undefined {
+  return headline?.split(/\s[|·•@–—-]\s|[|·•,]|\sat\s/i)[0]?.trim() || undefined;
+}
+
 /** Roles to match against: the active roles; without any, what the profile says the user does. */
 function candidatesFrom(profile: FilterProfile): Candidate[] {
   const search = profile.search;
@@ -436,8 +441,7 @@ function candidatesFrom(profile: FilterProfile): Candidate[] {
     priority: DEFAULT_PRIORITY,
   };
   const out: Candidate[] = [];
-  // "Backend engineer | Kafka, AWS" or "Backend engineer at Acme": the first part is the job.
-  const headline = profile.headline?.split(/\s[|·•@–—-]\s|[|·•,]|\sat\s/i)[0]?.trim();
+  const headline = headlineTitle(profile.headline);
   if (headline) out.push({ ...common, titles: [headline], matchedBy: 'headline_match' });
   return out;
 }

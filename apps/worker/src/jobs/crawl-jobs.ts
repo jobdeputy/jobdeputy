@@ -7,7 +7,7 @@ import {
   type FetchedPage,
   type FetchOptions,
 } from '../fetch/fetcher.js';
-import type { FilterProfile } from '../relevance/code-filter.js';
+import { type FilterPlace, type FilterProfile, headlineTitle } from '../relevance/code-filter.js';
 import { type Board, boardKey, feedRequest } from './boards.js';
 import { FeedFormatError, type FeedPage, parseFeed } from './feeds.js';
 import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
@@ -38,9 +38,10 @@ export interface ReadOptions {
   requestMs?: number;
   /**
    * #64: what to search for on a site read through its search (Amazon) when the link names
-   * nothing: the user's roles, best first, and their country (ISO 3166 alpha-3).
+   * nothing: the user's roles, best first, each with its country (ISO 3166 alpha-3); and the
+   * user's own country, for a link whose words name none.
    */
-  search?: { terms: string[]; country?: string };
+  search?: { terms: { words: string; country?: string }[]; country?: string };
 }
 
 /** Searches per crawl on a searched site: each gets an equal share of the crawl's jobs. */
@@ -48,17 +49,28 @@ export const MAX_SEARCHES = 3;
 
 /** Our countries (alpha-2) in a searched site's codes (alpha-3); others search the default. */
 const ALPHA3: Record<string, string> = { US: 'USA', GB: 'GBR', IN: 'IND', CA: 'CAN' };
+const alpha3 = (place: FilterPlace | undefined) =>
+  place ? ALPHA3[place.country.toUpperCase()] : undefined;
 
 /**
- * #64: what a searched site is searched for: the user's active roles, highest priority first
- * (their headline when they have none), in the country of their first place.
+ * #64: what a searched site is searched for: the user's active roles, highest priority first,
+ * each in the country of its own first place (else the user's); without roles, the job their
+ * headline names (as the keyword filter reads it). The user's country: their search's first
+ * place, else their top role's.
  */
 export function crawlSearch(profile: FilterProfile): NonNullable<ReadOptions['search']> {
   const roles = [...profile.roles].sort((a, b) => b.priority - a.priority);
-  const terms = roles.length > 0 ? roles.map((r) => r.title) : [profile.headline ?? ''];
-  const place = roles[0]?.locations?.[0] ?? profile.search?.locations[0];
-  const country = place ? ALPHA3[place.country.toUpperCase()] : undefined;
-  return { terms: terms.filter((t) => t.trim() !== ''), ...(country ? { country } : {}) };
+  const home = alpha3(profile.search?.locations[0]) ?? alpha3(roles[0]?.locations?.[0]);
+  const terms =
+    roles.length > 0
+      ? roles.map((r) => ({ words: r.title, country: alpha3(r.locations?.[0]) ?? home }))
+      : [{ words: headlineTitle(profile.headline) ?? '', country: home }];
+  return {
+    terms: terms
+      .filter((t) => t.words.trim() !== '')
+      .map((t) => ({ words: t.words, ...(t.country ? { country: t.country } : {}) })),
+    ...(home ? { country: home } : {}),
+  };
 }
 
 export interface CrawlReading {
@@ -188,24 +200,23 @@ const searchedSite = (board: Board) => board.ats === 'amazon' && board.job === u
  * `MAX_SEARCHES`), in the user's country. A link's own words, or no roles, search as given.
  */
 export function searches(board: Board, search: ReadOptions['search']): [Board, ...Board[]] {
-  if (board.ats !== 'amazon' || board.job !== undefined || board.query !== undefined) {
-    return [board];
-  }
-  const seen = new Set<string>();
-  const terms: string[] = [];
-  for (const term of search?.terms ?? []) {
-    const words = term.replace(/\s+/g, ' ').trim().slice(0, 100);
-    if (words === '' || seen.has(words.toLowerCase())) continue;
-    seen.add(words.toLowerCase());
-    terms.push(words);
-    if (terms.length >= MAX_SEARCHES) break;
-  }
+  if (board.ats !== 'amazon' || board.job !== undefined) return [board];
+  // The link's country wins; else the user's.
   const country = board.country ?? search?.country;
   const base = country ? { ...board, country } : board;
-  const [top, ...more] = terms;
-  return top === undefined
-    ? [base]
-    : [{ ...base, query: top }, ...more.map((query) => ({ ...base, query }))];
+  if (board.query !== undefined) return [base];
+  const seen = new Set<string>();
+  const found: Board[] = [];
+  for (const term of search?.terms ?? []) {
+    const words = term.words.replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (words === '' || seen.has(words.toLowerCase())) continue;
+    seen.add(words.toLowerCase());
+    const where = board.country ?? term.country ?? search?.country;
+    found.push({ ...board, query: words, ...(where ? { country: where } : {}) });
+    if (found.length >= MAX_SEARCHES) break;
+  }
+  const [top, ...more] = found;
+  return top === undefined ? [base] : [top, ...more];
 }
 
 /**
@@ -215,21 +226,26 @@ export function searches(board: Board, search: ReadOptions['search']): [Board, .
  */
 async function readSearches([head, ...rest]: [Board, ...Board[]], paced: Pacer, now: Date) {
   const byId = new Map<string, ExtractedJob>();
-  const share = Math.ceil(CRAWL_LIMITS.maxJobs / (rest.length + 1));
-  const capAt = () => Math.min(CRAWL_LIMITS.maxJobs, byId.size + share);
+  // Each search gets an equal share of what is left, so one that finds few leaves room.
+  const capAt = (searchesLeft: number) =>
+    Math.min(
+      CRAWL_LIMITS.maxJobs,
+      byId.size + Math.ceil((CRAWL_LIMITS.maxJobs - byId.size) / searchesLeft),
+    );
   // The first search's first page must succeed: its errors fail the crawl.
-  const first = await readBoard(head, paced, now, byId, capAt());
+  const first = await readBoard(head, paced, now, byId, capAt(rest.length + 1));
   let { skipped, partial } = first;
-  for (const board of rest) {
-    if (partial !== undefined) break;
+  for (const [i, board] of rest.entries()) {
+    // Only the crawl's own limits stop the other searches; a failed page of one does not.
+    if (partial !== undefined && partial !== 'page_failed') break;
     try {
-      const read = await readBoard(board, paced, now, byId, capAt());
+      const read = await readBoard(board, paced, now, byId, capAt(rest.length - i));
       skipped += read.skipped;
-      partial = read.partial;
+      partial = read.partial ?? partial;
     } catch (error) {
       if (error instanceof Stop) partial = error.reason;
       else if (error instanceof FetchError || error instanceof FeedFormatError)
-        partial = 'page_failed';
+        partial ??= 'page_failed';
       else throw error;
     }
   }

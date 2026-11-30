@@ -2,13 +2,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it, vi } from 'vitest';
 import { FetchError, type FetchedPage } from '../src/fetch/fetcher.js';
 import { type Board, boardFromUrl, boardKey, feedRequest } from '../src/jobs/boards.js';
-import {
-  CRAWL_LIMITS,
-  crawlSearch,
-  type FetchFn,
-  readJobs,
-  searches,
-} from '../src/jobs/crawl-jobs.js';
+import { crawlSearch, type FetchFn, readJobs, searches } from '../src/jobs/crawl-jobs.js';
 import { postingBoard } from '../src/jobs/descriptions.js';
 import { amazonPostedAt, FeedFormatError, parseFeed } from '../src/jobs/feeds.js';
 import { boardUrl } from '../src/lists/pick-companies.js';
@@ -229,37 +223,83 @@ describe('Amazon results', () => {
 });
 
 describe("Amazon searches for the user's roles", () => {
-  const profile = (roles: FilterRole[], headline?: string): FilterProfile => ({
+  const profile = (
+    roles: FilterRole[],
+    options: { headline?: string; home?: string } = {},
+  ): FilterProfile => ({
     roles,
     skills: [],
-    ...(headline ? { headline } : {}),
+    ...(options.headline ? { headline: options.headline } : {}),
+    ...(options.home
+      ? {
+          search: {
+            locations: [{ country: options.home }],
+            workplace: [],
+            employmentTypes: [],
+            seniority: [],
+            excludeKeywords: [],
+          },
+        }
+      : {}),
   });
 
-  it("the highest-priority roles first (blank ones left out), in the first place's country", () => {
-    expect(
-      crawlSearch(
-        profile([role('Data Engineer', 10), role('Software Engineer', 90, 'gb'), role(' ', 50)]),
-      ),
-    ).toEqual({ terms: ['Software Engineer', 'Data Engineer'], country: 'GBR' });
-    expect(crawlSearch(profile([], 'Backend developer'))).toEqual({
-      terms: ['Backend developer'],
+  it('the highest-priority roles first (blank ones left out), each in its own country', () => {
+    const roles = [role('Data Engineer', 10), role('Software Engineer', 90, 'gb'), role(' ', 50)];
+    // The user's country: their search's first place…
+    expect(crawlSearch(profile(roles, { home: 'US' }))).toEqual({
+      terms: [
+        { words: 'Software Engineer', country: 'GBR' },
+        { words: 'Data Engineer', country: 'USA' },
+      ],
+      country: 'USA',
     });
-    expect(crawlSearch(profile([role('Nurse', 1, 'FR')]))).toEqual({ terms: ['Nurse'] });
+    // …else their top role's.
+    expect(crawlSearch(profile(roles))).toEqual({
+      terms: [
+        { words: 'Software Engineer', country: 'GBR' },
+        { words: 'Data Engineer', country: 'GBR' },
+      ],
+      country: 'GBR',
+    });
+    // A country Amazon's codes here don't cover: the search's default.
+    expect(crawlSearch(profile([role('Nurse', 1, 'FR')]))).toEqual({ terms: [{ words: 'Nurse' }] });
   });
 
-  it('one search per role (at most three, no repeats); a link with words searches those', () => {
-    const terms = ['SDE', 'sde', 'Data Engineer', 'PM', 'Designer'];
+  it('without roles: the job the headline names, as the keyword filter reads it', () => {
+    expect(crawlSearch(profile([], { headline: 'Backend developer | Kafka, AWS, Go' }))).toEqual({
+      terms: [{ words: 'Backend developer' }],
+    });
+    expect(crawlSearch(profile([]))).toEqual({ terms: [] });
+  });
+
+  it('one search per role (at most three, no repeats), in its country unless the link names one', () => {
+    const terms: { words: string; country?: string }[] = [
+      'SDE',
+      'sde',
+      'Data Engineer',
+      'PM',
+      'Designer',
+    ].map((words) => ({ words }));
+    terms[2] = { words: 'Data Engineer', country: 'GBR' };
     expect(searches({ ats: 'amazon' }, { terms, country: 'IND' })).toEqual([
       { ats: 'amazon', query: 'SDE', country: 'IND' },
-      { ats: 'amazon', query: 'Data Engineer', country: 'IND' },
+      { ats: 'amazon', query: 'Data Engineer', country: 'GBR' },
       { ats: 'amazon', query: 'PM', country: 'IND' },
     ]);
-    // The link's country wins over the user's.
-    expect(searches({ ats: 'amazon', country: 'USA' }, { terms: ['SDE'], country: 'IND' })).toEqual(
-      [{ ats: 'amazon', query: 'SDE', country: 'USA' }],
-    );
-    const own: Board = { ats: 'amazon', query: 'robotics' };
-    expect(searches(own, { terms })).toEqual([own]);
+    expect(searches({ ats: 'amazon', country: 'USA' }, { terms, country: 'IND' })).toEqual([
+      { ats: 'amazon', query: 'SDE', country: 'USA' },
+      { ats: 'amazon', query: 'Data Engineer', country: 'USA' },
+      { ats: 'amazon', query: 'PM', country: 'USA' },
+    ]);
+  });
+
+  it("a link's own words are searched as given, in the user's country unless it names one", () => {
+    const terms = [{ words: 'SDE' }];
+    expect(searches({ ats: 'amazon', query: 'robotics' }, { terms, country: 'IND' })).toEqual([
+      { ats: 'amazon', query: 'robotics', country: 'IND' },
+    ]);
+    const own: Board = { ats: 'amazon', query: 'robotics', country: 'USA' };
+    expect(searches(own, { terms, country: 'IND' })).toEqual([own]);
     expect(searches({ ats: 'amazon', job: '1' }, { terms })).toEqual([{ ats: 'amazon', job: '1' }]);
     expect(searches({ ats: 'amazon' }, { terms: [] })).toEqual([{ ats: 'amazon' }]);
     const other: Board = { ats: 'ashby', slug: 'acme' };
@@ -276,27 +316,33 @@ describe('reading Amazon', () => {
       result_limit: '100',
       offset: String(offset),
     });
+  const terms = (...words: string[]) => ({ terms: words.map((w) => ({ words: w })) });
+  const serving = (pages: Record<string, string>) =>
+    vi.fn<FetchFn>(async (url) => {
+      const body = pages[url];
+      if (body === undefined) throw new FetchError('not_found', false, url);
+      return json(url, body);
+    });
+  const options = (search: ReturnType<typeof terms>) => ({
+    now: NOW,
+    sleep: async () => {},
+    search,
+  });
 
   it('each role gets its share of the crawl; a job found twice is one job; never complete', async () => {
-    const share = Math.ceil(CRAWL_LIMITS.maxJobs / 2);
-    const pages: Record<string, string> = {
+    const fetch = serving({
       [page('SDE', 0)]: results(1, 100, 1000),
       [page('SDE', 100)]: results(101, 100, 1000),
       [page('SDE', 200)]: results(201, 100, 1000),
       // The second role finds 50 of the first's jobs again.
       [page('Data Engineer', 0)]: results(251, 100, 120),
       [page('Data Engineer', 100)]: results(351, 20, 120),
-    };
-    const fetch = vi.fn<FetchFn>(async (url) => {
-      const body = pages[url];
-      if (body === undefined) throw new FetchError('not_found', false, url);
-      return json(url, body);
     });
-    const reading = await readJobs('https://www.amazon.jobs/en/', fetch, {
-      now: NOW,
-      sleep: async () => {},
-      search: { terms: ['SDE', 'Data Engineer'] },
-    });
+    const reading = await readJobs(
+      'https://www.amazon.jobs/en/',
+      fetch,
+      options(terms('SDE', 'Data Engineer')),
+    );
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([
       page('SDE', 0),
       page('SDE', 100),
@@ -304,9 +350,8 @@ describe('reading Amazon', () => {
       page('Data Engineer', 0),
       page('Data Engineer', 100),
     ]);
-    // SDE stops at its share (300 read ≥ 250); Data Engineer adds 70 new jobs (351–370 and
+    // SDE stops at its half (300 read ≥ 250); Data Engineer adds 70 new jobs (351–370 and
     // 301–350; 251–300 were already read).
-    expect(share).toBe(250);
     expect(reading.jobs).toHaveLength(370);
     expect(reading.extraction).toEqual({
       outcome: 'read',
@@ -318,30 +363,57 @@ describe('reading Amazon', () => {
     expect(reading).toMatchObject({ requests: 5, complete: false, board: { ats: 'amazon' } });
   });
 
+  it('a search that finds few leaves its share to the next', async () => {
+    const fetch = serving({
+      [page('SDE', 0)]: results(1, 20, 20),
+      [page('PM', 0)]: results(1001, 100, 400),
+      [page('PM', 100)]: results(1101, 100, 400),
+      [page('PM', 200)]: results(1201, 100, 400),
+      [page('PM', 300)]: results(1301, 100, 400),
+    });
+    const reading = await readJobs('https://www.amazon.jobs/', fetch, options(terms('SDE', 'PM')));
+    // PM may fill all 480 places left, not only its half (250).
+    expect(reading.jobs).toHaveLength(420);
+    expect(reading.extraction).not.toHaveProperty('partial');
+  });
+
   it("the first search's failure fails the crawl; a later one makes it partial", async () => {
     const first = vi.fn<FetchFn>(async (url) => {
       throw new FetchError('blocked', false, url);
     });
     await expect(
-      readJobs('https://www.amazon.jobs/', first, {
-        now: NOW,
-        sleep: async () => {},
-        search: { terms: ['SDE', 'PM'] },
-      }),
+      readJobs('https://www.amazon.jobs/', first, options(terms('SDE', 'PM'))),
     ).rejects.toThrow(FetchError);
 
-    const later = vi.fn<FetchFn>(async (url) => {
-      if (url === page('SDE', 0)) return json(url, results(1, 3, 3));
-      throw new FetchError('blocked', false, url);
-    });
-    const reading = await readJobs('https://www.amazon.jobs/', later, {
-      now: NOW,
-      sleep: async () => {},
-      search: { terms: ['SDE', 'PM'] },
-    });
+    const later = serving({ [page('SDE', 0)]: results(1, 3, 3) });
+    const reading = await readJobs('https://www.amazon.jobs/', later, options(terms('SDE', 'PM')));
     expect(reading.jobs).toHaveLength(3);
     expect(reading.extraction).toMatchObject({ partial: { reason: 'page_failed' } });
     expect(reading.complete).toBe(false);
+  });
+
+  it("a failed page of one search doesn't skip the other roles", async () => {
+    // SDE's second page fails (not served); PM is still searched.
+    const fetch = serving({
+      [page('SDE', 0)]: results(1, 100, 1000),
+      [page('PM', 0)]: results(2001, 3, 3),
+    });
+    const reading = await readJobs('https://www.amazon.jobs/', fetch, options(terms('SDE', 'PM')));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([
+      page('SDE', 0),
+      page('SDE', 100),
+      page('PM', 0),
+    ]);
+    expect(reading.jobs).toHaveLength(103);
+    expect(reading.extraction).toMatchObject({ partial: { reason: 'page_failed' } });
+  });
+
+  it("a posting the search can't find is gone (a failed crawl, nothing closed)", async () => {
+    const url = search({ base_query: '999', result_limit: '10' });
+    const fetch = vi.fn<FetchFn>(async () => json(url, FIXTURE));
+    await expect(
+      readJobs('https://www.amazon.jobs/en/jobs/999/gone', fetch, { now: NOW }),
+    ).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('a link to one posting reads that posting, and is complete', async () => {
@@ -350,7 +422,7 @@ describe('reading Amazon', () => {
     const reading = await readJobs(
       'https://www.amazon.jobs/en/jobs/10507104/flight-monitor-amazon-prime-air',
       fetch,
-      { now: NOW, search: { terms: ['SDE'] } },
+      { now: NOW, search: { terms: [{ words: 'SDE' }] } },
     );
     expect(fetch).toHaveBeenCalledWith(url, {});
     expect(reading.jobs.map((j) => j.externalId)).toEqual(['10507104']);

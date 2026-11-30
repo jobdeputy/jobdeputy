@@ -1,3 +1,4 @@
+import { FetchError } from '../fetch/fetcher.js';
 import { type Board, boardKey, FEED_PAGE_SIZE } from './boards.js';
 import {
   type ExtractedJob,
@@ -513,7 +514,11 @@ export function parseFeed(board: Board, body: string, offset: number, now: Date)
     case 'amazon': {
       const raws = amazon(data, board, now);
       const page = finalizeJobs(raws, context);
-      if (board.job) return page;
+      if (board.job) {
+        // The search didn't find the posting: gone, as a 404 says on the other boards.
+        if (raws.length === 0) throw new FetchError('not_found', false, `amazon: ${board.job}`);
+        return page;
+      }
       const hits = isObject(data) && typeof data.hits === 'number' ? data.hits : undefined;
       const more =
         raws.length === FEED_PAGE_SIZE.amazon &&

@@ -268,16 +268,16 @@ export async function processRecord(
       return 'succeeded';
     }
     // T08c: the user's roles and limits; #64: a searched site (Amazon) searches for the roles.
-    const inputs = await deps.fitInputs(userId);
-    const { page, jobs, extraction, board, requests, complete } = await withDeadline(
+    const { inputs, page, jobs, extraction, board, requests, complete } = await withDeadline(
       (async () => {
+        const inputs = await deps.fitInputs(userId);
         const reading = await readJobs(crawl.url, fetch, {
           now: deps.now(),
           sleep: deps.sleep,
           search: crawlSearch(inputs.profile),
         });
         await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
-        return reading;
+        return { ...reading, inputs };
       })(),
       deps.remainingMs() - SAFETY_MARGIN_MS,
     );
