@@ -1021,7 +1021,15 @@ export function createFakeApi({
           .sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || a.at - b.at)
           .map(({ job }) => {
             const until = coolingUntil(job);
-            return until ? { ...job, coolingDownUntil: until } : job;
+            // #188 (Matches only, as the API): the job's newest letter once it ended ready.
+            const ready = (letters.get(me) ?? []).find(
+              (l) => l.jobId === String(job.jobId) && letterView(l).status === 'ready',
+            );
+            return {
+              ...job,
+              ...(until ? { coolingDownUntil: until } : {}),
+              ...(ready ? { materials: { coverLetterDocumentId: ready.documentId } } : {}),
+            };
           });
         return {
           jobs,

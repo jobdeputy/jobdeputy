@@ -362,7 +362,7 @@ function toolsFor(
     {
       title: 'Your matches',
       description:
-        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s match score and stage.',
+        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s match score and stage; a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
       annotations: readOnly,
     },
     () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),

@@ -25,8 +25,8 @@ import {
   useCoverLetterFiles,
   useCoverLetters,
 } from '@/lib/api/cover-letters.ts';
-import { ApiError, useApi } from '@/lib/api/index.ts';
-import { companyName, type JobSummary } from '@/lib/api/jobs.ts';
+import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
+import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { isTailoring, tailoringsKey, useTailorings } from '@/lib/api/tailorings.ts';
 import { saveFile } from '@/lib/save-file.ts';
 
@@ -41,7 +41,14 @@ const shared = copy.matchesPage.tailor;
  * box), a Download menu (PDF, DOCX; their 5-minute links read on the click), and Rewrite. The
  * newest ready letter stays shown while a rewrite works.
  */
-export function CoverLetterSection({ job }: { job: JobSummary }) {
+export function CoverLetterSection({
+  job,
+  onWorking,
+}: {
+  job: JobSummary;
+  /** #188: a letter for the job is at work: Matches follows it (`LetterWatcher`). */
+  onWorking?: (jobId: string) => void;
+}) {
   const api = useApi();
   const queries = useQueryClient();
   const list = useCoverLetters(job.jobId);
@@ -55,6 +62,9 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
   const letters = list.data?.coverLetters ?? [];
   const newest = letters[0];
   const working = isWriting(newest);
+  useEffect(() => {
+    if (working) onWorking?.(job.jobId);
+  }, [working, onWorking, job.jobId]);
   const ready = letters.find((v) => v.status === 'ready');
   const failed = newest?.status === 'failed' ? newest : undefined;
   // The free runs used up: said by Write (a run with the user's own AI key still starts).
@@ -116,6 +126,8 @@ export function CoverLetterSection({ job }: { job: JobSummary }) {
       );
       // The résumé section above counts the same free runs.
       void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
+      // #188: Matches follows it from here, even when the pane closed while this was sent.
+      onWorking?.(job.jobId);
     } catch (error) {
       setRefusal((was) => ({
         ...refusalOf(error, list.data?.allowance),
@@ -467,4 +479,52 @@ function Actions({
       <Alert said={said} />
     </div>
   );
+}
+
+/** #188: how many times Matches is read again for a letter's link, 2 s apart. */
+const LINK_READS = 3;
+
+/**
+ * #188: follows a job's letter from Matches itself, so its end is seen even once the pane that
+ * started it closes. Once it ends ready, Matches is read again until its row names the letter
+ * (the worker links the job just after the letter ends), at most `LINK_READS` times; then
+ * `onDone` stops following.
+ */
+export function LetterWatcher({
+  jobId,
+  linkedId,
+  onDone,
+}: {
+  jobId: string;
+  /** The letter Matches' row for the job names now, if any. */
+  linkedId: string | undefined;
+  onDone: (jobId: string) => void;
+}) {
+  const queries = useQueryClient();
+  const list = useCoverLetters(jobId);
+  const newest = list.data?.coverLetters[0];
+  const working = isWriting(newest);
+  const stopped = isFinal(list.error);
+  // Reads made for this letter (a Rewrite's letter starts again from none).
+  const [counted, setCounted] = useState<{ documentId?: string; reads: number }>({ reads: 0 });
+  const reads = counted.documentId === newest?.documentId ? counted.reads : 0;
+  useEffect(() => {
+    // Signed out (or the account closed): reading again can't help, so it isn't followed. Any
+    // other failed read leaves it followed (Matches still reads it on the next crawl or focus).
+    if (stopped) {
+      onDone(jobId);
+      return;
+    }
+    if (!list.data || working) return;
+    // Ended failed (nothing new to say), already named, or read enough times: done.
+    if (newest?.status !== 'ready' || linkedId === newest.documentId || reads >= LINK_READS) {
+      onDone(jobId);
+      return;
+    }
+    void queries.invalidateQueries({ queryKey: matchesKey });
+    const documentId = newest.documentId;
+    const next = setTimeout(() => setCounted({ documentId, reads: reads + 1 }), 2000);
+    return () => clearTimeout(next);
+  }, [list.data, working, stopped, newest, linkedId, reads, queries, onDone, jobId]);
+  return null;
 }

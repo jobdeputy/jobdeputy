@@ -15,7 +15,7 @@ import {
   nextCoolingEnd,
   useRedrawAt,
 } from '@/components/jobs/cooldown.ts';
-import { CoverLetterSection } from '@/components/jobs/cover-letter-section.tsx';
+import { CoverLetterSection, LetterWatcher } from '@/components/jobs/cover-letter-section.tsx';
 import { FitLabel } from '@/components/jobs/fit-label.tsx';
 import { JobPreview } from '@/components/jobs/job-preview.tsx';
 import { JobSheet } from '@/components/jobs/job-sheet.tsx';
@@ -40,6 +40,7 @@ import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { jobsWritingLetters } from '@/lib/api/cover-letters.ts';
 import { useApi } from '@/lib/api/index.ts';
 import {
   companyName,
@@ -113,6 +114,25 @@ export function MatchesList({
   const watch = useCallback(
     (companyKey: string) =>
       setWatching((was) => (was.has(companyKey) ? was : new Set(was).add(companyKey))),
+    [],
+  );
+  // #188: jobs whose letter is being written, followed here to their end (LetterWatcher), so
+  // the row says the letter is ready even once the pane closes; rebuilt from the cache too.
+  const [letters, setLetters] = useState<ReadonlySet<string>>(
+    () => new Set(jobsWritingLetters(queries)),
+  );
+  const watchLetter = useCallback(
+    (jobId: string) => setLetters((was) => (was.has(jobId) ? was : new Set(was).add(jobId))),
+    [],
+  );
+  const unwatchLetter = useCallback(
+    (jobId: string) =>
+      setLetters((was) => {
+        if (!was.has(jobId)) return was;
+        const next = new Set(was);
+        next.delete(jobId);
+        return next;
+      }),
     [],
   );
   const unwatch = useCallback(
@@ -313,6 +333,16 @@ export function MatchesList({
       {[...watching].map((companyKey) => (
         <RunWatcher key={companyKey} companyKey={companyKey} onDone={unwatch} />
       ))}
+      {[...letters].map((jobId) => (
+        <LetterWatcher
+          key={jobId}
+          jobId={jobId}
+          linkedId={
+            matches.data?.jobs.find((j) => j.jobId === jobId)?.materials?.coverLetterDocumentId
+          }
+          onDone={unwatchLetter}
+        />
+      ))}
       <h2
         id="matches-list-title"
         ref={heading}
@@ -408,7 +438,7 @@ export function MatchesList({
               actions={
                 <>
                   <TailorSection job={shown} onWorking={watch} />
-                  <CoverLetterSection job={shown} />
+                  <CoverLetterSection job={shown} onWorking={watchLetter} />
                 </>
               }
             />
@@ -481,20 +511,29 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
       sortFirst: 'descending',
       numeric: true,
       cell: (job) => {
-        // #121: a dash, not words, so the column scans; read out as words.
-        if (!job.match) {
-          return (
-            <span className="text-muted-foreground">
-              <span aria-hidden="true">{text.scoreDash}</span>
-              <span className="sr-only">{text.scoreNone}</span>
-            </span>
-          );
-        }
-        // Tailored, with no keyword that counts for this job.
-        if (job.match.score === null) {
-          return <span className="text-muted-foreground">{copy.matchesPage.tailor.scoreNone}</span>;
-        }
-        return `${job.match.score}%`;
+        const score = !job.match ? (
+          // #121: a dash, not words, so the column scans; read out as words.
+          <span className="text-muted-foreground">
+            <span aria-hidden="true">{text.scoreDash}</span>
+            <span className="sr-only">{text.scoreNone}</span>
+          </span>
+        ) : job.match.score === null ? (
+          // Tailored, with no keyword that counts for this job.
+          <span className="text-muted-foreground">{copy.matchesPage.tailor.scoreNone}</span>
+        ) : (
+          `${job.match.score}%`
+        );
+        // #188: what else is ready to apply with, under the résumé's match.
+        if (!job.materials?.coverLetterDocumentId) return score;
+        // Its own line, aligned as the cell is (end on wide tables, start once rows stack).
+        return (
+          <>
+            {score}
+            {/* A pause when read out, not one run-on phrase. */}
+            <span className="sr-only">, </span>
+            <span className="mt-0.5 block text-xs text-muted-foreground">{text.letterReady}</span>
+          </>
+        );
       },
     },
     {
@@ -516,7 +555,8 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
 
 /**
  * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
- * the résumé match once tailored, and when it was posted, on one line (the cells it stands for
+ * the résumé match once tailored, its cover letter once ready (#188), and when it was posted, on
+ * one line (the cells it stands for
  * are hidden there).
  */
 function compactLine(job: JobSummary) {
@@ -532,6 +572,7 @@ function compactLine(job: JobSummary) {
       : job.match.score === null
         ? text.compactNotScored
         : fill(text.compactScore, { score: String(job.match.score) }),
+    letter: job.materials?.coverLetterDocumentId ? text.letterReady : null,
     posted: posted ? fill(text.compactPosted, { date: posted }) : null,
   }).filter((part): part is [string, string] => part[1] !== null);
   return (

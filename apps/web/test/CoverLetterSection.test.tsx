@@ -5,6 +5,7 @@ import { MatchesList } from '../src/components/jobs/matches-list.tsx';
 import { ApiError } from '../src/lib/api/client.ts';
 import { createFakeApi } from '../src/lib/api/fake.ts';
 import { type ApiClient, ApiContext, type ApiMethod } from '../src/lib/api/index.ts';
+import type { JobSummary } from '../src/lib/api/jobs.ts';
 
 /** Links pressed here never navigate (happy-dom would follow them); their addresses are kept. */
 let pressed: string[] = [];
@@ -155,6 +156,108 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     }
     // The intro is for a job with no letter yet.
     expect(section.queryByText(/Your deputy writes a letter/)).toBeNull();
+  });
+
+  it('says in Matches that the job’s letter is ready once its run ends ready (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { clock } = await setUp({ crawlMs: 1000 });
+    // No letter yet: the row says nothing of one.
+    expect(screen.queryAllByText('Cover letter ready')).toHaveLength(0);
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await section.findByRole('button', { name: 'Rewrite' });
+    // Matches is read again: the job's row (its cell and its phone line) says so, in words.
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
+    const row = screen
+      .getAllByText('Cover letter ready')
+      .map((el) => el.closest('tr'))
+      .find(Boolean);
+    // The row of this job (behind the open pane, so hidden from the accessibility tree).
+    expect(row && within(row).getByRole('button', { name: BACKEND, hidden: true })).toBeTruthy();
+  });
+
+  it('says the letter is ready in Matches even when its pane closed while it was written (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const { clock } = await setUp({ crawlMs: 1000 });
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
+    // The pane closes while the letter is written: Matches follows it anyway.
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
+  });
+
+  it('follows the letter even when the pane closed before Write was answered (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Write is answered only after the pane has closed.
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const slow = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        if (m === 'POST' && p === '/me/cover-letters') await held;
+        return api.request<T>(m, p, body);
+      },
+    });
+    const { clock } = await setUp({ crawlMs: 1000, wrap: slow });
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => answer());
+    // Write answered: Matches follows the letter, and its next look finds it ended.
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
+  });
+
+  it('reads Matches again when the job’s link to its letter came after the letter ended (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // The first read of Matches that has the letter answers without it (the worker links the
+    // job just after the letter ends).
+    let lagging = true;
+    const lag = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        const answer = await api.request<T>(m, p, body);
+        if (m !== 'GET' || p !== '/me/matches') return answer;
+        const jobs = (answer as { jobs: JobSummary[] }).jobs;
+        if (!lagging || !jobs.some((j) => j.materials)) return answer;
+        lagging = false;
+        return { ...answer, jobs: jobs.map(({ materials: _m, ...j }) => j) } as T;
+      },
+    });
+    const { clock } = await setUp({ crawlMs: 1000, wrap: lag });
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    expect(await section.findByText('Writing your cover letter…')).toBeTruthy();
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await section.findByRole('button', { name: 'Rewrite' });
+    // Matches was read once without the link; the row says nothing yet.
+    await waitFor(() => expect(lagging).toBe(false));
+    expect(screen.queryAllByText('Cover letter ready')).toHaveLength(0);
+    // 2 s later it is read again, and the row says so.
+    await act(() => vi.advanceTimersByTimeAsync(2500));
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
   });
 
   it('says a letter written after tailoring was written from the tailored résumé', async () => {

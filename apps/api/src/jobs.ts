@@ -370,7 +370,13 @@ async function matches(userId: string, deps: JobsDeps) {
     for (const { rank, job } of places) {
       if (job.status === 'new' && Date.parse(job.lastSeenAt) >= since) {
         const until = cooling(job);
-        const view = { ...jobSummary(job), ...(until ? { coolingDownUntil: until } : {}) };
+        const letter = job.materials?.coverLetterDocumentId;
+        const view = {
+          ...jobSummary(job),
+          ...(until ? { coolingDownUntil: until } : {}),
+          // #188: Matches only: the job's ready cover letter (linked once the letter ended ready).
+          ...(letter ? { materials: { coverLetterDocumentId: letter } } : {}),
+        };
         rows.push({ rank, view });
       }
     }

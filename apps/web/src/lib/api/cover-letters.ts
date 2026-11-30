@@ -1,5 +1,5 @@
 import type { CoverLetter as LetterContent } from '@jobdeputy/shared/cover-letter';
-import { useQuery } from '@tanstack/react-query';
+import { type QueryClient, useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, isFinal, useApi } from './index.ts';
 import { TAILORING_CHECK_MS, type TailoringStatus } from './tailorings.ts';
 
@@ -39,6 +39,18 @@ export interface CoverLetterFiles extends CoverLetter {
 
 export function isWriting(v: Pick<CoverLetter, 'status'> | undefined): boolean {
   return v?.status === 'queued' || v?.status === 'processing';
+}
+
+/**
+ * #188: the jobs whose newest letter was last seen at work, from the cached lists: Matches
+ * follows them again when it opens anew (another tab and back) while a letter is still written.
+ */
+export function jobsWritingLetters(queries: QueryClient): string[] {
+  return queries
+    .getQueriesData<CoverLetters>({ queryKey: coverLetterListsKey })
+    .flatMap(([key, data]) =>
+      key.length === 3 && isWriting(data?.coverLetters?.[0]) ? [String(key[2])] : [],
+    );
 }
 
 /** Every job's letter lists (a tailoring run counts against the same free runs). */
