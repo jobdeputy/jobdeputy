@@ -1,0 +1,192 @@
+import { createRoot, type Root } from 'react-dom/client';
+import { browser } from 'wxt/browser';
+import {
+  createShadowRootUi,
+  type ShadowRootContentScriptUi,
+} from 'wxt/utils/content-script-ui/shadow-root';
+import { defineContentScript } from 'wxt/utils/define-content-script';
+import { ConfirmPanel } from '../../src/greenhouse/confirm.tsx';
+import { Panel } from '../../src/greenhouse/panel.tsx';
+import { runFill } from '../../src/greenhouse/run.ts';
+import type { ContentRequest } from '../../src/messages.ts';
+import type { NewAnswersState, SaveAnswersResult } from '../../src/new-answers.ts';
+import type { Application } from '../../src/record.ts';
+import { fillSite, goToSlot, watchSite } from '../../src/sites/engine.ts';
+import { siteAt } from '../../src/sites/index.ts';
+// Built into the script and set in the shadow root, as on Greenhouse's forms.
+import css from '../greenhouse.content/style.css?inline';
+
+/** How long a form may take to appear after the page loads (Ashby draws it after loading). */
+const FORM_WAIT_MS = 10_000;
+const NAVIGATION_WAIT_MS = 5_000;
+
+/**
+ * #54 (decision 0020): the panel on Lever's and Ashby's application forms, as on Greenhouse's.
+ * Registered at runtime, never in the manifest: only on the hosts the person turned on in the
+ * popup (each an optional host), so `matches` is empty here and the service worker gives them.
+ * The page script never sees a token: it asks the worker for the answers, which takes the job
+ * from this frame's address. Ashby moves between a posting and its form without loading a page,
+ * so the panel follows the address.
+ */
+export default defineContentScript({
+  registration: 'runtime',
+  allFrames: true,
+  runAt: 'document_idle',
+  cssInjectionMode: 'manual',
+  async main(ctx) {
+    const site = siteAt(location.href);
+    if (!site) return;
+    const embedded = window.top !== window;
+    const findRoot = () => document.querySelector<HTMLElement>(site.root);
+    let ui: ShadowRootContentScriptUi<Root> | null = null;
+    let shown = 0;
+    let on: string | null = null;
+    let onRoot: HTMLElement | null = null;
+
+    const ask = async (request: ContentRequest) => {
+      try {
+        return await browser.runtime.sendMessage(request);
+      } catch {
+        return null;
+      }
+    };
+
+    const waitForRoot = (previous: HTMLElement | null): Promise<HTMLElement | null> => {
+      const find = () => {
+        const root = findRoot();
+        return root && root !== previous && site.form.scan(root).length > 0 ? root : null;
+      };
+      const now = find();
+      if (now) return Promise.resolve(now);
+      return new Promise((resolve) => {
+        const observer = new MutationObserver(() => {
+          const root = find();
+          if (root) {
+            observer.disconnect();
+            clearTimeout(timer);
+            resolve(root);
+          }
+        });
+        const timer = setTimeout(() => {
+          observer.disconnect();
+          resolve(null);
+        }, FORM_WAIT_MS);
+        observer.observe(document.documentElement, { childList: true, subtree: true });
+      });
+    };
+
+    /** Lever's page after a submit: "Mark as applied?", as on Greenhouse's. */
+    async function showConfirmation(at: number) {
+      const next = await createShadowRootUi<Root>(ctx, {
+        name: 'jobdeputy-panel',
+        css,
+        mode: 'open',
+        position: 'inline',
+        anchor: 'body',
+        append: 'last',
+        onMount(container) {
+          const root = createRoot(container);
+          root.render(
+            <ConfirmPanel
+              read={() => ask({ type: 'application' }) as Promise<Application | null>}
+              record={() => ask({ type: 'record-application' }) as Promise<Application | null>}
+              answers={{
+                read: () => ask({ type: 'new-answers' }) as Promise<NewAnswersState | null>,
+                save: (questions, fields) =>
+                  ask({
+                    type: 'save-answers',
+                    questions,
+                    fields,
+                  }) as Promise<SaveAnswersResult | null>,
+                forget: () => void ask({ type: 'forget-answers' }),
+              }}
+            />,
+          );
+          return root;
+        },
+        onRemove(root) {
+          root?.unmount();
+        },
+      });
+      if (at !== shown || ctx.isInvalid) return;
+      ui = next;
+      ui.mount();
+    }
+
+    async function show(address: string) {
+      const confirmed = embedded ? null : (site?.confirmation?.(address) ?? null);
+      if (confirmed) {
+        const key = `confirm:${confirmed.companyKey}/${confirmed.postingId}`;
+        if (key === on && ui) return;
+        const at = ++shown;
+        on = key;
+        onRoot = null;
+        ui?.remove();
+        ui = null;
+        await showConfirmation(at);
+        return;
+      }
+      const posting = site?.posting(address) ?? null;
+      const key = posting ? `${posting.companyKey}/${posting.postingId}` : null;
+      if (key !== null && key === on && ui) return;
+      const at = ++shown;
+      const previous = on !== null && key !== on ? onRoot : null;
+      on = key;
+      onRoot = null;
+      ui?.remove();
+      ui = null;
+      if (!posting || !site) return;
+      const root = await waitForRoot(previous);
+      if (!root || ctx.isInvalid || at !== shown) return;
+      const form = site.form;
+      const current = () => findRoot() ?? root;
+      const next = await createShadowRootUi<Root>(ctx, {
+        name: 'jobdeputy-panel',
+        css,
+        mode: 'open',
+        position: 'inline',
+        anchor: embedded ? root : 'body',
+        append: embedded ? 'before' : 'last',
+        onMount(container, _shadow, host) {
+          const orange = () => getComputedStyle(host).getPropertyValue('--color-orange').trim();
+          const panel = createRoot(container);
+          panel.render(
+            <Panel
+              embedded={embedded}
+              goTo={(id) => goToSlot(form, current(), id)}
+              watchProgress={(onChange) => watchSite(form, current, onChange, orange())}
+              fillForm={() =>
+                runFill(
+                  current(),
+                  (request) => browser.runtime.sendMessage(request),
+                  orange(),
+                  (data) => fillSite(form, current(), data),
+                )
+              }
+            />,
+          );
+          return panel;
+        },
+        onRemove(panel) {
+          panel?.unmount();
+        },
+      });
+      if (at !== shown) return;
+      onRoot = root;
+      ui = next;
+      ui.mount();
+    }
+
+    ctx.addEventListener(window, 'wxt:locationchange', (event) => {
+      const target = event.newUrl.href;
+      const until = Date.now() + NAVIGATION_WAIT_MS;
+      const check = () => {
+        if (ctx.isInvalid) return;
+        if (location.href === target) void show(target);
+        else if (Date.now() < until) requestAnimationFrame(check);
+      };
+      check();
+    });
+    await show(location.href);
+  },
+});
