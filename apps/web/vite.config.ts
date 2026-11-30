@@ -10,7 +10,10 @@ export default defineConfig(({ mode }) => ({
   // test build's is fixed, so its screenshots never differ by commit.
   define: {
     __APP_VERSION__: JSON.stringify(
-      mode === 'e2e' ? 'e2e' : process.env.GITHUB_SHA?.slice(0, 12) || 'local',
+      mode === 'e2e'
+        ? 'e2e'
+        : // APP_VERSION when CI names the commit (a pull request's head), else the build's.
+          (process.env.APP_VERSION || process.env.GITHUB_SHA)?.slice(0, 12) || 'local',
     ),
   },
   // Always this port: dev stacks let managed login return only to it (LOCAL_WEB_ORIGIN, #111).

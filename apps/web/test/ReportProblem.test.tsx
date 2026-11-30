@@ -70,4 +70,27 @@ describe('Report a problem (#164)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Sign out' }));
     await waitFor(() => expect(reportContext().requestIds).toEqual([]));
   });
+
+  it('shows the same sheet when reopened while a report is sending, and its answer', async () => {
+    const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
+    // A slow API: the send is still on its way when the sheet is closed and reopened.
+    const api = createFakeApi({ delay: 300, checkMs: 0 });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
+    await renderApp(auth, {}, api);
+    await screen.findByRole(
+      'heading',
+      { level: 1, name: 'The best jobs at each company.' },
+      { timeout: 5000 },
+    );
+    let sheet = await open();
+    fireEvent.change(sheet.getByLabelText('What happened?'), { target: { value: 'Slow.' } });
+    fireEvent.click(sheet.getByRole('button', { name: 'Send report' }));
+    fireEvent.click(sheet.getByRole('button', { name: 'Cancel' }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    sheet = await open();
+    // The same send, answered: never a fresh form that would send it twice.
+    expect(
+      await sheet.findByText(/Your report is sent/, undefined, { timeout: 3000 }),
+    ).toBeTruthy();
+  });
 });

@@ -128,8 +128,13 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
     clearReportContext();
     onSignedOut();
   };
-  // And whenever this person's app goes (another account signed in, the session lost).
-  useEffect(() => () => clearReportContext(), []);
+  // And when another account takes this app's place (never on a first render, nor on React's
+  // dev double-mount).
+  const shownFor = useRef(email);
+  useEffect(() => {
+    if (shownFor.current !== email) clearReportContext();
+    shownFor.current = email;
+  }, [email]);
   // #120: signing out in the extension signs the site out too.
   useFollowExtensionSignOut(signedOut);
   const step =

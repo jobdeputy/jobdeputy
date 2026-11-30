@@ -10,6 +10,14 @@ const requestIds: string[] = [];
 /** Calls that failed: kept apart, so routine polling never pushes the one that broke out. */
 const failedIds: string[] = [];
 const errors: string[] = [];
+/** Each sign-out starts a new one: a call made before it is never recorded after it. */
+let generation = 0;
+
+/** The current sign-in's number, read as a call starts (`recordRequestId` checks it). */
+export function reportGeneration(): number {
+  return generation;
+}
+
 /** At most this many failed calls lead what a report attaches. */
 const FAILED_KEPT = 3;
 
@@ -19,7 +27,9 @@ function keep(list: string[], value: string, max: number): void {
 }
 
 /** A response's requestId (an API call just answered; `failed` when it wasn't a success). */
-export function recordRequestId(id: string, failed = false): void {
+export function recordRequestId(id: string, failed = false, startedIn = generation): void {
+  // A call started before a sign-out answers after it: it was the previous person's.
+  if (startedIn !== generation) return;
   if (!/^[A-Za-z0-9=._-]{1,64}$/.test(id)) return;
   keep(failed ? failedIds : requestIds, id, failed ? FAILED_KEPT : REPORT_LIMITS.requestIds);
 }
@@ -31,7 +41,8 @@ export function recordError(error: unknown): void {
     // Its own first frame (V8's `at fn (url:1:2)`, or Firefox's and Safari's `fn@url:1:2`), never
     // the message line V8 puts first.
     const lines = (error.stack ?? '').split('\n').map((line) => line.trim());
-    const frames = lines[0]?.startsWith(`${error.name}`) ? lines.slice(1) : lines;
+    // V8's first line is `Name: message`; Firefox's and Safari's first line is already a frame.
+    const frames = lines[0]?.startsWith(`${error.name}:`) ? lines.slice(1) : lines;
     const frame = frames.find((line) => line.startsWith('at ') || /@.+:\d+:\d+$/.test(line));
     text = `${error.name}: ${error.message}${frame ? ` ${frame}` : ''}`;
   } else {
@@ -80,6 +91,7 @@ export function watchErrors(target: Window = window): void {
 
 /** Forgets what was kept (on sign-out: it was that person's; and in tests). */
 export function clearReportContext(): void {
+  generation += 1;
   requestIds.length = 0;
   failedIds.length = 0;
   errors.length = 0;

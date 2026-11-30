@@ -1,3 +1,4 @@
+import { nextUtcMidnight } from '@jobdeputy/shared/crawl';
 import { REPORT_LIMITS, REPORTS_PER_DAY } from '@jobdeputy/shared/reports';
 import { type FormEvent, useRef, useState } from 'react';
 import { TextAreaField } from '@/components/auth/fields.tsx';
@@ -17,7 +18,11 @@ function attachments() {
     path: window.location.pathname.slice(0, REPORT_LIMITS.path),
     appVersion: __APP_VERSION__,
     // One printable line (the API takes nothing else).
-    userAgent: navigator.userAgent.replace(/[^\x20-\x7e]/g, '').slice(0, REPORT_LIMITS.userAgent),
+    // The test build's is fixed, so its screenshots never change with the browser's version.
+    userAgent:
+      import.meta.env.MODE === 'e2e'
+        ? 'e2e browser'
+        : navigator.userAgent.replace(/[^\x20-\x7e]/g, '').slice(0, REPORT_LIMITS.userAgent),
     requestIds,
     errors,
   };
@@ -32,8 +37,10 @@ function attachments() {
 export function ReportProblem() {
   const text = copy.reportProblem;
   const [open, setOpen] = useState(false);
-  // A new form each time it opens (what is attached is read then), kept mounted so it slides out.
+  // A new form each time it opens (what is attached is read then), kept mounted so it slides out;
+  // never while one is sending (reopening shows that one, and its answer is never lost).
   const [opened, setOpened] = useState(0);
+  const sending = useRef(false);
   return (
     <>
       {/* Phones: the icon alone (the header keeps one row); its name is still read out. */}
@@ -41,7 +48,7 @@ export function ReportProblem() {
         variant="outline"
         className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
         onClick={() => {
-          setOpened((n) => n + 1);
+          if (!sending.current) setOpened((n) => n + 1);
           setOpen(true);
         }}
         aria-label={text.open}
@@ -49,7 +56,16 @@ export function ReportProblem() {
         <AlertIcon className="size-[18px]" />
         <span className="hidden sm:inline">{text.open}</span>
       </Button>
-      {opened > 0 && <ReportSheet key={opened} open={open} onOpenChange={setOpen} />}
+      {opened > 0 && (
+        <ReportSheet
+          key={opened}
+          open={open}
+          onOpenChange={setOpen}
+          onSending={(now) => {
+            sending.current = now;
+          }}
+        />
+      )}
     </>
   );
 }
@@ -57,9 +73,12 @@ export function ReportProblem() {
 function ReportSheet({
   open,
   onOpenChange,
+  onSending,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  /** Whether a send is on its way (the sheet isn't replaced meanwhile). */
+  onSending: (sending: boolean) => void;
 }) {
   const text = copy.reportProblem;
   const api = useApi();
@@ -82,24 +101,28 @@ function ReportSheet({
       return;
     }
     setState('sending');
+    onSending(true);
     setError(null);
     try {
       await api.request('POST', '/me/reports', { description: what.trim(), ...attached });
       // Sent: the next report starts from what happens after this one.
       clearReportContext();
+      onSending(false);
       setState('sent');
       // The form (and its focused button) is gone: Close is where focus goes.
       requestAnimationFrame(() => close.current?.focus());
     } catch (caught) {
+      onSending(false);
       setState('idle');
       setError(
         caught instanceof ApiError && caught.code === 'reports_daily'
           ? fill(text.daily, {
               count: String(REPORTS_PER_DAY),
-              // The day resets at midnight UTC: when that is here.
-              time: new Date(
-                Date.now() + (caught.retryAfterSeconds ?? 3600) * 1000,
-              ).toLocaleTimeString(undefined, { hour: 'numeric', minute: '2-digit' }),
+              // The API's day resets at midnight UTC: when that is here.
+              time: nextUtcMidnight(new Date()).toLocaleTimeString(undefined, {
+                hour: 'numeric',
+                minute: '2-digit',
+              }),
             })
           : caught instanceof ApiError && caught.kind === 'unsure'
             ? text.unsure
@@ -126,7 +149,6 @@ function ReportSheet({
       onOpenChange={onOpenChange}
     >
       <SheetContent
-        data-report-sheet=""
         className="grid content-start gap-3 px-[18px] pt-[60px] pb-8 md:px-10 md:pt-16 md:pb-10"
         onOpenAutoFocus={(event) => {
           event.preventDefault();

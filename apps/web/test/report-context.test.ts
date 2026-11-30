@@ -4,6 +4,7 @@ import {
   recordError,
   recordRequestId,
   reportContext,
+  reportGeneration,
 } from '../src/lib/report-context.ts';
 
 afterEach(() => clearReportContext());
@@ -42,5 +43,12 @@ describe('what a report attaches (#164)', () => {
     const { errors } = reportContext();
     expect(errors[0]).toBe('TypeError: x is undefined load@https://app.example/a.js:1:2');
     expect(errors[1]).toBe('[object Object]');
+  });
+
+  it('drops a call’s requestId when a sign-out came between its start and its answer', () => {
+    const startedIn = reportGeneration();
+    clearReportContext();
+    recordRequestId('previous-person=', false, startedIn);
+    expect(reportContext().requestIds).toEqual([]);
   });
 });
