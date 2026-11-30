@@ -29,6 +29,7 @@ personal data.
 | Sign-in | Cognito Essentials, `preventUserExistenceErrors` on every client (sign-in, reset and confirmation; not sign-up, see Accepted risks), optional OTP MFA, email-only recovery. The tests client and test users exist on dev only; dev pools also accept the local web origin (Vite) as a sign-in callback. | `infra/lib/constructs/auth.ts` (decisions 0021, 0022) |
 | Logs | No email, answers, résumé text, self-ID values or keys in log lines. | every `logger` call |
 | Limits | The stage's default route throttle (prod 50 rps, dev 5), one bucket shared by every route (load-tested, #209); requests the stage refuses before any route (no or a bad token, unknown paths, preflights) did not use it (measured). The routes open without a token (the MCP server's) each have their own bucket (prod: `POST /mcp` 10 rps, the metadata 5, `GET` and `DELETE /mcp` 2; dev: 2, 1, 1, 1; together within the stage's rate, as buckets add up), so a flood there does not use the signed-in routes' share. It still lands on the account's Lambda concurrency, which the functions share (see Open); crawls and lists per day; platform AI runs per week and month; platform-model tailorings (and cover letters) and all edits per month (own-key tailorings have no monthly cap, #212); answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
+| Function roles | Each Lambda has its own role with named actions on named resources: no `*` action or resource in any of the stack's 29 roles (26 inline policies, plus the AWS logging policy). KMS grants require the encryption context's exact keys, so the AI-key readers and the self-ID reader can't open each other's data. Checked with `aws iam simulate-principal-policy` on a personal stack (2026-11-29, below). | `infra/lib/cell-stack.ts`, `infra/lib/constructs/` |
 | Dependencies | A nightly audit in the alert email; fixes follow the alarms runbook (the first fixed release at least two weeks old). | `docs/runbooks/alarms.md` |
 
 ## Accepted risks
@@ -46,8 +47,28 @@ personal data.
 |---|---|
 | [#209](https://github.com/jobdeputy/jobdeputy/issues/209): per-address limits. A flood on an open route now stays on that route, but someone with an account (or many accounts) can still use up the shared default bucket | Q for maintainer: AWS WAF can't attach to an HTTP API, so per-IP limits need CloudFront in front of the API (a web ACL is about $5 a month plus $1 a rule while idle, and the API's address changes: the MCP URL, its resource server and the Connect page follow it). Meanwhile one client without an account can hold `POST /mcp` (10 rps) or its metadata (5) and so deny MCP to every assistant user (the web app and extension are unaffected) |
 | Lambda concurrency: the dev account runs at most 10 functions at once (no reserve possible); a flood on `/mcp` used it up in the #209 load test (503s), so in dev the route limit does not keep the other functions running | Before launch: raise the prod account's quota, then give the MCP function a reserved cap so it cannot starve the others (#168) |
-| [#210](https://github.com/jobdeputy/jobdeputy/issues/210): dependency advisories through the MCP SDK | Production fixed (#211); the test tooling's in #214 |
-| IAM least privilege proven with `aws iam simulate-principal-policy`, per function role | Needs AWS access |
-| An automated scan (OWASP ZAP baseline) against dev | Needs AWS access |
+| An automated scan (OWASP ZAP baseline) against dev | The **ZAP baseline** workflow (by hand, passive rules only); its first run's findings go here |
 | [#212](https://github.com/jobdeputy/jobdeputy/issues/212): own-key tailorings have no monthly cap | To decide |
 | [#154](https://github.com/jobdeputy/jobdeputy/issues/154): account sharing | Before launch |
+
+## Permission checks (IAM simulation)
+
+Run on `jobdeputy-dev-nava-iad`, 2026-11-29, with `aws iam simulate-principal-policy` (the role's own policies; the KMS key policy allows the account, so the role decides).
+
+| Role | Action | Resource and context | Result |
+|---|---|---|---|
+| MCP server | `kms:Decrypt` | the AI key, context `{userId, provider}` | denied |
+| MCP server | `dynamodb:Scan` | the users table | denied |
+| MCP server | `iam:PassRole` | any | denied |
+| Profile API | `kms:Decrypt` | the AI key, context `{userId, provider}` (someone's AI key) | denied |
+| Profile API | `kms:Decrypt` | context `{userId, purpose: voluntary-self-id}` | allowed |
+| Tailoring worker | `kms:Decrypt` | context `{userId, provider}` | allowed |
+| Tailoring worker | `kms:Decrypt` | context `{userId, purpose: voluntary-self-id}` (self-ID answers) | denied |
+| Tailoring worker | `kms:Decrypt` | no encryption context | denied |
+| AI key API | `kms:Decrypt` | context `{userId, provider}` (it only encrypts) | denied |
+| Me API | `cognito-idp:AdminDeleteUser` | the user pool | denied |
+| Deletion worker | `cognito-idp:AdminDeleteUser` | the user pool | allowed |
+| Crawl worker | `bedrock:InvokeModel` | a model other than the platform model | denied (explicitly) |
+
+Only two roles can scan or batch-delete across tables: the deletion worker (batch writes, for account deletion) and the dev-only test-data reaper (scans, test users only).
+
