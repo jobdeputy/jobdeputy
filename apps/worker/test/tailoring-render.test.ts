@@ -2,6 +2,7 @@ import { inflateSync } from 'node:zlib';
 import {
   type CoverLetter,
   letterBlocks,
+  RESUME_HEADINGS,
   resumeBlocks,
   type StructuredResume,
 } from '@jobdeputy/shared';
@@ -162,14 +163,21 @@ describe('both files for an ATS (#166)', { timeout: 20_000 }, () => {
       const text = words(read.text);
       // Each heading as its own line (the PDF shows it in capitals), never a word in the body.
       const lines = read.text.split('\n').map((line) => words(line).toLowerCase());
-      // Every heading the résumé has, each found, in the template's order.
-      const expected = resumeBlocks(mixed)
-        .filter((b) => b.kind === 'heading')
-        .map((b) => b.text.toLowerCase());
-      expect(expected).toEqual(expect.arrayContaining(['skills', 'experience', 'education']));
-      const at = expected.map((h) => lines.indexOf(h));
-      expect(at).not.toContain(-1);
-      expect(at).toEqual([...at].sort((a, b) => a - b));
+      // Every standard heading the résumé has a section for, each found after the one before
+      // it, in RESUME_HEADINGS' order (never the template's own list).
+      const has = new Set(
+        resumeBlocks(mixed)
+          .filter((b) => b.kind === 'heading')
+          .map((b) => b.text),
+      );
+      const expected = Object.values(RESUME_HEADINGS).filter((h) => has.has(h));
+      expect(expected).toEqual(expect.arrayContaining(['Skills', 'Experience', 'Education']));
+      let after = -1;
+      for (const heading of expected) {
+        const at = lines.indexOf(heading.toLowerCase(), after + 1);
+        expect(at, heading).toBeGreaterThan(after);
+        after = at;
+      }
       expect(text).toContain('Mar 2021 – Present');
       expect(text).not.toContain('03/2021');
     });

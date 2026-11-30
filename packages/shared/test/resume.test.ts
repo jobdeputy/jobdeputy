@@ -176,7 +176,11 @@ describe('displayDate (#166)', () => {
         'current',
         'Now',
         'Till date',
-      ].map(displayDate),
+        'Present.',
+        'Currently',
+        'to present',
+        'Mar.2021',
+      ].map((date) => displayDate(date)),
     ).toEqual([
       'Mar 2021',
       'Mar 2021',
@@ -195,6 +199,10 @@ describe('displayDate (#166)', () => {
       'Present',
       'Present',
       'Present',
+      'Present',
+      'Present',
+      'Present',
+      'Mar 2021',
     ]);
   });
 
@@ -218,13 +226,28 @@ describe('displayDate (#166)', () => {
     expect(displayDate('  ')).toBe('');
   });
 
-  it('is how resumeBlocks shows an entry’s dates', () => {
+  it('is how resumeBlocks shows an entry’s and a certification’s dates', () => {
     const blocks = resumeBlocks({
       ...full,
       experience: [{ ...full.experience[0], start: '03/2021', end: 'current' }],
+      certifications: [{ ...full.certifications[0], date: '06/2022' }],
     } as StructuredResume);
     expect(blocks.some((b) => b.kind === 'meta' && b.text.includes('Mar 2021 – Present'))).toBe(
       true,
     );
+    expect(blocks.some((b) => b.kind === 'paragraph' && b.text.endsWith('Jun 2022'))).toBe(true);
+  });
+
+  it('reads an entry’s dates together: an ISO month beside a month; two academic years stay', () => {
+    const shown = (start: string, end: string) =>
+      resumeBlocks({
+        ...full,
+        experience: [{ ...full.experience[0], start, end }],
+      } as StructuredResume).find((b) => b.kind === 'meta')?.text;
+    expect(shown('2010-10', '2010-11')).toContain('Oct 2010 – Nov 2010');
+    expect(shown('2001-01', '2001-02')).toContain('Jan 2001 – Feb 2001');
+    expect(shown('2005-06', '2008-09')).toContain('2005-06 – 2008-09');
+    // A start that means now, beside Present: Present once.
+    expect(shown('Current', 'Present')).toMatch(/\| Present$/);
   });
 });
