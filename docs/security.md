@@ -28,7 +28,7 @@ personal data.
 | CORS | The site's origin only, on the API and the documents bucket; a stack without a site origin has no CORS rule. | `infra/lib/cell-stack.ts`, `infra/lib/constructs/documents.ts` |
 | Sign-in | Cognito Essentials, `preventUserExistenceErrors` on every client (sign-in, reset and confirmation; not sign-up, see Accepted risks), optional OTP MFA, email-only recovery. The tests client and test users exist on dev only; dev pools also accept the local web origin (Vite) as a sign-in callback. | `infra/lib/constructs/auth.ts` (decisions 0021, 0022) |
 | Logs | No email, answers, résumé text, self-ID values or keys in log lines. | every `logger` call |
-| Limits | The stage's default route throttle (prod 50 rps, dev 5; most likely one bucket per route, see #209); crawls and lists per day; platform AI runs per week and month; platform-model tailorings (and cover letters) and all edits per month (own-key tailorings have no monthly cap, #212); answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
+| Limits | The stage's default route throttle (prod 50 rps, dev 5), one bucket shared by every route (load-tested, #209); the routes open without a token (the MCP server's) each have their own, lower limit (prod 10 rps, dev 5), so a flood there never reaches signed-in users; crawls and lists per day; platform AI runs per week and month; platform-model tailorings (and cover letters) and all edits per month (own-key tailorings have no monthly cap, #212); answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
 | Dependencies | A nightly audit in the alert email; fixes follow the alarms runbook (the first fixed release at least two weeks old). | `docs/runbooks/alarms.md` |
 
 ## Accepted risks
@@ -44,7 +44,7 @@ personal data.
 
 | Item | State |
 |---|---|
-| [#209](https://github.com/jobdeputy/jobdeputy/issues/209): can a flood on the open `/mcp` route reach other routes? | Parked: a load test settles whether the throttle is per route (then only MCP users are affected); per-IP limits (WAF) cost money while idle |
+| [#209](https://github.com/jobdeputy/jobdeputy/issues/209): per-address limits. A flood on an open route now stays on that route, but someone with an account (or many accounts) can still use up the shared default bucket | Q for maintainer: per-IP limits (WAF) cost about $6 a month while idle |
 | [#210](https://github.com/jobdeputy/jobdeputy/issues/210): dependency advisories through the MCP SDK | Production fixed (#211); the test tooling's in #214 |
 | IAM least privilege proven with `aws iam simulate-principal-policy`, per function role | Needs AWS access |
 | An automated scan (OWASP ZAP baseline) against dev | Needs AWS access |
