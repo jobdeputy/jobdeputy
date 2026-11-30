@@ -197,6 +197,36 @@ describe('cover letters in the job pane (#51 PR D3)', () => {
     );
   });
 
+  it('follows the letter even when the pane closed before Write was answered (#188)', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    // Write is answered only after the pane has closed.
+    let answer: () => void = () => {};
+    const held = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+    const slow = (api: ApiClient): ApiClient => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        if (m === 'POST' && p === '/me/cover-letters') await held;
+        return api.request<T>(m, p, body);
+      },
+    });
+    const { clock } = await setUp({ crawlMs: 1000, wrap: slow });
+    const section = await openSection();
+    fireEvent.click(section.getByRole('button', { name: 'Write cover letter' }));
+    fireEvent.keyDown(document.activeElement ?? document.body, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await act(async () => answer());
+    // Write answered: Matches follows the letter, and its next look finds it ended.
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    clock.now += 2000;
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    await waitFor(() =>
+      expect(screen.getAllByText('Cover letter ready').length).toBeGreaterThan(0),
+    );
+  });
+
   it('reads Matches again when the job’s link to its letter came after the letter ended (#188)', async () => {
     vi.useFakeTimers({ shouldAdvanceTime: true });
     // The first read of Matches that has the letter answers without it (the worker links the

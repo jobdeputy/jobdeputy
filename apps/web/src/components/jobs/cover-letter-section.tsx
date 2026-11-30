@@ -126,6 +126,8 @@ export function CoverLetterSection({
       );
       // The résumé section above counts the same free runs.
       void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
+      // #188: Matches follows it from here, even when the pane closed while this was sent.
+      onWorking?.(job.jobId);
     } catch (error) {
       setRefusal((was) => ({
         ...refusalOf(error, list.data?.allowance),
@@ -503,7 +505,9 @@ export function LetterWatcher({
   const newest = list.data?.coverLetters[0];
   const working = isWriting(newest);
   const stopped = isFinal(list.error);
-  const [reads, setReads] = useState(0);
+  // Reads made for this letter (a Rewrite's letter starts again from none).
+  const [counted, setCounted] = useState<{ documentId?: string; reads: number }>({ reads: 0 });
+  const reads = counted.documentId === newest?.documentId ? counted.reads : 0;
   useEffect(() => {
     // Signed out, or the first read failed (nothing to poll from): not followed any more.
     if (stopped || (list.isError && !list.data)) {
@@ -517,7 +521,8 @@ export function LetterWatcher({
       return;
     }
     void queries.invalidateQueries({ queryKey: matchesKey });
-    const next = setTimeout(() => setReads((n) => n + 1), 2000);
+    const documentId = newest.documentId;
+    const next = setTimeout(() => setCounted({ documentId, reads: reads + 1 }), 2000);
     return () => clearTimeout(next);
   }, [list.data, list.isError, working, stopped, newest, linkedId, reads, queries, onDone, jobId]);
   return null;

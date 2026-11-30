@@ -157,6 +157,9 @@ sequenceDiagram
   W->>DB: letters past 3 for the job deleted (and their files)
   U->>A: GET /me/cover-letters/{id}
   A-->>U: the letter, its text to copy, 5-minute PDF and DOCX links
+  Note over U: #188: Matches follows the letter too (LetterWatcher), even once the pane closes
+  U->>A: GET /me/matches (once it ends ready; again until the row names it, 3 reads, 2 s apart)
+  A-->>U: the job's materials.coverLetterDocumentId: "Cover letter ready" in its row
 ```
 
 - **Calls:** at most 5, as tailoring (structure 1, keywords 1, letter 3). Written from a tailored résumé, a letter usually makes 1 (the keywords were cached by the résumé run).

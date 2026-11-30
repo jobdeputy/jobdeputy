@@ -50,10 +50,10 @@ export interface JobSummary {
    */
   match?: { score: number | null; base: number | null; resumeDocumentId: string };
   /**
-   * #188: the job's newest tailored résumé and its newest cover letter, linked by the worker (a
-   * letter only once it ended ready): Matches says a letter is ready.
+   * #188 (Matches only): the job's newest cover letter, linked by the worker once it ended ready:
+   * Matches says a letter is ready.
    */
-  materials?: { resumeDocumentId?: string; coverLetterDocumentId?: string };
+  materials?: { coverLetterDocumentId?: string };
 }
 
 /**

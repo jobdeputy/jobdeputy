@@ -555,7 +555,8 @@ function columnsFor(openId: string | null, onOpen: (job: JobSummary) => void) {
 
 /**
  * #121: a Matches row on a phone, under its title: the fit, the company (and its cooldown), where,
- * the résumé match once tailored, and when it was posted, on one line (the cells it stands for
+ * the résumé match once tailored, its cover letter once ready (#188), and when it was posted, on
+ * one line (the cells it stands for
  * are hidden there).
  */
 function compactLine(job: JobSummary) {
