@@ -5,16 +5,19 @@ packages:
   - "tests/*"
 allowBuilds:
   esbuild: true
-# Security fixes (high advisories, Nov 2026) in the MCP SDK and what it brings in. Remove each
-# once the SDK depends on a fixed version itself.
+# Security fixes in packages we get through @strands-agents/sdk (high advisories, Nov 2026).
+# '@modelcontextprotocol/sdk': remove once @strands-agents/sdk depends on >=1.32.0 itself;
+# body-parser: once the MCP SDK's express does.
 overrides:
   '@modelcontextprotocol/sdk': 1.32.0
   body-parser: 2.4.0
-  # #210 (moderate and low advisories, Nov 2026), through the MCP SDK and ajv. Exact pins to the
-  # first fixed release at least two weeks old (the alarms runbook); a lockfile refresh alone would
-  # take the newest. Each matches only its own major version. Remove each once the lockfile
-  # resolves this version or a later one without it.
-  'hono@>=4.0.0 <4.13.16': 4.13.16
-  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.6
-  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
-  'ip-address@>=10.0.0 <10.7.4': 10.7.4
+  # #210 (moderate and low advisories, Nov 2026), through the MCP SDK (hono, its node server,
+  # express-rate-limit's ip-address) and ajv (fast-uri), all run by the MCP server. A floor, not a
+  # pin: the lockfile holds the first fixed release at least two weeks old (the alarms runbook),
+  # and a later fix can still move it up. Each matches only the affected versions of its major
+  # (@hono/node-server's 1.x is not in the tree). Remove each once its parent's own range starts
+  # at the fixed version or later.
+  'hono@>=4.0.0 <4.13.16': ^4.13.16
+  '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6
+  'fast-uri@>=3.0.0 <3.1.9': ^3.1.9
+  'ip-address@>=10.0.0 <10.7.4': ^10.7.4
