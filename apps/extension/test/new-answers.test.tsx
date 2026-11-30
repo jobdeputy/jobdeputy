@@ -250,6 +250,50 @@ describe('Mark as applied and Save answers together (#119)', () => {
     expect(screen.getByRole('button', { name: 'Save 1 answer' })).toBeTruthy();
   });
 
+  it('Not now clicked the moment "Save 1 answer" shows still hides only Mark as applied (#144)', async () => {
+    // As a person, or a test's wait, sees it: right as it is drawn, before React's own effects
+    // have run (outside act, as on a real page).
+    const actEnvironment = globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean | undefined };
+    const before = actEnvironment.IS_REACT_ACT_ENVIRONMENT;
+    actEnvironment.IS_REACT_ACT_ENVIRONMENT = false;
+    try {
+      const button = (name: string) =>
+        [...document.querySelectorAll('button')].find((one) => one.textContent === name);
+      const clicked = new Promise<void>((resolve) => {
+        const observer = new MutationObserver(() => {
+          const notNow = button('Not now');
+          if (!button('Save 1 answer') || !notNow) return;
+          observer.disconnect();
+          notNow.click();
+          resolve();
+        });
+        observer.observe(document.body, { childList: true, subtree: true });
+      });
+      render(
+        <ConfirmPanel
+          trusted={() => true}
+          read={async () => ({ state: 'ask', title: 'SRE', companyName: 'Acme' })}
+          record={async () => null}
+          answers={{
+            read: async () => ({
+              state: 'ready',
+              details: [],
+              answers: [{ question: 'Favourite language?', answer: 'TS' }],
+            }),
+            save: async () => null,
+            trusted: () => true,
+          }}
+        />,
+      );
+      await clicked;
+      await new Promise((settled) => setTimeout(settled, 20));
+      expect(button('Mark as applied')).toBeUndefined();
+      expect(button('Save 1 answer')).toBeDefined();
+    } finally {
+      actEnvironment.IS_REACT_ACT_ENVIRONMENT = before;
+    }
+  });
+
   it('closes the panel on Not now when there is nothing to save', async () => {
     render(
       <ConfirmPanel
