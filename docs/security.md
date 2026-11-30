@@ -45,7 +45,7 @@ personal data.
 | Item | State |
 |---|---|
 | [#209](https://github.com/jobdeputy/jobdeputy/issues/209): can a flood on the open `/mcp` route reach other routes? | Parked: a load test settles whether the throttle is per route (then only MCP users are affected); per-IP limits (WAF) cost money while idle |
-| [#210](https://github.com/jobdeputy/jobdeputy/issues/210): dependency advisories through the MCP SDK | Fix in review |
+| [#210](https://github.com/jobdeputy/jobdeputy/issues/210): dependency advisories through the MCP SDK | Production fixed (#211); the test tooling's in #214 |
 | IAM least privilege proven with `aws iam simulate-principal-policy`, per function role | Needs AWS access |
 | An automated scan (OWASP ZAP baseline) against dev | Needs AWS access |
 | [#212](https://github.com/jobdeputy/jobdeputy/issues/212): own-key tailorings have no monthly cap | To decide |
