@@ -3,23 +3,24 @@ import {
   CognitoIdentityProviderClient,
   ListUsersCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { createLogger, isReservedEmailDomain } from '@jobdeputy/shared';
+import { createLogger, isReservedEmailDomain, SIGN_UP_REFUSALS } from '@jobdeputy/shared';
 import type { PreSignUpTriggerEvent } from 'aws-lambda';
 
 const logger = createLogger('pre-signup');
 
-export const REJECTED_MESSAGE = 'Sign-up with this email domain is not allowed.';
-/** #31: the provider did not vouch for the address, so it can't sign up or reach an account. */
-export const UNVERIFIED_MESSAGE = 'Your sign-in provider has not verified this email address.';
-/** #31: an account with this address is still waiting for its email code. */
-export const UNCONFIRMED_MESSAGE =
-  'An account with this email is waiting for its confirmation code. Finish signing up first.';
+// #31: the words live in shared, so the web app can tell them apart (`signUpRefusal`).
+export const REJECTED_MESSAGE = SIGN_UP_REFUSALS.reserved;
+export const UNVERIFIED_MESSAGE = SIGN_UP_REFUSALS.unverified;
+export const UNCONFIRMED_MESSAGE = SIGN_UP_REFUSALS.unconfirmed;
+export const AMBIGUOUS_MESSAGE = SIGN_UP_REFUSALS.ambiguous;
+export const USE_PROVIDER_MESSAGE = SIGN_UP_REFUSALS.useProvider;
+export const LINKED_MESSAGE = SIGN_UP_REFUSALS.linked;
+
 /**
- * #31: the provider's identity is now joined to the account with the same address. Cognito would
- * still try to make a second user on this attempt, so the attempt stops here; the next sign-in with
- * the provider reaches the account. The web app looks for this text to try again by itself.
+ * The providers the pool can have, by the name AdminLinkProviderForUser needs. A provider's user
+ * name starts with that name in lower case ("google_…" for "Google").
  */
-export const LINKED_MESSAGE = 'Your account is now linked. Please sign in again.';
+const PROVIDERS: Readonly<Record<string, string>> = { google: 'Google' };
 
 type Cognito = Pick<CognitoIdentityProviderClient, 'send'>;
 let cognito: Cognito | undefined;
@@ -50,29 +51,54 @@ export async function handler(event: PreSignUpTriggerEvent): Promise<PreSignUpTr
     throw new Error(REJECTED_MESSAGE);
   }
   if (event.triggerSource === 'PreSignUp_ExternalProvider') await linkOrAdmit(event, email);
+  if (event.triggerSource === 'PreSignUp_SignUp') await refuseIfProviderUser(event, email);
   return event;
+}
+
+/** The pool's users with this address (an email never needs `"` or `\` quoted). */
+async function usersWithEmail(event: PreSignUpTriggerEvent, email: string) {
+  cognito ??= new CognitoIdentityProviderClient({});
+  const found = await cognito.send(
+    new ListUsersCommand({ UserPoolId: event.userPoolId, Filter: `email = "${email}"` }),
+  );
+  return found.Users ?? [];
+}
+
+/**
+ * #31: a password sign-up for an address that already signs in only through a provider would make
+ * a second, empty account. (A linked provider is part of the password account, so it isn't here.)
+ */
+async function refuseIfProviderUser(event: PreSignUpTriggerEvent, email: string): Promise<void> {
+  if (!QUOTABLE.test(email)) return;
+  const users = await usersWithEmail(event, email);
+  if (users.some((user) => user.UserStatus === 'EXTERNAL_PROVIDER')) {
+    logger.warn('Refused a password sign-up for an address that signs in with a provider');
+    throw new Error(USE_PROVIDER_MESSAGE);
+  }
 }
 
 /** An address a ListUsers filter can quote as it is (an email never needs `"` or `\`). */
 const QUOTABLE = /^[^"\\\s]+@[^"\\\s]+$/;
 
 async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise<void> {
-  // The user name of a provider's user: "<provider>_<its subject>", the provider as named in the
-  // pool, in any case (Cognito writes "google_…" for the provider "Google").
+  // The user name of a provider's user: "<provider>_<its subject>", the provider in lower case.
   const split = event.userName.indexOf('_');
-  const providerPrefix = event.userName.slice(0, split);
+  const provider = PROVIDERS[event.userName.slice(0, split).toLowerCase()];
   const subject = event.userName.slice(split + 1);
-  const provider = event.request.userAttributes['cognito:provider'] ?? providerPrefix;
+  if (provider === undefined || split < 1 || subject === '') {
+    logger.error('Refused a sign-up from a provider the pool does not know', {
+      prefix: event.userName.slice(0, Math.max(split, 0)),
+    });
+    throw new Error(UNVERIFIED_MESSAGE);
+  }
   if (event.request.userAttributes.email_verified !== 'true' || !QUOTABLE.test(email)) {
     logger.warn('Refused a provider sign-up with an unverified email', { provider });
     throw new Error(UNVERIFIED_MESSAGE);
   }
-  cognito ??= new CognitoIdentityProviderClient({});
-  const found = await cognito.send(
-    new ListUsersCommand({ UserPoolId: event.userPoolId, Filter: `email = "${email}"` }),
-  );
   // Only the pool's own users (a password account), never another provider's.
-  const local = (found.Users ?? []).filter((user) => user.UserStatus !== 'EXTERNAL_PROVIDER');
+  const local = (await usersWithEmail(event, email)).filter(
+    (user) => user.UserStatus !== 'EXTERNAL_PROVIDER',
+  );
   if (local.length === 0) {
     logger.info('Admitted a new provider user', { provider });
     return;
@@ -83,13 +109,13 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
   );
   if (local.length > 1 || account?.Username === undefined) {
     logger.error('More than one account has this email; refused to link', { provider });
-    throw new Error(UNCONFIRMED_MESSAGE);
+    throw new Error(AMBIGUOUS_MESSAGE);
   }
   if (account.UserStatus !== 'CONFIRMED' || !verified) {
     logger.warn('Refused to link to an account that is not confirmed', { provider });
     throw new Error(UNCONFIRMED_MESSAGE);
   }
-  await cognito.send(
+  await (cognito as Cognito).send(
     new AdminLinkProviderForUserCommand({
       UserPoolId: event.userPoolId,
       DestinationUser: { ProviderName: 'Cognito', ProviderAttributeValue: account.Username },

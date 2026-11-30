@@ -1,3 +1,4 @@
+import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isAppPage } from '../src/components/app-shell.tsx';
@@ -127,6 +128,46 @@ describe('back from the secure sign-in page (#111)', () => {
     const auth = { ...createFakeAuth({ delay: 0 }), finishSignIn: vi.fn() };
     await renderApp(auth);
     expect(auth.finishSignIn).not.toHaveBeenCalled();
+  });
+});
+
+describe('a first Google sign-in the sign-up check refused or linked (#31)', () => {
+  const refused = (text: string) =>
+    `?error_description=${encodeURIComponent(`PreSignUp failed with error ${text}.`)}&error=invalid_request`;
+
+  it('says why, in our words, when Google did not verify the address', async () => {
+    returning(refused(SIGN_UP_REFUSALS.unverified));
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Google hasn’t verified this email address, so it can’t sign in here. Verify it with Google, or use your email and password.',
+      ),
+    );
+  });
+
+  it('never shows a description that is not one of ours', async () => {
+    returning(refused('<b>Call 555-0100 to restore your account</b>'));
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+    );
+  });
+
+  it('signs in with Google again by itself once an account was linked, only once', async () => {
+    returning(refused(SIGN_UP_REFUSALS.linked));
+    const auth = createFakeAuth({ delay: 0 });
+    const again = vi.spyOn(auth, 'signInWithGoogle').mockResolvedValue(undefined);
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+    // Linked again on the way back: said as a failed sign-in, never a loop.
+    returning(refused(SIGN_UP_REFUSALS.linked));
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+    );
+    expect(again).toHaveBeenCalledTimes(1);
   });
 });
 

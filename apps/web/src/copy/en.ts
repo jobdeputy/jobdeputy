@@ -121,6 +121,13 @@ export const en = {
     /** Above the button, or under Sign out. */
     errors: {
       'sign-in-failed': 'Sign-in didn’t finish. Try again.',
+      // #31: a first Google sign-in the sign-up check refused (or joined to an account).
+      linked: 'Your Google sign-in is now part of your account. Sign in with Google once more.',
+      unverified:
+        'Google hasn’t verified this email address, so it can’t sign in here. Verify it with Google, or use your email and password.',
+      unconfirmed:
+        'An account with this email is waiting for its confirmation code. Finish creating it with your email and password first.',
+      ambiguous: 'More than one account uses this email. Sign in with your email and password.',
       offline: 'Can’t reach JobDeputy. Check your connection and try again.',
       'not-set-up': 'Sign-in isn’t available here yet.',
       unknown: 'Something went wrong. Try again.',

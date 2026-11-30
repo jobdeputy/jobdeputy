@@ -205,6 +205,21 @@ describe('amplifyAuth', () => {
     expect(amplify.configure).not.toHaveBeenCalled();
   });
 
+  it('says a refusal from the sign-up check in our terms, before anything else (#31)', async () => {
+    returning(
+      undefined,
+      `?error_description=${encodeURIComponent('PreSignUp failed with error Your account is now linked. Please sign in again.')}&error=invalid_request`,
+    );
+    const auth = await load();
+    await expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'linked' });
+  });
+
+  it('goes straight to Google for a sign-in with Google (#31)', async () => {
+    const auth = await load();
+    await auth.signInWithGoogle();
+    expect(amplify.signInWithRedirect).toHaveBeenCalledWith({ provider: 'Google' });
+  });
+
   it('lets the session say at once when no exchange is under way (Back to an old return address)', async () => {
     returning(undefined, '?code=c&state=s', false);
     const auth = await load();

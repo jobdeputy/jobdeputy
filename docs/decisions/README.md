@@ -28,6 +28,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0022](0022-shared-sign-in-lasts-as-long-as-the-tokens.md) | One sign-in lasts 30 days for both the web app and the extension, and one sign-out ends both | Accepted |
 | [0023](0023-mcp-server-sign-in-through-cognito.md) | JobDeputy as a remote MCP server for Claude, signed in through our own Cognito login | Accepted |
 | [0024](0024-reports-in-their-own-table.md) | Reports of a problem in a table of their own | Accepted |
+| [0025](0025-google-sign-in-secret-in-ssm.md) | Google sign-in on managed login, its secret in SSM, accounts linked by verified email | Accepted |
 
 ## Template
 

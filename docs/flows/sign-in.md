@@ -31,6 +31,39 @@ sequenceDiagram
 - **The page asked for (#180):** opened signed out at one of the app's pages (a job's link, `/matches/<jobId>`), its address (path, query and fragment) is kept in sessionStorage (`jobdeputy.return-to`) before the landing takes the address to `/`; a reload of the landing keeps it, a signed-in load or one at another address forgets it, and a sign-in that finishes lands there, once. Only an app page's path is kept (`isAppPage`); when followed, it is checked again: one leading slash, no `//` or `\`, the same origin, and an app page, so no other site's address can come back from it (no open redirect).
 - The person's email comes from the ID token (`email` scope); managed login gives no login ID.
 
+## Continue with Google (#31)
+
+Where a stack has Google on ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)), managed login shows **Continue with Google** to the web app, the extension and Claude (MCP) alike.
+
+```mermaid
+sequenceDiagram
+  participant A as Web app
+  participant L as Managed login
+  participant G as Google
+  participant T as Pre-sign-up trigger
+  A->>L: /oauth2/authorize
+  L->>G: Continue with Google (scopes openid email)
+  G-->>L: /oauth2/idpresponse (email, email_verified)
+  Note over L,T: first Google sign-in only
+  L->>T: PreSignUp_ExternalProvider
+  alt email not verified by Google
+    T-->>L: refuse (unverified)
+  else a confirmed account has the verified address
+    T->>T: AdminLinkProviderForUser (Cognito_Subject)
+    T-->>L: stop: "linked"
+    L-->>A: /auth/callback?error_description=…linked…
+    A->>L: once: signInWithRedirect({ provider: 'Google' })
+  else no account has it
+    T-->>L: admit (a new account)
+  end
+  L-->>A: /auth/callback?code&state
+```
+
+- A refusal comes back as `error_description`. The web app says it in its own words for the refusals it knows (`lib/auth/refusal.ts`), and as "Sign-in didn't finish" for anything else. The text that came back is never shown.
+- After a link, the app signs in with Google again by itself, once (`jobdeputy.google-relink` in sessionStorage). A second "linked" is said as a failed sign-in, never a loop.
+- A password sign-up for an address that already signs in only with Google is refused on managed login itself ("Use Continue with Google").
+- The pool's Google provider is made at deploy time from SSM (`/jobdeputy/<stack>/google-sign-in/*`, the secret a SecureString), by `apps/api/src/google-sign-in-provider.ts`.
+
 ## Signing out
 
 Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. The extension's sign-out ends managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)). The site then forgets its tokens (revoking its refresh token) and goes through managed login's `/logout`, back to the site's home. This browser only: the person's other devices stay signed in. Signing in to the extension signs the site in too (#152): while signed out, the site asks the extension (on focus, and every 10 s while in view), and when its `signedInAt` is newer than the site's own last sign-out and last sign-in, signs in without a page (`prompt=none`; each extension sign-in followed once, by any tab, one tab at a time; never while the sign-in drawer is open; a way back that can't sign in is said nowhere). Signing out in the extension signs the site out too, the next time the site asks the extension (on focus, and every 10 s while in view, `useFollowExtensionSignOut`). After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.

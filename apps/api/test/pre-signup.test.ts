@@ -1,7 +1,20 @@
+import {
+  AdminLinkProviderForUserCommand,
+  ListUsersCommand,
+  type UserType,
+} from '@aws-sdk/client-cognito-identity-provider';
 import { isReservedEmailDomain } from '@jobdeputy/shared';
 import type { PreSignUpTriggerEvent } from 'aws-lambda';
-import { afterEach, describe, expect, it } from 'vitest';
-import { handler } from '../src/pre-signup.js';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  AMBIGUOUS_MESSAGE,
+  handler,
+  LINKED_MESSAGE,
+  setCognito,
+  UNCONFIRMED_MESSAGE,
+  UNVERIFIED_MESSAGE,
+  USE_PROVIDER_MESSAGE,
+} from '../src/pre-signup.js';
 
 const event = (email: string, triggerSource: string) =>
   ({
@@ -10,8 +23,24 @@ const event = (email: string, triggerSource: string) =>
     response: {},
   }) as unknown as PreSignUpTriggerEvent;
 
+/** The pool's users the fake ListUsers answers with, and every command sent. */
+let users: UserType[] = [];
+let sent: object[] = [];
+
+beforeEach(() => {
+  users = [];
+  sent = [];
+  setCognito({
+    send: (async (command: object) => {
+      sent.push(command);
+      return command instanceof ListUsersCommand ? { Users: users } : {};
+    }) as never,
+  });
+});
+
 afterEach(() => {
   delete process.env.ALLOW_TEST_USERS;
+  setCognito(undefined);
 });
 
 describe('pre-sign-up trigger', () => {
@@ -56,5 +85,95 @@ describe('pre-sign-up trigger', () => {
     expect(isReservedEmailDomain('a@examples.com')).toBe(false);
     expect(isReservedEmailDomain('a@example.com.evil.org')).toBe(false);
     expect(isReservedEmailDomain('a@testing.io')).toBe(false);
+  });
+});
+
+// #31: Google sign-in joins the account with the same verified address.
+const google = (attributes: Record<string, string>, userName = 'google_1234567890') =>
+  ({
+    triggerSource: 'PreSignUp_ExternalProvider',
+    userPoolId: 'us-east-1_pool',
+    userName,
+    request: { userAttributes: attributes },
+    response: {},
+  }) as unknown as PreSignUpTriggerEvent;
+
+const local = (status: string, verified = 'true'): UserType => ({
+  Username: 'local-user-id',
+  UserStatus: status as UserType['UserStatus'],
+  Attributes: [{ Name: 'email_verified', Value: verified }],
+});
+
+describe('pre-sign-up trigger, Google (#31)', () => {
+  const verified = { email: 'ada@gmail.com', email_verified: 'true' };
+
+  it('admits a new Google user whose address Google verified', async () => {
+    await expect(handler(google(verified))).resolves.toBeDefined();
+    expect(sent).toHaveLength(1);
+    expect((sent[0] as ListUsersCommand).input).toEqual({
+      UserPoolId: 'us-east-1_pool',
+      Filter: 'email = "ada@gmail.com"',
+    });
+  });
+
+  it('refuses an address Google did not verify, and never looks it up', async () => {
+    for (const attributes of [
+      { email: 'ada@gmail.com' },
+      { ...verified, email_verified: 'false' },
+    ]) {
+      await expect(handler(google(attributes))).rejects.toThrow(UNVERIFIED_MESSAGE);
+    }
+    await expect(handler(google({ ...verified, email: 'a"b@gmail.com' }))).rejects.toThrow(
+      UNVERIFIED_MESSAGE,
+    );
+    expect(sent).toHaveLength(0);
+  });
+
+  it('refuses a provider the pool does not know', async () => {
+    for (const name of ['facebook_123', 'google_', '_123', 'nounderscore']) {
+      await expect(handler(google(verified, name))).rejects.toThrow(UNVERIFIED_MESSAGE);
+    }
+  });
+
+  it('links Google to the confirmed account with the same verified address, then asks again', async () => {
+    users = [local('CONFIRMED')];
+    await expect(handler(google(verified, 'google_1234567890'))).rejects.toThrow(LINKED_MESSAGE);
+    const link = sent.find((c) => c instanceof AdminLinkProviderForUserCommand) as
+      | AdminLinkProviderForUserCommand
+      | undefined;
+    expect(link?.input).toEqual({
+      UserPoolId: 'us-east-1_pool',
+      DestinationUser: { ProviderName: 'Cognito', ProviderAttributeValue: 'local-user-id' },
+      SourceUser: {
+        ProviderName: 'Google',
+        ProviderAttributeName: 'Cognito_Subject',
+        ProviderAttributeValue: '1234567890',
+      },
+    });
+  });
+
+  it('never links to an account that is unconfirmed, unverified, or one of several', async () => {
+    users = [local('UNCONFIRMED')];
+    await expect(handler(google(verified))).rejects.toThrow(UNCONFIRMED_MESSAGE);
+    users = [local('CONFIRMED', 'false')];
+    await expect(handler(google(verified))).rejects.toThrow(UNCONFIRMED_MESSAGE);
+    users = [local('CONFIRMED'), { ...local('CONFIRMED'), Username: 'other' }];
+    await expect(handler(google(verified))).rejects.toThrow(AMBIGUOUS_MESSAGE);
+    expect(sent.some((c) => c instanceof AdminLinkProviderForUserCommand)).toBe(false);
+  });
+
+  it("ignores another provider's user with the address: it is not a password account", async () => {
+    users = [{ ...local('EXTERNAL_PROVIDER'), Username: 'google_999' }];
+    await expect(handler(google(verified))).resolves.toBeDefined();
+    expect(sent.some((c) => c instanceof AdminLinkProviderForUserCommand)).toBe(false);
+  });
+
+  it('refuses a password sign-up for an address that signs in with Google', async () => {
+    users = [{ ...local('EXTERNAL_PROVIDER'), Username: 'google_999' }];
+    await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+      USE_PROVIDER_MESSAGE,
+    );
+    users = [local('CONFIRMED')];
+    await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
   });
 });

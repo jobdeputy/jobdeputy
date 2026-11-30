@@ -5,6 +5,7 @@ import {
   WEB_SIGN_IN_CALLBACK_PATH,
 } from '@jobdeputy/shared/auth';
 import { readConfig } from '../config.ts';
+import { refusalKind } from './refusal.ts';
 import { type Auth, AuthError, type FinishedSignIn, type SignInMode } from './types.ts';
 
 /**
@@ -155,6 +156,14 @@ export const amplifyAuth: Auth = {
       throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
     }
   },
+  async signInWithGoogle() {
+    const { signInWithRedirect } = await configure();
+    try {
+      await signInWithRedirect({ provider: 'Google' });
+    } catch (error) {
+      throw inOurTerms(error);
+    }
+  },
   async signInQuietly(stillWanted = () => true) {
     const { signInWithRedirect } = await configure();
     // Loading Amplify takes a moment: the person may have started a sign-in of their own.
@@ -235,6 +244,9 @@ export const FINISH_LIMIT_MS = 30_000;
  */
 async function finish(): Promise<FinishedSignIn> {
   const params = new URLSearchParams(window.location.search);
+  // #31: a first Google sign-in the pre-sign-up trigger refused, or stopped after linking.
+  const refused = refusalKind(params.get('error_description'));
+  if (refused) throw new AuthError(refused);
   // Refused or cancelled on managed login, or nothing came back: nothing to finish.
   if (!params.has('code')) throw new AuthError('sign-in-failed');
   // Nothing under way here (Back or Forward to an old return address, or after the browser's
