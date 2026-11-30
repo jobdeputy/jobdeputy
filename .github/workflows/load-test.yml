@@ -37,18 +37,25 @@ jobs:
     runs-on: ubuntu-24.04
     environment: dev
     timeout-minutes: 45
-    # Never during a deploy of the shared stack (the same group as the deploy and Nightly).
+    # Against the shared stack, never during its deploy (the deploy's and Nightly's group: GitHub
+    # keeps one waiting run per group, so a load test queued there pushes out a waiting deploy;
+    # start one only when no deploy is queued). A personal stack waits only for its own runs.
     concurrency:
-      group: deploy-dev
+      group: ${{ inputs.stack == 'jobdeputy-dev-iad' && 'deploy-dev' || format('load-{0}', inputs.stack) }}
       cancel-in-progress: false
     steps:
       - name: Check the inputs
+        # The test checks them again (tests/integration/src/load-limits.ts); here they fail fast.
         env:
           STACK: ${{ inputs.stack }}
           DURATION: ${{ inputs.duration }}
+          RATE: ${{ inputs.rate }}
+          USERS: ${{ inputs.users }}
         run: |
           [[ "$STACK" =~ ^jobdeputy-dev-[a-z0-9-]+$ ]] || { echo "::error::dev stacks only"; exit 1; }
-          [[ "$DURATION" =~ ^[0-9]+[sm]$ ]] || { echo "::error::duration like 60s or 5m"; exit 1; }
+          [[ "$DURATION" =~ ^([1-9][0-9]*s|([1-9]|1[0-9]|20)m)$ ]] || { echo "::error::duration like 60s or 5m, at most 20m"; exit 1; }
+          [[ "$RATE" =~ ^[1-9][0-9]*$ ]] && (( RATE <= 200 )) || { echo "::error::rate: a whole number, 1 to 200"; exit 1; }
+          [[ "$USERS" =~ ^[1-9][0-9]*$ ]] && (( USERS <= 20 )) || { echo "::error::users: a whole number, 1 to 20"; exit 1; }
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0

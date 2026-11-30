@@ -2,6 +2,7 @@
 // spread over the test users, at a fixed arrival rate. Run by load/reads.test.ts, which makes the
 // users and passes their tokens; never run against anything but a dev stack.
 import { check } from 'k6';
+import exec from 'k6/execution';
 import http from 'k6/http';
 
 const API = __ENV.API_URL.replace(/\/$/, '');
@@ -30,8 +31,10 @@ export const options = {
 };
 
 export default function () {
-  const token = TOKENS[__ITER % TOKENS.length];
-  const path = PATHS[__ITER % PATHS.length];
+  // Across the whole test (not per VU): each route in turn, and each user through every route.
+  const i = exec.scenario.iterationInTest;
+  const path = PATHS[i % PATHS.length];
+  const token = TOKENS[Math.floor(i / PATHS.length) % TOKENS.length];
   const res = http.get(`${API}${path}`, {
     headers: { authorization: `Bearer ${token}` },
     tags: { kind: 'read', name: path },

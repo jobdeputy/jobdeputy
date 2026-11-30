@@ -230,6 +230,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 |---|---|
 | `stack.ts`, `cleanup.ts` | stack outputs, test users, API calls, `waitFor`; test-user clean-up |
 | `*.test.ts` | one file per deployed feature |
+| `load-limits.ts`; `../load/reads.test.ts`, `../load/reads.k6.js` | #168: the load test's bounds; the runner (makes and deletes test users, runs k6, reads its summary) and the k6 read scenario (`pnpm test:load`, the **Load test** workflow) |
 | `scripts/request-account-deletion.sh` | the only way to delete an account by hand |
 | `scripts/cleanup-log-groups.sh`, `scripts/cloud-setup.sh` | orphaned log groups; cloud dev environment |
 | `scripts/google-sign-in.sh` | #31 (decision 0025): stores a stack's Google sign-in client ID, secret (SecureString, asked for without showing it) and revision in SSM |
