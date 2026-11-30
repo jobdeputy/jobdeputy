@@ -33,7 +33,7 @@ sequenceDiagram
 
 ## Continue with Google (#31)
 
-Where a stack has Google on ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)), managed login shows **Continue with Google** to the web app, the extension and Claude (MCP) alike.
+Where a stack has Google on ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)), managed login shows **Continue with Google** when the web app opens it. For now the extension and Claude (MCP) see the password form only.
 
 ```mermaid
 sequenceDiagram
@@ -59,8 +59,9 @@ sequenceDiagram
   L-->>A: /auth/callback?code&state
 ```
 
-- A refusal comes back as `error_description`. The web app says it in its own words for the refusals it knows (`lib/auth/refusal.ts`), and as "Sign-in didn't finish" for anything else. The text that came back is never shown.
-- After a link, the app signs in with Google again by itself, once (`jobdeputy.google-relink` in sessionStorage). A second "linked" is said as a failed sign-in, never a loop.
+- A sign-up that never got its email code doesn't block Google: the address's owner gets an account of their own. An account that isn't ready (its email unverified, or a password to change or reset), or a link that fails, is told to use the password.
+- A refusal comes back as `error_description`, and counts only for a sign-in under way here (Amplify's `inflightOAuth` mark), so a crafted link sends no one to Google. The web app says it in its own words for the refusals it knows (`lib/auth/refusal.ts`), and as "Sign-in didn't finish" for anything else. The text that came back is never shown.
+- After a link, the app leaves the callback's address, then signs in with Google again by itself, once (`jobdeputy.google-relink` in sessionStorage, cleared by any other return). A second "linked" is said as a failed sign-in, never a loop.
 - A password sign-up for an address that already signs in only with Google is refused on managed login itself ("Use Continue with Google").
 - The pool's Google provider is made at deploy time from SSM (`/jobdeputy/<stack>/google-sign-in/*`, the secret a SecureString), by `apps/api/src/google-sign-in-provider.ts`.
 

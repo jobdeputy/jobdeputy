@@ -2,6 +2,7 @@ import {
   AdminLinkProviderForUserCommand,
   CognitoIdentityProviderClient,
   ListUsersCommand,
+  type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { createLogger, isReservedEmailDomain, SIGN_UP_REFUSALS } from '@jobdeputy/shared';
 import type { PreSignUpTriggerEvent } from 'aws-lambda';
@@ -11,7 +12,7 @@ const logger = createLogger('pre-signup');
 // #31: the words live in shared, so the web app can tell them apart (`signUpRefusal`).
 export const REJECTED_MESSAGE = SIGN_UP_REFUSALS.reserved;
 export const UNVERIFIED_MESSAGE = SIGN_UP_REFUSALS.unverified;
-export const UNCONFIRMED_MESSAGE = SIGN_UP_REFUSALS.unconfirmed;
+export const NEEDS_PASSWORD_MESSAGE = SIGN_UP_REFUSALS.needsPassword;
 export const AMBIGUOUS_MESSAGE = SIGN_UP_REFUSALS.ambiguous;
 export const USE_PROVIDER_MESSAGE = SIGN_UP_REFUSALS.useProvider;
 export const LINKED_MESSAGE = SIGN_UP_REFUSALS.linked;
@@ -55,7 +56,11 @@ export async function handler(event: PreSignUpTriggerEvent): Promise<PreSignUpTr
   return event;
 }
 
-/** The pool's users with this address (an email never needs `"` or `\` quoted). */
+/**
+ * The pool's users with this address (an email never needs `"` or `\` quoted). The pool matches
+ * email in any case (`signInCaseSensitive: false`; checked on a dev pool: "it-x@example.com" finds
+ * "IT-X@Example.com"), so Google's lower-case address finds an account typed in capitals.
+ */
 async function usersWithEmail(event: PreSignUpTriggerEvent, email: string) {
   cognito ??= new CognitoIdentityProviderClient({});
   const found = await cognito.send(
@@ -103,29 +108,48 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
     logger.info('Admitted a new provider user', { provider });
     return;
   }
-  const account = local[0];
-  const verified = account?.Attributes?.some(
-    (attribute) => attribute.Name === 'email_verified' && attribute.Value === 'true',
-  );
-  if (local.length > 1 || account?.Username === undefined) {
+  // A sign-up that never got its email code proves nothing about the address, and anyone can
+  // start one: it must not keep the address's owner from Google. They get an account of their own.
+  const ready = local.filter((user) => user.UserStatus !== 'UNCONFIRMED');
+  if (ready.length === 0) {
+    logger.info('Admitted a provider user beside an unconfirmed sign-up', { provider });
+    return;
+  }
+  if (ready.length > 1) {
     logger.error('More than one account has this email; refused to link', { provider });
     throw new Error(AMBIGUOUS_MESSAGE);
   }
-  if (account.UserStatus !== 'CONFIRMED' || !verified) {
-    logger.warn('Refused to link to an account that is not confirmed', { provider });
-    throw new Error(UNCONFIRMED_MESSAGE);
-  }
-  await (cognito as Cognito).send(
-    new AdminLinkProviderForUserCommand({
-      UserPoolId: event.userPoolId,
-      DestinationUser: { ProviderName: 'Cognito', ProviderAttributeValue: account.Username },
-      SourceUser: {
-        ProviderName: provider,
-        ProviderAttributeName: 'Cognito_Subject',
-        ProviderAttributeValue: subject,
-      },
-    }),
+  const account = ready[0] as UserType;
+  const verified = account.Attributes?.some(
+    (attribute) => attribute.Name === 'email_verified' && attribute.Value === 'true',
   );
+  if (account.UserStatus !== 'CONFIRMED' || !verified || account.Username === undefined) {
+    logger.warn('Refused to link to an account that is not ready', {
+      provider,
+      status: account.UserStatus,
+    });
+    throw new Error(NEEDS_PASSWORD_MESSAGE);
+  }
+  try {
+    await (cognito as Cognito).send(
+      new AdminLinkProviderForUserCommand({
+        UserPoolId: event.userPoolId,
+        DestinationUser: { ProviderName: 'Cognito', ProviderAttributeValue: account.Username },
+        SourceUser: {
+          ProviderName: provider,
+          ProviderAttributeName: 'Cognito_Subject',
+          ProviderAttributeValue: subject,
+        },
+      }),
+    );
+  } catch (error) {
+    // Already joined to another Google account, say, or throttled: the password still works.
+    logger.error('Could not link a provider identity', {
+      provider,
+      error: (error as { name?: string }).name ?? 'unknown',
+    });
+    throw new Error(NEEDS_PASSWORD_MESSAGE);
+  }
   logger.info('Linked a provider identity to an existing account', { provider });
   throw new Error(LINKED_MESSAGE);
 }

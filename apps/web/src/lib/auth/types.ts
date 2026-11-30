@@ -71,8 +71,8 @@ export type AuthErrorKind =
   | 'linked'
   /** #31: Google did not say the address is verified. */
   | 'unverified'
-  /** #31: the account with this address is waiting for its email code. */
-  | 'unconfirmed'
+  /** #31: the account with this address can't take Google yet: its password still works. */
+  | 'needs-password'
   /** #31: more than one account has this address. */
   | 'ambiguous'
   | 'unknown';

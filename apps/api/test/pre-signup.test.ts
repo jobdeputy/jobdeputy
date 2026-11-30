@@ -10,8 +10,8 @@ import {
   AMBIGUOUS_MESSAGE,
   handler,
   LINKED_MESSAGE,
+  NEEDS_PASSWORD_MESSAGE,
   setCognito,
-  UNCONFIRMED_MESSAGE,
   UNVERIFIED_MESSAGE,
   USE_PROVIDER_MESSAGE,
 } from '../src/pre-signup.js';
@@ -152,14 +152,36 @@ describe('pre-sign-up trigger, Google (#31)', () => {
     });
   });
 
-  it('never links to an account that is unconfirmed, unverified, or one of several', async () => {
-    users = [local('UNCONFIRMED')];
-    await expect(handler(google(verified))).rejects.toThrow(UNCONFIRMED_MESSAGE);
-    users = [local('CONFIRMED', 'false')];
-    await expect(handler(google(verified))).rejects.toThrow(UNCONFIRMED_MESSAGE);
+  it('never links to an account that is unverified, not ready, or one of several', async () => {
+    for (const account of [
+      local('CONFIRMED', 'false'),
+      local('FORCE_CHANGE_PASSWORD'),
+      local('RESET_REQUIRED'),
+    ]) {
+      users = [account];
+      await expect(handler(google(verified))).rejects.toThrow(NEEDS_PASSWORD_MESSAGE);
+    }
     users = [local('CONFIRMED'), { ...local('CONFIRMED'), Username: 'other' }];
     await expect(handler(google(verified))).rejects.toThrow(AMBIGUOUS_MESSAGE);
     expect(sent.some((c) => c instanceof AdminLinkProviderForUserCommand)).toBe(false);
+  });
+
+  it("lets an address's owner in beside a sign-up that never got its code (anyone can start one)", async () => {
+    users = [local('UNCONFIRMED', 'false')];
+    await expect(handler(google(verified))).resolves.toBeDefined();
+    users = [local('UNCONFIRMED', 'false'), local('CONFIRMED')];
+    await expect(handler(google(verified))).rejects.toThrow(LINKED_MESSAGE);
+  });
+
+  it('says to use the password when joining fails, and logs only why', async () => {
+    users = [local('CONFIRMED')];
+    setCognito({
+      send: (async (command: object) => {
+        if (command instanceof ListUsersCommand) return { Users: users };
+        throw Object.assign(new Error('x'), { name: 'InvalidParameterException' });
+      }) as never,
+    });
+    await expect(handler(google(verified))).rejects.toThrow(NEEDS_PASSWORD_MESSAGE);
   });
 
   it("ignores another provider's user with the address: it is not a password account", async () => {

@@ -63,10 +63,15 @@ describe('Google sign-in (#31)', () => {
     expect(ssmParams.sort()).toEqual([params.clientId, params.revision].sort());
     const clients = oauthClients(t);
     expect(clients.length).toBeGreaterThan(0);
+    // The web client only, for now: the others offer the pool's own sign-in.
     for (const client of clients) {
-      expect(client.Properties.SupportedIdentityProviders).toEqual(['COGNITO', 'Google']);
+      const web = client.Properties.ClientName === 'web';
+      expect(client.Properties.SupportedIdentityProviders).toEqual(
+        web ? ['COGNITO', 'Google'] : ['COGNITO'],
+      );
       expect(client.DependsOn).toContain(id);
     }
+    expect(clients.filter((c) => c.Properties.ClientName === 'web')).toHaveLength(1);
   });
 
   it("gives the provider's Lambda only its secret and its own pool's providers", () => {

@@ -214,6 +214,16 @@ describe('amplifyAuth', () => {
     await expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'linked' });
   });
 
+  it('takes no refusal from a link nobody signed in through: it did not finish (#31)', async () => {
+    returning(
+      undefined,
+      `?error_description=${encodeURIComponent('PreSignUp failed with error Your account is now linked. Please sign in again.')}&error=invalid_request`,
+      false,
+    );
+    const auth = await load();
+    await expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'sign-in-failed' });
+  });
+
   it('goes straight to Google for a sign-in with Google (#31)', async () => {
     const auth = await load();
     await auth.signInWithGoogle();

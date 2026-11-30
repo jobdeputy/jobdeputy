@@ -156,9 +156,14 @@ describe('a first Google sign-in the sign-up check refused or linked (#31)', () 
   it('signs in with Google again by itself once an account was linked, only once', async () => {
     returning(refused(SIGN_UP_REFUSALS.linked));
     const auth = createFakeAuth({ delay: 0 });
-    const again = vi.spyOn(auth, 'signInWithGoogle').mockResolvedValue(undefined);
+    let leftFrom = '';
+    const again = vi.spyOn(auth, 'signInWithGoogle').mockImplementation(async () => {
+      leftFrom = window.location.pathname + window.location.search;
+    });
     await renderApp(auth, {}, undefined, { waitForPage: false });
     await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    // Off the failed return's address first, so Amplify never takes it for the new sign-in's.
+    expect(leftFrom).toBe('/');
     expect(screen.queryByRole('alert')).toBeNull();
     cleanup();
     // Linked again on the way back: said as a failed sign-in, never a loop.
@@ -168,6 +173,14 @@ describe('a first Google sign-in the sign-up check refused or linked (#31)', () 
       expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
     );
     expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('ends a relink on any other return, so a later link retries again', async () => {
+    sessionStorage.setItem('jobdeputy.google-relink', '1');
+    returning('?error=access_denied');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(sessionStorage.getItem('jobdeputy.google-relink')).toBeNull();
   });
 });
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-People should be able to sign in with Google beside email and password (#31). Since [0021](0021-one-sign-in-through-managed-login.md), the web app, the extension and the MCP client all sign in on Cognito managed login at `auth.<site>`, so a provider added to the pool shows up as a button there for all three. The redirect is a navigation to `auth.<site>`, so the site's CSP doesn't change.
+People should be able to sign in with Google beside email and password (#31). Since [0021](0021-one-sign-in-through-managed-login.md), the web app, the extension and the MCP client all sign in on Cognito managed login at `auth.<site>`, so a provider added to the pool shows up as a button there for any of them that lists it. The redirect is a navigation to `auth.<site>`, so the site's CSP doesn't change.
 
 Three things needed deciding:
 
@@ -25,9 +25,10 @@ Three things needed deciding:
 3. **Linked by verified email**, in the pre-sign-up trigger:
    - A first Google sign-in needs `email_verified` from Google.
    - When the pool has one confirmed account with that verified address, Google is linked to it (`AdminLinkProviderForUser`, `Cognito_Subject`). The attempt then stops with a known message, and the web app signs in with Google again by itself, once. The person reaches their own account and data.
-   - An unconfirmed, unverified or duplicated account is never linked. The refusal is said in the web app's own words, never in the text that came back.
+   - An account that isn't confirmed and verified, or one of several with the address, is never linked. A sign-up that never got its email code doesn't block the address's owner, since anyone can start one: they get a Google account of their own. If linking fails, the person is told to use their password. The refusal is said in the web app's own words, and only for a sign-in under way, never in the text that came back. The pool matches email in any case, so a password account typed in capitals is found.
    - A password sign-up for an address that already signs in only with Google is refused ("Use Continue with Google").
-4. **On only where its Google OAuth client lists the stack's sign-in address** (`https://<sign-in domain>/oauth2/idpresponse`):
+4. **On the web client only, for now.** The extension and Claude (MCP) can't yet sign in again by themselves after a link, nor say the refusals. Adding them is a follow-up.
+5. **On only where its Google OAuth client lists the stack's sign-in address** (`https://<sign-in domain>/oauth2/idpresponse`):
    - Shared stacks: `googleSignIn` in `infra/config/web.ts`, set after the script has run.
    - Personal stacks: `-c googleSignIn=on`, for a by-hand check.
    - PR stacks: never.
@@ -38,4 +39,4 @@ Three things needed deciding:
 - Account deletion is unchanged: `AdminDeleteUser` removes a linked Google identity with its account, and a Google-only user is a pool user like any other.
 - Rotating the secret: run the script again, then deploy.
 - If a deploy runs with Google on but the parameters missing, the deploy fails, and nothing is half made.
-- The managed login page shows "Continue with Google" for the web app, the extension and Claude (MCP) alike.
+- Managed login shows "Continue with Google" when the web app opens it. The extension and Claude see the password form only, until the follow-up.

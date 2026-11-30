@@ -8,6 +8,7 @@ import type { AuthErrorKind } from './types.ts';
 export function refusalKind(description: string | null): AuthErrorKind | undefined {
   const refusal = signUpRefusal(description);
   if (refusal === 'linked' || refusal === 'unverified') return refusal;
-  if (refusal === 'unconfirmed' || refusal === 'ambiguous') return refusal;
+  if (refusal === 'ambiguous') return refusal;
+  if (refusal === 'needsPassword') return 'needs-password';
   return refusal ? 'sign-in-failed' : undefined;
 }

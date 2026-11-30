@@ -66,17 +66,23 @@ export function App() {
           .catch(async (error: unknown) => {
             // #31: a first Google sign-in joined the account with its address, and Cognito asks
             // for one more: straight back to Google, once (a second "linked" is said as failed).
-            if (error instanceof AuthError && error.kind === 'linked' && current) {
-              if (sessionStorage.getItem(RELINK_KEY) === null) {
-                sessionStorage.setItem(RELINK_KEY, '1');
-                await session.signInWithGoogle().catch(() => {
-                  sessionStorage.removeItem(RELINK_KEY);
-                  if (current) setFailed('sign-in-failed');
-                });
-                return null;
-              }
-              sessionStorage.removeItem(RELINK_KEY);
-              setFailed('sign-in-failed');
+            const linked = error instanceof AuthError && error.kind === 'linked';
+            const again = linked && sessionStorage.getItem(RELINK_KEY) === null;
+            // Any other return ends a relink (cancelled at Google, refused, offline).
+            sessionStorage.removeItem(RELINK_KEY);
+            if (again && current) {
+              sessionStorage.setItem(RELINK_KEY, '1');
+              // Off the callback's address first: Amplify, set up for the new sign-in, would
+              // otherwise take this failed return as its own and clear the new one's PKCE.
+              window.history.replaceState(null, '', '/');
+              await session.signInWithGoogle().catch(() => {
+                sessionStorage.removeItem(RELINK_KEY);
+                if (current) setFailed('sign-in-failed');
+              });
+              return null;
+            }
+            if (linked) {
+              if (current) setFailed('sign-in-failed');
               return null;
             }
             const signedIn = await session.currentUser();

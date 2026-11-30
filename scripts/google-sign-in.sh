@@ -37,8 +37,6 @@ echo
 [[ "$secret" =~ ^[A-Za-z0-9_-]{10,200}$ ]] || { echo "That doesn't look like a client secret." >&2; exit 65; }
 
 prefix="/jobdeputy/$stack/google-sign-in"
-aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --overwrite \
-  --name "$prefix/client-id" --type String --value "$client_id" >/dev/null
 # The CLI can't read its input from a pipe here, so a file only you can read, removed at once.
 input="$(mktemp)"
 trap 'rm -f "$input"' EXIT
@@ -47,6 +45,10 @@ printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' "$pre
 unset secret
 aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --cli-input-json "file://$input" >/dev/null
 rm -f "$input"
+# The client ID after the secret, and the revision last: a run that fails part way never leaves a
+# new client ID beside an old secret for the next deploy.
+aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --overwrite \
+  --name "$prefix/client-id" --type String --value "$client_id" >/dev/null
 aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 --overwrite \
   --name "$prefix/revision" --type String --value "$(date -u +%Y%m%dT%H%M%SZ)" >/dev/null
 echo "Stored Google sign-in for $stack. Turn it on for the stack and deploy (see the top of this script)."

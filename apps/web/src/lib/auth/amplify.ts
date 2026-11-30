@@ -245,8 +245,9 @@ export const FINISH_LIMIT_MS = 30_000;
 async function finish(): Promise<FinishedSignIn> {
   const params = new URLSearchParams(window.location.search);
   // #31: a first Google sign-in the pre-sign-up trigger refused, or stopped after linking.
+  // Only for a sign-in under way here: a crafted link can't send anyone to Google.
   const refused = refusalKind(params.get('error_description'));
-  if (refused) throw new AuthError(refused);
+  if (refused && exchangeUnderWay()) throw new AuthError(refused);
   // Refused or cancelled on managed login, or nothing came back: nothing to finish.
   if (!params.has('code')) throw new AuthError('sign-in-failed');
   // Nothing under way here (Back or Forward to an old return address, or after the browser's

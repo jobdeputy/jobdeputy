@@ -124,9 +124,12 @@ export const SIGN_UP_REFUSALS = {
   reserved: 'Sign-up with this email domain is not allowed.',
   /** The provider did not vouch for the address, so it can't sign up or reach an account. */
   unverified: 'Your sign-in provider has not verified this email address.',
-  /** An account with this address is still waiting for its email code. */
-  unconfirmed:
-    'An account with this email is waiting for its confirmation code. Finish signing up first.',
+  /**
+   * The account with this address can't take Google yet (its email isn't verified, it must
+   * change or reset its password, or joining it failed): its password still works.
+   */
+  needsPassword:
+    'Your account with this email can’t use Google sign-in yet. Sign in with your email and password.',
   /** More than one account has this address, so which one to join can't be told. */
   ambiguous: 'More than one account uses this email. Sign in with your password instead.',
   /** The address already signs in through Google, so a password account would be a second. */
