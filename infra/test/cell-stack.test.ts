@@ -897,6 +897,23 @@ describe('HTTP API (T04)', () => {
     });
   });
 
+  it('holds each route open without a token to its own limit, made after the route (#209)', () => {
+    const [id, stage] = Object.entries(t.findResources('AWS::ApiGatewayV2::Stage')).find(
+      ([, r]) => r.Properties.StageName === '$default',
+    ) ?? [undefined, undefined];
+    expect(id).toBeDefined();
+    expect(Object.keys(stage?.Properties.RouteSettings ?? {}).sort()).toEqual(MCP_OPEN_ROUTES);
+    for (const settings of Object.values(stage?.Properties.RouteSettings ?? {})) {
+      expect(settings).toEqual({ ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 });
+    }
+    // Each route exists before the stage that names it (else: route not found).
+    const routeIds = Object.entries(t.findResources('AWS::ApiGatewayV2::Route'))
+      .filter(([, r]) => MCP_OPEN_ROUTES.includes(r.Properties.RouteKey))
+      .map(([routeId]) => routeId);
+    expect(routeIds).toHaveLength(MCP_OPEN_ROUTES.length);
+    expect(stage?.DependsOn).toEqual(expect.arrayContaining(routeIds));
+  });
+
   it('runs Node 22 on ARM64', () => {
     t.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'nodejs22.x',

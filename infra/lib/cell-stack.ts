@@ -33,6 +33,7 @@ import {
 } from 'aws-cdk-lib';
 import {
   CfnRoute,
+  type CfnStage,
   CorsHttpMethod,
   HttpApi,
   HttpMethod,
@@ -929,6 +930,8 @@ export class CellStack extends Stack {
         'The API returned server errors (5xx). See docs/runbooks/alarms.md.',
       );
     }
+    // #209: the routes open without a token (the MCP server's) are held lower than the rest.
+    const OPEN_ROUTE_THROTTLE = isProd ? { rate: 10, burst: 20 } : { rate: 5, burst: 10 };
     const stage = new HttpStage(this, 'DefaultStage', {
       httpApi,
       stageName: '$default',
@@ -1304,19 +1307,40 @@ export class CellStack extends Stack {
       auth.userPool.grant(mcpApi.fn, 'cognito-idp:AdminGetUser');
       const mcpIntegration = new HttpLambdaIntegration('McpIntegration', mcpApi.fn);
       const open = new HttpNoneAuthorizer();
-      httpApi.addRoutes({
-        path: MCP_PATH,
-        methods: [HttpMethod.POST, HttpMethod.GET, HttpMethod.DELETE],
-        integration: mcpIntegration,
-        authorizer: open,
-      });
-      // Its protected-resource metadata, for /mcp (RFC 9728).
-      httpApi.addRoutes({
-        path: MCP_RESOURCE_METADATA_PATH + MCP_PATH,
-        methods: [HttpMethod.GET],
-        integration: mcpIntegration,
-        authorizer: open,
-      });
+      const openRoutes = [
+        ...httpApi.addRoutes({
+          path: MCP_PATH,
+          methods: [HttpMethod.POST, HttpMethod.GET, HttpMethod.DELETE],
+          integration: mcpIntegration,
+          authorizer: open,
+        }),
+        // Its protected-resource metadata, for /mcp (RFC 9728).
+        ...httpApi.addRoutes({
+          path: MCP_RESOURCE_METADATA_PATH + MCP_PATH,
+          methods: [HttpMethod.GET],
+          integration: mcpIntegration,
+          authorizer: open,
+        }),
+      ];
+      // #209: these routes take requests without a token (the server checks its own), so each
+      // has its own, lower limit: someone without an account never takes the API's whole share.
+      // The stage names each route by its key, so it is made after them.
+      const cfnStage = stage.node.defaultChild as CfnStage;
+      const openRouteKeys = [
+        ...['POST', 'GET', 'DELETE'].map((method) => `${method} ${MCP_PATH}`),
+        `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`,
+      ];
+      cfnStage.routeSettings = Object.fromEntries(
+        openRouteKeys.map((key) => [
+          key,
+          // Raw CloudFormation (the property is free-form JSON), so its own key names.
+          {
+            ThrottlingRateLimit: OPEN_ROUTE_THROTTLE.rate,
+            ThrottlingBurstLimit: OPEN_ROUTE_THROTTLE.burst,
+          },
+        ]),
+      );
+      for (const route of openRoutes) cfnStage.node.addDependency(route);
       // #122: Claude sends the MCP server's URL as `resource` (RFC 8707), and managed login
       // refuses the code (invalid_grant) unless that URL is one of the pool's resource servers.
       // Registered, the access token is bound to it (`aud`, checked by the server), refreshes
