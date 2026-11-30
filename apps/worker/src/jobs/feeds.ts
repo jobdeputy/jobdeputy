@@ -5,6 +5,7 @@ import {
   finalizeJobs,
   isoDate,
   type RawJob,
+  type RawLocation,
   salaryFrom,
   workplaceFrom,
 } from './job.js';
@@ -170,6 +171,65 @@ function ashby(data: unknown, now: Date, job?: string): RawJob[] {
     });
 }
 
+/** A Workable location: city, region, country as written, the country by its code. */
+function workableLocation(place: Json): RawLocation {
+  const text = [place.city, place.region ?? place.state, place.country]
+    .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+    .join(', ');
+  return {
+    ...(text ? { text } : {}),
+    city: place.city,
+    region: place.region ?? place.state,
+    country: place.countryCode ?? place.country,
+  };
+}
+
+/** A Workable row's places: those it lists and doesn't hide, else its own city and country. */
+function workablePlaces(posting: Json): RawLocation[] {
+  const listed = list(posting.locations)
+    .filter(isObject)
+    .filter((place) => place.hidden !== true)
+    .map(workableLocation);
+  return listed.length > 0 ? listed : [workableLocation(posting)];
+}
+
+/**
+ * #64: Workable's jobs widget feed (`{ name, jobs: [...] }`), or one posting of it. The feed
+ * lists a posting once per place (same shortcode, another city): one job, every place.
+ */
+function workable(data: unknown, now: Date, job?: string): RawJob[] {
+  if (!isObject(data) || !Array.isArray(data.jobs)) throw new FeedFormatError('No jobs list');
+  const companyName = typeof data.name === 'string' ? data.name : undefined;
+  const byCode = new Map<unknown, { posting: Json; places: RawLocation[] }>();
+  for (const posting of data.jobs.filter(isObject)) {
+    if (job !== undefined && posting.shortcode !== job) continue;
+    const seen = byCode.get(posting.shortcode);
+    if (seen) {
+      for (const place of workablePlaces(posting)) {
+        if (!seen.places.some((p) => p.text === place.text)) seen.places.push(place);
+      }
+    } else {
+      byCode.set(posting.shortcode, { posting, places: workablePlaces(posting) });
+    }
+  }
+  return [...byCode.values()].map(({ posting, places }) => {
+    const employmentType = employmentTypeFrom(posting.employment_type);
+    return {
+      ats: 'workable',
+      externalId: posting.shortcode,
+      ...(companyName ? { companyName } : {}),
+      title: posting.title,
+      locations: places,
+      ...(posting.telecommuting === true ? { workplace: 'remote' as const } : {}),
+      ...(employmentType ? { employmentType } : {}),
+      descriptionHtml: posting.description,
+      jobUrl: posting.url ?? posting.shortlink,
+      applyUrl: posting.application_url,
+      postedAt: isoDate(posting.published_on ?? posting.created_at, now),
+    } satisfies RawJob;
+  });
+}
+
 /** Workday shows only relative dates: "Posted Today", "Posted 3 Days Ago", "Posted 30+ Days Ago". */
 export function workdayPostedAt(value: unknown, now: Date): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -250,6 +310,8 @@ export function parseFeed(board: Board, body: string, offset: number, now: Date)
       return finalizeJobs(greenhouse(data, now, board.job !== undefined), context);
     case 'ashby':
       return finalizeJobs(ashby(data, now, board.job), context);
+    case 'workable':
+      return finalizeJobs(workable(data, now, board.job), context);
     case 'lever': {
       const raws = lever(data, now, board.job !== undefined);
       const page = finalizeJobs(raws, context);
@@ -285,6 +347,8 @@ function feedBase(board: Board): string {
       return `https://jobs${board.eu ? '.eu' : ''}.lever.co/${board.slug}`;
     case 'ashby':
       return `https://jobs.ashbyhq.com/${board.slug}`;
+    case 'workable':
+      return `https://apply.workable.com/${board.slug}/`;
     case 'workday':
       return `https://${board.host}/${board.site}`;
   }

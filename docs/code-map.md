@@ -157,7 +157,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `fetch/robots.ts`, `fetch/detect.ts` | robots.txt parser; login pages and JavaScript shells |
 | `jobs/crawl-jobs.ts` | what one crawl reads: order of sources, paging, `CRAWL_LIMITS`, partial reasons |
 | `jobs/read-page.ts` | a fetched page: board redirect, schema.org, embedded board |
-| `jobs/boards.ts`, `jobs/feeds.ts` | job-board detection and requests; readers for Greenhouse, Lever, Ashby, Workday |
+| `jobs/boards.ts`, `jobs/feeds.ts` | job-board detection and requests; readers for Greenhouse, Lever, Ashby, Workday, and Workable (#64: its jobs widget feed, one request with descriptions) |
 | `jobs/descriptions.ts` | T08d3: reads top candidates' postings for the descriptions a board list leaves out; `DESCRIPTION_LIMITS`; 404/410 is gone |
 | `jobs/schema-org.ts` | schema.org `JobPosting` |
 | `jobs/job.ts`, `jobs/text.ts` | the normalized job, dedupe key, hashes; HTML to text, limits |

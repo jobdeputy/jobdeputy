@@ -59,6 +59,7 @@ export function postingBoard(board: Board, job: JobPosting): Board | undefined {
         : undefined;
     }
     case 'ashby':
+    case 'workable':
       // Its list has descriptions; it has no endpoint for one posting.
       return undefined;
   }

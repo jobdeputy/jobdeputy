@@ -142,6 +142,23 @@ describe('pickCompanies (#50)', () => {
     expect(picked.companies[0]?.url).toBe('https://job-boards.greenhouse.io/acme');
   });
 
+  it('picks a company on Workable, no longer skipped (#64)', () => {
+    const picked = pickCompanies(
+      [row('Acme', 'https://apply.workable.com/acme/j/A1B2C3D4E5/')],
+      PROFILE,
+      20,
+    );
+    expect(picked.skipped).toBe(0);
+    expect(picked.companies).toEqual([
+      {
+        name: 'Acme',
+        url: 'https://apply.workable.com/acme/',
+        boardKey: 'workable:acme',
+        matches: 1,
+      },
+    ]);
+  });
+
   it("treats the test site's links as company sites when given its host (dev stacks)", () => {
     const host = 'abc.execute-api.us-east-1.amazonaws.com';
     const site = `https://${host}/test-site/jobs-second`;
@@ -163,6 +180,7 @@ describe('boardUrl (#50)', () => {
     );
     expect(boardUrl({ ats: 'lever', slug: 'acme', eu: false })).toBe('https://jobs.lever.co/acme');
     expect(boardUrl({ ats: 'ashby', slug: 'acme' })).toBe('https://jobs.ashbyhq.com/acme');
+    expect(boardUrl({ ats: 'workable', slug: 'acme' })).toBe('https://apply.workable.com/acme/');
     expect(
       boardUrl({
         ats: 'workday',

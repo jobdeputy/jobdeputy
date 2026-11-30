@@ -12,6 +12,7 @@ const fixture = (name: string) =>
 const greenhouse: Board = { ats: 'greenhouse', slug: 'acme' };
 const lever: Board = { ats: 'lever', slug: 'acme', eu: false };
 const ashby: Board = { ats: 'ashby', slug: 'acme' };
+const workable: Board = { ats: 'workable', slug: 'acme' };
 const workday: Board = {
   ats: 'workday',
   host: 'acme.wd5.myworkdayjobs.com',
@@ -143,6 +144,59 @@ describe('Ashby', () => {
     const job = '34413f8d-26bf-4bbc-8ade-eb309a0e0003';
     const page = parseFeed({ ...ashby, job }, fixture('ashby-board.json'), 0, NOW);
     expect(page.jobs.map((j) => j.externalId)).toEqual([job]);
+  });
+});
+
+describe('Workable (#64)', () => {
+  it('reads every posting once, with every place the feed lists it in', () => {
+    const page = parseFeed(workable, fixture('workable-board.json'), 0, NOW);
+    expect(page.skipped).toBe(0);
+    expect(page.jobs.map((j) => [j.externalId, j.title])).toEqual([
+      ['A1B2C3D4E5', 'Backend Engineer'],
+      ['F6G7H8J9K0', 'Design Intern'],
+    ]);
+    expect(page.jobs[0]).toMatchObject({
+      companyKey: 'workable:acme',
+      companyName: 'Acme Robotics',
+      // A hidden place is left out.
+      locations: [
+        { text: 'Austin, Texas, United States', city: 'Austin', region: 'Texas', country: 'US' },
+        { text: 'Toronto, Ontario, Canada', city: 'Toronto', region: 'Ontario', country: 'CA' },
+        // The feed's second row of the same posting: its place joins this job.
+        {
+          text: 'Hartford, Connecticut, United States',
+          city: 'Hartford',
+          region: 'Connecticut',
+          country: 'US',
+        },
+      ],
+      employmentType: 'full_time',
+      description: 'About the role\n\nBuild APIs.',
+      jobUrl: 'https://apply.workable.com/j/A1B2C3D4E5',
+      applyUrl: 'https://apply.workable.com/j/A1B2C3D4E5/apply',
+      postedAt: '2026-09-20T00:00:00.000Z',
+    });
+    expect(page.jobs[0]?.workplace).toBeUndefined();
+    // No places listed: the posting's own (its country alone here).
+    expect(page.jobs[1]).toMatchObject({
+      locations: [{ text: 'United States', country: 'US' }],
+      workplace: 'remote',
+      employmentType: 'internship',
+    });
+  });
+
+  it('keeps only the posting a link pointed at', () => {
+    const page = parseFeed(
+      { ...workable, job: 'F6G7H8J9K0' },
+      fixture('workable-board.json'),
+      0,
+      NOW,
+    );
+    expect(page.jobs.map((j) => j.externalId)).toEqual(['F6G7H8J9K0']);
+  });
+
+  it('fails on a feed that is not the widget’s', () => {
+    expect(() => parseFeed(workable, '{"results":[]}', 0, NOW)).toThrow('No jobs list');
   });
 });
 
