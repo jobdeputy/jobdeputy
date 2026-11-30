@@ -324,6 +324,107 @@ function workablePosting(
   ];
 }
 
+const MONTHS = [
+  'january',
+  'february',
+  'march',
+  'april',
+  'may',
+  'june',
+  'july',
+  'august',
+  'september',
+  'october',
+  'november',
+  'december',
+];
+
+/** Amazon's `posted_date` ("November  6, 2026"), as midnight UTC that day. */
+export function amazonPostedAt(value: unknown, now: Date): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const parts = /^\s*([A-Za-z]{3,9})\s+(\d{1,2}),\s*(\d{4})\s*$/.exec(value);
+  const month = parts ? MONTHS.indexOf(parts[1]?.toLowerCase() ?? '') : -1;
+  if (!parts || month < 0) return undefined;
+  return isoDate(Date.UTC(Number(parts[3]), month, Number(parts[2])), now);
+}
+
+const AMAZON_MAX_PLACES = 20;
+
+/**
+ * An Amazon job's places. Each of `locations` is a JSON string (city, region, `countryIso2a`,
+ * `type`: `ONSITE` or `VIRTUAL`); the row's own `location` ("US, WA, Seattle") when none reads.
+ */
+function amazonPlaces(job: Json): { places: RawLocation[]; remote: boolean } {
+  const places: RawLocation[] = [];
+  let virtual = 0;
+  for (const entry of list(job.locations).slice(0, AMAZON_MAX_PLACES)) {
+    let place: unknown;
+    try {
+      place = typeof entry === 'string' ? JSON.parse(entry) : entry;
+    } catch {
+      continue;
+    }
+    if (!isObject(place)) continue;
+    const isVirtual = place.type === 'VIRTUAL';
+    if (isVirtual) virtual += 1;
+    const city = isVirtual ? undefined : (filled(place.normalizedCityName) ?? filled(place.city));
+    const region = filled(place.region);
+    const country = filled(place.countryIso2a);
+    const text = filled(place.normalizedLocation) ?? filled(place.location);
+    places.push({ ...(text ? { text } : {}), city, region, country });
+  }
+  if (places.length === 0) {
+    places.push({
+      text: job.location,
+      city: filled(job.city),
+      region: filled(job.state),
+    });
+  }
+  // Remote only when every place is: an office job that also lists "Virtual" is not.
+  return { places, remote: virtual > 0 && virtual === places.length };
+}
+
+/**
+ * #64: Amazon's public search (`{ hits, jobs: [...] }`), descriptions included: the
+ * description, then the basic (required) and preferred qualifications under their headings,
+ * as the posting's page shows them. One posting (`board.job`) is picked out by its number.
+ */
+function amazon(data: unknown, board: Extract<Board, { ats: 'amazon' }>, now: Date): RawJob[] {
+  if (!isObject(data) || !Array.isArray(data.jobs)) throw new FeedFormatError('No jobs list');
+  if (filled(data.error) !== undefined) throw new FeedFormatError('The search failed');
+  return data.jobs
+    .filter(isObject)
+    .filter((job) => board.job === undefined || job.id_icims === board.job)
+    .map((job) => {
+      const { places, remote } = amazonPlaces(job);
+      const employmentType =
+        job.is_intern === true ? 'internship' : employmentTypeFrom(job.job_schedule_type);
+      return {
+        ats: 'amazon',
+        externalId: job.id_icims,
+        companyName: filled(job.company_name) ?? 'Amazon',
+        title: job.title,
+        locations: places,
+        ...(remote ? { workplace: 'remote' as const } : {}),
+        ...(employmentType ? { employmentType } : {}),
+        descriptionHtml: [
+          filled(job.description),
+          ...(filled(job.basic_qualifications)
+            ? ['<h3>Basic qualifications</h3>', job.basic_qualifications]
+            : []),
+          ...(filled(job.preferred_qualifications)
+            ? ['<h3>Preferred qualifications</h3>', job.preferred_qualifications]
+            : []),
+        ]
+          .filter(Boolean)
+          .join('\n'),
+        jobUrl: job.job_path,
+        applyUrl: filled(job.url_next_step),
+        postedAt: amazonPostedAt(job.posted_date, now),
+      } satisfies RawJob;
+    });
+}
+
 /** Workday shows only relative dates: "Posted Today", "Posted 3 Days Ago", "Posted 30+ Days Ago". */
 export function workdayPostedAt(value: unknown, now: Date): string | undefined {
   if (typeof value !== 'string') return undefined;
@@ -409,6 +510,20 @@ export function parseFeed(board: Board, body: string, offset: number, now: Date)
         board.job ? workablePosting(data, board, now) : workable(data, board, now),
         context,
       );
+    case 'amazon': {
+      const raws = amazon(data, board, now);
+      const page = finalizeJobs(raws, context);
+      if (board.job) return page;
+      const hits = isObject(data) && typeof data.hits === 'number' ? data.hits : undefined;
+      const more =
+        raws.length === FEED_PAGE_SIZE.amazon &&
+        (hits === undefined || offset + raws.length < hits);
+      return {
+        ...page,
+        ...(hits !== undefined ? { total: hits } : {}),
+        ...(more ? { nextOffset: offset + raws.length } : {}),
+      };
+    }
     case 'lever': {
       const raws = lever(data, now, board.job !== undefined);
       const page = finalizeJobs(raws, context);
@@ -448,5 +563,7 @@ function feedBase(board: Board): string {
       return `https://apply.workable.com/${board.slug}/`;
     case 'workday':
       return `https://${board.host}/${board.site}`;
+    case 'amazon':
+      return 'https://www.amazon.jobs/';
   }
 }

@@ -18,13 +18,13 @@ T07 turns a crawled page into jobs. [0007](0007-crawler.md) set the direction: c
 ## Decision
 
 - **Option 1.** Sources, in order:
-  1. A link into a known job board is read from the board's public feed without fetching the page: **Greenhouse**, **Lever**, **Ashby**, and **Workday** (and, amended for [#64](https://github.com/jobdeputy/jobdeputy/issues/64), **Workable**). A link to one posting reads only that posting.
+  1. A link into a known job board is read from the board's public feed without fetching the page: **Greenhouse**, **Lever**, **Ashby**, and **Workday** (and, amended for [#64](https://github.com/jobdeputy/jobdeputy/issues/64), **Workable** and **Amazon**). A link to one posting reads only that posting. Amazon (the maintainer's call, 2026-11-30: robots.txt allows its search; no amazon.jobs terms were found) is one company with about 10,000 US roles, so it is never read whole: a link's own search words are searched, or else the user's top three roles, each with an equal share of the crawl, in the user's country (the US by default). A search never lists the whole site, so its crawls never close jobs for not being found.
   2. Otherwise the page is fetched. If it redirected into a board, that board is read.
   3. Otherwise the page's schema.org `JobPosting` data.
   4. Otherwise the one board the page embeds or links to (a page naming several boards is not guessed).
   5. Otherwise the crawl succeeds with 0 jobs and the note `no_readable_jobs`.
 - **SmartRecruiters is not supported:** its robots.txt forbids its API to every bot except LinkedIn's. Its postings are read only if a page carries schema.org data.
-- **Descriptions only when the listing has them** (Lever, Ashby, schema.org, and single postings). Greenhouse, Workday and Workable (#64) lists have none: T08 fetches them for relevant jobs only, which also avoids Greenhouse feeds over 5 MB (it has no paging).
+- **Descriptions only when the listing has them** (Lever, Ashby, Amazon, schema.org, and single postings). Greenhouse, Workday and Workable (#64) lists have none: T08 fetches them for relevant jobs only, which also avoids Greenhouse feeds over 5 MB (it has no paging).
 - **Per crawl** (T07c): at most 10 requests after the first page, 500 jobs, and 1 second between requests to the same host. The crawl worker's time limit goes to 180 seconds, with 150 seconds for the crawl. Hitting a limit ends the crawl as `succeeded` but **partial**, with the reason.
 - **Closed jobs:** a job missing from a complete (not partial) crawl of the same source gets `closedAt`. A partial crawl never closes a job. T08 also closes a job whose own page is gone when it fetches the description.
 - **Deduplication:** `jobId` is a hash of the board and its posting ID; otherwise the posting's link (normalized, tracking parameters dropped); otherwise company, title, and first location (only when one link lists several postings). Re-crawls update the same item.

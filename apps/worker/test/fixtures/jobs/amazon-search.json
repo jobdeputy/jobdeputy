@@ -1,0 +1,81 @@
+{
+  "error": null,
+  "hits": 559,
+  "facets": {},
+  "content": {
+    "sidebar": {},
+    "search_results": {}
+  },
+  "jobs": [
+    {
+      "id": "4f2e65ae-e966-40a7-9846-6ed8f87787c8",
+      "id_icims": "10507104",
+      "title": "Flight Monitor, Amazon - Prime Air",
+      "job_path": "/en/jobs/10507104/flight-monitor-amazon-prime-air",
+      "url_next_step": "https://account.amazon.jobs/jobs/10507104/apply",
+      "company_name": "Amazon.com Services LLC",
+      "location": "US, TX, Katy",
+      "locations": [
+        "{\"normalizedStateName\":\"Texas\",\"normalizedCountryCode\":\"USA\",\"city\":\"Katy\",\"countryIso3a\":\"USA\",\"countryIso2a\":\"US\",\"locationNonStemming\":\"United States, TX, Katy\",\"coordinates\":\"29.78772,-95.82333\",\"normalizedCountyName\":\"Harris\",\"type\":\"ONSITE\",\"normalizedCountryName\":\"United States\",\"normalizedLocation\":\"Katy, Texas, USA\",\"location\":\"US, TX, Katy\",\"region\":\"TX\",\"buildingCodeList\":[\"QOU5\"],\"normalizedCityName\":\"Katy\"}"
+      ],
+      "city": "Katy",
+      "state": "TX",
+      "country_code": "USA",
+      "posted_date": "August 19, 2026",
+      "job_schedule_type": "full-time",
+      "is_intern": null,
+      "description": "Here  at Amazon, we embrace our differences. We are committed to furthering our  culture of diversity and inclusion of our teams within the organization.<br/><br/>How do you get items to customers quickly, cost-effectively, and—most  import",
+      "basic_qualifications": "- High School diploma or equivalent<br/>- FAA Part 107 Remote Pilot Certificate<br/>- Travel up to 25% of the time<br/>- Can work in a fast-paced, team environment<br/>- Can demonstrate strong attention to safety and ability to follow detai",
+      "preferred_qualifications": "- Knowledge of aviation terminology and regulations<br/>- Experience in aviation, aerospace, or drone operations<br/><br/>Amazon is an equal opportunity employer and does not discriminate on the basis of protected veteran status, disability",
+      "job_category": "Fulfillment & Operations Management",
+      "team": null
+    },
+    {
+      "id": "1e7616e9-3032-4e98-b81e-9469240d8006",
+      "id_icims": "10601360",
+      "title": "Senior Software Development Engineer, Teleoperation",
+      "job_path": "/en/jobs/10601360/senior-software-development-engineer-teleoperation",
+      "url_next_step": "https://account.amazon.jobs/jobs/10601360/apply",
+      "company_name": "Amazon.com Services LLC",
+      "location": "US, MA, Wilmington",
+      "locations": [
+        "{\"normalizedStateName\":\"Massachusetts\",\"normalizedCountryCode\":\"USA\",\"city\":\"Wilmington\",\"countryIso3a\":\"USA\",\"countryIso2a\":\"US\",\"locationNonStemming\":\"United States, MA, Wilmington\",\"coordinates\":\"42.54793,-71.17239\",\"normalizedCountyName\":\"Middlesex\",\"type\":\"ONSITE\",\"normalizedCountryName\":\"United States\",\"normalizedLocation\":\"Wilmington, Massachusetts, USA\",\"location\":\"US, MA, Wilmington\",\"region\":\"MA\",\"buildingCodeList\":[\"BOS55\"],\"normalizedCityName\":\"Wilmington\"}",
+        "{\"normalizedStateName\":\"Massachusetts\",\"normalizedCountryCode\":\"USA\",\"city\":\"N.Reading\",\"countryIso3a\":\"USA\",\"countryIso2a\":\"US\",\"locationNonStemming\":\"United States, MA, N.Reading\",\"coordinates\":\"42.57455,-71.07888\",\"normalizedCountyName\":\"Middlesex\",\"type\":\"ONSITE\",\"normalizedCountryName\":\"United States\",\"normalizedLocation\":\"North Reading, Massachusetts, USA\",\"location\":\"US, MA, N.Reading\",\"region\":\"MA\",\"buildingCodeList\":[\"BOS38\"],\"normalizedCityName\":\"North Reading\"}"
+      ],
+      "city": "Wilmington",
+      "state": "MA",
+      "country_code": "USA",
+      "posted_date": "November 10, 2026",
+      "job_schedule_type": "full-time",
+      "is_intern": null,
+      "description": "Amazon is seeking exceptional talent to help develop the next generation of advanced robotics systems that will transform automation at Amazon's scale. We're building robotic systems that combine cutting-edge AI, sophisticated control syste",
+      "basic_qualifications": "- 5+ years of non-internship professional software development experience<br/>- 5+ years of programming with at least one software programming language experience<br/>- 5+ years of leading design or architecture (design patterns, reliabilit",
+      "preferred_qualifications": "- Master's degree or PhD in Robotics, Computer Science, Electrical Engineering, Mechanical Engineering, or a related field<br/>- Experience leading teleoperation, remote operation, or remote assistance systems for robots or autonomous vehic",
+      "job_category": "Software Development",
+      "team": null
+    },
+    {
+      "id": "3d2e226a-d892-4dbe-a6ae-dd38d0220d7c",
+      "id_icims": "10574303",
+      "title": "Broadcast Engineer, Live Sports Production, Prime Video Live Sports",
+      "job_path": "/en/jobs/10574303/broadcast-engineer-live-sports-production-prime-video-live-sports",
+      "url_next_step": "https://account.amazon.jobs/jobs/10574303/apply",
+      "company_name": "Amazon.com Services LLC",
+      "location": "US, Virtual",
+      "locations": [
+        "{\"normalizedCountryCode\":\"USA\",\"city\":\"Virtual\",\"countryIso3a\":\"USA\",\"countryIso2a\":\"US\",\"locationNonStemming\":\"United States, Virtual\",\"coordinates\":\"38.89036,-77.03196\",\"type\":\"VIRTUAL\",\"normalizedCountryName\":\"United States\",\"normalizedLocation\":\"USA\",\"location\":\"US, Virtual\",\"region\":\"\",\"buildingCodeList\":[\"VIR\"]}"
+      ],
+      "city": "Virtual",
+      "state": null,
+      "country_code": "USA",
+      "posted_date": "October  9, 2026",
+      "job_schedule_type": "full-time",
+      "is_intern": null,
+      "description": "Application deadline: Dec 4, 2026<br/><br/>Prime Video Live Sports delivers live events to tens of millions of customers worldwide -- NFL Thursday Night Football, NBA, NHL, NASCAR, MLB, UEFA Champions League, Roland Garros, Wimbledon, and m",
+      "basic_qualifications": "- 10+ years of experience in broadcast engineering in live production environments.<br/>- Experience with mobile production units (OB trucks) or remote/at-home production workflows.<br/>- Experience operating broadcast equipment and integra",
+      "preferred_qualifications": "- Bachelor's degree in Broadcast Engineering, Electrical Engineering, Telecommunications, or Media Technology.<br/>- Project management training or certification (PMP, CAPM, or equivalent), and experience with project tracking tools (Asana,",
+      "job_category": "Operations, IT, & Support Engineering",
+      "team": null
+    }
+  ]
+}

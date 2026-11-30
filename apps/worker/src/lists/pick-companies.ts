@@ -36,6 +36,9 @@ export function boardUrl(board: Board): string {
       return `https://jobs.ashbyhq.com/${name(board.slug)}`;
     case 'workable':
       return `https://apply.workable.com/${name(board.slug)}/`;
+    case 'amazon':
+      // The whole site: the crawl searches it for the user's roles.
+      return 'https://www.amazon.jobs/en/search';
     case 'workday':
       return board.host.endsWith('.myworkdaysite.com')
         ? `https://${board.host}/recruiting/${name(board.tenant)}/${name(board.site)}`

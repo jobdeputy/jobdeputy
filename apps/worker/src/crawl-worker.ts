@@ -32,7 +32,7 @@ import { ulid } from 'ulid';
 import { withDeadline } from './deadline.js';
 import { createFetcher, FetchError, type FetchedPage } from './fetch/fetcher.js';
 import type { Board } from './jobs/boards.js';
-import { type FetchFn, readJobs } from './jobs/crawl-jobs.js';
+import { crawlSearch, type FetchFn, readJobs } from './jobs/crawl-jobs.js';
 import { type DescriptionReading, readDescriptions } from './jobs/descriptions.js';
 import { advanceList, type ListRunDeps, type ListRunSummary, runList } from './lists/list-run.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
@@ -267,11 +267,14 @@ export async function processRecord(
       logger.info('List run started', { crawlId, attempts: crawl.attempts, ...summary });
       return 'succeeded';
     }
+    // T08c: the user's roles and limits; #64: a searched site (Amazon) searches for the roles.
+    const inputs = await deps.fitInputs(userId);
     const { page, jobs, extraction, board, requests, complete } = await withDeadline(
       (async () => {
         const reading = await readJobs(crawl.url, fetch, {
           now: deps.now(),
           sleep: deps.sleep,
+          search: crawlSearch(inputs.profile),
         });
         await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
         return reading;
@@ -282,7 +285,6 @@ export async function processRecord(
     const { saved, closed, listedJobIds, fit, share, described } = await withDeadline(
       (async () => {
         // T08c: filter every job, rank each company's candidates, then save with the result.
-        const inputs = await deps.fitInputs(userId);
         // #50: a list's company crawl keeps only its share of the list's one AI run.
         const share = crawl.listShare ?? inputs.relevanceMaxJobs;
         const expiresAt = Math.floor(deps.now().getTime() / 1000) + inputs.expiryDays * 86_400;

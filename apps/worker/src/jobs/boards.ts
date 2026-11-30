@@ -7,6 +7,9 @@ import { decodeEntities } from './text.js';
  * Workable (#64): its documented public endpoint (`workable.com/api/accounts/<account>`)
  * redirects to the jobs widget's feed on `apply.workable.com`, whose robots.txt allows all;
  * one posting is read where its own careers page reads it (`/api/v2/accounts/<a>/jobs/<code>`).
+ * Amazon (#64, the maintainer's call): one company's own site, read through the public search
+ * its pages use (`amazon.jobs/en/search.json`, allowed by robots.txt), never the whole site:
+ * a search for the link's words, or for the user's roles (`ReadOptions.search`).
  *
  * `job` is set when a link points at one posting: then only that posting is read (its
  * own endpoint where the board has one), not the whole board. T08 reuses these endpoints
@@ -18,6 +21,12 @@ export type Board =
   | { ats: 'ashby'; slug: string; job?: string }
   /** `job` is the posting's shortcode (`apply.workable.com/<account>/j/<shortcode>`). */
   | { ats: 'workable'; slug: string; job?: string }
+  /**
+   * `query`: the search words (the link's `base_query`, or one of the user's roles); none means
+   * the crawl searches for the user's roles. `country`: ISO 3166 alpha-3 (`USA`), as Amazon's
+   * search takes it. `job`: the posting's number (`amazon.jobs/en/jobs/<number>/<title>`).
+   */
+  | { ats: 'amazon'; query?: string; country?: string; job?: string }
   /** `job` is the path after `/job/`, for example `US-CA-Santa-Clara/Engineer_JR123`. */
   | { ats: 'workday'; host: string; tenant: string; site: string; job?: string };
 
@@ -32,6 +41,9 @@ export function boardKey(board: Board): string {
       return `workday:${board.host}/${board.site}`.toLowerCase();
     case 'lever':
       return `lever:${board.eu ? 'eu:' : ''}${board.slug}`.toLowerCase();
+    case 'amazon':
+      // One company, whatever was searched: a job found by two searches is one job.
+      return 'amazon:amazon.jobs';
     default:
       return `${board.ats}:${board.slug}`.toLowerCase();
   }
@@ -47,6 +59,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
 const WORKDAY_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
 const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
+const AMAZON_HOSTS = new Set(['www.amazon.jobs', 'amazon.jobs']);
+/** Amazon's country codes (alpha-3), for example `USA`. */
+const AMAZON_COUNTRY = /^[A-Z]{3}$/;
+const AMAZON_QUERY_MAX = 100;
 const WORKDAY_JOB_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~,()'-]{0,199}$/;
 
 const match = (pattern: RegExp, value: string | undefined | null) =>
@@ -95,6 +111,36 @@ function workday(host: string, tenant: string | undefined, rest: string[]): Boar
   const site = slug(rest[0]);
   if (!tenant || !site || site === 'wday') return undefined;
   return withJob({ ats: 'workday', host, tenant, site }, workdayJob(rest));
+}
+
+/**
+ * amazon.jobs: `/<locale>/jobs/<number>[/<title>]` is one posting; `/<locale>/search[.json]`
+ * (its `base_query` and `country`) and the home page are searches. Other pages (teams,
+ * stories) are read as pages.
+ */
+function amazon(url: URL, parts: string[]): Board | undefined {
+  const rest = parts[0] !== undefined && LOCALE.test(parts[0]) ? parts.slice(1) : parts;
+  if (rest[0] === 'jobs') {
+    const job = match(NUMERIC_ID, rest[1]);
+    return job ? { ats: 'amazon', job } : undefined;
+  }
+  if (
+    rest.length > 1 ||
+    (rest[0] !== undefined && rest[0] !== 'search' && rest[0] !== 'search.json')
+  ) {
+    return undefined;
+  }
+  const query = url.searchParams
+    .get('base_query')
+    ?.replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, AMAZON_QUERY_MAX);
+  const country = match(AMAZON_COUNTRY, url.searchParams.get('country')?.toUpperCase());
+  return {
+    ats: 'amazon',
+    ...(query ? { query } : {}),
+    ...(country ? { country } : {}),
+  };
 }
 
 /** The board (and posting) a link points at, from its host and path alone. */
@@ -159,6 +205,7 @@ export function boardFromUrl(url: URL): Board | undefined {
       return found ? withJob({ ats: 'workable', slug: found }, job) : undefined;
     }
   }
+  if (AMAZON_HOSTS.has(host)) return amazon(url, parts);
   const tenantHost = WORKDAY_HOST.exec(host);
   if (tenantHost) {
     // https://acme.wd5.myworkdayjobs.com/[en-US/]External[/job/<path>]
@@ -205,7 +252,9 @@ export function boardFromHtml(html: string): Board | undefined {
 }
 
 /** Jobs per request where the feed pages (Lever: about 1 MB per 50 jobs with descriptions). */
-export const FEED_PAGE_SIZE = { lever: 50, workday: 20 } as const;
+export const FEED_PAGE_SIZE = { lever: 50, workday: 20, amazon: 100 } as const;
+/** Amazon's search when nothing names a country (the US-first launch, decision 0017). */
+export const AMAZON_DEFAULT_COUNTRY = 'USA';
 
 export interface FeedRequest {
   url: string;
@@ -244,6 +293,22 @@ export function feedRequest(board: Board, offset = 0): FeedRequest {
           ? `https://apply.workable.com/api/v2/accounts/${name(board.slug)}/jobs/${name(board.job)}`
           : `https://apply.workable.com/api/v1/widget/accounts/${name(board.slug)}`,
       };
+    case 'amazon': {
+      // With descriptions: about 1 MB per 100 jobs, newest first. One posting is found by its
+      // number (the search matches it) and picked out by the parser.
+      const params = new URLSearchParams(
+        board.job
+          ? { base_query: board.job, result_limit: '10' }
+          : {
+              ...(board.query ? { base_query: board.query } : {}),
+              country: board.country ?? AMAZON_DEFAULT_COUNTRY,
+              sort: 'recent',
+              result_limit: String(FEED_PAGE_SIZE.amazon),
+              offset: String(offset),
+            },
+      );
+      return { url: `https://www.amazon.jobs/en/search.json?${params}` };
+    }
     case 'workday': {
       const base = `https://${board.host}/wday/cxs/${name(board.tenant)}/${name(board.site)}`;
       if (board.job) return { url: `${base}/job/${board.job.split('/').map(name).join('/')}` };

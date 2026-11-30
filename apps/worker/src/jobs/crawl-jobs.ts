@@ -7,6 +7,7 @@ import {
   type FetchedPage,
   type FetchOptions,
 } from '../fetch/fetcher.js';
+import type { FilterProfile } from '../relevance/code-filter.js';
 import { type Board, boardKey, feedRequest } from './boards.js';
 import { FeedFormatError, type FeedPage, parseFeed } from './feeds.js';
 import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
@@ -35,6 +36,29 @@ export interface ReadOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The longest one request can take (the fetcher's total timeout). */
   requestMs?: number;
+  /**
+   * #64: what to search for on a site read through its search (Amazon) when the link names
+   * nothing: the user's roles, best first, and their country (ISO 3166 alpha-3).
+   */
+  search?: { terms: string[]; country?: string };
+}
+
+/** Searches per crawl on a searched site: each gets an equal share of the crawl's jobs. */
+export const MAX_SEARCHES = 3;
+
+/** Our countries (alpha-2) in a searched site's codes (alpha-3); others search the default. */
+const ALPHA3: Record<string, string> = { US: 'USA', GB: 'GBR', IN: 'IND', CA: 'CAN' };
+
+/**
+ * #64: what a searched site is searched for: the user's active roles, highest priority first
+ * (their headline when they have none), in the country of their first place.
+ */
+export function crawlSearch(profile: FilterProfile): NonNullable<ReadOptions['search']> {
+  const roles = [...profile.roles].sort((a, b) => b.priority - a.priority);
+  const terms = roles.length > 0 ? roles.map((r) => r.title) : [profile.headline ?? ''];
+  const place = roles[0]?.locations?.[0] ?? profile.search?.locations[0];
+  const country = place ? ALPHA3[place.country.toUpperCase()] : undefined;
+  return { terms: terms.filter((t) => t.trim() !== ''), ...(country ? { country } : {}) };
 }
 
 export interface CrawlReading {
@@ -107,8 +131,13 @@ function unreadable(board: Board, error: FeedFormatError): FetchError {
  * Reads a board's feed, following its pages (Lever, Workday) within the limits. The first
  * page must succeed; a later one that fails or stops only makes the crawl partial.
  */
-async function readBoard(board: Board, paced: Pacer, now: Date) {
-  const byId = new Map<string, ExtractedJob>();
+async function readBoard(
+  board: Board,
+  paced: Pacer,
+  now: Date,
+  byId = new Map<string, ExtractedJob>(),
+  cap: number = CRAWL_LIMITS.maxJobs,
+) {
   let first: FetchedPage | undefined;
   let skipped = 0;
   let partial: PartialReason | undefined;
@@ -136,15 +165,75 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
     first ??= page;
     skipped += feed.skipped;
     for (const job of feed.jobs) if (!byId.has(job.jobId)) byId.set(job.jobId, job);
-    // Stop paging at a full crawl, a last page, or a feed that does not move forward.
-    if (byId.size >= CRAWL_LIMITS.maxJobs) {
-      if (byId.size > CRAWL_LIMITS.maxJobs || feed.nextOffset !== undefined) partial = 'max_jobs';
+    // Stop paging at a full crawl (or this search's share), a last page, or a feed that does
+    // not move forward.
+    if (byId.size >= cap) {
+      const full = byId.size >= CRAWL_LIMITS.maxJobs;
+      if (full && (byId.size > CRAWL_LIMITS.maxJobs || feed.nextOffset !== undefined)) {
+        partial = 'max_jobs';
+      }
       break;
     }
     if (feed.nextOffset === undefined || feed.nextOffset <= offset) break;
     offset = feed.nextOffset;
   }
   return { page: first, jobs: [...byId.values()], skipped, partial };
+}
+
+/** A site read only through its search, never whole: what it no longer lists is not gone. */
+const searchedSite = (board: Board) => board.ats === 'amazon' && board.job === undefined;
+
+/**
+ * #64: the searches for a searched site whose link names no words: one per role (up to
+ * `MAX_SEARCHES`), in the user's country. A link's own words, or no roles, search as given.
+ */
+export function searches(board: Board, search: ReadOptions['search']): [Board, ...Board[]] {
+  if (board.ats !== 'amazon' || board.job !== undefined || board.query !== undefined) {
+    return [board];
+  }
+  const seen = new Set<string>();
+  const terms: string[] = [];
+  for (const term of search?.terms ?? []) {
+    const words = term.replace(/\s+/g, ' ').trim().slice(0, 100);
+    if (words === '' || seen.has(words.toLowerCase())) continue;
+    seen.add(words.toLowerCase());
+    terms.push(words);
+    if (terms.length >= MAX_SEARCHES) break;
+  }
+  const country = board.country ?? search?.country;
+  const base = country ? { ...board, country } : board;
+  const [top, ...more] = terms;
+  return top === undefined
+    ? [base]
+    : [{ ...base, query: top }, ...more.map((query) => ({ ...base, query }))];
+}
+
+/**
+ * Reads each search in turn into one list (a job two searches find is one job), each up to
+ * its share of the crawl. The first page of the first search must succeed; a later failure
+ * only makes the crawl partial.
+ */
+async function readSearches([head, ...rest]: [Board, ...Board[]], paced: Pacer, now: Date) {
+  const byId = new Map<string, ExtractedJob>();
+  const share = Math.ceil(CRAWL_LIMITS.maxJobs / (rest.length + 1));
+  const capAt = () => Math.min(CRAWL_LIMITS.maxJobs, byId.size + share);
+  // The first search's first page must succeed: its errors fail the crawl.
+  const first = await readBoard(head, paced, now, byId, capAt());
+  let { skipped, partial } = first;
+  for (const board of rest) {
+    if (partial !== undefined) break;
+    try {
+      const read = await readBoard(board, paced, now, byId, capAt());
+      skipped += read.skipped;
+      partial = read.partial;
+    } catch (error) {
+      if (error instanceof Stop) partial = error.reason;
+      else if (error instanceof FetchError || error instanceof FeedFormatError)
+        partial = 'page_failed';
+      else throw error;
+    }
+  }
+  return { page: first.page, jobs: [...byId.values()], skipped, partial };
 }
 
 /**
@@ -162,7 +251,7 @@ export async function readJobs(
   const { now } = options;
   const linked = boardForUrl(url);
   if (linked) {
-    const read = await readBoard(linked, paced, now);
+    const read = await readSearches(searches(linked, options.search), paced, now);
     return result(
       read.page,
       read.jobs,
@@ -179,7 +268,7 @@ export async function readJobs(
   const reading = readPage({ url: page.url, contentType: page.contentType, text }, now);
   switch (reading.kind) {
     case 'board': {
-      const read = await readBoard(reading.board, paced, now);
+      const read = await readSearches(searches(reading.board, options.search), paced, now);
       return result(
         page,
         read.jobs,
@@ -231,7 +320,7 @@ function result(
     },
     ...(board ? { board } : {}),
     requests,
-    complete: partial === undefined,
+    complete: partial === undefined && (board === undefined || !searchedSite(board)),
   };
 }
 
