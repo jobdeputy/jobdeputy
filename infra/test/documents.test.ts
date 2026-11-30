@@ -145,18 +145,22 @@ describe('documents (T05c)', () => {
         .filter((x) => [x.Action].flat().includes(action))
         .map((x) => JSON.stringify(x.Resource).match(/\/(derived\/users|users)\/\*/)?.[1])
         .sort();
-    expect(s3Scope(worker, 's3:GetObject*')).toEqual(['users']);
+    expect(s3Scope(worker, 's3:GetObject')).toEqual(['users']);
     expect(s3Scope(worker, 's3:PutObject')).toEqual(['derived/users']);
     expect(s3Scope(worker, 's3:DeleteObject*')).toEqual(['derived/users', 'users']);
     expect(s3Scope(api, 's3:PutObject')).toEqual(['derived/users', 'users']);
-    expect(s3Scope(api, 's3:GetObject*')).toEqual(['derived/users', 'users']);
+    expect(s3Scope(api, 's3:GetObject')).toEqual(['derived/users', 'users']);
+    // #227: neither may list the bucket (every user's file keys), nor read bucket settings.
+    for (const role of [api, worker]) {
+      expect(actions(role).filter((a) => /^s3:(List|GetBucket|GetObject\*)/.test(a))).toEqual([]);
+    }
     // #124: on derived files, the API reads and writes only résumés' structured copies.
     const derived = (action: string) =>
       api
         .filter((x) => [x.Action].flat().includes(action))
         .map((x) => JSON.stringify(x.Resource))
         .filter((r) => r.includes('derived/users'));
-    for (const action of ['s3:PutObject', 's3:GetObject*']) {
+    for (const action of ['s3:PutObject', 's3:GetObject']) {
       expect(derived(action)).toHaveLength(1);
       expect(derived(action)[0]).toMatch(/derived\/users\/\*\/documents\/\*\/structured-\*/);
     }

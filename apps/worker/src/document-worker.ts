@@ -221,8 +221,8 @@ export async function processRecord(record: SQSRecord, deps: DocumentDeps): Prom
   }
 }
 
-function s3Storage(bucket: string): Storage {
-  const s3 = new S3Client({});
+/** The worker's S3 calls; the client is a parameter for tests. */
+export function s3Storage(bucket: string, s3: Pick<S3Client, 'send'> = new S3Client({})): Storage {
   return {
     async get(key, eTag) {
       try {
@@ -232,7 +232,12 @@ function s3Storage(bucket: string): Storage {
         return await res.Body?.transformToByteArray();
       } catch (error) {
         const name = (error as Error).name;
-        if (name === 'PreconditionFailed' || name === 'NoSuchKey') return undefined;
+        // Replaced (PreconditionFailed) or deleted since the scan. Without list rights (#227),
+        // S3 answers a missing key with AccessDenied, not NoSuchKey.
+        if (['PreconditionFailed', 'NoSuchKey', 'AccessDenied'].includes(name)) {
+          if (name === 'AccessDenied') logger.info('Upload gone (AccessDenied: no list rights)');
+          return undefined;
+        }
         throw error;
       }
     },

@@ -9,6 +9,7 @@ import {
   handleScanResult,
   MESSAGES,
   processRecord,
+  s3Storage,
   systemAudit,
 } from '../src/document-worker.js';
 import { extractDocumentText } from '../src/extract.js';
@@ -206,5 +207,29 @@ describe('document worker', () => {
   it('rejects malformed messages', async () => {
     const w = world(undefined);
     await expect(handleScanResult({ hello: 1 }, w.deps)).rejects.toThrow('Malformed');
+  });
+});
+
+describe('s3Storage.get (#227)', () => {
+  const failing = (name: string) =>
+    s3Storage('bucket', {
+      send: vi.fn(async () => {
+        throw Object.assign(new Error(name), { name });
+      }),
+    } as never);
+
+  it.each(['PreconditionFailed', 'NoSuchKey', 'AccessDenied'])(
+    'treats %s as an upload that is gone',
+    async (name) => {
+      await expect(failing(name).get('users/u/documents/d/original', '"e"')).resolves.toBe(
+        undefined,
+      );
+    },
+  );
+
+  it('throws anything else, so the message is retried', async () => {
+    await expect(failing('SlowDown').get('users/u/documents/d/original', '"e"')).rejects.toThrow(
+      'SlowDown',
+    );
   });
 });
