@@ -102,4 +102,9 @@ describe('signUpRefusal (#31)', () => {
     expect(signUpRefusal(null)).toBeUndefined();
     expect(signUpRefusal('')).toBeUndefined();
   });
+
+  it('keeps every refusal to characters no redirect escapes', async () => {
+    const { SIGN_UP_REFUSALS } = await import('../src/auth.js');
+    for (const text of Object.values(SIGN_UP_REFUSALS)) expect(text).toMatch(/^[A-Za-z0-9 .,-]+$/);
+  });
 });

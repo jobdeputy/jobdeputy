@@ -107,16 +107,18 @@ describe('Google sign-in custom resource', () => {
     expect(Object.keys(GOOGLE_ATTRIBUTES).sort()).toEqual(['email', 'email_verified', 'username']);
   });
 
-  it('tries a busy pool again, at most 3 times', async () => {
+  it('tries a busy or throttled pool again, at most 5 times', async () => {
     vi.useFakeTimers();
     fails.UpdateIdentityProviderCommand = [
       'ConcurrentModificationException',
+      'TooManyRequestsException',
       'ConcurrentModificationException',
+      'TooManyRequestsException',
     ];
     const done = handler(event('Update'));
     await vi.runAllTimersAsync();
     await expect(done).resolves.toEqual({ PhysicalResourceId: 'us-east-1_pool/Google' });
-    fails.UpdateIdentityProviderCommand = Array(3).fill('ConcurrentModificationException');
+    fails.UpdateIdentityProviderCommand = Array(5).fill('ConcurrentModificationException');
     const failed = handler(event('Update'));
     const caught = expect(failed).rejects.toThrow('ConcurrentModificationException');
     await vi.runAllTimersAsync();

@@ -1413,13 +1413,16 @@ export class CellStack extends Stack {
       // Registered, the access token is bound to it (`aud`, checked by the server), refreshes
       // included. The scope is the server's own and is never given to a client (tested by hand:
       // Cognito binds the token with openid and email alone).
-      auth.userPool.addResourceServer('McpResourceServer', {
+      const mcpServer = auth.userPool.addResourceServer('McpResourceServer', {
         identifier: mcpResource,
         userPoolResourceServerName: 'JobDeputy MCP server',
         scopes: [
           new ResourceServerScope({ scopeName: 'mcp', scopeDescription: 'JobDeputy tools' }),
         ],
       });
+      // #31: one change to the pool's sign-in at a time: the resource server, then Google (which
+      // comes before the clients, the domains and their look).
+      auth.google?.node.addDependency(mcpServer);
       // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
       new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });
     }

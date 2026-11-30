@@ -13,6 +13,8 @@ Accounts are deleted **only** in one of these two ways, so no data is ever left 
 
 **Never delete a user in the Cognito console.** That removes only the login and leaves all of the user's data behind.
 
+**The one exception (#31, [0025](../decisions/0025-google-sign-in-secret-in-ssm.md)):** the pre-sign-up trigger removes an *unconfirmed* password sign-up when Google proves the same address. It never got its email code, so it never signed in and has no data.
+
 ## Safety nets
 
 - **Tests:** test users are deleted through `DELETE /me`. If that fails, the test still removes the login but fails the run, so the problem is noticed.

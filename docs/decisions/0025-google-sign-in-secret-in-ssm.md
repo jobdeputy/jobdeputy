@@ -37,6 +37,9 @@ Three things needed deciding:
 ## Consequences
 
 - Where Google is on, the trigger's role may `ListUsers`, `AdminLinkProviderForUser`, `AdminGetUser` and `AdminDeleteUser` (unconfirmed sign-ups only, in code) on its own pool. The policy is attached after the pool, because the function's default policy would make the pool depend on itself. Elsewhere it has none of them.
+- **An exception to "accounts are deleted only through `DELETE /me`"** (CLAUDE.md, the deletion runbook): the trigger removes an unconfirmed sign-up that Google's proof of the address replaces. It never got its email code, so it never signed in and has no data to leave behind.
+- The deploy Lambda waits for the pool's resource server, so that change and Google's come one at a time. It retries a busy or throttled pool, up to 5 times over about 20 s.
+- The pre-sign-up trigger can make up to three Cognito calls on a first Google sign-in, inside Cognito's 5 s limit. A run Cognito retries after a timeout finds the link already made.
 - Account deletion is unchanged: `AdminDeleteUser` removes a linked Google identity with its account, and a Google-only user is a pool user like any other.
 - Rotating the secret: run the script again, then deploy.
 - If a deploy runs with Google on but the parameters missing, the deploy fails, and nothing is half made.

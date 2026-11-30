@@ -157,6 +157,9 @@ export const amplifyAuth: Auth = {
     }
   },
   async signInWithGoogle() {
+    // The refused attempt left Amplify's in-flight marks (it never finished it): set up with
+    // them, Amplify would take this page for that sign-in's return and clear the new one's PKCE.
+    clearInflight();
     const { signInWithRedirect } = await configure();
     try {
       await signInWithRedirect({ provider: 'Google' });
@@ -322,6 +325,20 @@ export function exchangeUnderWay(): boolean {
     // Storage unavailable: nothing under way.
   }
   return false;
+}
+
+/** #31: forgets a sign-in left under way here (Amplify's in-flight, PKCE and state keys). */
+function clearInflight(): void {
+  try {
+    const keys = Array.from({ length: localStorage.length }, (_, index) => localStorage.key(index));
+    for (const key of keys) {
+      if (key?.startsWith(SESSION_KEYS) && /\.(inflightOAuth|oauthPKCE|oauthState)$/.test(key)) {
+        localStorage.removeItem(key);
+      }
+    }
+  } catch {
+    // Storage unavailable: nothing left to forget.
+  }
 }
 
 /** Forgets a stored session here only (its keys), so a new sign-in can start. */

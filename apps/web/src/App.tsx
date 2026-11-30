@@ -96,11 +96,16 @@ export function App() {
               // Off the callback's address first: Amplify, set up for the new sign-in, would
               // otherwise take this failed return as its own and clear the new one's PKCE.
               window.history.replaceState(null, '', '/');
-              await session.signInWithGoogle().catch(() => {
+              try {
+                await session.signInWithGoogle();
+                // Leaving for Google: the page stays as it loads (no landing page, so nothing
+                // else, such as following the extension's sign-in, starts a sign-in over this one).
+                return new Promise<never>(() => {});
+              } catch {
                 setRelinking(false);
                 if (current) setFailed('sign-in-failed');
-              });
-              return null;
+                return null;
+              }
             }
             if (linked) {
               // Linked again on the way back: said, with the way on, never tried in a loop.

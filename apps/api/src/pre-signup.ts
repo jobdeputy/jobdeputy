@@ -23,7 +23,7 @@ export const LINKED_MESSAGE = SIGN_UP_REFUSALS.linked;
  * The providers the pool can have, by the name AdminLinkProviderForUser needs. A provider's user
  * name starts with that name in lower case ("google_…" for "Google").
  */
-const PROVIDERS: Readonly<Record<string, string>> = { google: 'Google' };
+const PROVIDERS: ReadonlyMap<string, string> = new Map([['google', 'Google']]);
 
 type Cognito = Pick<CognitoIdentityProviderClient, 'send'>;
 let cognito: Cognito | undefined;
@@ -102,7 +102,7 @@ const QUOTABLE = /^[^"\\\s]+@[^"\\\s]+$/;
 async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise<void> {
   // The user name of a provider's user: "<provider>_<its subject>", the provider in lower case.
   const split = event.userName.indexOf('_');
-  const provider = PROVIDERS[event.userName.slice(0, split).toLowerCase()];
+  const provider = PROVIDERS.get(event.userName.slice(0, split).toLowerCase());
   const subject = event.userName.slice(split + 1);
   if (provider === undefined || split < 1 || subject === '') {
     logger.error('Refused a sign-up from a provider the pool does not know', {
@@ -115,9 +115,18 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
     throw new Error(UNVERIFIED_MESSAGE);
   }
   // Only the pool's own users (a password account), never another provider's.
-  const local = (await usersWithEmail(event, email)).filter(
-    (user) => user.UserStatus !== 'EXTERNAL_PROVIDER',
-  );
+  let found: UserType[];
+  try {
+    found = await usersWithEmail(event, email);
+  } catch (error) {
+    // Throttled or slow: which account the address has can't be told, so none is joined.
+    logger.error('Could not look up the address for a provider sign-up', {
+      provider,
+      error: (error as { name?: string }).name ?? 'unknown',
+    });
+    throw new Error(NEEDS_PASSWORD_MESSAGE);
+  }
+  const local = found.filter((user) => user.UserStatus !== 'EXTERNAL_PROVIDER');
   if (local.length === 0) {
     logger.info('Admitted a new provider user', { provider });
     return;
@@ -128,11 +137,21 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
   // account. Confirming one later would have made a second.
   const ready = local.filter((user) => user.UserStatus !== 'UNCONFIRMED');
   if (ready.length === 0) {
+    // Decision 0025's exception to "accounts are deleted only through DELETE /me": a sign-up that
+    // was never confirmed never signed in, so it has no data to leave behind.
     for (const user of local) {
       if (user.UserStatus !== 'UNCONFIRMED' || user.Username === undefined) continue;
-      await (cognito as Cognito).send(
-        new AdminDeleteUserCommand({ UserPoolId: event.userPoolId, Username: user.Username }),
-      );
+      try {
+        await (cognito as Cognito).send(
+          new AdminDeleteUserCommand({ UserPoolId: event.userPoolId, Username: user.Username }),
+        );
+      } catch (error) {
+        // The owner still gets in; the pending sign-up stays (its code alone can confirm it).
+        logger.error('Could not remove an unconfirmed sign-up', {
+          provider,
+          error: (error as { name?: string }).name ?? 'unknown',
+        });
+      }
     }
     logger.info('Admitted a provider user in place of an unconfirmed sign-up', { provider });
     return;

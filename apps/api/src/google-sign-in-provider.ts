@@ -56,14 +56,18 @@ const send = <T>(client: Sender, command: unknown) => client.send(command as nev
 /** One physical ID per pool: a new pool (replaced) gets its own, and the old one is deleted. */
 const physicalId = (userPoolId: string) => `${userPoolId}/${GOOGLE}`;
 
-/** Cognito takes one change to a pool's sign-in at a time: a busy pool is tried again. */
+/** Busy or throttled: tried again. Cognito takes one change to a pool's sign-in at a time. */
+const RETRIED = new Set(['ConcurrentModificationException', 'TooManyRequestsException']);
+/** Attempts in all: waits of 2, 4, 6 and 8 s between them, inside the function's 30 s. */
+const ATTEMPTS = 5;
+
 async function withRetry<T>(call: () => Promise<T>): Promise<T> {
   for (let attempt = 1; ; attempt++) {
     try {
       return await call();
     } catch (error) {
-      const name = (error as { name?: string }).name;
-      if (name !== 'ConcurrentModificationException' || attempt === 3) throw error;
+      const name = (error as { name?: string }).name ?? '';
+      if (!RETRIED.has(name) || attempt === ATTEMPTS) throw error;
       await new Promise((resolve) => setTimeout(resolve, 2_000 * attempt));
     }
   }
