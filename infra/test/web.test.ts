@@ -9,7 +9,7 @@ import { buildApp } from '../lib/build-app.js';
 import { CellStack, webConnectParameter, webSignInParameter } from '../lib/cell-stack.js';
 import { checkGuards } from '../lib/guards.js';
 import { WebDnsStack } from '../lib/web-dns-stack.js';
-import { WebStack, webCsp } from '../lib/web-stack.js';
+import { PERMISSIONS_POLICY, WebStack, webCsp } from '../lib/web-stack.js';
 
 function stack(name: string, webContentDir?: string): Template {
   const app = buildApp({ stage: 'dev', env: {}, ...(webContentDir ? { webContentDir } : {}) });
@@ -133,8 +133,19 @@ describe('web app hosting (decision 0011)', () => {
           StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 31536000 }),
           FrameOptions: { FrameOption: 'DENY', Override: true },
         }),
+        // #167 (ZAP baseline): unused features off, the site's own window and files, no Server.
+        CustomHeadersConfig: {
+          Items: [
+            { Header: 'Permissions-Policy', Value: PERMISSIONS_POLICY, Override: true },
+            { Header: 'Cross-Origin-Opener-Policy', Value: 'same-origin', Override: true },
+            { Header: 'Cross-Origin-Resource-Policy', Value: 'same-origin', Override: true },
+          ],
+        },
+        RemoveHeadersConfig: { Items: [{ Header: 'Server' }] },
       }),
     });
+    // The app writes to the clipboard: never turned off here.
+    expect(PERMISSIONS_POLICY).not.toContain('clipboard');
   });
 
   it('points the domain at CloudFront over IPv4 and IPv6', () => {

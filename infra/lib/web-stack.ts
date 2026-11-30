@@ -29,6 +29,8 @@ import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import type { CellStack, WebConfig } from './cell-stack.js';
 
+/** #167: the browser features the web app never asks for, turned off for its pages. */
+export const PERMISSIONS_POLICY = 'camera=(), microphone=(), geolocation=(), payment=(), usb=()';
 export interface WebStackProps extends StackProps {
   /** The site's address; also the zone's name (the site sits at the zone apex). */
   readonly domain: string;
@@ -142,6 +144,20 @@ export class WebStack extends Stack {
           override: true,
         },
       },
+      // #167 (ZAP baseline): browser features the app never uses are off (it does write to the
+      // clipboard, so that stays); the site keeps its own window (no other site's page shares its
+      // browsing context) and its files load only on its own pages. Cross-Origin-Embedder-Policy is
+      // not set: the app needs no cross-origin isolation, and it would make every cross-origin
+      // file a page loads opt in.
+      customHeadersBehavior: {
+        customHeaders: [
+          { header: 'Permissions-Policy', value: PERMISSIONS_POLICY, override: true },
+          { header: 'Cross-Origin-Opener-Policy', value: 'same-origin', override: true },
+          { header: 'Cross-Origin-Resource-Policy', value: 'same-origin', override: true },
+        ],
+      },
+      // S3's own `Server: AmazonS3` says nothing useful to a visitor.
+      removeHeaders: ['Server'],
     });
 
     this.distribution = new Distribution(this, 'Cdn', {
