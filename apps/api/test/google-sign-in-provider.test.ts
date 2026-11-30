@@ -21,7 +21,7 @@ const props = {
   UserPoolId: 'us-east-1_pool',
   ClientId: 'client-id.apps.example',
   ClientSecretParameter: '/jobdeputy/stack/google-sign-in/client-secret',
-  Revision: '1',
+  Revision: '3',
 };
 
 let sent: object[] = [];
@@ -73,8 +73,9 @@ describe('Google sign-in custom resource', () => {
     const out = await handler(event('Create'));
     expect(out).toEqual({ PhysicalResourceId: 'us-east-1_pool/Google' });
     expect(JSON.stringify(out)).not.toContain(SECRET);
+    // The version that goes with this client ID (a rollback gets the old pair).
     expect((sent[0] as GetParameterCommand).input).toEqual({
-      Name: props.ClientSecretParameter,
+      Name: `${props.ClientSecretParameter}:3`,
       WithDecryption: true,
     });
     const create = sent.find((c) => c instanceof CreateIdentityProviderCommand) as

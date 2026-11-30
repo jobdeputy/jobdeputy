@@ -33,18 +33,36 @@ describe('Google sign-in (#31)', () => {
     }
   });
 
-  it('lets the pre-sign-up trigger find and link accounts in its own pool only', () => {
-    shared().hasResourceProperties('AWS::IAM::Policy', {
+  it('lets the pre-sign-up trigger reach its own pool only where Google is on', () => {
+    const linking = (t: Template) =>
+      Object.values(t.findResources('AWS::IAM::Policy')).filter((p) =>
+        JSON.stringify(p).includes('AdminLinkProviderForUser'),
+      );
+    expect(linking(shared())).toHaveLength(0);
+    const on = personal(true);
+    expect(linking(on)).toHaveLength(1);
+    on.hasResourceProperties('AWS::IAM::Policy', {
       PolicyDocument: {
         Statement: [
           {
-            Action: ['cognito-idp:ListUsers', 'cognito-idp:AdminLinkProviderForUser'],
+            Action: [
+              'cognito-idp:ListUsers',
+              'cognito-idp:AdminLinkProviderForUser',
+              'cognito-idp:AdminGetUser',
+              'cognito-idp:AdminDeleteUser',
+            ],
             Effect: 'Allow',
             Resource: { 'Fn::GetAtt': [Match.stringLikeRegexp('UserPool'), 'Arn'] },
           },
         ],
       },
     });
+    const trigger = (t: Template, value: string) =>
+      t.hasResourceProperties('AWS::Lambda::Function', {
+        Environment: { Variables: Match.objectLike({ GOOGLE_SIGN_IN: value }) },
+      });
+    trigger(shared(), 'off');
+    trigger(on, 'on');
   });
 
   it('when on, makes the provider from SSM, the secret by name only, before every client', () => {
@@ -63,15 +81,12 @@ describe('Google sign-in (#31)', () => {
     expect(ssmParams.sort()).toEqual([params.clientId, params.revision].sort());
     const clients = oauthClients(t);
     expect(clients.length).toBeGreaterThan(0);
-    // The web client only, for now: the others offer the pool's own sign-in.
+    // Every client that signs in on managed login, so a Google-made account reaches them all.
+    expect(clients.map((c) => c.Properties.ClientName).sort()).toEqual(['extension', 'mcp', 'web']);
     for (const client of clients) {
-      const web = client.Properties.ClientName === 'web';
-      expect(client.Properties.SupportedIdentityProviders).toEqual(
-        web ? ['COGNITO', 'Google'] : ['COGNITO'],
-      );
+      expect(client.Properties.SupportedIdentityProviders).toEqual(['COGNITO', 'Google']);
       expect(client.DependsOn).toContain(id);
     }
-    expect(clients.filter((c) => c.Properties.ClientName === 'web')).toHaveLength(1);
   });
 
   it("gives the provider's Lambda only its secret and its own pool's providers", () => {

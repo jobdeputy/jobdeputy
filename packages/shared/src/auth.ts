@@ -120,6 +120,7 @@ export const WEB_SCOPES: readonly string[] = ['openid', 'email', WEB_SCOPE];
  * the web app as `error_description` ("PreSignUp failed with error <text>."), which shows its own
  * words for the refusals it knows (`signUpRefusal`), never the description's text.
  */
+// ASCII only: the web app finds them in Cognito's `error_description`, which might not keep others.
 export const SIGN_UP_REFUSALS = {
   reserved: 'Sign-up with this email domain is not allowed.',
   /** The provider did not vouch for the address, so it can't sign up or reach an account. */
@@ -129,7 +130,7 @@ export const SIGN_UP_REFUSALS = {
    * change or reset its password, or joining it failed): its password still works.
    */
   needsPassword:
-    'Your account with this email can’t use Google sign-in yet. Sign in with your email and password.',
+    "Your account with this email can't use Google sign-in yet. Sign in with your email and password.",
   /** More than one account has this address, so which one to join can't be told. */
   ambiguous: 'More than one account uses this email. Sign in with your password instead.',
   /** The address already signs in through Google, so a password account would be a second. */

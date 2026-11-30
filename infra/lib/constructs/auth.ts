@@ -171,9 +171,10 @@ export class Auth extends Construct {
     // back to the site. No direct sign-in flow: `authFlows` leaves only refresh (sessions made
     // before #111 refresh on). Without origins (prod, until its site exists) it cannot sign in.
     const webOAuth = props.webOrigins.length > 0;
-    // #31: Google first, so the web client can name it. Only with managed login, and on the web
-    // client only: the extension and Claude (MCP) can't yet sign in again by themselves after a
-    // first Google sign-in joins an account, nor say the sign-up check's refusals (a follow-up).
+    // #31: Google first, so the clients can name it. Only with managed login. On every client, so
+    // an account made with Google can sign in to the extension and Claude too. Only the web app
+    // signs in again by itself after a first Google sign-in joins an account (#222: the others say
+    // it failed, and the next try works).
     if (props.google && webOAuth) this.google = this.googleSignIn(props);
     const providers = [
       UserPoolClientIdentityProvider.COGNITO,
@@ -215,7 +216,7 @@ export class Auth extends Construct {
         generateSecret: false,
         preventUserExistenceErrors: true,
         enableTokenRevocation: true,
-        supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+        supportedIdentityProviders: providers,
         oAuth: {
           flows: { authorizationCodeGrant: true },
           scopes: MCP_SCOPES.map((scope) => OAuthScope.custom(scope)),
@@ -236,7 +237,7 @@ export class Auth extends Construct {
         generateSecret: false,
         preventUserExistenceErrors: true,
         enableTokenRevocation: true,
-        supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+        supportedIdentityProviders: providers,
         oAuth: {
           flows: { authorizationCodeGrant: true },
           scopes: EXTENSION_SCOPES.map((scope) => OAuthScope.custom(scope)),

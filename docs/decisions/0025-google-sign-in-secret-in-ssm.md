@@ -20,14 +20,15 @@ Three things needed deciding:
 2. **The secret is an SSM SecureString** (standard tier, the AWS managed key: free, encrypted at rest), written by `scripts/google-sign-in.sh`, which asks for it without showing it. A deploy-time custom resource (`apps/api/src/google-sign-in-provider.ts`, through the CDK `Provider` framework) reads it and creates or updates the pool's Google provider.
    - The template carries only the parameter's name. The function never logs the value or returns it.
    - The function may read that one parameter and change only its own pool's providers.
-   - It runs again when the client ID or the revision parameter changes (the script writes a new revision each run).
+   - It runs again when the client ID or the revision changes. The revision is the secret's SSM version, written by the script, and the function reads that version, so a rolled-back deploy gets the old client ID with the old secret.
    - Scopes `openid email`; mapped attributes `email`, `email_verified` (and `username` = `sub`). Nothing else from Google is kept.
 3. **Linked by verified email**, in the pre-sign-up trigger:
    - A first Google sign-in needs `email_verified` from Google.
    - When the pool has one confirmed account with that verified address, Google is linked to it (`AdminLinkProviderForUser`, `Cognito_Subject`). The attempt then stops with a known message, and the web app signs in with Google again by itself, once. The person reaches their own account and data.
-   - An account that isn't confirmed and verified, or one of several with the address, is never linked. A sign-up that never got its email code doesn't block the address's owner, since anyone can start one: they get a Google account of their own. If linking fails, the person is told to use their password. The refusal is said in the web app's own words, and only for a sign-in under way, never in the text that came back. The pool matches email in any case, so a password account typed in capitals is found.
-   - A password sign-up for an address that already signs in only with Google is refused ("Use Continue with Google").
-4. **On the web client only, for now.** The extension and Claude (MCP) can't yet sign in again by themselves after a link, nor say the refusals. Adding them is a follow-up.
+   - An account that isn't confirmed and verified, or one of several with the address, is never linked. A sign-up that never got its email code doesn't block the address's owner, since anyone can start one: Google proved the address, so the unconfirmed sign-up (never signed in, so holding no data) is removed and the owner gets one account. A run that Cognito retries after a timeout finds the identity already linked and says "linked". If linking fails, the person is told to use their password. The refusal is said in the web app's own words, and only for a sign-in under way, never in the text that came back. The pool matches email in any case, so a password account typed in capitals is found.
+   - A password sign-up for an address that already signs in only with Google is refused ("Use Continue with Google"). That lookup runs only where the pool has Google, and lets the sign-up in when it fails (throttled, slow).
+   - The refusals' texts are ASCII only, so they survive in Cognito's `error_description`.
+4. **On every client** (web, extension, Claude via MCP), so an account made with Google can sign in everywhere. Only the web app signs in again by itself after a first link. The extension and Claude say the sign-in failed, and the next try works. Proper handling there is #222.
 5. **On only where its Google OAuth client lists the stack's sign-in address** (`https://<sign-in domain>/oauth2/idpresponse`):
    - Shared stacks: `googleSignIn` in `infra/config/web.ts`, set after the script has run.
    - Personal stacks: `-c googleSignIn=on`, for a by-hand check.
@@ -35,8 +36,8 @@ Three things needed deciding:
 
 ## Consequences
 
-- The trigger's role may `ListUsers` and `AdminLinkProviderForUser` on its own pool, in a policy attached after the pool (the function's default policy would make the pool depend on itself).
+- Where Google is on, the trigger's role may `ListUsers`, `AdminLinkProviderForUser`, `AdminGetUser` and `AdminDeleteUser` (unconfirmed sign-ups only, in code) on its own pool. The policy is attached after the pool, because the function's default policy would make the pool depend on itself. Elsewhere it has none of them.
 - Account deletion is unchanged: `AdminDeleteUser` removes a linked Google identity with its account, and a Google-only user is a pool user like any other.
 - Rotating the secret: run the script again, then deploy.
 - If a deploy runs with Google on but the parameters missing, the deploy fails, and nothing is half made.
-- Managed login shows "Continue with Google" when the web app opens it. The extension and Claude see the password form only, until the follow-up.
+- Managed login shows "Continue with Google" to the web app, the extension and Claude alike.

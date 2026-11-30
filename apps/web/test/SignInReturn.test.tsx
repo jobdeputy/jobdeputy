@@ -166,17 +166,38 @@ describe('a first Google sign-in the sign-up check refused or linked (#31)', () 
     expect(leftFrom).toBe('/');
     expect(screen.queryByRole('alert')).toBeNull();
     cleanup();
-    // Linked again on the way back: said as a failed sign-in, never a loop.
+    // Linked again on the way back: said, never a loop.
     returning(refused(SIGN_UP_REFUSALS.linked));
     await renderApp(auth, {}, undefined, { waitForPage: false });
     await waitFor(() =>
-      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Your Google sign-in is now part of your account. Sign in with Google once more.',
+      ),
     );
     expect(again).toHaveBeenCalledTimes(1);
   });
 
+  it('tries again after a relink left long ago, and never fails on blocked storage', async () => {
+    sessionStorage.setItem('jobdeputy.google-relink', String(Date.now() - 3 * 60_000));
+    returning(refused(SIGN_UP_REFUSALS.linked));
+    const auth = createFakeAuth({ delay: 0 });
+    const again = vi.spyOn(auth, 'signInWithGoogle').mockResolvedValue(undefined);
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    cleanup();
+    const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    returning('?error=access_denied');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+    );
+    blocked.mockRestore();
+  });
+
   it('ends a relink on any other return, so a later link retries again', async () => {
-    sessionStorage.setItem('jobdeputy.google-relink', '1');
+    sessionStorage.setItem('jobdeputy.google-relink', String(Date.now()));
     returning('?error=access_denied');
     await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
     await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());

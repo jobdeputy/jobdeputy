@@ -347,21 +347,33 @@ export class CellStack extends Stack {
       entry: 'apps/api/src/pre-signup.ts',
       timeout: Duration.seconds(5),
       removalPolicy,
-      environment: { ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false' },
+      environment: {
+        ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false',
+        // #31: only where the pool has Google does a password sign-up look for a Google account.
+        GOOGLE_SIGN_IN: auth.google ? 'on' : 'off',
+      },
     });
     auth.userPool.addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
-    // #31: the trigger finds an address's accounts and links a Google sign-in to the one it
-    // belongs to. Its own policy, attached after the pool: the function's default policy would
-    // make the pool (which names the trigger) depend on itself.
-    new Policy(this, 'PreSignUpLinking', {
-      roles: [preSignUp.fn.role as IRole],
-      statements: [
-        new PolicyStatement({
-          actions: ['cognito-idp:ListUsers', 'cognito-idp:AdminLinkProviderForUser'],
-          resources: [auth.userPool.userPoolArn],
-        }),
-      ],
-    });
+    // #31, only where the pool has Google: the trigger finds an address's accounts, links a
+    // Google sign-in to the one it belongs to (reading it back after a retried run), and removes
+    // unconfirmed sign-ups a Google sign-in replaces. Its own policy, attached after the pool:
+    // the function's default policy would make the pool (which names the trigger) depend on itself.
+    if (auth.google) {
+      new Policy(this, 'PreSignUpLinking', {
+        roles: [preSignUp.fn.role as IRole],
+        statements: [
+          new PolicyStatement({
+            actions: [
+              'cognito-idp:ListUsers',
+              'cognito-idp:AdminLinkProviderForUser',
+              'cognito-idp:AdminGetUser',
+              'cognito-idp:AdminDeleteUser',
+            ],
+            resources: [auth.userPool.userPoolArn],
+          }),
+        ],
+      });
+    }
 
     /**
      * T04's test scaffolding (the async pattern with a forced-failure flag): dev stacks

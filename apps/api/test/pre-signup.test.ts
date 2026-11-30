@@ -1,4 +1,6 @@
 import {
+  AdminDeleteUserCommand,
+  AdminGetUserCommand,
   AdminLinkProviderForUserCommand,
   ListUsersCommand,
   type UserType,
@@ -40,6 +42,7 @@ beforeEach(() => {
 
 afterEach(() => {
   delete process.env.ALLOW_TEST_USERS;
+  delete process.env.GOOGLE_SIGN_IN;
   setCognito(undefined);
 });
 
@@ -166,10 +169,33 @@ describe('pre-sign-up trigger, Google (#31)', () => {
     expect(sent.some((c) => c instanceof AdminLinkProviderForUserCommand)).toBe(false);
   });
 
-  it("lets an address's owner in beside a sign-up that never got its code (anyone can start one)", async () => {
-    users = [local('UNCONFIRMED', 'false')];
+  it("lets an address's owner in, in place of a sign-up that never got its code", async () => {
+    users = [{ ...local('UNCONFIRMED', 'false'), Username: 'pending-id' }];
     await expect(handler(google(verified))).resolves.toBeDefined();
+    const removed = sent.filter(
+      (c) => c instanceof AdminDeleteUserCommand,
+    ) as AdminDeleteUserCommand[];
+    expect(removed.map((c) => c.input)).toEqual([
+      { UserPoolId: 'us-east-1_pool', Username: 'pending-id' },
+    ]);
+    sent = [];
     users = [local('UNCONFIRMED', 'false'), local('CONFIRMED')];
+    await expect(handler(google(verified))).rejects.toThrow(LINKED_MESSAGE);
+    expect(sent.some((c) => c instanceof AdminDeleteUserCommand)).toBe(false);
+  });
+
+  it('says linked when a retried run finds the identity already joined', async () => {
+    users = [local('CONFIRMED')];
+    setCognito({
+      send: (async (command: object) => {
+        if (command instanceof ListUsersCommand) return { Users: users };
+        if (command instanceof AdminGetUserCommand) {
+          const identities = [{ providerName: 'Google', userId: '1234567890' }];
+          return { UserAttributes: [{ Name: 'identities', Value: JSON.stringify(identities) }] };
+        }
+        throw Object.assign(new Error('x'), { name: 'InvalidParameterException' });
+      }) as never,
+    });
     await expect(handler(google(verified))).rejects.toThrow(LINKED_MESSAGE);
   });
 
@@ -191,11 +217,25 @@ describe('pre-sign-up trigger, Google (#31)', () => {
   });
 
   it('refuses a password sign-up for an address that signs in with Google', async () => {
+    process.env.GOOGLE_SIGN_IN = 'on';
     users = [{ ...local('EXTERNAL_PROVIDER'), Username: 'google_999' }];
     await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).rejects.toThrow(
       USE_PROVIDER_MESSAGE,
     );
     users = [local('CONFIRMED')];
+    await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
+  });
+
+  it('never looks up a password sign-up where the pool has no Google, and admits one when the lookup fails', async () => {
+    users = [{ ...local('EXTERNAL_PROVIDER'), Username: 'google_999' }];
+    await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
+    expect(sent).toHaveLength(0);
+    process.env.GOOGLE_SIGN_IN = 'on';
+    setCognito({
+      send: (async () => {
+        throw Object.assign(new Error('x'), { name: 'TooManyRequestsException' });
+      }) as never,
+    });
     await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
   });
 });

@@ -1,4 +1,6 @@
 import {
+  AdminDeleteUserCommand,
+  AdminGetUserCommand,
   AdminLinkProviderForUserCommand,
   CognitoIdentityProviderClient,
   ListUsersCommand,
@@ -52,7 +54,10 @@ export async function handler(event: PreSignUpTriggerEvent): Promise<PreSignUpTr
     throw new Error(REJECTED_MESSAGE);
   }
   if (event.triggerSource === 'PreSignUp_ExternalProvider') await linkOrAdmit(event, email);
-  if (event.triggerSource === 'PreSignUp_SignUp') await refuseIfProviderUser(event, email);
+  // Only where the pool has Google (GOOGLE_SIGN_IN): elsewhere no address can sign in through it.
+  if (event.triggerSource === 'PreSignUp_SignUp' && process.env.GOOGLE_SIGN_IN === 'on') {
+    await refuseIfProviderUser(event, email);
+  }
   return event;
 }
 
@@ -75,7 +80,16 @@ async function usersWithEmail(event: PreSignUpTriggerEvent, email: string) {
  */
 async function refuseIfProviderUser(event: PreSignUpTriggerEvent, email: string): Promise<void> {
   if (!QUOTABLE.test(email)) return;
-  const users = await usersWithEmail(event, email);
+  let users: UserType[];
+  try {
+    users = await usersWithEmail(event, email);
+  } catch (error) {
+    // A lookup that fails (throttled, slow) must never stop an ordinary sign-up: let it in.
+    logger.warn('Could not check for a provider account; admitted the sign-up', {
+      error: (error as { name?: string }).name ?? 'unknown',
+    });
+    return;
+  }
   if (users.some((user) => user.UserStatus === 'EXTERNAL_PROVIDER')) {
     logger.warn('Refused a password sign-up for an address that signs in with a provider');
     throw new Error(USE_PROVIDER_MESSAGE);
@@ -109,10 +123,18 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
     return;
   }
   // A sign-up that never got its email code proves nothing about the address, and anyone can
-  // start one: it must not keep the address's owner from Google. They get an account of their own.
+  // start one: it must not keep the address's owner from Google. Google proved the address, so
+  // the unconfirmed sign-ups (never signed in, so holding no data) go, and the owner gets one
+  // account. Confirming one later would have made a second.
   const ready = local.filter((user) => user.UserStatus !== 'UNCONFIRMED');
   if (ready.length === 0) {
-    logger.info('Admitted a provider user beside an unconfirmed sign-up', { provider });
+    for (const user of local) {
+      if (user.UserStatus !== 'UNCONFIRMED' || user.Username === undefined) continue;
+      await (cognito as Cognito).send(
+        new AdminDeleteUserCommand({ UserPoolId: event.userPoolId, Username: user.Username }),
+      );
+    }
+    logger.info('Admitted a provider user in place of an unconfirmed sign-up', { provider });
     return;
   }
   if (ready.length > 1) {
@@ -143,7 +165,12 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
       }),
     );
   } catch (error) {
-    // Already joined to another Google account, say, or throttled: the password still works.
+    // Cognito runs a trigger again after a timeout: the first run may have linked it already.
+    if (await alreadyLinked(event.userPoolId, account.Username, provider, subject)) {
+      logger.info('Found a provider identity already linked', { provider });
+      throw new Error(LINKED_MESSAGE);
+    }
+    // Joined to another Google account, say, or throttled: the password still works.
     logger.error('Could not link a provider identity', {
       provider,
       error: (error as { name?: string }).name ?? 'unknown',
@@ -152,4 +179,23 @@ async function linkOrAdmit(event: PreSignUpTriggerEvent, email: string): Promise
   }
   logger.info('Linked a provider identity to an existing account', { provider });
   throw new Error(LINKED_MESSAGE);
+}
+
+/** Whether the account already carries this provider's identity (its `identities` attribute). */
+async function alreadyLinked(
+  userPoolId: string,
+  username: string,
+  provider: string,
+  subject: string,
+): Promise<boolean> {
+  try {
+    const user = await (cognito as Cognito).send(
+      new AdminGetUserCommand({ UserPoolId: userPoolId, Username: username }),
+    );
+    const raw = user.UserAttributes?.find((attribute) => attribute.Name === 'identities')?.Value;
+    const identities = JSON.parse(raw ?? '[]') as { providerName?: string; userId?: string }[];
+    return identities.some((one) => one.providerName === provider && one.userId === subject);
+  } catch {
+    return false;
+  }
 }

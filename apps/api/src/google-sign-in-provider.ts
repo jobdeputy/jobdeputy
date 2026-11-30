@@ -29,7 +29,11 @@ export interface GoogleProviderProps {
   ClientId: string;
   /** The SecureString's name, never its value. */
   ClientSecretParameter: string;
-  /** Changed by `scripts/google-sign-in.sh` whenever it writes a new secret, so this runs again. */
+  /**
+   * The secret's SSM version, written by `scripts/google-sign-in.sh` with each new secret: a new
+   * one runs this again, and the version read is the one that goes with this client ID (a rolled
+   * back deploy gets the old pair, not the old ID with the new secret).
+   */
   Revision?: string;
 }
 
@@ -90,7 +94,12 @@ export async function handler(event: CustomResourceEvent): Promise<{ PhysicalRes
 
   const parameter = await send<{ Parameter?: { Value?: string } }>(
     ssm,
-    new GetParameterCommand({ Name: props.ClientSecretParameter, WithDecryption: true }),
+    new GetParameterCommand({
+      Name: /^\d+$/.test(props.Revision ?? '')
+        ? `${props.ClientSecretParameter}:${props.Revision}`
+        : props.ClientSecretParameter,
+      WithDecryption: true,
+    }),
   );
   const secret = parameter.Parameter?.Value;
   if (!secret || !props.ClientId)
