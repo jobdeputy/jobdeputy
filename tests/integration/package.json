@@ -5,7 +5,8 @@
   "scripts": {
     "typecheck": "tsc --noEmit",
     "test:integration": "vitest run --config vitest.config.ts",
-    "test": "vitest run --config vitest.unit.config.ts"
+    "test": "vitest run --config vitest.unit.config.ts",
+    "test:load": "vitest run --config vitest.load.config.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "3.1141.0",
