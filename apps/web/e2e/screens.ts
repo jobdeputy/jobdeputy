@@ -29,6 +29,15 @@ export interface Screen {
 
 /** A fixed start for pages on their own clock, and the step it is moved on by. */
 const CLOCK_START = Date.UTC(2026, 0, 5, 9, 0, 0);
+
+/**
+ * #217: every other screen starts at this moment (in UTC, the config's zone), so a date or time
+ * on it ("Nov 25, 2026 at 3:00 PM", a cooldown's end) reads the same each run and only a real
+ * change shows as one. Its clock then runs as usual (the fake API's crawls move on). A screen
+ * stays within the minute: the specs' 60 s limit keeps it so (raise that, and pause here instead).
+ * Not CLOCK_START: the paused screens' baselines were made at that one, and show no date.
+ */
+export const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
 const CLOCK_STEP = 100;
 
 export const SCREENS: Screen[] = [
@@ -421,6 +430,8 @@ export async function showScreen(page: Page, screen: Screen) {
   if (screen.clockUpTo !== undefined) {
     // Paused at a fixed time (it takes hold once the page first reads the time).
     await page.clock.pauseAt(CLOCK_START);
+  } else {
+    await page.clock.install({ time: SCREEN_TIME });
   }
   await page.goto(screen.path);
   if (screen.clockUpTo !== undefined) {
