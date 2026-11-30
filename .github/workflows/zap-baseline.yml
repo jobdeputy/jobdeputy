@@ -1,8 +1,8 @@
 name: ZAP baseline
 
 # #167: an OWASP ZAP baseline scan of the dev site, started by hand (Actions → ZAP baseline →
-# Run workflow). The baseline spiders the site for a minute (and with the AJAX spider, which runs
-# the app in a browser, for the routes it builds) and only reads what comes back
+# Run workflow). The baseline spiders the site for a minute, following links but never submitting
+# forms (no junk writes on the shared stage), and only reads what comes back
 # (passive rules: headers, cookies, CSP, information leaks); it sends no attacks, so it is safe
 # against the shared dev stage. The HTML and JSON reports are uploaded as an artifact; findings
 # go into docs/security.md by hand. No AWS access and no secrets.
@@ -28,15 +28,16 @@ jobs:
     steps:
       - name: Scan
         # ZAP 2.17.0 by digest (2.17.1 is under two weeks old: docs/runbooks/alarms.md, dependencies).
-        # -I: warnings don't fail the run; the report is read either way. The image's user (zap)
-        # writes the reports into the mounted folder.
+        # No AJAX spider: it fills and clicks forms. -I: warnings don't fail the run; the report is
+        # read either way. The image's user (zap) writes the reports into the mounted folder.
         env:
           TARGET: ${{ inputs.target }}
         run: |
           mkdir -p reports && chmod 777 reports
           docker run --rm -v "$PWD/reports:/zap/wrk:rw" \
             ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \
-            zap-baseline.py -t "$TARGET" -m 1 -j -I -r report.html -J report.json
+            zap-baseline.py -t "$TARGET" -m 1 -I -r report.html -J report.json \
+              -z "-config spider.postform=false -config spider.processform=false"
       - name: Summary
         if: always()
         run: |
@@ -44,7 +45,7 @@ jobs:
             echo "No report: the scan did not finish (see its step)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          rows=$(jq -r '[.site[].alerts[]] | sort_by(.riskcode | tonumber) | reverse | .[]
+          rows=$(jq -r '[.site[]?.alerts[]?] | sort_by(.riskcode | tonumber) | reverse | .[]
             | "| \(.riskdesc) | \(.name) | \(.count) |"' reports/report.json)
           if [ -z "$rows" ]; then
             echo "No alerts." >> "$GITHUB_STEP_SUMMARY"
