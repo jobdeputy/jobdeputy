@@ -5,8 +5,20 @@ packages:
   - "tests/*"
 allowBuilds:
   esbuild: true
-# Security fixes in packages we only get through @strands-agents/sdk (high advisories, Nov 2026).
-# Remove each once the SDK depends on a fixed version itself.
+# Security fixes in packages we get through @strands-agents/sdk (high advisories, Nov 2026).
+# '@modelcontextprotocol/sdk': remove once @strands-agents/sdk depends on >=1.32.0 itself (it
+# also pins apps/api's own dependency: change both together); body-parser: once the MCP SDK's
+# express does.
 overrides:
   '@modelcontextprotocol/sdk': 1.32.0
   body-parser: 2.4.0
+  # #210 (moderate and low advisories, Nov 2026). Only fast-uri (ajv, which checks MCP tool
+  # inputs) is on a path our code runs; hono, its node server and express-rate-limit's ip-address
+  # come with the MCP SDK's HTTP servers, which we don't run, and are fixed to clear the audit.
+  # Pinned exactly (the alarms runbook) to the first fixed release at least two weeks old, each
+  # matching only the affected versions of its own major. For a later fix, change the pin; remove
+  # each once its parent's own range starts at the fixed version or later.
+  'hono@>=4.0.0 <4.13.16': 4.13.16
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.6
+  'fast-uri@>=3.0.0 <3.1.9': 3.1.9
+  'ip-address@>=10.0.0 <10.7.4': 10.7.4
