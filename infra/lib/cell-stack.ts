@@ -30,6 +30,7 @@ import {
   Stack,
   type StackProps,
   Tags,
+  Token,
 } from 'aws-cdk-lib';
 import {
   CfnRoute,
@@ -129,23 +130,23 @@ export const STAGE_THROTTLE: Record<'prod' | 'dev', Throttle> = {
 
 /**
  * #209: the limit of a route open without a token (the MCP server's, which checks its own). Each
- * has its own bucket, apart from the stage's: a flood on one stays on that route (load-tested).
- * Requests the stage refuses before any route (no or a bad token, unknown paths, preflights) never
- * used the stage's bucket either. The routes an assistant needs to connect and work (POST and GET
- * /mcp, and the metadata it reads on every connect and on every expired token) get a working
- * limit; anything else open, today DELETE /mcp (a session end, 405 on this stateless server), gets
- * a small one.
+ * has its own gateway bucket, apart from the stage's: a flood on one stays off the signed-in
+ * routes' share (load-tested). It still runs the MCP function, which shares the account's Lambda
+ * concurrency with the others (docs/security.md, Open). Requests the stage refuses before any
+ * route (no or a bad token, unknown paths, preflights) never used the stage's bucket either.
+ * POST /mcp carries the assistants' calls and the metadata is read on every connect and expired
+ * token; GET and DELETE always answer 405 on this stateless server, so they, and any open route
+ * added later, start small. All of them together stay within the stage's own rate (decision
+ * 0005: buckets add up, they are not shared).
  */
 export function openRouteThrottle(stage: 'prod' | 'dev', routeKey: string): Throttle {
-  const working = [
-    `POST ${MCP_PATH}`,
-    `GET ${MCP_PATH}`,
-    `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`,
-  ];
-  if (working.includes(routeKey)) {
-    return stage === 'prod' ? { rate: 10, burst: 20 } : STAGE_THROTTLE.dev;
+  const prod = stage === 'prod';
+  if (routeKey === `POST ${MCP_PATH}`)
+    return prod ? { rate: 10, burst: 20 } : { rate: 2, burst: 4 };
+  if (routeKey === `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`) {
+    return prod ? { rate: 5, burst: 10 } : { rate: 1, burst: 2 };
   }
-  return { rate: 2, burst: 4 };
+  return prod ? { rate: 2, burst: 4 } : { rate: 1, burst: 2 };
 }
 
 /** The SSM parameter that holds a shared cell's web sign-in config (its user pool and client). */
@@ -1361,6 +1362,9 @@ export class CellStack extends Stack {
       // the keys come from the routes themselves, so the two never differ. Merged into any
       // route settings already there.
       const cfnStage = stage.node.defaultChild as CfnStage;
+      if (Token.isUnresolved(cfnStage.routeSettings)) {
+        throw new Error('The stage route settings are a token; set them in one place.');
+      }
       const existing = (cfnStage.routeSettings ?? {}) as Record<string, unknown>;
       cfnStage.routeSettings = {
         ...existing,

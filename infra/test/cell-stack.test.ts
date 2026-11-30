@@ -903,12 +903,12 @@ describe('HTTP API (T04)', () => {
     ) ?? [undefined, undefined];
     expect(id).toBeDefined();
     expect(stage?.Properties.RouteSettings).toEqual({
-      'POST /mcp': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
-      'GET /mcp': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
-      'DELETE /mcp': { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 4 },
+      'POST /mcp': { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 4 },
+      'GET /mcp': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
+      'DELETE /mcp': { ThrottlingRateLimit: 1, ThrottlingBurstLimit: 2 },
       'GET /.well-known/oauth-protected-resource/mcp': {
-        ThrottlingRateLimit: 5,
-        ThrottlingBurstLimit: 10,
+        ThrottlingRateLimit: 1,
+        ThrottlingBurstLimit: 2,
       },
     });
     // Each route exists before the stage that names it (else: route not found).
@@ -919,18 +919,25 @@ describe('HTTP API (T04)', () => {
     expect(stage?.DependsOn).toEqual(expect.arrayContaining(routeIds));
   });
 
-  it('never gives an open route more than the stage, in prod or dev (#209)', () => {
+  it('keeps all open routes together within the stage rate, in prod and dev (#209)', () => {
     for (const stage of ['prod', 'dev'] as const) {
-      for (const key of [...MCP_OPEN_ROUTES, 'POST /mcp/other']) {
-        const limit = openRouteThrottle(stage, key);
-        expect(limit.rate).toBeLessThanOrEqual(STAGE_THROTTLE[stage].rate);
+      const limits = [...MCP_OPEN_ROUTES, 'POST /mcp/other'].map((key) =>
+        openRouteThrottle(stage, key),
+      );
+      for (const limit of limits) {
         expect(limit.burst).toBeLessThanOrEqual(STAGE_THROTTLE[stage].burst);
       }
+      // Each bucket adds to the stage's, so today's four together stay within its rate.
+      const sum = MCP_OPEN_ROUTES.reduce(
+        (total, key) => total + openRouteThrottle(stage, key).rate,
+        0,
+      );
+      expect(sum).toBeLessThanOrEqual(STAGE_THROTTLE[stage].rate);
     }
     expect(openRouteThrottle('prod', 'POST /mcp')).toEqual({ rate: 10, burst: 20 });
-    // Only the routes named get the working limit; a new open route starts small.
+    // Only the routes named get more; GET /mcp (always 405) and a new open route start small.
+    expect(openRouteThrottle('prod', 'GET /mcp')).toEqual({ rate: 2, burst: 4 });
     expect(openRouteThrottle('prod', 'POST /mcp/other')).toEqual({ rate: 2, burst: 4 });
-    expect(openRouteThrottle('prod', 'DELETE /mcp')).toEqual({ rate: 2, burst: 4 });
   });
 
   it('runs Node 22 on ARM64', () => {
