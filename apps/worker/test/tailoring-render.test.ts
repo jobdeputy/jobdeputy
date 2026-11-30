@@ -140,7 +140,6 @@ describe('renderResumePdf', { timeout: 20_000 }, () => {
   });
 });
 
-// #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
 // #166: what an ATS reads back from each file: the standard section headings, in order, and
 // every date in one format, whatever format the résumé wrote them in.
 describe('both files for an ATS (#166)', { timeout: 20_000 }, () => {
@@ -162,11 +161,13 @@ describe('both files for an ATS (#166)', { timeout: 20_000 }, () => {
     it(`${kind}: standard headings in order, and dates in one format`, async () => {
       const read = await extractDocumentText(new Uint8Array(await render(mixed)), kind);
       const text = words(read.text);
+      // Each heading as its own line (the PDF shows it in capitals), never a word in the body.
+      const lines = read.text.split('\n').map((line) => words(line).toLowerCase());
       const headings = Object.values(RESUME_HEADINGS).filter((h) =>
-        new RegExp(`\\b${h}\\b`, 'i').test(text),
+        lines.includes(h.toLowerCase()),
       );
-      // In the template's order (the PDF shows them in capitals).
-      const at = headings.map((h) => text.toLowerCase().indexOf(h.toLowerCase()));
+      // In the template's order.
+      const at = headings.map((h) => lines.indexOf(h.toLowerCase()));
       expect(at).toEqual([...at].sort((a, b) => a - b));
       expect(headings).toEqual(expect.arrayContaining(['Skills', 'Experience', 'Education']));
       expect(text).toContain('Mar 2021 – Present');
@@ -175,6 +176,7 @@ describe('both files for an ATS (#166)', { timeout: 20_000 }, () => {
   }
 });
 
+// #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
 describe('renderResumeDocx', { timeout: 20_000 }, () => {
   it('is a DOCX whose text reads every line in order', async () => {
     const docx = await renderResumeDocx(resume);

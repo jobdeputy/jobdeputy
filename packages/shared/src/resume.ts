@@ -127,7 +127,6 @@ export type ResumeBlock =
 /** The name a résumé shows when it has no usable one (neither the résumé's nor the profile's). */
 export const FALLBACK_RESUME_NAME = 'Résumé';
 
-/** The section headings, in order; ATSs look for these words. */
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
 
 /** Each month's English names (full, short, and "Sept") to its number, 1–12. */
@@ -155,17 +154,25 @@ const MONTH_NUMBERS = new Map<string, number>(
  * #166: a date as every file shows it: `Mon YYYY`, the year alone when that is all it says, and
  * `Present` for now. Only what it reads without doubt is reformatted (`03/2021`, `2021-03`,
  * `March 2021`, `Mar. 2021`, `Sept 2021`, `Current`); anything else stays as written, so a date
- * never changes meaning.
+ * never changes meaning (`2011-12`, an academic year, is kept: the year-first form is ISO's alone,
+ * `YYYY-MM` with a zero before a single-digit month).
  */
 export function displayDate(value: string | undefined): string | undefined {
-  const date = value?.trim();
+  // What a file can hold, without zero-width marks text extraction leaves.
+  const date =
+    value === undefined
+      ? value
+      : printable(value)
+          .replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
+          .trim();
   if (!date) return date;
   if (/^(present|current|now|today|to date|ongoing)$/i.test(date)) return 'Present';
   const monthYear = (month: number, year: string) =>
     month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${year}` : date;
   let m = /^(\d{1,2})\s*[/.-]\s*(\d{4})$/.exec(date);
   if (m) return monthYear(Number(m[1]), m[2] as string);
-  m = /^(\d{4})\s*[/.-]\s*(\d{1,2})$/.exec(date);
+  // ISO's `2021-03` only: `2011-12` or `2010/11` is as likely an academic or fiscal year.
+  m = /^(\d{4})-(0[1-9])$/.exec(date);
   if (m) return monthYear(Number(m[2]), m[1] as string);
   m = /^([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(date);
   if (m) {
@@ -175,6 +182,7 @@ export function displayDate(value: string | undefined): string | undefined {
   return date;
 }
 
+/** The section headings, in order; ATSs look for these words. */
 export const RESUME_HEADINGS = {
   summary: 'Summary',
   skills: 'Skills',
@@ -281,7 +289,7 @@ export function resumeBlocks(resume: StructuredResume): ResumeBlock[] {
     RESUME_HEADINGS.certifications,
     resume.certifications.map((x) => ({
       kind: 'paragraph',
-      text: joined(', ', x.name, x.issuer, x.date),
+      text: joined(', ', x.name, x.issuer, displayDate(x.date)),
     })),
   );
   section(

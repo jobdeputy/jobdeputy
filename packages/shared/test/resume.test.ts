@@ -162,7 +162,7 @@ describe('displayDate (#166)', () => {
         '03/2021',
         '3/2021',
         '2021-03',
-        '2021/3',
+        '03/2021\u200b',
         'March 2021',
         'Mar. 2021',
         'mar 2021',
@@ -191,7 +191,17 @@ describe('displayDate (#166)', () => {
   });
 
   it('leaves anything else as written, so no date changes meaning', () => {
-    for (const date of ['13/2021', 'Spring 2021', 'Q3 2021', '12 March 2021', 'Marzo 2021']) {
+    for (const date of [
+      '13/2021',
+      'Spring 2021',
+      'Q3 2021',
+      '12 March 2021',
+      'Marzo 2021',
+      // An academic or fiscal year, never a month.
+      '2011-12',
+      '2010-11',
+      '2021/3',
+    ]) {
       expect(displayDate(date)).toBe(date);
     }
     expect(displayDate(undefined)).toBeUndefined();
