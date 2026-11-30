@@ -32,6 +32,7 @@ What is deployed today, per cell. Every table is DynamoDB on-demand (`PAY_PER_RE
 | `<stack>-audit` | `userId` (S) | `auditId` (S) | — | `ttl` (1 year) | prod only | dev: deleted; prod: kept | T06b |
 | `<stack>-usage` | `userId` (S) | `sk` (S) | — | `ttl` (`DAY#` items only: 7 days) | prod only | dev: deleted; prod: kept | T06c |
 | `<stack>-jobs` | `userId` (S) | `jobId` (S) | — | `ttl` (T08c: hidden jobs, and closed ones the user never acted on) | prod only | dev: deleted; prod: kept | T07b, `ttl` T08c; GSI `applied` (#52, [0016](decisions/0016-applications-are-job-stages.md)): `userId` + `appliedAt`, sparse, keys only |
+| `<stack>-reports` | `userId` (S) | `reportId` (S) | — | `ttl` (180 days) | prod only | dev: deleted; prod: kept | #164 ([0024](decisions/0024-reports-in-their-own-table.md)) |
 | `<stack>-ai-keys` | `userId` (S) | `provider` (S) | `NEW_IMAGE` → Pipe (inserts and updates with `status = checking`; sends `userId` and `provider`) → queue | — | prod only | dev: deleted; prod: kept | T08b2 |
 | `<stack>-ping-jobs` | `id` (S) | — | `NEW_IMAGE` → Pipe → queue | `ttl` (1 day) | — | **dev stacks only** (deleted with the stack) | T04 |
 | `<stack>-idempotency` | `id` (S) | — | — | `expiration` | — | **dev stacks only** (used by the ping worker only) | T04 |
@@ -238,7 +239,7 @@ Key: `userId`, `auditId` (ULID, so entries are ordered by time). Written in the 
 
 `name`: every change to the user's data (T06d), written in the same transaction as the change; a failed change writes none:
 
-- by the user: `profile.saved`, `profile.skillAdded`, `applicant.saved`, `voluntary.saved` (#53: no values, only the new version), `search.saved`, `role.created`, `role.updated`, `role.deleted`, `document.upload_started`, `document.renamed`, `document.default_changed`, `document.deleted`, `crawl.requested`, `crawl_limit.changed`;
+- by the user: `profile.saved`, `profile.skillAdded`, `applicant.saved`, `voluntary.saved` (#53: no values, only the new version), `search.saved`, `role.created`, `role.updated`, `role.deleted`, `document.upload_started`, `document.renamed`, `document.default_changed`, `document.deleted`, `crawl.requested`, `crawl_limit.changed`, `report.sent` (#164: no words, only its ID);
 - by the system: `document.ready`, `document.rejected`, `document.failed`, `crawl.succeeded`, `crawl.failed`;
 - not recorded: account deletion (it erases the history too) and internal steps (a document starting processing, a crawl attempt starting).
 
@@ -390,6 +391,12 @@ Key: `userId`, `provider` (`openai`, `anthropic`; `stub` in dev stacks only, for
 
 Audit entries: `ai_key.saved`, `ai_key.check_requested`, `ai_key.checked` (system), `ai_key.deleted`, `ai_settings.changed`. None holds the key or its last 4 characters.
 
+## 17. `reports`: a person's reports of a problem (#164, [0024](decisions/0024-reports-in-their-own-table.md))
+
+Key: `userId`, `reportId` (ULID). `type` (`report`), `description` (≤ 2,000), `path` (the page's path: printable ASCII, no query or fragment), `appVersion?`, `userAgent?`, `requestIds L` (≤ 5, the last API calls'), `errors L` (≤ 5, ≤ 300 each: message and first frame), `client` (`web` or `extension`, the token's), `createdAt`, `ttl` (180 days), `schemaVersion`. Never form answers, résumé text, or the email. Deleted with the account. Audit entry: `report.sent` (its ID only).
+
+The day's count is in the same table, `reportId = DAY#<yyyy-mm-dd>`: `type` (`report_day`), `count` (at most 5), `ttl` (7 days), so the reports API's role never touches `usage`.
+
 ## 14–15. Infrastructure
 
 - `ping-jobs` (key `id`): `userId` (owner; only the owner can read it), `status`, `attempts`, `sideEffectCount`, `deliveries` (every queue delivery, including duplicates), `fail?` (dev-only test flag), `error?`, `ttl` (1 day). **Dev stacks only** (T04 test scaffolding): it holds a user ID outside the user tables, so account deletion does not reach it; in dev only test users exist, and items expire after a day.
@@ -465,3 +472,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-11-29 | Audit `job.stage_changed` `client` may be `mcp`: an assistant moved the job, on the person's confirmation (`set_application_stage`) | #122 |
 | 2026-11-29 | Audit `crawl.requested` detail gains `client` (`web` or `mcp`): an assistant started the search, on the person's confirmation (`find_jobs`) | #122 |
 | 2026-11-29 | Audit `tailoring.requested` detail gains `client` (`web` or `mcp`): an assistant asked for the version, on the person's confirmation (`start_tailoring`) | #122 |
+| 2026-11-29 | New table `reports` (a report of a problem, 180-day `ttl`, and the day's count `DAY#<date>`, [0024](decisions/0024-reports-in-their-own-table.md)); audit `report.sent` | #164 |

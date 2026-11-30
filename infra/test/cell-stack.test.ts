@@ -8,6 +8,7 @@ import {
   extensionRedirectUrl,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
+import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
@@ -568,6 +569,45 @@ describe('least privilege (T04)', () => {
     ]);
   });
 
+  it('lets the reports API put only a report in its own table, count it, audit it, and alert (#164, 0024)', () => {
+    expect([...new Set(actionsFor('ReportsApi'))].sort()).toEqual([
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'sns:Publish',
+    ]);
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('ReportsApi'))
+      .flatMap(
+        ([, policy]) => policy.Properties.PolicyDocument.Statement as Record<string, unknown>[],
+      );
+    const puts = statements.filter((st) =>
+      [st.Action].flat().some((a) => a === 'dynamodb:PutItem'),
+    );
+    // Reports (its own table: it can write no profile or deletion record), its own attributes;
+    // audit, its entry. Users is only read (the deletion record).
+    const onReports = puts.find((st) => JSON.stringify(st.Resource).includes('ReportsTable'));
+    expect(onReports?.Condition).toEqual({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_ATTRIBUTES] },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
+    expect(
+      puts.map((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/)?.[1]).sort(),
+    ).toEqual(['Audit', 'Reports']);
+    // Its one update: the day's count, in its own table (never usage, never an allowance).
+    const updates = statements.filter((st) => [st.Action].flat().includes('dynamodb:UpdateItem'));
+    expect(updates).toHaveLength(1);
+    expect(JSON.stringify(updates[0]?.Resource)).toContain('ReportsTable');
+    expect(updates[0]?.Condition).toEqual({
+      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...REPORT_DAY_ATTRIBUTES] },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
+    expect(JSON.stringify(statements)).not.toContain('UsageTable');
+    // Its one topic: the cell's alarm topic (the alert email).
+    const publish = statements.find((st) => [st.Action].flat().includes('sns:Publish'));
+    expect(JSON.stringify(publish?.Resource)).toContain('Alarms');
+  });
+
   it('gives each function only the DynamoDB calls it makes', () => {
     const api = actionsFor('PingApiFn').filter((a) => a.startsWith('dynamodb:'));
     // Ping table: PutItem and GetItem; users: GetItem (the T12 deletion check).
@@ -748,6 +788,8 @@ describe('HTTP API (T04)', () => {
       'POST /me/profile/fill-ins',
       'POST /me/profile/skills',
       'POST /me/questions/answers',
+      // #164: a report of a problem.
+      'POST /me/reports',
       'POST /me/roles',
       'POST /me/tailorings',
       'POST /me/tailorings/{documentId}/edits',

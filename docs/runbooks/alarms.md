@@ -69,6 +69,16 @@ The queue health check exists in shared stacks only: personal and PR stacks have
 3. **Not after a deploy?** Check the AWS Health Dashboard for the Region and the throttling limits (API Gateway, DynamoDB, Cognito).
 4. Add a test that reproduces the error, with the fix, in the same PR.
 
+## A report of a problem wasn't emailed
+
+`ReportAlertNotSentAlarm` (shared stacks): a person sent a report (#164), and it was stored, but its email didn't go. The reports API logged `Report saved, but its alert was not sent` with the report's ID.
+
+1. Find the report: the log line has its `userId` and `reportId`, the `reports` table's two keys.
+2. Read it there, and act on it as on an emailed one.
+3. Why the send failed is the line's `error` (for example the topic's policy, or SNS throttling). Fix that.
+
+This alarm notifies through the same topic, so if the topic itself is broken (its policy, or the topic deleted), this alarm can't email anyone either. The reports are still stored, and the `ReportAlertNotSent` metric shows them in CloudWatch.
+
 ## Test-data reaper failed or found leftovers (dev only)
 
 `…TestDataReaperAlarm…`
