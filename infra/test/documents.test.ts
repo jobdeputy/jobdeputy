@@ -153,6 +153,10 @@ describe('documents (T05c)', () => {
     // #227: neither may list the bucket (every user's file keys), nor read bucket settings.
     for (const role of [api, worker]) {
       expect(actions(role).filter((a) => /^s3:(List|GetBucket|GetObject\*)/.test(a))).toEqual([]);
+      // Nor a broader wildcard that would bring them back (s3:*, s3:Get*, s3:L*): the only
+      // wildcards allowed are CDK's delete and abort helpers.
+      const wild = actions(role).filter((a) => a.startsWith('s3:') && a.includes('*'));
+      expect(wild.filter((a) => !['s3:DeleteObject*', 's3:Abort*'].includes(a))).toEqual([]);
     }
     // #124: on derived files, the API reads and writes only résumés' structured copies.
     const derived = (action: string) =>

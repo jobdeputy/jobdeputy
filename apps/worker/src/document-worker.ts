@@ -145,11 +145,18 @@ export async function handleScanResult(body: unknown, deps: DocumentDeps): Promi
   try {
     bytes = await deps.storage.get(objectKey, eTag);
   } catch (error) {
-    // #227: without list rights, S3 answers a deleted upload with AccessDenied. It is gone only if
-    // its document is gone too; otherwise a real denial, so retry (then the dead-letter alarm).
-    if ((error as Error).name === 'AccessDenied' && !(await deps.repo.get(userId, documentId))) {
-      logger.info('Upload denied and its document gone since the scan', ctx);
-      return 'stale';
+    // #227: without list rights, S3 answers a deleted upload with AccessDenied. While the document
+    // still waits for this file (pending, or processing this very upload) the file must be there,
+    // so it is a real denial: retry, then the dead-letter alarm. Otherwise the upload went with a
+    // deleted document, or this worker removed it (too large, rejected) and this is a repeat.
+    if ((error as Error).name === 'AccessDenied') {
+      const now = await deps.repo.get(userId, documentId);
+      const waiting =
+        now?.status === 'pending' || (now?.status === 'processing' && now.eTag === eTag);
+      if (!waiting) {
+        logger.info('Upload denied and no longer awaited; nothing to do', ctx);
+        return 'stale';
+      }
     }
     throw error;
   }

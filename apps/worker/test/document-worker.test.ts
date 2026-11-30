@@ -221,6 +221,16 @@ describe('document worker', () => {
     gone.deps.repo.get = vi.fn().mockResolvedValueOnce(doc).mockResolvedValue(undefined);
     gone.deps.storage.get = vi.fn(async () => denied());
     await expect(handleScanResult(scan('NO_THREATS_FOUND'), gone.deps)).resolves.toBe('stale');
+    // A repeat of the scan event after the worker itself removed the file and failed the
+    // document (for example too large): nothing to do, no retries into the dead-letter queue.
+    const failed = world(makePdf([['x']]));
+    const before = failed.doc();
+    failed.deps.repo.get = vi
+      .fn()
+      .mockResolvedValueOnce(before)
+      .mockResolvedValue({ ...before, status: 'failed' });
+    failed.deps.storage.get = vi.fn(async () => denied());
+    await expect(handleScanResult(scan('NO_THREATS_FOUND'), failed.deps)).resolves.toBe('stale');
   });
 
   it('rejects malformed messages', async () => {
