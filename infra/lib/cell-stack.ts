@@ -129,14 +129,22 @@ export const STAGE_THROTTLE: Record<'prod' | 'dev', Throttle> = {
 
 /**
  * #209: the limit of a route open without a token (the MCP server's, which checks its own). Each
- * has its own bucket, so someone without an account never takes the signed-in routes' share.
- * POST /mcp carries the assistants' calls; the others (GET and DELETE answer 405 on this stateless
- * server, and the metadata is one small read per connect) get a small one. In prod all four
- * together stay well under the stage's limit (dev's POST matches the stage's, for the tests).
+ * has its own bucket, apart from the stage's: a flood on one stays on that route (load-tested).
+ * Requests the stage refuses before any route (no or a bad token, unknown paths, preflights) never
+ * used the stage's bucket either. The routes an assistant needs to connect and work (POST and GET
+ * /mcp, and the metadata it reads on every connect and on every expired token) get a working
+ * limit; anything else open, today DELETE /mcp (a session end, 405 on this stateless server), gets
+ * a small one.
  */
 export function openRouteThrottle(stage: 'prod' | 'dev', routeKey: string): Throttle {
-  if (routeKey.startsWith('POST '))
+  const working = [
+    `POST ${MCP_PATH}`,
+    `GET ${MCP_PATH}`,
+    `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`,
+  ];
+  if (working.includes(routeKey)) {
     return stage === 'prod' ? { rate: 10, burst: 20 } : STAGE_THROTTLE.dev;
+  }
   return { rate: 2, burst: 4 };
 }
 

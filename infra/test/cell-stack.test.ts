@@ -904,11 +904,11 @@ describe('HTTP API (T04)', () => {
     expect(id).toBeDefined();
     expect(stage?.Properties.RouteSettings).toEqual({
       'POST /mcp': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
-      'GET /mcp': { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 4 },
+      'GET /mcp': { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
       'DELETE /mcp': { ThrottlingRateLimit: 2, ThrottlingBurstLimit: 4 },
       'GET /.well-known/oauth-protected-resource/mcp': {
-        ThrottlingRateLimit: 2,
-        ThrottlingBurstLimit: 4,
+        ThrottlingRateLimit: 5,
+        ThrottlingBurstLimit: 10,
       },
     });
     // Each route exists before the stage that names it (else: route not found).
@@ -919,18 +919,18 @@ describe('HTTP API (T04)', () => {
     expect(stage?.DependsOn).toEqual(expect.arrayContaining(routeIds));
   });
 
-  it('keeps the open routes under the stage limit, all four together in prod (#209)', () => {
+  it('never gives an open route more than the stage, in prod or dev (#209)', () => {
     for (const stage of ['prod', 'dev'] as const) {
-      const limits = MCP_OPEN_ROUTES.map((key) => openRouteThrottle(stage, key));
-      for (const limit of limits) {
+      for (const key of [...MCP_OPEN_ROUTES, 'POST /mcp/other']) {
+        const limit = openRouteThrottle(stage, key);
         expect(limit.rate).toBeLessThanOrEqual(STAGE_THROTTLE[stage].rate);
         expect(limit.burst).toBeLessThanOrEqual(STAGE_THROTTLE[stage].burst);
       }
-      if (stage === 'prod') {
-        const sum = limits.reduce((total, limit) => total + limit.rate, 0);
-        expect(sum).toBeLessThanOrEqual(STAGE_THROTTLE.prod.rate / 2);
-      }
     }
+    expect(openRouteThrottle('prod', 'POST /mcp')).toEqual({ rate: 10, burst: 20 });
+    // Only the routes named get the working limit; a new open route starts small.
+    expect(openRouteThrottle('prod', 'POST /mcp/other')).toEqual({ rate: 2, burst: 4 });
+    expect(openRouteThrottle('prod', 'DELETE /mcp')).toEqual({ rate: 2, burst: 4 });
   });
 
   it('runs Node 22 on ARM64', () => {
