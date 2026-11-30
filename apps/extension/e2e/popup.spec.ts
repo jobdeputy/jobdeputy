@@ -70,15 +70,21 @@ test('signed in, it says who and what the deputy can fill in, read from the API'
       });
     });
     const page = await context.newPage();
-    await page.setViewportSize({ width: 340, height: 380 });
+    await page.setViewportSize({ width: 340, height: 600 });
     await page.goto(`chrome-extension://${id}/popup.html`);
     await expect(page.getByText('Signed in as ada@example.com')).toBeVisible();
-    const items = page.getByRole('listitem');
+    const items = page
+      .getByRole('region', { name: 'What your deputy can fill in' })
+      .getByRole('listitem');
     await expect(items).toHaveText([
       /Your details: Ready, 3 of 6 saved/,
       /A résumé to attach: Ready/,
       /Application answers: Not ready yet, 0 of 10 saved/,
     ]);
+    // #54 (0020): where it fills in: Greenhouse always; Lever and Ashby once turned on.
+    const sites = page.getByRole('region', { name: 'Where your deputy fills in' });
+    await expect(sites.getByRole('listitem')).toHaveText([/Greenhouse\s*On/, /Lever/, /Ashby/]);
+    await expect(sites.getByRole('button', { name: 'Turn on Lever' })).toBeVisible();
     expect(seen.sort()).toEqual([
       'Bearer e2e-access /me/applicant',
       'Bearer e2e-access /me/documents',

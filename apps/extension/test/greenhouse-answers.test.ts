@@ -1095,6 +1095,16 @@ describe('answers worded as companies word them (live forms, 2026-11-29)', () =>
     const none = fillData({ person: { ...data.person, preferredName: undefined } });
     expect(value(answerFor(text('question_1', 'Preferred First Name'), none))).toBe('Sam');
     expect(value(answerFor(text('preferred_name', 'Preferred name'), none))).toBe('Sam');
+    // Only a plain "preferred first name": never one to answer only if it differs, or one asking
+    // for a last or full name too (Lever's "preferred first name and last name").
+    for (const label of [
+      'Preferred Name (if applicable)',
+      'Your preferred name:',
+      'What is your preferred first name and last name? If your legal first and last name is your preferred name, you do not need to respond.',
+    ]) {
+      expect(answerFor(text('question_2', label), none), label).toBeNull();
+    }
+    expect(answerFor(text('question_3', 'Preferred first and last name'), data)).toBeNull();
   });
 
   it("legal first and last names are the profile's", () => {

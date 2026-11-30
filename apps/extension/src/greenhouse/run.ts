@@ -28,6 +28,11 @@ export async function runFill(
   send: (request: ContentRequest) => Promise<unknown>,
   /** The `--color-orange` token, for the page's outline. */
   outline = '',
+  /** The filler: Greenhouse's, or another site's (Lever, Ashby), which outlines on its own. */
+  fill: (data: FillData) => Promise<Report> = (data) => {
+    markLeft(form, outline);
+    return fillForm(form, data);
+  },
 ): Promise<Outcome> {
   let answer: FillDataResponse;
   try {
@@ -38,8 +43,7 @@ export async function runFill(
   if (!answer) return { ok: false, reason: 'failed' };
   if (!answer.ok) return { ok: false, reason: answer.reason };
   const data = answer.body;
-  markLeft(form, outline);
-  const report = await fillForm(form, data);
+  const report = await fill(data);
   // Said from what happened on the form, not from what the worker sent.
   const resumeField = report.files.resume;
   return {

@@ -16,7 +16,16 @@ export type Want =
   /** The option to choose: its index, or null when no option (or more than one) fits. */
   | { kind: 'choice'; pick: (options: string[]) => number | null }
   /** A search-as-you-type choice: `term` typed, then the option `pick` names among the results. */
-  | { kind: 'search'; term: string; pick: (options: string[]) => number | null }
+  | {
+      kind: 'search';
+      term: string;
+      pick: (options: string[]) => number | null;
+      /**
+       * A second search when the first lists nothing at all: a place search of countries only
+       * (an Ashby company may ask for one), searched by the person's country.
+       */
+      instead?: { term: string; pick: (options: string[]) => number | null };
+    }
   | { kind: 'file'; file: FileData };
 
 export interface Question {
@@ -42,7 +51,7 @@ function only(options: string[], matches: (option: string) => boolean): number |
 }
 
 const DECLINE =
-  /decline|don'?t wish|do not wish|prefer not|not to (say|answer|disclose|self-identify)|choose not|rather not/;
+  /decline|don'?t wish|do not wish|prefer not|not to (say|answer|disclose|self-identify)|choose not|rather not|(do not|don'?t) want to (answer|say|disclose|share|self-identify)/;
 
 /** Plain "Yes" or "No" (a trailing full stop allowed): never "Yes, with a Blue Card". */
 const yesNo = (answer: boolean) => (options: string[]) =>
@@ -313,6 +322,7 @@ function voluntaryKeyOf(question: Question): keyof VoluntaryAnswers | undefined 
 }
 
 const HISPANIC = /hispanic|latin[oaex]/;
+const NOT_HISPANIC = /\bnot (hispanic|latin[oaex])/;
 
 /**
  * The demographic survey's race, which may be one question with "Hispanic or Latino" among its
@@ -327,7 +337,10 @@ function surveyRaceWant(data: FillData): Want | null {
   return choice((options) => {
     const combined = options.some((option) => HISPANIC.test(norm(option)));
     if (!combined) return raceMatches ? only(options, raceMatches) : null;
-    if (hispanic === 'yes') return only(options, (o) => HISPANIC.test(o) && !DECLINE.test(o));
+    // Not "White (Not Hispanic or Latino)": Lever and Ashby name it in every other race.
+    if (hispanic === 'yes') {
+      return only(options, (o) => HISPANIC.test(o) && !NOT_HISPANIC.test(o) && !DECLINE.test(o));
+    }
     if (hispanic === 'no' && raceMatches) return only(options, raceMatches);
     if (hispanic === 'decline' && race === 'decline') return only(options, (o) => DECLINE.test(o));
     return null;
@@ -349,6 +362,15 @@ function byId(question: Question, data: FillData): Want | null | undefined {
       return textWant(question, person.firstName);
     case 'last_name':
       return textWant(question, person.lastName);
+    // Lever's and Ashby's one box for the name: the first and last names, both saved.
+    case 'full_name':
+      return textWant(
+        question,
+        person.firstName && person.lastName ? `${person.firstName} ${person.lastName}` : undefined,
+      );
+    // Lever's and Ashby's race question, which names Hispanic or Latino among its races.
+    case 'race_survey':
+      return surveyRaceWant(data);
     case 'preferred_name':
       // No preferred name saved: the person goes by their first name.
       return textWant(question, person.preferredName ?? person.firstName);
@@ -377,7 +399,19 @@ function byId(question: Question, data: FillData): Want | null | undefined {
       // Greenhouse's "Location (City)": its place search, by the profile's city.
       const pick = question.kind === 'choice' ? cityPick(person) : null;
       const city = person.location?.city;
-      return pick && city ? { kind: 'search', term: city, pick } : null;
+      const code = person.location?.country;
+      if (!pick || !city) return null;
+      if (!code) return { kind: 'search', term: city, pick };
+      const names = countryNames(code);
+      return {
+        kind: 'search',
+        term: city,
+        pick,
+        instead: {
+          term: countryName(code),
+          pick: (options) => only(options, (option) => names.includes(option)),
+        },
+      };
     }
   }
   const voluntary = voluntaryKeyOf(question);
@@ -451,6 +485,9 @@ function statementPick(auth: { authorized: boolean; needsSponsorship: boolean })
   };
 }
 
+/** Says sponsorship isn't needed: "will not require sponsorship", "without sponsorship". */
+const DENIES_SPONSOR = /\b(not|no|never|without)\b[^.;]{0,30}\bsponsor|n't\b[^.;]{0,30}\bsponsor/;
+
 /** A Yes/No authorization answer, or, when the options are statements, the one that fits. */
 function withStatement(
   want: Want | null,
@@ -460,10 +497,14 @@ function withStatement(
   const plain = want.pick;
   const statement = statementPick(auth);
   // "Yes, no restriction." beside "Yes, but I will need sponsorship…": without sponsorship needed,
-  // only a yes that names none.
-  const leading = leadingPick(auth.authorized, (option) =>
-    auth.authorized && !auth.needsSponsorship ? !/sponsor/.test(option) : true,
-  );
+  // only a yes that names none or says it needs none ("Yes, and I will not require
+  // sponsorship"); with it needed, only the yes that says so.
+  const leading = leadingPick(auth.authorized, (option) => {
+    if (!auth.authorized) return true;
+    const names = /sponsor/.test(option);
+    const denies = DENIES_SPONSOR.test(option);
+    return auth.needsSponsorship ? names && !denies : !names || denies;
+  });
   return choice(
     (options) =>
       plain(options) ?? (options.some(isYesNo) ? null : (leading(options) ?? statement(options))),
@@ -610,11 +651,12 @@ const RULES: {
   },
   {
     asks: /preferred (first )?name|name you('d| would) (prefer|like)|prefer to be called/,
-    want: (q, d) => textWant(q, d.person.preferredName ?? d.person.firstName),
+    want: (q, d, label) => preferredNameWant(q, d, label),
     detail: { field: 'preferredName', read: (answer) => shortText(answer, 100) },
   },
   {
-    asks: /pronoun/,
+    // Pronouns, never "How do you pronounce your name?".
+    asks: /\bpronouns?\b/,
     want: (q, d) => pronounsWant(q, d.applicant?.pronouns),
     detail: { field: 'pronouns', read: (answer) => shortText(answer, 40) },
   },
@@ -676,6 +718,21 @@ const RULES: {
     want: (q, d) => textWant(q, dateText(d.applicant?.earliestStartDate)),
   },
 ];
+
+/**
+ * A preferred name: the one saved, never for a question asking for a last or full name too.
+ * Without one, the first name, only where a form asks plainly for a preferred first name; never
+ * where it says to answer only if it differs ("if applicable", "you do not need to respond").
+ */
+function preferredNameWant(q: Question, d: FillData, label: string): Want | null {
+  if (/\blast name\b|\bfull name\b|\bsurname\b|\bfamily name\b/.test(label)) return null;
+  if (d.person.preferredName) return textWant(q, d.person.preferredName);
+  const onlyIfDifferent =
+    /\bif (applicable|different|any|other than|it differs)|\bneed to respond|\bleave (it |this )?blank|\bif you have one/;
+  return /preferred first name/.test(label) && !onlyIfDifferent.test(label)
+    ? textWant(q, d.person.firstName)
+    : null;
+}
 
 /** #118: a web address the profile keeps (https only, as the API checks). */
 function link(answer: string): string | undefined {

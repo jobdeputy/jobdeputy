@@ -104,6 +104,35 @@ sequenceDiagram
 - Each question is matched to a saved answer by its field ID (the form's own fields, the US self-ID questions) or its label (each company's questions: links, preferred name, pronouns, work authorization and sponsorship for the US or the saved country it names (never when it names only another place, a short name like "UK" or "EU" included; "US" in capitals counts, "us" doesn't; New England or New Jersey aren't Britain or Jersey; "will you need sponsorship?" gets the sponsorship answer even with a "without sponsorship" hint; "authorized … without sponsorship" needs both). A yes or no goes into a text box only when its label is itself a yes/no question, relocation, 18+, how you heard, salary, notice, start date). A choice is made only when exactly one option fits (a plain Yes or No for yes/no questions); otherwise it's left.
 - Only a summary (labels, counts, which résumé) stays in the panel; the answers are gone once the fill ends.
 
+## Lever and Ashby (#54, decision 0020)
+
+After Greenhouse, the filler works on Lever's forms (`jobs.lever.co/<company>/<id>/apply`, and `jobs.eu.lever.co`) and Ashby's (`jobs.ashbyhq.com/<company>/<id>/application`, also in a company site's frame). Each is an **optional host**: the person turns it on in the popup ("Where your deputy fills in": Turn on), and Chrome asks them to allow it. Nothing runs on those hosts before that.
+
+```mermaid
+sequenceDiagram
+  actor U as Person
+  participant P as Popup
+  participant W as Service worker
+  participant C as Content script + panel<br/>(jobs.lever.co / jobs.ashbyhq.com)
+  U->>P: Turn on Lever
+  P->>P: permissions.request(Lever's hosts): Chrome asks the person
+  W->>W: permissions.onAdded: register content-scripts/sites.js<br/>for exactly the hosts granted (scripting.registerContentScripts)
+  U->>C: opens a Lever form (a form already open: reloaded)
+  C-->>U: panel: "Fill this application"
+  U->>C: Fill this application
+  C->>W: fill-data
+  Note over W: the posting from Chrome's address for the sender, as the crawl names it:<br/>companyKey lever:<company> (lever:eu:<company>) or ashby:<company>,<br/>jobId = sha256("ats:<companyKey>:<posting UUID>")[0:32]
+  W-->>C: the answers (as for Greenhouse: the same reads, the company's tailored résumé)
+  C->>C: each question a slot (src/sites/lever.ts, ashby.ts),<br/>answered by the same rules (answerFor)
+  C-->>U: "Filled N fields", "Left for you", outlines
+```
+
+- The sites' content script is never in the manifest (a static script's hosts are granted at install): it's declared with no hosts of its own (`registration: 'runtime'`) and the worker registers it with the granted hosts on start and whenever a grant changes (`src/sites/register.ts`), one change at a time.
+- Lever's form is plain HTML: each `.application-question` is a slot (text, native list, radio buttons, checkboxes, the résumé, the place search: typed, then the one listed place that is the person's city, pressed). Ashby's is React: each `[data-field-path]` entry (the form and, beside it, the self-ID survey) is a slot (text, Yes and No buttons, radio groups, checkbox groups, the place search, a date). Lever's and Ashby's own fields are known by name or path (`full_name`: the first and last names; `race_survey`: a race list naming Hispanic or Latino with each race; the US self-ID questions); every other question by its label, as on Greenhouse.
+- An Ashby place search that lists only countries (a company may ask for one) lists nothing for a city: then the person's country is searched, and chosen only when it's listed as it is.
+- The same rules as Greenhouse's filler: never submits, never changes what the person answered, never guesses (one matching option or none), several answers and consents left for the person.
+- Lever's page after a submit (`/<company>/<id>/thanks`) offers "Mark as applied?" as Greenhouse's does. Not yet: Auto apply for Lever and Ashby jobs, AI drafts and "Save N new answers" on their forms.
+
 ## AI drafts of a form's open questions (#160)
 
 After a fill, the panel offers **Draft N answers with AI** while the form has open long answers (text areas `draftable` allows: no rule, profile field or saved answer covers them; never legal, consent, self-ID, security-code or factual questions such as referrals, visas, pay, dates or how they heard). One click is one AI run (the person's AI setting chooses the model).

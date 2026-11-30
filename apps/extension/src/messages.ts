@@ -10,7 +10,7 @@ import { ANSWER_MAX, cleanQuestion, QUESTION_MAX } from '@jobdeputy/shared/quest
 import type { ApiResult } from './api.ts';
 import type { AuthStatus, SignInOutcome } from './auth/session.ts';
 import type { FillData } from './fill/data.ts';
-import { greenhouseConfirmation, greenhousePosting, type Posting } from './fill/posting.ts';
+import { confirmationOf, type Posting, postingOf } from './fill/posting.ts';
 import { MAX_NEW_ANSWERS, type NewAnswer, type NewDetail } from './greenhouse/new-answers.ts';
 import type { Readiness } from './readiness.ts';
 
@@ -310,7 +310,8 @@ export function fromSite(
 }
 
 /**
- * The Greenhouse posting a content script runs on, or null: not ours, not a tab, not a form.
+ * The posting a content script runs on (a Greenhouse, Lever or Ashby form), or null: not ours,
+ * not a tab, not a form.
  * Both addresses come from Chrome, never from the message. In the top frame it's the tab's
  * address, which follows the board's in-page navigation (`sender.url` stays the one the page
  * loaded at); the host permission for the forms lets the worker see it. In a frame (a company
@@ -328,11 +329,11 @@ export function contentPosting(
   if (sender.id !== extensionId || !sender.tab) return null;
   // The top frame's own sender.url may be a job it navigated away from: without the tab's
   // address, nothing.
-  return greenhousePosting(sender.frameId === 0 ? sender.tab.url : sender.url);
+  return postingOf(sender.frameId === 0 ? sender.tab.url : sender.url);
 }
 
 /**
- * #54 PR D: the posting a Greenhouse confirmation page confirms, or null. The tab's own address
+ * #54 PR D: the posting a confirmation page confirms (Greenhouse's or Lever's), or null. The tab's own address
  * in its top frame only (Chrome sets it; the forms' host permission lets the worker see it).
  */
 export function confirmationPosting(
@@ -344,5 +345,5 @@ export function confirmationPosting(
   extensionId: string,
 ): Posting | null {
   if (sender.id !== extensionId || !sender.tab || sender.frameId !== 0) return null;
-  return greenhouseConfirmation(sender.tab.url);
+  return confirmationOf(sender.tab.url);
 }

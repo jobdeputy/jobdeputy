@@ -29,6 +29,7 @@ import { readReadiness } from '../src/readiness.ts';
 import { readApplication, recordApplication } from '../src/record.ts';
 import { readSettings } from '../src/settings.ts';
 import { siteOrigins } from '../src/site.ts';
+import { chromeRegistry, syncSiteScripts } from '../src/sites/register.ts';
 
 /**
  * #54 (decision 0020): the service worker owns sign-in and every token. The popup asks it through
@@ -48,6 +49,22 @@ export default defineBackground(() => {
   badge();
   browser.runtime.onStartup.addListener(badge);
   browser.runtime.onInstalled.addListener(badge);
+  // #54 (decision 0020): the job sites the person turned on (Lever, Ashby), each an optional
+  // host: their content script is registered for exactly the hosts granted, again on each change.
+  // One at a time, so two changes never register it twice.
+  if (browser.scripting) {
+    const registry = chromeRegistry({
+      permissions: browser.permissions,
+      scripting: browser.scripting,
+    });
+    let syncing: Promise<unknown> = Promise.resolve();
+    const sync = () => {
+      syncing = syncing.then(() => syncSiteScripts(registry)).catch(() => undefined);
+    };
+    sync();
+    browser.permissions.onAdded.addListener(sync);
+    browser.permissions.onRemoved.addListener(sync);
+  }
   const settings = readSettings(import.meta.env);
   const auth = settings
     ? createAuth({

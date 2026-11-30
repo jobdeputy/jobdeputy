@@ -233,3 +233,46 @@ describe('Popup (#54)', () => {
     await screen.findByRole('button', { name: 'Continue as ada@example.com' });
   });
 });
+
+describe('Popup: where the deputy fills in (#54, decision 0020)', () => {
+  const signedIn: Status = { state: 'signed-in', email: 'sam@example.com', signingIn: false };
+
+  it('lists Greenhouse as on, and turns Lever on through Chrome on the click', async () => {
+    const { send } = worker({ status: signedIn, readiness: ready });
+    const granted = new Set<string>(['ashby']);
+    const sites = {
+      isOn: vi.fn(async (site: string) => granted.has(site)),
+      turnOn: vi.fn(async (site: string) => {
+        granted.add(site);
+        return true;
+      }),
+    };
+    render(<Popup version="0.1.0" send={send} sites={sites} />);
+    const list = within(await screen.findByRole('region', { name: 'Where your deputy fills in' }));
+    expect(list.getByText('Greenhouse')).toBeTruthy();
+    const turnOn = await list.findByRole('button', { name: 'Turn on Lever' });
+    // Ashby is on already: no button for it.
+    expect(list.queryByRole('button', { name: 'Turn on Ashby' })).toBeNull();
+    fireEvent.click(turnOn);
+    await waitFor(() => expect(list.queryByRole('button', { name: 'Turn on Lever' })).toBeNull());
+    expect(sites.turnOn).toHaveBeenCalledWith('lever');
+  });
+
+  it('says so when Chrome is not allowed to reach the site', async () => {
+    const { send } = worker({ status: signedIn, readiness: ready });
+    const sites = { isOn: async () => false, turnOn: async () => false };
+    render(<Popup version="0.1.0" send={send} sites={sites} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn on Ashby' }));
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Not turned on: Chrome wasn’t allowed to reach Ashby.',
+    );
+  });
+
+  it('shows no sites while signed out', async () => {
+    const { send } = worker({ status: signedOut });
+    const sites = { isOn: async () => false, turnOn: async () => false };
+    render(<Popup version="0.1.0" send={send} sites={sites} />);
+    await screen.findByRole('button', { name: 'Sign in' });
+    expect(screen.queryByRole('region', { name: 'Where your deputy fills in' })).toBeNull();
+  });
+});

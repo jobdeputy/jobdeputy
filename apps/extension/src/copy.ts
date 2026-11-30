@@ -30,6 +30,18 @@ export const copy = {
     signedInAs: 'Signed in as {email}',
     signedIn: 'Signed in',
     signOut: 'Sign out',
+    /** #54 (decision 0020): the job sites the deputy fills on; Greenhouse's is always on. */
+    sites: {
+      heading: 'Where your deputy fills in',
+      greenhouse: 'Greenhouse',
+      lever: 'Lever',
+      ashby: 'Ashby',
+      on: 'On',
+      turnOn: 'Turn on',
+      turnOnLabel: 'Turn on {site}',
+      note: 'Chrome asks you to allow each site. Reload a form that’s already open.',
+      refused: 'Not turned on: Chrome wasn’t allowed to reach {site}.',
+    },
     ready: {
       heading: 'What your deputy can fill in',
       checking: 'Checking your details…',
