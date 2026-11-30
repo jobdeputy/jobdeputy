@@ -30,6 +30,8 @@ export default defineConfig({
     // Kept only for a failed test; without its screenshots, which made every test's recording
     // large enough to fill CI's disk (the DOM snapshots still show each step).
     trace: { mode: 'retain-on-failure', screenshots: false },
+    // #217: one zone wherever it runs (CI's is UTC), so a time on a screen reads the same.
+    timezoneId: 'UTC',
   },
   projects: [
     { name: 'desktop-chrome', use: { ...devices['Desktop Chrome'] } },

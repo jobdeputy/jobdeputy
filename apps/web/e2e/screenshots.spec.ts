@@ -1,5 +1,5 @@
 import { join } from 'node:path';
-import { test } from '@playwright/test';
+import { type Page, test } from '@playwright/test';
 import { SCREENS, showScreen } from './screens.ts';
 import { SCREENSHOTS_DIR } from './screenshots-dir.ts';
 
@@ -20,7 +20,18 @@ for (const screen of SCREENS) {
       .locator('[data-slot="sheet-content"]')
       .evaluateAll((all) => Math.max(0, ...all.map((each) => each.scrollHeight)));
     const size = page.viewportSize();
-    if (size && sheet > size.height) await page.setViewportSize({ ...size, height: sheet });
+    if (size && sheet > size.height) {
+      // #217: an open menu places itself again for the taller window; shot before that, it
+      // showed above its button one run and below it the next. So: the page's own resize event
+      // first, then its place read until three reads 100 ms apart agree.
+      await page.evaluate(() => {
+        (window as { resized?: Promise<void> }).resized = new Promise<void>((done) =>
+          window.addEventListener('resize', () => done(), { once: true }),
+        );
+      });
+      await page.setViewportSize({ ...size, height: sheet });
+      await menusSettled(page);
+    }
     await page.screenshot({
       path: join(SCREENSHOTS_DIR, `${screen.name}--${testInfo.project.name}.png`),
       fullPage: true,
@@ -46,3 +57,32 @@ test.describe('without JavaScript', () => {
     });
   });
 });
+
+/**
+ * Once the page has handled its resize (its own event, kept as `window.resized`), each open menu or popover's
+ * place, read until three reads 100 ms apart agree. Either not done within 10 s fails the test:
+ * a moving shot is no proof.
+ */
+async function menusSettled(page: Page) {
+  const limit = (what: string) =>
+    new Promise<never>((_, fail) => setTimeout(() => fail(new Error(what)), 10_000));
+  await Promise.race([
+    page.evaluate(() => (window as { resized?: Promise<void> }).resized),
+    limit('The page never had a resize event after the window grew.'),
+  ]);
+  const places = () =>
+    page
+      .locator('[data-radix-popper-content-wrapper]')
+      .evaluateAll((all) => all.map((each) => JSON.stringify(each.getBoundingClientRect())).join());
+  let was = await places();
+  let same = 0;
+  for (let read = 0; read < 100; read++) {
+    await new Promise((done) => setTimeout(done, 100));
+    const now = await places();
+    same = now === was ? same + 1 : 0;
+    // Three reads in a row agree (this one, and the two before it).
+    if (same === 2) return;
+    was = now;
+  }
+  throw new Error('An open menu was still moving 10 s after the window grew.');
+}
