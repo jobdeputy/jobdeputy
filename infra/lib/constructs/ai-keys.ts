@@ -35,7 +35,8 @@ export const ENCRYPTION_CONTEXT_KEYS = ['userId', 'provider'];
  * T08b2 (decision 0009): the user's own AI keys.
  * - `AiApi`: `/me/ai-keys` and `/me/ai-settings`; the only function that may encrypt.
  * - ai-keys (status `checking`) → stream → Pipe → queue → `KeyCheckWorker`, which may
- *   decrypt; so may the T08d relevance worker (grantDecrypt), and no other function.
+ *   decrypt; so may the T08d relevance worker and the #51 tailoring worker (grantDecrypt), and
+ *   no other function.
  * The KMS key comes from the cell's keys stack (its ARN in SSM), shared by personal and
  * PR stacks in dev.
  */
