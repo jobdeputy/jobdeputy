@@ -165,10 +165,10 @@ settings:
 overrides:
   '@modelcontextprotocol/sdk': 1.32.0
   body-parser: 2.4.0
-  hono@>=4.0.0 <4.13.16: ^4.13.16
-  '@hono/node-server@>=2.0.0 <2.1.6': ^2.1.6
-  fast-uri@>=3.0.0 <3.1.9: ^3.1.9
-  ip-address@>=10.0.0 <10.7.4: ^10.7.4
+  hono@>=4.0.0 <4.13.16: 4.13.16
+  '@hono/node-server@>=2.0.0 <2.1.6': 2.1.6
+  fast-uri@>=3.0.0 <3.1.9: 3.1.9
+  ip-address@>=10.0.0 <10.7.4: 10.7.4
 
 importers:
 
@@ -1228,7 +1228,7 @@ packages:
     resolution: {integrity: sha512-p/KH9MnfNcsm3sR6x4lNgm5j+QN4Et8srKredl9DZfXiyZ1UQ3aQ2YVpFLbqktYN5JI+DB+VZFKM2PqE5hLKjQ==}
     engines: {node: '>=20'}
     peerDependencies:
-      hono: ^4.13.16
+      hono: 4.13.16
 
   '@jridgewell/gen-mapping@0.3.13':
     resolution: {integrity: sha512-2kkt/7niJ6MgEPxF0bYdQ6etZaA+fQvDcLKckhy1yIQOzaoKjBBjSj63/aLVjYE3qhRt5dvM+uUyfCg6UKCBbA==}
