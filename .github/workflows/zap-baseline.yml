@@ -1,0 +1,51 @@
+name: ZAP baseline
+
+# #167: an OWASP ZAP baseline scan of the dev site, started by hand (Actions → ZAP baseline →
+# Run workflow). The baseline spiders the site for a minute and only reads what comes back
+# (passive rules: headers, cookies, CSP, information leaks); it sends no attacks, so it is safe
+# against the shared dev stage. The HTML and JSON reports are uploaded as an artifact; findings
+# go into docs/security.md by hand. No AWS access and no secrets.
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: What to scan (dev only)
+        type: choice
+        options:
+          - https://dev.jobdeputy.com/
+        default: https://dev.jobdeputy.com/
+
+permissions:
+  contents: read
+
+jobs:
+  scan:
+    name: ZAP baseline (dev)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Scan
+        # ZAP 2.17.0 by digest (2.17.1 is under two weeks old: docs/runbooks/alarms.md, dependencies).
+        # -I: warnings don't fail the run; the report is read either way. The image's user (zap)
+        # writes the reports into the mounted folder.
+        env:
+          TARGET: ${{ inputs.target }}
+        run: |
+          mkdir -p reports && chmod 777 reports
+          docker run --rm -v "$PWD/reports:/zap/wrk:rw" \
+            ghcr.io/zaproxy/zaproxy@sha256:9624669db72f54d86c4b46a7064518bd9bf79d8c61a4c31befa9923489f328af \
+            zap-baseline.py -t "$TARGET" -m 1 -I -r report.html -J report.json
+      - name: Summary
+        if: always()
+        run: |
+          if [ -f reports/report.json ]; then
+            jq -r '.site[].alerts[] | "\(.riskdesc)\t\(.name)\t\(.count) instance(s)"' reports/report.json \
+              | sort -r | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: zap-baseline
+          path: reports/
+          retention-days: 30
