@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { printable, RESUME_HEADINGS, resumeBlocks, type StructuredResume } from '../src/resume.js';
+import {
+  displayDate,
+  printable,
+  RESUME_HEADINGS,
+  resumeBlocks,
+  type StructuredResume,
+} from '../src/resume.js';
 import { cutAtWord } from '../src/text.js';
 
 const full: StructuredResume = {
@@ -146,5 +152,59 @@ describe('cutAtWord', () => {
     expect(cutAtWord('one two three four', 15)).toBe('one two three');
     expect(cutAtWord('abcdefghijklmnop', 5)).toBe('abcde');
     expect(cutAtWord('abcd😀efgh', 5)).toBe('abcd');
+  });
+});
+
+describe('displayDate (#166)', () => {
+  it('shows every date it reads without doubt as Mon YYYY, the year alone, or Present', () => {
+    expect(
+      [
+        '03/2021',
+        '3/2021',
+        '2021-03',
+        '2021/3',
+        'March 2021',
+        'Mar. 2021',
+        'mar 2021',
+        'Sept 2021',
+        'September, 2021',
+        '2019',
+        'Present',
+        'current',
+        'Now',
+      ].map(displayDate),
+    ).toEqual([
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Mar 2021',
+      'Sep 2021',
+      'Sep 2021',
+      '2019',
+      'Present',
+      'Present',
+      'Present',
+    ]);
+  });
+
+  it('leaves anything else as written, so no date changes meaning', () => {
+    for (const date of ['13/2021', 'Spring 2021', 'Q3 2021', '12 March 2021', 'Marzo 2021']) {
+      expect(displayDate(date)).toBe(date);
+    }
+    expect(displayDate(undefined)).toBeUndefined();
+    expect(displayDate('  ')).toBe('');
+  });
+
+  it('is how resumeBlocks shows an entry’s dates', () => {
+    const blocks = resumeBlocks({
+      ...full,
+      experience: [{ ...full.experience[0], start: '03/2021', end: 'current' }],
+    } as StructuredResume);
+    expect(blocks.some((b) => b.kind === 'meta' && b.text.includes('Mar 2021 – Present'))).toBe(
+      true,
+    );
   });
 });

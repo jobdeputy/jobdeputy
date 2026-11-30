@@ -128,6 +128,53 @@ export type ResumeBlock =
 export const FALLBACK_RESUME_NAME = 'Résumé';
 
 /** The section headings, in order; ATSs look for these words. */
+const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+/** Each month's English names (full, short, and "Sept") to its number, 1–12. */
+const MONTH_NUMBERS = new Map<string, number>(
+  [
+    'january',
+    'february',
+    'march',
+    'april',
+    'may',
+    'june',
+    'july',
+    'august',
+    'september',
+    'october',
+    'november',
+    'december',
+  ].flatMap((full, i) => [
+    [full, i + 1],
+    [full.slice(0, 3), i + 1],
+  ]),
+).set('sept', 9);
+
+/**
+ * #166: a date as every file shows it: `Mon YYYY`, the year alone when that is all it says, and
+ * `Present` for now. Only what it reads without doubt is reformatted (`03/2021`, `2021-03`,
+ * `March 2021`, `Mar. 2021`, `Sept 2021`, `Current`); anything else stays as written, so a date
+ * never changes meaning.
+ */
+export function displayDate(value: string | undefined): string | undefined {
+  const date = value?.trim();
+  if (!date) return date;
+  if (/^(present|current|now|today|to date|ongoing)$/i.test(date)) return 'Present';
+  const monthYear = (month: number, year: string) =>
+    month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${year}` : date;
+  let m = /^(\d{1,2})\s*[/.-]\s*(\d{4})$/.exec(date);
+  if (m) return monthYear(Number(m[1]), m[2] as string);
+  m = /^(\d{4})\s*[/.-]\s*(\d{1,2})$/.exec(date);
+  if (m) return monthYear(Number(m[2]), m[1] as string);
+  m = /^([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(date);
+  if (m) {
+    const month = MONTH_NUMBERS.get((m[1] as string).toLowerCase());
+    return month ? monthYear(month, m[2] as string) : date;
+  }
+  return date;
+}
+
 export const RESUME_HEADINGS = {
   summary: 'Summary',
   skills: 'Skills',
@@ -183,7 +230,9 @@ export function resumeBlocks(resume: StructuredResume): ResumeBlock[] {
     const kept = body.filter((b) => (b.kind === 'skills' ? b.items : b.text) !== '');
     if (kept.length > 0) blocks.push({ kind: 'heading', text: heading }, ...kept);
   };
-  const dates = (start?: string, end?: string) => joined(' – ', start, end);
+  // #166: one date format in every file (an ATS reads them best that way).
+  const dates = (start?: string, end?: string) =>
+    joined(' – ', displayDate(start), displayDate(end));
   const meta = (...values: (string | undefined)[]): ResumeBlock[] => {
     const text = joined(' | ', ...values);
     return text ? [{ kind: 'meta', text }] : [];

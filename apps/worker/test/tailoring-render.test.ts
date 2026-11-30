@@ -2,6 +2,7 @@ import { inflateSync } from 'node:zlib';
 import {
   type CoverLetter,
   letterBlocks,
+  RESUME_HEADINGS,
   resumeBlocks,
   type StructuredResume,
 } from '@jobdeputy/shared';
@@ -140,6 +141,40 @@ describe('renderResumePdf', { timeout: 20_000 }, () => {
 });
 
 // #144: as above (rendering, then reading back), well past 5 s under a full parallel run.
+// #166: what an ATS reads back from each file: the standard section headings, in order, and
+// every date in one format, whatever format the résumé wrote them in.
+describe('both files for an ATS (#166)', { timeout: 20_000 }, () => {
+  const mixed: StructuredResume = {
+    ...resume,
+    experience: [
+      {
+        ...(resume.experience[0] as StructuredResume['experience'][number]),
+        start: '03/2021',
+        end: 'current',
+      },
+      ...resume.experience.slice(1),
+    ],
+  };
+  for (const [kind, render] of [
+    ['pdf', renderResumePdf],
+    ['docx', renderResumeDocx],
+  ] as const) {
+    it(`${kind}: standard headings in order, and dates in one format`, async () => {
+      const read = await extractDocumentText(new Uint8Array(await render(mixed)), kind);
+      const text = words(read.text);
+      const headings = Object.values(RESUME_HEADINGS).filter((h) =>
+        new RegExp(`\\b${h}\\b`, 'i').test(text),
+      );
+      // In the template's order (the PDF shows them in capitals).
+      const at = headings.map((h) => text.toLowerCase().indexOf(h.toLowerCase()));
+      expect(at).toEqual([...at].sort((a, b) => a - b));
+      expect(headings).toEqual(expect.arrayContaining(['Skills', 'Experience', 'Education']));
+      expect(text).toContain('Mar 2021 – Present');
+      expect(text).not.toContain('03/2021');
+    });
+  }
+});
+
 describe('renderResumeDocx', { timeout: 20_000 }, () => {
   it('is a DOCX whose text reads every line in order', async () => {
     const docx = await renderResumeDocx(resume);
