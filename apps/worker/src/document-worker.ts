@@ -149,6 +149,8 @@ export async function handleScanResult(body: unknown, deps: DocumentDeps): Promi
     // still waits for this file (pending, or processing this very upload) the file must be there,
     // so it is a real denial: retry, then the dead-letter alarm. Otherwise the upload went with a
     // deleted document, or this worker removed it (too large, rejected) and this is a repeat.
+    // (If that removal's markFailed itself failed, the document still says processing: the
+    // retries end in the dead-letter queue, which marks it failed, rather than stuck.)
     if ((error as Error).name === 'AccessDenied') {
       const now = await deps.repo.get(userId, documentId);
       const waiting =
