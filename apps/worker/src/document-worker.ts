@@ -141,7 +141,18 @@ export async function handleScanResult(body: unknown, deps: DocumentDeps): Promi
     return 'failed';
   }
 
-  const bytes = await deps.storage.get(objectKey, eTag);
+  let bytes: Uint8Array | undefined;
+  try {
+    bytes = await deps.storage.get(objectKey, eTag);
+  } catch (error) {
+    // #227: without list rights, S3 answers a deleted upload with AccessDenied. It is gone only if
+    // its document is gone too; otherwise a real denial, so retry (then the dead-letter alarm).
+    if ((error as Error).name === 'AccessDenied' && !(await deps.repo.get(userId, documentId))) {
+      logger.info('Upload denied and its document gone since the scan', ctx);
+      return 'stale';
+    }
+    throw error;
+  }
   if (!bytes) return 'stale'; // replaced or deleted since the scan; a newer event follows
   if (!(await deps.repo.startProcessing(userId, documentId, eTag, bytes.length)))
     return 'duplicate';
@@ -232,12 +243,9 @@ export function s3Storage(bucket: string, s3: Pick<S3Client, 'send'> = new S3Cli
         return await res.Body?.transformToByteArray();
       } catch (error) {
         const name = (error as Error).name;
-        // Replaced (PreconditionFailed) or deleted since the scan. Without list rights (#227),
-        // S3 answers a missing key with AccessDenied, not NoSuchKey.
-        if (['PreconditionFailed', 'NoSuchKey', 'AccessDenied'].includes(name)) {
-          if (name === 'AccessDenied') logger.info('Upload gone (AccessDenied: no list rights)');
-          return undefined;
-        }
+        // Replaced (PreconditionFailed) or deleted since the scan. AccessDenied is thrown: without
+        // list rights (#227) it can mean deleted too, which only the caller can tell.
+        if (name === 'PreconditionFailed' || name === 'NoSuchKey') return undefined;
         throw error;
       }
     },
