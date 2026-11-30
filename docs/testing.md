@@ -52,6 +52,10 @@ Every feature PR adds integration tests for its own feature, and the **whole** s
 - Each test user is deleted through `DELETE /me`, which erases all of its data. If that fails, the login is still removed and the run fails (`tests/integration/src/cleanup.ts`).
 - PR stacks are deleted whole. The shared dev and personal stacks also run a daily reaper that requests deletion of stale test logins and orphaned data ([runbook](runbooks/account-deletion.md)).
 
+## Load tests
+
+`tests/integration/load/` (#168) runs k6 against a dev stack: `reads.test.ts` makes a few test users (the integration tests' kind, deleted through `DELETE /me`), runs `reads.k6.js` at a fixed rate on the read routes (Matches, Applications, Profile, past searches), and passes only if k6's thresholds hold: under 1% failed requests (a gateway 429 counts), p95 under 1 s. Run it with the **Load test** workflow (by hand: stack, rate, duration, users), or locally with k6 installed: `JD_STACK=<dev stack> JD_LOAD_RATE=3 AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/integration-tests test:load`. Dev stages allow 5 requests a second and the dev account runs at most 10 functions at once, so on dev it is a smoke test; the numbers that matter need a stack with prod's limits and a raised concurrency quota (#168).
+
 ## Running
 
 | Command | What |

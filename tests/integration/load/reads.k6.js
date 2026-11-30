@@ -1,0 +1,40 @@
+// #168: the read traffic most people make (Matches, Applications, Profile, past searches),
+// spread over the test users, at a fixed arrival rate. Run by load/reads.test.ts, which makes the
+// users and passes their tokens; never run against anything but a dev stack.
+import { check } from 'k6';
+import http from 'k6/http';
+
+const API = __ENV.API_URL.replace(/\/$/, '');
+const TOKENS = JSON.parse(open(__ENV.TOKENS_FILE));
+const PATHS = ['/me/matches', '/me/applications', '/me/profile', '/me/crawls'];
+
+export const options = {
+  scenarios: {
+    reads: {
+      executor: 'constant-arrival-rate',
+      rate: Number(__ENV.RATE),
+      timeUnit: '1s',
+      duration: __ENV.DURATION,
+      preAllocatedVUs: 10,
+      maxVUs: 50,
+    },
+  },
+  // Pass or fail: the gate #169 will use. Gateway throttling (429) counts as failure, so a run
+  // above the stage's limit fails on purpose.
+  thresholds: {
+    http_req_failed: ['rate<0.01'],
+    'http_req_duration{kind:read}': ['p(95)<1000'],
+    checks: ['rate>0.99'],
+  },
+  summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'max'],
+};
+
+export default function () {
+  const token = TOKENS[__ITER % TOKENS.length];
+  const path = PATHS[__ITER % PATHS.length];
+  const res = http.get(`${API}${path}`, {
+    headers: { authorization: `Bearer ${token}` },
+    tags: { kind: 'read', name: path },
+  });
+  check(res, { 'answered 200': (r) => r.status === 200 });
+}
