@@ -30,6 +30,7 @@ Every API handler logs API Gateway's requestId as `apiRequestId` (#164). That is
 ## Access
 
 The reports API's role may:
+
 - `PutItem` in `reports`, with a report's own attributes only (`REPORT_ATTRIBUTES`);
 - update the day's count, in the same table;
 - put the audit entry;
