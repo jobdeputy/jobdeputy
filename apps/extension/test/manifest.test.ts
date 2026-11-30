@@ -25,7 +25,8 @@ const SETTINGS: Settings = {
  */
 const ALLOWED = {
   // Sign-in (PR B): managed login in its own window, the session in storage.session.
-  permissions: ['identity', 'storage'],
+  // Lever and Ashby: their content script, registered on the hosts the person turns on.
+  permissions: ['identity', 'storage', 'scripting'],
   // The API's own origin only: managed login answers the extension's origin itself (CORS).
   // PR C: the documents' download origin (the résumé and letter the filler attaches).
   host_permissions: [
@@ -35,7 +36,12 @@ const ALLOWED = {
     'https://job-boards.greenhouse.io/*',
   ],
   optional_permissions: [] as string[],
-  optional_host_permissions: [] as string[],
+  // Lever, then Ashby (0020): asked for when the person turns each on in the popup.
+  optional_host_permissions: [
+    'https://jobs.lever.co/*',
+    'https://jobs.eu.lever.co/*',
+    'https://jobs.ashbyhq.com/*',
+  ],
 };
 /** Never, granted or optional: these reach every site, every tab, or the user's browsing. */
 const FORBIDDEN = [

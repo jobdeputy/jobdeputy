@@ -1,6 +1,6 @@
 import { EXTENSION_DEV_KEY } from '@jobdeputy/shared/extension-key';
 import { copy } from './copy.ts';
-import { GREENHOUSE_MATCHES } from './fill/posting.ts';
+import { GREENHOUSE_MATCHES, OPTIONAL_SITES, siteMatches } from './fill/posting.ts';
 import type { Settings } from './settings.ts';
 import { siteOrigins } from './site.ts';
 
@@ -8,21 +8,27 @@ import { siteOrigins } from './site.ts';
  * #54 (decision 0020): the extension's manifest, kept here so a test can hold it to least
  * privilege. It asks only for what a shipped feature uses. Sign-in (PR B) needs `identity`
  * (managed login in a window of its own) and `storage` (the session, `storage.session` only), and
- * the API's own origin, set when it's built. Managed login answers the extension's origin itself
+ * the API's own origin, set when it's built; `scripting`, to register the later job sites' content
+ * script on the hosts the person grants. Managed login answers the extension's origin itself
  * (CORS), so it needs no host. The Greenhouse filler (PR C) adds the documents' download origin
  * (set when it's built, like the API's) and `job-boards.greenhouse.io`. Every later
  * job site is an optional host, asked for when first needed; its content script is registered at
  * runtime once granted, never listed in the manifest (a host a static content script matches is
  * granted at install).
  */
-export const PERMISSIONS: readonly string[] = ['identity', 'storage'];
+export const PERMISSIONS: readonly string[] = ['identity', 'storage', 'scripting'];
 
 /** The permissions a build asks for: sign-in's only when it can sign in. */
 export function permissions(settings: Settings | null): string[] {
   return settings ? [...PERMISSIONS] : [];
 }
 export const OPTIONAL_PERMISSIONS: readonly string[] = [];
-export const OPTIONAL_HOST_PERMISSIONS: readonly string[] = [];
+/**
+ * The job sites after Greenhouse (Lever, Ashby), each asked for when the person turns it on in
+ * the popup; `scripting` registers their content script for the hosts granted (no warning of its
+ * own: it reaches only hosts already granted).
+ */
+export const OPTIONAL_HOST_PERMISSIONS: readonly string[] = OPTIONAL_SITES.flatMap(siteMatches);
 
 /**
  * The hosts granted at install: the Greenhouse forms (PR C); and, when the build can sign in,

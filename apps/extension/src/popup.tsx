@@ -3,8 +3,19 @@ import type { ApiResult } from './api.ts';
 import type { SignInOutcome } from './auth/session.ts';
 import { copy, fill } from './copy.ts';
 import { DevTag } from './dev-tag.tsx';
+import { OPTIONAL_SITES, type OptionalSite } from './fill/posting.ts';
 import type { Request, Responses, Status } from './messages.ts';
 import type { Readiness } from './readiness.ts';
+
+/**
+ * #54 (decision 0020): the job sites after Greenhouse, each an optional host the person grants
+ * here (Chrome asks them). `browser.permissions` in the popup, or a fake in tests.
+ */
+export interface SiteSwitches {
+  isOn(site: OptionalSite): Promise<boolean>;
+  /** Asks Chrome for the site's hosts: whether it's on now. Called from the person's click. */
+  turnOn(site: OptionalSite): Promise<boolean>;
+}
 
 /** Asks the service worker (`browser.runtime.sendMessage`), or a fake in tests. */
 export type Send = <R extends Request>(request: R) => Promise<Responses[R['type']] | null>;
@@ -33,10 +44,12 @@ export function Popup({
   version,
   send,
   siteUrl,
+  sites,
 }: {
   version: string;
   send: Send;
   siteUrl?: string;
+  sites?: SiteSwitches;
 }) {
   const [status, setStatus] = useState<Status | null>(null);
   const [broken, setBroken] = useState(false);
@@ -157,6 +170,7 @@ export function Popup({
           {...(siteUrl ? { siteUrl } : {})}
         />
       )}
+      {status?.state === 'signed-in' && sites && <JobSites sites={sites} />}
 
       <p className="m-0 text-xs text-quiet">{fill(text.version, { version })}</p>
     </main>
@@ -317,5 +331,74 @@ function SignedIn({
         {text.signOut}
       </button>
     </>
+  );
+}
+
+/** #54 (decision 0020): where the deputy fills in; Lever and Ashby are turned on here. */
+function JobSites({ sites }: { sites: SiteSwitches }) {
+  const [on, setOn] = useState<Partial<Record<OptionalSite, boolean>>>({});
+  const [refused, setRefused] = useState<OptionalSite | null>(null);
+  useEffect(() => {
+    let current = true;
+    void Promise.all(
+      OPTIONAL_SITES.map(
+        async (site) => [site, await sites.isOn(site).catch(() => false)] as const,
+      ),
+    ).then((entries) => {
+      if (current) setOn(Object.fromEntries(entries));
+    });
+    return () => {
+      current = false;
+    };
+  }, [sites]);
+  const turnOn = async (site: OptionalSite) => {
+    setRefused(null);
+    const now = await sites.turnOn(site).catch(() => false);
+    setOn((before) => ({ ...before, [site]: now }));
+    if (!now) setRefused(site);
+  };
+  const named = text.sites;
+  return (
+    <section
+      aria-labelledby="sites-heading"
+      className="grid gap-2 rounded-[13px] border border-border bg-card p-3"
+    >
+      <h2
+        id="sites-heading"
+        className="m-0 text-xs font-semibold tracking-wide text-muted-foreground uppercase"
+      >
+        {named.heading}
+      </h2>
+      <ul className="m-0 grid list-none gap-1.5 p-0">
+        <li className="flex items-center justify-between gap-2 text-sm">
+          <span>{named.greenhouse}</span>
+          <span className="text-xs text-muted-foreground">{named.on}</span>
+        </li>
+        {OPTIONAL_SITES.map((site) => (
+          <li key={site} className="flex items-center justify-between gap-2 text-sm">
+            <span>{named[site]}</span>
+            {on[site] ? (
+              <span className="text-xs text-muted-foreground">{named.on}</span>
+            ) : (
+              <button
+                type="button"
+                className={quiet}
+                aria-label={fill(named.turnOnLabel, { site: named[site] })}
+                disabled={on[site] === undefined}
+                onClick={() => void turnOn(site)}
+              >
+                {named.turnOn}
+              </button>
+            )}
+          </li>
+        ))}
+      </ul>
+      <p className="m-0 text-xs text-muted-foreground">{named.note}</p>
+      {refused && (
+        <p role="alert" className="m-0 text-sm text-destructive">
+          {fill(named.refused, { site: named[refused] })}
+        </p>
+      )}
+    </section>
   );
 }
