@@ -1,4 +1,4 @@
-import { spawn } from 'node:child_process';
+import { type ChildProcess, spawn } from 'node:child_process';
 import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -19,6 +19,7 @@ const DURATION = process.env.JD_LOAD_DURATION ?? '60s';
 const SCRIPT = fileURLToPath(new URL('./reads.k6.js', import.meta.url));
 
 const users: TestUser[] = [];
+let running: ChildProcess | undefined;
 const dir = mkdtempSync(join(tmpdir(), 'jd-load-'));
 
 afterAll(
@@ -49,12 +50,16 @@ function k6(
       env: { ...process.env, ...env },
       stdio: ['ignore', 'ignore', 'pipe'],
     });
+    running = child;
     let stderr = '';
     child.stderr.on('data', (chunk: Buffer) => {
       stderr = (stderr + chunk.toString()).slice(-4000);
     });
     child.on('error', (error) => reject(new Error(`k6 could not run: ${error.message}`)));
-    child.on('close', (code) => resolve({ code: code ?? -1, stderr }));
+    child.on('close', (code) => {
+      running = undefined;
+      resolve({ code: code ?? -1, stderr });
+    });
   });
 }
 
@@ -105,6 +110,9 @@ it('keeps the read routes within their thresholds', async () => {
       p50: read?.['p(50)'],
       p95: read?.['p(95)'],
       max: read?.max,
+      dropped: summary.metrics.dropped_iterations?.count ?? 0,
+      // New test users have no data, so these are the routes' floor, not real accounts' latency.
+      accounts: 'empty',
     }),
   );
   expect(run.code, run.stderr).toBe(0);

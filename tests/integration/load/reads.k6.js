@@ -16,8 +16,9 @@ export const options = {
       rate: Number(__ENV.RATE),
       timeUnit: '1s',
       duration: __ENV.DURATION,
+      // Enough VUs for the rate at up to 2 s a request; fewer would drop iterations.
       preAllocatedVUs: 10,
-      maxVUs: 50,
+      maxVUs: Math.max(50, 2 * Number(__ENV.RATE)),
     },
   },
   // Pass or fail: the gate #169 will use. Gateway throttling (429) counts as failure, so a run
@@ -26,6 +27,8 @@ export const options = {
     http_req_failed: ['rate<0.01'],
     'http_req_duration{kind:read}': ['p(95)<1000'],
     checks: ['rate>0.99'],
+    // Every planned request was sent: a run that could not keep up must not pass.
+    dropped_iterations: ['count==0'],
   },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'max'],
 };
