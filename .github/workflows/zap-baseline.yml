@@ -45,12 +45,14 @@ jobs:
             echo "No report: the scan did not finish (see its step)." >> "$GITHUB_STEP_SUMMARY"
             exit 0
           fi
-          rows=$(jq -r '[.site[]?.alerts[]?] | sort_by(.riskcode | tonumber) | reverse | .[]
-            | "| \(.riskdesc) | \(.name) | \(.count) |"' reports/report.json)
+          rows=$(jq -r 'def cell: tostring | gsub("\\|"; "\\|");
+            [.site[]? | .["@name"] as $site | .alerts[]? | . + {site: $site}]
+            | sort_by(.riskcode | tonumber) | reverse | .[]
+            | "| \(.riskdesc | cell) | \(.name | cell) | \(.site | cell) | \(.count) |"' reports/report.json)
           if [ -z "$rows" ]; then
             echo "No alerts." >> "$GITHUB_STEP_SUMMARY"
           else
-            { echo "| Risk | Alert | Instances |"; echo "|---|---|---|"; echo "$rows"; } \
+            { echo "| Risk | Alert | Site | Instances |"; echo "|---|---|---|---|"; echo "$rows"; } \
               | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
