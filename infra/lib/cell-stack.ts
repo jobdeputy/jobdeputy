@@ -113,6 +113,33 @@ const CRAWL_WORKER_TIMEOUT = Duration.seconds(180);
 /** T04 decision: 3 tries, then the dead-letter queue. Must match the worker's MAX_RECEIVES. */
 export const MAX_RECEIVES = 3;
 
+interface Throttle {
+  readonly rate: number;
+  readonly burst: number;
+}
+
+/**
+ * #209: the API stage's limit. It is one bucket for every route that has no limit of its own
+ * (load-tested on a personal stack: a flood on one route refused another route's requests).
+ */
+export const STAGE_THROTTLE: Record<'prod' | 'dev', Throttle> = {
+  prod: { rate: 50, burst: 100 },
+  dev: { rate: 5, burst: 10 },
+};
+
+/**
+ * #209: the limit of a route open without a token (the MCP server's, which checks its own). Each
+ * has its own bucket, so someone without an account never takes the signed-in routes' share.
+ * POST /mcp carries the assistants' calls; the others (GET and DELETE answer 405 on this stateless
+ * server, and the metadata is one small read per connect) get a small one. In prod all four
+ * together stay well under the stage's limit (dev's POST matches the stage's, for the tests).
+ */
+export function openRouteThrottle(stage: 'prod' | 'dev', routeKey: string): Throttle {
+  if (routeKey.startsWith('POST '))
+    return stage === 'prod' ? { rate: 10, burst: 20 } : STAGE_THROTTLE.dev;
+  return { rate: 2, burst: 4 };
+}
+
 /** The SSM parameter that holds a shared cell's web sign-in config (its user pool and client). */
 export function webSignInParameter(stage: StageName, cell: CellId): string {
   return `/jobdeputy/jobdeputy-${stage}-${cell}/web-sign-in`;
@@ -930,13 +957,12 @@ export class CellStack extends Stack {
         'The API returned server errors (5xx). See docs/runbooks/alarms.md.',
       );
     }
-    // #209: the routes open without a token (the MCP server's) are held lower than the rest.
-    const OPEN_ROUTE_THROTTLE = isProd ? { rate: 10, burst: 20 } : { rate: 5, burst: 10 };
+    const stageThrottle = STAGE_THROTTLE[isProd ? 'prod' : 'dev'];
     const stage = new HttpStage(this, 'DefaultStage', {
       httpApi,
       stageName: '$default',
       autoDeploy: true,
-      throttle: isProd ? { rateLimit: 50, burstLimit: 100 } : { rateLimit: 5, burstLimit: 10 },
+      throttle: { rateLimit: stageThrottle.rate, burstLimit: stageThrottle.burst },
     });
     // #122: the MCP server's URL: its resource server's identifier, what its metadata advertises,
     // and what the web app's Connect page shows, from one value so they never differ (Cognito
@@ -1322,24 +1348,23 @@ export class CellStack extends Stack {
           authorizer: open,
         }),
       ];
-      // #209: these routes take requests without a token (the server checks its own), so each
-      // has its own, lower limit: someone without an account never takes the API's whole share.
-      // The stage names each route by its key, so it is made after them.
+      // #209: these routes take requests without a token, so each has its own limit
+      // (openRouteThrottle). The stage names each route by its key, so it is made after them;
+      // the keys come from the routes themselves, so the two never differ. Merged into any
+      // route settings already there.
       const cfnStage = stage.node.defaultChild as CfnStage;
-      const openRouteKeys = [
-        ...['POST', 'GET', 'DELETE'].map((method) => `${method} ${MCP_PATH}`),
-        `GET ${MCP_RESOURCE_METADATA_PATH}${MCP_PATH}`,
-      ];
-      cfnStage.routeSettings = Object.fromEntries(
-        openRouteKeys.map((key) => [
-          key,
-          // Raw CloudFormation (the property is free-form JSON), so its own key names.
-          {
-            ThrottlingRateLimit: OPEN_ROUTE_THROTTLE.rate,
-            ThrottlingBurstLimit: OPEN_ROUTE_THROTTLE.burst,
-          },
-        ]),
-      );
+      const existing = (cfnStage.routeSettings ?? {}) as Record<string, unknown>;
+      cfnStage.routeSettings = {
+        ...existing,
+        ...Object.fromEntries(
+          openRoutes.map((route) => {
+            const key = (route.node.defaultChild as CfnRoute).routeKey;
+            const limit = openRouteThrottle(isProd ? 'prod' : 'dev', key);
+            // Raw CloudFormation (the property is free-form JSON), so its own key names.
+            return [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }];
+          }),
+        ),
+      };
       for (const route of openRoutes) cfnStage.node.addDependency(route);
       // #122: Claude sends the MCP server's URL as `resource` (RFC 8707), and managed login
       // refuses the code (invalid_grant) unless that URL is one of the pool's resource servers.

@@ -28,7 +28,7 @@ personal data.
 | CORS | The site's origin only, on the API and the documents bucket; a stack without a site origin has no CORS rule. | `infra/lib/cell-stack.ts`, `infra/lib/constructs/documents.ts` |
 | Sign-in | Cognito Essentials, `preventUserExistenceErrors` on every client (sign-in, reset and confirmation; not sign-up, see Accepted risks), optional OTP MFA, email-only recovery. The tests client and test users exist on dev only; dev pools also accept the local web origin (Vite) as a sign-in callback. | `infra/lib/constructs/auth.ts` (decisions 0021, 0022) |
 | Logs | No email, answers, résumé text, self-ID values or keys in log lines. | every `logger` call |
-| Limits | The stage's default route throttle (prod 50 rps, dev 5), one bucket shared by every route (load-tested, #209); the routes open without a token (the MCP server's) each have their own, lower limit (prod 10 rps, dev 5), so a flood there never reaches signed-in users; crawls and lists per day; platform AI runs per week and month; platform-model tailorings (and cover letters) and all edits per month (own-key tailorings have no monthly cap, #212); answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
+| Limits | The stage's default route throttle (prod 50 rps, dev 5), one bucket shared by every route (load-tested, #209); the routes open without a token (the MCP server's) each have their own bucket (`POST /mcp` prod 10 rps, dev 5; the other three 2), so a flood there does not use the signed-in routes' share. It still lands on the account's Lambda concurrency, which the functions share (see Open); crawls and lists per day; platform AI runs per week and month; platform-model tailorings (and cover letters) and all edits per month (own-key tailorings have no monthly cap, #212); answer drafts, key checks and reports per day. | `infra/lib/cell-stack.ts`, `packages/shared/src/crawl.ts`, `lists.ts`, `tailoring.ts`, `answer-drafts.ts`, `ai.ts`, `reports.ts` |
 | Dependencies | A nightly audit in the alert email; fixes follow the alarms runbook (the first fixed release at least two weeks old). | `docs/runbooks/alarms.md` |
 
 ## Accepted risks
@@ -44,7 +44,8 @@ personal data.
 
 | Item | State |
 |---|---|
-| [#209](https://github.com/jobdeputy/jobdeputy/issues/209): per-address limits. A flood on an open route now stays on that route, but someone with an account (or many accounts) can still use up the shared default bucket | Q for maintainer: per-IP limits (WAF) cost about $6 a month while idle |
+| [#209](https://github.com/jobdeputy/jobdeputy/issues/209): per-address limits. A flood on an open route now stays on that route, but someone with an account (or many accounts) can still use up the shared default bucket | Q for maintainer: per-IP limits (WAF) cost about $6 a month while idle. Meanwhile one client without an account can hold `POST /mcp` at its 10 rps and so deny MCP to every assistant user (the web app and extension are unaffected) |
+| Lambda concurrency: the dev account runs at most 10 functions at once (no reserve possible); a flood on `/mcp` used it up in the #209 load test (503s) | Before launch: raise the prod account's quota, then give the MCP function a reserved cap so it cannot starve the others (#168) |
 | [#210](https://github.com/jobdeputy/jobdeputy/issues/210): dependency advisories through the MCP SDK | Production fixed (#211); the test tooling's in #214 |
 | IAM least privilege proven with `aws iam simulate-principal-policy`, per function role | Needs AWS access |
 | An automated scan (OWASP ZAP baseline) against dev | Needs AWS access |
