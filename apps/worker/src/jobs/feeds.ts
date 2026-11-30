@@ -171,16 +171,22 @@ function ashby(data: unknown, now: Date, job?: string): RawJob[] {
     });
 }
 
-/** A Workable location: city, region, country as written, the country by its code. */
-function workableLocation(place: Json): RawLocation {
-  const text = [place.city, place.region ?? place.state, place.country]
-    .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
-    .join(', ');
+/** A Workable value, or none when it is blank (Workable sends `""` for unknown). */
+const filled = (value: unknown) =>
+  typeof value === 'string' && value.trim() !== '' ? value : undefined;
+
+/**
+ * A Workable location: city, region, country as written, the country by its code. `state` is a
+ * region only on a widget row (a posting's own `state` is its status, `published`).
+ */
+function workableLocation(place: Json, { rowState = false } = {}): RawLocation {
+  const region = filled(place.region) ?? (rowState ? filled(place.state) : undefined);
+  const text = [filled(place.city), region, filled(place.country)].filter(Boolean).join(', ');
   return {
     ...(text ? { text } : {}),
-    city: place.city,
-    region: place.region ?? place.state,
-    country: place.countryCode ?? place.country,
+    city: filled(place.city),
+    region,
+    country: filled(place.countryCode) ?? filled(place.country),
   };
 }
 
@@ -188,15 +194,25 @@ function workableLocation(place: Json): RawLocation {
  * A Workable row's places: those it lists and doesn't hide; its own city and country only
  * when it lists none (a place it hides stays hidden).
  */
-function workablePlaces(posting: Json): RawLocation[] {
+function workablePlaces(posting: Json, { row = false } = {}): RawLocation[] {
   const all = list(posting.locations).filter(isObject);
-  if (all.length === 0) {
-    return isObject(posting.location)
-      ? [workableLocation(posting.location)]
-      : [workableLocation(posting)];
+  if (all.length > 0) {
+    return all.filter((place) => place.hidden !== true).map((place) => workableLocation(place));
   }
-  return all.filter((place) => place.hidden !== true).map(workableLocation);
+  if (isObject(posting.location)) return [workableLocation(posting.location)];
+  // A widget row's own city and country; a posting has none outside `location`.
+  return row ? [workableLocation(posting, { rowState: true })] : [];
 }
+
+/** The posting's own page (and its form) under its account, read from the list or alone. */
+function workablePage(slug: string, shortcode: string): { jobUrl: string; applyUrl: string } {
+  const page = `https://apply.workable.com/${encodeURIComponent(slug)}/j/${encodeURIComponent(shortcode)}/`;
+  return { jobUrl: page, applyUrl: `${page}apply/` };
+}
+
+/** Workable's `workplace` (`on_site`, `hybrid`, `remote`) as ours. */
+const workableWorkplace = (value: unknown) =>
+  workplaceFrom(typeof value === 'string' ? value.replace(/_/g, '-') : value);
 
 /** Workable's `type` on one posting (`full`, `part`, `contract`, `temporary`, `internship`). */
 const WORKABLE_TYPES: Record<string, string> = { full: 'full_time', part: 'part_time' };
@@ -206,7 +222,7 @@ const WORKABLE_TYPES: Record<string, string> = { full: 'full_time', part: 'part_
  * lists a posting once per place (same shortcode, another city): one job, every place. A row
  * without a shortcode stays its own job.
  */
-function workable(data: unknown, now: Date): RawJob[] {
+function workable(data: unknown, board: Extract<Board, { ats: 'workable' }>, now: Date): RawJob[] {
   if (!isObject(data) || !Array.isArray(data.jobs)) throw new FeedFormatError('No jobs list');
   const companyName = typeof data.name === 'string' ? data.name : undefined;
   const byCode = new Map<string, { posting: Json; places: RawLocation[] }>();
@@ -215,12 +231,12 @@ function workable(data: unknown, now: Date): RawJob[] {
     const code = typeof posting.shortcode === 'string' ? posting.shortcode : undefined;
     const seen = code === undefined ? undefined : byCode.get(code);
     if (seen) {
-      for (const place of workablePlaces(posting)) {
+      for (const place of workablePlaces(posting, { row: true })) {
         if (!seen.places.some((p) => p.text === place.text)) seen.places.push(place);
       }
       continue;
     }
-    const row = { posting, places: workablePlaces(posting) };
+    const row = { posting, places: workablePlaces(posting, { row: true }) };
     rows.push(row);
     if (code !== undefined) byCode.set(code, row);
   }
@@ -234,14 +250,21 @@ function workable(data: unknown, now: Date): RawJob[] {
       locations: places,
       ...(posting.telecommuting === true ? { workplace: 'remote' as const } : {}),
       ...(employmentType ? { employmentType } : {}),
-      jobUrl: posting.url ?? posting.shortlink,
-      applyUrl: posting.application_url,
+      // The same links as a posting read alone (the feed's `/j/<code>` names no account).
+      ...(typeof posting.shortcode === 'string'
+        ? workablePage(board.slug, posting.shortcode)
+        : { jobUrl: posting.url ?? posting.shortlink, applyUrl: posting.application_url }),
       postedAt: isoDate(posting.published_on ?? posting.created_at, now),
     } satisfies RawJob;
   });
 }
 
-/** One Workable posting (`/api/v2/accounts/<account>/jobs/<shortcode>`), with its description. */
+/**
+ * One Workable posting (`/api/v2/accounts/<account>/jobs/<shortcode>`), with its description.
+ * Read alone it has no company name, and its `workplace` says more than the list's
+ * `telecommuting`: a board's crawl keeps the list's job (the description step takes only the
+ * description from here), so this differs only for a link to one posting.
+ */
 function workablePosting(
   data: unknown,
   board: Extract<Board, { ats: 'workable' }>,
@@ -252,8 +275,14 @@ function workablePosting(
   }
   const type = typeof data.type === 'string' ? (WORKABLE_TYPES[data.type] ?? data.type) : undefined;
   const employmentType = employmentTypeFrom(type);
-  const workplace = workplaceFrom(data.workplace) ?? (data.remote === true ? 'remote' : undefined);
-  const page = `https://apply.workable.com/${board.slug}/j/${data.shortcode}/`;
+  const workplace =
+    workableWorkplace(data.workplace) ?? (data.remote === true ? 'remote' : undefined);
+  const salary = salaryFrom(
+    data.salary_from,
+    data.salary_to,
+    data.salary_currency_iso_code,
+    data.salary_frequency,
+  );
   return [
     {
       ats: 'workable',
@@ -262,12 +291,17 @@ function workablePosting(
       locations: workablePlaces(data),
       ...(workplace ? { workplace } : {}),
       ...(employmentType ? { employmentType } : {}),
-      // What the posting's page shows: the description, then requirements and benefits.
-      descriptionHtml: [data.description, data.requirements, data.benefits]
-        .filter((part): part is string => typeof part === 'string' && part.trim() !== '')
+      ...(salary ? { salary } : {}),
+      // What the posting's page shows, each part under its heading (the page adds them), so
+      // the requirements are found as such (#172's excerpt puts them first).
+      descriptionHtml: [
+        filled(data.description),
+        ...(filled(data.requirements) ? ['<h3>Requirements</h3>', data.requirements] : []),
+        ...(filled(data.benefits) ? ['<h3>Benefits</h3>', data.benefits] : []),
+      ]
+        .filter(Boolean)
         .join('\n'),
-      jobUrl: page,
-      applyUrl: `${page}apply/`,
+      ...workablePage(board.slug, data.shortcode),
       postedAt: isoDate(data.published, now),
     } satisfies RawJob,
   ];
@@ -355,7 +389,7 @@ export function parseFeed(board: Board, body: string, offset: number, now: Date)
       return finalizeJobs(ashby(data, now, board.job), context);
     case 'workable':
       return finalizeJobs(
-        board.job ? workablePosting(data, board, now) : workable(data, now),
+        board.job ? workablePosting(data, board, now) : workable(data, board, now),
         context,
       );
     case 'lever': {

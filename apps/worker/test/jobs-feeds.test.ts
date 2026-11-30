@@ -172,8 +172,9 @@ describe('Workable (#64)', () => {
         },
       ],
       employmentType: 'full_time',
-      jobUrl: 'https://apply.workable.com/j/A1B2C3D4E5',
-      applyUrl: 'https://apply.workable.com/j/A1B2C3D4E5/apply',
+      // Its page under the account, as a posting read alone gives it.
+      jobUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/',
+      applyUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/apply/',
       postedAt: '2026-09-20T00:00:00.000Z',
     });
     // The list has no descriptions: each is read from its posting (descriptions.ts).
@@ -207,11 +208,51 @@ describe('Workable (#64)', () => {
       ],
       workplace: 'hybrid',
       employmentType: 'full_time',
-      description: 'About the role\n\nBuild APIs.\n\n- Go or TypeScript',
+      // Requirements under their own heading, as the page shows them.
+      description: 'About the role\n\nBuild APIs.\n\nRequirements\n\n- Go or TypeScript',
       jobUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/',
       applyUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/apply/',
       postedAt: '2026-09-20T00:00:00.000Z',
     });
+  });
+
+  it('reads an on-site posting with its pay; its status is never a place', () => {
+    const posting = {
+      ...JSON.parse(fixture('workable-job.json')),
+      workplace: 'on_site',
+      salary_from: 65000,
+      salary_to: 85000,
+      salary_currency_iso_code: 'GBP',
+      salary_frequency: 'per year',
+      location: undefined,
+      locations: [],
+      state: 'published',
+    };
+    const [job] = parseFeed(
+      { ...workable, job: 'A1B2C3D4E5' },
+      JSON.stringify(posting),
+      0,
+      NOW,
+    ).jobs;
+    expect(job).toMatchObject({
+      workplace: 'onsite',
+      salary: { min: 65000, max: 85000, currency: 'GBP', period: 'year' },
+      locations: [],
+    });
+  });
+
+  it('takes the country name when its code is blank', () => {
+    const board = JSON.parse(fixture('workable-board.json'));
+    board.jobs = [
+      {
+        ...board.jobs[0],
+        locations: [{ country: 'United States', countryCode: '', city: 'Austin', region: '' }],
+      },
+    ];
+    const [job] = parseFeed(workable, JSON.stringify(board), 0, NOW).jobs;
+    expect(job?.locations).toEqual([
+      { text: 'Austin, United States', city: 'Austin', country: 'US' },
+    ]);
   });
 
   it('fails on a feed or posting that is not what it should be', () => {
