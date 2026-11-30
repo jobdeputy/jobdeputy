@@ -141,7 +141,27 @@ export async function handleScanResult(body: unknown, deps: DocumentDeps): Promi
     return 'failed';
   }
 
-  const bytes = await deps.storage.get(objectKey, eTag);
+  let bytes: Uint8Array | undefined;
+  try {
+    bytes = await deps.storage.get(objectKey, eTag);
+  } catch (error) {
+    // #227: without list rights, S3 answers a deleted upload with AccessDenied. While the document
+    // still waits for this file (pending, or processing this very upload) the file must be there,
+    // so it is a real denial: retry, then the dead-letter alarm. Otherwise the upload went with a
+    // deleted document, or this worker removed it (too large, rejected) and this is a repeat.
+    // (If that removal's markFailed itself failed, the document still says processing: the
+    // retries end in the dead-letter queue, which marks it failed, rather than stuck.)
+    if ((error as Error).name === 'AccessDenied') {
+      const now = await deps.repo.get(userId, documentId);
+      const waiting =
+        now?.status === 'pending' || (now?.status === 'processing' && now.eTag === eTag);
+      if (!waiting) {
+        logger.info('Upload denied and no longer awaited; nothing to do', ctx);
+        return 'stale';
+      }
+    }
+    throw error;
+  }
   if (!bytes) return 'stale'; // replaced or deleted since the scan; a newer event follows
   if (!(await deps.repo.startProcessing(userId, documentId, eTag, bytes.length)))
     return 'duplicate';
@@ -221,8 +241,8 @@ export async function processRecord(record: SQSRecord, deps: DocumentDeps): Prom
   }
 }
 
-function s3Storage(bucket: string): Storage {
-  const s3 = new S3Client({});
+/** The worker's S3 calls; the client is a parameter for tests. */
+export function s3Storage(bucket: string, s3: Pick<S3Client, 'send'> = new S3Client({})): Storage {
   return {
     async get(key, eTag) {
       try {
@@ -232,6 +252,8 @@ function s3Storage(bucket: string): Storage {
         return await res.Body?.transformToByteArray();
       } catch (error) {
         const name = (error as Error).name;
+        // Replaced (PreconditionFailed) or deleted since the scan. AccessDenied is thrown: without
+        // list rights (#227) it can mean deleted too, which only the caller can tell.
         if (name === 'PreconditionFailed' || name === 'NoSuchKey') return undefined;
         throw error;
       }

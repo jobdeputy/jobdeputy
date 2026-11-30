@@ -9,6 +9,7 @@ import {
   handleScanResult,
   MESSAGES,
   processRecord,
+  s3Storage,
   systemAudit,
 } from '../src/document-worker.js';
 import { extractDocumentText } from '../src/extract.js';
@@ -203,8 +204,62 @@ describe('document worker', () => {
     expect(w.doc()).toMatchObject({ status: 'failed', error: MESSAGES.processing });
   });
 
+  it('treats AccessDenied as gone only when the document is gone too (#227)', async () => {
+    const denied = () => {
+      throw Object.assign(new Error('AccessDenied'), { name: 'AccessDenied' });
+    };
+    // Still there: a real denial, retried (then the dead-letter alarm).
+    const kept = world(makePdf([['x']]));
+    kept.deps.storage.get = vi.fn(async () => denied());
+    await expect(handleScanResult(scan('NO_THREATS_FOUND'), kept.deps)).rejects.toThrow(
+      'AccessDenied',
+    );
+    expect(kept.doc()?.status).toBe('pending');
+    // Deleted after the first read: the upload went with it.
+    const gone = world(makePdf([['x']]));
+    const doc = gone.doc();
+    gone.deps.repo.get = vi.fn().mockResolvedValueOnce(doc).mockResolvedValue(undefined);
+    gone.deps.storage.get = vi.fn(async () => denied());
+    await expect(handleScanResult(scan('NO_THREATS_FOUND'), gone.deps)).resolves.toBe('stale');
+    // A repeat of the scan event after the worker itself removed the file and failed the
+    // document (for example too large): nothing to do, no retries into the dead-letter queue.
+    const failed = world(makePdf([['x']]));
+    const before = failed.doc();
+    failed.deps.repo.get = vi
+      .fn()
+      .mockResolvedValueOnce(before)
+      .mockResolvedValue({ ...before, status: 'failed' });
+    failed.deps.storage.get = vi.fn(async () => denied());
+    await expect(handleScanResult(scan('NO_THREATS_FOUND'), failed.deps)).resolves.toBe('stale');
+  });
+
   it('rejects malformed messages', async () => {
     const w = world(undefined);
     await expect(handleScanResult({ hello: 1 }, w.deps)).rejects.toThrow('Malformed');
   });
+});
+
+describe('s3Storage.get (#227)', () => {
+  const failing = (name: string) =>
+    s3Storage('bucket', {
+      send: vi.fn(async () => {
+        throw Object.assign(new Error(name), { name });
+      }),
+    } as never);
+
+  it.each(['PreconditionFailed', 'NoSuchKey'])(
+    'treats %s as an upload that is gone',
+    async (name) => {
+      await expect(failing(name).get('users/u/documents/d/original', '"e"')).resolves.toBe(
+        undefined,
+      );
+    },
+  );
+
+  it.each(['AccessDenied', 'SlowDown'])(
+    'throws %s, for the caller to judge or retry',
+    async (name) => {
+      await expect(failing(name).get('users/u/documents/d/original', '"e"')).rejects.toThrow(name);
+    },
+  );
 });

@@ -677,12 +677,23 @@ export class CellStack extends Stack {
     );
     // Presigned POST (upload) and GET (download) of uploads only; deletes uploads and derived files.
     documents.bucket.grantPut(documentsApi.fn, `${SCANNED_PREFIX}*`);
-    documents.bucket.grantRead(documentsApi.fn, `${SCANNED_PREFIX}*`);
+    // #227: GetObject only, not CDK's grantRead (s3:List* on the whole bucket: every user's keys).
+    documentsApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject'],
+        resources: [documents.bucket.arnForObjects(`${SCANNED_PREFIX}*`)],
+      }),
+    );
     documents.bucket.grantDelete(documentsApi.fn, `${SCANNED_PREFIX}*`);
     documents.bucket.grantDelete(documentsApi.fn, `${DERIVED_PREFIX}*`);
     // #124: a résumé's structured copy, read and the user's edit of it written: those files
     // only (structuredKey, editedStructuredKey), never a version's or a crawl's.
-    documents.bucket.grantRead(documentsApi.fn, `${DERIVED_PREFIX}*/documents/*/structured-*`);
+    documentsApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject'],
+        resources: [documents.bucket.arnForObjects(`${DERIVED_PREFIX}*/documents/*/structured-*`)],
+      }),
+    );
     documents.bucket.grantPut(
       documentsApi.fn,
       `${DERIVED_PREFIX}*/documents/*/structured-*-edited-*`,

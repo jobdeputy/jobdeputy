@@ -160,7 +160,14 @@ export class Documents extends Construct {
     props.table.grant(this.worker.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
     props.auditTable.grant(this.worker.fn, 'dynamodb:PutItem');
     // Reads uploads; writes only derived files (outside the scanned prefix); deletes both.
-    this.bucket.grantRead(this.worker.fn, `${SCANNED_PREFIX}*`);
+    // #227: GetObject on uploads only. Not CDK's grantRead, which adds s3:List* on the whole bucket
+    // (every user's file keys); a missing upload then answers AccessDenied, not NoSuchKey.
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject'],
+        resources: [this.bucket.arnForObjects(`${SCANNED_PREFIX}*`)],
+      }),
+    );
     this.bucket.grantPut(this.worker.fn, `${DERIVED_PREFIX}*`);
     this.bucket.grantDelete(this.worker.fn, `${SCANNED_PREFIX}*`);
     this.bucket.grantDelete(this.worker.fn, `${DERIVED_PREFIX}*`);
