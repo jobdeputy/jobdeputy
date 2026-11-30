@@ -9,7 +9,7 @@ import { decodeEntities, htmlToText, oneLine, tidy, truncate } from './text.js';
  */
 
 /** Job boards whose public data feeds we read. */
-export const ATS = ['greenhouse', 'lever', 'ashby', 'workday'] as const;
+export const ATS = ['greenhouse', 'lever', 'ashby', 'workday', 'workable'] as const;
 export type Ats = (typeof ATS)[number];
 
 export type ExtractionMethod = 'ats_feed' | 'schema_org';

@@ -1,0 +1,123 @@
+{
+  "name": "Acme Robotics",
+  "description": "<p>Acme builds robots.</p>",
+  "jobs": [
+    {
+      "title": "Backend Engineer",
+      "shortcode": "A1B2C3D4E5",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Engineering",
+      "url": "https://apply.workable.com/j/A1B2C3D4E5",
+      "shortlink": "https://apply.workable.com/j/A1B2C3D4E5",
+      "application_url": "https://apply.workable.com/j/A1B2C3D4E5/apply",
+      "published_on": "2026-09-20",
+      "created_at": "2026-09-01",
+      "country": "United States",
+      "city": "Austin",
+      "state": "Texas",
+      "education": "",
+      "experience": "Mid-Senior level",
+      "function": "Engineering",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "United States",
+          "countryCode": "US",
+          "city": "Austin",
+          "region": "Texas",
+          "hidden": false
+        },
+        {
+          "country": "Canada",
+          "countryCode": "CA",
+          "city": "Toronto",
+          "region": "Ontario",
+          "hidden": false
+        },
+        {
+          "country": "Mexico",
+          "countryCode": "MX",
+          "city": "Monterrey",
+          "region": "Nuevo León",
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "title": "Backend Engineer",
+      "shortcode": "A1B2C3D4E5",
+      "code": "",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "department": "Engineering",
+      "url": "https://apply.workable.com/j/A1B2C3D4E5",
+      "shortlink": "https://apply.workable.com/j/A1B2C3D4E5",
+      "application_url": "https://apply.workable.com/j/A1B2C3D4E5/apply",
+      "published_on": "2026-09-20",
+      "created_at": "2026-09-01",
+      "country": "United States",
+      "city": "Hartford",
+      "state": "Connecticut",
+      "education": "",
+      "experience": "Mid-Senior level",
+      "function": "Engineering",
+      "industry": "Computer Software",
+      "locations": [
+        {
+          "country": "United States",
+          "countryCode": "US",
+          "city": "Hartford",
+          "region": "Connecticut",
+          "hidden": false
+        }
+      ]
+    },
+    {
+      "title": "Design Intern",
+      "shortcode": "F6G7H8J9K0",
+      "employment_type": "Internship",
+      "telecommuting": true,
+      "url": "https://apply.workable.com/j/F6G7H8J9K0",
+      "application_url": "https://apply.workable.com/j/F6G7H8J9K0/apply",
+      "published_on": "2026-09-28",
+      "country": "United States",
+      "city": "",
+      "state": "",
+      "locations": []
+    },
+    {
+      "title": "Field Technician",
+      "shortcode": "H1H2H3H4H5",
+      "employment_type": "Contract",
+      "telecommuting": false,
+      "url": "https://apply.workable.com/j/H1H2H3H4H5",
+      "application_url": "https://apply.workable.com/j/H1H2H3H4H5/apply",
+      "published_on": "2026-09-10",
+      "country": "Mexico",
+      "city": "Monterrey",
+      "state": "Nuevo León",
+      "locations": [
+        {
+          "country": "Mexico",
+          "countryCode": "MX",
+          "city": "Monterrey",
+          "region": "Nuevo León",
+          "hidden": true
+        }
+      ]
+    },
+    {
+      "title": "Office Manager",
+      "employment_type": "Full-time",
+      "telecommuting": false,
+      "url": "https://apply.workable.com/acme/j/legacy-1",
+      "published_on": "2026-09-11",
+      "country": "United States",
+      "city": "Austin",
+      "state": "Texas",
+      "locations": []
+    }
+  ]
+}

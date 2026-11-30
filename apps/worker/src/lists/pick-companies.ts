@@ -34,6 +34,8 @@ export function boardUrl(board: Board): string {
       return `https://jobs${board.eu ? '.eu' : ''}.lever.co/${name(board.slug)}`;
     case 'ashby':
       return `https://jobs.ashbyhq.com/${name(board.slug)}`;
+    case 'workable':
+      return `https://apply.workable.com/${name(board.slug)}/`;
     case 'workday':
       return board.host.endsWith('.myworkdaysite.com')
         ? `https://${board.host}/recruiting/${name(board.tenant)}/${name(board.site)}`

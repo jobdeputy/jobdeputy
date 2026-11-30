@@ -40,6 +40,25 @@ describe('boardFromUrl', () => {
       { ats: 'ashby', slug: 'acme', job: '34413f8d-26bf-4bbc-8ade-eb309a0e0001' },
     ],
     ['https://api.ashbyhq.com/posting-api/job-board/acme', { ats: 'ashby', slug: 'acme' }],
+    ['https://apply.workable.com/acme/', { ats: 'workable', slug: 'acme' }],
+    [
+      'https://apply.workable.com/acme/j/A1B2C3D4E5/apply',
+      { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
+    ],
+    // A shortcode written in lower case is still the posting's.
+    [
+      'https://apply.workable.com/acme/j/a1b2c3d4e5',
+      { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
+    ],
+    [
+      'https://apply.workable.com/api/v1/widget/accounts/acme?details=true',
+      { ats: 'workable', slug: 'acme' },
+    ],
+    ['https://apply.workable.com/api/v3/accounts/acme/jobs', { ats: 'workable', slug: 'acme' }],
+    [
+      'https://apply.workable.com/api/v2/accounts/acme/jobs/a1b2c3d4e5',
+      { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
+    ],
     [
       'https://acme.wd5.myworkdayjobs.com/External',
       { ats: 'workday', host: 'acme.wd5.myworkdayjobs.com', tenant: 'acme', site: 'External' },
@@ -74,6 +93,11 @@ describe('boardFromUrl', () => {
     'https://jobs.lever.co/',
     'https://jobs.lever.co/%2e%2e',
     'https://jobs.ashbyhq.com/a%2Fb',
+    // A posting's short link names no account; nor do Workable's own pages.
+    'https://apply.workable.com/j/A1B2C3D4E5',
+    'https://apply.workable.com/',
+    'https://www.workable.com/acme',
+    'https://apply.workable.com/favicon.ico',
     'https://acme.wd5.myworkdayjobs.com/',
     'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/jobs',
     'https://evil.example/jobs.lever.co/acme',
@@ -113,6 +137,19 @@ describe('boardKey', () => {
 });
 
 describe('boardFromHtml', () => {
+  it('finds a Workable board a careers page embeds (#64), never Workable’s own site', () => {
+    const html =
+      '<a href="https://www.workable.com/">Powered by Workable</a>' +
+      '<a href="https://apply.workable.com/acme/j/A1B2C3D4E5/">Engineer</a>';
+    expect(boardFromHtml(html)).toEqual({ ats: 'workable', slug: 'acme' });
+  });
+  it('names no board when a page has a Workable link beside another board (never guessed)', () => {
+    const html =
+      '<a href="https://boards.greenhouse.io/embed/job_board?for=acme">Jobs</a>' +
+      '<a href="https://apply.workable.com/partner/">Partner jobs</a>';
+    expect(boardFromHtml(html)).toBeUndefined();
+  });
+
   it('finds an embedded board (entities decoded)', () => {
     const html =
       '<div id="grnhse_app"></div><script src="https://boards.greenhouse.io/embed/job_board/js?for=acme&amp;b=x"></script>';
@@ -153,6 +190,12 @@ describe('feedRequest', () => {
     });
     expect(feedRequest({ ats: 'lever', slug: 'acme', eu: true }, 50)).toEqual({
       url: `https://api.eu.lever.co/v0/postings/acme?mode=json&limit=${FEED_PAGE_SIZE.lever}&skip=50`,
+    });
+    expect(feedRequest({ ats: 'workable', slug: 'acme' })).toEqual({
+      url: 'https://apply.workable.com/api/v1/widget/accounts/acme',
+    });
+    expect(feedRequest({ ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' })).toEqual({
+      url: 'https://apply.workable.com/api/v2/accounts/acme/jobs/A1B2C3D4E5',
     });
     expect(feedRequest({ ats: 'ashby', slug: 'acme' })).toEqual({
       url: 'https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true',

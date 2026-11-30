@@ -206,7 +206,7 @@ Key: `userId`, `documentId` (ULID).
 
 Key: `userId`, `sourceId` (the first 32 hex characters of SHA-256 of `normalizedUrl`, [0007](decisions/0007-crawler.md): the same page cannot be saved twice by one user).
 
-`url` (as submitted), `normalizedUrl` (lowercase host, no fragment or tracking parameters), `label?`, `kind` (`ats_board` once a crawl read it as a job board, T07b; `list` for a list of roles such as a GitHub repository, #50, its `normalizedUrl` then `https://github.com/<owner>/<repo>` in lowercase; otherwise `unknown`; `company_careers`, `aggregator`, and `linkedin_search` later), `ats?` (`greenhouse`, `lever`, `ashby`, or `workday`; set by the crawl worker, T07b), `companyHint?` (`companyId`, for single-company pages), `companyConfirmed B`, `active B`, `schedule {type}` (`manual` now; `daily` later), `lastCrawlId?`, `lastCrawledAt?`, `activeCrawlId?` (T06b: set while a crawl of this page is queued or running, so a second submit returns it; replaced if that crawl is finished, missing, or older than 15 minutes), `stats? {lastFound}` (T07b: jobs read by the last successful crawl; `totalJobs` later), `listedJobIds? SS` (T07c: the jobs this page lists as far as its crawls know: exactly what the last complete crawl read, plus what later partial crawls added; newest first, at most 2,000; absent when it lists none).
+`url` (as submitted), `normalizedUrl` (lowercase host, no fragment or tracking parameters), `label?`, `kind` (`ats_board` once a crawl read it as a job board, T07b; `list` for a list of roles such as a GitHub repository, #50, its `normalizedUrl` then `https://github.com/<owner>/<repo>` in lowercase; otherwise `unknown`; `company_careers`, `aggregator`, and `linkedin_search` later), `ats?` (`greenhouse`, `lever`, `ashby`, `workday`, or `workable` (#64); set by the crawl worker, T07b), `companyHint?` (`companyId`, for single-company pages), `companyConfirmed B`, `active B`, `schedule {type}` (`manual` now; `daily` later), `lastCrawlId?`, `lastCrawledAt?`, `activeCrawlId?` (T06b: set while a crawl of this page is queued or running, so a second submit returns it; replaced if that crawl is finished, missing, or older than 15 minutes), `stats? {lastFound}` (T07b: jobs read by the last successful crawl; `totalJobs` later), `listedJobIds? SS` (T07c: the jobs this page lists as far as its crawls know: exactly what the last complete crawl read, plus what later partial crawls added; newest first, at most 2,000; absent when it lists none).
 
 ## 5. `crawls`: crawl runs (stream → crawl worker)
 
@@ -268,13 +268,13 @@ So the same job is stored once per user, and a re-crawl updates it.
 | `dedupeKey` | S | yes | See above |
 | `title` | S | yes | Plain text, at most 300 characters |
 | `jobUrl` | S | yes | The posting's page; `http(s)` only, passing the crawl URL rules (no private addresses, credentials, or LinkedIn) |
-| `companyKey` | S | yes | Who is hiring, until the shared company list exists ([#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)): `greenhouse:acme`, `lever:acme`, `ashby:acme`, `workday:<host>/<site>`, or `site:<domain>`. Lowercase. |
+| `companyKey` | S | yes | Who is hiring, until the shared company list exists ([#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)): `greenhouse:acme`, `lever:acme`, `ashby:acme`, `workable:acme` (#64), `workday:<host>/<site>`, or `site:<domain>`. Lowercase. |
 | `locations` | L | yes, may be empty | `{text, city?, region?, country?}`: `text` as the site wrote it; the parts only when the site gives them; `country` only as an ISO 3166 alpha-2 code. At most 20. Empty when the list only says "3 Locations". |
 | `contentHash` | S | yes | Hash of what the user reads except the description (title, company, places, workplace, type, salary, apply link); a change, or a new `descriptionHash`, means re-score |
-| `companyName` | S | no | As the site wrote it, at most 200 characters. Lever, Ashby, and Workday lists do not give it; the app then shows the board. |
+| `companyName` | S | no | As the site wrote it, at most 200 characters. Lever, Ashby, and Workday lists do not give it, nor a Workable posting read alone (#64); the app then shows the board. |
 | `companyId` | S | no | Resolved from `companyKey` once `companies` exists ([#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)) |
 | `applyUrl` | S | no | Only when it differs from `jobUrl`; same rules |
-| `ats` | S | no | `greenhouse`, `lever`, `ashby`, or `workday`; absent for a company's own site |
+| `ats` | S | no | `greenhouse`, `lever`, `ashby`, `workday`, or `workable` (#64); absent for a company's own site |
 | `externalId` | S | no | The board's posting ID (Workday: the requisition ID) |
 | `workplace` | S | no | `onsite`, `hybrid`, or `remote` |
 | `employmentType` | S | no | `full_time`, `part_time`, `contract`, `internship`, or `temporary` |
@@ -473,3 +473,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-11-29 | Audit `crawl.requested` detail gains `client` (`web` or `mcp`): an assistant started the search, on the person's confirmation (`find_jobs`) | #122 |
 | 2026-11-29 | Audit `tailoring.requested` detail gains `client` (`web` or `mcp`): an assistant asked for the version, on the person's confirmation (`start_tailoring`) | #122 |
 | 2026-11-29 | New table `reports` (a report of a problem, 180-day `ttl`, and the day's count `DAY#<date>`, [0024](decisions/0024-reports-in-their-own-table.md)); audit `report.sent` | #164 |
+| 2026-11-29 | Jobs and pages: `ats` may be `workable`, and `companyKey` `workable:<account>` (Workable boards, read from the jobs widget feed) | #64 |

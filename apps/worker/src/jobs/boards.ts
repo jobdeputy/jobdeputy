@@ -4,6 +4,9 @@ import { decodeEntities } from './text.js';
  * Job boards (applicant-tracking systems) with public data feeds (T07a, decision 0008).
  * A careers page on one of them is read from its feed, not its HTML: complete, structured,
  * and small. SmartRecruiters is left out on purpose: its robots.txt forbids its API to us.
+ * Workable (#64): its documented public endpoint (`workable.com/api/accounts/<account>`)
+ * redirects to the jobs widget's feed on `apply.workable.com`, whose robots.txt allows all;
+ * one posting is read where its own careers page reads it (`/api/v2/accounts/<a>/jobs/<code>`).
  *
  * `job` is set when a link points at one posting: then only that posting is read (its
  * own endpoint where the board has one), not the whole board. T08 reuses these endpoints
@@ -13,6 +16,8 @@ export type Board =
   | { ats: 'greenhouse'; slug: string; job?: string }
   | { ats: 'lever'; slug: string; eu: boolean; job?: string }
   | { ats: 'ashby'; slug: string; job?: string }
+  /** `job` is the posting's shortcode (`apply.workable.com/<account>/j/<shortcode>`). */
+  | { ats: 'workable'; slug: string; job?: string }
   /** `job` is the path after `/job/`, for example `US-CA-Santa-Clara/Engineer_JR123`. */
   | { ats: 'workday'; host: string; tenant: string; site: string; job?: string };
 
@@ -34,6 +39,10 @@ export function boardKey(board: Board): string {
 
 const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const NUMERIC_ID = /^\d{1,20}$/;
+/** Workable's posting shortcode, for example `DFE5C996FC`. */
+const WORKABLE_SHORTCODE = /^[A-Za-z0-9]{4,20}$/;
+/** `apply.workable.com/<first segment>` paths that are not an account. */
+const WORKABLE_RESERVED = new Set(['j', 'api', 'static', 'assets']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
 const WORKDAY_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
@@ -126,6 +135,29 @@ export function boardFromUrl(url: URL): Board | undefined {
         parts[0] === 'posting-api' && parts[1] === 'job-board' ? slug(parts[2]) : undefined;
       return found ? { ats: 'ashby', slug: found } : undefined;
     }
+    case 'apply.workable.com': {
+      // /api/v1/widget/accounts/acme (the feed itself)
+      if (parts[0] === 'api') {
+        // /api/v1/widget/accounts/acme (the feed), /api/v{1,2,3}/accounts/acme[/jobs[/<code>]]
+        const widget = parts[2] === 'widget';
+        const at = widget ? 4 : 3;
+        const found = parts[at - 1] === 'accounts' ? slug(parts[at]) : undefined;
+        const job =
+          !widget && parts[at + 1] === 'jobs'
+            ? match(WORKABLE_SHORTCODE, parts[at + 2])?.toUpperCase()
+            : undefined;
+        return found ? withJob({ ats: 'workable', slug: found }, job) : undefined;
+      }
+      // /acme[/j/<shortcode>[/apply]]; `/j/<shortcode>` alone names no account.
+      // An account never has a dot (root files: favicon.ico, robots.txt).
+      const found =
+        parts[0] && !WORKABLE_RESERVED.has(parts[0]) && !parts[0].includes('.')
+          ? slug(parts[0])
+          : undefined;
+      // Shortcodes are upper case; a link may not be.
+      const job = parts[1] === 'j' ? match(WORKABLE_SHORTCODE, parts[2])?.toUpperCase() : undefined;
+      return found ? withJob({ ats: 'workable', slug: found }, job) : undefined;
+    }
   }
   const tenantHost = WORKDAY_HOST.exec(host);
   if (tenantHost) {
@@ -143,7 +175,7 @@ export function boardFromUrl(url: URL): Board | undefined {
 
 /** Links to a board host, in attributes or scripts. Bounded: the page is at most 5 MB. */
 const BOARD_LINK =
-  /https?:\/\/[a-z0-9.-]{1,200}\.(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|myworkdaysite\.com)(?:[/?][^\s"'<>\\)]{0,500})?/gi;
+  /https?:\/\/(?:[a-z0-9.-]{1,200}\.(?:greenhouse\.io|lever\.co|ashbyhq\.com|myworkdayjobs\.com|myworkdaysite\.com)|apply\.workable\.com)(?:[/?][^\s"'<>\\)]{0,500})?/gi;
 const MAX_LINKS = 2000;
 
 /**
@@ -203,6 +235,14 @@ export function feedRequest(board: Board, offset = 0): FeedRequest {
       // No endpoint for one posting: the whole board is read and filtered.
       return {
         url: `https://api.ashbyhq.com/posting-api/job-board/${name(board.slug)}?includeCompensation=true`,
+      };
+    case 'workable':
+      // The list without descriptions (with them, a large board passes 5 MB, and it has no
+      // paging); one posting comes with its description.
+      return {
+        url: board.job
+          ? `https://apply.workable.com/api/v2/accounts/${name(board.slug)}/jobs/${name(board.job)}`
+          : `https://apply.workable.com/api/v1/widget/accounts/${name(board.slug)}`,
       };
     case 'workday': {
       const base = `https://${board.host}/wday/cxs/${name(board.tenant)}/${name(board.site)}`;

@@ -61,7 +61,7 @@ A visit to one company:
 
 ### 3. Sources and visits
 
-- **Boards:** the four we read today: Greenhouse, Lever, Ashby, and Workday. SmartRecruiters stays out, because its `robots.txt` forbids its API to us ([`boards.ts`](../../apps/worker/src/jobs/boards.ts)). LinkedIn and Indeed are never read: their terms forbid it.
+- **Boards:** the ones we read today: Greenhouse, Lever, Ashby, and Workday (amended for [#64](https://github.com/jobdeputy/jobdeputy/issues/64): and Workable). SmartRecruiters stays out, because its `robots.txt` forbids its API to us ([`boards.ts`](../../apps/worker/src/jobs/boards.ts)). LinkedIn and Indeed are never read: their terms forbid it.
 - **Where companies come from:** the boards users paste, and the GitHub lists ([#50](https://github.com/jobdeputy/jobdeputy/issues/50)). A list only names companies. We read each company's own board.
 - **Size:** start with about 500 companies (the top of the lists, plus every board a user pastes), and grow as users add more and as cost allows.
 - **Countries:** keep every job a board lists, tagged with its countries. Users see jobs in their own country and remote jobs open to it. When the UK and India open, their jobs are already in the catalog.

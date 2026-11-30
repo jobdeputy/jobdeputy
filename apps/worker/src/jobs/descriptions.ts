@@ -6,7 +6,7 @@ import { CRAWL_LIMITS, toPosting } from './crawl-jobs.js';
 import { FeedFormatError, parseFeed } from './feeds.js';
 
 /**
- * T08d3: Greenhouse and Workday lists have no descriptions. A crawl reads the posting of
+ * T08d3: Greenhouse, Workday and (#64) Workable lists have no descriptions. A crawl reads the posting of
  * each top candidate that has none yet, through the board's single-posting endpoint, so
  * the LLM scores it with its description. A posting that answers 404 or 410 is gone.
  */
@@ -42,6 +42,7 @@ export function postingBoard(board: Board, job: JobPosting): Board | undefined {
   switch (board.ats) {
     case 'greenhouse':
     case 'lever':
+    case 'workable':
       return job.externalId ? { ...board, job: job.externalId } : undefined;
     case 'workday': {
       // The list's link is the posting's page: `https://<host>/<site>/job/<path>`.
