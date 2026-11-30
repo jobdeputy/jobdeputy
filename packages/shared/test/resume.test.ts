@@ -162,7 +162,10 @@ describe('displayDate (#166)', () => {
         '03/2021',
         '3/2021',
         '2021-03',
+        '2022-11',
         '03/2021\u200b',
+        'Jan-2019',
+        'Mar/2021',
         'March 2021',
         'Mar. 2021',
         'mar 2021',
@@ -172,11 +175,15 @@ describe('displayDate (#166)', () => {
         'Present',
         'current',
         'Now',
+        'Till date',
       ].map(displayDate),
     ).toEqual([
       'Mar 2021',
       'Mar 2021',
       'Mar 2021',
+      'Nov 2022',
+      'Mar 2021',
+      'Jan 2019',
       'Mar 2021',
       'Mar 2021',
       'Mar 2021',
@@ -184,6 +191,7 @@ describe('displayDate (#166)', () => {
       'Sep 2021',
       'Sep 2021',
       '2019',
+      'Present',
       'Present',
       'Present',
       'Present',
@@ -200,6 +208,8 @@ describe('displayDate (#166)', () => {
       // An academic or fiscal year, never a month.
       '2011-12',
       '2010-11',
+      '2008-09',
+      '2000-01',
       '2021/3',
     ]) {
       expect(displayDate(date)).toBe(date);

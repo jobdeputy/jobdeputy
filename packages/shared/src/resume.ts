@@ -154,8 +154,8 @@ const MONTH_NUMBERS = new Map<string, number>(
  * #166: a date as every file shows it: `Mon YYYY`, the year alone when that is all it says, and
  * `Present` for now. Only what it reads without doubt is reformatted (`03/2021`, `2021-03`,
  * `March 2021`, `Mar. 2021`, `Sept 2021`, `Current`); anything else stays as written, so a date
- * never changes meaning (`2011-12`, an academic year, is kept: the year-first form is ISO's alone,
- * `YYYY-MM` with a zero before a single-digit month).
+ * never changes meaning: ISO's `2021-03` is read, but not when its "month" is the next year's last
+ * two digits (`2008-09`, `2011-12`: as likely an academic or fiscal year), which stays as written.
  */
 export function displayDate(value: string | undefined): string | undefined {
   // What a file can hold, without zero-width marks text extraction leaves.
@@ -166,15 +166,20 @@ export function displayDate(value: string | undefined): string | undefined {
           .replace(/[\u200b-\u200d\u2060\ufeff]/g, '')
           .trim();
   if (!date) return date;
-  if (/^(present|current|now|today|to date|ongoing)$/i.test(date)) return 'Present';
+  if (/^(present|present day|current|now|today|to date|till date|till now|ongoing)$/i.test(date)) {
+    return 'Present';
+  }
   const monthYear = (month: number, year: string) =>
     month >= 1 && month <= 12 ? `${MONTHS[month - 1]} ${year}` : date;
   let m = /^(\d{1,2})\s*[/.-]\s*(\d{4})$/.exec(date);
   if (m) return monthYear(Number(m[1]), m[2] as string);
-  // ISO's `2021-03` only: `2011-12` or `2010/11` is as likely an academic or fiscal year.
-  m = /^(\d{4})-(0[1-9])$/.exec(date);
-  if (m) return monthYear(Number(m[2]), m[1] as string);
-  m = /^([A-Za-z]{3,9})\.?,?\s+(\d{4})$/.exec(date);
+  // ISO's `2021-03` only (`2010/11` is a year range), and never an academic year's `2008-09`.
+  m = /^(\d{4})-(\d{2})$/.exec(date);
+  if (m) {
+    const [year, month] = [Number(m[1]), Number(m[2])];
+    return month === (year + 1) % 100 ? date : monthYear(month, m[1] as string);
+  }
+  m = /^([A-Za-z]{3,9})\.?(?:,?\s+|\s*[-/]\s*)(\d{4})$/.exec(date);
   if (m) {
     const month = MONTH_NUMBERS.get((m[1] as string).toLowerCase());
     return month ? monthYear(month, m[2] as string) : date;
