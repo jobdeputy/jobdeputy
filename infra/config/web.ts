@@ -16,6 +16,12 @@ export interface WebSite {
    * `-c signInDomain=off`.
    */
   readonly signInDomain?: boolean;
+  /**
+   * #31 (decision 0025): Google on managed login. Turn it on only after the maintainer has made the
+   * Google OAuth client (its redirect: `https://<signInDomainName>/oauth2/idpresponse`) and run
+   * `scripts/google-sign-in.sh` for the stack: the deploy reads its SSM parameters.
+   */
+  readonly googleSignIn?: boolean;
 }
 
 /**

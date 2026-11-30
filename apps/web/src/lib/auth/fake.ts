@@ -1,4 +1,5 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
+import { refusalKind } from './refusal.ts';
 import { type Auth, AuthError, type SignInMode } from './types.ts';
 
 /** Who the fake's managed login signs in: an existing account, or a new one (`sign-up`). */
@@ -66,6 +67,12 @@ export function createFakeAuth({
       storage.setItem(PENDING_KEY, mode);
       go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=${mode}`);
     },
+    async signInWithGoogle() {
+      // As Google straight back to the site: signed in as the test build's user.
+      await settle();
+      storage.setItem(PENDING_KEY, 'sign-in');
+      go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=sign-in`);
+    },
     async signInQuietly(stillWanted = () => true) {
       // As managed login with a shared session: back at once, signed in (the test build's user).
       await settle();
@@ -79,6 +86,8 @@ export function createFakeAuth({
       const params = new URLSearchParams(window.location.search);
       // Kept: React's strict mode finishes twice in development (the next sign-in overwrites it).
       const pending = read(PENDING_KEY);
+      const refused = refusalKind(params.get('error_description'));
+      if (refused) throw new AuthError(refused);
       if (params.get('error') || params.get('code') !== 'fake') {
         throw new AuthError('sign-in-failed');
       }

@@ -1,3 +1,4 @@
+import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import { cleanup, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isAppPage } from '../src/components/app-shell.tsx';
@@ -127,6 +128,80 @@ describe('back from the secure sign-in page (#111)', () => {
     const auth = { ...createFakeAuth({ delay: 0 }), finishSignIn: vi.fn() };
     await renderApp(auth);
     expect(auth.finishSignIn).not.toHaveBeenCalled();
+  });
+});
+
+describe('a first Google sign-in the sign-up check refused or linked (#31)', () => {
+  const refused = (text: string) =>
+    `?error_description=${encodeURIComponent(`PreSignUp failed with error ${text}.`)}&error=invalid_request`;
+
+  it('says why, in our words, when Google did not verify the address', async () => {
+    returning(refused(SIGN_UP_REFUSALS.unverified));
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Google hasn’t verified this email address, so it can’t sign in here. Verify it with Google, or use your email and password.',
+      ),
+    );
+  });
+
+  it('never shows a description that is not one of ours', async () => {
+    returning(refused('<b>Call 555-0100 to restore your account</b>'));
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+    );
+  });
+
+  it('signs in with Google again by itself once an account was linked, only once', async () => {
+    returning(refused(SIGN_UP_REFUSALS.linked));
+    const auth = createFakeAuth({ delay: 0 });
+    let leftFrom = '';
+    const again = vi.spyOn(auth, 'signInWithGoogle').mockImplementation(async () => {
+      leftFrom = window.location.pathname + window.location.search;
+    });
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    // Off the failed return's address first, so Amplify never takes it for the new sign-in's.
+    expect(leftFrom).toBe('/');
+    expect(screen.queryByRole('alert')).toBeNull();
+    cleanup();
+    // Linked again on the way back: said, never a loop.
+    returning(refused(SIGN_UP_REFUSALS.linked));
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe(
+        'Your Google sign-in is now part of your account. Sign in with Google once more.',
+      ),
+    );
+    expect(again).toHaveBeenCalledTimes(1);
+  });
+
+  it('tries again after a relink left long ago, and never fails on blocked storage', async () => {
+    sessionStorage.setItem('jobdeputy.google-relink', String(Date.now() - 3 * 60_000));
+    returning(refused(SIGN_UP_REFUSALS.linked));
+    const auth = createFakeAuth({ delay: 0 });
+    const again = vi.spyOn(auth, 'signInWithGoogle').mockResolvedValue(undefined);
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    await waitFor(() => expect(again).toHaveBeenCalledTimes(1));
+    cleanup();
+    const blocked = vi.spyOn(Storage.prototype, 'getItem').mockImplementation(() => {
+      throw new DOMException('blocked', 'SecurityError');
+    });
+    returning('?error=access_denied');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() =>
+      expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
+    );
+    blocked.mockRestore();
+  });
+
+  it('ends a relink on any other return, so a later link retries again', async () => {
+    sessionStorage.setItem('jobdeputy.google-relink', String(Date.now()));
+    returning('?error=access_denied');
+    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
+    await waitFor(() => expect(screen.getByRole('alert')).toBeTruthy());
+    expect(sessionStorage.getItem('jobdeputy.google-relink')).toBeNull();
   });
 });
 

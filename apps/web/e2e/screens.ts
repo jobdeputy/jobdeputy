@@ -1,3 +1,4 @@
+import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import type { Page } from '@playwright/test';
 
 /**
@@ -54,6 +55,15 @@ export const SCREENS: Screen[] = [
   {
     name: 'sign-in-failed',
     path: '/auth/callback?error=access_denied',
+    still: true,
+    ready: '[role="alert"]:not(:empty)',
+  },
+  // #31: a first Google sign-in the sign-up check refused (the longest of its messages).
+  {
+    name: 'sign-in-google-unverified',
+    path: `/auth/callback?error=invalid_request&error_description=${encodeURIComponent(
+      `PreSignUp failed with error ${SIGN_UP_REFUSALS.unverified}.`,
+    )}`,
     still: true,
     ready: '[role="alert"]:not(:empty)',
   },

@@ -113,3 +113,41 @@ export const LOCAL_WEB_ORIGIN = 'http://localhost:5173';
  * `EXTENSION_API_ROUTES` asks for (decision 0020). The extension's client may never ask for it.
  */
 export const WEB_SCOPES: readonly string[] = ['openid', 'email', WEB_SCOPE];
+
+/**
+ * #31: what the pre-sign-up trigger says when it refuses a sign-up or a first Google sign-in.
+ * Managed login shows a refused password sign-up itself; a refused Google sign-in comes back to
+ * the web app as `error_description` ("PreSignUp failed with error <text>."), which shows its own
+ * words for the refusals it knows (`signUpRefusal`), never the description's text.
+ */
+// ASCII letters and plain punctuation only, no apostrophes or quotes: the web app finds them in
+// Cognito's `error_description`, which might escape anything else (a test holds this).
+export const SIGN_UP_REFUSALS = {
+  reserved: 'Sign-up with this email domain is not allowed.',
+  /** The provider did not vouch for the address, so it can't sign up or reach an account. */
+  unverified: 'Your sign-in provider has not verified this email address.',
+  /**
+   * The account with this address can't take Google yet (its email isn't verified, it must
+   * change or reset its password, or joining it failed): its password still works.
+   */
+  needsPassword:
+    'Your account with this email cannot use Google sign-in yet. Sign in with your email and password.',
+  /** More than one account has this address, so which one to join can't be told. */
+  ambiguous: 'More than one account uses this email. Sign in with your password instead.',
+  /** The address already signs in through Google, so a password account would be a second. */
+  useProvider: 'This email already signs in with Google. Use Continue with Google instead.',
+  /**
+   * Google is now joined to the account with the same address. Cognito would still make a second
+   * user on this attempt, so it stops here, and the web app signs in with Google again by itself.
+   */
+  linked: 'Your account is now linked. Please sign in again.',
+} as const;
+
+export type SignUpRefusal = keyof typeof SIGN_UP_REFUSALS;
+
+/** Which of our refusals a managed login `error_description` carries, if any. */
+export function signUpRefusal(description: string | null | undefined): SignUpRefusal | undefined {
+  if (!description) return undefined;
+  const refusals = Object.entries(SIGN_UP_REFUSALS) as [SignUpRefusal, string][];
+  return refusals.find(([, text]) => description.includes(text))?.[0];
+}

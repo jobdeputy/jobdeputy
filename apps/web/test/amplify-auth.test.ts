@@ -205,6 +205,41 @@ describe('amplifyAuth', () => {
     expect(amplify.configure).not.toHaveBeenCalled();
   });
 
+  it('says a refusal from the sign-up check in our terms, before anything else (#31)', async () => {
+    returning(
+      undefined,
+      `?error_description=${encodeURIComponent('PreSignUp failed with error Your account is now linked. Please sign in again.')}&error=invalid_request`,
+    );
+    const auth = await load();
+    await expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'linked' });
+  });
+
+  it('takes no refusal from a link nobody signed in through: it did not finish (#31)', async () => {
+    returning(
+      undefined,
+      `?error_description=${encodeURIComponent('PreSignUp failed with error Your account is now linked. Please sign in again.')}&error=invalid_request`,
+      false,
+    );
+    const auth = await load();
+    await expect(auth.finishSignIn()).rejects.toMatchObject({ kind: 'sign-in-failed' });
+  });
+
+  it('goes straight to Google, forgetting the refused attempt left under way first (#31)', async () => {
+    const auth = await load();
+    const prefix = 'CognitoIdentityServiceProvider.client';
+    for (const key of ['inflightOAuth', 'oauthPKCE', 'oauthState']) {
+      localStorage.setItem(`${prefix}.${key}`, 'left');
+    }
+    localStorage.setItem(`${prefix}.someone.idToken`, 'kept');
+    amplify.signInWithRedirect.mockImplementation(async () => {
+      expect(localStorage.getItem(`${prefix}.inflightOAuth`)).toBeNull();
+      expect(localStorage.getItem(`${prefix}.oauthPKCE`)).toBeNull();
+    });
+    await auth.signInWithGoogle();
+    expect(amplify.signInWithRedirect).toHaveBeenCalledWith({ provider: 'Google' });
+    expect(localStorage.getItem(`${prefix}.someone.idToken`)).toBe('kept');
+  });
+
   it('lets the session say at once when no exchange is under way (Back to an old return address)', async () => {
     returning(undefined, '?code=c&state=s', false);
     const auth = await load();

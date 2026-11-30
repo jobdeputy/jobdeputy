@@ -6,7 +6,15 @@ import {
 } from '@jobdeputy/shared';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
 import { MCP_CALLBACK_URLS, MCP_SCOPES } from '@jobdeputy/shared/mcp';
-import { Aws, CfnResource, Duration, Fn, type RemovalPolicy, Stack } from 'aws-cdk-lib';
+import {
+  Aws,
+  CfnResource,
+  CustomResource,
+  Duration,
+  Fn,
+  type RemovalPolicy,
+  Stack,
+} from 'aws-cdk-lib';
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import {
   AccountRecovery,
@@ -21,10 +29,15 @@ import {
   type UserPoolDomain,
   UserPoolEmail,
 } from 'aws-cdk-lib/aws-cognito';
+import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { LogGroup, RetentionDays } from 'aws-cdk-lib/aws-logs';
 import { AaaaRecord, ARecord, type IHostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import { CloudFrontTarget } from 'aws-cdk-lib/aws-route53-targets';
+import { StringParameter } from 'aws-cdk-lib/aws-ssm';
+import { Provider } from 'aws-cdk-lib/custom-resources';
 import { Construct } from 'constructs';
 import { loginBranding } from './login-branding.js';
+import { AppFunction } from './node-function.js';
 
 /**
  * #120: how long one sign-in (managed login's shared session) signs in the other client too: the
@@ -41,6 +54,22 @@ export interface SignInDomain {
   /** Holds `name`'s certificate check and alias record. */
   readonly zone: IHostedZone;
 }
+
+/**
+ * #31 (decision 0025): where a stack's Google sign-in settings live in SSM, written by
+ * `scripts/google-sign-in.sh`: the client ID and a revision as plain strings, the client secret as
+ * a SecureString (free, encrypted at rest; never in the template or the repo).
+ */
+export function googleSignInParameters(stackId: string) {
+  const prefix = `/jobdeputy/${stackId}/google-sign-in`;
+  return {
+    clientId: `${prefix}/client-id`,
+    clientSecret: `${prefix}/client-secret`,
+    revision: `${prefix}/revision`,
+  } as const;
+}
+
+export type GoogleSignInParameters = ReturnType<typeof googleSignInParameters>;
 
 export interface AuthProps {
   readonly namePrefix: string;
@@ -62,6 +91,11 @@ export interface AuthProps {
   readonly signInDomain?: SignInDomain;
   /** Adds an app client for integration tests (admin sign-in, IAM only). Dev only. */
   readonly testsClient: boolean;
+  /**
+   * #31: Google on managed login, from these SSM parameters. Only where the Google OAuth client
+   * lists this stack's sign-in address (decision 0025), so never on PR stacks.
+   */
+  readonly google?: GoogleSignInParameters;
 }
 
 /**
@@ -93,6 +127,8 @@ export class Auth extends Construct {
    * origins). Never the web app's scope or return addresses.
    */
   readonly mcpClient?: UserPoolClient;
+  /** #31: the pool's Google provider (a custom resource), when the stack has one. */
+  readonly google?: CustomResource;
 
   constructor(scope: Construct, id: string, props: AuthProps) {
     super(scope, id);
@@ -135,6 +171,15 @@ export class Auth extends Construct {
     // back to the site. No direct sign-in flow: `authFlows` leaves only refresh (sessions made
     // before #111 refresh on). Without origins (prod, until its site exists) it cannot sign in.
     const webOAuth = props.webOrigins.length > 0;
+    // #31: Google first, so the clients can name it. Only with managed login. On every client, so
+    // an account made with Google can sign in to the extension and Claude too. Only the web app
+    // signs in again by itself after a first Google sign-in joins an account (#222: the others say
+    // it failed, and the next try works).
+    if (props.google && webOAuth) this.google = this.googleSignIn(props);
+    const providers = [
+      UserPoolClientIdentityProvider.COGNITO,
+      ...(this.google ? [UserPoolClientIdentityProvider.GOOGLE] : []),
+    ];
     this.webCallbackUrls = props.webOrigins.map((origin) => origin + WEB_SIGN_IN_CALLBACK_PATH);
     this.webClient = this.userPool.addClient('WebClient', {
       userPoolClientName: 'web',
@@ -144,7 +189,7 @@ export class Auth extends Construct {
       enableTokenRevocation: true,
       ...(webOAuth
         ? {
-            supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+            supportedIdentityProviders: providers,
             oAuth: {
               flows: { authorizationCodeGrant: true },
               scopes: WEB_SCOPES.map((scope) => OAuthScope.custom(scope)),
@@ -171,7 +216,7 @@ export class Auth extends Construct {
         generateSecret: false,
         preventUserExistenceErrors: true,
         enableTokenRevocation: true,
-        supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+        supportedIdentityProviders: providers,
         oAuth: {
           flows: { authorizationCodeGrant: true },
           scopes: MCP_SCOPES.map((scope) => OAuthScope.custom(scope)),
@@ -192,7 +237,7 @@ export class Auth extends Construct {
         generateSecret: false,
         preventUserExistenceErrors: true,
         enableTokenRevocation: true,
-        supportedIdentityProviders: [UserPoolClientIdentityProvider.COGNITO],
+        supportedIdentityProviders: providers,
         oAuth: {
           flows: { authorizationCodeGrant: true },
           scopes: EXTENSION_SCOPES.map((scope) => OAuthScope.custom(scope)),
@@ -206,6 +251,9 @@ export class Auth extends Construct {
     // Last in the chain of managed login's changes (one at a time): after the web app's and the
     // extension's.
     if (this.mcpClient) oauthClients.push({ id: 'McpBranding', client: this.mcpClient });
+    // #31: first in that chain, the Google provider the clients name.
+    const google = this.google;
+    if (google) for (const { client } of oauthClients) client.node.addDependency(google);
 
     // #120: one sign-in for the web app and the extension. Managed login's shared (SSO) session is
     // reused by each client for as long as its refresh tokens last (Cognito's default: an hour,
@@ -300,6 +348,62 @@ export class Auth extends Construct {
    * and, given a sign-in domain, on that too (#111, decision 0021). A pool may have one of each;
    * the prefix one stays for stacks and extension builds made before the custom one.
    */
+  /**
+   * #31 (decision 0025): the pool's Google provider, made by a deploy-time Lambda that reads the
+   * client secret from its SSM SecureString (CloudFormation can't resolve a SecureString for
+   * Cognito, and Secrets Manager costs money while idle). It runs again when the client ID or the
+   * revision changes (`scripts/google-sign-in.sh` writes both).
+   */
+  private googleSignIn(props: AuthProps): CustomResource {
+    const parameters = props.google as GoogleSignInParameters;
+    const stack = Stack.of(this);
+    const fn = new AppFunction(this, 'GoogleSignInFn', {
+      entry: 'apps/api/src/google-sign-in-provider.ts',
+      timeout: Duration.seconds(30),
+      removalPolicy: props.removalPolicy,
+    });
+    fn.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          stack.formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: parameters.clientSecret.slice(1),
+          }),
+        ],
+      }),
+    );
+    fn.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: [
+          'cognito-idp:CreateIdentityProvider',
+          'cognito-idp:UpdateIdentityProvider',
+          'cognito-idp:DeleteIdentityProvider',
+        ],
+        resources: [this.userPool.userPoolArn],
+      }),
+    );
+    const provider = new Provider(this, 'GoogleSignInProvider', {
+      onEventHandler: fn.fn,
+      logGroup: new LogGroup(this, 'GoogleSignInProviderLogs', {
+        retention: RetentionDays.TWO_WEEKS,
+        removalPolicy: props.removalPolicy,
+      }),
+    });
+    return new CustomResource(this, 'GoogleSignIn', {
+      serviceToken: provider.serviceToken,
+      resourceType: 'Custom::GoogleSignIn',
+      properties: {
+        UserPoolId: this.userPool.userPoolId,
+        ClientId: StringParameter.valueForStringParameter(this, parameters.clientId),
+        // The SecureString's name only: the Lambda reads its value.
+        ClientSecretParameter: parameters.clientSecret,
+        Revision: StringParameter.valueForStringParameter(this, parameters.revision),
+      },
+    });
+  }
+
   private addDomains(signIn: SignInDomain | undefined): {
     prefix: UserPoolDomain;
     custom?: UserPoolDomain;

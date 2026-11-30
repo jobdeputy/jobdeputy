@@ -38,6 +38,11 @@ export interface BuildAppOptions {
    * deploy or a rebuild, before the site's own record exists (decision 0021). Default true.
    */
   readonly signInDomain?: boolean;
+  /**
+   * #31: Google on a personal stack's managed login (`-c googleSignIn=on`), for a by-hand check;
+   * shared stacks take it from their site (WEB_SITES). PR stacks never have it.
+   */
+  readonly googleSignIn?: boolean;
 }
 
 const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
@@ -51,6 +56,11 @@ export function buildApp(options: BuildAppOptions): App {
 
   if (options.cliCredentials && owner === undefined) {
     throw new Error('cliCredentials is only for personal or PR stacks (set an owner).');
+  }
+  if (options.googleSignIn && owner === undefined) {
+    throw new Error(
+      'googleSignIn is only for personal stacks: shared ones take it from WEB_SITES.',
+    );
   }
   if (owner !== undefined) {
     if (stage !== 'dev') throw new Error('Personal stacks are only allowed in the dev stage.');
@@ -82,6 +92,10 @@ export function buildApp(options: BuildAppOptions): App {
       cell,
       ...(owner ? { owner } : {}),
       alertEmails: parseAlertEmails(env.JD_ALERT_EMAIL),
+      ...(cell === SITE_CELL &&
+      (owner ? options.googleSignIn === true : site?.googleSignIn === true)
+        ? { googleSignIn: true }
+        : {}),
       // The site's cell answers CORS for the site's origin, and serves managed login at
       // auth.<site> (shared stacks only).
       ...(site && dns && cell === SITE_CELL
@@ -174,6 +188,13 @@ export function signInDomainFromContext(value: unknown): boolean {
   if (value === undefined || value === 'on') return true;
   if (value === 'off') return false;
   throw new Error(`Unknown signInDomain "${String(value)}". Use on or off.`);
+}
+
+/** #31: `-c googleSignIn=on` (personal stacks only); off when not given. */
+export function googleSignInFromContext(value: unknown): boolean {
+  if (value === undefined || value === 'off') return false;
+  if (value === 'on') return true;
+  throw new Error(`Unknown googleSignIn "${String(value)}". Use on or off.`);
 }
 
 export function stageFromContext(value: unknown): StageName {

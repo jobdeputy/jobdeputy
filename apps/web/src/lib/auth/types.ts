@@ -35,6 +35,8 @@ export type Auth = {
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.
    */
   signIn(mode: SignInMode): Promise<void>;
+  /** #31: straight to Google (no managed login page), after a first sign-in linked an account. */
+  signInWithGoogle(): Promise<void>;
   /**
    * #152: leaves for managed login without a page (`prompt=none`): it comes back at once, signed
    * in from the shared session, or with `login_required` (said quietly). Never a password page.
@@ -65,6 +67,14 @@ export type AuthErrorKind =
   | 'not-set-up'
   /** Managed login came back without a sign-in to finish (cancelled, or refused). */
   | 'sign-in-failed'
+  /** #31: Google is now joined to the account with the same address: sign in with it once more. */
+  | 'linked'
+  /** #31: Google did not say the address is verified. */
+  | 'unverified'
+  /** #31: the account with this address can't take Google yet: its password still works. */
+  | 'needs-password'
+  /** #31: more than one account has this address. */
+  | 'ambiguous'
   | 'unknown';
 
 export class AuthError extends Error {

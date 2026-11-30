@@ -91,3 +91,20 @@ describe('the web scope (#54 PR D, decision 0020)', () => {
     expect(scopesFromClaim(7)).toEqual([]);
   });
 });
+
+describe('signUpRefusal (#31)', () => {
+  it("finds our refusal inside Cognito's error_description, and nothing else", async () => {
+    const { SIGN_UP_REFUSALS, signUpRefusal } = await import('../src/auth.js');
+    for (const [key, text] of Object.entries(SIGN_UP_REFUSALS)) {
+      expect(signUpRefusal(`PreSignUp failed with error ${text}.`)).toBe(key);
+    }
+    expect(signUpRefusal('PreSignUp failed with error Something else.')).toBeUndefined();
+    expect(signUpRefusal(null)).toBeUndefined();
+    expect(signUpRefusal('')).toBeUndefined();
+  });
+
+  it('keeps every refusal to characters no redirect escapes', async () => {
+    const { SIGN_UP_REFUSALS } = await import('../src/auth.js');
+    for (const text of Object.values(SIGN_UP_REFUSALS)) expect(text).toMatch(/^[A-Za-z0-9 .,-]+$/);
+  });
+});

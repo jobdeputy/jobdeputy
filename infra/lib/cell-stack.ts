@@ -60,7 +60,7 @@ import {
 } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
-import { PolicyStatement } from 'aws-cdk-lib/aws-iam';
+import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import { HostedZone } from 'aws-cdk-lib/aws-route53';
 import { Topic } from 'aws-cdk-lib/aws-sns';
@@ -71,7 +71,7 @@ import { CELLS, type CellId } from '../config/cells.js';
 import type { StageName } from '../config/stages.js';
 import { AiKeys } from './constructs/ai-keys.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
-import { Auth } from './constructs/auth.js';
+import { Auth, googleSignInParameters } from './constructs/auth.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
 import { AppFunction } from './constructs/node-function.js';
@@ -103,6 +103,11 @@ export interface CellStackProps extends StackProps {
   };
   /** Receive alarm emails. Come from JD_ALERT_EMAIL (comma-separated), never from the repository. */
   readonly alertEmails?: readonly string[];
+  /**
+   * #31 (decision 0025): Google on managed login. Only where the Google OAuth client lists this
+   * stack's sign-in address and `scripts/google-sign-in.sh` has written its settings.
+   */
+  readonly googleSignIn?: boolean;
 }
 
 const WORKER_TIMEOUT = Duration.seconds(30);
@@ -234,6 +239,7 @@ export class CellStack extends Stack {
       removalPolicy,
       deletionProtection: isProd,
       testsClient: props.stage === 'dev',
+      ...(props.googleSignIn ? { google: googleSignInParameters(id) } : {}),
       // #111: the web app signs in through managed login and comes back to its own origin; dev
       // stacks also let a web app on Vite's dev server sign in.
       webOrigins: [
@@ -341,9 +347,33 @@ export class CellStack extends Stack {
       entry: 'apps/api/src/pre-signup.ts',
       timeout: Duration.seconds(5),
       removalPolicy,
-      environment: { ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false' },
+      environment: {
+        ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false',
+        // #31: only where the pool has Google does a password sign-up look for a Google account.
+        GOOGLE_SIGN_IN: auth.google ? 'on' : 'off',
+      },
     });
     auth.userPool.addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
+    // #31, only where the pool has Google: the trigger finds an address's accounts, links a
+    // Google sign-in to the one it belongs to (reading it back after a retried run), and removes
+    // unconfirmed sign-ups a Google sign-in replaces. Its own policy, attached after the pool:
+    // the function's default policy would make the pool (which names the trigger) depend on itself.
+    if (auth.google) {
+      new Policy(this, 'PreSignUpLinking', {
+        roles: [preSignUp.fn.role as IRole],
+        statements: [
+          new PolicyStatement({
+            actions: [
+              'cognito-idp:ListUsers',
+              'cognito-idp:AdminLinkProviderForUser',
+              'cognito-idp:AdminGetUser',
+              'cognito-idp:AdminDeleteUser',
+            ],
+            resources: [auth.userPool.userPoolArn],
+          }),
+        ],
+      });
+    }
 
     /**
      * T04's test scaffolding (the async pattern with a forced-failure flag): dev stacks
@@ -1383,13 +1413,16 @@ export class CellStack extends Stack {
       // Registered, the access token is bound to it (`aud`, checked by the server), refreshes
       // included. The scope is the server's own and is never given to a client (tested by hand:
       // Cognito binds the token with openid and email alone).
-      auth.userPool.addResourceServer('McpResourceServer', {
+      const mcpServer = auth.userPool.addResourceServer('McpResourceServer', {
         identifier: mcpResource,
         userPoolResourceServerName: 'JobDeputy MCP server',
         scopes: [
           new ResourceServerScope({ scopeName: 'mcp', scopeDescription: 'JobDeputy tools' }),
         ],
       });
+      // #31: one change to the pool's sign-in at a time: the resource server, then Google (which
+      // comes before the clients, the domains and their look).
+      auth.google?.node.addDependency(mcpServer);
       // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
       new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });
     }

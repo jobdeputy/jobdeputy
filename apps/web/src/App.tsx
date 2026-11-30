@@ -37,6 +37,31 @@ import { navigate, usePath } from '@/lib/router.ts';
  * while signed out (#180, a job's link), else home; one that did not finish reopens the drawer
  * saying so.
  */
+
+/** #31: when the app left to sign in with Google again, after a first sign-in linked an account. */
+const RELINK_KEY = 'jobdeputy.google-relink';
+/** A relink is taken as under way for this long (a trip to Google and back). */
+const RELINK_MS = 2 * 60_000;
+
+/** Whether a relink is under way; storage that can't be read says no (as `last-mode.ts`). */
+function relinking(now = Date.now()): boolean {
+  try {
+    const at = Number(sessionStorage.getItem(RELINK_KEY));
+    return at > 0 && now - at < RELINK_MS;
+  } catch {
+    return false;
+  }
+}
+
+function setRelinking(on: boolean): void {
+  try {
+    if (on) sessionStorage.setItem(RELINK_KEY, String(Date.now()));
+    else sessionStorage.removeItem(RELINK_KEY);
+  } catch {
+    // Storage blocked: at worst a second link is said as failed instead of tried again.
+  }
+}
+
 export function App() {
   const session = useAuth();
   const extension = useExtensionLink();
@@ -56,9 +81,37 @@ export function App() {
           .finishSignIn()
           .then(({ email, fresh }) => {
             finished = fresh;
+            setRelinking(false);
             return email;
           })
           .catch(async (error: unknown) => {
+            // #31: a first Google sign-in joined the account with its address, and Cognito asks
+            // for one more: straight back to Google, once (a second "linked" is said as failed).
+            const linked = error instanceof AuthError && error.kind === 'linked';
+            const again = linked && !relinking();
+            // Any other return ends a relink (cancelled at Google, refused, offline).
+            setRelinking(false);
+            if (again && current) {
+              setRelinking(true);
+              // Off the callback's address first: Amplify, set up for the new sign-in, would
+              // otherwise take this failed return as its own and clear the new one's PKCE.
+              window.history.replaceState(null, '', '/');
+              try {
+                await session.signInWithGoogle();
+                // Leaving for Google: the page stays as it loads (no landing page, so nothing
+                // else, such as following the extension's sign-in, starts a sign-in over this one).
+                return new Promise<never>(() => {});
+              } catch {
+                setRelinking(false);
+                if (current) setFailed('sign-in-failed');
+                return null;
+              }
+            }
+            if (linked) {
+              // Linked again on the way back: said, with the way on, never tried in a loop.
+              if (current) setFailed('linked');
+              return null;
+            }
             const signedIn = await session.currentUser();
             // #152: a sign-in without a page that couldn't sign in comes back quietly.
             if (!signedIn && current && !quietReturn) {
