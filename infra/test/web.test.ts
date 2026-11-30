@@ -133,6 +133,20 @@ describe('web app hosting (decision 0011)', () => {
           StrictTransportSecurity: Match.objectLike({ AccessControlMaxAgeSec: 31536000 }),
           FrameOptions: { FrameOption: 'DENY', Override: true },
         }),
+        // #167 (ZAP baseline): unused features off, the site's own window and files, no Server.
+        CustomHeadersConfig: {
+          Items: [
+            {
+              Header: 'Permissions-Policy',
+              // The app writes to the clipboard: never turned off here.
+              Value: 'camera=(), microphone=(), geolocation=(), payment=(), usb=()',
+              Override: true,
+            },
+            { Header: 'Cross-Origin-Opener-Policy', Value: 'same-origin', Override: true },
+            { Header: 'Cross-Origin-Resource-Policy', Value: 'same-origin', Override: true },
+          ],
+        },
+        RemoveHeadersConfig: { Items: [{ Header: 'Server' }] },
       }),
     });
   });
