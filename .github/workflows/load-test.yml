@@ -52,8 +52,10 @@ jobs:
           RATE: ${{ inputs.rate }}
           USERS: ${{ inputs.users }}
         run: |
+          echo "STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
           [[ "$STACK" =~ ^jobdeputy-dev-[a-z0-9-]+$ ]] || { echo "::error::dev stacks only"; exit 1; }
-          [[ "$DURATION" =~ ^([1-9][0-9]*s|([1-9]|1[0-9]|20)m)$ ]] || { echo "::error::duration like 60s or 5m, at most 20m"; exit 1; }
+          [[ "$DURATION" =~ ^([1-9][0-9]{0,3}s|([1-9]|1[0-9]|20)m)$ ]] || { echo "::error::duration like 60s or 5m, at most 20m"; exit 1; }
+          [[ "$DURATION" != *s ]] || (( ${DURATION%s} <= 1200 )) || { echo "::error::duration at most 20m (1200s)"; exit 1; }
           [[ "$RATE" =~ ^[1-9][0-9]{0,2}$ ]] && (( RATE <= 200 )) || { echo "::error::rate: a whole number, 1 to 200"; exit 1; }
           [[ "$USERS" =~ ^[1-9][0-9]?$ ]] && (( USERS <= 20 )) || { echo "::error::users: a whole number, 1 to 20"; exit 1; }
       - name: Stop if the shared stack is being deployed or tested
@@ -93,3 +95,15 @@ jobs:
           JD_LOAD_USERS: ${{ inputs.users }}
           AWS_REGION: us-east-1
         run: pnpm --filter @jobdeputy/integration-tests test:load
+      - name: Warn if the shared stack changed during the run
+        if: always() && inputs.stack == 'jobdeputy-dev-iad'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The check before the run can't stop a deploy or Nightly that starts during it.
+          for workflow in deploy-dev.yml nightly.yml; do
+            overlap=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --created ">=$STARTED" --json databaseId --jq length)
+            if [ "$overlap" != "0" ]; then
+              echo "::warning::$workflow started during this load test; its result may be skewed. Run it again."
+            fi
+          done

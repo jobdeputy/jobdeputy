@@ -24,14 +24,27 @@ export const options = {
   // Pass or fail: the gate #169 will use. Gateway throttling (429) counts as failure, so a run
   // above the stage's limit fails on purpose.
   thresholds: {
-    http_req_failed: ['rate<0.01'],
+    'http_req_failed{kind:read}': ['rate<0.01'],
     'http_req_duration{kind:read}': ['p(95)<1000'],
-    checks: ['rate>0.99'],
+    'checks{kind:read}': ['rate>0.99'],
     // Every planned request was sent: a run that could not keep up must not pass.
     dropped_iterations: ['count==0'],
   },
   summaryTrendStats: ['avg', 'p(50)', 'p(95)', 'max'],
 };
+
+// Warm-up, outside the measured scenario: each route once per user, so cold starts (a second or
+// two each) don't decide the p95 of a short run.
+export function setup() {
+  for (const token of TOKENS) {
+    for (const path of PATHS) {
+      http.get(`${API}${path}`, {
+        headers: { authorization: `Bearer ${token}` },
+        tags: { kind: 'warmup', name: path },
+      });
+    }
+  }
+}
 
 export default function () {
   // Across the whole test (not per VU): each route in turn, and each user through every route.

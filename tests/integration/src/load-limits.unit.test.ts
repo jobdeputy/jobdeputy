@@ -7,7 +7,7 @@ describe('load test bounds (#168)', () => {
     ['90s', 1.5],
     ['5m', 5],
     ['20m', 20],
-  ])('reads %s as %d minutes', (value, minutes) => {
+  ])('reads %s as %s minutes', (value, minutes) => {
     expect(durationMinutes(value)).toBe(minutes);
   });
 

@@ -24,6 +24,8 @@ const dir = mkdtempSync(join(tmpdir(), 'jd-load-'));
 
 afterAll(
   async () => {
+    // A k6 still running (a timeout, Ctrl-C) stops before its users go.
+    running?.kill('SIGINT');
     // Every user, even when one fails; one at a time, as parallel deletes trip the stage's throttle.
     const errors: unknown[] = [];
     for (const user of users) {
@@ -106,7 +108,8 @@ it('keeps the read routes within their thresholds', async () => {
       duration: DURATION,
       users: USERS,
       requests: summary.metrics.http_reqs?.count,
-      failed: summary.metrics.http_req_failed?.value,
+      failed: (summary.metrics['http_req_failed{kind:read}'] ?? summary.metrics.http_req_failed)
+        ?.value,
       p50: read?.['p(50)'],
       p95: read?.['p(95)'],
       max: read?.max,
@@ -115,5 +118,11 @@ it('keeps the read routes within their thresholds', async () => {
       accounts: 'empty',
     }),
   );
-  expect(run.code, run.stderr).toBe(0);
+  // The summary marks each threshold true when it was crossed: name them in the failure.
+  const crossed = Object.entries(summary.metrics).flatMap(([metric, values]) =>
+    Object.entries((values as { thresholds?: Record<string, boolean> }).thresholds ?? {})
+      .filter(([, failed]) => failed)
+      .map(([threshold]) => `${metric} ${threshold}`),
+  );
+  expect(run.code, `thresholds crossed: ${crossed.join('; ') || 'none'}\n${run.stderr}`).toBe(0);
 });
