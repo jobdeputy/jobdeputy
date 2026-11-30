@@ -20,6 +20,7 @@ JobDeputy discovers jobs from any URL a user gives, keeps the relevant ones, and
 | UI colours, fonts, and motion tokens | `apps/web/src/styles/tokens.css` |
 | Earlier task write-ups (T01–T14), design rounds, and the HTML prototypes | the read-only [archive repository](https://github.com/jobdeputy/jobdeputy-archive) |
 | What to do when an alarm fires; deleting an account; changing crawl limits | [docs/runbooks/](docs/runbooks/alarms.md) |
+| How the app is protected (threat model, controls, accepted risks, what is open) | [docs/security.md](docs/security.md) |
 | Agreed decisions (do not re-litigate) | [docs/decisions/](docs/decisions/README.md) |
 | Contribution and branch rules | [CONTRIBUTING.md](CONTRIBUTING.md) |
 
