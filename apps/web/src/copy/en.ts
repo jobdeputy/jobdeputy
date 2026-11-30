@@ -1012,6 +1012,41 @@ export const en = {
       },
     },
   },
+  /** #164: Report a problem (the header's button and its dialog). */
+  reportProblem: {
+    open: 'Report a problem',
+    title: 'Report a problem',
+    description: 'Tell us what went wrong. We read every report.',
+    what: 'What happened?',
+    whatHint: 'What you did, what you expected, and what happened instead.',
+    whatRequired: 'Say what happened, so we know what to look for.',
+    attached: 'Sent with it, so we can find what happened',
+    attachedPage: 'This page: {path}',
+    attachedVersion: 'App version: {version}',
+    attachedBrowser: 'Your browser: {browser}',
+    attachedRequests: {
+      one: 'Your last request to JobDeputy (its ID only)',
+      other: 'Your last {count} requests to JobDeputy (their IDs only)',
+    },
+    attachedNoRequests: 'No requests to JobDeputy yet',
+    attachedErrors: {
+      one: 'A recent error in the app, as it reads',
+      other: '{count} recent errors in the app, as they read',
+    },
+    attachedPrivacy: 'Never your answers, résumés, or email.',
+    send: 'Send report',
+    sending: 'Sending',
+    cancel: 'Cancel',
+    close: 'Close',
+    sent: 'Thanks. Your report is sent, and we’ll look into it.',
+    daily: 'You’ve sent today’s {count} reports. You can send another from {time}.',
+    /** 400: the report wasn't accepted as it is. */
+    invalid:
+      'This report wasn’t accepted. Try sending it again; if it’s refused again, the fault is ours.',
+    /** The answer was lost: it may have been sent. */
+    unsure:
+      'We couldn’t tell whether your report was sent. It may have been: send it again only if it matters, as it may arrive twice.',
+  },
   /** #122: the Connect page: how to use JobDeputy from an AI assistant (MCP). */
   connectPage: {
     eyebrow: 'Settings',

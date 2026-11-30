@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ApiError, createApiClient, DEFAULT_RETRY_AFTER_SECONDS } from '../src/lib/api/client.ts';
+import { clearReportContext, reportContext } from '../src/lib/report-context.ts';
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -48,6 +49,16 @@ describe('the API client', () => {
     expect(init.body).toBe('{"title":"Engineer"}');
     // A write waits for its real answer: no time limit.
     expect(init.signal).toBeUndefined();
+  });
+
+  it('keeps each answer’s requestId, refusals too, for a report of a problem (#164)', async () => {
+    clearReportContext();
+    answer(200, '{}', { 'apigw-requestid': 'Hnm1=' });
+    await client().request('GET', '/me/profile');
+    answer(404, '{}', { 'apigw-requestid': 'Hnm2=' });
+    await failure(client().request('GET', '/me/profile'));
+    // The failed call first.
+    expect(reportContext().requestIds).toEqual(['Hnm2=', 'Hnm1=']);
   });
 
   it('gives a read a time limit, and an empty answer is undefined', async () => {

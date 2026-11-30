@@ -6,6 +6,16 @@ import { htmlCopy } from './html-copy.ts';
 
 export default defineConfig(({ mode }) => ({
   plugins: [react(), tailwindcss(), htmlCopy()],
+  // #164: the build's commit (CI sets GITHUB_SHA), which a report of a problem attaches; the
+  // test build's is fixed, so its screenshots never differ by commit.
+  define: {
+    __APP_VERSION__: JSON.stringify(
+      mode === 'e2e'
+        ? 'e2e'
+        : // APP_VERSION when CI names the commit (a pull request's head), else the build's.
+          (process.env.APP_VERSION || process.env.GITHUB_SHA)?.slice(0, 12) || 'local',
+    ),
+  },
   // Always this port: dev stacks let managed login return only to it (LOCAL_WEB_ORIGIN, #111).
   server: { port: 5173, strictPort: true },
   // Preview would follow the dev server's strictPort; it may move to a free port as before.

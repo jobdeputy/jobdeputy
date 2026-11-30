@@ -3,6 +3,7 @@ import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
+import { ReportProblem } from '@/components/report-problem.tsx';
 
 /**
  * The frame of every signed-in page (#33): a plain header (the brand, what the page puts there
@@ -34,6 +35,8 @@ export function SignedInLayout({
         <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-x-4 gap-y-1">
           <span ref={setAside} className="contents" />
           <PremiumBadge email={email} className="hidden md:inline-flex" />
+          {/* #164: always reachable once signed in. */}
+          <ReportProblem />
           <SignOutButton onSignedOut={onSignedOut} messageClassName="basis-full text-end" />
         </div>
       </header>

@@ -2,6 +2,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import { App } from './App.tsx';
+import { watchErrors } from './lib/report-context.ts';
 import { keepScrollLock } from './lib/scroll-lock.ts';
 
 const root = document.getElementById('root');
@@ -11,6 +12,8 @@ if (!root) {
 
 const queryClient = new QueryClient();
 keepScrollLock();
+// #164: the last errors, for a report of a problem.
+watchErrors();
 
 createRoot(root).render(
   <StrictMode>

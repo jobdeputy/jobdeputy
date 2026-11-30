@@ -27,6 +27,7 @@ import {
   useFollowExtensionSignIn,
   useFollowExtensionSignOut,
 } from '@/lib/extension-sign-out.ts';
+import { clearReportContext } from '@/lib/report-context.ts';
 import { navigate, usePath } from '@/lib/router.ts';
 
 /**
@@ -122,8 +123,18 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   const [setUpStep, setSetUpStep] = useState<SetUpStep | 'done' | null>(null);
   const signedOut = () => {
     queryClient.clear();
+    // #164: what a report would attach was this person's (every way out: the button, the
+    // extension's sign-out, a session that ended).
+    clearReportContext();
     onSignedOut();
   };
+  // And when another account takes this app's place (never on a first render, nor on React's
+  // dev double-mount).
+  const shownFor = useRef(email);
+  useEffect(() => {
+    if (shownFor.current !== email) clearReportContext();
+    shownFor.current = email;
+  }, [email]);
   // #120: signing out in the extension signs the site out too.
   useFollowExtensionSignOut(signedOut);
   const step =

@@ -5,6 +5,8 @@
  * sign-in calls do, since one given up on could still succeed.
  */
 
+import { recordRequestId, reportGeneration } from '../report-context.ts';
+
 /** What went wrong, in the screens' terms. */
 export type ApiErrorKind =
   /** No answer, or no network: try again. */
@@ -122,6 +124,8 @@ export function createApiClient(deps: {
       if (!token) throw new ApiError('signed-out');
       // Known to be offline before anything is sent: nothing leaves, so nothing can be doubled.
       if (globalThis.navigator?.onLine === false) throw new ApiError('offline');
+      // #164: whose call this is (a sign-out meanwhile drops its requestId).
+      const startedIn = reportGeneration();
       let response: Response;
       try {
         response = await fetch(`${apiUrl}${path}`, {
@@ -137,6 +141,12 @@ export function createApiClient(deps: {
         // No answer at all. A read can be asked again; a change was sent and may have reached
         // the API before the connection dropped, so it must not be sent twice blindly.
         throw new ApiError(method === 'GET' ? 'offline' : 'unsure', { cause: error });
+      }
+      // #164: the call's requestId, which a report of a problem attaches (a failed one is kept
+      // ahead of routine polling); never a report's own.
+      const requestId = response.headers?.get?.('apigw-requestid');
+      if (requestId && path !== '/me/reports') {
+        recordRequestId(requestId, !response.ok, startedIn);
       }
       let text: string;
       try {
