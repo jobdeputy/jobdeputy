@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { UpdateCommand } from '@aws-sdk/lib-dynamodb';
-import { isConditionFailure } from './client.js';
+import { TransactWriteCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { type AuditWrite, auditPut } from './audit-repository.js';
+import { cancelledAt, isConditionFailure } from './client.js';
 
 /**
  * #241 (decision 0027): an agent's calls per grant, counted in `usage` on items no transaction
@@ -97,6 +98,53 @@ async function countUp(
     return true;
   } catch (error) {
     if (isConditionFailure(error)) return false;
+    throw error;
+  }
+}
+
+/** #274: the kinds of agent read summarized once a day in the person's audit log. */
+export type AgentReadKind = 'profile' | 'documents';
+
+export function agentReadSk(grantId: string, at: Date, kind: AgentReadKind): string {
+  return `GRANT#${grantId}#READ#${at.toISOString().slice(0, 10)}#${kind}`;
+}
+
+/**
+ * #274 (0027): the first read of this kind by this grant today writes one `agent.read` audit
+ * entry; later ones write nothing. The day's mark is an item of its own in `usage` (`ttl` 7
+ * days), put on condition it isn't there yet, in one transaction with the entry: never an entry
+ * without its mark, or the other way round. Not on the DAY counter item: the counters stay on
+ * items no transaction touches, so a count never conflicts with one. True when it wrote.
+ */
+export async function noteAgentRead(
+  client: DynamoDBDocumentClient,
+  table: string,
+  read: { userId: string; grantId: string; kind: AgentReadKind; at: Date; audit: AuditWrite },
+): Promise<boolean> {
+  const { userId, grantId, kind, at, audit } = read;
+  try {
+    await client.send(
+      new TransactWriteCommand({
+        TransactItems: [
+          {
+            Put: {
+              TableName: table,
+              Item: {
+                userId,
+                sk: agentReadSk(grantId, at, kind),
+                type: 'agent_read',
+                ttl: Math.floor(at.getTime() / 1000) + 7 * DAY_S,
+              },
+              ConditionExpression: 'attribute_not_exists(userId)',
+            },
+          },
+          auditPut(audit, userId, at),
+        ],
+      }),
+    );
+    return true;
+  } catch (error) {
+    if (cancelledAt(error, 0)) return false;
     throw error;
   }
 }

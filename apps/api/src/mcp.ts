@@ -1,9 +1,12 @@
 import {
+  type AgentReadKind,
+  type AuditWrite,
   type CallCount,
   countAgentCall,
   documentClient,
   GrantRepository,
   isGuardFailure,
+  noteAgentRead,
 } from '@jobdeputy/db';
 import {
   callerFromEvent,
@@ -26,6 +29,7 @@ import {
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
+  AGENT_PLATFORMS,
   type AgentPlatform,
   agentClients,
   type GrantAction,
@@ -54,6 +58,7 @@ import type {
   APIGatewayProxyEventV2WithJWTAuthorizer,
   Context,
 } from 'aws-lambda';
+import { ulid } from 'ulid';
 import { z } from 'zod';
 import {
   type AgentWrite,
@@ -76,6 +81,37 @@ const logger = createLogger('api-mcp');
 
 /** An API route of the app's own, called in-process with the MCP caller's verified claims. */
 type ApiRoute = (event: APIGatewayProxyEventV2WithJWTAuthorizer) => Promise<HttpResponse>;
+
+/**
+ * #274: the day's `agent.read` entry: which assistant read what kind (never what it read). The
+ * person's own log, so actor `user` (the assistant acts for them), as agents' writes are.
+ */
+export function agentReadAudit(
+  table: string,
+  grant: { grantId: string; platform: string },
+  kind: AgentReadKind,
+): AuditWrite {
+  const name = isAgentPlatform(grant.platform)
+    ? AGENT_PLATFORMS[grant.platform].name
+    : 'An assistant';
+  return {
+    table,
+    entry: {
+      auditId: ulid(),
+      name: 'agent.read',
+      entity: { type: 'grant', id: grant.platform },
+      actor: 'user',
+      summary: `${name} read your ${kind === 'profile' ? 'profile' : 'documents'} today`,
+      detail: { client: 'agent', platform: grant.platform, grantId: grant.grantId, kind },
+    },
+  };
+}
+
+/** #274: the reads summarized once a day in the audit log, by the scope that allows them. */
+const READ_KINDS: Readonly<Record<string, AgentReadKind>> = {
+  'profile:read': 'profile',
+  'documents:read': 'documents',
+};
 
 export interface McpDeps {
   /**
@@ -147,6 +183,15 @@ export interface McpDeps {
       tier: Tier,
       platform: AgentPlatform,
     ) => Promise<CallCount>;
+    /**
+     * #274 (0027): notes that the grant read this kind today: the first time a day, one
+     * `agent.read` entry in the person's audit log; after that, nothing.
+     */
+    noteRead?: (
+      userId: string,
+      grant: { grantId: string; platform: string },
+      kind: AgentReadKind,
+    ) => Promise<boolean>;
   };
   /** Milliseconds now (a tool call's duration in its audit line). */
   now: () => number;
@@ -463,6 +508,12 @@ function toolsFor(
           }
           agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
           granted = decision.grant?.scopes;
+          const kind = 'scope' in needs ? READ_KINDS[needs.scope ?? ''] : undefined;
+          if (kind && decision.grant && deps.grants.noteRead) {
+            const result = (await handler(...args)) as CallToolResult;
+            if (!result.isError) await noteRead(deps.grants.noteRead, decision.grant, kind);
+            return result;
+          }
         }
         return handler(...args);
       }) as never,
@@ -489,6 +540,23 @@ function toolsFor(
     } catch (error) {
       logger.error('Agent call count failed', { error: error as Error });
       return { code: 'grant_check_unavailable', retryAfter: UNAVAILABLE_RETRY_SECONDS };
+    }
+  };
+
+  /**
+   * #274: a read summarized in the audit log, once a day per grant and kind. Never stops the
+   * answer: the read was allowed and has happened; a failed note is logged (and alarms as an
+   * error), and the next read that day tries again.
+   */
+  const noteRead = async (
+    note: NonNullable<NonNullable<McpDeps['grants']>['noteRead']>,
+    grant: { grantId: string; platform: string },
+    kind: AgentReadKind,
+  ): Promise<void> => {
+    try {
+      await note(userId, grant, kind);
+    } catch (error) {
+      logger.error('Agent read audit failed', { kind, error: error as Error });
     }
   };
 
@@ -1000,8 +1068,14 @@ function defaultDeps(): McpDeps {
   const tailoringDeps = tailoring.defaultDeps();
   // #237: the grant check, wherever the stack names the grants table (the cache lives with the
   // container). Every stack sets AGENT_GRANTS=enforce (#242).
-  const { AGENT_GRANTS_TABLE_NAME, AGENT_CLIENTS, AGENT_GRANTS, SITE_URL, USAGE_TABLE_NAME } =
-    process.env;
+  const {
+    AGENT_GRANTS_TABLE_NAME,
+    AGENT_CLIENTS,
+    AGENT_GRANTS,
+    AUDIT_TABLE_NAME,
+    SITE_URL,
+    USAGE_TABLE_NAME,
+  } = process.env;
   const clients = agentClients(AGENT_CLIENTS);
   const grants: McpDeps['grants'] = AGENT_GRANTS_TABLE_NAME
     ? {
@@ -1036,6 +1110,23 @@ function defaultDeps(): McpDeps {
                   ),
                 });
               },
+            }
+          : {}),
+        // #274: an agent's first profile and documents read of the day, in the audit log.
+        ...(USAGE_TABLE_NAME && AUDIT_TABLE_NAME
+          ? {
+              noteRead: (
+                userId: string,
+                grant: { grantId: string; platform: string },
+                kind: AgentReadKind,
+              ) =>
+                noteAgentRead(documentClient(), USAGE_TABLE_NAME, {
+                  userId,
+                  grantId: grant.grantId,
+                  kind,
+                  at: new Date(),
+                  audit: agentReadAudit(AUDIT_TABLE_NAME, grant, kind),
+                }),
             }
           : {}),
       }

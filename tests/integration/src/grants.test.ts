@@ -174,10 +174,17 @@ describe('agent grants (#238, deployed, enforced)', () => {
     // Each change is in the person's audit log.
     const audit = await callApi(api, 'GET', 'me/audit?limit=50', carol.accessToken);
     expect(audit.status, JSON.stringify(audit.body)).toBe(200);
-    const names = (audit.body.entries as { name: string }[]).map((e) => e.name);
-    expect(names).toEqual(
+    const entries = audit.body.entries as { name: string; detail?: Record<string, unknown> }[];
+    expect(entries.map((e) => e.name)).toEqual(
       expect.arrayContaining(['grant.created', 'grant.scopes_changed', 'grant.revoked']),
     );
+    // #274: the profile was read many times above (the first grant), but its day's summary is
+    // one entry, naming the assistant and the kind, never what it read.
+    const profileReads = entries.filter(
+      (e) => e.name === 'agent.read' && e.detail?.kind === 'profile',
+    );
+    expect(profileReads, JSON.stringify(entries.map((e) => e.name))).toHaveLength(1);
+    expect(profileReads[0]?.detail).toMatchObject({ client: 'agent', platform: 'test' });
   }, 120_000);
 
   it('an agent that loops is held to 20 calls a minute, then told when to try again (#241)', async () => {

@@ -86,6 +86,10 @@ Every refusal is a tool error (`isError`, words and `structuredContent: { error 
 
 `grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (an outage of ours, which the API's 5xx alarm counts), and the JSON-RPC error says when to try again in words and in its `data`. A tool's other failure is still ours: a 500.
 
+### Agent reads in the audit log (#274)
+
+After a profile read (`get_profile`, `get_overview`) or a documents read (`list_resumes`, `list_tailorings`, `get_tailoring`) answers without error, the server notes it (`noteAgentRead`, `packages/db/src/agent-call-counter.ts`). One transaction puts the day's mark in `usage` (`GRANT#<grantId>#READ#<yyyy-mm-dd>#<kind>`, `ttl` 7 days, on condition it is absent) and the person's `agent.read` audit entry ("Claude read your profile today": `detail` `client: agent`, `platform`, `grantId`, `kind`; never what was read). Later reads that day fail the condition and write nothing. A note that can't be written never stops the answer: it is logged (`Agent read audit failed`) and the next read that day tries again. Writes are audited as before, each with `platform` and `grantId`.
+
 ### Per-agent limits (#241)
 
 After the grant allows a call, it is counted against that grant (`countAgentCall`, `packages/db/src/agent-call-counter.ts`): an UpdateItem `ADD calls 1` on `usage` `GRANT#<grantId>#MIN#<yyyymmddhhmm>` (`ttl` 1 day), then on `GRANT#<grantId>#DAY#<yyyy-mm-dd>` (`ttl` 7 days), each on condition it is still below its limit, so a minute's refusal never uses up the day. The `generic` platform (other MCP apps, #246) gets half of each (`platformLimits`). The limits are the crawl limits' (SSM, strict built-in fallbacks), by the caller's tier ([runbook](../runbooks/crawl-limits.md)). A refused call (no grant, a scope missing) isn't counted. A count that can't be written answers like a grant that can't be read (a 503), never a call let through uncounted. The day's ratings, drafts and packets come with their tools; there is no separate search cap (an agent's searches count toward the person's own).
