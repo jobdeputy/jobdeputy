@@ -9,7 +9,6 @@ import {
   jobStage,
   jobStageBody,
   json,
-  MAX_COMPANY_KEY,
   MAX_URL_LENGTH,
   problem,
   setRequestKeys,
@@ -567,7 +566,7 @@ function toolsFor(
     {
       title: 'Your matches',
       description:
-        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s match score and stage; a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
+        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none); a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
       annotations: readOnly,
     },
     () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
@@ -606,7 +605,7 @@ function toolsFor(
     {
       title: 'A search’s progress',
       description:
-        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `status: stalled`: it stopped reading the page; the person can start it again (find_jobs). `scoring: stalled`: it found jobs but stopped scoring them; they are in the app, unscored.',
+        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page (or, for a search the person started in the app with AI, scoring the jobs), or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `status: stalled`: it stopped reading the page; the person can start it again (find_jobs). `scoring: stalled`: it found jobs but stopped scoring them; they are in the app, unscored.',
       inputSchema: {
         crawlId: crawlIdSchema.describe(
           'The search’s crawlId, as find_jobs or get_overview gives it.',

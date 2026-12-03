@@ -19,7 +19,6 @@ import {
 } from '@jobdeputy/db';
 import {
   type AiSource,
-  type Caller,
   type CrawlLimitsConfig,
   callerFromEvent,
   createLogger,
