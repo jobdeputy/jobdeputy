@@ -80,9 +80,15 @@ Every refusal is a tool error (`isError`, words and `structuredContent: { error 
 | `consent_required` {`consentUrl`, `missingScopes`} | no grant, or not this scope | shows the link, waits for the person's "done", tries again |
 | `web_only` | a people-only action | tells the person to do it in the app |
 | `service_paused` | the grant read refused by AWS (the $300 deny-all, AccessDenied; a tool's own AccessDenied stays a 500, which alarms) | stops and tells the person |
+| `rate_limited` {`retryAfter`} | the grant's calls this UTC minute are used up (20; #241) | waits `retryAfter` seconds |
+| `limit_reached` {`limit`, `resetAt`} | the grant's calls today are used up (`calls_per_day`: 1,000, premium 3,000; #241) | stops, tells the person when it resets |
 | `limited` {`retryAfter`, `reason`} | the app's own 429 (`reason`: its code, such as `tailoring_allowance`; when: its Retry-After, else its problem's `nextAt`; the daily crawl limits send Retry-After to the next UTC midnight) | tries again after `retryAfter` seconds |
 
-`grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (an outage of ours, which the API's 5xx alarm counts), and the JSON-RPC error says when to try again in words and in its `data`. A tool's other failure is still ours: a 500. An agent's own limits (`rate_limited`, `limit_reached`) come with #241.
+`grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (an outage of ours, which the API's 5xx alarm counts), and the JSON-RPC error says when to try again in words and in its `data`. A tool's other failure is still ours: a 500.
+
+### Per-agent limits (#241)
+
+After the grant allows a call, it is counted against that grant (`countAgentCall`, `packages/db/src/agent-call-counter.ts`): an UpdateItem `ADD calls 1` on `usage` `GRANT#<grantId>#MIN#<yyyymmddhhmm>` (`ttl` 1 day), then on `GRANT#<grantId>#DAY#<yyyy-mm-dd>` (`ttl` 7 days), each on condition it is still below its limit, so a minute's refusal never uses up the day. The limits are the crawl limits' (SSM, strict built-in fallbacks), by the caller's tier ([runbook](../runbooks/crawl-limits.md)). A refused call (no grant, a scope missing) isn't counted. A count that can't be written answers like a grant that can't be read (a 503), never a call let through uncounted. The day's ratings, drafts and packets come with their tools; there is no separate search cap (an agent's searches count toward the person's own).
 
 ## Approving, changing and revoking a grant (#238)
 

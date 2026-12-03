@@ -182,13 +182,21 @@ export type GrantRefusal =
   | { code: 'consent_required'; consentUrl?: string; missingScopes: AgentScope[] }
   | { code: 'web_only' }
   | { code: 'service_paused' }
-  | { code: 'grant_check_unavailable'; retryAfter: number };
+  | { code: 'grant_check_unavailable'; retryAfter: number }
+  /** #241: the grant's calls this minute are used up; try again in `retryAfter` seconds. */
+  | { code: 'rate_limited'; retryAfter: number }
+  /** #241: a day's limit of the grant is used up (`limit` names it) until `resetAt`. */
+  | { code: 'limit_reached'; limit: AgentDayLimit; resetAt: string };
+
+/** #241: the per-grant day limits an agent can reach. Ratings, drafts and packets come with their tools. */
+export type AgentDayLimit = 'calls_per_day';
 
 /**
  * #239: every refusal an MCP tool answers with, as structured content (`{ error }`) beside its
  * words: the grant's refusals, and `limited` for a limit of the app's own that the call hit (its
  * 429: `reason` is the app's code, such as `tailoring_allowance`; try again in `retryAfter`
- * seconds). An agent's own limits (`rate_limited`, `limit_reached`) come with them (#241).
+ * seconds). An agent's own limits per grant are grant refusals: `rate_limited` and
+ * `limit_reached` (#241).
  */
 export type McpToolError = GrantRefusal | { code: 'limited'; retryAfter: number; reason: string };
 

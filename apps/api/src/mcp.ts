@@ -1,4 +1,10 @@
-import { documentClient, GrantRepository, isGuardFailure } from '@jobdeputy/db';
+import {
+  type CallCount,
+  countAgentCall,
+  documentClient,
+  GrantRepository,
+  isGuardFailure,
+} from '@jobdeputy/db';
 import {
   callerFromEvent,
   crawlId as crawlIdSchema,
@@ -9,6 +15,7 @@ import {
   jobStage,
   jobStageBody,
   json,
+  limitsForTier,
   MAX_URL_LENGTH,
   problem,
   setRequestKeys,
@@ -53,6 +60,7 @@ import {
   consentUrl,
   createAuthorizer,
   type Decision,
+  UNAVAILABLE_RETRY_SECONDS,
 } from './authorize.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
@@ -127,6 +135,11 @@ export interface McpDeps {
     ) => Promise<Decision>;
     /** The grants table, for the write guard. */
     table: string;
+    /**
+     * #241 (0027): counts one allowed call against the grant's limits (its minute and its day,
+     * by the caller's tier); refused when one is used up.
+     */
+    countCall?: (userId: string, grantId: string, tier: Tier) => Promise<CallCount>;
   };
   /** Milliseconds now (a tool call's duration in its audit line). */
   now: () => number;
@@ -433,6 +446,14 @@ function toolsFor(
             });
             return refuse(decision.refusal);
           }
+          if (decision.grant && deps.grants.countCall) {
+            const limited = await overLimit(deps.grants.countCall, decision.grant.grantId);
+            if (limited) {
+              calls += 1;
+              logger.info('MCP tool call', { userId, tool: name, outcome: limited.code, ms: 0 });
+              return refuse(limited);
+            }
+          }
           agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
           granted = decision.grant?.scopes;
         }
@@ -440,6 +461,27 @@ function toolsFor(
       }) as never,
     );
   }) as McpServer['registerTool'];
+
+  /**
+   * #241: the grant's call counted, or the refusal when a limit is used up. A count that can't
+   * be written is the grant check's outage (a 503), never a call let through uncounted.
+   */
+  const overLimit = async (
+    countCall: NonNullable<NonNullable<McpDeps['grants']>['countCall']>,
+    grantId: string,
+  ): Promise<GrantRefusal | undefined> => {
+    const tier = callerFromEvent(apiEvent('POST /mcp', asMcp, requestId))?.tier ?? 'free';
+    try {
+      const counted = await countCall(userId, grantId, tier);
+      if (counted.ok) return undefined;
+      return counted.limit === 'calls_per_minute'
+        ? { code: 'rate_limited', retryAfter: counted.retryAfter }
+        : { code: 'limit_reached', limit: counted.limit, resetAt: counted.resetAt };
+    } catch (error) {
+      logger.error('Agent call count failed', { error: error as Error });
+      return { code: 'grant_check_unavailable', retryAfter: UNAVAILABLE_RETRY_SECONDS };
+    }
+  };
 
   /** Calls an app route as this caller; its JSON is the tool's answer, a problem its error. */
   const call = (
@@ -886,6 +928,10 @@ export function refusal(refused: GrantRefusal): CallToolResult {
         return 'JobDeputy is paused right now. Stop, and tell the person.';
       case 'grant_check_unavailable':
         return `JobDeputy couldn't check access just now. Try again in ${refused.retryAfter} seconds.`;
+      case 'rate_limited':
+        return `Too many calls to JobDeputy this minute. Wait ${refused.retryAfter} seconds, then try again.`;
+      case 'limit_reached':
+        return `This assistant has used today's JobDeputy calls (${refused.limit}). They reset at ${refused.resetAt}; tell the person.`;
     }
   })();
   return {
@@ -945,7 +991,8 @@ function defaultDeps(): McpDeps {
   const tailoringDeps = tailoring.defaultDeps();
   // #237: the grant check, wherever the stack names the grants table (the cache lives with the
   // container). Refusing agents waits for AGENT_GRANTS=enforce (#238).
-  const { AGENT_GRANTS_TABLE_NAME, AGENT_CLIENTS, AGENT_GRANTS, SITE_URL } = process.env;
+  const { AGENT_GRANTS_TABLE_NAME, AGENT_CLIENTS, AGENT_GRANTS, SITE_URL, USAGE_TABLE_NAME } =
+    process.env;
   const clients = agentClients(AGENT_CLIENTS);
   const grants: McpDeps['grants'] = AGENT_GRANTS_TABLE_NAME
     ? {
@@ -959,6 +1006,23 @@ function defaultDeps(): McpDeps {
             logger.error('Grant check failed', { what, error: error as Error }),
         }),
         table: AGENT_GRANTS_TABLE_NAME,
+        // #241: the limits are the crawl limits' (SSM, strict built-in fallbacks), by tier.
+        ...(USAGE_TABLE_NAME
+          ? {
+              countCall: async (userId: string, grantId: string, tier: Tier) => {
+                const limits = limitsForTier(await crawlsDeps.limits(), tier);
+                return countAgentCall(documentClient(), USAGE_TABLE_NAME, {
+                  userId,
+                  grantId,
+                  at: new Date(),
+                  limits: {
+                    perMinute: limits.agentCallsPerMinute,
+                    perDay: limits.agentCallsPerDay,
+                  },
+                });
+              },
+            }
+          : {}),
       }
     : undefined;
   return {

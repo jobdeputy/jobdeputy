@@ -58,7 +58,7 @@ export function agentWrite(table: string, grant: Grant): AgentWrite {
 export const GRANT_CACHE_TTL_MS = 60_000;
 const GRANT_CACHE_SIZE = 1_000;
 /** When the grant can't be read: try again after this many seconds. */
-const UNAVAILABLE_RETRY_SECONDS = 5;
+export const UNAVAILABLE_RETRY_SECONDS = 5;
 
 /**
  * The account the consent link was made for, so the consent page can block a different

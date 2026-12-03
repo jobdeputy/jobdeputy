@@ -34,13 +34,14 @@ aws ssm put-parameter --overwrite \
 - **List runs** (#50): `listsPerDay` (0 to 10, default 2; 0 turns list runs off: submits get `409 lists-turned-off`) and `listCompanies` (1 to 50, default 20). A list run also counts as 1 crawl toward the daily limit and holds the user's one active slot while its companies are crawled, at most 3 at once. A change applies to the next list run.
 - **Company cooldown** (#52 PR E, [0013](../decisions/0013-apply-flow-rules.md)): `applyCompanyLimit` (1 to 100, default 3) applications to one company in `applyCooldownDays` (1 to 365, default 30) rolling days; past it, marking another of its jobs applied gets `409 cooling-down`, and Matches shows `Cooling down until <date and time>`. Applies at once (within 5 minutes) to every company, counting the applications already made (each is kept 365 days, so a longer window counts them too).
 - **Platform tailored résumés** (#51, [0015](../decisions/0015-ats-match-score-and-tailored-resumes.md)): `platformTailoringsPerMonth` (0 to 1000, default 10) per user and calendar month (UTC). Runs with the user's own key are not counted. Past it, a tailoring request gets 429.
+- **AI agents' calls** (#241, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md)): `agentCallsPerMinute` (1 to 120, default 20) and `agentCallsPerDay` (1 to 20000, default 1000; premium 3000) tool calls per grant, in a UTC minute and a UTC day. Past them an agent gets the tool errors `rate_limited` (with `retryAfter`) or `limit_reached` (`limit: calls_per_day`, `resetAt`). An agent's searches count toward the person's own daily crawl limit, not a separate one. Raise the minute limit only after a load test (the prod MCP route is throttled at 10 a second, burst 20).
 
 ## Premium tier (#74)
 
 Members of the Cognito group `premium` get their own values for a few limits; every other limit is the same for everyone. Set them in the same parameter, under `premium` (each one left out takes the built-in premium value):
 
 ```json
-"premium": {"dailyDefault":50,"dailyMax":50,"platformRunsPerWeek":30,"platformRunsPerMonth":100,"listsPerDay":10,"platformTailoringsPerMonth":100}
+"premium": {"dailyDefault":50,"dailyMax":50,"platformRunsPerWeek":30,"platformRunsPerMonth":100,"listsPerDay":10,"platformTailoringsPerMonth":100,"agentCallsPerDay":3000}
 ```
 
 - Same ranges as the free values above. A mistake inside `premium` (an unknown key, a value out of range) only drops the premium block: premium users get the built-in premium values, free users keep theirs, and the API logs `Invalid premium limits`. Check the logs after an edit.

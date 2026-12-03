@@ -974,6 +974,62 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     return { d, authorize };
   }
 
+  describe('per-grant call limits (#241)', () => {
+    const counted = (result: import('@jobdeputy/db').CallCount | Error) => {
+      const { d, authorize } = gated(allowed);
+      const countCall = vi.fn(async () => {
+        if (result instanceof Error) throw result;
+        return result;
+      });
+      d.grants = { ...(d.grants as NonNullable<McpDeps['grants']>), countCall };
+      return { d, authorize, countCall };
+    };
+
+    it('counts each allowed call against its grant, by the caller’s tier', async () => {
+      const { d, countCall } = counted({ ok: true });
+      const premium = { ...d, verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }) };
+      const { body } = await rpc(premium, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(body.result.isError).toBeFalsy();
+      expect(countCall).toHaveBeenCalledWith('user-1', 'G1', 'premium');
+    });
+
+    it('a minute used up: rate_limited with when, and the tool never runs', async () => {
+      const { d } = counted({ ok: false, limit: 'calls_per_minute', retryAfter: 18 });
+      const { res, body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(res.statusCode).toBe(200);
+      expect(body.result.structuredContent).toEqual({
+        error: { code: 'rate_limited', retryAfter: 18 },
+      });
+      expect(body.result.content[0].text).toContain('Wait 18 seconds');
+      expect(d.jobs).not.toHaveBeenCalled();
+    });
+
+    it('a day used up: limit_reached, naming the limit and when it resets', async () => {
+      const resetAt = '2026-12-04T00:00:00.000Z';
+      const { d } = counted({ ok: false, limit: 'calls_per_day', resetAt });
+      const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(body.result.structuredContent).toEqual({
+        error: { code: 'limit_reached', limit: 'calls_per_day', resetAt },
+      });
+      expect(d.jobs).not.toHaveBeenCalled();
+    });
+
+    it('a count that can’t be written is a 503, never a call let through uncounted', async () => {
+      const { d } = counted(new Error('throttled'));
+      const { res } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(res.statusCode).toBe(503);
+      expect(d.jobs).not.toHaveBeenCalled();
+    });
+
+    it('a refused call isn’t counted', async () => {
+      const { d } = gated({ allow: false, refusal: { code: 'web_only' } } as Decision);
+      const countCall = vi.fn();
+      d.grants = { ...(d.grants as NonNullable<McpDeps['grants']>), countCall };
+      await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(countCall).not.toHaveBeenCalled();
+    });
+  });
+
   it('every tool the server lists has an action, and every action a tool', async () => {
     const { body } = await rpc(deps().d, 'tools/list');
     const listed = (body.result.tools as { name: string }[]).map((t) => t.name).sort();
