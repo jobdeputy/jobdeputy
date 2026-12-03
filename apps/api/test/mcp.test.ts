@@ -1,7 +1,9 @@
-import { ConcurrentUpdateError } from '@jobdeputy/db';
+import { ConcurrentUpdateError, GrantGuardError } from '@jobdeputy/db';
 import type { HttpResponse } from '@jobdeputy/shared';
+import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
+import type { Decision } from '../src/authorize.js';
 import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
 import { overview, pageUrl } from '../src/mcp-overview.js';
 
@@ -961,5 +963,153 @@ describe('get_ai_key_link (#122: keys are never typed into an assistant)', () =>
     });
     expect(init.body.result.instructions).toMatch(/Never ask for an AI key/);
     expect(init.body.result.instructions).toMatch(/get_ai_key_link gives the page/);
+  });
+});
+
+describe('agent grants on every tool (#237, decision 0027)', () => {
+  const JOB = 'a'.repeat(32);
+  const allowed = {
+    allow: true as const,
+    grant: {
+      userId: 'user-1',
+      platform: 'claude',
+      grantId: 'G1',
+      version: 3,
+    } as unknown as import('@jobdeputy/db').Grant,
+  };
+  function gated(decision: Decision | ((action: GrantAction) => Decision), enforce = true) {
+    const authorize = vi.fn(async (_caller: unknown, action: GrantAction) =>
+      typeof decision === 'function' ? decision(action) : decision,
+    );
+    const { d } = deps({
+      grants: {
+        enforce,
+        platformFor: (clientId) => (clientId === 'mcp-client' ? 'claude' : undefined),
+        authorize,
+        table: 'Grants',
+      },
+    });
+    return { d, authorize };
+  }
+
+  it('every tool the server lists has an action, and every action a tool', async () => {
+    const { body } = await rpc(deps().d, 'tools/list');
+    const listed = (body.result.tools as { name: string }[]).map((t) => t.name).sort();
+    expect(listed).toEqual(Object.keys(MCP_TOOL_ACTIONS).sort());
+  });
+
+  it('asks before every tool, with the tool’s own action, as the token’s platform', async () => {
+    const { d, authorize } = gated(allowed);
+    await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
+    await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(authorize.mock.calls).toEqual([
+      [{ kind: 'agent', userId: 'user-1', platform: 'claude' }, { scope: 'profile:read' }],
+      [{ kind: 'agent', userId: 'user-1', platform: 'claude' }, { scope: 'jobs:read' }],
+    ]);
+  });
+
+  it('a refusal is a tool error with its reason, and the route never runs', async () => {
+    const refused: Decision = {
+      allow: false,
+      refusal: {
+        code: 'consent_required',
+        missingScopes: ['jobs:read'],
+        consentUrl: 'https://app.example/connect?platform=claude&scopes=jobs%3Aread&acct=x',
+      },
+    };
+    const { d } = gated(refused);
+    const { res, body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    // Never a 401: the assistant would sign in again instead of showing the link.
+    expect(res.statusCode).toBe(200);
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent).toEqual({ error: refused.refusal });
+    expect(body.result.content[0].text).toContain(
+      'https://app.example/connect?platform=claude&scopes=jobs%3Aread&acct=x',
+    );
+    expect(d.jobs).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    [{ code: 'web_only' }, 'Only the person can do this'],
+    [{ code: 'service_paused' }, 'JobDeputy is paused right now'],
+    [{ code: 'grant_check_unavailable', retryAfter: 5 }, 'Try again in 5 seconds'],
+  ] as const)('says %o in words too', async (refusal, words) => {
+    const { d } = gated({ allow: false, refusal } as Decision);
+    const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(body.result.content[0].text).toContain(words);
+  });
+
+  it('an allowed write carries its grant’s guard and names the agent for the audit', async () => {
+    const { d } = gated(allowed);
+    await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(d.setStage).toHaveBeenCalledWith(
+      'user-1',
+      JOB,
+      { stage: 'interviewing', from: 'applied' },
+      'req-1',
+      {
+        platform: 'claude',
+        grantId: 'G1',
+        guard: expect.objectContaining({
+          ConditionCheck: expect.objectContaining({
+            TableName: 'Grants',
+            Key: { userId: 'user-1', sk: 'GRANT#claude' },
+          }),
+        }),
+      },
+    );
+    await rpc(d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: 'https://boards.greenhouse.io/acme' },
+    });
+    expect(d.startCrawl).toHaveBeenCalledWith(
+      expect.anything(),
+      expect.anything(),
+      'req-1',
+      expect.objectContaining({ grantId: 'G1' }),
+    );
+  });
+
+  it('a grant that changed before the write lands asks for consent again; nothing is a fault', async () => {
+    const { d } = gated(allowed);
+    vi.mocked(d.setStage).mockRejectedValueOnce(new GrantGuardError('changed'));
+    const { res, body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent.error).toMatchObject({
+      code: 'consent_required',
+      missingScopes: ['applications:write'],
+    });
+    expect(body.result.structuredContent.error.consentUrl).toContain('scopes=applications%3Awrite');
+  });
+
+  it('a token from a client with no platform is a 401 when grants are enforced', async () => {
+    const { d } = gated(allowed);
+    d.verify = async () => ({ ...CLAIMS, client_id: 'someone-else' });
+    const { res } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(res.statusCode).toBe(401);
+  });
+
+  it('not enforced (until people can grant, #238): every tool runs as before, no check', async () => {
+    const { d, authorize } = gated(allowed, false);
+    d.verify = async () => ({ ...CLAIMS, client_id: 'someone-else' });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(body.result.isError).toBeUndefined();
+    expect(authorize).not.toHaveBeenCalled();
+    expect(d.setStage).toHaveBeenCalledWith(
+      'user-1',
+      JOB,
+      { stage: 'interviewing', from: 'applied' },
+      'req-1',
+    );
   });
 });

@@ -1387,6 +1387,13 @@ export class CellStack extends Stack {
           DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
           CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
           AGENT_GRANTS_TABLE_NAME: agentGrantsTable.tableName,
+          // #237: which agent platform each client is (one grant per person per platform):
+          // the MCP client is Claude's (0023); on dev, the tests' client acts as a test agent.
+          // Agents need a grant only once AGENT_GRANTS=enforce is set (#238).
+          AGENT_CLIENTS: [
+            `${auth.mcpClient.userPoolClientId}=claude`,
+            ...(auth.testsClient ? [`${auth.testsClient.userPoolClientId}=test`] : []),
+          ].join(','),
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each

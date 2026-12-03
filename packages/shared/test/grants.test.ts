@@ -1,0 +1,41 @@
+import { describe, expect, it } from 'vitest';
+import {
+  AGENT_SCOPES,
+  agentClients,
+  MCP_TOOL_ACTIONS,
+  ROUTE_ACTIONS,
+  SCOPE_LABELS,
+} from '../src/grants.js';
+
+describe('agent grants: the catalogue (#237)', () => {
+  it('has the nine approved scopes, each with its words on the consent page', () => {
+    expect(AGENT_SCOPES).toHaveLength(9);
+    expect(Object.keys(SCOPE_LABELS).sort()).toEqual([...AGENT_SCOPES].sort());
+  });
+
+  it('reads AGENT_CLIENTS, dropping anything naming no known platform', () => {
+    const clients = agentClients('c1=claude, c2=test,c3=chatgpt,broken,=claude');
+    expect([...clients]).toEqual([
+      ['c1', 'claude'],
+      ['c2', 'test'],
+    ]);
+    expect(agentClients(undefined).size).toBe(0);
+  });
+
+  it('never lets an agent near AI work, keys, self-identification or account deletion', () => {
+    for (const key of [
+      'DELETE /me',
+      'PUT /me/ai-keys/{provider}',
+      'GET /me/ai-keys',
+      'PUT /me/ai-settings',
+      'GET /me/voluntary',
+      'POST /me/tailorings',
+      'POST /me/cover-letters',
+      'POST /me/answer-drafts',
+      'POST /test/reset',
+    ]) {
+      expect(ROUTE_ACTIONS[key], key).toEqual({ person: true });
+    }
+    expect(MCP_TOOL_ACTIONS.start_tailoring).toEqual({ person: true });
+  });
+});

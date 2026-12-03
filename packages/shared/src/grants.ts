@@ -1,0 +1,182 @@
+/**
+ * #237 (decision 0027, the agent grants design approved 2026-12-01): what an AI agent may do for
+ * a person. The platforms that can hold a grant, the scopes a person can tick, and which scope
+ * each MCP tool and each API route needs. The grant itself lives in `agent-grants` (#236); the
+ * check is `authorize()` in apps/api.
+ */
+
+/**
+ * The scopes, as the consent page lists them (its tick boxes). The approved seven plus
+ * `applications:read` and `search:run` (decision 2 of the design).
+ */
+export const AGENT_SCOPES = [
+  'profile:read',
+  'jobs:read',
+  'search:run',
+  'ratings:write',
+  'documents:read',
+  'drafts:write',
+  'skills:write',
+  'applications:read',
+  'applications:write',
+] as const;
+export type AgentScope = (typeof AGENT_SCOPES)[number];
+
+/**
+ * The catalogue's version: a grant records the one it was approved under. Bump it when a scope
+ * is added, so an old grant is never read as including the new one.
+ */
+export const SCOPE_CATALOG_VERSION = 1;
+
+/** The words on the consent page, one per scope. */
+export const SCOPE_LABELS: Record<AgentScope, string> = {
+  'profile:read': 'See my profile and search settings',
+  'jobs:read': 'See my matches and searches',
+  'search:run': 'Run new job searches',
+  'ratings:write': 'Rate jobs for me',
+  'documents:read': 'See my résumés and tailored versions',
+  'drafts:write': 'Save answer drafts',
+  'skills:write': 'Add skills to my profile',
+  'applications:read': 'See my applications',
+  'applications:write': 'Record and update my applications',
+};
+
+export function isAgentScope(value: string): value is AgentScope {
+  return (AGENT_SCOPES as readonly string[]).includes(value);
+}
+
+/**
+ * The agent platforms (one grant per person per platform). Each Cognito client belongs to one;
+ * which client is which comes from the stack (`AGENT_CLIENTS`, `clientId=platform,…`). An
+ * unknown client gets a 401. Claude's hosted apps (claude.ai, desktop, mobile, Cowork, Duet) all
+ * sign in through the one Claude client, so they share one grant.
+ */
+export const AGENT_PLATFORMS = {
+  claude: { name: 'Claude' },
+  /** Dev stacks only: the integration tests' client, acting as an agent. */
+  test: { name: 'Test agent' },
+} as const;
+export type AgentPlatform = keyof typeof AGENT_PLATFORMS;
+
+export function isAgentPlatform(value: string): value is AgentPlatform {
+  return Object.hasOwn(AGENT_PLATFORMS, value);
+}
+
+/** `AGENT_CLIENTS` (`clientId=platform,…`) as a map; entries naming no known platform are dropped. */
+export function agentClients(env: string | undefined): ReadonlyMap<string, AgentPlatform> {
+  const out = new Map<string, AgentPlatform>();
+  for (const pair of (env ?? '').split(',')) {
+    const [clientId, platform] = pair.split('=').map((part) => part.trim());
+    if (clientId && platform && isAgentPlatform(platform)) out.set(clientId, platform);
+  }
+  return out;
+}
+
+/**
+ * What a call needs. `scope`: an agent needs a live grant holding it (`null`: any live grant).
+ * `person`: people only (the web app's scope); an agent is refused with `web_only`.
+ */
+export type GrantAction = { scope: AgentScope | null } | { person: true };
+
+/**
+ * Every MCP tool's action. A guard test fails when a tool is missing. `start_tailoring` uses
+ * the platform model or the person's own key, which agents never may (the design's "never for
+ * agents"; #240 takes it out of the tool list).
+ */
+export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
+  get_overview: { scope: 'profile:read' },
+  get_profile: { scope: 'profile:read' },
+  list_matches: { scope: 'jobs:read' },
+  get_search: { scope: 'jobs:read' },
+  find_jobs: { scope: 'search:run' },
+  list_resumes: { scope: 'documents:read' },
+  list_tailorings: { scope: 'documents:read' },
+  get_tailoring: { scope: 'documents:read' },
+  list_applications: { scope: 'applications:read' },
+  set_application_stage: { scope: 'applications:write' },
+  start_tailoring: { person: true },
+  get_ai_key_link: { scope: null },
+};
+
+const read = (scope: AgentScope): GrantAction => ({ scope });
+const PERSON: GrantAction = { person: true };
+
+/**
+ * Every API route's action, for the day an agent reaches one (today agents reach the app only
+ * through the MCP server's tools: the HTTP API takes only the web app's, the extension's and the
+ * tests' tokens). Reads map to a read scope; writes are people's own, except those a tool makes.
+ * Settings, keys, AI work, self-identification, account deletion and test scaffolding are people
+ * only. An infra test fails when a route is missing here (#239 refines the scopes).
+ */
+export const ROUTE_ACTIONS: Record<string, GrantAction> = {
+  'GET /me': read('profile:read'),
+  'DELETE /me': PERSON,
+  'GET /me/profile': read('profile:read'),
+  'PUT /me/profile': PERSON,
+  'POST /me/profile/fill-ins': PERSON,
+  'POST /me/profile/skills': { scope: 'skills:write' },
+  'GET /me/applicant': read('profile:read'),
+  'PUT /me/applicant': PERSON,
+  'GET /me/voluntary': PERSON,
+  'PUT /me/voluntary': PERSON,
+  'GET /me/roles': read('profile:read'),
+  'POST /me/roles': PERSON,
+  'PUT /me/roles/{roleId}': PERSON,
+  'DELETE /me/roles/{roleId}': PERSON,
+  'GET /me/preferences/search': read('profile:read'),
+  'PUT /me/preferences/search': PERSON,
+  'GET /me/crawl-settings': PERSON,
+  'PUT /me/crawl-settings': PERSON,
+  'GET /me/questions': read('profile:read'),
+  'PUT /me/questions': PERSON,
+  'POST /me/questions/answers': { scope: 'drafts:write' },
+  'GET /me/documents': read('documents:read'),
+  'POST /me/documents': PERSON,
+  'GET /me/documents/{documentId}': read('documents:read'),
+  'PUT /me/documents/{documentId}': PERSON,
+  'DELETE /me/documents/{documentId}': PERSON,
+  'GET /me/documents/{documentId}/education': read('documents:read'),
+  'GET /me/documents/{documentId}/structured': read('documents:read'),
+  'PUT /me/documents/{documentId}/structured': PERSON,
+  'GET /me/crawls': read('jobs:read'),
+  'POST /me/crawls': { scope: 'search:run' },
+  'GET /me/crawls/{crawlId}': read('jobs:read'),
+  'GET /me/companies': read('jobs:read'),
+  'GET /me/matches': read('jobs:read'),
+  'GET /me/jobs': read('jobs:read'),
+  'GET /me/jobs/{jobId}': read('jobs:read'),
+  'PUT /me/jobs/{jobId}/stage': { scope: 'applications:write' },
+  'PUT /me/jobs/{jobId}/sent': PERSON,
+  'GET /me/applications': read('applications:read'),
+  'GET /me/tailorings': read('documents:read'),
+  'POST /me/tailorings': PERSON,
+  'GET /me/tailorings/{documentId}': read('documents:read'),
+  'POST /me/tailorings/{documentId}/edits': PERSON,
+  'GET /me/cover-letters': read('documents:read'),
+  'POST /me/cover-letters': PERSON,
+  'GET /me/cover-letters/{documentId}': read('documents:read'),
+  'GET /me/answer-drafts/{documentId}': read('documents:read'),
+  'POST /me/answer-drafts': PERSON,
+  'GET /me/ai-keys': PERSON,
+  'PUT /me/ai-keys/{provider}': PERSON,
+  'DELETE /me/ai-keys/{provider}': PERSON,
+  'POST /me/ai-keys/{provider}/check': PERSON,
+  'GET /me/ai-settings': PERSON,
+  'PUT /me/ai-settings': PERSON,
+  'GET /me/ai-usage': PERSON,
+  'GET /me/audit': PERSON,
+  'POST /me/reports': PERSON,
+  'POST /ping-jobs': PERSON,
+  'GET /ping-jobs/{id}': PERSON,
+  'POST /test/reset': PERSON,
+};
+
+/** Why an agent's call was refused: an MCP tool error, never a 401 (which restarts sign-in). */
+export type GrantRefusal =
+  | { code: 'consent_required'; consentUrl?: string; missingScopes: AgentScope[] }
+  | { code: 'web_only' }
+  | { code: 'service_paused' }
+  | { code: 'grant_check_unavailable'; retryAfter: number };
+
+/** Where the person approves an agent: the consent page (#238), stateless. */
+export const CONSENT_PATH = '/connect';

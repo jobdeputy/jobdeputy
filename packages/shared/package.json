@@ -20,6 +20,7 @@
     "./job-id": "./src/job-id.ts",
     "./lists": "./src/lists.ts",
     "./match-score": "./src/match-score.ts",
+    "./grants": "./src/grants.ts",
     "./mcp": "./src/mcp.ts",
     "./profile": "./src/profile.ts",
     "./questions": "./src/questions.ts",

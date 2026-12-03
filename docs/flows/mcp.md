@@ -43,6 +43,32 @@ sequenceDiagram
   M->>M: log: userId, tool, outcome, ms (never values)
 ```
 
+## The grant check, before every tool (#237, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md))
+
+Every tool is registered behind `authorize()` (a tool with no action in `MCP_TOOL_ACTIONS` can't be registered). It refuses an agent without a grant only once the stack sets `AGENT_GRANTS=enforce`, which waits for the consent page (#238); until then every tool runs as above.
+
+```mermaid
+sequenceDiagram
+  autonumber
+  participant C as Claude
+  participant M as MCP Lambda
+  participant G as agent-grants
+  participant D as The tool's own tables
+  C->>M: tools/call (token's client_id → platform, AGENT_CLIENTS; unknown: 401)
+  M->>M: the tool's action (scope, or people only: web_only)
+  alt an allow cached in this container under 60 seconds
+    M->>M: allowed
+  else
+    M->>G: GetItem (userId, GRANT#platform); a deny reads again, consistently
+    M->>G: lastUsedOn = today, at most once a day (names nothing else)
+  end
+  alt refused
+    M-->>C: isError, structuredContent {error: consent_required + consentUrl | web_only | service_paused | grant_check_unavailable}
+  else a write tool
+    M->>D: TransactWrite: the write's items, then ConditionCheck on the grant<br/>(active, same grantId and version); failed: consent_required, nothing written
+  end
+```
+
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.

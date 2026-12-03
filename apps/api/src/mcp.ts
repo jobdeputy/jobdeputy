@@ -1,3 +1,4 @@
+import { documentClient, GrantRepository, isGuardFailure } from '@jobdeputy/db';
 import {
   callerFromEvent,
   crawlId as crawlIdSchema,
@@ -18,6 +19,13 @@ import {
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
+import {
+  type AgentPlatform,
+  agentClients,
+  type GrantAction,
+  type GrantRefusal,
+  MCP_TOOL_ACTIONS,
+} from '@jobdeputy/shared/grants';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { WebStandardStreamableHTTPServerTransport } from '@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js';
@@ -37,6 +45,14 @@ import type {
   Context,
 } from 'aws-lambda';
 import { z } from 'zod';
+import {
+  type AgentWrite,
+  type AuthorizeCaller,
+  agentWrite,
+  consentUrl,
+  createAuthorizer,
+  type Decision,
+} from './authorize.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
@@ -79,6 +95,7 @@ export interface McpDeps {
     jobId: string,
     change: { stage: JobStage; from: JobStage },
     requestId: string,
+    agent?: AgentWrite,
   ) => Promise<HttpResponse>;
   /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with the
@@ -89,6 +106,7 @@ export interface McpDeps {
     caller: { userId: string; tier: Tier },
     input: { url: string; aiSource?: string },
     requestId: string,
+    agent?: AgentWrite,
   ) => Promise<HttpResponse>;
   /**
    * #122: a tailored résumé asked for as the app's route asks (`startTailoring`), with the
@@ -101,6 +119,19 @@ export interface McpDeps {
   ) => Promise<HttpResponse>;
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
+  /**
+   * #237 (0027): agent grants. Every tool runs `authorize()` first (a tool with no action in
+   * MCP_TOOL_ACTIONS can't even be registered). Refusing agents without a grant waits for
+   * `enforce` (`AGENT_GRANTS=enforce`), set once people can grant one (#238's consent page).
+   */
+  grants?: {
+    enforce: boolean;
+    /** The token's client → its platform (`AGENT_CLIENTS`); none: a 401. */
+    platformFor: (clientId: string) => AgentPlatform | undefined;
+    authorize: (caller: AuthorizeCaller, action: GrantAction) => Promise<Decision>;
+    /** The grants table, for the write guard. */
+    table: string;
+  };
   /** Milliseconds now (a tool call's duration in its audit line). */
   now: () => number;
 }
@@ -187,7 +218,30 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     };
   }
 
-  const { server, faulted, called } = toolsFor(claims, event.requestContext.requestId, deps);
+  // #237: an agent's platform comes from its client; a client that is none of ours is refused
+  // (a token the verifier took, but no platform registered for it: a stack mistake, said loudly).
+  let platform: AgentPlatform | undefined;
+  if (deps.grants?.enforce) {
+    platform = deps.grants.platformFor(String(claims.client_id ?? ''));
+    if (!platform) {
+      logger.error('MCP token from a client with no agent platform');
+      return {
+        statusCode: 401,
+        headers: {
+          'content-type': 'application/json',
+          'www-authenticate': `Bearer resource_metadata="${metadataUrl}", error="invalid_token"`,
+        },
+        body: JSON.stringify({ error: 'invalid_token' }),
+      };
+    }
+  }
+
+  const { server, faulted, called } = toolsFor(
+    claims,
+    event.requestContext.requestId,
+    deps,
+    platform,
+  );
   // Stateless (no session ID made or kept) and JSON answers, not an event stream.
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
   const body = event.body
@@ -271,6 +325,8 @@ function toolsFor(
   claims: Record<string, unknown>,
   requestId: string,
   deps: McpDeps,
+  /** The agent's platform when grants are enforced; none: every tool runs as before. */
+  platform?: AgentPlatform,
 ): { server: McpServer; faulted: () => boolean; called: () => number } {
   const server = new McpServer(SERVER_INFO, { instructions: instructions(deps.site) });
   const userId = typeof claims.sub === 'string' ? claims.sub : '';
@@ -279,6 +335,42 @@ function toolsFor(
   // The routes see an MCP caller as one: never with the web app's scope, whichever client's
   // token it was (dev stacks also take the tests' client).
   const asMcp = { ...claims, scope: MCP_SCOPES.join(' ') };
+
+  /** The grant this call was allowed by (one tool call per request: no batches). */
+  let agent: AgentWrite | undefined;
+  /** The action of the tool running now, for a write guard that fails mid-call. */
+  let action: GrantAction | undefined;
+
+  /**
+   * Registers a tool behind the grant check (#237): the one way a tool is added, so none can
+   * skip it. A tool with no action in MCP_TOOL_ACTIONS throws here, at every request.
+   */
+  const register = ((name: string, config: unknown, handler: (...args: unknown[]) => unknown) => {
+    const needs = MCP_TOOL_ACTIONS[name];
+    if (!needs) throw new Error(`MCP tool ${name} has no grant action (MCP_TOOL_ACTIONS)`);
+    return server.registerTool(
+      name,
+      config as never,
+      (async (...args: unknown[]) => {
+        action = needs;
+        if (platform && deps.grants) {
+          const decision = await deps.grants.authorize({ kind: 'agent', userId, platform }, needs);
+          if (!decision.allow) {
+            calls += 1;
+            logger.info('MCP tool call', {
+              userId,
+              tool: name,
+              outcome: decision.refusal.code,
+              ms: 0,
+            });
+            return refusal(decision.refusal);
+          }
+          agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
+        }
+        return handler(...args);
+      }) as never,
+    );
+  }) as McpServer['registerTool'];
 
   /** Calls an app route as this caller; its JSON is the tool's answer, a problem its error. */
   const call = (
@@ -295,7 +387,7 @@ function toolsFor(
   const answer = async (
     tool: string,
     what: string,
-    run: () => Promise<HttpResponse>,
+    run: (agent?: AgentWrite) => Promise<HttpResponse>,
     page?: Page,
   ): Promise<CallToolResult> => {
     calls += 1;
@@ -304,7 +396,10 @@ function toolsFor(
     try {
       // A write that still collided after its retries: the app's 409 "try again" (as each
       // route's handler answers it), never a fault of ours.
-      const res = await run().catch((error: unknown) => {
+      const res = await run(agent).catch((error: unknown) => {
+        // #237: the grant changed between the check and the write (revoked, scopes cut,
+        // reconnected): nothing was written; ask the person again.
+        if (isGuardFailure(error)) return undefined;
         const conflict = concurrentUpdateProblem(error, requestId);
         if (conflict) {
           logger.warn('Concurrent update after retries', { tool });
@@ -312,6 +407,18 @@ function toolsFor(
         }
         throw error;
       });
+      if (res === undefined) {
+        outcome = 'consent_required';
+        const scope = action && 'scope' in action ? action.scope : null;
+        const url = platform
+          ? consentUrl(deps.site, platform, scope ? [scope] : [], userId)
+          : undefined;
+        return refusal({
+          code: 'consent_required',
+          missingScopes: scope ? [scope] : [],
+          ...(url ? { consentUrl: url } : {}),
+        });
+      }
       outcome = String(res.statusCode);
       if (res.statusCode >= 500) throw new Error(`${what} answered ${res.statusCode}`);
       if (res.statusCode >= 200 && res.statusCode < 300) {
@@ -347,7 +454,7 @@ function toolsFor(
   };
 
   const readOnly = { readOnlyHint: true, destructiveHint: false, openWorldHint: false };
-  server.registerTool(
+  register(
     'get_profile',
     {
       title: 'Your profile',
@@ -357,7 +464,7 @@ function toolsFor(
     },
     () => call('get_profile', deps.profile, 'GET /me/profile', undefined, 'profile'),
   );
-  server.registerTool(
+  register(
     'list_matches',
     {
       title: 'Your matches',
@@ -367,7 +474,7 @@ function toolsFor(
     },
     () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
   );
-  server.registerTool(
+  register(
     'list_applications',
     {
       title: 'Your applications',
@@ -385,7 +492,7 @@ function toolsFor(
         'applications',
       ),
   );
-  server.registerTool(
+  register(
     'list_resumes',
     {
       title: 'Your résumés',
@@ -396,7 +503,7 @@ function toolsFor(
     () => call('list_resumes', deps.documents, 'GET /me/documents', undefined, 'resumes'),
   );
   // #122: seeing what a write tool started (a search, a tailored version), as the app shows it.
-  server.registerTool(
+  register(
     'get_search',
     {
       title: 'A search’s progress',
@@ -426,7 +533,7 @@ function toolsFor(
         'search',
       ),
   );
-  server.registerTool(
+  register(
     'list_tailorings',
     {
       title: 'A company’s tailored résumés',
@@ -442,7 +549,7 @@ function toolsFor(
     ({ companyKey }) =>
       call('list_tailorings', deps.tailoring, 'GET /me/tailorings', { companyKey }, 'matches'),
   );
-  server.registerTool(
+  register(
     'get_tailoring',
     {
       title: 'A tailored résumé',
@@ -468,7 +575,7 @@ function toolsFor(
   // #122 (decided: keys are never typed into an assistant): the page where the person adds one,
   // offered only where there is one (a stack with no web app has none).
   if (pageUrl(deps.site, 'ai')) {
-    server.registerTool(
+    register(
       'get_ai_key_link',
       {
         title: 'Use your own AI key',
@@ -491,7 +598,7 @@ function toolsFor(
   }
   // #122 write tools (aligned 2026-11-28): each changes only the person's own data, and the
   // assistant asks the person to confirm it first (not read-only). Nothing here applies to a job.
-  server.registerTool(
+  register(
     'set_application_stage',
     {
       title: 'Change an application’s stage',
@@ -526,8 +633,10 @@ function toolsFor(
       return answer(
         'set_application_stage',
         'set_application_stage',
-        async () => {
-          const res = await deps.setStage(caller.userId, jobId, change.data, requestId);
+        async (agent) => {
+          const res = await (agent
+            ? deps.setStage(caller.userId, jobId, change.data, requestId, agent)
+            : deps.setStage(caller.userId, jobId, change.data, requestId));
           // The job is already where it was asked to be (a retry of a change that went
           // through, or one made elsewhere): not an error, and said as nothing changed here.
           if (res.statusCode === 409) {
@@ -550,7 +659,7 @@ function toolsFor(
       );
     },
   );
-  server.registerTool(
+  register(
     'find_jobs',
     {
       title: 'Find jobs from a link',
@@ -588,17 +697,24 @@ function toolsFor(
       return answer(
         'find_jobs',
         'find_jobs',
-        () =>
-          deps.startCrawl(
-            caller,
-            { url, ...(aiSource !== undefined ? { aiSource } : {}) },
-            requestId,
-          ),
+        (agent) =>
+          agent
+            ? deps.startCrawl(
+                caller,
+                { url, ...(aiSource !== undefined ? { aiSource } : {}) },
+                requestId,
+                agent,
+              )
+            : deps.startCrawl(
+                caller,
+                { url, ...(aiSource !== undefined ? { aiSource } : {}) },
+                requestId,
+              ),
         'search',
       );
     },
   );
-  server.registerTool(
+  register(
     'start_tailoring',
     {
       title: 'Tailor the résumé for a company',
@@ -646,7 +762,7 @@ function toolsFor(
       );
     },
   );
-  server.registerTool(
+  register(
     'get_overview',
     {
       title: 'Where you stand',
@@ -710,6 +826,32 @@ function toolsFor(
   return { server, faulted: () => fault, called: () => calls };
 }
 
+/**
+ * #237 (0027): a refused call, as an MCP tool error (never a 401, which would make the
+ * assistant sign in again): what happened in words, and the same as structured content.
+ */
+export function refusal(refused: GrantRefusal): CallToolResult {
+  const text = (() => {
+    switch (refused.code) {
+      case 'consent_required':
+        return refused.consentUrl
+          ? `The person hasn't allowed this yet. Show them this link to approve it: ${refused.consentUrl} Then wait until they say it's done, and try again.`
+          : "The person hasn't allowed this yet. They approve it in the JobDeputy app; then try again.";
+      case 'web_only':
+        return 'Only the person can do this, in the JobDeputy app. Tell them so.';
+      case 'service_paused':
+        return 'JobDeputy is paused right now. Stop, and tell the person.';
+      case 'grant_check_unavailable':
+        return `JobDeputy couldn't check access just now. Try again in ${refused.retryAfter} seconds.`;
+    }
+  })();
+  return {
+    isError: true,
+    structuredContent: { error: refused },
+    content: [{ type: 'text', text }],
+  };
+}
+
 /** An API Gateway event for one of the app's routes, carrying the MCP caller's claims. */
 function apiEvent(
   routeKey: string,
@@ -758,7 +900,26 @@ function defaultDeps(): McpDeps {
   const documentsDeps = documents.defaultDeps();
   const crawlsDeps = crawls.defaultDeps();
   const tailoringDeps = tailoring.defaultDeps();
+  // #237: the grant check, wherever the stack names the grants table (the cache lives with the
+  // container). Refusing agents waits for AGENT_GRANTS=enforce (#238).
+  const { AGENT_GRANTS_TABLE_NAME, AGENT_CLIENTS, AGENT_GRANTS, SITE_URL } = process.env;
+  const clients = agentClients(AGENT_CLIENTS);
+  const grants: McpDeps['grants'] = AGENT_GRANTS_TABLE_NAME
+    ? {
+        enforce: AGENT_GRANTS === 'enforce',
+        platformFor: (clientId) => clients.get(clientId),
+        authorize: createAuthorizer({
+          grants: new GrantRepository(documentClient(), AGENT_GRANTS_TABLE_NAME),
+          now: () => new Date(),
+          ...(SITE_URL ? { site: SITE_URL } : {}),
+          onError: (what, error) =>
+            logger.error('Grant check failed', { what, error: error as Error }),
+        }),
+        table: AGENT_GRANTS_TABLE_NAME,
+      }
+    : undefined;
   return {
+    ...(grants ? { grants } : {}),
     verify: async (token) => {
       try {
         return (await verifier.verify(token)) as unknown as Record<string, unknown>;
@@ -772,10 +933,10 @@ function defaultDeps(): McpDeps {
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
     profile: (event) => profile.route(event, profileDeps),
     jobs: (event) => jobs.route(event, jobsDeps),
-    setStage: (userId, jobId, change, requestId) =>
-      jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId),
-    startCrawl: (caller, input, requestId) =>
-      crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId),
+    setStage: (userId, jobId, change, requestId, agent) =>
+      jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent),
+    startCrawl: (caller, input, requestId, agent) =>
+      crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId, agent),
     startTailoring: (caller, input, requestId) =>
       tailoring.startTailoring(caller, input, tailoringDeps, requestId),
     documents: (event) => documents.route(event, documentsDeps),

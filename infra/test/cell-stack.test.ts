@@ -8,6 +8,7 @@ import {
   extensionRedirectUrl,
   WEB_SCOPE,
 } from '@jobdeputy/shared/extension';
+import { ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
 import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
@@ -763,6 +764,16 @@ describe('HTTP API (T04)', () => {
       'POST /me/answer-drafts',
     ];
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
+  });
+
+  it('gives every API route an agent action, and names no route that isn’t there (#237)', () => {
+    const keys = Object.entries(t.findResources('AWS::ApiGatewayV2::Route'))
+      .filter(
+        ([id, r]) => !id.startsWith('TestSiteApi') && r.Properties.AuthorizationType === 'JWT',
+      )
+      .map(([, r]) => r.Properties.RouteKey as string)
+      .sort();
+    expect(keys).toEqual(Object.keys(ROUTE_ACTIONS).sort());
   });
 
   it('requires a Cognito token on every product API route but the MCP server’s (#122)', () => {
