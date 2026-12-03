@@ -1,7 +1,7 @@
 import { MCP_CALLBACK_PORT } from '@jobdeputy/shared/mcp';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
-import { ChatIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
+import { ChatIcon, KeyIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
 import { ConnectedAgents } from '@/components/settings/connected-agents.tsx';
@@ -73,6 +73,9 @@ export function ConnectPage({
               >
                 {null}
               </Section>
+              {connect.genericClientId ? (
+                <OtherApps connect={connect} clientId={connect.genericClientId} say={say} />
+              ) : null}
               <Examples />
             </div>
           ) : (
@@ -134,6 +137,33 @@ function ClaudeCode({ connect, say }: { connect: McpConnect; say: (words: string
         ) : (
           <p className="m-0 text-sm text-muted-foreground">{text.claudeCode.unavailable}</p>
         )}
+      </div>
+    </Section>
+  );
+}
+
+/** #246: any other MCP app, through the one shared client (one grant for them all). */
+function OtherApps({
+  connect,
+  clientId,
+  say,
+}: {
+  connect: McpConnect;
+  clientId: string;
+  say: (words: string) => void;
+}) {
+  const text = copy.connectPage.otherApps;
+  return (
+    <Section
+      id="connect-other-apps"
+      icon={<KeyIcon className="size-[22px]" />}
+      title={text.title}
+      line={text.line}
+    >
+      <div className="mt-[21px] grid gap-4">
+        <Value label={copy.connectPage.address} value={connect.url} say={say} multiline />
+        <Value label={copy.connectPage.clientId} value={clientId} say={say} />
+        <p className="m-0 text-sm text-muted-foreground">{text.shared}</p>
       </div>
     </Section>
   );

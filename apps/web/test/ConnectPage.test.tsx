@@ -18,6 +18,7 @@ const VALUES: McpConnect = {
   url: 'https://api.example/mcp',
   clientId: 'client-123',
   claudeCodeClientId: 'code-456',
+  genericClientId: 'gen-789',
 };
 
 async function renderPage(values: McpConnect | null = VALUES) {
@@ -62,15 +63,32 @@ describe('the Connect page (#122)', () => {
     expect(claudeCodeCommand({ url: VALUES.url, clientId: VALUES.clientId })).toBeUndefined();
   });
 
+  it('shows other MCP apps the address and the shared client ID, only where there is one (#246)', async () => {
+    await renderPage();
+    const other = await screen.findByRole('region', { name: 'Other apps.' });
+    expect(within(other).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe('gen-789');
+    expect(within(other).getByLabelText<HTMLTextAreaElement>('Server address').value).toBe(
+      VALUES.url,
+    );
+    expect(other.textContent).toContain('allowing one allows them all');
+    cleanup();
+    await renderPage({ url: VALUES.url, clientId: VALUES.clientId });
+    await screen.findByRole('region', { name: 'Claude.' });
+    expect(screen.queryByRole('region', { name: 'Other apps.' })).toBeNull();
+  });
+
   it('copies a value, and says so; a refused clipboard says to select it', async () => {
     const writeText = vi.fn(async () => undefined);
     vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
     await renderPage();
-    fireEvent.click(await screen.findByRole('button', { name: 'Copy Server address' }));
-    expect(await screen.findByRole('button', { name: 'Copied Server address' })).toBeTruthy();
+    const claude = await screen.findByRole('region', { name: 'Claude.' });
+    fireEvent.click(within(claude).getByRole('button', { name: 'Copy Server address' }));
+    expect(
+      await within(claude).findByRole('button', { name: 'Copied Server address' }),
+    ).toBeTruthy();
     expect(writeText).toHaveBeenCalledWith(VALUES.url);
     writeText.mockRejectedValueOnce(new Error('denied'));
-    fireEvent.click(screen.getByRole('button', { name: 'Copy OAuth Client ID' }));
+    fireEvent.click(within(claude).getByRole('button', { name: 'Copy OAuth Client ID' }));
     expect(await screen.findByText(/didn’t allow copying/)).toBeTruthy();
   });
 

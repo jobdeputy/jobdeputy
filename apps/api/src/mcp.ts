@@ -30,8 +30,10 @@ import {
   agentClients,
   type GrantAction,
   type GrantRefusal,
+  isAgentPlatform,
   MCP_TOOL_ACTIONS,
   type McpToolError,
+  platformLimits,
   ROUTE_ACTIONS,
 } from '@jobdeputy/shared/grants';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
@@ -139,7 +141,12 @@ export interface McpDeps {
      * #241 (0027): counts one allowed call against the grant's limits (its minute and its day,
      * by the caller's tier); refused when one is used up.
      */
-    countCall?: (userId: string, grantId: string, tier: Tier) => Promise<CallCount>;
+    countCall?: (
+      userId: string,
+      grantId: string,
+      tier: Tier,
+      platform: AgentPlatform,
+    ) => Promise<CallCount>;
   };
   /** Milliseconds now (a tool call's duration in its audit line). */
   now: () => number;
@@ -447,7 +454,7 @@ function toolsFor(
             return refuse(decision.refusal);
           }
           if (decision.grant && deps.grants.countCall) {
-            const limited = await overLimit(deps.grants.countCall, decision.grant.grantId);
+            const limited = await overLimit(deps.grants.countCall, decision.grant);
             if (limited) {
               calls += 1;
               logger.info('MCP tool call', { userId, tool: name, outcome: limited.code, ms: 0 });
@@ -468,11 +475,13 @@ function toolsFor(
    */
   const overLimit = async (
     countCall: NonNullable<NonNullable<McpDeps['grants']>['countCall']>,
-    grantId: string,
+    grant: { grantId: string; platform: string },
   ): Promise<GrantRefusal | undefined> => {
     const tier = callerFromEvent(apiEvent('POST /mcp', asMcp, requestId))?.tier ?? 'free';
+    // The grant was read for this caller's platform, so it is a known one; fail closed if not.
+    const platform = isAgentPlatform(grant.platform) ? grant.platform : 'generic';
     try {
-      const counted = await countCall(userId, grantId, tier);
+      const counted = await countCall(userId, grant.grantId, tier, platform);
       if (counted.ok) return undefined;
       return counted.limit === 'calls_per_minute'
         ? { code: 'rate_limited', retryAfter: counted.retryAfter }
@@ -1009,16 +1018,22 @@ function defaultDeps(): McpDeps {
         // #241: the limits are the crawl limits' (SSM, strict built-in fallbacks), by tier.
         ...(USAGE_TABLE_NAME
           ? {
-              countCall: async (userId: string, grantId: string, tier: Tier) => {
+              countCall: async (
+                userId: string,
+                grantId: string,
+                tier: Tier,
+                platform: AgentPlatform,
+              ) => {
                 const limits = limitsForTier(await crawlsDeps.limits(), tier);
                 return countAgentCall(documentClient(), USAGE_TABLE_NAME, {
                   userId,
                   grantId,
                   at: new Date(),
-                  limits: {
-                    perMinute: limits.agentCallsPerMinute,
-                    perDay: limits.agentCallsPerDay,
-                  },
+                  // #246: a generic app's share of them (half).
+                  limits: platformLimits(
+                    { perMinute: limits.agentCallsPerMinute, perDay: limits.agentCallsPerDay },
+                    platform,
+                  ),
                 });
               },
             }

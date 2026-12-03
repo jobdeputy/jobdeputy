@@ -985,12 +985,12 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       return { d, authorize, countCall };
     };
 
-    it('counts each allowed call against its grant, by the caller’s tier', async () => {
+    it('counts each allowed call against its grant, by the caller’s tier and platform', async () => {
       const { d, countCall } = counted({ ok: true });
       const premium = { ...d, verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }) };
       const { body } = await rpc(premium, 'tools/call', { name: 'list_matches', arguments: {} });
       expect(body.result.isError).toBeFalsy();
-      expect(countCall).toHaveBeenCalledWith('user-1', 'G1', 'premium');
+      expect(countCall).toHaveBeenCalledWith('user-1', 'G1', 'premium', 'claude');
     });
 
     it('a minute used up: rate_limited with when, and the tool never runs', async () => {

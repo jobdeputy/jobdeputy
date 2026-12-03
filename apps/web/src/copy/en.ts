@@ -1093,6 +1093,13 @@ export const en = {
       title: 'ChatGPT.',
       line: 'Coming soon.',
     },
+    /** #246: any other MCP app (Cursor, VS Code and others), through one shared client. */
+    otherApps: {
+      title: 'Other apps.',
+      line: 'Cursor, VS Code, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+      shared:
+        'They share one connection, with lower limits than Claude’s, so allowing one allows them all. Disconnect it here at any time.',
+    },
     /** #238: the assistants the person has allowed, and what each may do. */
     agents: {
       title: 'Connected assistants.',

@@ -34,5 +34,31 @@ export const CLAUDE_CODE_CALLBACK_URLS: readonly string[] = [
   `http://localhost:${MCP_CALLBACK_PORT}/callback`,
 ];
 
+/**
+ * #246: the shared client for any other MCP app, back to where the popular ones return (checked
+ * Dec 2026; Cognito accepts any port on a loopback address, so a busy port's fallback still works,
+ * but the host and path must match). Zed (no client ID field) and self-hosted apps can't use it.
+ */
+export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
+  // Cursor (desktop, older desktop, web).
+  'http://localhost:8787/callback',
+  'cursor://anysphere.cursor-mcp/oauth/callback',
+  'https://www.cursor.com/agents/mcp/oauth/callback',
+  // VS Code (desktop, with or without the slash; vscode.dev).
+  'http://127.0.0.1:33418',
+  'http://127.0.0.1:33418/',
+  'https://vscode.dev/redirect',
+  // Gemini CLI.
+  'http://localhost:7777/oauth/callback',
+  // OpenAI Codex CLI.
+  'http://127.0.0.1/callback',
+  // MCP Inspector (web, CLI).
+  'http://127.0.0.1:6274/oauth/callback',
+  'http://localhost:6274/oauth/callback',
+  'http://127.0.0.1:6276/oauth/callback',
+  // mcp-remote (Cline and others that bridge through it).
+  'http://localhost:3334/oauth/callback',
+];
+
 /** What an MCP sign-in may ask for: who you are and your email; never the web app's scope. */
 export const MCP_SCOPES: readonly string[] = ['openid', 'email'];
