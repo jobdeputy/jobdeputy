@@ -24,7 +24,8 @@ run_aws() { aws ${aws_opts[@]+"${aws_opts[@]}"} "$@"; }
 resources() {
   local ids
   ids=$(run_aws cloudformation list-stack-resources --stack-name "$stack" \
-    --query "StackResourceSummaries[?ResourceType=='$1'].PhysicalResourceId" --output text)
+    --query "StackResourceSummaries[?ResourceType=='$1'].PhysicalResourceId" --output text) ||
+    return 1
   printf '%s\n' "$ids" | tr '\t' '\n' | sed '/^$/d'
 }
 
@@ -32,8 +33,8 @@ pipe_states() {
   run_aws pipes describe-pipe --name "$1" --query '[CurrentState,DesiredState]' --output text
 }
 
-pipes=$(resources 'AWS::Pipes::Pipe')
-functions=$(resources 'AWS::Lambda::Function')
+pipes=$(resources 'AWS::Pipes::Pipe') || exit 1
+functions=$(resources 'AWS::Lambda::Function') || exit 1
 if [ -z "$pipes" ] || [ -z "$functions" ]; then
   echo "Found no pipes or no functions in $stack: is this the right stack and account?" >&2
   exit 1
@@ -56,7 +57,8 @@ for pipe in $pipes; do
     echo "  start refused ($error); stopping it first"
     run_aws pipes stop-pipe --name "$pipe" >/dev/null
     for _ in $(seq 1 30); do
-      [ "$(pipe_states "$pipe" | cut -f1)" = "STOPPED" ] && break
+      now=$(pipe_states "$pipe" | cut -f1)
+      [ "$now" = "STOPPED" ] && break
       sleep 2
     done
     run_aws pipes start-pipe --name "$pipe" >/dev/null
