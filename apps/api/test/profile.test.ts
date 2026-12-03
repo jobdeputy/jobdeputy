@@ -2,7 +2,7 @@ import { RoleLimitError, VersionConflictError } from '@jobdeputy/db';
 import { DECLINED_VOLUNTARY } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { type ProfileDeps, route } from '../src/profile.js';
+import { addSkill, type ProfileDeps, route } from '../src/profile.js';
 import type { VoluntaryView } from '../src/voluntary.js';
 
 const ROLE_ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
@@ -39,6 +39,11 @@ function deps() {
         ...stored,
         ...f,
         version: v + 1,
+      })),
+      setSkills: vi.fn(async (p: { version: number }, skills: string[]) => ({
+        ...p,
+        skills,
+        version: p.version + 1,
       })),
     },
     applicants: {
@@ -170,6 +175,51 @@ describe('POST /me/profile/skills (#51 PR C, "I have this")', () => {
     links: { other: [] },
   };
   const add = (skill: unknown) => event('POST /me/profile/skills', json({ skill }));
+
+  // #273 save_skills: an agent's add.
+  const agent = {
+    guard: { ConditionCheck: { TableName: 'G' } },
+    platform: 'claude',
+    grantId: 'g1',
+  };
+
+  it('writes an agent’s add as skills alone, with its guard, naming the agent', async () => {
+    const d = deps();
+    d.profiles.get.mockResolvedValue(saved);
+    const res = await addSkill('user-a', 'Go', d as unknown as ProfileDeps, 'req', agent as never);
+    expect(res.statusCode).toBe(200);
+    expect(d.profiles.save).not.toHaveBeenCalled();
+    expect(d.profiles.setSkills).toHaveBeenCalledWith(
+      saved,
+      ['TypeScript', 'Go'],
+      expect.anything(),
+      agent.guard,
+    );
+    expect(d.audit).toHaveBeenCalledWith(
+      'profile.skillAdded',
+      { type: 'profile', id: 'PROFILE' },
+      'Skill added: Go',
+      { version: 5, client: 'mcp', platform: 'claude', grantId: 'g1' },
+    );
+  });
+
+  it('refuses an agent’s add while the account is being deleted, writing nothing', async () => {
+    const d = deps();
+    d.profiles.get.mockResolvedValue(saved);
+    d.isBeingDeleted.mockResolvedValue(true);
+    const res = await addSkill('user-a', 'Go', d as unknown as ProfileDeps, 'req', agent as never);
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(d.profiles.setSkills).not.toHaveBeenCalled();
+  });
+
+  it('answers 409 to an agent when every try met another save', async () => {
+    const d = deps();
+    d.profiles.get.mockResolvedValue(saved);
+    d.profiles.setSkills.mockRejectedValue(new VersionConflictError(-1));
+    const res = await addSkill('user-a', 'Go', d as unknown as ProfileDeps, 'req', agent as never);
+    expect(res.statusCode).toBe(409);
+    expect(d.profiles.setSkills).toHaveBeenCalledTimes(3);
+  });
 
   it('adds the skill at the version it read, keeping the rest, and audits it', async () => {
     const d = deps();

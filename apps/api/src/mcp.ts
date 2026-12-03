@@ -19,6 +19,7 @@ import {
   jobStageBody,
   json,
   limitsForTier,
+  MAX_SKILLS,
   MAX_URL_LENGTH,
   problem,
   SKILL_MAX,
@@ -906,8 +907,7 @@ function toolsFor(
       'save_skills',
       {
         title: 'Add skills to the profile',
-        description:
-          'Adds skills to the person’s profile, after they confirm each one is theirs (for example ones a job asks for that they have). Up to 10 at a time, in their words. A skill already on the profile (in any case) is left as it is; the profile holds at most 50, and a full one is refused. Nothing else on the profile changes. Tailored résumés use profile skills as evidence, so add only what the person confirmed.',
+        description: `Adds skills to the person’s profile, after they confirm each one is theirs (for example ones a job asks for that they have). Up to 10 at a time, in their words. A skill already on the profile (in any case) is left as it is; the profile holds at most ${MAX_SKILLS}, and a full one is refused. Nothing else on the profile changes. Tailored résumés use profile skills as evidence, so add only what the person confirmed.`,
         inputSchema: {
           skills: z
             .array(z.string().trim().min(1).max(SKILL_MAX))

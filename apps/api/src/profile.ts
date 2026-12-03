@@ -49,7 +49,7 @@ const logger = createLogger('api-profile');
 
 export interface ProfileDeps {
   cell: string;
-  profiles: Pick<ProfileRepository, 'get' | 'save'>;
+  profiles: Pick<ProfileRepository, 'get' | 'save' | 'setSkills'>;
   /** #53: the application answers (`APPLICANT`). */
   applicants: Pick<ApplicantRepository, 'get' | 'save'>;
   /** #119: the person's own answers to other questions (`QUESTIONS`). */
@@ -372,6 +372,17 @@ export async function addSkill(
   /** #273 (0027): an agent's add (save_skills): its grant's guard, and who in the audit. */
   agent?: AgentWrite,
 ) {
+  // The route refuses writes while the account is being deleted before it gets here; an agent
+  // calls this directly, so it's refused here (nothing written after the deletion began).
+  if (agent) {
+    const blocked = await refuseWritesWhileDeleting(
+      'POST /me/profile/skills',
+      userId,
+      deps.isBeingDeleted,
+      requestId,
+    );
+    if (blocked) return blocked;
+  }
   for (let tries = 1; ; tries += 1) {
     const profile = await deps.profiles.get(userId);
     if (!profile) {
@@ -412,14 +423,25 @@ export async function addSkill(
           ...(agent ? { client: 'mcp', platform: agent.platform, grantId: agent.grantId } : {}),
         },
       );
-      const next = { ...fields, skills: [...profile.skills, skill] };
-      // Only an agent's add carries a guard (a person's call is unchanged).
+      // #273: an agent's add writes `skills` alone (never the whole item), with its guard.
       const saved = agent
-        ? await deps.profiles.save(userId, next, version, audit, agent.guard)
-        : await deps.profiles.save(userId, next, version, audit);
+        ? await deps.profiles.setSkills(profile, [...profile.skills, skill], audit, agent.guard)
+        : await deps.profiles.save(
+            userId,
+            { ...fields, skills: [...profile.skills, skill] },
+            version,
+            audit,
+          );
       return json(200, view(saved));
     } catch (error) {
-      if (!(error instanceof VersionConflictError) || tries >= ADD_SKILL_TRIES) throw error;
+      if (!(error instanceof VersionConflictError)) throw error;
+      if (tries >= ADD_SKILL_TRIES) {
+        // As the route answers it: an agent calls this directly.
+        return problem(409, 'Conflict', {
+          detail: 'This was changed elsewhere. Reload, then save again.',
+          requestId,
+        });
+      }
     }
   }
 }

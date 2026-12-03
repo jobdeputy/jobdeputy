@@ -1,10 +1,6 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import {
-  LOCAL_WEB_ORIGIN,
-  PROFILE_ITEM_ATTRIBUTES,
-  WEB_SIGN_IN_CALLBACK_PATH,
-} from '@jobdeputy/shared';
+import { LOCAL_WEB_ORIGIN, WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared';
 import {
   EXTENSION_API_ROUTES,
   EXTENSION_DEV_IDS,
@@ -569,19 +565,27 @@ describe('least privilege (T04)', () => {
       'Usage',
       'Users',
     ]);
-    // #273 save_skills: users only as a put with a profile's attributes (never `ciphertext`).
+    // #273 save_skills: users only as an update of a profile's skills, never a put or a delete
+    // (a put could replace any item, self-ID's or the deletion marker included).
     const userWrites = writes.filter((st) => JSON.stringify(st.Resource).includes('UsersTable'));
     expect(userWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual([
       {
-        action: 'dynamodb:PutItem',
+        action: 'dynamodb:UpdateItem',
         condition: {
-          'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...PROFILE_ITEM_ATTRIBUTES] },
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['userId', 'sk', 'type', 'skills', 'version', 'updatedAt'],
+          },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },
       },
     ]);
-    expect(PROFILE_ITEM_ATTRIBUTES).not.toContain('ciphertext');
-    expect(PROFILE_ITEM_ATTRIBUTES).toContain('skills');
+    expect(
+      statements.filter(
+        (st) =>
+          JSON.stringify(st.Resource).includes('UsersTable') &&
+          [st.Action].flat().some((a) => a === 'dynamodb:PutItem' || a === 'dynamodb:DeleteItem'),
+      ),
+    ).toEqual([]);
     // Documents: an update only in `appliedJobIds` (a stage change). Never a put or a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),
