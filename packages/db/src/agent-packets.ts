@@ -12,8 +12,8 @@ const PACKET_DAYS = 30;
 /**
  * #273 (application_packet): `usage` → `PACKET#<packetId>`, what an assistant was given to apply
  * with: only the parts it was given (its grant's scopes). The versions let #248's streak check
- * later that nothing changed between the packet and the application; record_application will
- * copy them onto the job when it records, so the 30 days never lose that evidence.
+ * later that nothing changed between the packet and the application; record_application copies
+ * them onto the job when it records (`jobs.appliedPacket`), so the 30 days never lose them.
  */
 export interface AgentPacket {
   userId: string;
@@ -139,10 +139,20 @@ export async function getAgentPacket(
 }
 
 /**
- * #273: a packet's evidence as the job keeps it (`jobs.appliedPacket`), the person having said
- * they submitted it at `recordedAt`. Only what the packet holds: a part it didn't carry stays out.
+ * #273: a packet's evidence as the job keeps it (`jobs.appliedPacket`), the assistant having
+ * reported at `recordedAt` that the person submitted it, through the `recording` grant. Only what
+ * the packet holds: a part it didn't carry stays out, and so do its answer versions now.
  */
-export function appliedPacketEvidence(packet: AgentPacket, recordedAt: Date): AppliedPacket {
+export function appliedPacketEvidence(
+  packet: AgentPacket,
+  recordedAt: Date,
+  options: {
+    recording: { grantId: string; platform: string };
+    /** The `QUESTIONS` and `APPLICANT` versions when recorded. */
+    answersNow?: { questionsVersion: number; applicantVersion: number };
+  },
+): AppliedPacket {
+  const now = options.answersNow;
   return {
     packetId: packet.packetId,
     issuedAt: packet.issuedAt,
@@ -159,7 +169,15 @@ export function appliedPacketEvidence(packet: AgentPacket, recordedAt: Date): Ap
       : {}),
     ...(packet.questionsVersion !== undefined ? { questionsVersion: packet.questionsVersion } : {}),
     ...(packet.applicantVersion !== undefined ? { applicantVersion: packet.applicantVersion } : {}),
+    ...(packet.questionsVersion !== undefined && now
+      ? { questionsVersionAtRecord: now.questionsVersion }
+      : {}),
+    ...(packet.applicantVersion !== undefined && now
+      ? { applicantVersionAtRecord: now.applicantVersion }
+      : {}),
     confirmedBy: 'person',
     recordedAt: recordedAt.toISOString(),
+    recordedGrantId: options.recording.grantId,
+    recordedPlatform: options.recording.platform,
   };
 }

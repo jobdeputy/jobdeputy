@@ -205,9 +205,16 @@ describe('the packet read back and copied onto the job (#273, record_application
     expect(await getAgentPacket(c, TABLES, 'u1', 'P1')).toBeUndefined();
   });
 
-  it('copies only what the packet held, confirmed by the person', () => {
-    const recorded = new Date('2026-12-03T11:00:00.000Z');
-    expect(appliedPacketEvidence(packet, recorded)).toEqual({
+  const recorded = new Date('2026-12-03T11:00:00.000Z');
+  const recording = { grantId: 'G2', platform: 'claude-code' };
+
+  it('copies only what the packet held, with the grant that recorded it', () => {
+    expect(
+      appliedPacketEvidence(packet, recorded, {
+        recording,
+        answersNow: { questionsVersion: 9, applicantVersion: 9 },
+      }),
+    ).toEqual({
       packetId: 'P1',
       issuedAt: AT.toISOString(),
       grantId: 'G1',
@@ -216,6 +223,23 @@ describe('the packet read back and copied onto the job (#273, record_application
       letterReady: false,
       confirmedBy: 'person',
       recordedAt: recorded.toISOString(),
+      // Another app may record it: kept, never refused (#248 compares).
+      recordedGrantId: 'G2',
+      recordedPlatform: 'claude-code',
+    });
+  });
+
+  it('keeps the answer versions at record time beside the packet’s own', () => {
+    const evidence = appliedPacketEvidence(
+      { ...packet, questionsVersion: 5, applicantVersion: 3 },
+      recorded,
+      { recording, answersNow: { questionsVersion: 6, applicantVersion: 3 } },
+    );
+    expect(evidence).toMatchObject({
+      questionsVersion: 5,
+      questionsVersionAtRecord: 6,
+      applicantVersion: 3,
+      applicantVersionAtRecord: 3,
     });
   });
 });

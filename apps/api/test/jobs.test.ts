@@ -12,7 +12,15 @@ import { DEFAULT_CRAWL_LIMITS, MATCH_SCORE_VERSION } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { COMPANY_PAGE_READS, changeStage, type JobsDeps, jobSummary, route } from '../src/jobs.js';
+import {
+  COMPANY_PAGE_READS,
+  changeStage,
+  extensionJobView,
+  type JobsDeps,
+  jobSummary,
+  jobView,
+  route,
+} from '../src/jobs.js';
 
 const J1 = 'a'.repeat(32);
 const NOW = new Date('2026-10-10T12:00:00.000Z');
@@ -292,6 +300,43 @@ describe('GET /me/jobs/{jobId}', () => {
       (await route(event('GET /me/jobs/{jobId}', { pathParameters: { jobId: '../x' } }), d))
         .statusCode,
     ).toBe(400);
+  });
+});
+
+describe('#273: the packet an application was recorded with stays out of every view', () => {
+  const recorded = job({
+    status: 'applied',
+    appliedAt: '2026-12-03T00:00:00.000Z',
+    appliedPacket: {
+      packetId: 'P1',
+      issuedAt: 'i',
+      grantId: 'G1',
+      platform: 'claude',
+      confirmedBy: 'person',
+      recordedAt: 'r',
+      recordedGrantId: 'G1',
+      recordedPlatform: 'claude',
+    },
+  });
+
+  it('jobView, extensionJobView and jobSummary leave it out', () => {
+    for (const view of [jobView(recorded), extensionJobView(recorded), jobSummary(recorded)]) {
+      expect(view).not.toHaveProperty('appliedPacket');
+    }
+  });
+
+  it('GET /me/jobs/{jobId} and GET /me/applications leave it out', async () => {
+    const d = deps({
+      get: vi.fn(async () => recorded),
+      listApplied: vi.fn(async () => ({ items: [recorded] })),
+    });
+    const one = await route(event('GET /me/jobs/{jobId}', { pathParameters: { jobId: J1 } }), d);
+    expect(JSON.parse(one.body as string)).not.toHaveProperty('appliedPacket');
+    const list = await route(event('GET /me/applications'), d);
+    const body = JSON.parse(list.body as string);
+    expect(body.jobs).toHaveLength(1);
+    expect(body.jobs[0]).not.toHaveProperty('appliedPacket');
+    expect(list.body).not.toContain('P1');
   });
 });
 
@@ -952,9 +997,15 @@ describe('PUT /me/jobs/{jobId}/stage (#52)', () => {
     });
     const call = vi.mocked(d.repo.setStage).mock.calls[0];
     expect(call?.[6]).toBe(guard);
-    expect(call?.[3]).toMatchObject({
-      entry: { detail: { client: 'mcp', platform: 'claude', grantId: 'G1' } },
+    // Exactly: no packet, so no packetId or confirmedBy.
+    expect((call?.[3] as { entry?: { detail?: unknown } } | undefined)?.entry?.detail).toEqual({
+      from: 'applied',
+      stage: 'interviewing',
+      client: 'mcp',
+      platform: 'claude',
+      grantId: 'G1',
     });
+    expect(call).toHaveLength(7);
   });
 
   it('#273: a recorded application hands its packet to the write, and names it in the audit', async () => {
@@ -969,6 +1020,8 @@ describe('PUT /me/jobs/{jobId}/stage (#52)', () => {
       platform: 'claude',
       confirmedBy: 'person' as const,
       recordedAt: 'r',
+      recordedGrantId: 'G1',
+      recordedPlatform: 'claude',
     };
     await changeStage(
       'user-a',

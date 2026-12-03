@@ -201,6 +201,13 @@ export interface McpDeps {
    */
   readPacket?: (userId: string, packetId: string) => Promise<AgentPacket | undefined>;
   /**
+   * #273 (record_application): the person's `QUESTIONS` and `APPLICANT` versions now (consistent
+   * reads; 0: none saved), kept beside the packet's for #248.
+   */
+  answerVersions?: (
+    userId: string,
+  ) => Promise<{ questionsVersion: number; applicantVersion: number }>;
+  /**
    * #273: one skill added to the profile as the app's route does it (`addSkill`: never a
    * duplicate, never past the cap, at the version it read), the audit naming the agent.
    */
@@ -928,7 +935,7 @@ function toolsFor(
     {
       title: 'Change an application’s stage',
       description:
-        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job.',
+        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job. To record that the person applied to a new job, use record_application (with the packetId if you used application_packet).',
       inputSchema: { jobId: jobIdSchema, stage: jobStage, from: jobStage },
       // Destructive: undoing an apply erases its date and what it was sent with. Idempotent: the
       // same change again finds the job where it was asked to be, and says so.
@@ -1018,6 +1025,21 @@ function toolsFor(
       const caller = callerFromEvent(apiEvent('PUT /me/jobs/{jobId}/stage', asMcp, requestId));
       if (!caller) return refuseWith(401, 'Unauthorized', 'Not signed in');
       const applied = { stage: 'applied', from: 'new' } as const;
+      /** A job past new: already applied is not an error (nothing changed); any other, 409. */
+      const notNew = (job: { status?: string; [key: string]: unknown }) =>
+        job.status === 'applied'
+          ? json(200, {
+              ...job,
+              unchanged: packetId
+                ? 'It was already applied: nothing was changed, and this packet was not added to it.'
+                : 'It was already applied: nothing was changed now.',
+            })
+          : problem(409, 'Not a new job', {
+              detail: `This job is ${job.status ?? 'not new'}: only a new job can be recorded as applied.`,
+              code: 'not-new',
+              requestId,
+              job,
+            });
       return answer(
         'record_application',
         'record_application',
@@ -1030,10 +1052,25 @@ function toolsFor(
               requestId,
             });
           }
+          // The job's stage first (as the app reads it), so a job no longer new answers as it is,
+          // whatever packet was named. The stage change's own condition still decides.
+          const read = await deps.jobs(
+            apiEvent('GET /me/jobs/{jobId}', asMcp, requestId, undefined, { jobId }),
+          );
+          if (read.statusCode !== 200) return read;
+          const before = JSON.parse(read.body) as { status?: string; stageAt?: string };
+          if (before.status && before.status !== 'new') {
+            return notNew({
+              jobId,
+              status: before.status,
+              ...(before.stageAt ? { stageAt: before.stageAt } : {}),
+            });
+          }
           let evidence: AppliedPacket | undefined;
           if (packetId) {
+            if (!deps.readPacket) throw new Error('record_application: no packet store');
             // The caller's own packet (their userId, never the input's), issued for this job.
-            const packet = await deps.readPacket?.(caller.userId, packetId);
+            const packet = await deps.readPacket(caller.userId, packetId);
             if (!packet || packet.jobId !== jobId) {
               return problem(404, 'Packet not found', {
                 detail: 'No packet with this ID was given for this job. Record it without one.',
@@ -1041,28 +1078,26 @@ function toolsFor(
                 requestId,
               });
             }
-            evidence = appliedPacketEvidence(packet, new Date(deps.now()));
+            // #248 compares the answers as issued with the answers now: read them only when the
+            // packet carried them (its grant could see the profile).
+            const hadAnswers =
+              packet.questionsVersion !== undefined || packet.applicantVersion !== undefined;
+            if (hadAnswers && !deps.answerVersions) {
+              throw new Error('record_application: no answer versions');
+            }
+            const now = hadAnswers ? await deps.answerVersions?.(caller.userId) : undefined;
+            evidence = appliedPacketEvidence(packet, new Date(deps.now()), {
+              recording: { grantId: agent.grantId, platform: agent.platform },
+              ...(now ? { answersNow: now } : {}),
+            });
           }
           const res = await (evidence
             ? deps.setStage(caller.userId, jobId, applied, requestId, agent, evidence)
             : deps.setStage(caller.userId, jobId, applied, requestId, agent));
           if (res.statusCode !== 409) return res;
           const found = JSON.parse(res.body) as { code?: string; job?: { status?: string } };
-          if (found.code !== 'stage-changed') return res;
-          // Already applied (a retry, or applied in the app): not an error, nothing changed.
-          if (found.job?.status === 'applied') {
-            return json(200, {
-              ...found.job,
-              unchanged: 'It was already applied: nothing was changed now.',
-            });
-          }
-          // Any other stage: only a new job is recorded as applied.
-          return problem(409, 'Not a new job', {
-            detail: `This job is ${found.job?.status ?? 'not new'}: only a new job can be recorded as applied.`,
-            code: 'not-new',
-            requestId,
-            ...(found.job ? { job: found.job } : {}),
-          });
+          if (found.code !== 'stage-changed' || !found.job) return res;
+          return notNew(found.job);
         },
         'applications',
       );
@@ -1657,6 +1692,16 @@ function defaultDeps(): McpDeps {
             getAgentPacket(documentClient(), { usage: USAGE_TABLE_NAME }, userId, packetId),
         }
       : {}),
+    answerVersions: async (userId) => {
+      const [questions, applicant] = await Promise.all([
+        profileDeps.questions.get(userId),
+        profileDeps.applicants.get(userId),
+      ]);
+      return {
+        questionsVersion: questions?.version ?? 0,
+        applicantVersion: applicant?.version ?? 0,
+      };
+    },
     startCrawl: (caller, input, requestId, agent) =>
       crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId, agent),
     documents: (event) => documents.route(event, documentsDeps),

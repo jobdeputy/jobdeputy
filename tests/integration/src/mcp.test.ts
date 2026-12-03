@@ -279,22 +279,35 @@ describe('the MCP server (#122, deployed)', () => {
       ).body.result;
     const bobs = await recordWith(bob.accessToken);
     expect(bobs.isError).toBe(true);
-    expect(JSON.parse(bobs.content[0].text)).toMatchObject({ code: 'packet-not-found' });
+    // Not his job (the stage is read first, as his own): 404, nothing changed.
+    expect(JSON.parse(bobs.content[0].text)).toMatchObject({ status: 404 });
     const applied = await recordWith(alice.accessToken);
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
     expect(JSON.parse(applied.content[0].text)).toMatchObject({ jobId, status: 'applied' });
-    const stored = await db.send(
-      new GetCommand({
-        TableName: `${stackName()}-jobs`,
-        Key: { userId: userId(alice.accessToken), jobId },
-      }),
-    );
-    expect(stored.Item?.appliedPacket).toMatchObject({
+    const storedJob = async () =>
+      (
+        await db.send(
+          new GetCommand({
+            TableName: `${stackName()}-jobs`,
+            Key: { userId: userId(alice.accessToken), jobId },
+            ConsistentRead: true,
+          }),
+        )
+      ).Item;
+    const stored = await storedJob();
+    expect(stored?.status).toBe('applied');
+    expect(stored?.appliedPacket).toMatchObject({
       packetId: contents.packetId,
       grantId,
       platform: 'test',
       confirmedBy: 'person',
+      recordedGrantId: grantId,
+      recordedPlatform: 'test',
     });
+    // The app never shows it.
+    expect(
+      (await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body,
+    ).not.toHaveProperty('appliedPacket');
     // The same record again: nothing changed, not an error.
     const again_ = await recordWith(alice.accessToken);
     expect(again_.isError, again_.content?.[0]?.text).toBeFalsy();
@@ -312,6 +325,34 @@ describe('the MCP server (#122, deployed)', () => {
     // As the app shows it.
     const job = await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken);
     expect(job.body.status).toBe('interviewing');
+    // A later stage keeps the packet's evidence (only an undo removes it).
+    expect((await storedJob())?.appliedPacket).toMatchObject({ packetId: contents.packetId });
+    // set_application_stage still records an apply itself (new → applied), on a second job.
+    const otherJob = 'd'.repeat(32);
+    const { appliedAt: _at, appliedPacket: _packet, stageAt: _stage, ...seededJob } = stored ?? {};
+    await db.send(
+      new PutCommand({
+        TableName: `${stackName()}-jobs`,
+        Item: {
+          ...seededJob,
+          jobId: otherJob,
+          dedupeKey: 'url:https://example.com/mcp-role-2',
+          jobUrl: 'https://example.com/mcp-role-2',
+          status: 'new',
+        },
+      }),
+    );
+    const direct = (
+      await mcp(alice.accessToken, 'tools/call', {
+        name: 'set_application_stage',
+        arguments: { jobId: otherJob, stage: 'applied', from: 'new' },
+      })
+    ).body.result;
+    expect(direct.isError, direct.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(direct.content[0].text)).toMatchObject({
+      jobId: otherJob,
+      status: 'applied',
+    });
     // #273 save_ratings: the assistant's own rating, on the deployed grants (the job's
     // `agentRating`, the grant's day count, the audit entry, the guard), shown with the job.
     const rate = async (token: string) =>

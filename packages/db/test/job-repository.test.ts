@@ -1102,6 +1102,8 @@ describe('JobRepository.setStage (#52)', () => {
       resumeReady: true,
       confirmedBy: 'person' as const,
       recordedAt: 'r',
+      recordedGrantId: 'G1',
+      recordedPlatform: 'claude',
     };
     const withPacket = store([{ jobId: J, status: 'new', materials: { resumeDocumentId: 'R1' } }]);
     const r = await repo(withPacket.c).setStage(
@@ -1131,6 +1133,24 @@ describe('JobRepository.setStage (#52)', () => {
     );
     expect(update(without.send)?.UpdateExpression).not.toContain('appliedPacket');
     expect(update(without.send)?.ExpressionAttributeValues).not.toHaveProperty(':packet');
+
+    // Only an apply carries one: new → interviewing with a packet sets none.
+    const skipped = store([{ jobId: J, status: 'new' }]);
+    const moved = await repo(skipped.c).setStage(
+      USER,
+      J,
+      { stage: 'interviewing', from: 'new' },
+      audit,
+      async () => 999,
+      undefined,
+      undefined,
+      packet,
+    );
+    expect(update(skipped.send)?.UpdateExpression).not.toContain('appliedPacket');
+    expect(moved).toMatchObject({ kind: 'ok' });
+    expect((moved as unknown as { job: Record<string, unknown> }).job).not.toHaveProperty(
+      'appliedPacket',
+    );
   });
 
   it('a later stage keeps appliedAt; back to new removes it and the résumé', async () => {

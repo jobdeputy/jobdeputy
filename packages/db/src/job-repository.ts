@@ -117,7 +117,9 @@ export function appliedVersions(job: Pick<Job, 'materials'>): {
 
 /**
  * #273: an application packet's evidence on the job it applied to (`usage` `PACKET#` as issued,
- * agent-packets.ts), with who confirmed the apply (the person: auto-apply is not built) and when.
+ * agent-packets.ts), and the recording: which grant recorded it, when, and the answer versions
+ * then (#248 compares them with the packet's). `confirmedBy` `person`: the person's submit as the
+ * assistant reported it, not verified by JobDeputy (auto-apply is not built).
  */
 export interface AppliedPacket {
   packetId: string;
@@ -130,8 +132,14 @@ export interface AppliedPacket {
   letterReady?: boolean;
   questionsVersion?: number;
   applicantVersion?: number;
+  /** The same versions when the apply was recorded (only where the packet had them). */
+  questionsVersionAtRecord?: number;
+  applicantVersionAtRecord?: number;
   confirmedBy: 'person';
   recordedAt: string;
+  /** The grant that recorded it (the person may have switched apps since the packet). */
+  recordedGrantId: string;
+  recordedPlatform: string;
 }
 
 /** #52: the job's stage (`JOB_STAGES` in packages/shared). */

@@ -163,18 +163,21 @@ sequenceDiagram
   P->>A: I submitted it
   A->>M: record_application {jobId, packetId?}
   M->>D: authorize (agent-grants), count the call
+  M->>D: GetItem the job (not new: answered as it is)
   opt a packetId
     M->>D: GetItem usage PACKET#packetId (consistent, the caller's own)
     Note over M: none, or another job's: 404 packet-not-found, nothing changed
+    M->>D: GetItem QUESTIONS, APPLICANT (consistent; only if the packet had their versions)
   end
   M->>D: TransactWriteItems: job new → applied (+ appliedPacket), audit (packetId, confirmedBy), APPLIED#, versions marked, grant ConditionCheck
   M-->>A: the job, applied (already applied: nothing changed)
 ```
 
-- **The packet:** read for the caller (their `userId` from the token, never from input); it must exist and be for this job, otherwise 404 `packet-not-found` and nothing changes. Its evidence goes onto the job in the stage change's own transaction, as `appliedPacket` (`packetId`, `issuedAt`, `grantId`, `platform`, the résumé and letter IDs with whether each was ready, the `QUESTIONS` and `APPLICANT` versions, as the packet held them; `confirmedBy` `person`, since auto-apply is not built; `recordedAt`). It outlives the packet's 30-day record: what #248's clean streak compares. The audit entry adds `packetId` and `confirmedBy`.
-- **Answers:** a job already applied is not an error ("nothing was changed now", as `set_application_stage`'s retry); any other stage, 409 `not-new`; no grant, 409 `grant-needed`.
+- **Order:** the job's stage is read first, so a job no longer new answers as it is whatever packet was named; then the packet. The stage change's own condition still decides (a job changed meanwhile answers the same way).
+- **The packet:** read for the caller (their `userId` from the token, never from input); it must exist and be for this job, otherwise 404 `packet-not-found` and nothing changes. Its evidence goes onto the job in the stage change's own transaction, as `appliedPacket` (`packetId`, `issuedAt`, `grantId`, `platform`, the résumé and letter IDs with whether each was ready, the `QUESTIONS` and `APPLICANT` versions, as the packet held them; the same versions now, `questionsVersionAtRecord` and `applicantVersionAtRecord`; `confirmedBy` `person`, the person's submit as their assistant reported it, not verified (auto-apply is not built); `recordedAt`; and the recording grant, `recordedGrantId` and `recordedPlatform`, never refused for differing from the packet's: the person may switch apps). It outlives the packet's 30-day record: what #248's clean streak compares. The audit entry adds `packetId` and `confirmedBy`.
+- **Answers:** a job already applied is not an error ("nothing was changed now", as `set_application_stage`'s retry; with a `packetId`, it also says the packet was not added); any other stage, 409 `not-new`; no grant, 409 `grant-needed`.
 - **Undo:** `set_application_stage` back to new removes `appliedPacket` with `appliedAt`, `appliedResumeId` and `appliedCoverLetterId`.
-- **Unchanged:** `set_application_stage` still moves any stage the app allows; it never carries a packet. No new IAM right: the jobs `UpdateItem` and the usage `GetItem` were the Lambda's already.
+- **Unchanged:** `set_application_stage` still moves any stage the app allows (its description points an apply to `record_application`); it never carries a packet. Without the usage table (every stack sets `USAGE_TABLE_NAME` on the MCP function), a `packetId` is a fault (500), never a 404. No new IAM right: the jobs `UpdateItem` and the usage `GetItem` were the Lambda's already.
 
 ## A write tool (#122)
 

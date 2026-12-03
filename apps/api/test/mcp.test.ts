@@ -68,6 +68,7 @@ function deps(over: Partial<McpDeps> = {}) {
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
     readPacket: vi.fn(async () => undefined),
+    answerVersions: vi.fn(async () => ({ questionsVersion: 6, applicantVersion: 3 })),
     saveAnswers: vi.fn(async () =>
       ok({ version: 2, entries: [], skipped: [], full: [], invalid: [] }),
     ),
@@ -1177,6 +1178,11 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     };
     const record = (d: McpDeps, args: Record<string, unknown> = { jobId: JOB }) =>
       rpc(d, 'tools/call', { name: 'record_application', arguments: args });
+    /** The job as the app reads it first (its stage). */
+    const at = (d: McpDeps, status: string) => {
+      d.jobs = vi.fn(async () => ok({ jobId: JOB, status, stageAt: 's', description: 'long' }));
+      return d;
+    };
     const stageChanged = (status: string) =>
       problem(409, 'Conflict', {
         code: 'stage-changed',
@@ -1185,7 +1191,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       });
 
     it('records new → applied with the grant, without a packet, linking Applications', async () => {
-      const { d } = gated(allowed);
+      const d = at(gated(allowed).d, 'new');
       vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
       const { body } = await record(d);
       expect(body.result.isError).toBeUndefined();
@@ -1198,13 +1204,19 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       );
       expect(vi.mocked(d.setStage).mock.calls[0]).toHaveLength(5);
       expect(d.readPacket).not.toHaveBeenCalled();
+      expect(d.answerVersions).not.toHaveBeenCalled();
+      // The job read first, as the app's own route reads it.
+      expect(vi.mocked(d.jobs).mock.calls[0]?.[0]).toMatchObject({
+        routeKey: 'GET /me/jobs/{jobId}',
+        pathParameters: { jobId: JOB },
+      });
       expect(body.result.content[1].text).toBe(
         'Open in JobDeputy: https://app.example/applications',
       );
     });
 
     it('with the caller’s packet for this job: its evidence goes with the change', async () => {
-      const { d } = gated(allowed);
+      const d = at(gated(allowed).d, 'new');
       d.readPacket = vi.fn(async () => issued);
       vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
       const { body } = await record(d, { jobId: JOB, packetId: PACKET });
@@ -1220,14 +1232,64 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         resumeReady: true,
         questionsVersion: 5,
         applicantVersion: 3,
+        // The answers now, beside the packet's, for #248.
+        questionsVersionAtRecord: 6,
+        applicantVersionAtRecord: 3,
         confirmedBy: 'person',
         recordedAt: new Date(1_000).toISOString(),
+        recordedGrantId: 'G1',
+        recordedPlatform: 'claude',
       });
+      expect(d.answerVersions).toHaveBeenCalledWith('user-1');
+    });
+
+    it('reads no answer versions for a packet that carried no answers', async () => {
+      const d = at(gated(allowed).d, 'new');
+      const { questionsVersion: _q, applicantVersion: _a, ...noAnswers } = issued;
+      d.readPacket = vi.fn(async () => noAnswers);
+      vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
+      await record(d, { jobId: JOB, packetId: PACKET });
+      expect(d.answerVersions).not.toHaveBeenCalled();
+      const evidence = vi.mocked(d.setStage).mock.calls[0]?.[5];
+      expect(evidence).not.toHaveProperty('questionsVersionAtRecord');
+      expect(evidence).not.toHaveProperty('applicantVersionAtRecord');
+    });
+
+    it('a guard that fails: checked fresh, the packet read again, written once more', async () => {
+      const d = at(gated(allowed).d, 'new');
+      const fresh = { ...allowed, grant: { ...allowed.grant, version: 4 } } as Decision;
+      vi.mocked(d.grants?.authorize as NonNullable<McpDeps['grants']>['authorize'])
+        .mockResolvedValueOnce(allowed)
+        .mockResolvedValueOnce(fresh);
+      d.readPacket = vi.fn(async () => issued);
+      vi.mocked(d.setStage)
+        .mockRejectedValueOnce(new GrantGuardError('changed'))
+        .mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
+      const { body } = await record(d, { jobId: JOB, packetId: PACKET });
+      expect(body.result.isError).toBeUndefined();
+      expect(d.readPacket).toHaveBeenCalledTimes(2);
+      expect(d.setStage).toHaveBeenCalledTimes(2);
+    });
+
+    it('a guard that fails on a revoked grant: consent asked again, recorded once at most', async () => {
+      const d = at(gated(allowed).d, 'new');
+      vi.mocked(d.grants?.authorize as NonNullable<McpDeps['grants']>['authorize'])
+        .mockResolvedValueOnce(allowed)
+        .mockResolvedValueOnce({
+          allow: false,
+          refusal: { code: 'consent_required', missingScopes: ['applications:write'] },
+        });
+      d.readPacket = vi.fn(async () => issued);
+      vi.mocked(d.setStage).mockRejectedValueOnce(new GrantGuardError('changed'));
+      const { body } = await record(d, { jobId: JOB, packetId: PACKET });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent.error).toMatchObject({ code: 'consent_required' });
+      expect(d.setStage).toHaveBeenCalledTimes(1);
     });
 
     it('another job’s packet, or none found: 404 packet-not-found, nothing changed', async () => {
       for (const found of [{ ...issued, jobId: 'b'.repeat(32) }, undefined]) {
-        const { d } = gated(allowed);
+        const d = at(gated(allowed).d, 'new');
         d.readPacket = vi.fn(async () => found);
         const { body } = await record(d, { jobId: JOB, packetId: PACKET });
         expect(body.result.isError).toBe(true);
@@ -1239,30 +1301,69 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       }
     });
 
-    it('already applied: not an error, and said as nothing changed', async () => {
-      const { d } = gated(allowed);
-      vi.mocked(d.setStage).mockResolvedValueOnce(stageChanged('applied'));
-      const { body } = await record(d);
-      expect(body.result.isError).toBeUndefined();
-      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
-        status: 'applied',
-        unchanged: expect.stringContaining('nothing was changed'),
-      });
+    it('already applied: not an error, said as nothing changed; a packet, as not added', async () => {
+      // Found applied on the read, and found applied by the write (changed meanwhile).
+      for (const where of ['read', 'write'] as const) {
+        for (const packetId of [undefined, PACKET]) {
+          const d = at(gated(allowed).d, where === 'read' ? 'applied' : 'new');
+          d.readPacket = vi.fn(async () => issued);
+          vi.mocked(d.setStage).mockResolvedValueOnce(stageChanged('applied'));
+          const { body } = await record(d, packetId ? { jobId: JOB, packetId } : { jobId: JOB });
+          expect(body.result.isError).toBeUndefined();
+          const answer = JSON.parse(body.result.content[0].text);
+          expect(answer).toMatchObject({ jobId: JOB, status: 'applied' });
+          // Never the job's whole view (its description).
+          expect(answer).not.toHaveProperty('description');
+          expect(answer.unchanged).toBe(
+            packetId
+              ? 'It was already applied: nothing was changed, and this packet was not added to it.'
+              : 'It was already applied: nothing was changed now.',
+          );
+          if (where === 'read') {
+            expect(d.setStage).not.toHaveBeenCalled();
+            expect(d.readPacket).not.toHaveBeenCalled();
+          }
+        }
+      }
     });
 
-    it('any other stage: 409 not-new', async () => {
-      const { d } = gated(allowed);
-      vi.mocked(d.setStage).mockResolvedValueOnce(stageChanged('interviewing'));
+    it('any other stage: 409 not-new, before any packet is looked at', async () => {
+      for (const where of ['read', 'write'] as const) {
+        const d = at(gated(allowed).d, where === 'read' ? 'interviewing' : 'new');
+        d.readPacket = vi.fn(async () => issued);
+        vi.mocked(d.setStage).mockResolvedValueOnce(stageChanged('interviewing'));
+        const { body } = await record(d, { jobId: JOB, packetId: PACKET });
+        expect(body.result.isError).toBe(true);
+        expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+          status: 409,
+          code: 'not-new',
+        });
+      }
+      // A job not new answers so, whatever packet was named (none looked at).
+      const d = at(gated(allowed).d, 'rejected');
+      await record(d, { jobId: JOB, packetId: PACKET });
+      expect(d.readPacket).not.toHaveBeenCalled();
+    });
+
+    it('a job not found is a 404, recording nothing', async () => {
+      const d = gated(allowed).d;
+      d.jobs = vi.fn(async () => problem(404, 'Not found', { requestId: 'req-1' }));
       const { body } = await record(d);
-      expect(body.result.isError).toBe(true);
-      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
-        status: 409,
-        code: 'not-new',
-      });
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({ status: 404 });
+      expect(d.setStage).not.toHaveBeenCalled();
+    });
+
+    it('without a packet store, a fault (never a 404 that blames the packet)', async () => {
+      const d = at(gated(allowed).d, 'new');
+      delete d.readPacket;
+      const { res } = await record(d, { jobId: JOB, packetId: PACKET });
+      // A fault of ours (a 500 the API's alarm counts), never the packet's 404.
+      expect(res.statusCode).toBe(500);
+      expect(d.setStage).not.toHaveBeenCalled();
     });
 
     it('passes on the company’s cooldown (0013) as the app answers it', async () => {
-      const { d } = gated(allowed);
+      const d = at(gated(allowed).d, 'new');
       vi.mocked(d.setStage).mockResolvedValueOnce(
         problem(409, 'Cooling down', { code: 'cooling-down', until: 'u', requestId: 'req-1' }),
       );
@@ -1279,10 +1380,13 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       expect(d.setStage).not.toHaveBeenCalled();
     });
 
-    it('refuses a packet ID that is not one, recording nothing', async () => {
+    it('refuses a packet ID that is not one, reading and recording nothing', async () => {
       const { d } = gated(allowed);
       const { body } = await record(d, { jobId: JOB, packetId: 'not-a-ulid' });
-      expect(body.result?.isError ?? body.error).toBeTruthy();
+      // The SDK's own input check: invalid params (-32602), as a tool error.
+      expect(body.result.isError).toBe(true);
+      expect(body.result.content[0].text).toMatch(/^MCP error -32602: .*Not a packet ID/);
+      expect(d.readPacket).not.toHaveBeenCalled();
       expect(d.setStage).not.toHaveBeenCalled();
     });
 
@@ -1726,6 +1830,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveAnswers,
         d.applicationPacket,
         d.readPacket,
+        d.answerVersions,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }
