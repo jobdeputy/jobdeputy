@@ -7,6 +7,7 @@ import {
   documentClient,
   GrantRepository,
   isGuardFailure,
+  issueAgentPacket,
   noteAgentRead,
   saveAgentRatings,
 } from '@jobdeputy/db';
@@ -38,6 +39,7 @@ import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
   AGENT_DRAFTS_PER_DAY,
+  AGENT_PACKETS_PER_DAY,
   AGENT_PLATFORMS,
   AGENT_RATINGS_PER_DAY,
   type AgentPlatform,
@@ -71,6 +73,7 @@ import type {
 } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { z } from 'zod';
+import { applicationPacket } from './application-packet.js';
 import {
   type AgentWrite,
   type AuthorizeCaller,
@@ -216,6 +219,18 @@ export interface McpDeps {
     agent: AgentWrite,
   ) => Promise<HttpResponse>;
   /**
+   * #273: an application packet for one of the person's new jobs (`applicationPacket`): what
+   * applying needs, issued and counted per grant in one transaction. Never the self-ID answers;
+   * the documents and answers only as far as the grant's `scopes` reach.
+   */
+  applicationPacket?: (
+    userId: string,
+    jobId: string,
+    requestId: string,
+    agent: AgentWrite,
+    scopes: ReadonlySet<string>,
+  ) => Promise<HttpResponse>;
+  /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
    * tier's limits, the audit naming the client `mcp`. #240: always `aiSource: 'none'` (keyword
    * matching only): an agent never uses the platform's AI or the person's own key.
@@ -276,7 +291,7 @@ const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app. Nothing here applies to a job. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
   (pageUrl(site, 'ai')
@@ -684,6 +699,7 @@ function toolsFor(
           return refuse(again.refusal);
         }
         agent = again.grant ? agentWrite(deps.grants.table, again.grant) : undefined;
+        granted = again.grant?.scopes;
         res = await attempt(agent);
       }
       if (res === undefined) {
@@ -957,6 +973,49 @@ function toolsFor(
       );
     },
   );
+  if (deps.applicationPacket) {
+    const issuePacket = deps.applicationPacket;
+    register(
+      'application_packet',
+      {
+        title: 'Get an application packet',
+        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. The résumé and letter need the person's permission to see their documents, and the answers to see their profile: a part left out is named in missingScopes. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits). Once they say they submitted it, record it with set_application_stage (from new to applied), which records this résumé and cover letter; the packetId is kept for the record. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached.`,
+        inputSchema: { jobId: jobIdSchema },
+        // Not idempotent: each call issues a packet, counted toward the day and audited.
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async ({ jobId }) => {
+        const caller = callerFromEvent(apiEvent('GET /me/jobs/{jobId}', asMcp, requestId));
+        if (!caller) {
+          return answer('application_packet', 'application_packet', async () =>
+            problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          );
+        }
+        return answer(
+          'application_packet',
+          'application_packet',
+          async (agent) => {
+            // Issued to a connected assistant and counted per grant: none without one.
+            if (!agent) {
+              return problem(409, 'Connect first', {
+                detail: 'Application packets are for a connected assistant only.',
+                code: 'grant-needed',
+                requestId,
+              });
+            }
+            // Read now: a grant checked again after a failed guard brings its own scopes.
+            return issuePacket(caller.userId, jobId, requestId, agent, granted ?? new Set());
+          },
+          'matches',
+        );
+      },
+    );
+  }
   if (deps.addSkill) {
     const addSkill = deps.addSkill;
     register(
@@ -1459,6 +1518,40 @@ function defaultDeps(): McpDeps {
             );
             return json(200, saved);
           },
+        }
+      : {}),
+    // #273: application packets (manual mode), from the person's own items, counted per grant.
+    ...(USAGE_TABLE_NAME && AUDIT_TABLE_NAME
+      ? {
+          applicationPacket: (
+            userId: string,
+            jobId: string,
+            requestId: string,
+            agent: AgentWrite,
+            scopes: ReadonlySet<string>,
+          ) =>
+            // The app's own reads (the jobs, tailoring and profile APIs' repositories).
+            applicationPacket(
+              userId,
+              jobId,
+              {
+                jobs: jobsDeps.repo,
+                versions: tailoringDeps.runs,
+                applicants: profileDeps.applicants,
+                questions: profileDeps.questions,
+                presignDownload: tailoringDeps.presignDownload,
+                isBeingDeleted: jobsDeps.isBeingDeleted,
+                issue: (input) =>
+                  issueAgentPacket(documentClient(), { usage: USAGE_TABLE_NAME }, input),
+                auditTable: AUDIT_TABLE_NAME,
+                ...(SITE_URL ? { site: SITE_URL } : {}),
+                newId: ulid,
+                now: () => new Date(),
+              },
+              requestId,
+              agent,
+              scopes,
+            ),
         }
       : {}),
     setStage: (userId, jobId, change, requestId, agent) =>

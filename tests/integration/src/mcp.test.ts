@@ -78,6 +78,7 @@ describe('the MCP server (#122, deployed)', () => {
     const names: string[] = list.body.result.tools.map((t: { name: string }) => t.name);
     // get_ai_key_link only where the stack has a web app (the shared stacks; checked below).
     expect(names.filter((n) => n !== 'get_ai_key_link').sort()).toEqual([
+      'application_packet',
       'find_jobs',
       'get_overview',
       'get_profile',
@@ -227,9 +228,53 @@ describe('the MCP server (#122, deployed)', () => {
         })
       ).body.result;
 
+    // #273 application_packet: what applying needs, on the deployed grants (the PACKET# record,
+    // the grant's day count, the audit entry, the guard), for the caller's own new job only.
+    const packet = async (token: string) =>
+      (await mcp(token, 'tools/call', { name: 'application_packet', arguments: { jobId } })).body
+        .result;
+    const issued = await packet(alice.accessToken);
+    expect(issued.isError, issued.content?.[0]?.text).toBeFalsy();
+    const contents = JSON.parse(issued.content[0].text);
+    expect(contents).toMatchObject({
+      job: { jobId, title: 'MCP Role', company: 'Example Test Co' },
+      questions: expect.any(Array),
+    });
+    expect(contents.packetId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
+    expect(contents.instructions).toContain('set_application_stage');
+    // The record, the day's count and the audit entry are one transaction (the guard last): its
+    // `agent.packet` entry, in the person's own history, says it went through. CI's test role
+    // may not read tables (only seed jobs and sources), so the items' shapes are the unit
+    // tests' (agent-packets.test.ts).
+    const grants = await callApi(api, 'GET', 'me/grants', alice.accessToken);
+    const grantId = (grants.body.grants as { platform: string; grantId: string }[]).find(
+      (g) => g.platform === 'test',
+    )?.grantId;
+    const history = await callApi(api, 'GET', 'me/audit?limit=50', alice.accessToken);
+    expect(
+      (history.body.entries as { name: string; detail?: Record<string, unknown> }[]).find(
+        (e) => e.name === 'agent.packet',
+      )?.detail,
+    ).toMatchObject({
+      client: 'mcp',
+      platform: 'test',
+      grantId,
+      jobId,
+      packetId: contents.packetId,
+    });
+    // Bob's packet for Alice's job: not found among his.
+    const refused = await packet(bob.accessToken);
+    expect(refused.isError).toBe(true);
+    expect(JSON.parse(refused.content[0].text)).toMatchObject({ status: 404 });
+
     const applied = await move(alice.accessToken, 'applied', 'new');
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
     expect(JSON.parse(applied.content[0].text)).toMatchObject({ jobId, status: 'applied' });
+    // Applied now: no packet for it.
+    expect(JSON.parse((await packet(alice.accessToken)).content[0].text)).toMatchObject({
+      status: 409,
+      code: 'not-new',
+    });
     const interviewing = await move(alice.accessToken, 'interviewing', 'applied');
     expect(JSON.parse(interviewing.content[0].text)).toMatchObject({ status: 'interviewing' });
     // The same change again (a retry): it's where it was asked to be, so not an error.

@@ -134,6 +134,7 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_tailoring: { scope: 'documents:read' },
   list_applications: { scope: 'applications:read' },
   set_application_stage: { scope: 'applications:write' },
+  application_packet: { scope: 'applications:write' },
   save_answers: { scope: 'drafts:write' },
   save_ratings: { scope: 'ratings:write' },
   save_skills: { scope: 'skills:write' },
@@ -230,14 +231,21 @@ export type GrantRefusal =
   /** #241: a day's limit of the grant is used up (`limit` names it) until `resetAt`. */
   | { code: 'limit_reached'; limit: AgentDayLimit; resetAt: string };
 
-/** #241: the per-grant day limits an agent can reach. Packets come with their tool. */
-export type AgentDayLimit = 'calls_per_day' | 'ratings_per_day' | 'drafts_per_day';
+/** #241: the per-grant day limits an agent can reach. */
+export type AgentDayLimit =
+  | 'calls_per_day'
+  | 'ratings_per_day'
+  | 'drafts_per_day'
+  | 'packets_per_day';
 
 /** #273 (LLD decision 4): jobs a grant may rate in a UTC day, both tiers (generic apps: their share). */
 export const AGENT_RATINGS_PER_DAY = 500;
 
 /** #273: answers a grant may save to the person's questions in a UTC day (save_answers), both tiers. */
 export const AGENT_DRAFTS_PER_DAY = 30;
+
+/** #273 (LLD decision 4): application packets a grant may get in a UTC day, both tiers. */
+export const AGENT_PACKETS_PER_DAY = 20;
 
 /** #273: a platform's share of a per-grant count (other MCP apps share one platform, #246). */
 export function platformShare(count: number, platform: AgentPlatform): number {

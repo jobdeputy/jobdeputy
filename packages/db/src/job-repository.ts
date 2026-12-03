@@ -98,6 +98,23 @@ export interface RelevanceDecision {
 export const isHidden = (fit: { filter?: { state: string }; limitState?: LimitState }) =>
   fit.filter?.state === 'not_relevant' || fit.limitState === 'over_limit';
 
+/**
+ * #52, #125: the tailored résumé and cover letter applying to the job records: its newest of
+ * each (`materials`). Also what an application packet hands an assistant (#273), so the packet
+ * and the application name the same versions.
+ */
+export function appliedVersions(job: Pick<Job, 'materials'>): {
+  resume?: string;
+  letter?: string;
+} {
+  const resume = job.materials?.resumeDocumentId;
+  const letter = job.materials?.coverLetterDocumentId;
+  return {
+    ...(resume !== undefined ? { resume } : {}),
+    ...(letter !== undefined ? { letter } : {}),
+  };
+}
+
 /** #52: the job's stage (`JOB_STAGES` in packages/shared). */
 export type JobStatus = JobStage;
 
@@ -849,14 +866,13 @@ export class JobRepository {
       if (change.from === 'new') {
         set.push('appliedAt = :now');
         saved.appliedAt = now;
-        const resume = job.materials?.resumeDocumentId;
+        const { resume, letter } = appliedVersions(job);
         if (resume !== undefined && !gone.has(resume)) {
           set.push('appliedResumeId = :resume');
           values[':resume'] = resume;
           saved.appliedResumeId = resume;
           versions.push(resume);
         }
-        const letter = job.materials?.coverLetterDocumentId;
         if (letter !== undefined && !gone.has(letter)) {
           set.push('appliedCoverLetterId = :letter');
           values[':letter'] = letter;

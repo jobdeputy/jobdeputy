@@ -11,6 +11,7 @@ type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[numb
 const KINDS = {
   ratings: { sk: 'RATINGS', limit: 'ratings_per_day', type: 'agent_ratings' },
   drafts: { sk: 'DRAFTS', limit: 'drafts_per_day', type: 'agent_drafts' },
+  packets: { sk: 'PACKETS', limit: 'packets_per_day', type: 'agent_packets' },
 } as const satisfies Record<string, { sk: string; limit: AgentDayLimit; type: string }>;
 
 export type AgentDayKind = keyof typeof KINDS;

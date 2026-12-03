@@ -48,6 +48,11 @@ export class Tailoring extends Construct {
   readonly api: AppFunction;
   /** A tailored version's own files (its résumé JSON, PDF and DOCX), for reads elsewhere (#122). */
   readonly versionFiles: string[];
+  /**
+   * #273: a cover letter's two downloads (PDF and DOCX), for the MCP server's application packet;
+   * never its JSON.
+   */
+  readonly letterDownloads: string[];
   readonly worker: AppFunction;
 
   constructor(scope: Construct, id: string, props: TailoringProps) {
@@ -59,6 +64,7 @@ export class Tailoring extends Construct {
     this.versionFiles = versionFiles;
     // PR D: a cover letter's files.
     const letterFiles = ['letter.json', 'letter.pdf', 'letter.docx'].map(derived);
+    this.letterDownloads = ['letter.pdf', 'letter.docx'].map(derived);
 
     this.worker = new AppFunction(this, 'TailoringWorker', {
       entry: 'apps/worker/src/tailoring-worker.ts',
