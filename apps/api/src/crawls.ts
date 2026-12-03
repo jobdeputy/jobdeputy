@@ -57,6 +57,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambd
 import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
+import type { AgentWrite } from './authorize.js';
 import { concurrentUpdateProblem } from './errors.js';
 
 const logger = createLogger('api-crawls');
@@ -413,6 +414,8 @@ export async function startCrawl(
   client: 'web' | 'mcp',
   base: CrawlsDeps,
   requestId: string,
+  /** #237 (0027): an agent's search: its grant's write guard, and who to name in the audit. */
+  agent?: AgentWrite,
 ): Promise<HttpResponse> {
   const { userId } = caller;
   const deps: CrawlsDeps =
@@ -428,7 +431,7 @@ export async function startCrawl(
   }
   const aiSource = await resolveAiSource(userId, input.aiSource, deps, requestId);
   if (typeof aiSource === 'object') return aiSource;
-  return submit(userId, input.url, aiSource, client, deps, requestId);
+  return submit(userId, input.url, aiSource, client, deps, requestId, agent);
 }
 
 async function submit(
@@ -438,6 +441,7 @@ async function submit(
   client: 'web' | 'mcp',
   deps: CrawlsDeps,
   requestId: string,
+  agent?: AgentWrite,
 ) {
   const checked = parseCrawlUrl(rawUrl);
   if (!checked.ok) {
@@ -488,10 +492,15 @@ async function submit(
             ? `List run requested: ${normalizedUrl}`
             : `Crawl requested: ${url.hostname}`,
           // #122: which client started it (an assistant, on the person's confirmation).
-          detail: { sourceId, client },
+          detail: {
+            sourceId,
+            client,
+            ...(agent ? { platform: agent.platform, grantId: agent.grantId } : {}),
+          },
         },
         dailyLimit,
         maxActive: config.maxActive,
+        ...(agent ? { grantGuard: agent.guard } : {}),
         ...(list ? { list: { source: list, perDay: config.listsPerDay } } : {}),
         ...(replacing !== undefined ? { replacing } : {}),
         aiSource,

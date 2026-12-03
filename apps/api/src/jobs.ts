@@ -46,6 +46,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambd
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
+import type { AgentWrite } from './authorize.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
 import { concurrentUpdateProblem } from './errors.js';
 
@@ -607,6 +608,8 @@ export async function changeStage(
   client: 'web' | 'extension' | 'mcp',
   deps: JobsDeps,
   requestId: string,
+  /** #237 (0027): an agent's change: its grant's write guard, and who to name in the audit. */
+  agent?: AgentWrite,
 ): Promise<HttpResponse> {
   // The route refuses writes while the account is being deleted before it gets here; an MCP
   // client calls this directly, so it's refused here (nothing written after the deletion).
@@ -630,7 +633,12 @@ export async function changeStage(
         { type: 'job', id: jobId },
         `Stage ${from} → ${stage}`,
         // Which client moved it: the extension records applications too (#54 PR D).
-        { from, stage, client },
+        {
+          from,
+          stage,
+          client,
+          ...(agent ? { platform: agent.platform, grantId: agent.grantId } : {}),
+        },
       ),
       () => expiresAt(deps),
       // Read only when applying or undoing: later stages never need the admin's limits.
@@ -638,6 +646,8 @@ export async function changeStage(
         const limits = await deps.limits();
         return { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
       }),
+      // Only an agent's change carries a guard (a person's call is unchanged).
+      ...(agent ? ([agent.guard] as const) : ([] as const)),
     );
     if (result.kind === 'cooling-down') {
       return problem(409, 'Cooling down', {

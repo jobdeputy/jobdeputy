@@ -1206,6 +1206,20 @@ describe('startCrawl from an MCP client (#122)', () => {
     expect(repo.request).not.toHaveBeenCalled();
   });
 
+  it('#237: an agent’s search hands its grant guard to the write, and names it in the audit', async () => {
+    const { d, repo } = deps();
+    const guard = { ConditionCheck: { TableName: 'Grants' } } as never;
+    await startCrawl(caller, { url: URL_ }, 'mcp', d, 'req-1', {
+      guard,
+      platform: 'claude',
+      grantId: 'G1',
+    });
+    expect(vi.mocked(repo.request).mock.calls[0]?.[0]).toMatchObject({
+      grantGuard: guard,
+      audit: { detail: { client: 'mcp', platform: 'claude', grantId: 'G1' } },
+    });
+  });
+
   it('applies the caller’s tier itself (it doesn’t come through route())', async () => {
     const { d, repo } = deps();
     await startCrawl({ ...caller, tier: 'premium' }, { url: URL_ }, 'mcp', d, 'req-1');
