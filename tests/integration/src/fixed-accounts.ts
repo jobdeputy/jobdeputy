@@ -151,8 +151,47 @@ export function checkGroups(role: FixedTestRole, accessToken: string): void {
   }
 }
 
+interface CrawlSummary {
+  status: string;
+  lastError?: unknown;
+  relevance?: { status: string };
+}
+
+/**
+ * A crawl that is fetching or scoring right now: it may still save jobs, which do not depend on
+ * the crawl's record. One that is only waiting to retry (it has a `lastError`, like the test
+ * site's 503 page) writes nothing more: after the wipe its next step finds no record and stops.
+ */
+export function isBusy(crawl: CrawlSummary): boolean {
+  const working = (crawl.status === 'queued' || crawl.status === 'running') && !crawl.lastError;
+  return working || crawl.relevance?.status === 'running';
+}
+
+/** How long a wipe waits for an earlier file's crawl to finish its current step. */
+const SETTLE_TIMEOUT_MS = 90_000;
+
+/**
+ * Waits until none of the account's latest crawls is busy, so a crawl an earlier file left
+ * running can't save jobs after the wipe. Gives up quietly after a while: the wipe still runs,
+ * and the timeout is far longer than one step of a test-site crawl.
+ */
+export async function settleCrawls(
+  apiUrl: string,
+  accessToken: string,
+  { timeoutMs = SETTLE_TIMEOUT_MS, intervalMs = 2_000 } = {},
+): Promise<void> {
+  const until = Date.now() + timeoutMs;
+  while (Date.now() < until) {
+    const res = await callApi(apiUrl, 'GET', 'me/crawls?limit=50', accessToken);
+    const crawls = (res.status === 200 ? res.body.crawls : []) as CrawlSummary[];
+    if (!crawls.some(isBusy)) return;
+    await new Promise((resolve) => setTimeout(resolve, intervalMs));
+  }
+}
+
 /** Wipes the account's data through the dev-only route; fails loudly if the stack refuses. */
 export async function resetFixedAccount(apiUrl: string, accessToken: string): Promise<void> {
+  await settleCrawls(apiUrl, accessToken);
   const res = await callApi(apiUrl, 'POST', TEST_RESET_PATH.slice(1), accessToken);
   if (res.status !== 200) {
     throw new Error(`Test reset failed: ${res.status} ${JSON.stringify(res.body)}`);

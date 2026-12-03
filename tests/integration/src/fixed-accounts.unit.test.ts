@@ -5,7 +5,13 @@ import {
   AdminSetUserPasswordCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { describe, expect, it, vi } from 'vitest';
-import { checkGroups, ensureFixedAccount, signInFixed, tokenGroups } from './fixed-accounts.js';
+import {
+  checkGroups,
+  ensureFixedAccount,
+  isBusy,
+  signInFixed,
+  tokenGroups,
+} from './fixed-accounts.js';
 
 const outputs = { UserPoolId: 'us-east-1_pool', TestsClientId: 'client' };
 
@@ -155,5 +161,20 @@ describe('checkGroups (#232)', () => {
       'must be in the premium group',
     );
     expect(() => checkGroups('main', token([]))).toThrow('is not in the integration-tests group');
+  });
+});
+
+describe('isBusy (#232: what a wipe waits for)', () => {
+  it('waits for a crawl that is queued, fetching, or scoring', () => {
+    expect(isBusy({ status: 'queued' })).toBe(true);
+    expect(isBusy({ status: 'running' })).toBe(true);
+    expect(isBusy({ status: 'succeeded', relevance: { status: 'running' } })).toBe(true);
+  });
+
+  it('does not wait for a crawl that is over, or only waiting to retry', () => {
+    expect(isBusy({ status: 'succeeded' })).toBe(false);
+    expect(isBusy({ status: 'failed' })).toBe(false);
+    expect(isBusy({ status: 'succeeded', relevance: { status: 'succeeded' } })).toBe(false);
+    expect(isBusy({ status: 'running', lastError: { code: 'http-error' } })).toBe(false);
   });
 });
