@@ -88,6 +88,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'record_application',
       'save_answers',
       'save_ratings',
       'save_skills',
@@ -193,33 +194,29 @@ describe('the MCP server (#122, deployed)', () => {
     const jobId = 'c'.repeat(32);
     const now = new Date().toISOString();
     const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
-    await db.send(
-      new PutCommand({
-        TableName: `${stackName()}-jobs`,
-        Item: {
-          userId: userId(alice.accessToken),
-          jobId,
-          type: 'job',
-          dedupeKey: 'url:https://example.com/mcp-role',
-          title: 'MCP Role',
-          jobUrl: 'https://example.com/mcp-role',
-          companyKey: 'site:example.com',
-          companyName: 'Example Test Co',
-          locations: [],
-          contentHash: 'seeded',
-          extraction: { method: 'schema_org', version: 1 },
-          firstCrawlId: 'c',
-          lastCrawlId: 'c',
-          firstSeenAt: now,
-          lastSeenAt: now,
-          status: 'new',
-          starred: false,
-          createdAt: now,
-          updatedAt: now,
-          schemaVersion: 1,
-        },
-      }),
-    );
+    const seededJob = {
+      userId: userId(alice.accessToken),
+      jobId,
+      type: 'job',
+      dedupeKey: 'url:https://example.com/mcp-role',
+      title: 'MCP Role',
+      jobUrl: 'https://example.com/mcp-role',
+      companyKey: 'site:example.com',
+      companyName: 'Example Test Co',
+      locations: [],
+      contentHash: 'seeded',
+      extraction: { method: 'schema_org', version: 1 },
+      firstCrawlId: 'c',
+      lastCrawlId: 'c',
+      firstSeenAt: now,
+      lastSeenAt: now,
+      status: 'new',
+      starred: false,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+    };
+    await db.send(new PutCommand({ TableName: `${stackName()}-jobs`, Item: seededJob }));
     const move = async (token: string, stage: string, from: string) =>
       (
         await mcp(token, 'tools/call', {
@@ -241,7 +238,7 @@ describe('the MCP server (#122, deployed)', () => {
       questions: expect.any(Array),
     });
     expect(contents.packetId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
-    expect(contents.instructions).toContain('set_application_stage');
+    expect(contents.instructions).toContain('record_application');
     // The record, the day's count and the audit entry are one transaction (the guard last): its
     // `agent.packet` entry, in the person's own history, says it went through. CI's test role
     // may not read tables (only seed jobs and sources), so the items' shapes are the unit
@@ -267,9 +264,47 @@ describe('the MCP server (#122, deployed)', () => {
     expect(refused.isError).toBe(true);
     expect(JSON.parse(refused.content[0].text)).toMatchObject({ status: 404 });
 
-    const applied = await move(alice.accessToken, 'applied', 'new');
+    // #273 record_application: the person said they submitted it. Bob can't record Alice's
+    // packet (not his); Alice records with it, and the job keeps the packet's evidence.
+    const recordWith = async (token: string) =>
+      (
+        await mcp(token, 'tools/call', {
+          name: 'record_application',
+          arguments: { jobId, packetId: contents.packetId },
+        })
+      ).body.result;
+    const bobs = await recordWith(bob.accessToken);
+    expect(bobs.isError).toBe(true);
+    // Not his job (the stage is read first, as his own): 404, nothing changed.
+    expect(JSON.parse(bobs.content[0].text)).toMatchObject({ status: 404 });
+    const applied = await recordWith(alice.accessToken);
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
     expect(JSON.parse(applied.content[0].text)).toMatchObject({ jobId, status: 'applied' });
+    // The stage change's audit entry names the packet (its evidence is written on the job in
+    // the same transaction; CI's test role may not read tables, so its shape is the unit tests').
+    const changes = (await callApi(api, 'GET', 'me/audit?limit=50', alice.accessToken)).body
+      .entries as { name: string; detail?: Record<string, unknown> }[];
+    expect(
+      changes.find((e) => e.name === 'job.stage_changed' && e.detail?.packetId)?.detail,
+    ).toMatchObject({
+      stage: 'applied',
+      client: 'mcp',
+      platform: 'test',
+      grantId,
+      packetId: contents.packetId,
+      confirmedBy: 'person',
+    });
+    expect((await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body.status).toBe(
+      'applied',
+    );
+    // The app never shows it.
+    expect(
+      (await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body,
+    ).not.toHaveProperty('appliedPacket');
+    // The same record again: nothing changed, not an error.
+    const again_ = await recordWith(alice.accessToken);
+    expect(again_.isError, again_.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(again_.content[0].text)).toMatchObject({ status: 'applied' });
     // Applied now: no packet for it.
     expect(JSON.parse((await packet(alice.accessToken)).content[0].text)).toMatchObject({
       status: 409,
@@ -283,6 +318,31 @@ describe('the MCP server (#122, deployed)', () => {
     // As the app shows it.
     const job = await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken);
     expect(job.body.status).toBe('interviewing');
+    // set_application_stage still records an apply itself (new → applied), on a second job.
+    const otherJob = 'd'.repeat(32);
+    await db.send(
+      new PutCommand({
+        TableName: `${stackName()}-jobs`,
+        Item: {
+          ...seededJob,
+          jobId: otherJob,
+          dedupeKey: 'url:https://example.com/mcp-role-2',
+          jobUrl: 'https://example.com/mcp-role-2',
+          status: 'new',
+        },
+      }),
+    );
+    const direct = (
+      await mcp(alice.accessToken, 'tools/call', {
+        name: 'set_application_stage',
+        arguments: { jobId: otherJob, stage: 'applied', from: 'new' },
+      })
+    ).body.result;
+    expect(direct.isError, direct.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(direct.content[0].text)).toMatchObject({
+      jobId: otherJob,
+      status: 'applied',
+    });
     // #273 save_ratings: the assistant's own rating, on the deployed grants (the job's
     // `agentRating`, the grant's day count, the audit entry, the guard), shown with the job.
     const rate = async (token: string) =>

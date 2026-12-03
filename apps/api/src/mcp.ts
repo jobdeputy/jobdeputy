@@ -1,11 +1,15 @@
 import {
   AgentDayLimitError,
+  type AgentPacket,
   type AgentReadKind,
+  type AppliedPacket,
   type AuditWrite,
+  appliedPacketEvidence,
   type CallCount,
   countAgentCall,
   documentClient,
   GrantRepository,
+  getAgentPacket,
   isGuardFailure,
   issueAgentPacket,
   noteAgentRead,
@@ -188,7 +192,21 @@ export interface McpDeps {
     change: { stage: JobStage; from: JobStage },
     requestId: string,
     agent?: AgentWrite,
+    /** #273 (record_application): the packet the person applied with, kept on the job. */
+    appliedPacket?: AppliedPacket,
   ) => Promise<HttpResponse>;
+  /**
+   * #273 (record_application): the person's own packet as issued (`usage` `PACKET#`), or
+   * undefined (unknown, or past its 30 days).
+   */
+  readPacket?: (userId: string, packetId: string) => Promise<AgentPacket | undefined>;
+  /**
+   * #273 (record_application): the person's `QUESTIONS` and `APPLICANT` versions now (consistent
+   * reads; 0: none saved), kept beside the packet's for #248.
+   */
+  answerVersions?: (
+    userId: string,
+  ) => Promise<{ questionsVersion: number; applicantVersion: number }>;
   /**
    * #273: one skill added to the profile as the app's route does it (`addSkill`: never a
    * duplicate, never past the cap, at the version it read), the audit naming the agent.
@@ -291,7 +309,7 @@ const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
   (pageUrl(site, 'ai')
@@ -917,7 +935,7 @@ function toolsFor(
     {
       title: 'Change an application’s stage',
       description:
-        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job.',
+        'Moves one of the person’s jobs to another stage, after they confirm it: applied (they applied themselves), interviewing, offer, rejected, withdrawn, or back to new (undoing an apply made by mistake). `from` is the stage the job is at now, as list_applications or list_matches show it: a job changed meanwhile is refused, never overwritten. A new job can only move to applied. This records what happened; it never applies to a job. To record that the person applied to a new job, use record_application (with the packetId if you used application_packet).',
       inputSchema: { jobId: jobIdSchema, stage: jobStage, from: jobStage },
       // Destructive: undoing an apply erases its date and what it was sent with. Idempotent: the
       // same change again finds the job where it was asked to be, and says so.
@@ -973,13 +991,125 @@ function toolsFor(
       );
     },
   );
+  // #273: "the person says they submitted it": new → applied as set_application_stage moves it
+  // (changeStage: the 0013 cooldown, the APPLIED# item, the audit entry, the guard), with the
+  // packet's evidence kept on the job when the assistant names one.
+  register(
+    'record_application',
+    {
+      title: 'Record an application',
+      description:
+        'Records that the person applied to one of their new jobs, once they say they submitted it themselves (JobDeputy never submits). It moves the job from new to applied, recording the tailored résumé and cover letter it has; JobDeputy’s limit of applications per company applies. Pass the packetId application_packet gave for this job, if there was one: it is kept with the application. A job already applied is left as it is (nothing changed); a job at any other stage is refused, as is a packetId that isn’t this job’s.',
+      inputSchema: {
+        jobId: jobIdSchema,
+        packetId: z
+          .string()
+          .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'Not a packet ID')
+          .optional()
+          .describe('The packetId application_packet gave for this job.'),
+      },
+      // Idempotent: the same record again finds the job applied, and changes nothing.
+      annotations: {
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      },
+    },
+    async ({ jobId, packetId }) => {
+      const refuseWith = (status: number, title: string, detail: string, code?: string) =>
+        answer('record_application', 'record_application', async () =>
+          problem(status, title, { detail, ...(code ? { code } : {}), requestId }),
+        );
+      // Exactly the tokens the routes take (a person and a username), as route() would check.
+      const caller = callerFromEvent(apiEvent('PUT /me/jobs/{jobId}/stage', asMcp, requestId));
+      if (!caller) return refuseWith(401, 'Unauthorized', 'Not signed in');
+      const applied = { stage: 'applied', from: 'new' } as const;
+      /** A job past new: already applied is not an error (nothing changed); any other, 409. */
+      const notNew = (job: { status?: string; [key: string]: unknown }) =>
+        job.status === 'applied'
+          ? json(200, {
+              ...job,
+              unchanged: packetId
+                ? 'It was already applied: nothing was changed, and this packet was not added to it.'
+                : 'It was already applied: nothing was changed now.',
+            })
+          : problem(409, 'Not a new job', {
+              detail: `This job is ${job.status ?? 'not new'}: only a new job can be recorded as applied.`,
+              code: 'not-new',
+              requestId,
+              job,
+            });
+      return answer(
+        'record_application',
+        'record_application',
+        async (agent) => {
+          // Recorded for a connected assistant only (its grant's guard): none without one.
+          if (!agent) {
+            return problem(409, 'Connect first', {
+              detail: 'Applications are recorded for a connected assistant only.',
+              code: 'grant-needed',
+              requestId,
+            });
+          }
+          // The job's stage first (as the app reads it), so a job no longer new answers as it is,
+          // whatever packet was named. The stage change's own condition still decides.
+          const read = await deps.jobs(
+            apiEvent('GET /me/jobs/{jobId}', asMcp, requestId, undefined, { jobId }),
+          );
+          if (read.statusCode !== 200) return read;
+          const before = JSON.parse(read.body) as { status?: string; stageAt?: string };
+          if (before.status && before.status !== 'new') {
+            return notNew({
+              jobId,
+              status: before.status,
+              ...(before.stageAt ? { stageAt: before.stageAt } : {}),
+            });
+          }
+          let evidence: AppliedPacket | undefined;
+          if (packetId) {
+            if (!deps.readPacket) throw new Error('record_application: no packet store');
+            // The caller's own packet (their userId, never the input's), issued for this job.
+            const packet = await deps.readPacket(caller.userId, packetId);
+            if (!packet || packet.jobId !== jobId) {
+              return problem(404, 'Packet not found', {
+                detail: 'No packet with this ID was given for this job. Record it without one.',
+                code: 'packet-not-found',
+                requestId,
+              });
+            }
+            // #248 compares the answers as issued with the answers now: read them only when the
+            // packet carried them (its grant could see the profile).
+            const hadAnswers =
+              packet.questionsVersion !== undefined || packet.applicantVersion !== undefined;
+            if (hadAnswers && !deps.answerVersions) {
+              throw new Error('record_application: no answer versions');
+            }
+            const now = hadAnswers ? await deps.answerVersions?.(caller.userId) : undefined;
+            evidence = appliedPacketEvidence(packet, new Date(deps.now()), {
+              recording: { grantId: agent.grantId, platform: agent.platform },
+              ...(now ? { answersNow: now } : {}),
+            });
+          }
+          const res = await (evidence
+            ? deps.setStage(caller.userId, jobId, applied, requestId, agent, evidence)
+            : deps.setStage(caller.userId, jobId, applied, requestId, agent));
+          if (res.statusCode !== 409) return res;
+          const found = JSON.parse(res.body) as { code?: string; job?: { status?: string } };
+          if (found.code !== 'stage-changed' || !found.job) return res;
+          return notNew(found.job);
+        },
+        'applications',
+      );
+    },
+  );
   if (deps.applicationPacket) {
     const issuePacket = deps.applicationPacket;
     register(
       'application_packet',
       {
         title: 'Get an application packet',
-        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. The résumé and letter need the person's permission to see their documents, and the answers to see their profile: a part left out is named in missingScopes. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits). Once they say they submitted it, record it with set_application_stage (from new to applied), which records this résumé and cover letter; the packetId is kept for the record. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached.`,
+        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. The résumé and letter need the person's permission to see their documents, and the answers to see their profile: a part left out is named in missingScopes. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits). Once they say they submitted it, call record_application with the jobId and this packetId. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached.`,
         inputSchema: { jobId: jobIdSchema },
         // Not idempotent: each call issues a packet, counted toward the day and audited.
         annotations: {
@@ -1554,8 +1684,24 @@ function defaultDeps(): McpDeps {
             ),
         }
       : {}),
-    setStage: (userId, jobId, change, requestId, agent) =>
-      jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent),
+    setStage: (userId, jobId, change, requestId, agent, appliedPacket) =>
+      jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent, appliedPacket),
+    ...(USAGE_TABLE_NAME
+      ? {
+          readPacket: (userId: string, packetId: string) =>
+            getAgentPacket(documentClient(), { usage: USAGE_TABLE_NAME }, userId, packetId),
+        }
+      : {}),
+    answerVersions: async (userId) => {
+      const [questions, applicant] = await Promise.all([
+        profileDeps.questions.get(userId),
+        profileDeps.applicants.get(userId),
+      ]);
+      return {
+        questionsVersion: questions?.version ?? 0,
+        applicantVersion: applicant?.version ?? 0,
+      };
+    },
     startCrawl: (caller, input, requestId, agent) =>
       crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId, agent),
     documents: (event) => documents.route(event, documentsDeps),

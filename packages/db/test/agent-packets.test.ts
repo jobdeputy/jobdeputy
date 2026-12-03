@@ -1,11 +1,17 @@
-import type { DynamoDBDocumentClient, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import type {
+  DynamoDBDocumentClient,
+  GetCommand,
+  TransactWriteCommand,
+} from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentDayLimitError,
   agentCountSk,
+  appliedPacketEvidence,
   appliedVersions,
   GrantGuardError,
   type GrantGuardItem,
+  getAgentPacket,
   issueAgentPacket,
 } from '../src/index.js';
 
@@ -166,5 +172,74 @@ describe('appliedVersions (#273)', () => {
       letter: 'L1',
     });
     expect(appliedVersions({})).toEqual({});
+  });
+});
+
+describe('the packet read back and copied onto the job (#273, record_application)', () => {
+  const packet = {
+    userId: 'u1',
+    sk: 'PACKET#P1',
+    type: 'agent_packet' as const,
+    packetId: 'P1',
+    jobId: 'j1',
+    grantId: 'G1',
+    platform: 'claude',
+    issuedAt: AT.toISOString(),
+    coverLetterDocumentId: 'L1',
+    letterReady: false,
+    ttl: 1,
+  };
+
+  it('reads the caller’s own packet, consistently; anything else is none', async () => {
+    const send = vi.fn(async (): Promise<{ Item?: unknown }> => ({ Item: packet }));
+    const c = { send } as unknown as DynamoDBDocumentClient;
+    expect(await getAgentPacket(c, TABLES, 'u1', 'P1')).toEqual(packet);
+    expect((send.mock.calls[0] as unknown as [GetCommand])[0].input).toEqual({
+      TableName: 'usage',
+      Key: { userId: 'u1', sk: 'PACKET#P1' },
+      ConsistentRead: true,
+    });
+    send.mockResolvedValueOnce({ Item: { ...packet, type: 'agent_calls' } });
+    expect(await getAgentPacket(c, TABLES, 'u1', 'P1')).toBeUndefined();
+    send.mockResolvedValueOnce({});
+    expect(await getAgentPacket(c, TABLES, 'u1', 'P1')).toBeUndefined();
+  });
+
+  const recorded = new Date('2026-12-03T11:00:00.000Z');
+  const recording = { grantId: 'G2', platform: 'claude-code' };
+
+  it('copies only what the packet held, with the grant that recorded it', () => {
+    expect(
+      appliedPacketEvidence(packet, recorded, {
+        recording,
+        answersNow: { questionsVersion: 9, applicantVersion: 9 },
+      }),
+    ).toEqual({
+      packetId: 'P1',
+      issuedAt: AT.toISOString(),
+      grantId: 'G1',
+      platform: 'claude',
+      coverLetterDocumentId: 'L1',
+      letterReady: false,
+      confirmedBy: 'person',
+      recordedAt: recorded.toISOString(),
+      // Another app may record it: kept, never refused (#248 compares).
+      recordedGrantId: 'G2',
+      recordedPlatform: 'claude-code',
+    });
+  });
+
+  it('keeps the answer versions at record time beside the packet’s own', () => {
+    const evidence = appliedPacketEvidence(
+      { ...packet, questionsVersion: 5, applicantVersion: 3 },
+      recorded,
+      { recording, answersNow: { questionsVersion: 6, applicantVersion: 3 } },
+    );
+    expect(evidence).toMatchObject({
+      questionsVersion: 5,
+      questionsVersionAtRecord: 6,
+      applicantVersion: 3,
+      applicantVersionAtRecord: 3,
+    });
   });
 });
