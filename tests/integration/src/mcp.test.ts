@@ -1,5 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
@@ -242,36 +242,26 @@ describe('the MCP server (#122, deployed)', () => {
     });
     expect(contents.packetId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
     expect(contents.instructions).toContain('set_application_stage');
-    // The record of what was issued, and the grant's day count (a new grant each run: 1).
-    const usage = `${stackName()}-usage`;
-    const record = await db.send(
-      new GetCommand({
-        TableName: usage,
-        Key: { userId: userId(alice.accessToken), sk: `PACKET#${contents.packetId}` },
-      }),
-    );
-    expect(record.Item).toMatchObject({
-      type: 'agent_packet',
-      jobId,
-      platform: 'test',
-      questionsVersion: expect.any(Number),
-      applicantVersion: expect.any(Number),
-    });
+    // The record, the day's count and the audit entry are one transaction (the guard last): its
+    // `agent.packet` entry, in the person's own history, says it went through. CI's test role
+    // may not read tables (only seed jobs and sources), so the items' shapes are the unit
+    // tests' (agent-packets.test.ts).
     const grants = await callApi(api, 'GET', 'me/grants', alice.accessToken);
     const grantId = (grants.body.grants as { platform: string; grantId: string }[]).find(
       (g) => g.platform === 'test',
     )?.grantId;
-    expect(record.Item?.grantId).toBe(grantId);
-    const counter = await db.send(
-      new GetCommand({
-        TableName: usage,
-        Key: {
-          userId: userId(alice.accessToken),
-          sk: `GRANT#${grantId}#PACKETS#${new Date().toISOString().slice(0, 10)}`,
-        },
-      }),
-    );
-    expect(counter.Item).toMatchObject({ type: 'agent_packets', packets: 1 });
+    const history = await callApi(api, 'GET', 'me/audit?limit=50', alice.accessToken);
+    expect(
+      (history.body.entries as { name: string; detail?: Record<string, unknown> }[]).find(
+        (e) => e.name === 'agent.packet',
+      )?.detail,
+    ).toMatchObject({
+      client: 'mcp',
+      platform: 'test',
+      grantId,
+      jobId,
+      packetId: contents.packetId,
+    });
     // Bob's packet for Alice's job: not found among his.
     const refused = await packet(bob.accessToken);
     expect(refused.isError).toBe(true);
