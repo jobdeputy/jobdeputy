@@ -5,7 +5,7 @@ import {
   WEB_SIGN_IN_CALLBACK_PATH,
 } from '@jobdeputy/shared';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
-import { MCP_CALLBACK_URLS, MCP_SCOPES } from '@jobdeputy/shared/mcp';
+import { CLAUDE_CODE_CALLBACK_URLS, MCP_CALLBACK_URLS, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import {
   Aws,
   CfnResource,
@@ -137,6 +137,11 @@ export class Auth extends Construct {
    * origins). Never the web app's scope or return addresses.
    */
   readonly mcpClient?: UserPoolClient;
+  /**
+   * #243: Claude Code's own sign-in client (its fixed localhost port only), a platform of its
+   * own: a local return can be any program on the machine. Alongside the MCP client.
+   */
+  readonly claudeCodeClient?: UserPoolClient;
   /** #31: the pool's Google provider (a custom resource), when the stack has one. */
   readonly google?: CustomResource;
 
@@ -216,6 +221,21 @@ export class Auth extends Construct {
         },
         ...tokenValidity,
       });
+      // #243: Claude Code, on the person's machine: public, PKCE, back to its fixed port only.
+      this.claudeCodeClient = this.userPool.addClient('ClaudeCodeClient', {
+        userPoolClientName: 'claude-code',
+        authFlows: { userSrp: false },
+        generateSecret: false,
+        preventUserExistenceErrors: true,
+        enableTokenRevocation: true,
+        supportedIdentityProviders: providers,
+        oAuth: {
+          flows: { authorizationCodeGrant: true },
+          scopes: MCP_SCOPES.map((scope) => OAuthScope.custom(scope)),
+          callbackUrls: [...CLAUDE_CODE_CALLBACK_URLS],
+        },
+        ...tokenValidity,
+      });
     }
 
     if (props.extensionIds.length > 0) {
@@ -243,6 +263,9 @@ export class Auth extends Construct {
     // Last in the chain of managed login's changes (one at a time): after the web app's and the
     // extension's.
     if (this.mcpClient) oauthClients.push({ id: 'McpBranding', client: this.mcpClient });
+    if (this.claudeCodeClient) {
+      oauthClients.push({ id: 'ClaudeCodeBranding', client: this.claudeCodeClient });
+    }
     // #31: first in that chain, the Google provider the clients name.
     const google = this.google;
     if (google) for (const { client } of oauthClients) client.node.addDependency(google);

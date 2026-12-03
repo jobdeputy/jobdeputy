@@ -62,6 +62,7 @@ function deps(over: Partial<GrantsDeps['repo']> = {}) {
     audit: userAudit('Audit', () => 'A1'),
     clients: new Map([
       ['mcp-client', 'claude'],
+      ['code-client', 'claude-code'],
       ['tests-client', 'test'],
     ]),
     isBeingDeleted: vi.fn(async () => false),
@@ -189,6 +190,16 @@ describe('POST /me/grants: the consent page’s yes (#238)', () => {
     const d = deps();
     expect((await route(post(b), d)).statusCode).toBe(400);
     expect(d.repo.connect).not.toHaveBeenCalled();
+  });
+
+  it('grants Claude Code its own grant, through its own client (#243)', async () => {
+    const d = deps();
+    const res = await route(post({ platform: 'claude-code', scopes: ['jobs:read'] }), d);
+    expect(res.statusCode).toBe(201);
+    expect(d.repo.connect).toHaveBeenCalledWith(
+      expect.objectContaining({ platform: 'claude-code', clientId: 'code-client' }),
+      expect.anything(),
+    );
   });
 
   it('refuses a known platform this stack has no client for (prod: no test agent)', async () => {

@@ -258,8 +258,8 @@ describe('Cognito (T05)', () => {
     const clients = Object.values(
       t.findResources('AWS::Cognito::UserPoolClientSessionConfigurationAttachment'),
     );
-    // The web app, the extension, and the MCP server (#122).
-    expect(clients).toHaveLength(3);
+    // The web app, the extension, the MCP server (#122) and Claude Code's (#243).
+    expect(clients).toHaveLength(4);
     for (const client of clients) {
       expect(client.Properties.SSOSession).toEqual({ MaxValidityMinutes: 43200 });
       expect(client.DependsOn).toContain(trackingId);
@@ -296,7 +296,12 @@ describe('Cognito (T05)', () => {
       brandings
         .map((b) => (b.Properties.ClientId.Ref as string).replace(/[0-9A-F]{8}$/, ''))
         .sort(),
-    ).toEqual(['AuthUserPoolExtensionClient', 'AuthUserPoolMcpClient', 'AuthUserPoolWebClient']);
+    ).toEqual([
+      'AuthUserPoolClaudeCodeClient',
+      'AuthUserPoolExtensionClient',
+      'AuthUserPoolMcpClient',
+      'AuthUserPoolWebClient',
+    ]);
     expect(new Set(brandings.map((b) => JSON.stringify(b.Properties.Settings))).size).toBe(1);
   });
 
@@ -414,6 +419,30 @@ describe('Cognito (T05)', () => {
     });
   });
 
+  it('gives Claude Code its own client, the only one returning to localhost, and its own platform (#243)', () => {
+    const clients = Object.values(t.findResources('AWS::Cognito::UserPoolClient'));
+    const byName = (name: string) => clients.find((c) => c.Properties.ClientName === name);
+    expect(byName('mcp')?.Properties.CallbackURLs).toEqual([
+      'https://claude.ai/api/mcp/auth_callback',
+      'https://claude.com/api/mcp/auth_callback',
+    ]);
+    const code = byName('claude-code')?.Properties;
+    expect(code?.CallbackURLs).toEqual(['http://localhost:47823/callback']);
+    expect(code?.GenerateSecret).toBe(false);
+    expect(code?.AllowedOAuthFlows).toEqual(['code']);
+    // The MCP server takes its tokens, as the claude-code platform (its own grant).
+    const mcp = Object.values(t.findResources('AWS::Lambda::Function')).find(
+      (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS !== undefined,
+    )?.Properties.Environment.Variables;
+    const parts = (mcp?.AGENT_CLIENTS['Fn::Join'][1] ?? []) as unknown[];
+    const at = parts.findIndex((p) =>
+      String((p as { Ref?: string }).Ref).startsWith('AuthUserPoolClaudeCodeClient'),
+    );
+    expect(at).toBeGreaterThanOrEqual(0);
+    expect(String(parts[at + 1])).toMatch(/^=claude-code(,|$)/);
+    expect(JSON.stringify(mcp?.MCP_CLIENT_IDS)).toContain('AuthUserPoolClaudeCodeClient');
+  });
+
   it('lets the API accept tokens from the web, extension and (dev) tests clients only', () => {
     const authorizer = Object.values(t.findResources('AWS::ApiGatewayV2::Authorizer'))[0];
     const audience = authorizer?.Properties.JwtConfiguration.Audience as { Ref: string }[];
@@ -423,8 +452,8 @@ describe('Cognito (T05)', () => {
   });
 
   it('has a tests client only in dev, and protects prod pools from deletion', () => {
-    // The web app, the extension, the MCP server (#122), and the tests.
-    t.resourceCountIs('AWS::Cognito::UserPoolClient', 4);
+    // The web app, the extension, the MCP server (#122), Claude Code's (#243), and the tests.
+    t.resourceCountIs('AWS::Cognito::UserPoolClient', 5);
     const prod = buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-lhr');
     const pt = Template.fromStack(prod as never);
     // #54: prod trusts only the store item's ID (the dev key is public); none yet, so prod has

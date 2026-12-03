@@ -966,6 +966,7 @@ export class CellStack extends Stack {
     // checks grants by it; the grants routes (#238) grant only the platforms named here.
     const agentClientsEnv = [
       ...(auth.mcpClient ? [`${auth.mcpClient.userPoolClientId}=claude`] : []),
+      ...(auth.claudeCodeClient ? [`${auth.claudeCodeClient.userPoolClientId}=claude-code`] : []),
       ...(auth.testsClient ? [`${auth.testsClient.userPoolClientId}=test`] : []),
     ].join(',');
 
@@ -1152,7 +1153,16 @@ export class CellStack extends Stack {
           // #122: the Connect page's two values for an assistant: the MCP server and its public
           // OAuth client (PKCE, no secret), where the cell has one.
           ...(auth.mcpClient
-            ? { mcp: { url: mcpUrl, clientId: auth.mcpClient.userPoolClientId } }
+            ? {
+                mcp: {
+                  url: mcpUrl,
+                  clientId: auth.mcpClient.userPoolClientId,
+                  // #243: Claude Code's own (its command names it).
+                  ...(auth.claudeCodeClient
+                    ? { claudeCodeClientId: auth.claudeCodeClient.userPoolClientId }
+                    : {}),
+                },
+              }
             : {}),
         }),
       });
@@ -1414,7 +1424,11 @@ export class CellStack extends Stack {
         timeout: Duration.seconds(15),
         removalPolicy,
         environment: {
-          MCP_CLIENT_IDS: [auth.mcpClient, ...(auth.testsClient ? [auth.testsClient] : [])]
+          MCP_CLIENT_IDS: [
+            auth.mcpClient,
+            ...(auth.claudeCodeClient ? [auth.claudeCodeClient] : []),
+            ...(auth.testsClient ? [auth.testsClient] : []),
+          ]
             .map((client) => client.userPoolClientId)
             .join(','),
           MCP_RESOURCE: mcpResource,
@@ -1587,6 +1601,11 @@ export class CellStack extends Stack {
       auth.google?.node.addDependency(mcpServer);
       // The client ID people paste into Claude by hand until JobDeputy is listed (#122).
       new CfnOutput(this, 'McpClientId', { value: auth.mcpClient.userPoolClientId });
+      if (auth.claudeCodeClient) {
+        new CfnOutput(this, 'ClaudeCodeClientId', {
+          value: auth.claudeCodeClient.userPoolClientId,
+        });
+      }
     }
 
     // With a trailing slash (the integration tests join paths onto it); the web app's apiUrl is

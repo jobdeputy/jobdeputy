@@ -1087,6 +1087,7 @@ export const en = {
     claudeCode: {
       title: 'Claude Code.',
       line: 'In your terminal, run this once, then sign in when it asks.',
+      unavailable: 'Connecting Claude Code isn’t available here yet.',
     },
     chatgpt: {
       title: 'ChatGPT.',
@@ -1143,6 +1144,8 @@ export const en = {
     signedInAs: 'Signed in as {email}',
     intro:
       'Tick what it may do. It asks you before each change, and you can disconnect it at any time.',
+    /** "Claude signs in through claude.ai." (#243) */
+    signsInThrough: '{name} signs in through {where}.',
     loading: 'Loading what it asks for',
     loadFailed: 'This didn’t load.',
     retry: 'Try again',

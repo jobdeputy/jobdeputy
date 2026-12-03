@@ -14,7 +14,11 @@ afterEach(() => {
   window.history.replaceState(null, '', '/');
 });
 
-const VALUES: McpConnect = { url: 'https://api.example/mcp', clientId: 'client-123' };
+const VALUES: McpConnect = {
+  url: 'https://api.example/mcp',
+  clientId: 'client-123',
+  claudeCodeClientId: 'code-456',
+};
 
 async function renderPage(values: McpConnect | null = VALUES) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -44,9 +48,18 @@ describe('the Connect page (#122)', () => {
       claudeCodeCommand(VALUES),
     );
     expect(claudeCodeCommand(VALUES)).toBe(
-      'claude mcp add --transport http --scope user --client-id client-123 --callback-port 47823 jobdeputy https://api.example/mcp',
+      // #243: Claude Code's own client, never the hosted Claude client.
+      'claude mcp add --transport http --scope user --client-id code-456 --callback-port 47823 jobdeputy https://api.example/mcp',
     );
     expect(screen.getByRole('region', { name: 'ChatGPT.' }).textContent).toContain('Coming soon');
+  });
+
+  it('says Claude Code isn’t available where the cell has no client for it (#243)', async () => {
+    await renderPage({ url: VALUES.url, clientId: VALUES.clientId });
+    const code = await screen.findByRole('region', { name: 'Claude Code.' });
+    expect(code.textContent).toContain('Connecting Claude Code isn’t available here yet.');
+    expect(within(code).queryByLabelText('Command')).toBeNull();
+    expect(claudeCodeCommand({ url: VALUES.url, clientId: VALUES.clientId })).toBeUndefined();
   });
 
   it('copies a value, and says so; a refused clipboard says to select it', async () => {

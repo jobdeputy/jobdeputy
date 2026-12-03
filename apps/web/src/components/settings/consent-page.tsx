@@ -219,6 +219,10 @@ function Consent({ ask, grants, email }: { ask: ConsentAsk; grants: Grants; emai
         }}
       >
         <p className="m-0 text-[0.9375rem] text-muted-foreground">{text.intro}</p>
+        {/* #243: where it signs in, so a person can tell Claude's apps from a program here. */}
+        <p className="m-0 text-[0.9375rem] text-muted-foreground">
+          {fill(text.signsInThrough, { name: ask.name, where: ask.signsInThrough })}
+        </p>
         <fieldset
           className="m-0 grid gap-2.5 border-0 p-0"
           aria-describedby={error ? listId : undefined}

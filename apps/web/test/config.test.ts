@@ -24,6 +24,18 @@ describe('the site’s config: its MCP values (#122)', () => {
     });
   });
 
+  it('keeps Claude Code’s own client ID, and drops one a shell would read (#243)', async () => {
+    const url = 'https://api.example/mcp';
+    serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', claudeCodeClientId: 'codeclient2' } });
+    expect((await readConfig())?.mcp).toEqual({
+      url,
+      clientId: 'mcpclient1',
+      claudeCodeClientId: 'codeclient2',
+    });
+    serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', claudeCodeClientId: 'x; rm -rf ~' } });
+    expect((await readConfig())?.mcp).toEqual({ url, clientId: 'mcpclient1' });
+  });
+
   it('drops MCP values that aren’t whole, or not over https', async () => {
     for (const mcp of [
       // A valid client ID, so these reach the address checks.

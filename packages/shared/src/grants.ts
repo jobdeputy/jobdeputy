@@ -50,13 +50,20 @@ export function isAgentScope(value: string): value is AgentScope {
  * The agent platforms (one grant per person per platform). Each Cognito client belongs to one;
  * which client is which comes from the stack (`AGENT_CLIENTS`, `clientId=platform,…`). An
  * unknown client gets a 401. Claude's hosted apps (claude.ai, desktop, mobile, Cowork, Duet) all
- * sign in through the one Claude client, so they share one grant.
+ * sign in through the one Claude client, so they share one grant. `signsInThrough`: where its
+ * sign-in returns (the consent page shows it). `local`: it returns to this computer, where any
+ * program could listen, so its grants are never eligible for auto-apply (#243).
  */
-export const AGENT_PLATFORMS = {
-  claude: { name: 'Claude' },
+export const AGENT_PLATFORMS: Record<
+  'claude' | 'claude-code' | 'test',
+  { name: string; signsInThrough: string; local: boolean }
+> = {
+  claude: { name: 'Claude', signsInThrough: 'claude.ai', local: false },
+  /** #243: Claude Code in a terminal, with its own client (localhost only). */
+  'claude-code': { name: 'Claude Code', signsInThrough: 'this computer (localhost)', local: true },
   /** Dev stacks only: the integration tests' client, acting as an agent. */
-  test: { name: 'Test agent' },
-} as const;
+  test: { name: 'Test agent', signsInThrough: 'the integration tests', local: true },
+};
 export type AgentPlatform = keyof typeof AGENT_PLATFORMS;
 
 export function isAgentPlatform(value: string): value is AgentPlatform {

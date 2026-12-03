@@ -18,7 +18,7 @@ sequenceDiagram
   C->>L: the issuer's OpenID discovery (Cognito has no RFC 8414 document)
   C->>B: open /oauth2/authorize (MCP client ID, PKCE S256, resource)
   B->>L: sign in, or reuse the shared session (0022): no password
-  L-->>C: code to claude.ai (or claude.com)/api/mcp/auth_callback, or localhost:47823/callback (Claude Code)
+  L-->>C: code to claude.ai (or claude.com)/api/mcp/auth_callback (Claude's client),<br/>or localhost:47823/callback (Claude Code's own client, #243)
   C->>L: POST /oauth2/token (code + PKCE verifier, resource)
   Note over L: resource is a registered resource server (the MCP URL), else invalid_grant
   L-->>C: access token (1 h, aud = the MCP URL), refresh token (30 days)
@@ -165,7 +165,7 @@ A key is never typed into the assistant. `get_ai_key_link` answers with a link t
 
 ## Connecting (#122)
 
-The web app's Connect page (`/settings/connect`) shows a person how to add JobDeputy to their assistant. Its two values come from `/config.json` `mcp` (shared stacks, written by the cell from the same URL the server's resource server is named by): the server's address and the MCP client's ID (a public client, PKCE, no secret; Cognito registers no clients itself, so Claude's custom connector takes it under Advanced settings). Claude Code takes one command with both and the fixed callback port.
+The web app's Connect page (`/settings/connect`) shows a person how to add JobDeputy to their assistant. Its values come from `/config.json` `mcp` (shared stacks, written by the cell from the same URL the server's resource server is named by): the server's address, the MCP client's ID (a public client, PKCE, no secret; Cognito registers no clients itself, so Claude's custom connector takes it under Advanced settings), and since #243 Claude Code's own client ID (`claudeCodeClientId`). Claude Code takes one command with the address, its own client and the fixed callback port. Its client is the only one that returns to localhost; any program on the machine could listen there, so it is a platform of its own (`claude-code`, its own grant, never eligible for auto-apply), and the consent page says where each assistant signs in (claude.ai, or this computer).
 
 ## Stored
 

@@ -15,9 +15,14 @@ import { cn } from '@/lib/utils.ts';
 /** How long a Copy button says Copied. */
 const COPIED_FOR_MS = 2000;
 
-/** Claude Code's one command: the server, its client ID, and the fixed port it signs in back to. */
-export function claudeCodeCommand({ url, clientId }: McpConnect): string {
-  return `claude mcp add --transport http --scope user --client-id ${clientId} --callback-port ${MCP_CALLBACK_PORT} jobdeputy ${url}`;
+/**
+ * Claude Code's one command: the server, its own client ID (#243: never the hosted Claude
+ * client's, which no longer returns to localhost), and the fixed port it signs in back to.
+ * None where the cell has no Claude Code client.
+ */
+export function claudeCodeCommand({ url, claudeCodeClientId }: McpConnect): string | undefined {
+  if (!claudeCodeClientId) return undefined;
+  return `claude mcp add --transport http --scope user --client-id ${claudeCodeClientId} --callback-port ${MCP_CALLBACK_PORT} jobdeputy ${url}`;
 }
 
 /**
@@ -115,6 +120,7 @@ function Claude({ connect, say }: { connect: McpConnect; say: (words: string) =>
 
 function ClaudeCode({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
   const text = copy.connectPage;
+  const command = claudeCodeCommand(connect);
   return (
     <Section
       id="connect-claude-code"
@@ -123,7 +129,11 @@ function ClaudeCode({ connect, say }: { connect: McpConnect; say: (words: string
       line={text.claudeCode.line}
     >
       <div className="mt-[21px]">
-        <Value label={text.command} value={claudeCodeCommand(connect)} say={say} multiline />
+        {command ? (
+          <Value label={text.command} value={command} say={say} multiline />
+        ) : (
+          <p className="m-0 text-sm text-muted-foreground">{text.claudeCode.unavailable}</p>
+        )}
       </div>
     </Section>
   );
