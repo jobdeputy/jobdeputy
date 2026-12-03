@@ -63,11 +63,26 @@ sequenceDiagram
     M->>G: if allowed: lastUsedOn = today, at most once a day (names nothing else)
   end
   alt refused
-    M-->>C: isError, structuredContent {error: consent_required + consentUrl | web_only | service_paused | grant_check_unavailable}
+    M-->>C: isError, structuredContent {error: consent_required + consentUrl | web_only | service_paused}
+  else the grant couldn't be read
+    M-->>C: HTTP 503, Retry-After; JSON-RPC error, data {code: grant_check_unavailable, retryAfter}
   else a write tool
     M->>D: TransactWrite: the write's items, then ConditionCheck on the grant<br/>(active, same grantId and version); failed: nothing written, the grant checked<br/>again consistently, and one more try with its guard; a real refusal: consent_required
   end
 ```
+
+### Tool errors (#239)
+
+Every refusal is a tool error (`isError`, words and `structuredContent: { error }`, type `McpToolError` in `packages/shared/src/grants.ts`), never a 401, which would make the client sign in again:
+
+| `error.code` | When | The client |
+|---|---|---|
+| `consent_required` {`consentUrl`, `missingScopes`} | no grant, or not this scope | shows the link, waits for the person's "done", tries again |
+| `web_only` | a people-only action | tells the person to do it in the app |
+| `service_paused` | the grant read or the tool itself refused by AWS (the $300 deny-all, AccessDenied) | stops and tells the person |
+| `limited` {`retryAfter`, `reason`} | the app's own 429 (`reason`: its code, such as `tailoring_allowance`) | tries again after `retryAfter` seconds |
+
+`grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (and the same in the JSON-RPC error's `data`), which a client retries on its own. A tool's other failure is still ours: a 500. An agent's own limits (`rate_limited`, `limit_reached`) come with #241.
 
 ## Approving, changing and revoking a grant (#238)
 

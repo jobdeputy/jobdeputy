@@ -185,6 +185,14 @@ export type GrantRefusal =
   | { code: 'service_paused' }
   | { code: 'grant_check_unavailable'; retryAfter: number };
 
+/**
+ * #239: every error an MCP tool answers with, as structured content (`{ error }`) beside its
+ * words: the grant's refusals, and `limited` for a limit of the app's own that the call hit (its
+ * 429: `reason` is the app's code, such as `tailoring_allowance`; try again in `retryAfter`
+ * seconds). An agent's own limits (`rate_limited`, `limit_reached`) come with them (#241).
+ */
+export type McpToolError = GrantRefusal | { code: 'limited'; retryAfter: number; reason: string };
+
 /** Where the person approves an agent: the consent page (#238), stateless. */
 export const CONSENT_PATH = '/connect';
 

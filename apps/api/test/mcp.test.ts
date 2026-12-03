@@ -728,6 +728,36 @@ describe('find_jobs (#122 write tools)', () => {
     });
     expect(body.result.isError).toBe(true);
     expect(body.result.content[1].text).toBe('Try again in 60 seconds.');
+    // #239: and as structured content, with the app's own code.
+    expect(body.result.structuredContent).toEqual({
+      error: { code: 'limited', retryAfter: 60, reason: 'too-many-active-crawls' },
+    });
+  });
+
+  it('a 4xx that isn’t a limit stays the app’s problem, with no structured error', async () => {
+    const bad = { statusCode: 400, headers: {}, body: JSON.stringify({ code: 'bad-url' }) };
+    const { d } = deps({ startCrawl: vi.fn(async () => bad) });
+    const { body } = await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_ } });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent).toBeUndefined();
+  });
+
+  it('the $300 deny-all inside a tool is service_paused, never a 500 (#239)', async () => {
+    const denied = Object.assign(new Error('denied'), { name: 'AccessDeniedException' });
+    const { d } = deps({ startCrawl: vi.fn(async () => Promise.reject(denied)) });
+    const { res, body } = await rpc(d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: URL_ },
+    });
+    expect(res.statusCode).toBe(200);
+    expect(body.result.structuredContent).toEqual({ error: { code: 'service_paused' } });
+    // Any other throw is still ours: a 500.
+    const other = deps({ startCrawl: vi.fn(async () => Promise.reject(new Error('boom'))) });
+    const failed = await rpc(other.d, 'tools/call', {
+      name: 'find_jobs',
+      arguments: { url: URL_ },
+    });
+    expect(failed.res.statusCode).toBe(500);
   });
 
   it('refuses a token the routes wouldn’t take, before starting anything', async () => {
@@ -1067,10 +1097,26 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     expect(d.jobs).not.toHaveBeenCalled();
   });
 
+  it('a grant that can’t be read is a 503 with Retry-After, not a tool error (#239)', async () => {
+    const { d } = gated({
+      allow: false,
+      refusal: { code: 'grant_check_unavailable', retryAfter: 5 },
+    } as Decision);
+    const { res, body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers?.['retry-after']).toBe('5');
+    expect(body).toMatchObject({
+      jsonrpc: '2.0',
+      id: 1,
+      error: { data: { code: 'grant_check_unavailable', retryAfter: 5 } },
+    });
+    expect(body.error.message).toContain('Try again in 5 seconds');
+    expect(d.jobs).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ code: 'web_only' }, 'Only the person can do this'],
     [{ code: 'service_paused' }, 'JobDeputy is paused right now'],
-    [{ code: 'grant_check_unavailable', retryAfter: 5 }, 'Try again in 5 seconds'],
   ] as const)('says %o in words too', async (refusal, words) => {
     const { d } = gated({ allow: false, refusal } as Decision);
     const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });

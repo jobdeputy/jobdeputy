@@ -23,8 +23,8 @@ import {
   type AgentPlatform,
   agentClients,
   type GrantAction,
-  type GrantRefusal,
   MCP_TOOL_ACTIONS,
+  type McpToolError,
   ROUTE_ACTIONS,
 } from '@jobdeputy/shared/grants';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
@@ -241,7 +241,7 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     }
   }
 
-  const { server, faulted, called } = toolsFor(
+  const { server, faulted, called, unavailable } = toolsFor(
     claims,
     event.requestContext.requestId,
     deps,
@@ -285,6 +285,23 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     }
     // A tool hit a fault of ours: a 5xx (the API's alarm counts it), never its message.
     if (faulted()) return json(500, { error: 'Internal error' });
+    // #239: the grant couldn't be read (not a refusal): a 503 with when to try again, so the
+    // client retries the call (a tool error would have the assistant tell the person instead).
+    const retryAfter = unavailable();
+    if (retryAfter !== undefined) {
+      return {
+        ...json(503, {
+          jsonrpc: '2.0',
+          id: messageId(body),
+          error: {
+            code: -32000,
+            message: `JobDeputy couldn't check access just now. Try again in ${retryAfter} seconds.`,
+            data: { code: 'grant_check_unavailable', retryAfter },
+          },
+        }),
+        headers: { 'content-type': 'application/json', 'retry-after': String(retryAfter) },
+      };
+    }
     const headers: Record<string, string> = {};
     answer.headers.forEach((value, name) => {
       headers[name] = value;
@@ -292,6 +309,26 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     return { statusCode: answer.status, headers, body: await answer.text() };
   } finally {
     await server.close();
+  }
+}
+
+/** The app's problem code in a route's body (`{ code }`), or `limit` when it has none. */
+function problemCode(body: string | undefined): string {
+  try {
+    const code = (JSON.parse(body ?? '') as { code?: unknown })?.code;
+    return typeof code === 'string' ? code.slice(0, 64) : 'limit';
+  } catch {
+    return 'limit';
+  }
+}
+
+/** The JSON-RPC id of the request's message, for an answer made outside the SDK; else null. */
+export function messageId(body: string | undefined): string | number | null {
+  try {
+    const id = (JSON.parse(body ?? '') as { id?: unknown })?.id;
+    return typeof id === 'string' || typeof id === 'number' ? id : null;
+  } catch {
+    return null;
   }
 }
 
@@ -332,11 +369,23 @@ function toolsFor(
   deps: McpDeps,
   /** The agent's platform when grants are enforced; none: every tool runs as before. */
   platform?: AgentPlatform,
-): { server: McpServer; faulted: () => boolean; called: () => number } {
+): {
+  server: McpServer;
+  faulted: () => boolean;
+  called: () => number;
+  /** #239: seconds to wait when the grant couldn't be read (the route answers 503). */
+  unavailable: () => number | undefined;
+} {
   const server = new McpServer(SERVER_INFO, { instructions: instructions(deps.site) });
   const userId = typeof claims.sub === 'string' ? claims.sub : '';
   let fault = false;
   let calls = 0;
+  let unavailableFor: number | undefined;
+  /** A refusal as the tool's error; one the grant couldn't be read for also makes it a 503. */
+  const refuse = (refused: McpToolError): CallToolResult => {
+    if (refused.code === 'grant_check_unavailable') unavailableFor = refused.retryAfter;
+    return refusal(refused);
+  };
   // The routes see an MCP caller as one: never with the web app's scope, whichever client's
   // token it was (dev stacks also take the tests' client).
   const asMcp = { ...claims, scope: MCP_SCOPES.join(' ') };
@@ -370,7 +419,7 @@ function toolsFor(
               outcome: decision.refusal.code,
               ms: 0,
             });
-            return refusal(decision.refusal);
+            return refuse(decision.refusal);
           }
           agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
           granted = decision.grant?.scopes;
@@ -424,7 +473,7 @@ function toolsFor(
         });
         if (!again.allow) {
           outcome = again.refusal.code;
-          return refusal(again.refusal);
+          return refuse(again.refusal);
         }
         agent = again.grant ? agentWrite(deps.grants.table, again.grant) : undefined;
         res = await attempt(agent);
@@ -435,7 +484,7 @@ function toolsFor(
         const url = platform
           ? consentUrl(deps.site, platform, scope ? [scope] : [], userId)
           : undefined;
-        return refusal({
+        return refuse({
           code: 'consent_required',
           missingScopes: scope ? [scope] : [],
           ...(url ? { consentUrl: url } : {}),
@@ -456,8 +505,17 @@ function toolsFor(
       // The caller's own problem (a bad cursor, say): its safe problem details, and when to try
       // again where the app says (a 429's Retry-After: the assistant can't read the header).
       const retryAfter = res.headers?.['retry-after'];
+      const seconds = Number(retryAfter);
+      // #239: a limit of the app's own (its 429): also as structured content, which a client
+      // can act on without reading the words.
+      const limited =
+        res.statusCode === 429 && Number.isFinite(seconds) && seconds >= 0
+          ? { code: 'limited' as const, retryAfter: seconds, reason: problemCode(res.body) }
+          : undefined;
+      if (limited) outcome = 'limited';
       return {
         isError: true,
+        ...(limited ? { structuredContent: { error: limited } } : {}),
         content: [
           { type: 'text', text: res.body },
           ...(retryAfter
@@ -466,6 +524,13 @@ function toolsFor(
         ],
       };
     } catch (error) {
+      // #239: the $300 deny-all (0005) refuses every call to AWS: paused, never a fault of ours
+      // (a 500 would have the client retry). Logged as an error all the same.
+      if (error instanceof Error && error.name === 'AccessDeniedException') {
+        outcome = 'service_paused';
+        logger.error('MCP tool refused by AWS', { tool, error });
+        return refuse({ code: 'service_paused' });
+      }
       fault = true;
       logger.error('MCP tool failed', { tool, error: error as Error });
       return { isError: true, content: [{ type: 'text', text: 'Internal error' }] };
@@ -854,14 +919,14 @@ function toolsFor(
       }
     },
   );
-  return { server, faulted: () => fault, called: () => calls };
+  return { server, faulted: () => fault, called: () => calls, unavailable: () => unavailableFor };
 }
 
 /**
  * #237 (0027): a refused call, as an MCP tool error (never a 401, which would make the
  * assistant sign in again): what happened in words, and the same as structured content.
  */
-export function refusal(refused: GrantRefusal): CallToolResult {
+export function refusal(refused: McpToolError): CallToolResult {
   const text = (() => {
     switch (refused.code) {
       case 'consent_required':
@@ -874,6 +939,8 @@ export function refusal(refused: GrantRefusal): CallToolResult {
         return 'JobDeputy is paused right now. Stop, and tell the person.';
       case 'grant_check_unavailable':
         return `JobDeputy couldn't check access just now. Try again in ${refused.retryAfter} seconds.`;
+      case 'limited':
+        return `That's over a JobDeputy limit (${refused.reason}). Try again in ${refused.retryAfter} seconds.`;
     }
   })();
   return {
