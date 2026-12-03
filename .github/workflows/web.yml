@@ -78,10 +78,12 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install the browsers and their system libraries
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @jobdeputy/web exec playwright install --with-deps chromium firefox webkit
+        # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        run: scripts/playwright-deps.sh @jobdeputy/web install --with-deps chromium firefox webkit
       - name: Install the browsers' system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @jobdeputy/web exec playwright install-deps chromium firefox webkit
+        # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        run: scripts/playwright-deps.sh @jobdeputy/web install-deps chromium firefox webkit
       # Main's screenshots (saved by "Keep main's screenshots" below): the suite's teardown
       # (e2e/compare-screenshots.ts) lists which of this part's shots differ, so the PR comment
       # shows only those. Those of the main commit the PR is tested on, else the newest (main's
