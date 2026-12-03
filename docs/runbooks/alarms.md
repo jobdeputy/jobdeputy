@@ -134,6 +134,14 @@ Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejecte
 3. **Timeouts:** the provider is slow (Bedrock in the Region, or a user's provider for own keys). Check the AWS Health dashboard; own-key timeouts affect only those users.
 4. Nothing to fix in data: task calls that failed return `partial`, and nothing invalid is stored.
 
+## Cognito monthly users budget (1,000 and 2,000)
+
+**Meaning:** the organization's Cognito monthly active users passed half, or all, of the `jobdeputy-cognito-mau` usage budget (2,000 a month; #234). Every new login is one, and the free 10,000 a month are shared by dev and prod. Above that each costs $0.015, and in November 2026 test logins reached 11,794 and tripped the $20 block (#232).
+
+1. Cost Explorer → usage type `USE1-CognitoEssentialsMAU`, grouped by account: which account, and since when.
+2. Dev: something is making logins. The integration tests use four fixed accounts and a guard test forbids new ones ([testing.md](../testing.md#test-accounts-232)); look for a load test, a personal stack's runs, or a script making users.
+3. Prod: real sign-ups. No action, unless they look automated: there are no per-address limits yet ([security.md](../security.md), #209), so raise it with the maintainer.
+
 ## Budget alerts ($5, $10, $15) and the $20 block
 
 **Meaning:** organization-wide spending reached the amount ([0005](../decisions/0005-pre-launch-cost-guardrails.md)). At $20, a deny-all policy (`budget-stop`) is attached to the Workloads OU automatically: deploys and running services stop.

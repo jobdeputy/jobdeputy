@@ -33,6 +33,33 @@ if ! aws budgets describe-budget --account-id "$mgmt" --budget-name "$budget" >/
 fi
 echo "Budget $budget: \$20, alerts at \$5/\$10/\$15 actual and \$20 forecast"
 
+# #234: an early warning on Cognito monthly active users, well before they cost money. Every new
+# login is a MAU, and the 10,000 free a month are shared by the whole organization (dev and prod).
+# Tests sign in as fixed accounts (#232), so dev should stay under about 1,000. A usage budget
+# with no action costs nothing; alerts at 50% and 100% of 2,000 actual, and 100% forecast.
+mau_budget=jobdeputy-cognito-mau
+if ! aws budgets describe-budget --account-id "$mgmt" --budget-name "$mau_budget" >/dev/null 2>&1; then
+  # The usage type's own unit, as Cost Explorer reports it (Cognito prices per "MAU").
+  mau_unit=$(aws ce get-cost-and-usage --time-period "Start=$(date -u -v-1m +%Y-%m-01 2>/dev/null || date -u -d '1 month ago' +%Y-%m-01),End=$(date -u +%Y-%m-01)" \
+    --granularity MONTHLY --metrics UsageQuantity \
+    --filter '{"Dimensions": {"Key": "USAGE_TYPE", "Values": ["USE1-CognitoEssentialsMAU"]}}' \
+    --query 'ResultsByTime[0].Total.UsageQuantity.Unit' --output text 2>/dev/null || true)
+  case "$mau_unit" in '' | None | N/A) mau_unit=MAU ;; esac
+  aws budgets create-budget --account-id "$mgmt" --budget "{
+    \"BudgetName\": \"$mau_budget\", \"BudgetType\": \"USAGE\", \"TimeUnit\": \"MONTHLY\",
+    \"BudgetLimit\": {\"Amount\": \"2000\", \"Unit\": \"$mau_unit\"},
+    \"CostFilters\": {\"UsageType\": [\"USE1-CognitoEssentialsMAU\"]}}"
+  for pct in 50 100; do
+    aws budgets create-notification --account-id "$mgmt" --budget-name "$mau_budget" \
+      --notification "NotificationType=ACTUAL,ComparisonOperator=GREATER_THAN,Threshold=$pct,ThresholdType=PERCENTAGE" \
+      --subscribers "$sub"
+  done
+  aws budgets create-notification --account-id "$mgmt" --budget-name "$mau_budget" \
+    --notification "NotificationType=FORECASTED,ComparisonOperator=GREATER_THAN,Threshold=100,ThresholdType=PERCENTAGE" \
+    --subscribers "$sub"
+fi
+echo "Budget $mau_budget: 2,000 Cognito MAU a month, alerts at 1,000 and 2,000 actual and 2,000 forecast"
+
 # Role the Budgets service uses to attach the budget-stop policy.
 role=jobdeputy-budget-action
 if ! aws iam get-role --role-name "$role" >/dev/null 2>&1; then
