@@ -12,9 +12,11 @@ describe('Region cells (decision 0004)', () => {
     const app = buildApp({ stage: 'dev', env: {} });
     const stacks = app.synth().stacks.map((s) => [s.stackName, s.environment.region]);
     // T08b2: the cell and its keys stack (the KMS key), in the same Region; 0011: the web
-    // app and its zone, in us-east-1 too (CloudFront's certificate must be there).
+    // app and its zone, in us-east-1 too (CloudFront's certificate must be there); #232: the
+    // shared test user pool.
     expect(stacks).toEqual([
       ['jobdeputy-dev-iad-keys', 'us-east-1'],
+      ['jobdeputy-dev-iad-test-users', 'us-east-1'],
       ['jobdeputy-dev-web-dns', 'us-east-1'],
       ['jobdeputy-dev-iad', 'us-east-1'],
       ['jobdeputy-dev-web', 'us-east-1'],
