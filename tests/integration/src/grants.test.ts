@@ -34,7 +34,14 @@ type ToolResult = {
   };
 };
 const tool = async (name: string, args: Record<string, unknown> = {}): Promise<ToolResult> => {
-  const res = await callMcp(api, carol.accessToken, 'tools/call', { name, arguments: args });
+  // The per-minute refusal is checked below: never waited out here.
+  const res = await callMcp(
+    api,
+    carol.accessToken,
+    'tools/call',
+    { name, arguments: args },
+    { retryRateLimited: false },
+  );
   expect(res.status, `${name}: ${JSON.stringify(res.body)}`).toBe(200);
   // A JSON-RPC error (bad arguments, an unknown tool) has no result: say so, not a TypeError.
   expect(res.body?.result, `${name}: ${JSON.stringify(res.body?.error ?? res.body)}`).toBeDefined();
