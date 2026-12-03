@@ -563,7 +563,29 @@ describe('least privilege (T04)', () => {
       'Jobs',
       'Sources',
       'Usage',
+      'Users',
     ]);
+    // #273 save_skills: users only as an update of a profile's skills, never a put or a delete
+    // (a put could replace any item, self-ID's or the deletion marker included).
+    const userWrites = writes.filter((st) => JSON.stringify(st.Resource).includes('UsersTable'));
+    expect(userWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual([
+      {
+        action: 'dynamodb:UpdateItem',
+        condition: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': ['userId', 'sk', 'type', 'skills', 'version', 'updatedAt'],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      },
+    ]);
+    expect(
+      statements.filter(
+        (st) =>
+          JSON.stringify(st.Resource).includes('UsersTable') &&
+          [st.Action].flat().some((a) => a === 'dynamodb:PutItem' || a === 'dynamodb:DeleteItem'),
+      ),
+    ).toEqual([]);
     // Documents: an update only in `appliedJobIds` (a stage change). Never a put or a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),

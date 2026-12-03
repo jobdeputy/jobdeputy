@@ -63,6 +63,7 @@ function deps(over: Partial<McpDeps> = {}) {
     crawls: api({ crawls: [] }),
     tailoring: api({ tailorings: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
+    addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
     site: 'https://app.example',
     now: () => 1_000,
@@ -155,6 +156,7 @@ describe('the MCP server (#122)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'save_skills',
       'set_application_stage',
     ]);
     // Every tool reads, but the writes (#122), which the assistant asks the person to confirm.
@@ -163,7 +165,7 @@ describe('the MCP server (#122)', () => {
         .filter((t) => !t.annotations.readOnlyHint)
         .map((t) => t.name)
         .sort(),
-    ).toEqual(['find_jobs', 'set_application_stage']);
+    ).toEqual(['find_jobs', 'save_skills', 'set_application_stage']);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -571,6 +573,77 @@ describe('overview (#122 review)', () => {
     expect(pageUrl('https://dev.jobdeputy.com', 'matches')).toBe(
       'https://dev.jobdeputy.com/matches',
     );
+  });
+});
+
+describe('save_skills (#273)', () => {
+  const profileWith = (skills: string[]) =>
+    vi.fn(async () => ok({ version: 1, firstName: 'Ada', skills }));
+
+  it('adds only the skills not on the profile (in any case), one at a time, with a link', async () => {
+    const { d } = deps({ profile: profileWith(['Go']) });
+    let n = 0;
+    d.addSkill = vi.fn(async (_u: string, skill: string) =>
+      ok({ version: 2 + n++, skills: ['Go', skill] }),
+    );
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'save_skills',
+      arguments: { skills: ['go', 'Rust'] },
+    });
+    expect(d.addSkill).toHaveBeenCalledTimes(1);
+    expect(d.addSkill).toHaveBeenCalledWith('user-1', 'Rust', 'req-1');
+    expect(body.result.isError).toBeUndefined();
+    expect(JSON.parse(body.result.content[0].text)).toEqual({
+      added: ['Rust'],
+      alreadyThere: ['go'],
+      skills: ['Go', 'Rust'],
+    });
+    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/profile');
+  });
+
+  it('says what went in when the profile fills up part way', async () => {
+    const { d } = deps({ profile: profileWith([]) });
+    d.addSkill = vi
+      .fn()
+      .mockResolvedValueOnce(ok({ version: 2, skills: ['A'] }))
+      .mockResolvedValueOnce({
+        statusCode: 422,
+        headers: {},
+        body: JSON.stringify({ code: 'skills-full', detail: 'Skills full' }),
+      });
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'save_skills',
+      arguments: { skills: ['A', 'B', 'C'] },
+    });
+    expect(d.addSkill).toHaveBeenCalledTimes(2);
+    expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+      added: ['A'],
+      notAdded: ['B', 'C'],
+      reason: 'Skills full',
+    });
+  });
+
+  it('gives the refusal as it is when nothing went in (no profile yet)', async () => {
+    const { d } = deps({ profile: profileWith([]) });
+    d.addSkill = vi.fn(async () => ({
+      statusCode: 409,
+      headers: {},
+      body: JSON.stringify({ code: 'profile-needed', detail: 'Save your profile first' }),
+    }));
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'save_skills',
+      arguments: { skills: ['A'] },
+    });
+    expect(body.result.isError).toBe(true);
+  });
+
+  it('refuses an empty list or more than 10 without calling anything', async () => {
+    for (const skills of [[], Array.from({ length: 11 }, (_, i) => `s${i}`)]) {
+      const { d } = deps();
+      const { body } = await rpc(d, 'tools/call', { name: 'save_skills', arguments: { skills } });
+      expect(body.result?.isError ?? body.error).toBeTruthy();
+      expect(d.addSkill).not.toHaveBeenCalled();
+    }
   });
 });
 
@@ -1138,6 +1211,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     get_tailoring: { documentId: ID },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
+    save_skills: { skills: ['Go'] },
   };
 
   it.each(Object.keys(MCP_TOOL_ACTIONS))(
@@ -1160,6 +1234,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.tailoring,
         d.setStage,
         d.startCrawl,
+        d.addSkill,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }

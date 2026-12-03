@@ -114,6 +114,10 @@ sequenceDiagram
   Note over G,T: Agent writes stop at once (their guard names the version);<br/>reads within 60 seconds (the allow cache)
 ```
 
+## Adding skills (#273)
+
+`save_skills` adds up to 10 skills the person confirmed to their profile (scope `skills:write`). It reads the profile once, skips any skill already there (in any case), and adds the rest one at a time through the profile API's own `addSkill`, which refuses while the account is being deleted. Each add is one transaction: an update of the profile's `skills` alone at the version read (`ProfileRepository.setSkills`, never a put of the item), its `profile.skillAdded` audit entry (`client` `mcp`, the platform and grant), and the grant's write guard last; a failed guard answers `consent_required`. A full profile (`MAX_SKILLS`) or no profile yet stops it; when some went in first, the answer lists `added`, `notAdded` and the reason.
+
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.
@@ -173,4 +177,4 @@ The web app's Connect page (`/settings/connect`) shows a person how to add JobDe
 
 ## Stored
 
-Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`). The grants themselves are in `agent-grants` (0027).
+Nothing new: the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`). The grants themselves are in `agent-grants` (0027).

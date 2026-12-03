@@ -38,6 +38,7 @@ import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
+import type { AgentWrite } from './authorize.js';
 import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { fillIn } from './fill-ins.js';
@@ -48,7 +49,7 @@ const logger = createLogger('api-profile');
 
 export interface ProfileDeps {
   cell: string;
-  profiles: Pick<ProfileRepository, 'get' | 'save'>;
+  profiles: Pick<ProfileRepository, 'get' | 'save' | 'setSkills'>;
   /** #53: the application answers (`APPLICANT`). */
   applicants: Pick<ApplicantRepository, 'get' | 'save'>;
   /** #119: the person's own answers to other questions (`QUESTIONS`). */
@@ -363,7 +364,25 @@ const ADD_SKILL_TRIES = 3;
  * nothing else in the profile is sent or overwritten. A skill already there (in any case) changes
  * nothing. Tailoring treats profile skills as evidence (decision 0015).
  */
-async function addSkill(userId: string, skill: string, deps: ProfileDeps, requestId: string) {
+export async function addSkill(
+  userId: string,
+  skill: string,
+  deps: ProfileDeps,
+  requestId: string,
+  /** #273 (0027): an agent's add (save_skills): its grant's guard, and who in the audit. */
+  agent?: AgentWrite,
+) {
+  // The route refuses writes while the account is being deleted before it gets here; an agent
+  // calls this directly, so it's refused here (nothing written after the deletion began).
+  if (agent) {
+    const blocked = await refuseWritesWhileDeleting(
+      'POST /me/profile/skills',
+      userId,
+      deps.isBeingDeleted,
+      requestId,
+    );
+    if (blocked) return blocked;
+  }
   for (let tries = 1; ; tries += 1) {
     const profile = await deps.profiles.get(userId);
     if (!profile) {
@@ -395,22 +414,34 @@ async function addSkill(userId: string, skill: string, deps: ProfileDeps, reques
       ...fields
     } = profile;
     try {
-      const saved = await deps.profiles.save(
-        userId,
-        { ...fields, skills: [...profile.skills, skill] },
-        version,
-        deps.audit(
-          'profile.skillAdded',
-          { type: 'profile', id: 'PROFILE' },
-          `Skill added: ${skill}`,
-          {
-            version: version + 1,
-          },
-        ),
+      const audit = deps.audit(
+        'profile.skillAdded',
+        { type: 'profile', id: 'PROFILE' },
+        `Skill added: ${skill}`,
+        {
+          version: version + 1,
+          ...(agent ? { client: 'mcp', platform: agent.platform, grantId: agent.grantId } : {}),
+        },
       );
+      // #273: an agent's add writes `skills` alone (never the whole item), with its guard.
+      const saved = agent
+        ? await deps.profiles.setSkills(profile, [...profile.skills, skill], audit, agent.guard)
+        : await deps.profiles.save(
+            userId,
+            { ...fields, skills: [...profile.skills, skill] },
+            version,
+            audit,
+          );
       return json(200, view(saved));
     } catch (error) {
-      if (!(error instanceof VersionConflictError) || tries >= ADD_SKILL_TRIES) throw error;
+      if (!(error instanceof VersionConflictError)) throw error;
+      if (tries >= ADD_SKILL_TRIES) {
+        // As the route answers it: an agent calls this directly.
+        return problem(409, 'Conflict', {
+          detail: 'This was changed elsewhere. Reload, then save again.',
+          requestId,
+        });
+      }
     }
   }
 }

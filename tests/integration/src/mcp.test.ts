@@ -87,6 +87,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'save_skills',
       'set_application_stage',
     ]);
 
@@ -117,6 +118,29 @@ describe('the MCP server (#122, deployed)', () => {
     });
     expect(mine.status).toBe(200);
     expect(await call('get_profile')).toMatchObject({ version: 1, firstName: 'Ada' });
+    // #273 save_skills: an update of the profile's skills alone, on the deployed grants (an
+    // update with its audit entry and the grant's guard), a second time changing nothing.
+    const addSkills = async () =>
+      (
+        await mcp(alice.accessToken, 'tools/call', {
+          name: 'save_skills',
+          arguments: { skills: ['Go', 'Rust'] },
+        })
+      ).body.result;
+    const added = await addSkills();
+    expect(added.isError, added.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(added.content[0].text)).toMatchObject({ added: ['Go', 'Rust'] });
+    const again = await addSkills();
+    expect(JSON.parse(again.content[0].text)).toMatchObject({
+      added: [],
+      alreadyThere: ['Go', 'Rust'],
+    });
+    expect(await call('get_profile')).toMatchObject({
+      version: 3,
+      firstName: 'Ada',
+      lastName: 'Lovelace',
+      skills: ['Go', 'Rust'],
+    });
     expect((await call('list_resumes')).documents).toEqual([]);
     // #122: where Alice stands, from the same reads (a new account: nothing yet, next steps).
     const view = await call('get_overview');

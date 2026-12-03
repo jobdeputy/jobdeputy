@@ -1,7 +1,10 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { ApplicantAnswers, ProfileInput, SavedQuestion } from '@jobdeputy/shared';
-import type { AuditWrite } from './audit-repository.js';
-import { getItem, putVersioned, type Versioned } from './versioned.js';
+import { type AuditWrite, auditPut } from './audit-repository.js';
+import { cancelledAt } from './client.js';
+import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
+import { transactWrite } from './transact.js';
+import { getItem, putVersioned, VersionConflictError, type Versioned } from './versioned.js';
 
 /** `users` → `PROFILE` (docs/data-model.md). `email` and `homeCell` are set by the server. */
 export type ProfileFields = Omit<ProfileInput, 'version'> & { email?: string; homeCell: string };
@@ -33,6 +36,50 @@ export class ProfileRepository {
       this.now(),
       audit,
     );
+  }
+
+  /**
+   * #273 (0027): an agent's skills change (save_skills). An update of `skills` alone (with
+   * `version` and `updatedAt`), only on the profile item at `expectedVersion`, so nothing else
+   * on any item can be written or erased; its audit entry, then the grant's guard last. A
+   * changed version is VersionConflictError; a failed guard, GrantGuardError.
+   */
+  async setSkills(
+    profile: Profile,
+    skills: string[],
+    audit: AuditWrite,
+    guard: GrantGuardItem,
+  ): Promise<Profile> {
+    const at = this.now();
+    const next = { ...profile, skills, version: profile.version + 1, updatedAt: at.toISOString() };
+    const items: GrantGuardItem[] = [
+      {
+        Update: {
+          TableName: this.tableName,
+          Key: { userId: profile.userId, sk: 'PROFILE' },
+          UpdateExpression: 'SET skills = :skills, version = :next, updatedAt = :at',
+          ConditionExpression: 'version = :expected AND #type = :profile',
+          ExpressionAttributeNames: { '#type': 'type' },
+          ExpressionAttributeValues: {
+            ':skills': skills,
+            ':next': next.version,
+            ':at': next.updatedAt,
+            ':expected': profile.version,
+            ':profile': 'profile',
+          },
+        },
+      },
+      auditPut(audit, profile.userId, at),
+    ];
+    try {
+      await withGrantGuard(items, guard, (all) =>
+        transactWrite(this.client, { TransactItems: all }),
+      );
+    } catch (error) {
+      if (cancelledAt(error, 0)) throw new VersionConflictError(-1);
+      throw error;
+    }
+    return next;
   }
 }
 

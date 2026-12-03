@@ -134,6 +134,7 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_tailoring: { scope: 'documents:read' },
   list_applications: { scope: 'applications:read' },
   set_application_stage: { scope: 'applications:write' },
+  save_skills: { scope: 'skills:write' },
   get_ai_key_link: { scope: null },
 };
 

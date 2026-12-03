@@ -1,6 +1,9 @@
-import { describe, expect, it } from 'vitest';
+import type { DynamoDBDocumentClient, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { describe, expect, it, vi } from 'vitest';
 import {
   ApplicantRepository,
+  GrantGuardError,
+  type GrantGuardItem,
   PreferencesRepository,
   ProfileRepository,
   RoleLimitError,
@@ -236,5 +239,74 @@ describe('PreferencesRepository', () => {
     await expect(
       repo.createRole('u1', role, 3, () => audit('role.created')),
     ).rejects.toBeInstanceOf(RoleLimitError);
+  });
+});
+
+describe('ProfileRepository.setSkills (#273, an agent’s save_skills)', () => {
+  const guard: GrantGuardItem = {
+    ConditionCheck: {
+      TableName: 'agent-grants',
+      Key: { userId: 'u1' },
+      ConditionExpression: 'attribute_exists(userId)',
+    },
+  };
+  const profile = {
+    ...fields,
+    userId: 'u1',
+    sk: 'PROFILE',
+    type: 'profile',
+    version: 2,
+    createdAt: NOW.toISOString(),
+    updatedAt: NOW.toISOString(),
+    schemaVersion: 1,
+  };
+  const named = (name: string, extra: Record<string, unknown> = {}) =>
+    Object.assign(new Error(name), { name, ...extra });
+  const client = (handler: () => unknown = () => ({})) => {
+    const send = vi.fn(async () => handler());
+    return { c: { send } as unknown as DynamoDBDocumentClient, send };
+  };
+  const cancelled = (...codes: string[]) =>
+    named('TransactionCanceledException', {
+      CancellationReasons: codes.map((Code) => ({ Code })),
+    });
+
+  it('updates skills alone on the profile item at its version, then the audit, guard last', async () => {
+    const { c, send } = client();
+    const saved = await new ProfileRepository(c, 'users', () => LATER).setSkills(
+      profile as never,
+      ['Go'],
+      audit('profile.skillAdded'),
+      guard,
+    );
+    expect(saved).toMatchObject({ skills: ['Go'], version: 3, firstName: 'Ada' });
+    const command = send.mock.calls[0] as unknown as [TransactWriteCommand];
+    const items = command[0].input.TransactItems ?? [];
+    expect(items).toHaveLength(3);
+    expect(items[0]?.Update).toMatchObject({
+      Key: { userId: 'u1', sk: 'PROFILE' },
+      UpdateExpression: 'SET skills = :skills, version = :next, updatedAt = :at',
+      ConditionExpression: 'version = :expected AND #type = :profile',
+    });
+    expect(items[0]?.Put).toBeUndefined();
+    expect(items[2]).toBe(guard);
+  });
+
+  it('a revoked grant is GrantGuardError (even with a changed version too)', async () => {
+    const { c } = client(() => {
+      throw cancelled('ConditionalCheckFailed', 'None', 'ConditionalCheckFailed');
+    });
+    await expect(
+      new ProfileRepository(c, 'users').setSkills(profile as never, ['Go'], audit('a'), guard),
+    ).rejects.toBeInstanceOf(GrantGuardError);
+  });
+
+  it('another save meanwhile is VersionConflictError', async () => {
+    const { c } = client(() => {
+      throw cancelled('ConditionalCheckFailed', 'None', 'None');
+    });
+    await expect(
+      new ProfileRepository(c, 'users').setSkills(profile as never, ['Go'], audit('a'), guard),
+    ).rejects.toBeInstanceOf(VersionConflictError);
   });
 });

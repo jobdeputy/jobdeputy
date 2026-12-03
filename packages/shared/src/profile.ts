@@ -50,7 +50,7 @@ export const SENIORITY = [
 
 /** A profile's skills: at most this many, each at most SKILL_MAX characters. */
 export const MAX_SKILLS = 100;
-const SKILL_MAX = 60;
+export const SKILL_MAX = 60;
 
 /**
  * #51 PR C: `POST /me/profile/skills`, one skill the user confirmed ("I have this" in the job
@@ -102,6 +102,7 @@ export const profileInput = z.strictObject({
     .default({ other: [] }),
   timezone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').optional(),
 });
+
 export type ProfileInput = z.infer<typeof profileInput>;
 
 export const searchInput = z.strictObject({

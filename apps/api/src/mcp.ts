@@ -19,8 +19,10 @@ import {
   jobStageBody,
   json,
   limitsForTier,
+  MAX_SKILLS,
   MAX_URL_LENGTH,
   problem,
+  SKILL_MAX,
   setRequestKeys,
   type Tier,
   tailoringId as tailoringIdSchema,
@@ -149,6 +151,16 @@ export interface McpDeps {
     userId: string,
     jobId: string,
     change: { stage: JobStage; from: JobStage },
+    requestId: string,
+    agent?: AgentWrite,
+  ) => Promise<HttpResponse>;
+  /**
+   * #273: one skill added to the profile as the app's route does it (`addSkill`: never a
+   * duplicate, never past the cap, at the version it read), the audit naming the agent.
+   */
+  addSkill?: (
+    userId: string,
+    skill: string,
     requestId: string,
     agent?: AgentWrite,
   ) => Promise<HttpResponse>;
@@ -889,6 +901,82 @@ function toolsFor(
       );
     },
   );
+  if (deps.addSkill) {
+    const addSkill = deps.addSkill;
+    register(
+      'save_skills',
+      {
+        title: 'Add skills to the profile',
+        description: `Adds skills to the person’s profile, after they confirm each one is theirs (for example ones a job asks for that they have). Up to 10 at a time, in their words. A skill already on the profile (in any case) is left as it is; the profile holds at most ${MAX_SKILLS}, and a full one is refused. Nothing else on the profile changes. Tailored résumés use profile skills as evidence, so add only what the person confirmed.`,
+        inputSchema: {
+          skills: z
+            .array(z.string().trim().min(1).max(SKILL_MAX))
+            .min(1)
+            .max(10)
+            .describe('The skills the person confirmed, each as they would write it.'),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async ({ skills }) => {
+        const caller = callerFromEvent(apiEvent('POST /me/profile/skills', asMcp, requestId));
+        if (!caller) {
+          return answer('save_skills', 'save_skills', async () =>
+            problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          );
+        }
+        return answer(
+          'save_skills',
+          'save_skills',
+          async (agent) => {
+            // The profile as it is: a skill already there (in any case) is never sent again.
+            const read = await deps.profile(apiEvent('GET /me/profile', asMcp, requestId));
+            if (read.statusCode !== 200) return read;
+            const have = new Set(
+              ((JSON.parse(read.body) as { skills?: string[] }).skills ?? []).map((s) =>
+                s.toLocaleLowerCase('en'),
+              ),
+            );
+            const added: string[] = [];
+            const alreadyThere: string[] = [];
+            let skills_ = (JSON.parse(read.body) as { skills?: string[] }).skills ?? [];
+            // One at a time, as the person's own "I have this" does: each read, checked, saved.
+            for (const skill of skills) {
+              const key = skill.toLocaleLowerCase('en');
+              if (have.has(key)) {
+                if (!alreadyThere.includes(skill) && !added.includes(skill))
+                  alreadyThere.push(skill);
+                continue;
+              }
+              const res = await (agent
+                ? addSkill(caller.userId, skill, requestId, agent)
+                : addSkill(caller.userId, skill, requestId));
+              if (res.statusCode !== 200) {
+                // The first refusal (a full profile, no profile yet) stops it; say what went in.
+                if (added.length === 0) return res;
+                const refused = JSON.parse(res.body) as { detail?: string };
+                return json(200, {
+                  added,
+                  alreadyThere,
+                  notAdded: skills.filter((s) => !have.has(s.toLocaleLowerCase('en'))),
+                  reason: refused.detail,
+                });
+              }
+              have.add(key);
+              added.push(skill);
+              skills_ = (JSON.parse(res.body) as { skills?: string[] }).skills ?? skills_;
+            }
+            return json(200, { added, alreadyThere, skills: skills_ });
+          },
+          'profile',
+        );
+      },
+    );
+  }
   register(
     'find_jobs',
     {
@@ -1160,6 +1248,8 @@ function defaultDeps(): McpDeps {
     issuer: () => `https://cognito-idp.${USER_POOL_ID.split('_')[0]}.amazonaws.com/${USER_POOL_ID}`,
     profile: (event) => profile.route(event, profileDeps),
     jobs: (event) => jobs.route(event, jobsDeps),
+    addSkill: (userId, skill, requestId, agent) =>
+      profile.addSkill(userId, skill, profileDeps, requestId, agent),
     setStage: (userId, jobId, change, requestId, agent) =>
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent),
     startCrawl: (caller, input, requestId, agent) =>
