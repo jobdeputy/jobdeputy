@@ -1,5 +1,6 @@
 export * from './account-repository.js';
 export * from './agent-call-counter.js';
+export * from './agent-ratings.js';
 export * from './ai-key-repository.js';
 export * from './ai-usage-repository.js';
 export * from './answer-drafts-repository.js';

@@ -1,4 +1,4 @@
-import { ConcurrentUpdateError, GrantGuardError } from '@jobdeputy/db';
+import { AgentDayLimitError, ConcurrentUpdateError, GrantGuardError } from '@jobdeputy/db';
 import type { HttpResponse } from '@jobdeputy/shared';
 import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
@@ -64,6 +64,7 @@ function deps(over: Partial<McpDeps> = {}) {
     tailoring: api({ tailorings: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
+    saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
     site: 'https://app.example',
     now: () => 1_000,
@@ -156,6 +157,7 @@ describe('the MCP server (#122)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'save_ratings',
       'save_skills',
       'set_application_stage',
     ]);
@@ -165,7 +167,7 @@ describe('the MCP server (#122)', () => {
         .filter((t) => !t.annotations.readOnlyHint)
         .map((t) => t.name)
         .sort(),
-    ).toEqual(['find_jobs', 'save_skills', 'set_application_stage']);
+    ).toEqual(['find_jobs', 'save_ratings', 'save_skills', 'set_application_stage']);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -1054,6 +1056,72 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     return { d, authorize };
   }
 
+  describe('save_ratings (#273)', () => {
+    it('saves one rating per job (the last given wins) with the grant, linking Matches', async () => {
+      const { d } = gated(allowed);
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_ratings',
+        arguments: {
+          ratings: [
+            { jobId: JOB, score: 40 },
+            { jobId: JOB, score: 85, reasons: ['Go and AWS, as asked'] },
+          ],
+        },
+      });
+      expect(body.result.isError).toBeUndefined();
+      expect(d.saveRatings).toHaveBeenCalledWith(
+        'user-1',
+        [{ jobId: JOB, score: 85, reasons: ['Go and AWS, as asked'] }],
+        expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+      );
+      expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('answers limit_reached when the day’s ratings are used', async () => {
+      const { d } = gated(allowed);
+      d.saveRatings = vi.fn(async () => {
+        throw new AgentDayLimitError('ratings_per_day', '2026-12-04T00:00:00.000Z');
+      });
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_ratings',
+        arguments: { ratings: [{ jobId: JOB, score: 50 }] },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent).toEqual({
+        error: {
+          code: 'limit_reached',
+          limit: 'ratings_per_day',
+          resetAt: '2026-12-04T00:00:00.000Z',
+        },
+      });
+    });
+
+    it('refuses a score out of range or more than 50 jobs, saving nothing', async () => {
+      for (const ratings of [
+        [{ jobId: JOB, score: 101 }],
+        Array.from({ length: 51 }, () => ({ jobId: JOB, score: 1 })),
+      ]) {
+        const { d } = gated(allowed);
+        const { body } = await rpc(d, 'tools/call', {
+          name: 'save_ratings',
+          arguments: { ratings },
+        });
+        expect(body.result?.isError ?? body.error).toBeTruthy();
+        expect(d.saveRatings).not.toHaveBeenCalled();
+      }
+    });
+
+    it('saves nothing without a grant (ratings are counted per assistant)', async () => {
+      const { d } = deps();
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_ratings',
+        arguments: { ratings: [{ jobId: JOB, score: 50 }] },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(d.saveRatings).not.toHaveBeenCalled();
+    });
+  });
+
   describe('agent reads in the audit log, once a day (#274)', () => {
     const noting = (outcome: boolean | Error = true) => {
       const { d } = gated(allowed);
@@ -1211,6 +1279,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     get_tailoring: { documentId: ID },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
+    save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },
   };
 
@@ -1235,6 +1304,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.setStage,
         d.startCrawl,
         d.addSkill,
+        d.saveRatings,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }

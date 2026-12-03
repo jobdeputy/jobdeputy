@@ -87,6 +87,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'save_ratings',
       'save_skills',
       'set_application_stage',
     ]);
@@ -212,6 +213,26 @@ describe('the MCP server (#122, deployed)', () => {
     // As the app shows it.
     const job = await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken);
     expect(job.body.status).toBe('interviewing');
+    // #273 save_ratings: the assistant's own rating, on the deployed grants (the job's
+    // `agentRating`, the grant's day count, the audit entry, the guard), shown with the job.
+    const rate = async (token: string) =>
+      (
+        await mcp(token, 'tools/call', {
+          name: 'save_ratings',
+          arguments: { ratings: [{ jobId, score: 77, reasons: ['Fits the role'] }] },
+        })
+      ).body.result;
+    const rated = await rate(alice.accessToken);
+    expect(rated.isError, rated.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(rated.content[0].text)).toEqual({ saved: [jobId], notFound: [] });
+    expect(
+      (await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body.agentRating,
+    ).toMatchObject({ score: 77, reasons: ['Fits the role'], platform: 'test' });
+    // Bob's rating can't land on Alice's job: not found among his.
+    expect(JSON.parse((await rate(bob.accessToken)).content[0].text)).toEqual({
+      saved: [],
+      notFound: [jobId],
+    });
     // Bob can't reach Alice's job: his own data only.
     const theirs = await move(bob.accessToken, 'rejected', 'interviewing');
     expect(theirs.isError).toBe(true);

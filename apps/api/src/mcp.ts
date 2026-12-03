@@ -1,4 +1,5 @@
 import {
+  AgentDayLimitError,
   type AgentReadKind,
   type AuditWrite,
   type CallCount,
@@ -7,6 +8,7 @@ import {
   GrantRepository,
   isGuardFailure,
   noteAgentRead,
+  saveAgentRatings,
 } from '@jobdeputy/db';
 import {
   callerFromEvent,
@@ -32,6 +34,7 @@ import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
   AGENT_PLATFORMS,
+  AGENT_RATINGS_PER_DAY,
   type AgentPlatform,
   agentClients,
   type GrantAction,
@@ -40,6 +43,7 @@ import {
   MCP_TOOL_ACTIONS,
   type McpToolError,
   platformLimits,
+  platformShare,
   ROUTE_ACTIONS,
 } from '@jobdeputy/shared/grants';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
@@ -109,6 +113,28 @@ export function agentReadAudit(
   };
 }
 
+/** #273: the audit entry of an assistant's ratings (one per save_ratings call). */
+export function agentRatingsAudit(
+  table: string,
+  grant: { grantId: string; platform: string },
+  count: number,
+): AuditWrite {
+  const name = isAgentPlatform(grant.platform)
+    ? AGENT_PLATFORMS[grant.platform].name
+    : 'An assistant';
+  return {
+    table,
+    entry: {
+      auditId: ulid(),
+      name: 'agent.rated',
+      entity: { type: 'grant', id: grant.platform },
+      actor: 'user',
+      summary: `${name} rated ${count === 1 ? '1 job' : `${count} jobs`}`,
+      detail: { client: 'mcp', platform: grant.platform, grantId: grant.grantId, count },
+    },
+  };
+}
+
 /**
  * #274: the day's notes already written (or found written) in this container, so a later read
  * that day skips its transaction (a cancelled one still costs its writes). Keys hold the date, so
@@ -163,6 +189,15 @@ export interface McpDeps {
     skill: string,
     requestId: string,
     agent?: AgentWrite,
+  ) => Promise<HttpResponse>;
+  /**
+   * #273: an assistant's own ratings of the person's jobs (`saveAgentRatings`): each on its
+   * job, the grant's day count and the audit entry with its guard, in one transaction.
+   */
+  saveRatings?: (
+    userId: string,
+    ratings: { jobId: string; score: number; reasons: string[] }[],
+    agent: AgentWrite,
   ) => Promise<HttpResponse>;
   /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
@@ -683,6 +718,11 @@ function toolsFor(
         ],
       };
     } catch (error) {
+      // #273: a day's limit of the grant that a write's own counter reached (its transaction).
+      if (error instanceof AgentDayLimitError) {
+        outcome = 'limit_reached';
+        return refuse({ code: 'limit_reached', limit: error.limit, resetAt: error.resetAt });
+      }
       // An AccessDenied here stays a fault (a 500 the API's alarm counts): it is as likely a
       // right the tool's role lacks (its attribute-scoped DynamoDB rights) as the $300 deny-all,
       // which the grant read, every tool's first call, already answers as service_paused (#239).
@@ -977,6 +1017,61 @@ function toolsFor(
       },
     );
   }
+  if (deps.saveRatings) {
+    const saveRatings = deps.saveRatings;
+    register(
+      'save_ratings',
+      {
+        title: 'Rate jobs',
+        description: `Saves your own 0 to 100 rating of some of the person’s jobs (from list_matches), with up to 3 short reasons each: how well each fits them, in your judgment. Up to 50 jobs at a time; rating a job again replaces your rating. JobDeputy shows your rating beside its own and never hides or reorders a job because of it. At most ${AGENT_RATINGS_PER_DAY} ratings a day for each assistant.`,
+        inputSchema: {
+          ratings: z
+            .array(
+              z.strictObject({
+                jobId: jobIdSchema,
+                score: z.number().int().min(0).max(100),
+                reasons: z.array(z.string().trim().min(1).max(200)).max(3).default([]),
+              }),
+            )
+            .min(1)
+            .max(50),
+        },
+        // Idempotent: the same ratings again leave each job as it was (each call still counts).
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async ({ ratings }) => {
+        const caller = callerFromEvent(apiEvent('GET /me/matches', asMcp, requestId));
+        if (!caller) {
+          return answer('save_ratings', 'save_ratings', async () =>
+            problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          );
+        }
+        // One rating per job: the last given wins.
+        const byJob = new Map(ratings.map((r) => [r.jobId, r]));
+        return answer(
+          'save_ratings',
+          'save_ratings',
+          async (agent) => {
+            // Ratings are an assistant's, counted per grant: none without one.
+            if (!agent) {
+              return problem(409, 'Connect first', {
+                detail: 'Ratings are saved for a connected assistant only.',
+                code: 'grant-needed',
+                requestId,
+              });
+            }
+            return saveRatings(caller.userId, [...byJob.values()], agent);
+          },
+          'matches',
+        );
+      },
+    );
+  }
   register(
     'find_jobs',
     {
@@ -1175,6 +1270,7 @@ function defaultDeps(): McpDeps {
     AGENT_CLIENTS,
     AGENT_GRANTS,
     AUDIT_TABLE_NAME,
+    JOBS_TABLE_NAME,
     SITE_URL,
     USAGE_TABLE_NAME,
   } = process.env;
@@ -1250,6 +1346,33 @@ function defaultDeps(): McpDeps {
     jobs: (event) => jobs.route(event, jobsDeps),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),
+    // #273: an assistant's ratings, in the person's jobs, counted per grant.
+    ...(JOBS_TABLE_NAME && USAGE_TABLE_NAME && AUDIT_TABLE_NAME
+      ? {
+          saveRatings: async (
+            userId: string,
+            ratings: { jobId: string; score: number; reasons: string[] }[],
+            agent: AgentWrite,
+          ) => {
+            const platform = isAgentPlatform(agent.platform) ? agent.platform : 'generic';
+            const saved = await saveAgentRatings(
+              documentClient(),
+              { jobs: JOBS_TABLE_NAME, usage: USAGE_TABLE_NAME },
+              {
+                userId,
+                grantId: agent.grantId,
+                platform: agent.platform,
+                at: new Date(),
+                ratings,
+                perDay: platformShare(AGENT_RATINGS_PER_DAY, platform),
+                audit: (count) => agentRatingsAudit(AUDIT_TABLE_NAME, agent, count),
+                guard: agent.guard,
+              },
+            );
+            return json(200, saved);
+          },
+        }
+      : {}),
     setStage: (userId, jobId, change, requestId, agent) =>
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent),
     startCrawl: (caller, input, requestId, agent) =>

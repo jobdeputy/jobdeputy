@@ -134,6 +134,7 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_tailoring: { scope: 'documents:read' },
   list_applications: { scope: 'applications:read' },
   set_application_stage: { scope: 'applications:write' },
+  save_ratings: { scope: 'ratings:write' },
   save_skills: { scope: 'skills:write' },
   get_ai_key_link: { scope: null },
 };
@@ -228,8 +229,16 @@ export type GrantRefusal =
   /** #241: a day's limit of the grant is used up (`limit` names it) until `resetAt`. */
   | { code: 'limit_reached'; limit: AgentDayLimit; resetAt: string };
 
-/** #241: the per-grant day limits an agent can reach. Ratings, drafts and packets come with their tools. */
-export type AgentDayLimit = 'calls_per_day';
+/** #241: the per-grant day limits an agent can reach. Drafts and packets come with their tools. */
+export type AgentDayLimit = 'calls_per_day' | 'ratings_per_day';
+
+/** #273 (LLD decision 4): jobs a grant may rate in a UTC day, both tiers (generic apps: their share). */
+export const AGENT_RATINGS_PER_DAY = 500;
+
+/** #273: a platform's share of a per-grant count (other MCP apps share one platform, #246). */
+export function platformShare(count: number, platform: AgentPlatform): number {
+  return Math.max(1, Math.floor(count * AGENT_PLATFORMS[platform].limitShare));
+}
 
 /**
  * #239: every refusal an MCP tool answers with, as structured content (`{ error }`) beside its

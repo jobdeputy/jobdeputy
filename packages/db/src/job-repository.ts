@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { APPLIED_INDEX, JOB_SUMMARY_FIELDS, type JobStage } from '@jobdeputy/shared';
+import type { AgentRating } from './agent-ratings.js';
 import { type SentResult, versionFacts, versionMark } from './applied-versions.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { isConditionFailure } from './client.js';
@@ -128,6 +129,8 @@ export interface Job extends JobPosting {
   limitState?: LimitState;
   /** T08d: the LLM's score, when it has scored the job. */
   relevance?: JobRelevance;
+  /** #273: the person's assistant's own rating (save_ratings); never hides or orders a job. */
+  agentRating?: AgentRating;
   /** #51: the job's keywords, cached by its description hash (TailoringRepository). */
   keywords?: JobKeywordsCache;
   /** #51: the score of the tailored résumé made for it, and that version. */
