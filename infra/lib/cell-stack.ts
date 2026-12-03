@@ -1505,17 +1505,30 @@ export class CellStack extends Stack {
       jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
-      // save_skills (#273): an update of a profile's `skills` (with `version` and `updatedAt`),
-      // conditioned on `type` being `profile` (ProfileRepository.setSkills). Never a put or a
-      // delete: no write from here can replace or erase an item (self-ID, the applicant answers,
-      // a deletion's marker), and no other attribute can be set. IAM can't pin the sort key (0024).
+      // save_skills and save_answers (#273): an update of a profile's `skills`, conditioned on
+      // `type` being `profile` (ProfileRepository.setSkills), or of the questions' `entries`,
+      // conditioned on `type` being `questions` or on there being no item yet (addAgentAnswers:
+      // the first save sets `type`, `createdAt` and `schemaVersion`). Never a put or a delete: no
+      // write from here can replace or erase an item (self-ID, the applicant answers, a
+      // deletion's marker), and no other attribute can be set. IAM can't pin the sort key (0024).
+      // Never `status`: a DELETION item starts a deletion only with `status` `queued`.
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['dynamodb:UpdateItem'],
           resources: [usersTable.tableArn],
           conditions: {
             'ForAllValues:StringEquals': {
-              'dynamodb:Attributes': ['userId', 'sk', 'type', 'skills', 'version', 'updatedAt'],
+              'dynamodb:Attributes': [
+                'userId',
+                'sk',
+                'type',
+                'skills',
+                'entries',
+                'version',
+                'createdAt',
+                'updatedAt',
+                'schemaVersion',
+              ],
             },
             StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
           },

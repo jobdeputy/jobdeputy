@@ -41,12 +41,15 @@ personal data.
   registered (`preventUserExistenceErrors` doesn't cover sign-up), on managed login too.
 - **Refresh tokens last 30 days** (decision 0022). Check Cognito's refresh-token rotation when we
   move to prod.
-- **The MCP server's skills update can't be pinned to the profile item** (#273). IAM can't
-  limit a sort key (0024), so its `UpdateItem` on `users` is limited to the attributes `skills`,
-  `version` and `updatedAt` (with the keys and `type`), never a put or a delete; the code adds
-  the condition `type = profile`. A bug could at worst set those three on another item of the
-  same person or another, never replace or erase one (self-ID, the applicant answers and the
-  deletion marker stay out of reach). The infra test pins it.
+- **The MCP server's skills and answers updates can't be pinned to their items** (#273). IAM
+  can't limit a sort key (0024), so its `UpdateItem` on `users` is limited to the attributes
+  `skills`, `entries`, `version`, `createdAt`, `updatedAt` and `schemaVersion` (with the keys and
+  `type`), never a put or a delete; the code adds the condition `type = profile` or
+  `type = questions` (or, for a first save, no item yet). A bug could at worst set those on
+  another item of the same person or another, or create a stray item with only them, never
+  replace or erase one (self-ID, the applicant answers and the deletion marker stay out of
+  reach). It can't start an account deletion: that needs `status` `queued` on a `DELETION` item,
+  and `status` is never one of the attributes. The infra test pins it.
 
 ## Open
 

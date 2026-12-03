@@ -2,6 +2,7 @@ import { KMSClient } from '@aws-sdk/client-kms';
 import {
   AccountRepository,
   ApplicantRepository,
+  addAgentAnswers,
   documentClient,
   PreferencesRepository,
   ProfileRepository,
@@ -33,6 +34,7 @@ import {
   validationProblem,
   voluntaryInput,
 } from '@jobdeputy/shared';
+import { AGENT_DRAFTS_PER_DAY, isAgentPlatform, platformShare } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import type { z } from 'zod';
@@ -42,7 +44,7 @@ import type { AgentWrite } from './authorize.js';
 import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { fillIn } from './fill-ins.js';
-import { addAnswers, readQuestions, saveQuestions } from './questions.js';
+import { addAnswers, type QuestionsDeps, readQuestions, saveQuestions } from './questions.js';
 import { kmsVoluntaryStore, type VoluntaryStore } from './voluntary.js';
 
 const logger = createLogger('api-profile');
@@ -54,6 +56,8 @@ export interface ProfileDeps {
   applicants: Pick<ApplicantRepository, 'get' | 'save'>;
   /** #119: the person's own answers to other questions (`QUESTIONS`). */
   questions: Pick<QuestionsRepository, 'get' | 'save'>;
+  /** #273: an assistant's new answers (save_answers), with its grant's guard and day count. */
+  addForAgent?: NonNullable<QuestionsDeps['addForAgent']>;
   now: () => Date;
   /** #53: the voluntary self-identification answers (`VOLUNTARY`, KMS-encrypted). */
   voluntary: VoluntaryStore;
@@ -68,6 +72,11 @@ export interface ProfileDeps {
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
+/** #273: answers a grant may save a day (save_answers): a generic or unknown app, its share. */
+export function agentDraftsPerDay(platform: string): number {
+  return platformShare(AGENT_DRAFTS_PER_DAY, isAgentPlatform(platform) ? platform : 'generic');
+}
+
 export function defaultDeps(): ProfileDeps {
   const {
     USERS_TABLE_NAME,
@@ -101,6 +110,22 @@ export function defaultDeps(): ProfileDeps {
     profiles: new ProfileRepository(client, USERS_TABLE_NAME),
     applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
     questions: new QuestionsRepository(client, USERS_TABLE_NAME, now),
+    addForAgent: ({ userId, at, current, entries, added, audit, agent }) =>
+      addAgentAnswers(
+        client,
+        { users: USERS_TABLE_NAME, usage: USAGE_TABLE_NAME },
+        {
+          userId,
+          grantId: agent.grantId,
+          at,
+          current,
+          entries,
+          added,
+          perDay: agentDraftsPerDay(agent.platform),
+          audit,
+          guard: agent.guard,
+        },
+      ),
     now,
     voluntary: kmsVoluntaryStore(
       new VoluntaryRepository(client, USERS_TABLE_NAME),
