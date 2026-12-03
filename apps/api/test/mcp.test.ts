@@ -5,6 +5,7 @@ import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } 
 import { describe, expect, it, vi } from 'vitest';
 import type { Decision } from '../src/authorize.js';
 import {
+  agentRatingsAudit,
   agentReadAudit,
   isTokenFault,
   limitSeconds,
@@ -1109,6 +1110,25 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         expect(body.result?.isError ?? body.error).toBeTruthy();
         expect(d.saveRatings).not.toHaveBeenCalled();
       }
+    });
+
+    it('audits the ratings as the person reads them, naming the assistant', () => {
+      const grant = { grantId: 'G1', platform: 'claude' };
+      const one = agentRatingsAudit('Audit', grant, 1);
+      expect(one).toMatchObject({
+        table: 'Audit',
+        entry: {
+          name: 'agent.rated',
+          entity: { type: 'grant', id: 'claude' },
+          actor: 'user',
+          summary: 'Claude rated 1 job',
+          detail: { client: 'mcp', platform: 'claude', grantId: 'G1', count: 1 },
+        },
+      });
+      expect(agentRatingsAudit('Audit', grant, 3).entry.summary).toBe('Claude rated 3 jobs');
+      expect(
+        agentRatingsAudit('Audit', { grantId: 'G2', platform: 'elsewhere' }, 2).entry.summary,
+      ).toBe('An assistant rated 2 jobs');
     });
 
     it('saves nothing without a grant (ratings are counted per assistant)', async () => {

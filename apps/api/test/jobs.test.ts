@@ -12,7 +12,7 @@ import { DEFAULT_CRAWL_LIMITS, MATCH_SCORE_VERSION } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { COMPANY_PAGE_READS, changeStage, type JobsDeps, route } from '../src/jobs.js';
+import { COMPANY_PAGE_READS, changeStage, type JobsDeps, jobSummary, route } from '../src/jobs.js';
 
 const J1 = 'a'.repeat(32);
 const NOW = new Date('2026-10-10T12:00:00.000Z');
@@ -1132,5 +1132,23 @@ describe('access', () => {
       401,
     );
     expect((await route(event('DELETE /me/jobs/{jobId}'), deps())).statusCode).toBe(404);
+  });
+});
+
+describe('jobSummary: an assistant’s rating (#273)', () => {
+  const base = { jobId: 'j', title: 'T', companyName: 'C', companyKey: 'k' } as never;
+  it('shows its four fields and nothing more, and no key when unrated', () => {
+    const rating = {
+      score: 70,
+      reasons: ['Fits'],
+      platform: 'claude',
+      ratedAt: '2026-12-03T00:00:00.000Z',
+    };
+    const rated = jobSummary({
+      ...(base as object),
+      agentRating: { ...rating, extra: 1 },
+    } as never);
+    expect(rated.agentRating).toEqual(rating);
+    expect('agentRating' in jobSummary(base)).toBe(false);
   });
 });

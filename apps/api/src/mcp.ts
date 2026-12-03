@@ -751,7 +751,7 @@ function toolsFor(
     {
       title: 'Your matches',
       description:
-        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none); a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
+        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none), and `agentRating` where an assistant saved its own (save_ratings); a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
       annotations: readOnly,
     },
     () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
@@ -1023,7 +1023,7 @@ function toolsFor(
       'save_ratings',
       {
         title: 'Rate jobs',
-        description: `Saves your own 0 to 100 rating of some of the person’s jobs (from list_matches), with up to 3 short reasons each: how well each fits them, in your judgment. Up to 50 jobs at a time; rating a job again replaces your rating. JobDeputy shows your rating beside its own and never hides or reorders a job because of it. At most ${AGENT_RATINGS_PER_DAY} ratings a day for each assistant.`,
+        description: `Saves your own 0 to 100 rating of some of the person’s jobs (from list_matches), with up to 3 short reasons each: how well each fits them, in your judgment. Up to 50 jobs at a time; rating a job again replaces your rating. JobDeputy shows your rating beside its own and never hides or reorders a job because of it. Each connection may save up to ${AGENT_RATINGS_PER_DAY} ratings a day (some apps fewer); past that the call answers limit_reached.`,
         inputSchema: {
           ratings: z
             .array(
@@ -1036,11 +1036,12 @@ function toolsFor(
             .min(1)
             .max(50),
         },
-        // Idempotent: the same ratings again leave each job as it was (each call still counts).
+        // Not idempotent: the same ratings again change nothing on the jobs, but count toward the
+        // day and add an audit entry.
         annotations: {
           readOnlyHint: false,
           destructiveHint: false,
-          idempotentHint: true,
+          idempotentHint: false,
           openWorldHint: false,
         },
       },
