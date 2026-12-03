@@ -156,10 +156,9 @@ export class GrantRepository {
     return res.Item as Grant | undefined;
   }
 
-  /** Every grant the person has (one per platform, so a handful): for the connected agents page. */
   /**
-   * The person's grants, read consistently (#238): the pages show a change the moment it is
-   * made, and a scope change sends the version just written. A few items per person.
+   * Every grant the person has (one per platform, so a handful), read consistently (#238): the
+   * pages show a change the moment it is made, and a scope change sends the version just written.
    */
   async list(userId: string): Promise<Grant[]> {
     const res = await this.client.send(
