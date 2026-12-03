@@ -536,6 +536,15 @@ importers:
         specifier: workspace:*
         version: link:../../packages/test-fixtures
 
+  tests/smoke:
+    devDependencies:
+      '@jobdeputy/shared':
+        specifier: workspace:*
+        version: link:../../packages/shared
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
+
 packages:
 
   '@1natsu/wait-element@5.0.0':

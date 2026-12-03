@@ -4,7 +4,7 @@ Where each part of the code lives, so you can open the right file instead of sea
 
 How the parts connect at run time, with sequence diagrams: [docs/flows/](flows/crawl.md) (crawl, relevance).
 
-Tests mirror the source: `apps/<app>/test/<name>.test.ts`, `packages/<pkg>/test/`, `infra/test/`, and deployed tests in `tests/integration/src/`.
+Tests mirror the source: `apps/<app>/test/<name>.test.ts`, `packages/<pkg>/test/`, `infra/test/`, deployed tests in `tests/integration/src/`, and the smoke checks' unit tests in `tests/smoke/test/`.
 
 ## Common changes
 
@@ -233,6 +233,13 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `lib/constructs/` | `ai-keys` (key API, key-check worker, KMS grants), `llm-monitoring` (LLM dashboard, alarms, `llmMetricsEnvironment`), `async-pipeline` (stream → Pipe → queue → worker), `queue-worker`, `queue-health` (the scheduled check that watches every queue; T08d1), `relevance` (T08d: the relevance worker, its Pipe on the crawls stream, its grants), `tailoring` (#51: the tailoring API and worker, its Pipe on the documents stream, its grants), `auth` (Cognito pool; #74: groups `premium`, dev-only `integration-tests`; #54: the managed login domain (`jobdeputy-` + part of the stack's ID) and the extension's client, code + PKCE back to the extension, dev stacks only until the store item exists; #111: the web client's code flow back to `<site>/auth/callback` (and Vite's on dev), and `auth.<site>` on the site's cell: certificate, custom domain, alias), `login-branding` (#54, #111: managed login's look for both clients, in the web app's colours and mark; `brandingSvg` and `squareSvg` fit the mark to managed login's SVG rules), `documents` (bucket, malware scan), `node-function` (`AppFunction`; `BUNDLING`, the esbuild options, run by `test/bundling.test.ts`; #51 `banner` and `copyFiles`, set together for functions that render résumés by `RENDERS_RESUMES`) |
 | `lib/cicd-stack.ts` | GitHub OIDC roles (deploy, PR integration) |
 | `lib/guards.ts` | cost and Region guard checks |
+
+## tests/smoke/src
+
+| File | Role |
+|---|---|
+| `checks.ts` | #250 (layer 1): the smoke checks against a deployed stage from its site's address alone (page and security headers, http→https, `/config.json`, a script asset, `GET /me` gives 401, MCP metadata, managed login's authorize page); GETs only, no credentials; `fetch` is injectable |
+| `run.ts` | runs them against `JD_SITE_URL`, one line per check, non-zero exit on any failure (`pnpm --filter @jobdeputy/smoke-tests smoke`; Deploy dev runs it after the deploy) |
 
 ## tests/integration/src and scripts
 

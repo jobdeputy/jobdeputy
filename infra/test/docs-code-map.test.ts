@@ -8,7 +8,14 @@ import { REPO_ROOT } from '../lib/constructs/node-function.js';
  * in it: by file name, by name in backticks (`queue-worker`), or through a pattern such
  * as `shared/src/*.ts`.
  */
-const ROOTS = ['apps', 'packages', 'infra/lib', 'infra/bin', 'tests/integration/src'];
+const ROOTS = [
+  'apps',
+  'packages',
+  'infra/lib',
+  'infra/bin',
+  'tests/integration/src',
+  'tests/smoke/src',
+];
 
 function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
