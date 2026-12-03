@@ -176,7 +176,7 @@ describe('GrantRepository (#236)', () => {
     await repo.changeScopes(
       USER,
       'claude',
-      { scopes: ['jobs:read'], catalogVersion: 2, expectedVersion: 4 },
+      { scopes: ['jobs:read'], catalogVersion: 2, grantId: GRANT, expectedVersion: 4 },
       audit('grant.scopes_changed'),
     );
     const [update, entry] = cmd().input.TransactItems;
@@ -184,10 +184,12 @@ describe('GrantRepository (#236)', () => {
       Key: { userId: USER, sk: 'GRANT#claude' },
       UpdateExpression:
         'SET scopes = :scopes, catalogVersion = :catalog, version = version + :one, updatedAt = :now',
-      ConditionExpression: '#status = :active AND version = :expected AND lastUsedOn >= :cutoff',
+      ConditionExpression:
+        '#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff',
     });
     expect(update.Update.ExpressionAttributeValues).toMatchObject({
       ':scopes': new Set(['jobs:read']),
+      ':grantId': GRANT,
       ':expected': 4,
       ':cutoff': '2026-09-04',
     });
@@ -202,7 +204,7 @@ describe('GrantRepository (#236)', () => {
       repo.changeScopes(
         USER,
         'claude',
-        { scopes: ['jobs:read'], catalogVersion: 1, expectedVersion: 1 },
+        { scopes: ['jobs:read'], catalogVersion: 1, grantId: GRANT, expectedVersion: 1 },
         audit('grant.scopes_changed'),
       ),
     ).rejects.toBeInstanceOf(GrantChangedError);

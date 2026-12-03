@@ -229,7 +229,13 @@ export class GrantRepository {
   async changeScopes(
     userId: string,
     platform: string,
-    change: { scopes: readonly string[]; catalogVersion: number; expectedVersion: number },
+    change: {
+      scopes: readonly string[];
+      catalogVersion: number;
+      /** The grant the person saw: a reconnect makes a new one at version 1 again. */
+      grantId: string;
+      expectedVersion: number;
+    },
     audit: AuditWrite,
   ): Promise<void> {
     if (change.scopes.length === 0) throw new RangeError('A grant needs at least one scope');
@@ -244,7 +250,7 @@ export class GrantRepository {
               UpdateExpression:
                 'SET scopes = :scopes, catalogVersion = :catalog, version = version + :one, updatedAt = :now',
               ConditionExpression:
-                '#status = :active AND version = :expected AND lastUsedOn >= :cutoff',
+                '#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff',
               ExpressionAttributeNames: { '#status': 'status' },
               ExpressionAttributeValues: {
                 ':scopes': new Set(change.scopes),
@@ -252,6 +258,7 @@ export class GrantRepository {
                 ':one': 1,
                 ':now': at.toISOString(),
                 ':active': 'active',
+                ':grantId': change.grantId,
                 ':expected': change.expectedVersion,
                 ':cutoff': grantCutoff(at),
               },
