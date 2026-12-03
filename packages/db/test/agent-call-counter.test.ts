@@ -1,7 +1,13 @@
 import { ConditionalCheckFailedException } from '@aws-sdk/client-dynamodb';
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
-import { agentDaySk, agentMinuteSk, countAgentCall } from '../src/agent-call-counter.js';
+import {
+  agentDaySk,
+  agentMinuteSk,
+  agentReadSk,
+  countAgentCall,
+  noteAgentRead,
+} from '../src/agent-call-counter.js';
 
 // biome-ignore lint/suspicious/noExplicitAny: commands are inspected as plain objects.
 type Cmd = { input: any };
@@ -74,5 +80,66 @@ describe('countAgentCall (#241)', () => {
         limits: LIMITS,
       }),
     ).rejects.toThrow('throttled');
+  });
+});
+
+describe('noteAgentRead (#274)', () => {
+  const AUDIT = {
+    table: 'Audit',
+    entry: {
+      auditId: 'A1',
+      name: 'agent.read',
+      entity: { type: 'grant', id: 'claude' },
+      actor: 'user' as const,
+      summary: 'Claude read your profile today',
+      detail: { client: 'mcp', platform: 'claude', grantId: 'g1', kind: 'profile' },
+    },
+  };
+  const cancelled = (codes: string[]) =>
+    Object.assign(new Error('cancelled'), {
+      name: 'TransactionCanceledException',
+      CancellationReasons: codes.map((Code) => ({ Code })),
+    });
+  const note = (send: ReturnType<typeof vi.fn>) =>
+    noteAgentRead({ send } as unknown as DynamoDBDocumentClient, 'Usage', {
+      userId: 'u1',
+      grantId: 'g1',
+      kind: 'profile',
+      at: AT,
+      audit: AUDIT,
+    });
+
+  it('the day’s first read: its mark and its audit entry, in one transaction', async () => {
+    const send = vi.fn(async (_cmd: Cmd) => ({}));
+    expect(await note(send)).toBe(true);
+    expect(agentReadSk('g1', AT, 'documents')).toBe('GRANT#g1#READ#2026-12-03#documents');
+    const sent = send.mock.calls[0] as unknown as [Cmd];
+    const [mark, entry] = sent[0].input.TransactItems;
+    expect(mark.Put).toEqual({
+      TableName: 'Usage',
+      Item: {
+        userId: 'u1',
+        sk: 'GRANT#g1#READ#2026-12-03#profile',
+        type: 'agent_read',
+        ttl: Math.floor(AT.getTime() / 1000) + 7 * 86_400,
+      },
+      ConditionExpression: 'attribute_not_exists(userId)',
+    });
+    expect(entry.Put).toMatchObject({
+      TableName: 'Audit',
+      Item: { userId: 'u1', auditId: 'A1', name: 'agent.read', type: 'audit' },
+    });
+  });
+
+  it('a later read that day writes nothing; any other failure is thrown', async () => {
+    expect(
+      await note(vi.fn(async () => Promise.reject(cancelled(['ConditionalCheckFailed', 'None'])))),
+    ).toBe(false);
+    await expect(
+      note(vi.fn(async () => Promise.reject(cancelled(['None', 'ConditionalCheckFailed'])))),
+    ).rejects.toThrow('cancelled');
+    await expect(note(vi.fn(async () => Promise.reject(new Error('throttled'))))).rejects.toThrow(
+      'throttled',
+    );
   });
 });

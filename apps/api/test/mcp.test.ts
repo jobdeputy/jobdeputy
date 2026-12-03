@@ -4,7 +4,14 @@ import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import type { Decision } from '../src/authorize.js';
-import { isTokenFault, limitSeconds, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
+import {
+  agentReadAudit,
+  isTokenFault,
+  limitSeconds,
+  type McpDeps,
+  refusedToolCall,
+  route,
+} from '../src/mcp.js';
 import { overview, pageUrl } from '../src/mcp-overview.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
@@ -973,6 +980,93 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
     return { d, authorize };
   }
+
+  describe('agent reads in the audit log, once a day (#274)', () => {
+    const noting = (outcome: boolean | Error = true) => {
+      const { d } = gated(allowed);
+      const noteRead = vi.fn(async () => {
+        if (outcome instanceof Error) throw outcome;
+        return outcome;
+      });
+      d.grants = { ...(d.grants as NonNullable<McpDeps['grants']>), noteRead };
+      return { d, noteRead };
+    };
+
+    it('notes a profile read and a documents read, by kind, after the answer', async () => {
+      const { d, noteRead } = noting();
+      const profile = await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(profile.body.result.isError).toBeFalsy();
+      expect(noteRead).toHaveBeenLastCalledWith(
+        'user-1',
+        expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+        'profile',
+      );
+      await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
+      expect(noteRead).toHaveBeenLastCalledWith('user-1', expect.anything(), 'documents');
+    });
+
+    it('notes nothing for other reads, or for a read that failed', async () => {
+      const { d, noteRead } = noting();
+      await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+      expect(noteRead).not.toHaveBeenCalled();
+      const failing: McpDeps = {
+        ...d,
+        profile: async () => ({
+          statusCode: 404,
+          headers: { 'content-type': 'application/problem+json' },
+          body: JSON.stringify({ code: 'profile_not_found', title: 'No profile yet' }),
+        }),
+      };
+      const { body } = await rpc(failing, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(body.result.isError).toBe(true);
+      expect(noteRead).not.toHaveBeenCalled();
+    });
+
+    it('notes a grant’s kind once per container per day: later reads skip the write', async () => {
+      const { d, noteRead } = noting();
+      const once = { ...allowed, grant: { ...allowed.grant, grantId: 'G-once' } };
+      d.grants = {
+        ...(d.grants as NonNullable<McpDeps['grants']>),
+        authorize: vi.fn(async () => once),
+      };
+      await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(noteRead).toHaveBeenCalledTimes(1);
+      await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
+      expect(noteRead).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers all the same when the note can’t be written, and tries again next read', async () => {
+      const { d, noteRead } = noting(new Error('throttled'));
+      const failing = { ...allowed, grant: { ...allowed.grant, grantId: 'G-fail' } };
+      d.grants = {
+        ...(d.grants as NonNullable<McpDeps['grants']>),
+        authorize: vi.fn(async () => failing),
+      };
+      const { body } = await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(body.result.isError).toBeFalsy();
+      await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(noteRead).toHaveBeenCalledTimes(2);
+    });
+
+    it('builds the day’s entry: who read what kind, never what it read', () => {
+      const write = agentReadAudit(
+        'Audit',
+        { grantId: 'G1', platform: 'claude-code' },
+        'documents',
+      );
+      expect(write).toMatchObject({
+        table: 'Audit',
+        entry: {
+          name: 'agent.read',
+          entity: { type: 'grant', id: 'claude-code' },
+          actor: 'user',
+          summary: 'Claude Code read your documents today',
+          detail: { client: 'mcp', platform: 'claude-code', grantId: 'G1', kind: 'documents' },
+        },
+      });
+    });
+  });
 
   describe('per-grant call limits (#241)', () => {
     const counted = (result: import('@jobdeputy/db').CallCount | Error) => {
