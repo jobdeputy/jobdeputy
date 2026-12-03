@@ -2,7 +2,9 @@ import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AgentDayLimitError,
   type GeneratedDocument,
+  GrantGuardError,
   runLock,
   TailoringAllowanceError,
   TailoringBusyError,
@@ -118,6 +120,90 @@ describe('TailoringRepository.request', () => {
       }),
     ).rejects.toThrow('An edit needs its cap');
     expect(uncapped.send).not.toHaveBeenCalled();
+  });
+
+  describe('an assistant’s draft (#273)', () => {
+    const GUARD = {
+      ConditionCheck: {
+        TableName: 'grants',
+        Key: { userId: USER, sk: 'GRANT#claude' },
+        ConditionExpression: 'version = :v',
+        ExpressionAttributeValues: { ':v': 3 },
+      },
+    };
+    const start = {
+      agent: { grantId: 'G1', platform: 'claude' },
+      draftResume: { contact: { name: 'Sam' } } as never,
+      baseETag: 'e1',
+      baseAt: '2026-11-20T00:00:00.000Z',
+    };
+    const draft = (
+      repo: TailoringRepository,
+      limits: typeof LIMITS & { editsPerMonth?: number } = { ...LIMITS, editsPerMonth: 100 },
+    ) =>
+      repo.request({ ...ask, aiSource: 'none', platformRun: false }, AUDIT, limits, start, {
+        perDay: 30,
+        guard: GUARD,
+      });
+
+    it('counts it with the edits and the grant’s drafts, the guard last, in one transaction', async () => {
+      const { repo, send } = setup();
+      const doc = await draft(repo);
+      expect(doc.tailoring).toEqual({ calls: 0, attempts: 0, ...start });
+      const items = send.mock.calls[0]?.[0].input.TransactItems;
+      expect(items).toHaveLength(6);
+      expect(items[0].Put.Item.tailoring.agent).toEqual({ grantId: 'G1', platform: 'claude' });
+      // Within the attributes the MCP server's role may put.
+      expect(
+        Object.keys(items[0].Put.Item).every((k) =>
+          (TAILORING_REQUEST_ATTRIBUTES as readonly string[]).includes(k),
+        ),
+      ).toBe(true);
+      expect(items[2].Update.UpdateExpression).toContain('ADD tailoringEditIds :id');
+      expect(items[2].Update.UpdateExpression).not.toContain('tailoringRunIds');
+      expect(items[4].Update).toMatchObject({
+        Key: { userId: USER, sk: 'GRANT#G1#DRAFTS#2026-11-22' },
+        ConditionExpression: 'attribute_not_exists(drafts) OR drafts <= :room',
+      });
+      expect(items[4].Update.ExpressionAttributeValues[':room']).toBe(29);
+      expect(items[5]).toEqual(GUARD);
+    });
+
+    it('the day’s limit, the month’s edits and a changed grant each refuse it', async () => {
+      const day = setup(() => {
+        throw cancelled('None', 'None', 'None', 'None', 'ConditionalCheckFailed', 'None');
+      });
+      await expect(draft(day.repo)).rejects.toThrow(AgentDayLimitError);
+      const month = setup(() => {
+        throw cancelled('None', 'None', 'ConditionalCheckFailed', 'None', 'None', 'None');
+      });
+      await expect(draft(month.repo)).rejects.toThrow(TailoringAllowanceError);
+      const revoked = setup(() => {
+        throw cancelled(
+          'None',
+          'None',
+          'None',
+          'None',
+          'ConditionalCheckFailed',
+          'ConditionalCheckFailed',
+        );
+      });
+      await expect(draft(revoked.repo)).rejects.toThrow(GrantGuardError);
+    });
+
+    it('never without its cap, its grant’s count and guard', async () => {
+      const { repo, send } = setup();
+      await expect(draft(repo, LIMITS)).rejects.toThrow('An edit needs its cap');
+      await expect(
+        repo.request(
+          { ...ask, aiSource: 'none', platformRun: false },
+          AUDIT,
+          { ...LIMITS, editsPerMonth: 100 },
+          start,
+        ),
+      ).rejects.toThrow('needs its grant');
+      expect(send).not.toHaveBeenCalled();
+    });
   });
 
   it('puts a company’s version with the attributes the MCP server’s role allows (#122)', async () => {

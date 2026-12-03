@@ -36,7 +36,7 @@ export const SCOPE_LABELS: Record<AgentScope, string> = {
   'search:run': 'Run new job searches',
   'ratings:write': 'Rate jobs for me',
   'documents:read': 'See my résumés and tailored versions',
-  'drafts:write': 'Save answer drafts',
+  'drafts:write': 'Save answer and résumé drafts',
   'skills:write': 'Add skills to my profile',
   'applications:read': 'See my applications',
   'applications:write': 'Record and update my applications',
@@ -120,8 +120,9 @@ export type GrantAction = { scope: AgentScope | null } | { person: true };
 
 /**
  * Every MCP tool's action. A guard test fails when a tool is missing. No tool uses AI (#240):
- * the platform's model and the person's own key are never an agent's; tailoring is the person's,
- * in the app.
+ * the platform's model and the person's own key are never an agent's; tailoring with them is the
+ * person's, in the app. An assistant's own résumé draft (save_drafts, #273) is checked and
+ * rendered with no model call.
  */
 export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_overview: { scope: 'profile:read' },
@@ -138,6 +139,7 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   record_application: { scope: 'applications:write' },
   application_packet: { scope: 'applications:write' },
   save_answers: { scope: 'drafts:write' },
+  save_drafts: { scope: 'drafts:write' },
   save_ratings: { scope: 'ratings:write' },
   save_skills: { scope: 'skills:write' },
   get_ai_key_link: { scope: null },

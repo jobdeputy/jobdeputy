@@ -50,6 +50,14 @@ personal data.
   replace or erase one (self-ID, the applicant answers and the deletion marker stay out of
   reach). It can't start an account deletion: that needs `status` `queued` on a `DELETION` item,
   and `status` is never one of the attributes. The infra test pins it.
+- **The MCP server may put a queued tailored version** (#273, `save_drafts`). IAM limits the put
+  to a queued version's own attributes (`TAILORING_REQUEST_ATTRIBUTES`, so never an upload's text
+  or default flag) but can't pin their values: the code sets `aiSource` `none` and
+  `tailoring.agent`, so the worker only scores and renders it (no model call). A bug that put
+  another `aiSource` would start a run the person's free runs or key pay for (still one company's
+  lock at a time, and the platform's spend caps); the transaction's `attribute_not_exists`
+  stops a put from replacing an item. The draft itself is checked by `checkTailored` before it
+  is saved, as our own runs are. The infra test pins the put's attributes.
 
 ## Open
 

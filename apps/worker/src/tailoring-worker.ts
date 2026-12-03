@@ -40,7 +40,7 @@ import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
 import { writeAnswers } from './tailoring/answers.js';
-import { renderEdit } from './tailoring/edit.js';
+import { isWrittenDraft, renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
 import { renderLetterDocx, renderResumeDocx } from './tailoring/render-docx.js';
 import { renderLetterPdf, renderResumePdf } from './tailoring/render-pdf.js';
@@ -193,8 +193,9 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
       ...(doc.tailoring.baseAt !== undefined ? { baseAt: doc.tailoring.baseAt } : {}),
     });
   }
-  // #124: a version the user edited: scored and rendered with no model call.
-  if (doc.tailoring.edit) return renderEdit(run, deps, render);
+  // #124: a version the user edited, #273: or an assistant drafted: scored and rendered with no
+  // model call.
+  if (isWrittenDraft(doc.tailoring)) return renderEdit(run, deps, render);
   if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
 
   const base = usableBase(await deps.documents.get(userId, doc.baseDocumentId));
@@ -316,12 +317,14 @@ async function render(
       fileName: versionFileName(resume.contact.name, company),
       tailoring: draft,
     },
-    doc.tailoring.edit
-      ? `Edited résumé ready for ${company}`
-      : `Tailored résumé ready for ${company}`,
+    doc.tailoring.agent
+      ? `Drafted résumé ready for ${company}`
+      : doc.tailoring.edit
+        ? `Edited résumé ready for ${company}`
+        : `Tailored résumé ready for ${company}`,
     // #165: how often a posting gives nothing to score, measured: tailored runs scored by
     // today's code only (an edit's job may be unscored because its keywords changed since).
-    doc.tailoring.edit || draft.scoreVersion !== MATCH_SCORE_VERSION
+    isWrittenDraft(doc.tailoring) || draft.scoreVersion !== MATCH_SCORE_VERSION
       ? {}
       : { jobsUnscored: (draft.scores ?? []).filter((s) => s.tailored === null).length },
   );

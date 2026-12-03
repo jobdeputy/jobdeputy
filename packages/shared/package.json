@@ -26,6 +26,7 @@
     "./questions": "./src/questions.ts",
     "./reports": "./src/reports.ts",
     "./resume": "./src/resume.ts",
+    "./resume-checks": "./src/resume-checks.ts",
     "./tailoring": "./src/tailoring.ts",
     "./text": "./src/text.ts"
   },

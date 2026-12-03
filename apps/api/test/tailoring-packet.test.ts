@@ -149,10 +149,27 @@ describe('tailoringPacket (#273)', () => {
     expect(packet.missingScopes).toBeUndefined();
   });
 
-  it('says the keyword cap the checks use, and names no tool that doesn’t exist', () => {
+  it('says the keyword cap the checks use, the digits in names they allow, and the tool that saves', () => {
     const text = [...TAILORING_GUIDELINES.rules, TAILORING_GUIDELINES.draft].join('\n');
     expect(text).toContain(`at most ${KEYWORD_REPEAT_CAP} times`);
-    expect(text).not.toMatch(/save_drafts|call /);
+    // checkTailored's numbers: digits right after a letter are part of a name.
+    expect(text).toMatch(/EC2, S3, K8s/);
+    expect(TAILORING_GUIDELINES.draft).toContain('save_drafts');
+    expect(text).not.toMatch(/cannot save/);
+  });
+
+  it('reads the profile only once the packet is given', async () => {
+    const noResume = deps({ documents: { list: vi.fn(async () => []) } });
+    expect((await tailoringPacket('u1', COMPANY, noResume, 'req-1')).statusCode).toBe(422);
+    const noJobs = deps();
+    expect((await tailoringPacket('u1', 'lever:none', noJobs, 'req-1')).statusCode).toBe(404);
+    const unstructured = deps({
+      documents: { list: vi.fn(async () => [resume({ structured: undefined })]) },
+    });
+    expect((await tailoringPacket('u1', COMPANY, unstructured, 'req-1')).statusCode).toBe(409);
+    for (const d of [noResume, noJobs, unstructured]) {
+      expect(d.profiles.get).not.toHaveBeenCalled();
+    }
   });
 
   it('gives null keywords for a posting not read for keywords, changed since, or read by an older prompt', async () => {
@@ -247,11 +264,11 @@ describe('tailoringPacket (#273)', () => {
       other.shown.get,
       other.jobs.getSummaries,
       other.companyJobsLimit,
-      other.profiles.get,
     ]) {
       expect(vi.mocked(fn).mock.calls.length).toBeGreaterThan(0);
       for (const call of vi.mocked(fn).mock.calls) expect(call[0]).toBe('u2');
     }
     expect(res.body).not.toContain('Engineer');
+    expect(other.profiles.get).not.toHaveBeenCalled();
   });
 });

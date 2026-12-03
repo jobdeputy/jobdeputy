@@ -46,6 +46,16 @@ export interface EditDraft {
 
 /** The prompt version an edited draft records: the user wrote it, not a prompt. */
 export const EDIT_PROMPT_VERSION = 'user-edit';
+/** #273: the prompt version an assistant's draft records (save_drafts): no prompt of ours. */
+export const AGENT_DRAFT_PROMPT_VERSION = 'agent-draft';
+
+/**
+ * A version whose résumé was written on the request, not by our model: the user's edit (#124)
+ * or an assistant's draft (#273). Scored and rendered with no model call (`renderEdit`).
+ */
+export function isWrittenDraft(tailoring: { edit?: unknown; agent?: unknown }): boolean {
+  return tailoring.edit !== undefined || tailoring.agent !== undefined;
+}
 
 /**
  * #124: a version the user edited (`tailoring.edit`): its résumé (set on the request) scored
@@ -53,7 +63,8 @@ export const EDIT_PROMPT_VERSION = 'user-edit';
  * against the same keywords, from the version's own base file), then kept and rendered as a
  * draft is: every open job then uses the edit (its match and materials, before the run ends).
  * A job whose keywords are not cached gets no score for it; with no open job left, the edit is
- * rendered unscored, never lost.
+ * rendered unscored, never lost. #273: an assistant's draft (`tailoring.agent`, checked by the
+ * API's `checkTailored` before it was saved) takes the same path.
  */
 export async function renderEdit(
   run: Run,
@@ -69,7 +80,7 @@ export async function renderEdit(
   const { doc } = run;
   const { userId, documentId } = doc;
   const edited = structuredResume.safeParse(doc.tailoring.draftResume);
-  if (!edited.success || !doc.tailoring.edit) return fail(run, deps, 'stopped');
+  if (!edited.success || !isWrittenDraft(doc.tailoring)) return fail(run, deps, 'stopped');
   const order = new Map(doc.jobIds.map((id, i) => [id, i]));
   const jobs = (await deps.jobs.getMany(userId, doc.jobIds))
     .filter((j) => j.closedAt === undefined && !isHidden(j))
@@ -103,7 +114,7 @@ export async function renderEdit(
   const draft: EditDraft = {
     result: scored.status,
     scores: scored.scores.map(({ id, ...score }) => ({ jobId: id, ...score })),
-    promptVersion: EDIT_PROMPT_VERSION,
+    promptVersion: doc.tailoring.agent ? AGENT_DRAFT_PROMPT_VERSION : EDIT_PROMPT_VERSION,
     scoreVersion: MATCH_SCORE_VERSION,
     ...(doc.tailoring.baseETag !== undefined ? { baseETag: doc.tailoring.baseETag } : {}),
   };

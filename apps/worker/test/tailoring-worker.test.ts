@@ -936,6 +936,52 @@ describe('tailoring worker: an edited version (#124)', () => {
     expect(ctx.runs.saveMatches).toHaveBeenCalledWith(USER, DOC, [], MATCH_SCORE_VERSION);
   });
 
+  it('an assistant’s draft (#273) takes the same path: cached keywords, rendered, no model call', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached() })]) } },
+      version({
+        status: 'queued',
+        aiSource: 'none',
+        platformRun: false,
+        tailoring: {
+          calls: 0,
+          attempts: 0,
+          agent: { grantId: 'G1', platform: 'claude' },
+          draftResume: edited as never,
+          baseETag: 'etag-1',
+          baseAt: NOW.toISOString(),
+        },
+      }),
+    );
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), ctx.deps)).toBe('ready');
+      // Not a posting with nothing to score (#165): never counted, as an edit isn't.
+      const ended = info.mock.calls.find(([message]) => message === 'Run ended');
+      expect(ended?.[1]).not.toHaveProperty('jobsUnscored');
+    } finally {
+      info.mockRestore();
+    }
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+    const [, , draft, resume] = ctx.runs.saveDraft.mock.calls[0] as unknown as [
+      string,
+      string,
+      { scores: { jobId: string; missingUnproven: string[] }[]; promptVersion: string },
+      unknown,
+    ];
+    expect(resume).toEqual(edited);
+    expect(draft.promptVersion).toBe('agent-draft');
+    expect(draft.scores).toEqual([
+      expect.objectContaining({ jobId: 'job-1', missingUnproven: ['Kubernetes'] }),
+    ]);
+    expect(ctx.deps.render.pdf).toHaveBeenCalledWith(
+      expect.objectContaining({ contact: expect.objectContaining({ name: 'Sam Edited' }) }),
+    );
+    expect(finished(ctx.runs).outcome).toMatchObject({ status: 'ready' });
+    expect(finished(ctx.runs).audit.entry.summary).toBe('Drafted résumé ready for Example Test Co');
+  });
+
   it('an edit that no longer reads ends stopped, with no model call', async () => {
     const ctx = setup(
       {},

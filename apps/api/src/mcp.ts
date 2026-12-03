@@ -36,6 +36,7 @@ import {
   SKILL_MAX,
   setRequestKeys,
   type Tier,
+  tailoredParts,
   tailoringId as tailoringIdSchema,
   tailoringsQuery,
 } from '@jobdeputy/shared';
@@ -95,6 +96,7 @@ import { type OverviewReads, overview, type Page, pageUrl, searchView } from './
 import * as profile from './profile.js';
 import { addAnswers } from './questions.js';
 import * as tailoring from './tailoring.js';
+import { type ResumeDraftInput, saveResumeDraft } from './tailoring-drafts.js';
 import { tailoringPacket } from './tailoring-packet.js';
 
 const logger = createLogger('api-mcp');
@@ -271,6 +273,18 @@ export interface McpDeps {
     platform?: string,
   ) => Promise<HttpResponse>;
   /**
+   * #273: an assistant's tailored résumé for a company (`saveResumeDraft`): checked as our own
+   * runs are, then a new version (the company's lock, the edits' monthly cap, the grant's
+   * `drafts` day count and the audit entry with its guard, in one transaction) that the worker
+   * scores and renders with no model call.
+   */
+  saveResumeDraft?: (
+    userId: string,
+    input: ResumeDraftInput,
+    requestId: string,
+    agent: AgentWrite,
+  ) => Promise<HttpResponse>;
+  /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
    * tier's limits, the audit naming the client `mcp`. #240: always `aiSource: 'none'` (keyword
    * matching only): an agent never uses the platform's AI or the person's own key.
@@ -331,7 +345,7 @@ const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app; get_tailoring_packet gives what drafting one for a company yourself needs, and its rules. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. The person tailors a résumé in the app, or you draft one for a company: get_tailoring_packet gives the jobs, the résumé and the rules; write the draft and show it to the person; save_drafts checks it by the same rules and saves it as a new version, which get_tailoring then shows once ready, and the person reviews it in JobDeputy. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
   (pageUrl(site, 'ai')
@@ -957,6 +971,57 @@ function toolsFor(
             caller
               ? readPacket(caller.userId, companyKey, requestId, granted, agent?.platform)
               : problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          'matches',
+        );
+      },
+    );
+  }
+  if (deps.saveResumeDraft) {
+    const saveDraft = deps.saveResumeDraft;
+    register(
+      'save_drafts',
+      {
+        title: 'Save a tailored résumé draft',
+        description: `Saves the résumé you tailored for one company from get_tailoring_packet, after the person has seen it, as a new tailored version in JobDeputy, which renders it as PDF and DOCX and scores it against the company's jobs (no AI of JobDeputy's). Send the packet's companyKey and resume.savedAt, and the draft's parts in the shape the packet's guidelines give (summary, skills, and experience and project bullets by entry id; everything else stays the résumé's). The draft is checked at once by the same rules as JobDeputy's own (the packet's guidelines): one that breaks any is refused with each issue listed and nothing saved, so fix them and send it again. A résumé changed since the packet is refused with structured_changed: get the packet again. Answers the new version's documentId, queued: call get_tailoring with it until it is ready, then give the person its links; they review it in JobDeputy. Each connection may save up to ${AGENT_DRAFTS_PER_DAY} drafts a day, together with save_answers' answers (some apps fewer); past that the call answers limit_reached.`,
+        inputSchema: {
+          companyKey: tailoringsQuery.shape.companyKey.describe(
+            'The company, as get_tailoring_packet gives it (its companyKey).',
+          ),
+          savedAt: z
+            .string()
+            .datetime()
+            .describe('The packet’s resume.savedAt: the résumé the draft was written from.'),
+          ...tailoredParts.shape,
+        },
+        // A new version each time (and counted): never idempotent.
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async (input) => {
+        const caller = callerFromEvent(apiEvent('POST /me/tailorings', asMcp, requestId));
+        if (!caller) {
+          return answer('save_drafts', 'save_drafts', async () =>
+            problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          );
+        }
+        return answer(
+          'save_drafts',
+          'save_drafts',
+          async (agent) => {
+            // Counted per grant: none without one.
+            if (!agent) {
+              return problem(409, 'Connect first', {
+                detail: 'Drafts are saved for a connected assistant only.',
+                code: 'grant-needed',
+                requestId,
+              });
+            }
+            return saveDraft(caller.userId, input, requestId, agent);
+          },
           'matches',
         );
       },
@@ -1759,6 +1824,29 @@ function defaultDeps(): McpDeps {
         requestId,
         scopes,
         platform,
+      ),
+    // #273: an assistant's résumé draft, checked, then a version the worker renders.
+    saveResumeDraft: (userId, input, requestId, agent) =>
+      saveResumeDraft(
+        userId,
+        input,
+        {
+          documents: documentsDeps.repo,
+          readJson: documentsDeps.readJson,
+          shown: tailoringDeps.shown,
+          companyJobsLimit: tailoringDeps.companyJobsLimit,
+          jobs: jobsDeps.repo,
+          profiles: profileDeps.profiles,
+          runs: tailoringDeps.runs,
+          perDay: profile.agentDraftsPerDay,
+          isBeingDeleted: tailoringDeps.isBeingDeleted,
+          audit: tailoringDeps.audit,
+          newId: tailoringDeps.newId,
+          now: tailoringDeps.now,
+          ...(SITE_URL ? { site: SITE_URL } : {}),
+        },
+        requestId,
+        agent,
       ),
     setStage: (userId, jobId, change, requestId, agent, appliedPacket) =>
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent, appliedPacket),

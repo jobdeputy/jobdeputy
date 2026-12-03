@@ -10,10 +10,12 @@ import {
   utcMonth,
 } from '@jobdeputy/shared';
 import { decodeTime } from 'ulid';
+import { agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AiUsageRecord, aiUsageUpdate } from './ai-usage-repository.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt, isConditionFailure } from './client.js';
 import type { PlatformRun } from './crawl-repository.js';
+import { type GrantGuardItem, isGuardFailure, withGrantGuard } from './grant-repository.js';
 import { transactWrite } from './transact.js';
 
 /**
@@ -110,6 +112,12 @@ export interface TailoringRun {
    * (`draftResume`, set on the request), scored and rendered with no model call.
    */
   edit?: { fromDocumentId: string };
+  /**
+   * #273 (save_drafts): a version an assistant drafted from the base résumé's structured copy
+   * (its `draftResume`, checked by `checkTailored` and set on the request), by which grant:
+   * scored and rendered with no model call, as an edit is.
+   */
+  agent?: { grantId: string; platform: string };
   /**
    * #124: when the base content this version came from was read: an edit carries its source's
    * (else the version's own `createdAt`), so a base edit after it is seen (`madeFromCurrentBase`).
@@ -219,6 +227,8 @@ export const LETTER_LOCK_TTL_SECONDS = 24 * 60 * 60;
 const DOC_ITEM = 0;
 const MONTH_ITEM = 2;
 const LOCK_ITEM = 3;
+/** #273: an assistant's draft's day count (`drafts`), right after the lock. */
+const DAY_ITEM = 4;
 
 /**
  * #125: whether a list keeps versions being pruned (`pruningAt`: their files may be gone).
@@ -251,8 +261,16 @@ export class TailoringRepository {
     audit: AuditWrite,
     /** `editsPerMonth` (#124): an edit's own monthly cap (`tailoringEditIds`), never a free run. */
     limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
-    /** #124: an edit's start: what it was edited from, its résumé, and the base's ETag. */
-    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
+    /**
+     * #124: an edit's start: what it was edited from, its résumé, and the base's ETag. #273: an
+     * assistant's draft (`agent`) starts the same way, counted as an edit.
+     */
+    start: Pick<TailoringRun, 'edit' | 'agent' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
+    /**
+     * #273: an assistant's draft (`start.agent`): one more in the grant's `drafts` day count
+     * (within `perDay`), and the grant's guard, last in the same transaction.
+     */
+    grant?: { perDay: number; guard: GrantGuardItem },
   ): Promise<GeneratedDocument> {
     const at = this.now();
     const now = at.toISOString();
@@ -269,11 +287,15 @@ export class TailoringRepository {
     const { userId, documentId } = doc;
     const lock = runLock(doc);
     // #124: an edit counts toward its own monthly cap, never the free runs; never uncapped.
-    const edits = start.edit !== undefined;
+    // #273: so does an assistant's draft (no model call either: a rendered version).
+    const edits = start.edit !== undefined || start.agent !== undefined;
     if (edits && limits.editsPerMonth === undefined) throw new Error('An edit needs its cap');
+    if ((start.agent === undefined) !== (grant === undefined)) {
+      throw new Error("An assistant's draft needs its grant's count and guard");
+    }
     try {
-      await transactWrite(this.client, {
-        TransactItems: [
+      await withGrantGuard(
+        [
           {
             Put: {
               TableName: this.tables.documents,
@@ -330,11 +352,29 @@ export class TailoringRepository {
               },
             },
           },
+          ...(start.agent && grant
+            ? [
+                agentDayCount(
+                  this.tables.usage,
+                  userId,
+                  start.agent.grantId,
+                  'drafts',
+                  1,
+                  grant.perDay,
+                  at,
+                ),
+              ]
+            : []),
         ],
-      });
+        grant?.guard,
+        (all) => transactWrite(this.client, { TransactItems: all }),
+      );
       return item;
     } catch (error) {
+      // The grant changed (revoked, a scope taken away): nothing was written.
+      if (isGuardFailure(error)) throw error;
       if (cancelledAt(error, MONTH_ITEM)) throw new TailoringAllowanceError();
+      if (cancelledAt(error, DAY_ITEM)) throw agentDayLimitError('drafts', at);
       if (cancelledAt(error, LOCK_ITEM)) {
         const active = await this.lock(userId, lock);
         throw new TailoringBusyError(active ?? '');

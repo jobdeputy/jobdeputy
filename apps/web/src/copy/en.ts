@@ -1197,7 +1197,7 @@ export const en = {
     'search:run': 'Run new job searches',
     'ratings:write': 'Rate jobs for you',
     'documents:read': 'See your résumés and tailored versions',
-    'drafts:write': 'Save answer drafts',
+    'drafts:write': 'Save answer and résumé drafts',
     'skills:write': 'Add skills to your profile',
     'applications:read': 'See your applications',
     'applications:write': 'Record and update your applications',

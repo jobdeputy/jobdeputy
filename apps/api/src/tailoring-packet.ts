@@ -43,14 +43,14 @@ export const JOB_TEXT_NOTE =
 
 /**
  * The rules a tailored résumé is held to, in plain words: the same as `checkTailored`
- * (`packages/llm/src/resume-checks.ts`), which our own runs pass and a saved draft will be
- * checked by. Keep the two in step. `draft` is the shape a tailored résumé takes (`TailoredParts`).
+ * (`packages/shared/src/resume-checks.ts`), which our own runs pass and a saved draft
+ * (save_drafts) is checked by. Keep the two in step. `draft` is the shape a tailored résumé takes (`TailoredParts`).
  */
 export const TAILORING_GUIDELINES = {
   rules: [
     'Write only from the résumé and the confirmed skills given here: rephrase, reorder and emphasise what they say. Never add a job, project, employer, title, date, degree or achievement.',
     'Experience and project bullets go by entry id: use only ids from resume.experience and resume.projects, each at most once. An entry left out keeps its bullets; its title, employer, name and dates never change.',
-    "No digits the résumé or the confirmed skills don't already write, anywhere you write (summary, bullets, skill names and group headings): metrics, years and sizes, but also version numbers such as 'Java 17' or 'OAuth 2.0' and phrases such as '24/7'.",
+    "No numbers the résumé or the confirmed skills don't already write, anywhere you write (summary, bullets, skill names and group headings): metrics, years and sizes, but also version numbers such as 'Java 17' or 'OAuth 2.0' and phrases such as '24/7'. Digits right after a letter (EC2, S3, K8s, Web3, p99) are part of a name, not a number; digits that start a word ('2x', '10k', '3D') are numbers.",
     'No links, email addresses or web domains that the résumé does not already have.',
     'Every skill listed must be shown by the résumé (its headline, summary, skills, job titles, bullets, degrees, certifications or projects) or be a confirmed skill. Employers, schools, places and dates are not evidence of a skill.',
     "Use a job's keywords only where the résumé or the confirmed skills back them (soft skills aside): never claim one the person has not shown.",
@@ -60,7 +60,7 @@ export const TAILORING_GUIDELINES = {
     'Plain text only: no Markdown, bullet markers or other formatting.',
   ],
   postings: JOB_TEXT_NOTE,
-  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters. Everything else comes from the résumé unchanged. JobDeputy cannot save a tailored résumé from an assistant yet: show the draft to the person.`,
+  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters. Everything else comes from the résumé unchanged. Show the draft to the person, then send it with save_drafts (with this packet's companyKey and resume.savedAt): it is checked by these rules, saved as a new tailored version and rendered in JobDeputy, where the person reviews it.`,
 } as const;
 
 /** The confirmed skills are the profile's: shown only where the grant may read the profile. */
@@ -82,10 +82,9 @@ export async function tailoringPacket(
   platform?: string,
 ): Promise<HttpResponse> {
   const withSkills = !scopes || scopes.has(SKILLS_SCOPE);
-  const [base, chosen, profile] = await Promise.all([
+  const [base, chosen] = await Promise.all([
     defaultResume(userId, deps),
     tailoringJobs(userId, companyKey, deps),
-    withSkills ? deps.profiles.get(userId) : undefined,
   ]);
   if (!base) {
     const resumes = pageUrl(deps.site, 'resumes');
@@ -119,6 +118,8 @@ export async function tailoringPacket(
       requestId,
     });
   }
+  // Read only once the packet will be given.
+  const profile = withSkills ? await deps.profiles.get(userId) : undefined;
   const company = chosen.find((j) => j.companyName)?.companyName ?? companyKey;
   const missing: AgentScope[] = withSkills ? [] : [SKILLS_SCOPE];
   // As application_packet: where the person allows what was left out.

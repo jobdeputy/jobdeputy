@@ -116,6 +116,8 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(v.sizeBytes !== undefined ? { sizeBytes: v.sizeBytes } : {}),
     // #124: the user's own edit (no AI wrote it), and of which version.
     ...(v.tailoring.edit ? { editedFrom: v.tailoring.edit.fromDocumentId } : {}),
+    // #273: an assistant's draft (save_drafts): which assistant wrote it (no AI of ours).
+    ...(v.tailoring.agent ? { draftedBy: v.tailoring.agent.platform } : {}),
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
