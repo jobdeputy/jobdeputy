@@ -20,6 +20,8 @@ aws ssm put-parameter --overwrite \
   --profile jobdeputy-dev-iad
 ```
 
+This writes the whole setting: any field left out (`premium`, `costMode`, `lowCost`) goes back to its default, so a paused or low-cost stack would quietly return to normal. Read the current value first (`aws ssm get-parameter --name … --query Parameter.Value --output text`) and change only what you mean to; set the cost mode with `scripts/cost-mode.sh` (see Cost modes below).
+
 - **Rules:** the daily values are whole numbers from 1 to 1000, and the default can't be above the maximum. `maxActive` is 1 to 20 (default 1 if left out; raise it when users need to submit several pages at once). Past it, a submit gets 429 `too-many-active-crawls` with `Retry-After: 30`.
   - An invalid value is ignored: the API uses the built-in defaults (20 and 50) and logs an error (`Invalid crawl limits setting`).
 - **When it takes effect:** within 5 minutes (the API's cache). Nothing needs restarting.
@@ -53,7 +55,7 @@ scripts/cost-mode.sh jobdeputy-dev-iad low-cost --profile jobdeputy-dev-iad
 scripts/cost-mode.sh jobdeputy-dev-iad normal --profile jobdeputy-dev-iad
 ```
 
-A mistake elsewhere in the setting falls back to the defaults but keeps a valid `costMode`, so a typo never lifts a pause. The `lowCost` values can be changed in the setting like any other (each within the same bounds as its normal field). When to switch: the budget alerts in [alarms.md](alarms.md).
+A mistake elsewhere in the setting falls back to the defaults but keeps a valid `costMode`, so a typo never lifts a pause. A failed read of the setting (throttling) uses the built-in defaults, mode `normal`, for that one request only (it isn't cached). The `lowCost` values can be changed in the setting like any other (each within the same bounds as its normal field). When to switch: the budget alerts in [alarms.md](alarms.md).
 
 ## Premium tier (#74)
 

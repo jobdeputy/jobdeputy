@@ -264,6 +264,9 @@ function refusalOf(
         : { words: shared.startFailed };
     case 'cover_letter_busy':
       return { words: text.busy };
+    // #275: the platform paused new AI work.
+    case 'cost-paused':
+      return { words: shared.paused };
     case 'model_needed':
       return { words: text.modelNeeded, link: { label: shared.toAiModel, path: AI_MODEL_PATH } };
     case 'ai-key-not-usable':

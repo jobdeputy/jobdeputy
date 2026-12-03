@@ -156,7 +156,7 @@ Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejecte
    scripts/cost-mode.sh jobdeputy-dev-iad low-cost --profile jobdeputy-dev-iad
    ```
 
-   The alerts lag spend by hours, so this helps but doesn't guarantee staying under $20. While the block is on, the setting can't be read and the app uses its built-in limits ([crawl-limits.md](crawl-limits.md)); agents get `service_paused` either way.
+   The alerts lag spend by hours, so this helps but doesn't guarantee staying under $20. While the block is on, the app is stopped either way (agents get `service_paused`); the maintainer's admin role can still set the mode, so it's in place before the block is lifted ([crawl-limits.md](crawl-limits.md)).
 3. Stop the cause (delete the resource or stack) and fix it in a PR.
 4. **To lift the $20 block** (management account, after the cause is fixed):
 

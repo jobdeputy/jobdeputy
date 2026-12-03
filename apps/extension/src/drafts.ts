@@ -25,6 +25,8 @@ const REFUSALS: Record<string, Extract<DraftsAnswer, { ok: false }>['reason']> =
   model_needed: 'no-model',
   // The AI setting names a key that's gone or doesn't work (the API's code since #197's links).
   'ai-key-not-usable': 'key',
+  // #275: JobDeputy has paused new AI work for a while to keep costs down.
+  'cost-paused': 'paused',
 };
 
 export async function startDrafts(

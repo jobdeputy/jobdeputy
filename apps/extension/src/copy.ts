@@ -129,6 +129,7 @@ export const copy = {
       daily: 'You’ve drafted answers many times today. Try again tomorrow.',
       'no-resume': 'Add a résumé in JobDeputy first: drafts are written from it.',
       'no-model': 'Choose an AI model in JobDeputy’s settings first.',
+      paused: 'JobDeputy has paused new drafts for a while to keep costs down. Try again later.',
       signedOut: 'Sign in from the JobDeputy button in your toolbar, then try again.',
       offline: 'Couldn’t reach JobDeputy. Check your connection and try again.',
     },

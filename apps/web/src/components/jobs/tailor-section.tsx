@@ -330,6 +330,9 @@ function refusalOf(
         : { words: text.startFailed };
     case 'tailoring_busy':
       return { words: text.busy };
+    // #275: the platform paused new AI work.
+    case 'cost-paused':
+      return { words: text.paused };
     case 'model_needed':
       return { words: text.modelNeeded, link: { label: text.toAiModel, path: AI_MODEL_PATH } };
     case 'ai-key-not-usable':

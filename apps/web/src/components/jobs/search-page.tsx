@@ -225,6 +225,7 @@ function refusal(failure: unknown): string {
     if (failure.code === 'daily-limit-reached') return text.find.errors.daily;
     if (failure.code === 'daily-list-limit-reached') return text.find.errors.dailyLists;
     if (failure.code === 'lists-turned-off') return text.find.errors.listsOff;
+    if (failure.code === 'cost-paused') return text.find.errors.paused;
     if (failure.kind === 'offline' || failure.kind === 'server' || failure.kind === 'unsure') {
       return text.find.errors.tryLater;
     }
