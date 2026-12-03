@@ -239,6 +239,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `scripts/cleanup-log-groups.sh`, `scripts/cloud-setup.sh` | orphaned log groups; cloud dev environment |
 | `scripts/google-sign-in.sh` | #31 (decision 0025): stores a stack's Google sign-in client ID, secret (SecureString, asked for without showing it) and revision in SSM |
 | `scripts/delete-pr-stack.sh` | deletes a PR stack, retrying AWS internal delete failures (#61) |
+| `scripts/resume-async.sh` | restarts a stack's stopped Pipes and disabled SQS mappings after the budget block is lifted (#253) |
 | `scripts/check-extension-manifest.mjs` | #54: the built extension's manifest asks only for what `src/manifest.ts` gives for the same build settings, and carries the dev `key` only outside a store build (Extension workflows) |
 | `scripts/extension-config.mjs` | #54: writes the extension's `.env.local` from a dev stack's outputs (`node scripts/extension-config.mjs jobdeputy-dev-<you>-iad`) |
 | `scripts/publish-ui-screenshots.sh` | posts a PR's UI screenshots as one comment (only screens that differ from `main`'s, when `compare-*.json` covers every shot); images on the `ui-screenshots` branch (one commit: each PR's last 3 pushes, kept 30 days after close; retries when two PRs publish at once) (#14) |
