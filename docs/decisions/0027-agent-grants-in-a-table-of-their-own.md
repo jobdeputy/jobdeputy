@@ -26,14 +26,15 @@ Grants get their own table, `<stack>-agent-grants`: partition key `userId`, sort
   - The account-deletion worker deletes.
   - No KMS. Infra tests pin all of this.
 - **Account deletion:** the table is on the deletion list in `infra/lib/cell-stack.ts`.
-- **Reconnect** overwrites the item with a new `grantId`, on condition that it is absent, revoked or past the expiry cutoff, so two consents racing leave one grant.
+- **`lastUsedOn`** is set when the grant is made, so it is never missing and expiry reads only it. The MCP function's daily update is conditional on `attribute_exists(lastUsedOn) AND lastUsedOn >= :cutoff AND lastUsedOn < :today`: it never creates an item or revives an expired grant, and its condition names no attribute but `lastUsedOn` (IAM counts the condition's attributes too, so naming `status` would let the role write it).
+- **Reconnect** overwrites the item with a new `grantId`, on condition that it is absent (or has no `status`), revoked or past the expiry cutoff, so two consents racing leave one grant.
 - **The write guard:** an agent's write carries a `ConditionCheck` that the grant is active at the version it was authorized with, in the same transaction. A failed guard is `consent_required` to the agent, never a 500.
 - **Per-grant counters** live in `usage`, on items no transaction touches: `GRANT#<grantId>#MIN#<yyyymmddhhmm>` (`ttl` 1 day) and `GRANT#<grantId>#DAY#<yyyy-mm-dd>` (`ttl` 7 days). Keyed by `grantId`, so a reconnect starts fresh counts.
 
 ## Consequences
 
 - **Cost:** one more on-demand table, $0 while idle (0005). About $4 a month at 1,000 agent users (grant reads and counter writes); revisit at 10,000.
-- **Blast radius:** a bug in the MCP function can't create, widen or revive a grant.
+- **Blast radius:** a bug in the MCP function can't widen a grant or change its status: it can write only `lastUsedOn`. At worst a call without the condition below could move `lastUsedOn`, so a grant left unused would not expire, or leave a stub item with no `status` (which authorizes nothing). IAM can't stop that; the repository's one `lastUsedOn` write and its test do.
 - **Single-item agent writes become two-item transactions** (the write and its guard), so they cost two writes.
 - **Existing MCP users** are asked to consent once when grants ship (#242), since nothing about their access is stored yet.
 - **Not decided here:** the scope catalogue and limits (#237, #239, #241) and auto-apply on a grant, which first needs 0013 amended (#247).
