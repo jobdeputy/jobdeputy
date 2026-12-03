@@ -693,7 +693,8 @@ describe('find_jobs (#122 write tools)', () => {
     async (aiSource) => {
       const { d } = deps();
       await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_, aiSource } });
-      // The SDK drops what the input schema doesn't name; if it refused instead, nothing ran.
+      // The SDK drops what the input schema doesn't name: the search starts, with no model.
+      expect(d.startCrawl).toHaveBeenCalledTimes(1);
       for (const [, input] of vi.mocked(d.startCrawl).mock.calls) {
         expect(input).toEqual({ url: URL_, aiSource: 'none' });
       }

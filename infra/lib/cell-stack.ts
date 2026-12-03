@@ -1403,9 +1403,9 @@ export class CellStack extends Stack {
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
     // the web app's or the extension's. Its tools call the app's own code in-process: reads, and
-    // the write tools' own transactions (a stage change, a search, a tailored version), whose
-    // writes alone are granted below. Of the AI-keys table, a key's status only; no KMS
-    // (self-identification answers and keys are never read).
+    // the write tools' own transactions (a stage change, a search with no AI, #240), whose
+    // writes alone are granted below. Nothing of the AI-keys table and no KMS (self-identification
+    // answers and keys are never read).
     if (auth.mcpClient) {
       const mcpResource = mcpUrl;
       const mcpApi = new AppFunction(this, 'McpApi', {
@@ -1418,7 +1418,7 @@ export class CellStack extends Stack {
             .join(','),
           MCP_RESOURCE: mcpResource,
           // #122: the person's searches (get_overview) and starting one (find_jobs), as the
-          // searches API does; of the AI-keys table, a key's status only (granted below).
+          // searches API does (never with AI, #240: no right to the AI-keys table).
           CRAWLS_TABLE_NAME: crawlsTable.tableName,
           SOURCES_TABLE_NAME: sourcesTable.tableName,
           // The AI-keys table's name, and on dev the `stub` provider (as the searches API).
