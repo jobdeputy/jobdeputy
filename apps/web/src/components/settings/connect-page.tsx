@@ -132,7 +132,7 @@ function ClaudeCode({ connect, say }: { connect: McpConnect; say: (words: string
         {command ? (
           <Value label={text.command} value={command} say={say} multiline />
         ) : (
-          <p className="m-0 text-[0.9375rem] text-ink-soft">{text.claudeCode.unavailable}</p>
+          <p className="m-0 text-sm text-muted-foreground">{text.claudeCode.unavailable}</p>
         )}
       </div>
     </Section>
