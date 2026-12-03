@@ -84,6 +84,7 @@ describe('the MCP server (#122, deployed)', () => {
       'get_profile',
       'get_search',
       'get_tailoring',
+      'get_tailoring_packet',
       'list_applications',
       'list_matches',
       'list_resumes',
@@ -170,6 +171,19 @@ describe('the MCP server (#122, deployed)', () => {
     });
     expect((await callApi(api, 'GET', 'me/questions', bob.accessToken)).body.entries).toEqual([]);
     expect((await call('list_resumes')).documents).toEqual([]);
+    // #273 get_tailoring_packet: its reads (résumés, the company's shown jobs, the jobs limit,
+    // the profile) on the deployed grants. Alice has no résumé, so the tailoring route's own
+    // 422 no_resume, as the tool's error (a missing right would be a 500).
+    const tailorPacket = await mcp(alice.accessToken, 'tools/call', {
+      name: 'get_tailoring_packet',
+      arguments: { companyKey: 'site:example.com' },
+    });
+    expect(tailorPacket.status).toBe(200);
+    expect(tailorPacket.body.result.isError).toBe(true);
+    expect(JSON.parse(tailorPacket.body.result.content[0].text)).toMatchObject({
+      status: 422,
+      code: 'no_resume',
+    });
     // #122: where Alice stands, from the same reads (a new account: nothing yet, next steps).
     const view = await call('get_overview');
     expect(view).toMatchObject({

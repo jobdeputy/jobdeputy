@@ -88,7 +88,7 @@ Every refusal is a tool error (`isError`, words and `structuredContent: { error 
 
 ### Agent reads in the audit log (#274)
 
-After a profile read (`get_profile`, `get_overview`) or a documents read (`list_resumes`, `list_tailorings`, `get_tailoring`) answers without error, the server notes it (`noteAgentRead`, `packages/db/src/agent-call-counter.ts`). One transaction puts the day's mark in `usage` (`GRANT#<grantId>#READ#<yyyy-mm-dd>#<kind>`, `ttl` 7 days, on condition it is absent) and the person's `agent.read` audit entry ("Claude read your profile today": `detail` `client: mcp` (as agents' writes), `platform`, `grantId`, `kind`; never what was read). Later reads that day fail the condition and write nothing; each container also remembers the day's notes (up to 5,000), so a later read skips even that. A note that can't be written never stops the answer: it is logged (`Agent read audit failed`) and the next read that day tries again. Writes are audited as before, each with `platform` and `grantId`.
+After a profile read (`get_profile`, `get_overview`) or a documents read (`list_resumes`, `list_tailorings`, `get_tailoring`, `get_tailoring_packet`) answers without error, the server notes it (`noteAgentRead`, `packages/db/src/agent-call-counter.ts`). One transaction puts the day's mark in `usage` (`GRANT#<grantId>#READ#<yyyy-mm-dd>#<kind>`, `ttl` 7 days, on condition it is absent) and the person's `agent.read` audit entry ("Claude read your profile today": `detail` `client: mcp` (as agents' writes), `platform`, `grantId`, `kind`; never what was read). Later reads that day fail the condition and write nothing; each container also remembers the day's notes (up to 5,000), so a later read skips even that. A note that can't be written never stops the answer: it is logged (`Agent read audit failed`) and the next read that day tries again. Writes are audited as before, each with `platform` and `grantId`.
 
 ### Per-agent limits (#241)
 
@@ -223,6 +223,17 @@ sequenceDiagram
 ## Tailoring a résumé (#122, #240)
 
 Not an assistant's: tailoring uses AI (the platform's model or the person's own key), which an agent never starts (0027). The person asks for a version in the app; the assistant reads it with `list_tailorings` and `get_tailoring` below. (`start_tailoring`, from #122, was removed in #240.)
+
+### The tailoring packet (#273)
+
+`get_tailoring_packet` (scope `documents:read`, read-only) gives an assistant what drafting a tailored résumé for one company itself needs, with no model call of ours (`apps/api/src/tailoring-packet.ts`). Input `companyKey`. It answers with:
+
+- **`jobs`:** the company's top shown jobs, chosen by the same function a Tailor click uses (`tailoringJobs` in `tailoring.ts`: shown, open, not hidden, best first, at most 3 and the person's jobs per company), each with `title`, `jobId`, `locations`, `jobUrl`, `applyUrl`, the posting's `description` (as `GET /me/jobs/{jobId}` gives it), and its cached `keywords` (the `terms` kept for this description, else `null`).
+- **`resume`:** the default résumé's structured copy (`StructuredResume`, each experience and project entry with its `id`), read as `GET /me/documents/{id}/structured` reads it (`structuredOf`), with its `documentId`, `title` and `savedAt` (the copy's `createdAt`; a later save sends it back to notice a change).
+- **`confirmedSkills`:** the profile's `skills`, only when the grant also has `profile:read`; otherwise left out and named in `missingScopes`, as `application_packet` does.
+- **`guidelines`:** `TAILORING_GUIDELINES`, the honesty rules `checkTailored` enforces, in words (entries only by the base's IDs, each once; no number or link the base doesn't have; skills and keywords only where the base or confirmed skills back them; each keyword at most `KEYWORD_REPEAT_CAP` times; contact, education and certifications kept), and the shape a tailored résumé takes (`TailoredParts`: summary, skills, bullets by entry ID). Saving a draft from an assistant is not built yet; the guidelines say so.
+
+Refusals, each the tool's error: no usable default résumé, 422 `no_resume` (with the Résumés page's link); a company with no job shown to the person (unknown, or every job closed or hidden), 404 `no_jobs`; a résumé not read into sections yet (no structured copy, or one made for an older file), 409 `not_structured`, naming the Matches page where the person tailors once. Nothing is written beyond the call's count and the day's `agent.read` note (#274). The Lambda gains `s3:GetObject` on the structured copies (`derived/users/*/documents/*/structured-*`), read only.
 
 ## Seeing the results (#122)
 

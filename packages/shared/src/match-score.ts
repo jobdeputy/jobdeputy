@@ -25,6 +25,14 @@ export interface JobKeyword {
 export const MATCH_THRESHOLD = 80;
 
 /**
+ * A keyword may appear this many times in a tailored résumé (no keyword stuffing): the skills
+ * list, the summary, and two bullets. The prompt asks for at most 3, leaving a margin. Here, not
+ * in the checks (`packages/llm`), so the API's writing guidelines for assistants say the same
+ * number (#273).
+ */
+export const KEYWORD_REPEAT_CAP = 4;
+
+/**
  * The score code's version, stored with every score (decision 0015): raise it when weights,
  * aliases, or matching change, so scores made by different code are never compared.
  */

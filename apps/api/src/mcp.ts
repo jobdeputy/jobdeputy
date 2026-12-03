@@ -95,6 +95,7 @@ import { type OverviewReads, overview, type Page, pageUrl, searchView } from './
 import * as profile from './profile.js';
 import { addAnswers } from './questions.js';
 import * as tailoring from './tailoring.js';
+import { tailoringPacket } from './tailoring-packet.js';
 
 const logger = createLogger('api-mcp');
 
@@ -249,6 +250,18 @@ export interface McpDeps {
     scopes: ReadonlySet<string>,
   ) => Promise<HttpResponse>;
   /**
+   * #273: what an assistant needs to tailor the résumé for a company itself
+   * (`tailoringPacket`, read-only): the jobs, the default résumé's structured copy, the
+   * confirmed skills (only with `profile:read` among `scopes`; undefined: no grant checked),
+   * and the writing rules.
+   */
+  tailoringPacket?: (
+    userId: string,
+    companyKey: string,
+    requestId: string,
+    scopes?: ReadonlySet<string>,
+  ) => Promise<HttpResponse>;
+  /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
    * tier's limits, the audit naming the client `mcp`. #240: always `aiSource: 'none'` (keyword
    * matching only): an agent never uses the platform's AI or the person's own key.
@@ -309,7 +322,7 @@ const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app; get_tailoring_packet gives what drafting one for a company yourself needs, and its rules. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
   (pageUrl(site, 'ai')
@@ -904,6 +917,35 @@ function toolsFor(
         { documentId },
       ),
   );
+  if (deps.tailoringPacket) {
+    const readPacket = deps.tailoringPacket;
+    register(
+      'get_tailoring_packet',
+      {
+        title: 'Get what tailoring a résumé needs',
+        description:
+          'Everything to tailor the person’s résumé for one company yourself (`companyKey`, as list_matches shows it): the company’s top jobs (the ones JobDeputy would tailor for), each with where to apply, its posting’s text and the keywords JobDeputy found in it (null when none were found yet); the person’s default résumé as structured sections, each experience and project entry with its id, and its `savedAt`; the skills the person confirmed; and `guidelines`: the rules a tailored résumé must keep (only what the résumé or the confirmed skills show, no new numbers or links, no keyword stuffing) and the shape it takes. Nothing is saved. A company with no jobs shown is not found; a résumé JobDeputy hasn’t read into sections yet is refused with `not_structured`, naming where the person tailors one once in the app.',
+        inputSchema: {
+          companyKey: tailoringsQuery.shape.companyKey.describe(
+            'The company, as list_matches shows it (its companyKey).',
+          ),
+        },
+        annotations: readOnly,
+      },
+      async ({ companyKey }) => {
+        const caller = callerFromEvent(apiEvent('GET /me/tailorings', asMcp, requestId));
+        return answer(
+          'get_tailoring_packet',
+          'get_tailoring_packet',
+          async () =>
+            caller
+              ? readPacket(caller.userId, companyKey, requestId, granted)
+              : problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          'matches',
+        );
+      },
+    );
+  }
   // #122 (decided: keys are never typed into an assistant): the page where the person adds one,
   // offered only where there is one (a stack with no web app has none).
   if (pageUrl(deps.site, 'ai')) {
@@ -1684,6 +1726,23 @@ function defaultDeps(): McpDeps {
             ),
         }
       : {}),
+    // #273: the tailoring packet, from the app's own reads (read-only).
+    tailoringPacket: (userId, companyKey, requestId, scopes) =>
+      tailoringPacket(
+        userId,
+        companyKey,
+        {
+          documents: documentsDeps.repo,
+          readJson: documentsDeps.readJson,
+          shown: tailoringDeps.shown,
+          companyJobsLimit: tailoringDeps.companyJobsLimit,
+          jobs: jobsDeps.repo,
+          profiles: profileDeps.profiles,
+          ...(SITE_URL ? { site: SITE_URL } : {}),
+        },
+        requestId,
+        scopes,
+      ),
     setStage: (userId, jobId, change, requestId, agent, appliedPacket) =>
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent, appliedPacket),
     ...(USAGE_TABLE_NAME

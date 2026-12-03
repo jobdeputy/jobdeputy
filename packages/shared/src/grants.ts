@@ -132,6 +132,7 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   list_resumes: { scope: 'documents:read' },
   list_tailorings: { scope: 'documents:read' },
   get_tailoring: { scope: 'documents:read' },
+  get_tailoring_packet: { scope: 'documents:read' },
   list_applications: { scope: 'applications:read' },
   set_application_stage: { scope: 'applications:write' },
   record_application: { scope: 'applications:write' },
