@@ -794,6 +794,8 @@ describe('HTTP API (T04)', () => {
       'POST /me/tailorings',
       'POST /me/tailorings/{documentId}/edits',
       'POST /ping-jobs',
+      // #232: dev only; wipes a fixed test account's own data (test-reset.test.ts).
+      'POST /test/reset',
       'PUT /me/ai-keys/{provider}',
       'PUT /me/ai-settings',
       'PUT /me/applicant',

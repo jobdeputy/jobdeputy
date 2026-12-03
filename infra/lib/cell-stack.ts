@@ -5,6 +5,7 @@ import {
   DERIVED_PREFIX,
   LOCAL_WEB_ORIGIN,
   SCANNED_PREFIX,
+  TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
 } from '@jobdeputy/shared';
@@ -572,6 +573,41 @@ export class CellStack extends Stack {
     deletionWorker.fn.addEnvironment('QUEUE_URL', deletionPipeline.queue.queueUrl);
     deletionPipeline.queue.grantSendMessages(deletionWorker.fn);
 
+    // #232, dev stacks only (never prod): POST /test/reset wipes a fixed integration-test
+    // account's own data before each test file, so the tests reuse a few logins instead of
+    // making new ones (each new login is a Cognito monthly user). The handler also refuses
+    // outside dev, callers outside the test-users group, and any account but the fixed ones.
+    let testReset: AppFunction | undefined;
+    if (props.stage === 'dev') {
+      testReset = new AppFunction(this, 'TestResetApi', {
+        entry: 'apps/api/src/test-reset.ts',
+        timeout: Duration.seconds(60),
+        removalPolicy,
+        environment: {
+          STAGE: props.stage,
+          USER_POOL_ID: auth.userPool.userPoolId,
+          USERS_TABLE_NAME: usersTable.tableName,
+          USER_TABLES: userTablesJson,
+          DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
+        },
+      });
+      // The same erase rights as the deletion worker, without any right over the login.
+      for (const { table } of userTables) {
+        table.grant(testReset.fn, 'dynamodb:Query', 'dynamodb:BatchWriteItem');
+      }
+      usersTable.grant(testReset.fn, 'dynamodb:GetItem');
+      auth.userPool.grant(testReset.fn, 'cognito-idp:AdminGetUser');
+      testReset.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:ListBucket'],
+          resources: [documents.bucket.bucketArn],
+          conditions: { StringLike: { 's3:prefix': [`${SCANNED_PREFIX}*`, `${DERIVED_PREFIX}*`] } },
+        }),
+      );
+      documents.bucket.grantDelete(testReset.fn, `${SCANNED_PREFIX}*`);
+      documents.bucket.grantDelete(testReset.fn, `${DERIVED_PREFIX}*`);
+    }
+
     if (props.stage === 'dev') {
       // T13, dev stacks only: once a day, request deletion (T12) of test logins older than
       // a day and of data whose login is gone. It deletes nothing itself.
@@ -1069,6 +1105,13 @@ export class CellStack extends Stack {
       const integration = new HttpLambdaIntegration('PingIntegration', ping.api.fn);
       httpApi.addRoutes({ path: '/ping-jobs', methods: [HttpMethod.POST], integration });
       httpApi.addRoutes({ path: '/ping-jobs/{id}', methods: [HttpMethod.GET], integration });
+    }
+    if (testReset) {
+      httpApi.addRoutes({
+        path: TEST_RESET_PATH,
+        methods: [HttpMethod.POST],
+        integration: new HttpLambdaIntegration('TestResetIntegration', testReset.fn),
+      });
     }
     httpApi.addRoutes({
       path: '/me',
