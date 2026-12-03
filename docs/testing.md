@@ -36,7 +36,7 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 
 ## Regressions
 
-Every feature PR adds integration tests for its own feature, and the **whole** suite runs each time, so earlier features are re-checked by every change. Existing tests are only changed when behaviour is meant to change, and the PR says why.
+Every feature PR adds integration tests for its own feature, and the **whole** suite runs each time, so earlier features are re-checked by every change. The one exception is the account-deletion test: it makes a new login, so it runs only in Nightly (#232). A PR that changes the deletion path (the deletion worker, `DELETE /me`, the account repository or `user-files.ts`) runs it on its own stack too: Integration sets `JD_NIGHTLY=1` for it. Existing tests are only changed when behaviour is meant to change, and the PR says why.
 
 ## LLM tasks
 

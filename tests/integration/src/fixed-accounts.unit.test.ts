@@ -34,6 +34,13 @@ function cognito(handle: (command: unknown) => unknown = () => ({})) {
   return { client: { send } as never, sent };
 }
 
+/** A sign-in answer for a login the tests made, with any of its ID token's claims changed. */
+function existing(email: string, change: Record<string, unknown> = {}) {
+  const claims = { email, email_verified: true, ...change };
+  const idToken = `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
+  return { AuthenticationResult: { AccessToken: token([]), IdToken: idToken } };
+}
+
 describe('ensureFixedAccount (#232)', () => {
   it('creates the account confirmed and silently, then puts it in the test-users group', async () => {
     const { client, sent } = cognito();
@@ -52,6 +59,7 @@ describe('ensureFixedAccount (#232)', () => {
   it('keeps an existing account and adds premium only to the premium role', async () => {
     const { client, sent } = cognito((c) => {
       if (c instanceof AdminCreateUserCommand) throw named('UsernameExistsException');
+      if (c instanceof AdminInitiateAuthCommand) return existing('fixed-premium@example.com');
       return {};
     });
     await ensureFixedAccount(outputs, 'premium', client);
@@ -59,6 +67,20 @@ describe('ensureFixedAccount (#232)', () => {
       .filter((c) => c instanceof AdminAddUserToGroupCommand)
       .map((c) => (c as AdminAddUserToGroupCommand).input.GroupName);
     expect(groups).toEqual(['integration-tests', 'premium']);
+  });
+
+  it.each([
+    ['an unverified email', { email_verified: false }],
+    ['a provider identity', { identities: [{ providerName: 'Google' }] }],
+    ['a different email', { email: 'someone@example.com' }],
+  ])('refuses an existing login it did not make (%s), adding no group', async (problem, change) => {
+    const { client, sent } = cognito((c) => {
+      if (c instanceof AdminCreateUserCommand) throw named('UsernameExistsException');
+      if (c instanceof AdminInitiateAuthCommand) return existing('fixed-main@example.com', change);
+      return {};
+    });
+    await expect(ensureFixedAccount(outputs, 'main', client)).rejects.toThrow(problem);
+    expect(sent.some((c) => c instanceof AdminAddUserToGroupCommand)).toBe(false);
   });
 
   it('fails on any other error', async () => {
@@ -74,7 +96,9 @@ describe('ensureFixedAccount (#232)', () => {
 describe('signInFixed (#232)', () => {
   it('sets a new random password and signs in with that same password', async () => {
     const { client, sent } = cognito((c) =>
-      c instanceof AdminInitiateAuthCommand ? { AuthenticationResult: { AccessToken: 't1' } } : {},
+      c instanceof AdminInitiateAuthCommand
+        ? { AuthenticationResult: { AccessToken: 't1', IdToken: 'id' } }
+        : {},
     );
     expect(await signInFixed(outputs, 'other', client)).toBe('t1');
     const set = sent[0] as AdminSetUserPasswordCommand;
@@ -86,7 +110,9 @@ describe('signInFixed (#232)', () => {
 
   it('never reuses a password between sign-ins', async () => {
     const { client, sent } = cognito((c) =>
-      c instanceof AdminInitiateAuthCommand ? { AuthenticationResult: { AccessToken: 't' } } : {},
+      c instanceof AdminInitiateAuthCommand
+        ? { AuthenticationResult: { AccessToken: 't', IdToken: 'id' } }
+        : {},
     );
     await signInFixed(outputs, 'main', client);
     await signInFixed(outputs, 'main', client);
@@ -102,7 +128,7 @@ describe('signInFixed (#232)', () => {
       if (!(c instanceof AdminInitiateAuthCommand)) return {};
       auths += 1;
       if (auths === 1) throw named('NotAuthorizedException');
-      return { AuthenticationResult: { AccessToken: 't2' } };
+      return { AuthenticationResult: { AccessToken: 't2', IdToken: 'id' } };
     });
     expect(await signInFixed(outputs, 'main', client)).toBe('t2');
     expect(sent.filter((c) => c instanceof AdminSetUserPasswordCommand)).toHaveLength(2);

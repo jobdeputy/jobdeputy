@@ -74,11 +74,32 @@ export async function ensureFixedAccount(
     );
   } catch (error) {
     if ((error as Error).name !== 'UsernameExistsException') throw error;
+    checkOwnAccount(email, (await signInTokens(outputs, role, cognito)).idToken);
   }
   // The test-users group keeps its reports quiet and lets it use POST /test/reset.
   const groups = role === 'premium' ? [TEST_USERS_GROUP, PREMIUM_GROUP] : [TEST_USERS_GROUP];
   for (const GroupName of groups) {
     await cognito.send(new AdminAddUserToGroupCommand({ UserPoolId, Username: email, GroupName }));
+  }
+}
+
+/**
+ * A login that already holds the fixed address must be one these tests made: its email verified
+ * (nobody can verify an example.com address, so a user who changed their email to it can't pass)
+ * and no Google or other provider identity. Otherwise refuse, rather than give a stranger's login
+ * the test and premium groups. Read from the ID token, so the CI role needs no AdminGetUser.
+ */
+export function checkOwnAccount(email: string, idToken: string): void {
+  const claims = tokenClaims(idToken);
+  const problems = [
+    String(claims.email ?? '').toLowerCase() === email ? '' : 'a different email',
+    claims.email_verified === true || claims.email_verified === 'true' ? '' : 'an unverified email',
+    claims.identities ? 'a provider identity' : '',
+  ].filter((problem) => problem !== '');
+  if (problems.length > 0) {
+    throw new Error(
+      `The login holding ${email} was not made by the tests (${problems.join(', ')}). Remove it through scripts/request-account-deletion.sh, then run again.`,
+    );
   }
 }
 
@@ -92,6 +113,15 @@ export async function signInFixed(
   cognito: Pick<CognitoIdentityProviderClient, 'send'> = cognitoClient(),
   tries = SIGN_IN_TRIES,
 ): Promise<string> {
+  return (await signInTokens(outputs, role, cognito, tries)).accessToken;
+}
+
+async function signInTokens(
+  outputs: Record<string, string>,
+  role: FixedTestRole,
+  cognito: Pick<CognitoIdentityProviderClient, 'send'>,
+  tries = SIGN_IN_TRIES,
+): Promise<{ accessToken: string; idToken: string }> {
   const { UserPoolId, ClientId } = poolAndClient(outputs);
   const email = FIXED_TEST_ACCOUNTS[role];
   for (let attempt = 1; ; attempt += 1) {
@@ -113,9 +143,10 @@ export async function signInFixed(
           AuthParameters: { USERNAME: email, PASSWORD: password },
         }),
       );
-      const token = auth.AuthenticationResult?.AccessToken;
-      if (!token) throw new Error('Sign-in returned no access token');
-      return token;
+      const accessToken = auth.AuthenticationResult?.AccessToken;
+      const idToken = auth.AuthenticationResult?.IdToken;
+      if (!accessToken || !idToken) throw new Error('Sign-in returned no tokens');
+      return { accessToken, idToken };
     } catch (error) {
       if ((error as Error).name !== 'NotAuthorizedException' || attempt >= tries) throw error;
       await new Promise((resolve) => setTimeout(resolve, 250 * attempt));
@@ -125,10 +156,14 @@ export async function signInFixed(
 
 /** The `cognito:groups` an access token carries (read only; the API verifies tokens). */
 export function tokenGroups(accessToken: string): string[] {
-  const payload = accessToken.split('.')[1];
-  if (!payload) return [];
-  const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
-  return groupsFromClaim(claims['cognito:groups']);
+  return groupsFromClaim(tokenClaims(accessToken)['cognito:groups']);
+}
+
+/** A token's claims, read without verifying (the API verifies real ones). */
+function tokenClaims(token: string): Record<string, unknown> {
+  const payload = token.split('.')[1];
+  if (!payload) return {};
+  return JSON.parse(Buffer.from(payload, 'base64url').toString('utf8'));
 }
 
 /**
