@@ -188,7 +188,7 @@ describe('agent grants (#238, deployed, enforced)', () => {
     const days = profileReads.map((e) => e.at.slice(0, 10));
     expect(new Set(days).size).toBe(days.length);
     expect(new Set(profileReads.map((e) => e.detail?.grantId)).size).toBe(1);
-    expect(profileReads[0]?.detail).toMatchObject({ client: 'agent', platform: 'test' });
+    expect(profileReads[0]?.detail).toMatchObject({ client: 'mcp', platform: 'test' });
   }, 120_000);
 
   it('an agent that loops is held to 20 calls a minute, then told when to try again (#241)', async () => {

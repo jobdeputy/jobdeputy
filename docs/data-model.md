@@ -408,7 +408,7 @@ Built in #236 (the repository, `packages/db/src/grant-repository.ts`; the routes
 - **Expiry** is read, not stored: `lastUsedOn` older than 90 days, or missing, reads as expired (fail closed; one cutoff constant for this and the daily update's `:cutoff`) (the design's `createdAt` fallback isn't needed, as `lastUsedOn` is set at creation). An item with no `status` (a stray partial write) reads as absent, so reconnect replaces it.
 - **Reconnect** replaces the item with a new `grantId`, on condition that it is absent, has no `status`, is revoked, or is expired.
 - **Write guard:** an agent's write includes a `ConditionCheck` on this item, `#status = :active AND grantId = :grantId AND version = :version` (`grantGuard`), last in its transaction, so each other item keeps its place; a failed guard is `GrantGuardError` (`consent_required` to the agent). `grantId` too, so a reconnected grant never passes an old one's guard. Today: a stage change (`setStage`) and a search (`CrawlRepository.request`); each new agent write takes it too.
-- **Audit:** `grant.created`, `grant.scopes_changed`, `grant.revoked`, `grant.auto_apply_changed`, `grant.auto_apply_paused`. Agent writes carry `client` `mcp` (as today), plus `platform` and `grantId`; agent reads of profile and documents get one `agent.read` line per grant per day.
+- **Audit:** `grant.created`, `grant.scopes_changed`, `grant.revoked`, `grant.auto_apply_changed`, `grant.auto_apply_paused`. Agent writes carry `client` `mcp` (as today), plus `platform` and `grantId`; agent reads of profile and documents get one `agent.read` line per grant, per UTC day and kind (`profile`, `documents`; #274).
 - Deleted with the account. The counters are `GRANT#` items in `usage`.
 
 ## 14–15. Infrastructure

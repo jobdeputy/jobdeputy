@@ -102,7 +102,7 @@ export function agentReadAudit(
       entity: { type: 'grant', id: grant.platform },
       actor: 'user',
       summary: `${name} read your ${kind === 'profile' ? 'profile' : 'documents'} today`,
-      detail: { client: 'agent', platform: grant.platform, grantId: grant.grantId, kind },
+      detail: { client: 'mcp', platform: grant.platform, grantId: grant.grantId, kind },
     },
   };
 }

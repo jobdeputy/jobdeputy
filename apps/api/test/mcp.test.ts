@@ -1062,7 +1062,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
           entity: { type: 'grant', id: 'claude-code' },
           actor: 'user',
           summary: 'Claude Code read your documents today',
-          detail: { client: 'agent', platform: 'claude-code', grantId: 'G1', kind: 'documents' },
+          detail: { client: 'mcp', platform: 'claude-code', grantId: 'G1', kind: 'documents' },
         },
       });
     });

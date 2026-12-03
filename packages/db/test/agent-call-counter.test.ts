@@ -92,7 +92,7 @@ describe('noteAgentRead (#274)', () => {
       entity: { type: 'grant', id: 'claude' },
       actor: 'user' as const,
       summary: 'Claude read your profile today',
-      detail: { client: 'agent', platform: 'claude', grantId: 'g1', kind: 'profile' },
+      detail: { client: 'mcp', platform: 'claude', grantId: 'g1', kind: 'profile' },
     },
   };
   const cancelled = (codes: string[]) =>
