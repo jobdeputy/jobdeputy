@@ -178,12 +178,16 @@ describe('agent grants (#238, deployed, enforced)', () => {
     expect(entries.map((e) => e.name)).toEqual(
       expect.arrayContaining(['grant.created', 'grant.scopes_changed', 'grant.revoked']),
     );
-    // #274: the profile was read many times above (the first grant), but its day's summary is
-    // one entry, naming the assistant and the kind, never what it read.
-    const profileReads = entries.filter(
-      (e) => e.name === 'agent.read' && e.detail?.kind === 'profile',
-    );
-    expect(profileReads, JSON.stringify(entries.map((e) => e.name))).toHaveLength(1);
+    // #274: the profile was read many times above (the first grant), but each UTC day's summary
+    // is one entry, naming the assistant and the kind, never what it read. (A run across
+    // midnight has one a day: never two on the same day.)
+    const profileReads = (
+      entries as { name: string; at: string; detail?: Record<string, unknown> }[]
+    ).filter((e) => e.name === 'agent.read' && e.detail?.kind === 'profile');
+    expect(profileReads.length, JSON.stringify(entries.map((e) => e.name))).toBeGreaterThan(0);
+    const days = profileReads.map((e) => e.at.slice(0, 10));
+    expect(new Set(days).size).toBe(days.length);
+    expect(new Set(profileReads.map((e) => e.detail?.grantId)).size).toBe(1);
     expect(profileReads[0]?.detail).toMatchObject({ client: 'agent', platform: 'test' });
   }, 120_000);
 

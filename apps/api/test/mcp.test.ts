@@ -1022,10 +1022,31 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       expect(noteRead).not.toHaveBeenCalled();
     });
 
-    it('answers all the same when the note can’t be written', async () => {
-      const { d } = noting(new Error('throttled'));
+    it('notes a grant’s kind once per container per day: later reads skip the write', async () => {
+      const { d, noteRead } = noting();
+      const once = { ...allowed, grant: { ...allowed.grant, grantId: 'G-once' } };
+      d.grants = {
+        ...(d.grants as NonNullable<McpDeps['grants']>),
+        authorize: vi.fn(async () => once),
+      };
+      await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(noteRead).toHaveBeenCalledTimes(1);
+      await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
+      expect(noteRead).toHaveBeenCalledTimes(2);
+    });
+
+    it('answers all the same when the note can’t be written, and tries again next read', async () => {
+      const { d, noteRead } = noting(new Error('throttled'));
+      const failing = { ...allowed, grant: { ...allowed.grant, grantId: 'G-fail' } };
+      d.grants = {
+        ...(d.grants as NonNullable<McpDeps['grants']>),
+        authorize: vi.fn(async () => failing),
+      };
       const { body } = await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
       expect(body.result.isError).toBeFalsy();
+      await rpc(d, 'tools/call', { name: 'get_profile', arguments: {} });
+      expect(noteRead).toHaveBeenCalledTimes(2);
     });
 
     it('builds the day’s entry: who read what kind, never what it read', () => {

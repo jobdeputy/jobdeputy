@@ -107,6 +107,14 @@ export function agentReadAudit(
   };
 }
 
+/**
+ * #274: the day's notes already written (or found written) in this container, so a later read
+ * that day skips its transaction (a cancelled one still costs its writes). Keys hold the date, so
+ * a new day notes afresh; the oldest go first past the cap.
+ */
+const NOTED = new Set<string>();
+const NOTED_CAP = 5_000;
+
 /** #274: the reads summarized once a day in the audit log, by the scope that allows them. */
 const READ_KINDS: Readonly<Record<string, AgentReadKind>> = {
   'profile:read': 'profile',
@@ -553,8 +561,13 @@ function toolsFor(
     grant: { grantId: string; platform: string },
     kind: AgentReadKind,
   ): Promise<void> => {
+    const key = `${grant.grantId}#${kind}#${new Date().toISOString().slice(0, 10)}`;
+    if (NOTED.has(key)) return;
     try {
+      // Written now or already today: either way, nothing more to write today.
       await note(userId, grant, kind);
+      if (NOTED.size >= NOTED_CAP) NOTED.delete(NOTED.values().next().value as string);
+      NOTED.add(key);
     } catch (error) {
       logger.error('Agent read audit failed', { kind, error: error as Error });
     }
