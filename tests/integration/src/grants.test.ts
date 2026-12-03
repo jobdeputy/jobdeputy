@@ -35,8 +35,18 @@ type ToolResult = {
 };
 const tool = async (name: string, args: Record<string, unknown> = {}): Promise<ToolResult> => {
   const res = await callMcp(api, carol.accessToken, 'tools/call', { name, arguments: args });
-  expect(res.status, name).toBe(200);
+  expect(res.status, `${name}: ${JSON.stringify(res.body)}`).toBe(200);
+  // A JSON-RPC error (bad arguments, an unknown tool) has no result: say so, not a TypeError.
+  expect(res.body?.result, `${name}: ${JSON.stringify(res.body?.error ?? res.body)}`).toBeDefined();
   return res.body.result;
+};
+/** Why a tool answered as it did: its refusal's code, or its text. */
+const why = (r: ToolResult) => JSON.stringify(r.structuredContent?.error ?? r.content?.[0]?.text);
+/** Allowed: on failure, the refusal says why (consent_required, grant_check_unavailable, ...). */
+const allowed = async (name: string, args: Record<string, unknown> = {}) => {
+  const r = await tool(name, args);
+  expect(r.isError, `${name}: ${why(r)}`).toBeFalsy();
+  return r;
 };
 const grants = async (who: FixedAccount = carol) =>
   (await callApi(api, 'GET', 'me/grants', who.accessToken)).body as {
@@ -44,19 +54,28 @@ const grants = async (who: FixedAccount = carol) =>
     grants: { platform: string; grantId: string; version: number; status: string }[];
   };
 /** Until a read is refused: the allow cache keeps a revoked read going for up to 60 seconds. */
-const refusedWithin61s = (name: string) =>
-  waitFor(
-    async () => {
-      const res = await tool(name);
-      return res.isError ? res : undefined;
-    },
-    { timeoutMs: 61_000 + 15_000, intervalMs: 3_000 },
-  );
+const refusedWithin61s = async (name: string) => {
+  let last: ToolResult | undefined;
+  try {
+    return await waitFor(
+      async () => {
+        last = await tool(name);
+        return last.isError ? last : undefined;
+      },
+      { timeoutMs: 61_000 + 15_000, intervalMs: 3_000 },
+    );
+  } catch (error) {
+    throw new Error(
+      `${name} still allowed after 76 s (the allow cache lasts 60): ${last ? why(last) : 'no answer'}`,
+      { cause: error },
+    );
+  }
+};
 
 describe('agent grants (#238, deployed, enforced)', () => {
   it('refuses an assistant without the person’s yes, with a link for this account only', async () => {
     const refused = await tool('get_profile');
-    expect(refused.isError).toBe(true);
+    expect(refused.isError, `enforced? ${why(refused)}`).toBe(true);
     const error = refused.structuredContent?.error;
     expect(error).toMatchObject({ code: 'consent_required', missingScopes: ['profile:read'] });
     // The consent link (where the stack has a web app) names this account, by its hint: the
@@ -79,8 +98,8 @@ describe('agent grants (#238, deployed, enforced)', () => {
     });
     expect(granted.status, JSON.stringify(granted.body)).toBe(201);
     // At once: a deny is never cached, and a refused call reads the grant again, consistently.
-    expect((await tool('get_profile')).isError).toBeFalsy();
-    expect((await tool('list_matches')).isError).toBeFalsy();
+    await allowed('get_profile');
+    await allowed('list_matches');
     const notGranted = await tool('list_resumes');
     expect(notGranted.structuredContent?.error).toMatchObject({
       code: 'consent_required',
@@ -95,7 +114,7 @@ describe('agent grants (#238, deployed, enforced)', () => {
       platform: 'test',
       scopes: ['jobs:read'],
     });
-    expect(again.status).toBe(409);
+    expect(again.status, JSON.stringify(again.body)).toBe(409);
   });
 
   it('a scope taken away stops its reads within a minute; the rest keep working', async () => {
@@ -109,24 +128,25 @@ describe('agent grants (#238, deployed, enforced)', () => {
     expect(changed.status, JSON.stringify(changed.body)).toBe(200);
     const refused = await refusedWithin61s('get_profile');
     expect(refused.structuredContent?.error).toMatchObject({ code: 'consent_required' });
-    expect((await tool('list_matches')).isError).toBeFalsy();
+    await allowed('list_matches');
     // At an old version: refused, nothing changed.
     const stale = await callApi(api, 'PATCH', 'me/grants/test', carol.accessToken, {
       scopes: ['jobs:read', 'profile:read'],
       grantId: live?.grantId,
       version: live?.version,
     });
-    expect(stale.status).toBe(409);
+    expect(stale.status, JSON.stringify(stale.body)).toBe(409);
   }, 120_000);
 
   it('a revoke stops writes at once and reads within a minute; a reconnect is a new grant', async () => {
     const [live] = (await grants()).grants;
+    expect(live, 'needs the grant the tests above made').toBeDefined();
     const widened = await callApi(api, 'PATCH', 'me/grants/test', carol.accessToken, {
       scopes: ['jobs:read', 'applications:write'],
       grantId: live?.grantId,
       version: live?.version,
     });
-    expect(widened.status).toBe(200);
+    expect(widened.status, JSON.stringify(widened.body)).toBe(200);
     const jobId = await seedJob(carol);
     const move = (stage: string, from: string) =>
       tool('set_application_stage', { jobId, stage, from });
@@ -135,10 +155,10 @@ describe('agent grants (#238, deployed, enforced)', () => {
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
 
     const revoked = await callApi(api, 'DELETE', 'me/grants/test', carol.accessToken);
-    expect(revoked.status).toBe(204);
+    expect(revoked.status, JSON.stringify(revoked.body)).toBe(204);
     // Writes at once: the write's guard names the grant's version, which the revoke bumped.
     const write = await move('interviewing', 'applied');
-    expect(write.isError).toBe(true);
+    expect(write.isError, why(write)).toBe(true);
     expect(write.structuredContent?.error?.code).toBe('consent_required');
     const job = await callApi(api, 'GET', `me/jobs/${jobId}`, carol.accessToken);
     expect(job.body.status).toBe('applied');
@@ -151,11 +171,12 @@ describe('agent grants (#238, deployed, enforced)', () => {
       platform: 'test',
       scopes: ['jobs:read'],
     });
-    expect(reconnected.status).toBe(201);
+    expect(reconnected.status, JSON.stringify(reconnected.body)).toBe(201);
     expect(reconnected.body.grantId).not.toBe(after.grants[0]?.grantId);
-    expect((await tool('list_matches')).isError).toBeFalsy();
+    await allowed('list_matches');
     // Each change is in the person's audit log.
     const audit = await callApi(api, 'GET', 'me/audit?limit=50', carol.accessToken);
+    expect(audit.status, JSON.stringify(audit.body)).toBe(200);
     const names = (audit.body.entries as { name: string }[]).map((e) => e.name);
     expect(names).toEqual(
       expect.arrayContaining(['grant.created', 'grant.scopes_changed', 'grant.revoked']),
