@@ -25,7 +25,10 @@ export function account(role: FixedTestRole): FixedAccount {
   return found;
 }
 
-/** Wipes every fixed account's data. */
+/**
+ * Wipes every fixed account's data. All at once, so the waits for earlier files' crawls
+ * (`settleCrawls`, at most 90 s each) overlap instead of adding up past the hook's limit.
+ */
 export async function resetAll(): Promise<void> {
-  for (const found of accounts.values()) await found.reset();
+  await Promise.all([...accounts.values()].map((found) => found.reset()));
 }

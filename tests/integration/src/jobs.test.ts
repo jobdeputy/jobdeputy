@@ -28,13 +28,13 @@ beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  // #232: `applicant` reuses `other` (only the privacy test before it reads that account) and is
-  // wiped at the start of its own test.
+  // #232: `applicant` reuses `spare` once `picky`'s test (the one before it) is done with it, and
+  // is wiped at the start of its own test. Not `other`: that test uses `other` as the outsider.
   [user, other, picky, applicant] = [
     account('main'),
     account('other'),
     account('spare'),
-    account('other'),
+    account('spare'),
   ];
 }, 60_000);
 
