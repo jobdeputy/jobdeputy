@@ -78,10 +78,26 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install the browsers and their system libraries
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @jobdeputy/web exec playwright install --with-deps chromium firefox webkit
+        # A stalled Ubuntu mirror used to hang here until the job's 30 minutes ran out (four
+        # browser shards on 2026-12-03): each try gets 8 minutes, then it tries again (timeout
+        # stops the whole process group, apt included), at most 3 times.
+        run: |
+          for try in 1 2 3; do
+            timeout --kill-after=30 480 pnpm --filter @jobdeputy/web exec playwright install --with-deps chromium firefox webkit && exit 0
+            echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
+          done
+          exit 1
       - name: Install the browsers' system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @jobdeputy/web exec playwright install-deps chromium firefox webkit
+        # A stalled Ubuntu mirror used to hang here until the job's 30 minutes ran out (four
+        # browser shards on 2026-12-03): each try gets 8 minutes, then it tries again (timeout
+        # stops the whole process group, apt included), at most 3 times.
+        run: |
+          for try in 1 2 3; do
+            timeout --kill-after=30 480 pnpm --filter @jobdeputy/web exec playwright install-deps chromium firefox webkit && exit 0
+            echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
+          done
+          exit 1
       # Main's screenshots (saved by "Keep main's screenshots" below): the suite's teardown
       # (e2e/compare-screenshots.ts) lists which of this part's shots differ, so the PR comment
       # shows only those. Those of the main commit the PR is tested on, else the newest (main's

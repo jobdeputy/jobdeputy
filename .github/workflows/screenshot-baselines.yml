@@ -45,10 +45,24 @@ jobs:
           key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
       - name: Install the browsers and their system libraries
         if: steps.browsers.outputs.cache-hit != 'true'
-        run: pnpm --filter @jobdeputy/web exec playwright install --with-deps chromium webkit
+        # A stalled Ubuntu mirror can hang here until the job's time runs out (see web.yml):
+        # each try gets 8 minutes, at most 3 tries.
+        run: |
+          for try in 1 2 3; do
+            timeout --kill-after=30 480 pnpm --filter @jobdeputy/web exec playwright install --with-deps chromium webkit && exit 0
+            echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
+          done
+          exit 1
       - name: Install the browsers' system libraries
         if: steps.browsers.outputs.cache-hit == 'true'
-        run: pnpm --filter @jobdeputy/web exec playwright install-deps chromium webkit
+        # A stalled Ubuntu mirror can hang here until the job's time runs out (see web.yml):
+        # each try gets 8 minutes, at most 3 tries.
+        run: |
+          for try in 1 2 3; do
+            timeout --kill-after=30 480 pnpm --filter @jobdeputy/web exec playwright install-deps chromium webkit && exit 0
+            echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
+          done
+          exit 1
       # Only the baselines that are missing or no longer match are written, so an unchanged screen
       # keeps its PNG byte for byte.
       - name: Make the baselines (desktop, tablet, phone)

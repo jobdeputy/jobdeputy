@@ -64,7 +64,15 @@ jobs:
       - name: The built manifest asks only for what src/manifest.ts lists
         run: node --experimental-strip-types scripts/check-extension-manifest.mjs
       - name: Chromium for the browser tests
-        run: pnpm --filter @jobdeputy/extension exec playwright install --with-deps chromium
+        # A stalled Ubuntu mirror used to hang here until the job's 30 minutes ran out (four
+        # browser shards on 2026-12-03): each try gets 8 minutes, then it tries again (timeout
+        # stops the whole process group, apt included), at most 3 times.
+        run: |
+          for try in 1 2 3; do
+            timeout --kill-after=30 480 pnpm --filter @jobdeputy/extension exec playwright install --with-deps chromium && exit 0
+            echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
+          done
+          exit 1
       - name: Browser tests (the built extension in Chromium), with the popup's screenshot
         run: pnpm --filter @jobdeputy/extension exec playwright test
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
