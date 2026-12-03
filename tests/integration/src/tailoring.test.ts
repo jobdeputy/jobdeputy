@@ -402,10 +402,10 @@ describe('tailored résumés (deployed)', () => {
       }),
       201,
     );
-    const listed = (await callMcp(api, token, 'tools/list')).body.result.tools as {
+    const offered = (await callMcp(api, token, 'tools/list')).body.result.tools as {
       name: string;
     }[];
-    expect(listed.map((t) => t.name)).not.toContain('start_tailoring');
+    expect(offered.map((t) => t.name)).not.toContain('start_tailoring');
     const inApp = await callApi(api, 'POST', 'me/tailorings', token, {
       companyKey: company.companyKey,
     });
