@@ -58,6 +58,13 @@ Cognito, our only sign-in, supports neither of the first two.
 - **Faults:** a tool that hits a fault of ours (a route that throws or answers 5xx) makes the whole reply a generic 500, logged, never its message, and API Gateway's 5xx alarm counts it. A token that can't be checked because the pool's keys can't be fetched gets a 503, never a 401, so Claude doesn't send the person back to sign in.
 - **Callers:** the routes always see an MCP caller without the web app's scope, as a real MCP token has, whichever client's token it was (dev stacks also take the tests' client).
 
+- **Amended 2026-12-03 (#242, decision [0027](0027-agent-grants-in-a-table-of-their-own.md)): signing in is no longer enough.**
+  - **A grant on every call:** every tool call also needs the person's grant for the assistant's platform (`authorize()`, #237), on every stack (`AGENT_GRANTS=enforce`). A token is still checked as above; the grant says what it may do (its scopes), and a revoke stops writes at once and reads within a minute.
+  - **Tool errors, not 401s:** a refusal is a tool error with structured content (`consent_required` with the consent link, `web_only`, `rate_limited`, `limit_reached`, `service_paused`, #239, #241), so the assistant shows the link or waits instead of signing in again. A 401 still means the token itself is bad. A grant that can't be checked is a 503.
+  - **One Cognito client per agent platform:** the client a token was issued to names its platform (`AGENT_CLIENTS`: the MCP client is Claude's; dev stacks' tests client is `test`), and a person grants each platform separately. A new platform (ChatGPT, a generic MCP client) gets its own client.
+  - **Existing connections:** nothing about an assistant's access was stored before, so someone connected earlier is refused once with `consent_required` and carries on after saying yes on the consent page.
+  - **No AI for agents** (#240): see the amendment of the tools above.
+
 ## Consequences
 
 - **Pasting the client ID:** someone adding JobDeputy by hand before it's listed pastes it once. The web app will show it on a "Connect to Claude" page.

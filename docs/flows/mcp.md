@@ -45,7 +45,7 @@ sequenceDiagram
 
 ## The grant check, before every tool (#237, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md))
 
-Every tool is registered behind `authorize()` (a tool with no action in `MCP_TOOL_ACTIONS` can't be registered). It refuses an agent without a grant where the stack sets `AGENT_GRANTS=enforce`: dev and PR stacks since #238 (the integration tests' `test` assistant is granted through `POST /me/grants`, as a person would); prod once existing users are asked once (#242). Without it every tool runs as above.
+Every tool is registered behind `authorize()` (a tool with no action in `MCP_TOOL_ACTIONS` can't be registered). It refuses an agent without a grant where the stack sets `AGENT_GRANTS=enforce`: every stack since #242 (dev and PR stacks since #238; the integration tests' `test` assistant is granted through `POST /me/grants`, as a person would). Someone connected before grants is refused once (`consent_required`, with the link) and carries on after saying yes. Agents' calls by outcome: the saved Logs Insights query `<stack>/agents-by-outcome`.
 
 ```mermaid
 sequenceDiagram
@@ -88,7 +88,7 @@ Every refusal is a tool error (`isError`, words and `structuredContent: { error 
 
 ### Per-agent limits (#241)
 
-Where grants are enforced (dev and PR stacks; prod with #242, until then only the route throttle holds an agent), after the grant allows a call, it is counted against that grant (`countAgentCall`, `packages/db/src/agent-call-counter.ts`): an UpdateItem `ADD calls 1` on `usage` `GRANT#<grantId>#MIN#<yyyymmddhhmm>` (`ttl` 1 day), then on `GRANT#<grantId>#DAY#<yyyy-mm-dd>` (`ttl` 7 days), each on condition it is still below its limit, so a minute's refusal never uses up the day. The limits are the crawl limits' (SSM, strict built-in fallbacks), by the caller's tier ([runbook](../runbooks/crawl-limits.md)). A refused call (no grant, a scope missing) isn't counted. A count that can't be written answers like a grant that can't be read (a 503), never a call let through uncounted. The day's ratings, drafts and packets come with their tools; there is no separate search cap (an agent's searches count toward the person's own).
+After the grant allows a call, it is counted against that grant (`countAgentCall`, `packages/db/src/agent-call-counter.ts`): an UpdateItem `ADD calls 1` on `usage` `GRANT#<grantId>#MIN#<yyyymmddhhmm>` (`ttl` 1 day), then on `GRANT#<grantId>#DAY#<yyyy-mm-dd>` (`ttl` 7 days), each on condition it is still below its limit, so a minute's refusal never uses up the day. The limits are the crawl limits' (SSM, strict built-in fallbacks), by the caller's tier ([runbook](../runbooks/crawl-limits.md)). A refused call (no grant, a scope missing) isn't counted. A count that can't be written answers like a grant that can't be read (a 503), never a call let through uncounted. The day's ratings, drafts and packets come with their tools; there is no separate search cap (an agent's searches count toward the person's own).
 
 ## Approving, changing and revoking a grant (#238)
 

@@ -750,19 +750,35 @@ describe('HTTP API (T04)', () => {
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });
 
-  it('makes agents need a grant on dev stacks, not yet in prod (#238; prod after #242)', () => {
-    const mcpEnv = (template: Template) =>
-      Object.values(template.findResources('AWS::Lambda::Function')).find(
-        (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS !== undefined,
-      )?.Properties.Environment.Variables;
-    expect(mcpEnv(t)?.AGENT_GRANTS).toBe('enforce');
+  it('makes agents need a grant on every stack (#238, #242)', () => {
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
-    // No enforcing in prod (whenever its MCP server comes) until #242 asks existing users once.
-    for (const f of Object.values(prod.findResources('AWS::Lambda::Function'))) {
-      expect(f.Properties.Environment?.Variables?.AGENT_GRANTS).toBeUndefined();
+    for (const template of [t, prod]) {
+      const mcp = Object.values(template.findResources('AWS::Lambda::Function')).filter(
+        (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS !== undefined,
+      );
+      for (const f of mcp) expect(f.Properties.Environment.Variables.AGENT_GRANTS).toBe('enforce');
     }
+    // The shared dev stack has one to check (a prod one comes with its web app's sign-in).
+    expect(
+      Object.values(t.findResources('AWS::Lambda::Function')).some(
+        (f) => f.Properties.Environment?.Variables?.AGENT_GRANTS === 'enforce',
+      ),
+    ).toBe(true);
+  });
+
+  it('keeps a query of agents’ calls by outcome, with no custom metric or alarm (#242, 0005)', () => {
+    const [query] = Object.values(t.findResources('AWS::Logs::QueryDefinition')).filter((q) =>
+      String(q.Properties.Name).endsWith('/agents-by-outcome'),
+    );
+    expect(query?.Properties.QueryString).toContain('message = "MCP tool call"');
+    expect(query?.Properties.QueryString).toContain('by bin(1h), outcome');
+    expect(
+      Object.values(t.findResources('AWS::Logs::MetricFilter')).filter((f) =>
+        JSON.stringify(f).includes('JobDeputy/Agents'),
+      ),
+    ).toEqual([]);
   });
 
   it('lets only the web app reach the grants routes, and only they and the MCP server write grants (#238)', () => {

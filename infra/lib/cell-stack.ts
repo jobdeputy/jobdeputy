@@ -61,7 +61,8 @@ import {
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
-import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
+import { FilterPattern, MetricFilter, QueryDefinition, QueryString } from 'aws-cdk-lib/aws-logs';
+
 import { HostedZone } from 'aws-cdk-lib/aws-route53';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -1442,9 +1443,10 @@ export class CellStack extends Stack {
           // the MCP client is Claude's (0023); on dev, the tests' client acts as a test agent.
           // Agents need a grant only once AGENT_GRANTS=enforce is set (#238).
           AGENT_CLIENTS: agentClientsEnv,
-          // #238 (0027): agents need a grant (the person's yes on the consent page) for every
-          // tool. Dev and PR stacks now; prod once existing users are asked once (#242).
-          ...(props.stage === 'dev' ? { AGENT_GRANTS: 'enforce' } : {}),
+          // #238, #242 (0027, 0023 amended): agents need a grant (the person's yes on the
+          // consent page) for every tool, on every stack. Someone connected before is refused
+          // once (consent_required, with the link) and carries on after saying yes.
+          AGENT_GRANTS: 'enforce',
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each
@@ -1517,6 +1519,19 @@ export class CellStack extends Stack {
       );
       // A profile not saved yet shows the sign-in email (as GET /me/profile does).
       auth.userPool.grant(mcpApi.fn, 'cognito-idp:AdminGetUser');
+      // #242: how agents fare, from the server's audit line per tool call (its `outcome`): a
+      // saved Logs Insights query, per hour and outcome (consent_required, rate_limited,
+      // limit_reached, grant_check_unavailable, ...). No custom metric or alarm (0005): an
+      // outage of the grant check is a 503, which the API's 5xx alarm already counts.
+      new QueryDefinition(this, 'AgentOutcomesQuery', {
+        queryDefinitionName: `${id}/agents-by-outcome`,
+        logGroups: [mcpApi.fn.logGroup],
+        queryString: new QueryString({
+          filterStatements: ['message = "MCP tool call"'],
+          statsStatements: ['count(*) as calls by bin(1h), outcome'],
+          sort: '@timestamp desc',
+        }),
+      });
       const mcpIntegration = new HttpLambdaIntegration('McpIntegration', mcpApi.fn);
       const open = new HttpNoneAuthorizer();
       const openRoutes = [
