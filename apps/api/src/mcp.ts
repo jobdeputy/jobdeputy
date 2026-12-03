@@ -285,8 +285,8 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
     }
     // A tool hit a fault of ours: a 5xx (the API's alarm counts it), never its message.
     if (faulted()) return json(500, { error: 'Internal error' });
-    // #239: the grant couldn't be read (not a refusal): a 503 with when to try again, so the
-    // client retries the call (a tool error would have the assistant tell the person instead).
+    // #239: the grant couldn't be read (not a refusal): a 503 with when to try again (an outage
+    // of ours, which the API's alarm counts); the JSON-RPC error says it in words too.
     const retryAfter = unavailable();
     if (retryAfter !== undefined) {
       return {
@@ -524,13 +524,9 @@ function toolsFor(
         ],
       };
     } catch (error) {
-      // #239: the $300 deny-all (0005) refuses every call to AWS: paused, never a fault of ours
-      // (a 500 would have the client retry). Logged as an error all the same.
-      if (error instanceof Error && error.name === 'AccessDeniedException') {
-        outcome = 'service_paused';
-        logger.error('MCP tool refused by AWS', { tool, error });
-        return refuse({ code: 'service_paused' });
-      }
+      // An AccessDenied here stays a fault (a 500 the API's alarm counts): it is as likely a
+      // right the tool's role lacks (its attribute-scoped DynamoDB rights) as the $300 deny-all,
+      // which the grant read, every tool's first call, already answers as service_paused (#239).
       fault = true;
       logger.error('MCP tool failed', { tool, error: error as Error });
       return { isError: true, content: [{ type: 'text', text: 'Internal error' }] };

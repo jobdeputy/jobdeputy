@@ -742,22 +742,13 @@ describe('find_jobs (#122 write tools)', () => {
     expect(body.result.structuredContent).toBeUndefined();
   });
 
-  it('the $300 deny-all inside a tool is service_paused, never a 500 (#239)', async () => {
+  it('an AccessDenied inside a tool stays a 500: a missing right must alarm (#239)', async () => {
+    // The $300 deny-all is answered at the grant read (service_paused); a tool's own denial is as
+    // likely a right its role lacks, which "paused" would hide.
     const denied = Object.assign(new Error('denied'), { name: 'AccessDeniedException' });
     const { d } = deps({ startCrawl: vi.fn(async () => Promise.reject(denied)) });
-    const { res, body } = await rpc(d, 'tools/call', {
-      name: 'find_jobs',
-      arguments: { url: URL_ },
-    });
-    expect(res.statusCode).toBe(200);
-    expect(body.result.structuredContent).toEqual({ error: { code: 'service_paused' } });
-    // Any other throw is still ours: a 500.
-    const other = deps({ startCrawl: vi.fn(async () => Promise.reject(new Error('boom'))) });
-    const failed = await rpc(other.d, 'tools/call', {
-      name: 'find_jobs',
-      arguments: { url: URL_ },
-    });
-    expect(failed.res.statusCode).toBe(500);
+    const { res } = await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_ } });
+    expect(res.statusCode).toBe(500);
   });
 
   it('refuses a token the routes wouldn’t take, before starting anything', async () => {

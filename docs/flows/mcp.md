@@ -79,10 +79,10 @@ Every refusal is a tool error (`isError`, words and `structuredContent: { error 
 |---|---|---|
 | `consent_required` {`consentUrl`, `missingScopes`} | no grant, or not this scope | shows the link, waits for the person's "done", tries again |
 | `web_only` | a people-only action | tells the person to do it in the app |
-| `service_paused` | the grant read or the tool itself refused by AWS (the $300 deny-all, AccessDenied) | stops and tells the person |
+| `service_paused` | the grant read refused by AWS (the $300 deny-all, AccessDenied; a tool's own AccessDenied stays a 500, which alarms) | stops and tells the person |
 | `limited` {`retryAfter`, `reason`} | the app's own 429 (`reason`: its code, such as `tailoring_allowance`) | tries again after `retryAfter` seconds |
 
-`grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (and the same in the JSON-RPC error's `data`), which a client retries on its own. A tool's other failure is still ours: a 500. An agent's own limits (`rate_limited`, `limit_reached`) come with #241.
+`grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (an outage of ours, which the API's 5xx alarm counts), and the JSON-RPC error says when to try again in words and in its `data`. A tool's other failure is still ours: a 500. An agent's own limits (`rate_limited`, `limit_reached`) come with #241.
 
 ## Approving, changing and revoking a grant (#238)
 
