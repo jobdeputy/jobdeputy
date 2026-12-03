@@ -1,0 +1,14 @@
+{
+  "name": "@jobdeputy/smoke-tests",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run",
+    "smoke": "tsx src/run.ts"
+  },
+  "devDependencies": {
+    "@jobdeputy/shared": "workspace:*",
+    "tsx": "4.23.15"
+  }
+}

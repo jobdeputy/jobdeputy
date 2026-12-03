@@ -40,6 +40,12 @@ jobs:
           JD_ACCOUNT_DEV_IAD: ${{ secrets.JD_ACCOUNT_DEV_IAD }}
           JD_ALERT_EMAIL: ${{ secrets.JD_ALERT_EMAIL }}
         run: pnpm cdk deploy --all -c stage=dev --require-approval never
+      # #250: the site, its config, the API and managed login answer as a visitor would (no
+      # credentials, GETs only), before the longer integration tests.
+      - name: Smoke checks against dev
+        env:
+          JD_SITE_URL: https://dev.jobdeputy.com
+        run: pnpm --filter @jobdeputy/smoke-tests smoke
       - name: Integration tests against dev-iad
         env:
           JD_STACK: jobdeputy-dev-iad
