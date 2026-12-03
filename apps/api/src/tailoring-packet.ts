@@ -1,12 +1,15 @@
 import type { DocumentRepository, Job, JobRepository, ProfileRepository } from '@jobdeputy/db';
 import {
+  cachedKeywords,
   type HttpResponse,
   json,
   KEYWORD_REPEAT_CAP,
   problem,
+  TAILORED_LIMITS,
   TAILORING_ERRORS,
 } from '@jobdeputy/shared';
-import { type AgentScope, SCOPE_LABELS } from '@jobdeputy/shared/grants';
+import { type AgentScope, isAgentPlatform, SCOPE_LABELS } from '@jobdeputy/shared/grants';
+import { consentUrl } from './authorize.js';
 import { structuredOf } from './documents.js';
 import { defaultResume } from './generation.js';
 import { pageUrl } from './mcp-overview.js';
@@ -47,7 +50,7 @@ export const TAILORING_GUIDELINES = {
   rules: [
     'Write only from the résumé and the confirmed skills given here: rephrase, reorder and emphasise what they say. Never add a job, project, employer, title, date, degree or achievement.',
     'Experience and project bullets go by entry id: use only ids from resume.experience and resume.projects, each at most once. An entry left out keeps its bullets; its title, employer, name and dates never change.',
-    'No number (a metric, year, size or percentage) that the résumé or the confirmed skills do not already write.',
+    "No digits the résumé or the confirmed skills don't already write, anywhere you write (summary, bullets, skill names and group headings): metrics, years and sizes, but also version numbers such as 'Java 17' or 'OAuth 2.0' and phrases such as '24/7'.",
     'No links, email addresses or web domains that the résumé does not already have.',
     'Every skill listed must be shown by the résumé (its headline, summary, skills, job titles, bullets, degrees, certifications or projects) or be a confirmed skill. Employers, schools, places and dates are not evidence of a skill.',
     "Use a job's keywords only where the résumé or the confirmed skills back them (soft skills aside): never claim one the person has not shown.",
@@ -57,8 +60,7 @@ export const TAILORING_GUIDELINES = {
     'Plain text only: no Markdown, bullet markers or other formatting.',
   ],
   postings: JOB_TEXT_NOTE,
-  draft:
-    'A tailored résumé is these parts and nothing else: `summary` (text); `skills` (groups, each `{ group, items }`); `experience` and `projects`, each a list of `{ id, bullets }` where `id` is an entry id from this résumé. Everything else comes from the résumé unchanged. JobDeputy cannot save a tailored résumé from an assistant yet: show the draft to the person.',
+  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters. Everything else comes from the résumé unchanged. JobDeputy cannot save a tailored résumé from an assistant yet: show the draft to the person.`,
 } as const;
 
 /** The confirmed skills are the profile's: shown only where the grant may read the profile. */
@@ -76,6 +78,8 @@ export async function tailoringPacket(
   deps: TailoringPacketDeps,
   requestId: string,
   scopes?: ReadonlySet<string>,
+  /** The calling assistant's platform, for the consent link (none where no grant is checked). */
+  platform?: string,
 ): Promise<HttpResponse> {
   const withSkills = !scopes || scopes.has(SKILLS_SCOPE);
   const [base, chosen, profile] = await Promise.all([
@@ -116,7 +120,16 @@ export async function tailoringPacket(
     });
   }
   const company = chosen.find((j) => j.companyName)?.companyName ?? companyKey;
-  const missing = withSkills ? [] : [SKILLS_SCOPE];
+  const missing: AgentScope[] = withSkills ? [] : [SKILLS_SCOPE];
+  // As application_packet: where the person allows what was left out.
+  const consent = missing.length
+    ? consentUrl(
+        deps.site,
+        platform && isAgentPlatform(platform) ? platform : 'generic',
+        missing,
+        userId,
+      )
+    : undefined;
   return json(200, {
     companyKey,
     company,
@@ -134,7 +147,7 @@ export async function tailoringPacket(
     ...(missing.length
       ? {
           missingScopes: missing,
-          missingNote: `The confirmed skills were left out because this assistant isn't allowed to "${SCOPE_LABELS[SKILLS_SCOPE]}": write from the résumé alone, or ask the person to allow it in the JobDeputy app.`,
+          missingNote: `The confirmed skills were left out because this assistant isn't allowed to "${SCOPE_LABELS[SKILLS_SCOPE]}": write from the résumé alone, or tell the person; they can allow it${consent ? ` at ${consent}` : ' in the JobDeputy app'}.`,
         }
       : {}),
   });
@@ -145,9 +158,8 @@ export async function tailoringPacket(
  * gives it), and its keywords when cached for this description (else null: none extracted yet).
  */
 function jobView(job: Job) {
-  const cached = job.keywords;
-  const keywords =
-    cached && cached.descriptionHash === (job.descriptionHash ?? '') ? cached.terms : null;
+  // Current only if made for this description by the current prompt, as the worker decides.
+  const keywords = cachedKeywords(job) ?? null;
   return {
     jobId: job.jobId,
     title: job.title,

@@ -163,6 +163,14 @@ const READ_KINDS: Readonly<Record<string, AgentReadKind>> = {
   'documents:read': 'documents',
 };
 
+/**
+ * Reads a tool makes beyond its own scope's, when the grant allows them (#273): the tailoring
+ * packet gives the profile's confirmed skills with `profile:read`, so that read is noted too.
+ */
+const ALSO_READS: Readonly<Record<string, readonly string[]>> = {
+  get_tailoring_packet: ['profile:read'],
+};
+
 export interface McpDeps {
   /**
    * The claims of a valid access token from this cell's pool issued to an MCP client (decision
@@ -260,6 +268,7 @@ export interface McpDeps {
     companyKey: string,
     requestId: string,
     scopes?: ReadonlySet<string>,
+    platform?: string,
   ) => Promise<HttpResponse>;
   /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
@@ -627,8 +636,15 @@ function toolsFor(
           granted = decision.grant?.scopes;
           const kind = 'scope' in needs ? READ_KINDS[needs.scope ?? ''] : undefined;
           if (kind && decision.grant && deps.grants.noteRead) {
+            const grant = decision.grant;
+            const note = deps.grants.noteRead;
             const result = (await handler(...args)) as CallToolResult;
-            if (!result.isError) await noteRead(deps.grants.noteRead, decision.grant, kind);
+            if (!result.isError) {
+              const also = (ALSO_READS[name] ?? []).filter((scope) => grant.scopes?.has(scope));
+              for (const k of new Set([kind, ...also.map((scope) => READ_KINDS[scope])])) {
+                if (k) await noteRead(note, grant, k);
+              }
+            }
             return result;
           }
         }
@@ -939,7 +955,7 @@ function toolsFor(
           'get_tailoring_packet',
           async () =>
             caller
-              ? readPacket(caller.userId, companyKey, requestId, granted)
+              ? readPacket(caller.userId, companyKey, requestId, granted, agent?.platform)
               : problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
           'matches',
         );
@@ -1727,7 +1743,7 @@ function defaultDeps(): McpDeps {
         }
       : {}),
     // #273: the tailoring packet, from the app's own reads (read-only).
-    tailoringPacket: (userId, companyKey, requestId, scopes) =>
+    tailoringPacket: (userId, companyKey, requestId, scopes, platform) =>
       tailoringPacket(
         userId,
         companyKey,
@@ -1742,6 +1758,7 @@ function defaultDeps(): McpDeps {
         },
         requestId,
         scopes,
+        platform,
       ),
     setStage: (userId, jobId, change, requestId, agent, appliedPacket) =>
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent, appliedPacket),

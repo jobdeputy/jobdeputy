@@ -1,5 +1,5 @@
 import type { Document, Job, JobSummaryItem, Profile } from '@jobdeputy/db';
-import { KEYWORD_REPEAT_CAP } from '@jobdeputy/shared';
+import { JOB_KEYWORDS_PROMPT, KEYWORD_REPEAT_CAP } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   TAILORING_GUIDELINES,
@@ -22,7 +22,7 @@ const job = (n: number, over: Record<string, unknown> = {}) =>
     descriptionHash: `h${n}`,
     keywords: {
       descriptionHash: `h${n}`,
-      promptVersion: 'job-keywords@v1',
+      promptVersion: JOB_KEYWORDS_PROMPT,
       terms: [{ term: 'TypeScript', kind: 'hard_skill', required: true }],
     },
     ...over,
@@ -155,12 +155,16 @@ describe('tailoringPacket (#273)', () => {
     expect(text).not.toMatch(/save_drafts|call /);
   });
 
-  it('gives null keywords for a posting not read for keywords (or changed since)', async () => {
+  it('gives null keywords for a posting not read for keywords, changed since, or read by an older prompt', async () => {
     const d = deps();
     vi.mocked(d.jobs.get).mockImplementation(async (_u, id) =>
       id === job(1).jobId
         ? job(1, { keywords: undefined })
-        : job(Number(id[0]), { descriptionHash: 'changed' }),
+        : id === job(2).jobId
+          ? job(2, { descriptionHash: 'changed' })
+          : job(3, {
+              keywords: { descriptionHash: 'h3', promptVersion: 'job-keywords@v1', terms: [] },
+            }),
     );
     const packet = body(await tailoringPacket('u1', COMPANY, d, 'req-1'));
     expect(packet.jobs.map((j: { keywords: unknown }) => j.keywords)).toEqual([null, null, null]);
@@ -173,6 +177,10 @@ describe('tailoringPacket (#273)', () => {
     );
     expect(packet.confirmedSkills).toBeUndefined();
     expect(packet.missingScopes).toEqual(['profile:read']);
+    // Where the person allows it, as application_packet links it.
+    expect(packet.missingNote).toMatch(
+      /at https:\/\/app\.example\/connect\?\S*scopes=profile%3Aread/,
+    );
     expect(d.profiles.get).not.toHaveBeenCalled();
     const all = body(
       await tailoringPacket('u1', COMPANY, d, 'req-1', new Set(['documents:read', 'profile:read'])),

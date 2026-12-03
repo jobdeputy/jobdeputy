@@ -1559,6 +1559,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         'greenhouse:acme',
         'req-1',
         new Set(['documents:read']),
+        'claude',
       );
       expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
     });
@@ -1734,6 +1735,28 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       );
       await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
       expect(noteRead).toHaveBeenLastCalledWith('user-1', expect.anything(), 'documents');
+    });
+
+    it('notes the tailoring packet’s profile read too, only where the grant allows it (#273)', async () => {
+      // A grant of its own per call: each container remembers the day's notes by grant.
+      let n = 0;
+      const kinds = async (scopes: string[]) => {
+        n += 1;
+        const { d: g } = gated({
+          allow: true,
+          grant: { ...allowed.grant, grantId: `G-packet-${n}`, scopes: new Set(scopes) },
+        } as Decision);
+        const note = vi.fn(async () => true);
+        g.grants = { ...(g.grants as NonNullable<McpDeps['grants']>), noteRead: note };
+        await rpc(g, 'tools/call', {
+          name: 'get_tailoring_packet',
+          arguments: { companyKey: 'greenhouse:acme' },
+        });
+        return note.mock.calls.map((c) => (c as unknown[])[2]);
+      };
+      // With profile:read the confirmed skills were given, so the profile was read too.
+      expect(await kinds(['documents:read', 'profile:read'])).toEqual(['documents', 'profile']);
+      expect(await kinds(['documents:read'])).toEqual(['documents']);
     });
 
     it('notes nothing for other reads, or for a read that failed', async () => {

@@ -33,6 +33,29 @@ export const MATCH_THRESHOLD = 80;
 export const KEYWORD_REPEAT_CAP = 4;
 
 /**
+ * The job-keywords prompt's version (`packages/llm` `jobKeywordsTask`), here so the API can
+ * tell a cached job's keywords are current as the worker does (#273, get_tailoring_packet).
+ */
+export const JOB_KEYWORDS_VERSION = 2;
+export const JOB_KEYWORDS_PROMPT = `job-keywords@v${JOB_KEYWORDS_VERSION}`;
+
+/**
+ * A job's cached keywords, if made for its current description by the current prompt: the one
+ * rule the tailoring worker and the tailoring packet both use (else none: asked again).
+ */
+export function cachedKeywords(job: {
+  descriptionHash?: string;
+  keywords?: { descriptionHash: string; promptVersion: string; terms: JobKeyword[] };
+}): JobKeyword[] | undefined {
+  const cached = job.keywords;
+  return cached &&
+    cached.descriptionHash === (job.descriptionHash ?? '') &&
+    cached.promptVersion === JOB_KEYWORDS_PROMPT
+    ? cached.terms
+    : undefined;
+}
+
+/**
  * The score code's version, stored with every score (decision 0015): raise it when weights,
  * aliases, or matching change, so scores made by different code are never compared.
  */
