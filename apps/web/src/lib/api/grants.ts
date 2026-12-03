@@ -86,6 +86,8 @@ export function sortedScopes(scopes: Iterable<string>): AgentScope[] {
 export interface ConsentAsk {
   platform: AgentPlatform;
   name: string;
+  /** #243: where its sign-in returns (the registry's): claude.ai, or this computer. */
+  signsInThrough: string;
   scopes: AgentScope[];
   /** The account the link was made for. */
   account: string;
@@ -99,5 +101,6 @@ export function readConsentAsk(search: string): ConsentAsk | null {
   // JobDeputy's links always name the account: one without is incomplete (fails closed).
   const account = params.get('acct');
   if (!account) return null;
-  return { platform, name: AGENT_PLATFORMS[platform].name, scopes, account };
+  const { name, signsInThrough } = AGENT_PLATFORMS[platform];
+  return { platform, name, signsInThrough, scopes, account };
 }

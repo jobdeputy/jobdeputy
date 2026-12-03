@@ -46,6 +46,8 @@ describe('the consent page (#238)', () => {
       }),
     ).toBeTruthy();
     expect(screen.getByText(`Signed in as ${EMAIL}`)).toBeTruthy();
+    // #243: where it signs in.
+    expect(screen.getByText('Claude signs in through claude.ai.')).toBeTruthy();
     expect(box('See your matches and searches').checked).toBe(true);
     expect(box('See your applications').checked).toBe(true);
     // Nothing it didn't ask for.
@@ -178,8 +180,14 @@ describe('the consent page (#238)', () => {
     expect(readConsentAsk('?platform=claude&scopes=jobs:read,admin,search:run&acct=a')).toEqual({
       platform: 'claude',
       name: 'Claude',
+      signsInThrough: 'claude.ai',
       scopes: ['jobs:read', 'search:run'],
       account: 'a',
+    });
+    // #243: Claude Code is its own platform, signing in through this computer.
+    expect(readConsentAsk('?platform=claude-code&scopes=jobs:read&acct=a')).toMatchObject({
+      name: 'Claude Code',
+      signsInThrough: 'this computer (localhost)',
     });
     expect(readConsentAsk('?platform=__proto__')).toBeNull();
     // e2e/screens.ts names the fake's hint as a literal (it can't import the app's code).

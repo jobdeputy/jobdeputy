@@ -82,7 +82,12 @@ describe('Google sign-in (#31)', () => {
     const clients = oauthClients(t);
     expect(clients.length).toBeGreaterThan(0);
     // Every client that signs in on managed login, so a Google-made account reaches them all.
-    expect(clients.map((c) => c.Properties.ClientName).sort()).toEqual(['extension', 'mcp', 'web']);
+    expect(clients.map((c) => c.Properties.ClientName).sort()).toEqual([
+      'claude-code',
+      'extension',
+      'mcp',
+      'web',
+    ]);
     for (const client of clients) {
       expect(client.Properties.SupportedIdentityProviders).toEqual(['COGNITO', 'Google']);
       expect(client.DependsOn).toContain(id);

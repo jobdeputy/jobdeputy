@@ -20,7 +20,10 @@ export interface Config {
 /** What an assistant is given to connect to JobDeputy (#122): the server, and the client ID. */
 export interface McpConnect {
   readonly url: string;
+  /** Claude's hosted apps' client. */
   readonly clientId: string;
+  /** #243: Claude Code's own client (localhost only), where the cell has one. */
+  readonly claudeCodeClientId?: string;
 }
 
 /**
@@ -29,7 +32,11 @@ export interface McpConnect {
  */
 export async function readMcpConnect(): Promise<McpConnect | null> {
   if (import.meta.env.MODE === 'e2e') {
-    return { url: 'https://api.jobdeputy.example/mcp', clientId: 'example-client-id' };
+    return {
+      url: 'https://api.jobdeputy.example/mcp',
+      clientId: 'example-client-id',
+      claudeCodeClientId: 'example-claude-code-client-id',
+    };
   }
   return (await readConfig())?.mcp ?? null;
 }
@@ -75,13 +82,22 @@ export async function readConfig(): Promise<Config | null> {
 
 /** #122: the config's MCP values, only when whole: an https address and a client ID. */
 function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
-  const { url, clientId } = (value ?? {}) as { url?: unknown; clientId?: unknown };
-  // Both go into a command a person runs in their terminal (Claude Code): a Cognito client ID
+  const { url, clientId, claudeCodeClientId } = (value ?? {}) as {
+    url?: unknown;
+    clientId?: unknown;
+    claudeCodeClientId?: unknown;
+  };
+  // They go into a command a person runs in their terminal (Claude Code): a Cognito client ID
   // (letters and digits) and an https address with nothing a shell would read.
-  if (typeof url !== 'string' || typeof clientId !== 'string') return undefined;
-  if (!/^[A-Za-z0-9]{1,128}$/.test(clientId) || !/^[A-Za-z0-9.:/_-]+$/.test(url)) return undefined;
+  const isClientId = (id: unknown): id is string =>
+    typeof id === 'string' && /^[A-Za-z0-9]{1,128}$/.test(id);
+  if (typeof url !== 'string' || !isClientId(clientId)) return undefined;
+  if (!/^[A-Za-z0-9.:/_-]+$/.test(url)) return undefined;
+  // #243: Claude Code's own client; one that isn't a client ID is left out (its card then
+  // says it isn't available, never a command with something else in it).
+  const local = isClientId(claudeCodeClientId) ? { claudeCodeClientId } : {};
   try {
-    return new URL(url).protocol === 'https:' ? { mcp: { url, clientId } } : undefined;
+    return new URL(url).protocol === 'https:' ? { mcp: { url, clientId, ...local } } : undefined;
   } catch {
     return undefined;
   }
