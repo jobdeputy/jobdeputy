@@ -55,6 +55,7 @@ Every new Cognito login counts as a monthly active user, and the free tier is 10
 - **Made once, then kept:** the run's global setup (`tests/integration/src/global-setup.ts`) creates any that are missing, puts each in its groups, and checks its plan from its own token.
 - **No stored passwords:** every sign-in sets a new random password first, then signs in with it (`signInFixed`, retried if another run changed it in between).
 - **Wiped before every file:** `src/fixed-setup.ts` signs the four in and calls `POST /test/reset` for each, which erases that account's own items and files in the stack under test. The route exists on dev stacks only (never prod, which an infra test checks) and accepts only these accounts. Get one with `account('main')`; call `resetAll()` (or an account's `reset()`) between scenarios that need a fresh account.
+- **One run per stack at a time.** Every run against a stack uses the same four accounts, so two runs at once (say, two people testing one personal stack) wipe each other's data mid-run. CI never overlaps runs on a stack: each PR has its own, and deploy checks and Nightly share the `deploy-dev` concurrency group.
 - **Never call `DELETE /me` on a fixed account.** The account-deletion test is the one test that makes a login: it runs only in the nightly run (`JD_NIGHTLY=1`), one a night. The load test still makes its own users.
 
 ## Test data clean-up
