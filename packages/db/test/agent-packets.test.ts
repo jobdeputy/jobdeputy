@@ -1,0 +1,145 @@
+import type { DynamoDBDocumentClient, TransactWriteCommand } from '@aws-sdk/lib-dynamodb';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  AgentDayLimitError,
+  agentCountSk,
+  appliedVersions,
+  GrantGuardError,
+  type GrantGuardItem,
+  issueAgentPacket,
+} from '../src/index.js';
+
+const AT = new Date('2026-12-03T10:00:00.000Z');
+const guard: GrantGuardItem = {
+  ConditionCheck: {
+    TableName: 'agent-grants',
+    Key: { userId: 'u1' },
+    ConditionExpression: 'attribute_exists(userId)',
+  },
+};
+const audit = {
+  table: 'audit',
+  entry: {
+    auditId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2E',
+    name: 'agent.packet',
+    entity: { type: 'job', id: 'j1' },
+    actor: 'user' as const,
+    summary: 'Claude prepared an application packet for Acme',
+  },
+};
+const input = (over = {}) => ({
+  userId: 'u1',
+  grantId: 'G1',
+  platform: 'claude',
+  packetId: 'P1',
+  jobId: 'j1',
+  at: AT,
+  resumeDocumentId: 'R1',
+  coverLetterDocumentId: 'L1',
+  questionsVersion: 5,
+  applicantVersion: 3,
+  perDay: 20,
+  audit,
+  guard,
+  ...over,
+});
+const cancelled = (...codes: string[]) =>
+  Object.assign(new Error('TransactionCanceledException'), {
+    name: 'TransactionCanceledException',
+    CancellationReasons: codes.map((Code) => ({ Code })),
+  });
+function client(...results: (Error | undefined)[]) {
+  const send = vi.fn(async () => {
+    const next = results.shift();
+    if (next) throw next;
+    return {};
+  });
+  return { c: { send } as unknown as DynamoDBDocumentClient, send };
+}
+const items = (send: ReturnType<typeof vi.fn>) =>
+  (send.mock.calls[0] as unknown as [TransactWriteCommand])[0].input.TransactItems ?? [];
+const TABLES = { usage: 'usage' };
+
+describe('issueAgentPacket (#273)', () => {
+  it('puts the packet only if new, counts the day, audits, guard last', async () => {
+    const { c, send } = client();
+    const packet = await issueAgentPacket(c, TABLES, input());
+    const all = items(send);
+    expect(all).toHaveLength(4);
+    const [put, count, entry, check] = all;
+    const record = {
+      userId: 'u1',
+      sk: 'PACKET#P1',
+      type: 'agent_packet',
+      packetId: 'P1',
+      jobId: 'j1',
+      grantId: 'G1',
+      platform: 'claude',
+      issuedAt: AT.toISOString(),
+      resumeDocumentId: 'R1',
+      coverLetterDocumentId: 'L1',
+      questionsVersion: 5,
+      applicantVersion: 3,
+      ttl: AT.getTime() / 1000 + 30 * 24 * 3600,
+    };
+    expect(put?.Put).toEqual({
+      TableName: 'usage',
+      Item: record,
+      ConditionExpression: 'attribute_not_exists(userId)',
+    });
+    expect(count?.Update).toMatchObject({
+      TableName: 'usage',
+      Key: { userId: 'u1', sk: 'GRANT#G1#PACKETS#2026-12-03' },
+      UpdateExpression: 'ADD packets :n SET #type = :type, #ttl = if_not_exists(#ttl, :ttl)',
+      ConditionExpression: 'attribute_not_exists(packets) OR packets <= :room',
+      ExpressionAttributeValues: { ':n': 1, ':room': 19, ':type': 'agent_packets' },
+    });
+    expect(entry?.Put?.TableName).toBe('audit');
+    expect(entry?.Put?.Item).toMatchObject({ userId: 'u1', name: 'agent.packet' });
+    expect(check).toEqual(guard);
+    expect(packet).toEqual(record);
+  });
+
+  it('records no version it had none of', async () => {
+    const { c, send } = client();
+    await issueAgentPacket(
+      c,
+      TABLES,
+      input({ resumeDocumentId: undefined, coverLetterDocumentId: undefined }),
+    );
+    const item = items(send)[0]?.Put?.Item;
+    expect(item).not.toHaveProperty('resumeDocumentId');
+    expect(item).not.toHaveProperty('coverLetterDocumentId');
+  });
+
+  it('the day’s packets used up is the packets limit, resetting at UTC midnight', async () => {
+    const { c } = client(cancelled('None', 'ConditionalCheckFailed', 'None', 'None'));
+    const error = await issueAgentPacket(c, TABLES, input()).catch((e: unknown) => e);
+    expect(error).toBeInstanceOf(AgentDayLimitError);
+    expect(error).toMatchObject({
+      limit: 'packets_per_day',
+      resetAt: '2026-12-04T00:00:00.000Z',
+    });
+  });
+
+  it('a grant changed meanwhile fails its guard', async () => {
+    const { c } = client(cancelled('None', 'None', 'None', 'ConditionalCheckFailed'));
+    await expect(issueAgentPacket(c, TABLES, input())).rejects.toBeInstanceOf(GrantGuardError);
+  });
+
+  it('counts packets on their own item', () => {
+    expect(agentCountSk('G1', 'packets', AT)).toBe('GRANT#G1#PACKETS#2026-12-03');
+  });
+});
+
+describe('appliedVersions (#273)', () => {
+  it('is the job’s newest résumé and cover letter, each only if it has one', () => {
+    expect(
+      appliedVersions({ materials: { resumeDocumentId: 'R1', coverLetterDocumentId: 'L1' } }),
+    ).toEqual({ resume: 'R1', letter: 'L1' });
+    expect(appliedVersions({ materials: { coverLetterDocumentId: 'L1' } })).toEqual({
+      letter: 'L1',
+    });
+    expect(appliedVersions({})).toEqual({});
+  });
+});

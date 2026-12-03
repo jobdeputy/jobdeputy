@@ -663,17 +663,24 @@ describe('least privilege (T04)', () => {
       SSESpecification: Match.absent(),
       StreamSpecification: Match.absent(),
     });
-    // S3: a tailored version's résumé JSON, PDF and DOCX, read only; never an upload or a letter.
+    // S3: a tailored version's résumé JSON, PDF and DOCX, and (#273, application_packet) a cover
+    // letter's PDF and DOCX, read only; never an upload or a letter's JSON.
     const reads = statements.filter((st) =>
       ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),
     );
     // Every S3 statement: GetObject alone, on a version's own files alone.
     expect(reads.flatMap((st) => [st.Action].flat())).toEqual(['s3:GetObject']);
     const files = JSON.stringify(reads.map((st) => st.Resource));
-    for (const file of ['/resume.json', '/resume.pdf', '/resume.docx']) {
+    for (const file of [
+      '/resume.json',
+      '/resume.pdf',
+      '/resume.docx',
+      '/letter.pdf',
+      '/letter.docx',
+    ]) {
       expect(files).toContain(file);
     }
-    expect(files).not.toMatch(/letter|original|structured/);
+    expect(files).not.toMatch(/letter\.json|original|structured/);
     // #240 (0027): nothing on the person's own AI keys (an agent never uses them).
     const aiKeys = Object.keys(t.findResources('AWS::DynamoDB::Table')).find((id) =>
       id.startsWith('AiKeysTable'),

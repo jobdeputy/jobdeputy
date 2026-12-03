@@ -126,6 +126,29 @@ sequenceDiagram
 
 `save_answers` saves up to 10 answers to questions application forms ask (beyond the profile), after the person approves each one (scope `drafts:write`), each question once. It is the extension's "Save N new answers" (`addAnswers`, `POST /me/questions/answers`), refused while the account is being deleted: a question already saved (by `questionKey`) keeps its answer and is listed as `skipped`; past the cap, `full`; one a save can't keep, `invalid`. One transaction: an update of the `QUESTIONS` item's `entries` alone at the version read (the first save creates the item, on condition there is none; never a put), `ADD drafts` on the grant's `GRANT#<grantId>#DRAFTS#<date>` item (only answers added count, within 30 a day; a generic app's share: half), the `questions.added` audit entry ("2 answers saved by Claude", with the platform and grant), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: drafts_per_day, resetAt}` and saves nothing; a changed grant, `consent_required`. The answer says only what happened to the answers sent (`saved`, `skipped`, `full`, `invalid`), never the person's other saved answers: `drafts:write` reads nothing. The person edits or deletes saved answers on their profile page. The name `save_drafts` is kept for the tailoring loop's résumé and letter drafts (the design's tool list); the answers share its scope and its day's limit (`drafts_per_day`).
 
+## Application packets (#273)
+
+`application_packet` (scope `applications:write`, manual mode) gives an assistant what applying to one of the person's jobs needs, for a job still at New (any other stage answers 409 `not-new`; another person's job, 404). It never applies: the person reviews the filled form and clicks Submit themselves ([0013](../decisions/0013-apply-flow-rules.md)), then the assistant calls `record_application` with the `packetId`. `mode=auto` is not built (it waits on #247).
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant
+  participant M as MCP Lambda
+  participant D as DynamoDB
+  participant S as S3
+  A->>M: application_packet {jobId}
+  M->>D: authorize (agent-grants), count the call
+  M->>D: GetItem job (status new?), its materials versions, APPLICANT, QUESTIONS
+  M->>S: presign the résumé's and letter's PDF and DOCX (5 minutes)
+  M->>D: TransactWriteItems: Put usage PACKET#id, ADD packets on GRANT#…#PACKETS#date, audit agent.packet, grant ConditionCheck
+  M-->>A: packetId, job, résumé, cover letter, applicant, questions, instructions
+```
+
+- **In it:** a `packetId` (ULID); the job (title, company, locations, `jobUrl` and `applyUrl` as the job has them); the résumé and cover letter applying would record (the job's `materials`, through `appliedVersions`, the same choice `changeStage` makes), each with its `documentId`, `fileName` and 5-minute `downloads` as `get_tailoring` gives them (absent when the job has none, or it was pruned; a version not ready yet comes without downloads); `applicant`, the `APPLICANT` answers (only the fields its form defines); `questions`, each saved question and answer; and the instructions.
+- **Never in it:** the voluntary self-identification answers (`VOLUNTARY`): nothing on this path reads them.
+- **One transaction:** the `usage` `PACKET#<packetId>` record (jobId, grantId, platform, issuedAt, the résumé and letter IDs, the `QUESTIONS` and `APPLICANT` versions; 30 days, put only if new), `ADD packets` on the grant's `GRANT#<grantId>#PACKETS#<date>` (20 a day; a generic app's share: half), the `agent.packet` audit entry ("Claude prepared an application packet for Acme", with `jobId` and `packetId`), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: packets_per_day, resetAt}`; a changed grant, `consent_required`; no grant, 409 `grant-needed`; while the account is being deleted, 410.
+- **Not idempotent:** each call issues and counts a new packet.
+
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.
@@ -185,4 +208,4 @@ The web app's Connect page (`/settings/connect`) shows a person how to add JobDe
 
 ## Stored
 
-Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`). The grants themselves are in `agent-grants` (0027).
+Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`, `#PACKETS#…`) and the application packets' records (`usage` `PACKET#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`). The grants themselves are in `agent-grants` (0027).

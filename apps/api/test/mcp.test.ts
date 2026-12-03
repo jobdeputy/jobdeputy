@@ -66,6 +66,7 @@ function deps(over: Partial<McpDeps> = {}) {
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
+    applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
     saveAnswers: vi.fn(async () =>
       ok({ version: 2, entries: [], skipped: [], full: [], invalid: [] }),
     ),
@@ -151,6 +152,7 @@ describe('the MCP server (#122)', () => {
       annotations: { readOnlyHint: boolean };
     }[];
     expect(tools.map((t) => t.name).sort()).toEqual([
+      'application_packet',
       'find_jobs',
       'get_ai_key_link',
       'get_overview',
@@ -173,6 +175,7 @@ describe('the MCP server (#122)', () => {
         .map((t) => t.name)
         .sort(),
     ).toEqual([
+      'application_packet',
       'find_jobs',
       'save_answers',
       'save_ratings',
@@ -1152,6 +1155,93 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('application_packet (#273)', () => {
+    it('issues a packet for the job with the grant, linking Matches', async () => {
+      const { d } = gated(allowed);
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB },
+      });
+      expect(body.result.isError).toBeUndefined();
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({ packetId: 'P1' });
+      expect(d.applicationPacket).toHaveBeenCalledWith(
+        'user-1',
+        JOB,
+        'req-1',
+        expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+      );
+      expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('is a write the assistant can repeat only by issuing another packet', async () => {
+      const { body } = await rpc(deps().d, 'tools/list');
+      const tool = (body.result.tools as { name: string; annotations: unknown }[]).find(
+        (t) => t.name === 'application_packet',
+      );
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      });
+    });
+
+    it('passes on the app’s refusal of a job no longer new', async () => {
+      const { d } = gated(allowed);
+      d.applicationPacket = vi.fn(async () =>
+        problem(409, 'Not a new job', { code: 'not-new', requestId: 'req-1' }),
+      );
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({ code: 'not-new' });
+    });
+
+    it('answers limit_reached when the day’s packets are used', async () => {
+      const { d } = gated(allowed);
+      d.applicationPacket = vi.fn(async () => {
+        throw new AgentDayLimitError('packets_per_day', '2026-12-04T00:00:00.000Z');
+      });
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent).toEqual({
+        error: {
+          code: 'limit_reached',
+          limit: 'packets_per_day',
+          resetAt: '2026-12-04T00:00:00.000Z',
+        },
+      });
+    });
+
+    it('refuses a job ID that is not one, issuing nothing', async () => {
+      for (const jobId of ['', 'x'.repeat(33), '../other', 42]) {
+        const { d } = gated(allowed);
+        const { body } = await rpc(d, 'tools/call', {
+          name: 'application_packet',
+          arguments: { jobId },
+        });
+        expect(body.result?.isError ?? body.error).toBeTruthy();
+        expect(d.applicationPacket).not.toHaveBeenCalled();
+      }
+    });
+
+    it('issues nothing without a grant (packets are counted per assistant)', async () => {
+      const { d } = deps();
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({ code: 'grant-needed' });
+      expect(d.applicationPacket).not.toHaveBeenCalled();
+    });
+  });
+
   describe('save_answers (#273)', () => {
     const ANSWERS = [
       { question: 'Why us?', answer: 'Your API work.' },
@@ -1415,6 +1505,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     save_answers: { answers: [{ question: 'Why us?', answer: 'Your API work.' }] },
     save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },
+    application_packet: { jobId: JOB },
   };
 
   it.each(Object.keys(MCP_TOOL_ACTIONS))(
@@ -1440,6 +1531,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.addSkill,
         d.saveRatings,
         d.saveAnswers,
+        d.applicationPacket,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }

@@ -1564,9 +1564,14 @@ export class CellStack extends Stack {
         }),
       );
       // get_tailoring: a ready version's résumé (to show) and its two downloads (presigned GET),
-      // as the tailoring API reads them: a version's own files only, never an upload or a letter.
+      // as the tailoring API reads them: a version's own files only, never an upload.
+      // application_packet (#273): also a cover letter's two downloads, never its JSON (the
+      // packet links the files; it never reads them).
       mcpApi.fn.addToRolePolicy(
-        new PolicyStatement({ actions: ['s3:GetObject'], resources: tailoring.versionFiles }),
+        new PolicyStatement({
+          actions: ['s3:GetObject'],
+          resources: [...tailoring.versionFiles, ...tailoring.letterDownloads],
+        }),
       );
       // A profile not saved yet shows the sign-in email (as GET /me/profile does).
       auth.userPool.grant(mcpApi.fn, 'cognito-idp:AdminGetUser');
