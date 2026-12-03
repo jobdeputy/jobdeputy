@@ -1,11 +1,11 @@
 import { makeDocx } from '@jobdeputy/test-fixtures';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
 import {
   callApi,
   callMcp,
-  createTestUser,
   stackOutputs,
-  type TestUser,
   uploadDocument,
   waitFor,
   waitForMalwareScanning,
@@ -20,7 +20,7 @@ import {
  */
 let api: string;
 let testSite: string;
-let user: TestUser;
+let user: FixedAccount;
 
 // Built from repeated letters, so no secret scanner mistakes it for a real key.
 const STUB_KEY = `stub-tailoring-${'x'.repeat(8)}-valid`;
@@ -36,12 +36,8 @@ beforeAll(async () => {
   if (!outputs.DocumentsOrigin) throw new Error('No DocumentsOrigin output: redeploy the stack');
   documentsOrigin = outputs.DocumentsOrigin;
   await waitForMalwareScanning(outputs);
-  user = await createTestUser(outputs);
+  user = account('main');
 }, 360_000);
-
-afterAll(async () => {
-  await user?.delete();
-});
 
 describe('tailored résumés (deployed)', () => {
   it('makes a version for a company’s shown job: scores, the résumé, a PDF and a DOCX', async () => {

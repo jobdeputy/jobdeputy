@@ -1,22 +1,20 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs } from './stack.js';
 
 /**
  * Deployed wiring of T05b: real tables, conditional writes, Cognito email, and
  * user isolation. Validation permutations are unit-tested. See docs/testing.md.
  */
 let api: string;
-let alice: TestUser;
-let bob: TestUser;
+let alice: FixedAccount;
+let bob: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
-  [alice, bob] = await Promise.all([createTestUser(outputs), createTestUser(outputs)]);
-});
-
-afterAll(async () => {
-  await Promise.allSettled([alice?.delete(), bob?.delete()]);
+  [alice, bob] = [account('main'), account('other')];
 });
 
 describe('profile, search settings, and roles (deployed)', () => {

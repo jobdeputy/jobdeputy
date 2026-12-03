@@ -2,16 +2,10 @@ import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { scopesFromClaim } from '@jobdeputy/shared';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  callApi,
-  createTestUser,
-  region,
-  stackName,
-  stackOutputs,
-  type TestUser,
-  waitFor,
-} from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, region, stackName, stackOutputs, waitFor } from './stack.js';
 
 /** Queue- and table-level tests (as in ping-jobs): CI and nightly runs set it. */
 const full = process.env.JD_FULL === '1';
@@ -23,28 +17,26 @@ const full = process.env.JD_FULL === '1';
  */
 let api: string;
 let testSite: string;
-let user: TestUser;
-let other: TestUser;
+let user: FixedAccount;
+let other: FixedAccount;
 /** T08c: a user with target roles and their own jobs-per-company limit. */
-let picky: TestUser;
+let picky: FixedAccount;
 /** #52: a user who applies to a job and moves it through its stages. */
-let applicant: TestUser;
+let applicant: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  [user, other, picky, applicant] = await Promise.all([
-    createTestUser(outputs),
-    createTestUser(outputs),
-    createTestUser(outputs),
-    createTestUser(outputs),
-  ]);
+  // #232: `applicant` reuses `other` (only the privacy test before it reads that account) and is
+  // wiped at the start of its own test.
+  [user, other, picky, applicant] = [
+    account('main'),
+    account('other'),
+    account('spare'),
+    account('other'),
+  ];
 }, 60_000);
-
-afterAll(async () => {
-  await Promise.all([user?.delete(), other?.delete(), picky?.delete(), applicant?.delete()]);
-});
 
 const site = (page: string) => new URL(`test-site/${page}`, testSite).href;
 
@@ -276,6 +268,7 @@ describe('jobs (deployed)', () => {
   });
 
   it('#52: a job applied to moves from Matches to Applications, through its stages, and back', async () => {
+    await applicant.reset();
     const token = applicant.accessToken;
     await crawl(site('jobs-schema-org'), token);
     // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON responses.

@@ -1,16 +1,9 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  callApi,
-  callMcp,
-  createTestUser,
-  region,
-  stackName,
-  stackOutputs,
-  type TestUser,
-  waitFor,
-} from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, callMcp, region, stackName, stackOutputs, waitFor } from './stack.js';
 
 /**
  * #122 (decision 0023): the deployed MCP server. Its routes are open at API Gateway, so the
@@ -21,19 +14,15 @@ import {
  */
 let api: string;
 let outputs: Record<string, string>;
-let alice: TestUser;
-let bob: TestUser;
+let alice: FixedAccount;
+let bob: FixedAccount;
 let testSite: string;
 
 beforeAll(async () => {
   outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  [alice, bob] = await Promise.all([createTestUser(outputs), createTestUser(outputs)]);
-});
-
-afterAll(async () => {
-  await Promise.allSettled([alice?.delete(), bob?.delete()]);
+  [alice, bob] = [account('main'), account('other')];
 });
 
 const mcp = (token: string | undefined, method: string, params: unknown = {}) =>

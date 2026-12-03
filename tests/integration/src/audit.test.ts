@@ -1,14 +1,8 @@
 import { makePdf } from '@jobdeputy/test-fixtures';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  callApi,
-  createTestUser,
-  stackOutputs,
-  type TestUser,
-  uploadDocument,
-  waitFor,
-  waitForMalwareScanning,
-} from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, uploadDocument, waitFor, waitForMalwareScanning } from './stack.js';
 
 /**
  * Deployed wiring of T06d: each action on the user's data (T05 profile, search, roles,
@@ -16,18 +10,14 @@ import {
  * Which entry each action writes, and that failed actions write none, is unit-tested.
  */
 let api: string;
-let user: TestUser;
+let user: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   await waitForMalwareScanning(outputs);
-  user = await createTestUser(outputs);
+  user = account('main');
 }, 360_000);
-
-afterAll(async () => {
-  await user?.delete();
-});
 
 describe('audit history (deployed)', () => {
   it('records every change to the profile, search, roles, and résumés, and nothing for a failed one', async () => {

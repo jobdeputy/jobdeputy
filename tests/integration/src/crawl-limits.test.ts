@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, waitFor } from './stack.js';
 
 /**
  * Deployed wiring of T06c: the admin limits parameter, the user's own limit, and the
@@ -8,18 +10,14 @@ import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from '.
  */
 let api: string;
 let testSite: string;
-let user: TestUser;
+let user: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  user = await createTestUser(outputs);
+  user = account('main');
 }, 60_000);
-
-afterAll(async () => {
-  await user?.delete();
-});
 
 describe('daily crawl limits (deployed)', () => {
   it("applies the admin default, then the user's own limit, and refuses past it with 429", async () => {

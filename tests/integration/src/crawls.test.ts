@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, waitFor } from './stack.js';
 
 /**
  * Deployed wiring of T06b: POST /me/crawls → crawls table → stream → Pipe → queue →
@@ -9,19 +11,15 @@ import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from '.
  */
 let api: string;
 let testSite: string;
-let user: TestUser;
-let other: TestUser;
+let user: FixedAccount;
+let other: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  [user, other] = await Promise.all([createTestUser(outputs), createTestUser(outputs)]);
+  [user, other] = [account('main'), account('other')];
 }, 60_000);
-
-afterAll(async () => {
-  await Promise.all([user?.delete(), other?.delete()]);
-});
 
 const site = (page: string) => new URL(`test-site/${page}`, testSite).href;
 

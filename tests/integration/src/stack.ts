@@ -166,7 +166,7 @@ export async function waitForMalwareScanning(outputs: Record<string, string>): P
 /** Starts a résumé upload and posts the file with the presigned form. */
 export async function uploadDocument(
   api: string,
-  user: TestUser,
+  user: Pick<TestUser, 'accessToken'>,
   fileName: string,
   contentType: string,
   bytes: Uint8Array,

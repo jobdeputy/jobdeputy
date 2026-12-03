@@ -14,12 +14,18 @@ import {
  * Deployed wiring of T12 (crawls and the audit history since T06b, jobs since T07b): DELETE /me → DELETION item → stream → Pipe → queue → worker,
  * which erases every table and file and the login. Confirmation, re-authentication,
  * and paging rules are unit-tested. See docs/testing.md.
+ *
+ * #232: the one test that makes a new login (it deletes the account, so it can't use a fixed one).
+ * Each new login is a Cognito monthly user, so it runs only in the nightly run (JD_NIGHTLY=1),
+ * not on every PR and deploy.
  */
+const nightly = process.env.JD_NIGHTLY === '1';
 let api: string;
 let testSite: string;
 let user: TestUser;
 
 beforeAll(async () => {
+  if (!nightly) return;
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
@@ -31,7 +37,7 @@ afterAll(async () => {
   await user?.delete();
 });
 
-describe('delete my account (deployed)', () => {
+describe.runIf(nightly)('delete my account (deployed)', () => {
   it('erases the profile, roles, résumés, crawls, jobs, AI keys, and audit history, blocks further changes, and removes the login', async () => {
     const token = user.accessToken;
     await callApi(api, 'PUT', 'me/profile', token, {

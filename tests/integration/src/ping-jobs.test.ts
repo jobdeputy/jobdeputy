@@ -4,8 +4,10 @@ import {
   SendMessageCommand,
   SQSClient,
 } from '@aws-sdk/client-sqs';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, region, stackOutputs, type TestUser, waitFor } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, region, stackOutputs, waitFor } from './stack.js';
 
 /**
  * Only what unit tests cannot prove: the deployed wiring of the T04 pipeline
@@ -23,17 +25,13 @@ const QUEUE_TIMEOUT_MS = 120_000;
 
 let api: string;
 let outputs: Record<string, string>;
-let user: TestUser;
+let user: FixedAccount;
 
 beforeAll(async () => {
   outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   expect(api).toMatch(/^https:\/\//);
-  user = await createTestUser(outputs);
-});
-
-afterAll(async () => {
-  await user?.delete();
+  user = account('main');
 });
 
 async function getJob(id: string) {
