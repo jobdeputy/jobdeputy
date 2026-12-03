@@ -20,6 +20,7 @@ import {
   AccountRecovery,
   CfnUserPoolGroup,
   FeaturePlan,
+  type IUserPool,
   ManagedLoginVersion,
   Mfa,
   OAuthScope,
@@ -96,6 +97,13 @@ export interface AuthProps {
    * lists this stack's sign-in address (decision 0025), so never on PR stacks.
    */
   readonly google?: GoogleSignInParameters;
+  /**
+   * #232 (decision 0026): use this existing pool (the shared test pool, `TestUsersStack`) instead
+   * of making one. Only this stack's app clients are made, each with its own look and session
+   * setting; the pool's groups, domain, session tracking and trigger belong to the pool's stack.
+   * PR stacks only: never with Google, a sign-in domain or deletion protection.
+   */
+  readonly sharedPool?: { readonly userPoolId: string; readonly signInUrl: string };
 }
 
 /**
@@ -104,7 +112,9 @@ export interface AuthProps {
  * about the user lives in our own tables (0006).
  */
 export class Auth extends Construct {
-  readonly userPool: UserPool;
+  readonly userPool: IUserPool;
+  /** The pool, where this construct made it (not with `sharedPool`). */
+  readonly ownPool?: UserPool;
   readonly webClient: UserPoolClient;
   /** The browser extension's sign-in (#54), when the stage trusts an extension ID. */
   readonly extension?: {
@@ -133,32 +143,14 @@ export class Auth extends Construct {
   constructor(scope: Construct, id: string, props: AuthProps) {
     super(scope, id);
 
-    this.userPool = new UserPool(this, 'UserPool', {
-      userPoolName: `${props.namePrefix}-users`,
-      // $0 up to 10,000 monthly active users; keeps passwordless and passkeys possible.
-      featurePlan: FeaturePlan.ESSENTIALS,
-      selfSignUpEnabled: true,
-      signInAliases: { email: true },
-      signInCaseSensitive: false,
-      autoVerify: { email: true },
-      standardAttributes: { email: { required: true, mutable: true } },
-      // Length over composition rules (current NIST guidance).
-      passwordPolicy: {
-        minLength: 12,
-        requireLowercase: false,
-        requireUppercase: false,
-        requireDigits: false,
-        requireSymbols: false,
-      },
-      // Authenticator apps only: SMS costs money per message and is weaker.
-      mfa: Mfa.OPTIONAL,
-      mfaSecondFactor: { otp: true, sms: false },
-      accountRecovery: AccountRecovery.EMAIL_ONLY,
-      // 50 emails a day; production switches to SES (release blocker #13).
-      email: UserPoolEmail.withCognito(),
-      deletionProtection: props.deletionProtection,
-      removalPolicy: props.removalPolicy,
-    });
+    const shared = props.sharedPool;
+    if (shared && (props.google || props.signInDomain || props.deletionProtection)) {
+      throw new Error('A shared pool takes no Google, sign-in domain or deletion protection.');
+    }
+    this.userPool = shared
+      ? UserPool.fromUserPoolId(this, 'UserPool', shared.userPoolId)
+      : this.makePool(props);
+    if (!shared) this.ownPool = this.userPool as UserPool;
 
     const tokenValidity = {
       accessTokenValidity: Duration.hours(1),
@@ -262,7 +254,8 @@ export class Auth extends Construct {
     // end the shared session too (a linked revoke). Each client still gets its own tokens and
     // scopes (decisions 0020, 0021, 0022).
     let tracking: CfnResource | undefined;
-    if (oauthClients.length > 0) {
+    const ssoSessions: CfnResource[] = [];
+    if (oauthClients.length > 0 && !shared) {
       tracking = new CfnResource(this, 'SessionTracking', {
         type: 'AWS::Cognito::UserPoolSessionConfigurationAttachment',
         properties: {
@@ -274,7 +267,10 @@ export class Auth extends Construct {
       // One at a time (Cognito refuses concurrent changes to a pool's managed login): after the
       // clients, the domain and their look (below), then each client's setting in turn.
       for (const { client } of oauthClients) tracking.node.addDependency(client);
-      let previous: CfnResource = tracking;
+    }
+    // A shared pool's tracking is already on (its own stack set it); each client's setting here.
+    if (oauthClients.length > 0) {
+      let previous: CfnResource | undefined = tracking;
       for (const { id, client } of oauthClients) {
         const sso = new CfnResource(this, `${id.replace(/Branding$/, '')}SsoSession`, {
           type: 'AWS::Cognito::UserPoolClientSessionConfigurationAttachment',
@@ -285,9 +281,10 @@ export class Auth extends Construct {
           },
         });
         // A client's setting needs the pool's tracking on first.
-        sso.addDependency(tracking);
-        if (previous !== tracking) sso.addDependency(previous);
+        if (tracking) sso.addDependency(tracking);
+        if (previous && previous !== tracking) sso.addDependency(previous);
         sso.node.addDependency(client);
+        ssoSessions.push(sso);
         previous = sso;
       }
     }
@@ -295,7 +292,20 @@ export class Auth extends Construct {
     if (props.signInDomain && oauthClients.length === 0) {
       throw new Error('signInDomain needs a client that signs in through managed login.');
     }
-    if (oauthClients.length > 0) {
+    if (oauthClients.length > 0 && shared) {
+      // The shared pool's domain (its own stack's); each client's look, one after the other.
+      this.signInUrl = shared.signInUrl;
+      let previous: Construct | undefined;
+      for (const { id, client } of oauthClients) {
+        const branding = loginBranding(this, id, {
+          userPoolId: this.userPool.userPoolId,
+          clientId: client.userPoolClientId,
+        });
+        if (previous) branding.node.addDependency(previous);
+        previous = branding;
+      }
+      if (previous) for (const sso of ssoSessions) sso.node.addDependency(previous);
+    } else if (oauthClients.length > 0) {
       const domains = this.addDomains(props.signInDomain);
       this.signInUrl = (domains.custom ?? domains.prefix).baseUrl();
       if (domains.custom && props.signInDomain) this.signInDomainName = props.signInDomain.name;
@@ -318,19 +328,24 @@ export class Auth extends Construct {
     }
 
     // #74: higher limits for members; an admin adds a user by hand (runbook crawl-limits.md).
-    new CfnUserPoolGroup(this, 'PremiumGroup', {
-      userPoolId: this.userPool.userPoolId,
-      groupName: PREMIUM_GROUP,
-      description: 'Premium tier: higher usage limits. Added by an admin only.',
-    });
+    // A shared pool has its groups already.
+    if (!shared) {
+      new CfnUserPoolGroup(this, 'PremiumGroup', {
+        userPoolId: this.userPool.userPoolId,
+        groupName: PREMIUM_GROUP,
+        description: 'Premium tier: higher usage limits. Added by an admin only.',
+      });
+    }
 
     if (props.testsClient) {
       // Every integration-test user joins this group; the dev reaper only looks inside it (T13).
-      new CfnUserPoolGroup(this, 'TestUsersGroup', {
-        userPoolId: this.userPool.userPoolId,
-        groupName: TEST_USERS_GROUP,
-        description: 'Integration-test users only (created by CI). Never add real accounts.',
-      });
+      if (!shared) {
+        new CfnUserPoolGroup(this, 'TestUsersGroup', {
+          userPoolId: this.userPool.userPoolId,
+          groupName: TEST_USERS_GROUP,
+          description: 'Integration-test users only (created by CI). Never add real accounts.',
+        });
+      }
       // Admin sign-in needs AWS credentials (cognito-idp:AdminInitiateAuth); never usable from a browser.
       this.testsClient = this.userPool.addClient('TestsClient', {
         userPoolClientName: 'integration-tests',
@@ -341,6 +356,36 @@ export class Auth extends Construct {
         ...tokenValidity,
       });
     }
+  }
+
+  /** One Cognito user pool per cell (0004, T05); the settings can't change after creation. */
+  private makePool(props: AuthProps): UserPool {
+    return new UserPool(this, 'UserPool', {
+      userPoolName: `${props.namePrefix}-users`,
+      // $0 up to 10,000 monthly active users; keeps passwordless and passkeys possible.
+      featurePlan: FeaturePlan.ESSENTIALS,
+      selfSignUpEnabled: true,
+      signInAliases: { email: true },
+      signInCaseSensitive: false,
+      autoVerify: { email: true },
+      standardAttributes: { email: { required: true, mutable: true } },
+      // Length over composition rules (current NIST guidance).
+      passwordPolicy: {
+        minLength: 12,
+        requireLowercase: false,
+        requireUppercase: false,
+        requireDigits: false,
+        requireSymbols: false,
+      },
+      // Authenticator apps only: SMS costs money per message and is weaker.
+      mfa: Mfa.OPTIONAL,
+      mfaSecondFactor: { otp: true, sms: false },
+      accountRecovery: AccountRecovery.EMAIL_ONLY,
+      // 50 emails a day; production switches to SES (release blocker #13).
+      email: UserPoolEmail.withCognito(),
+      deletionProtection: props.deletionProtection,
+      removalPolicy: props.removalPolicy,
+    });
   }
 
   /**

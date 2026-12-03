@@ -34,7 +34,7 @@ Option 2.
 ## Consequences
 
 - A PR that changes the pool's own settings (password rules, groups, the pre-sign-up trigger, managed login's domain or sessions) is tested on dev-iad after merge, not on its PR stack. The shared stack deploys from `main` like the dev cells.
-- PR Integration runs queue behind each other.
+- PR Integration runs queue behind each other, including PRs that deploy nothing (Markdown only): the lock is taken before the run decides whether to deploy. A waiting lock job uses runner minutes while it polls.
 - The pool must exist before PR stacks import it: B1 merges and deploys first, then B2.
 - Revisit if PRs often wait long for the lock, or if pool settings start changing often.
 - Never delete `jobdeputy-dev-iad-test-users` by hand: the pool is kept but its pre-sign-up Lambda isn't, so the kept pool would point at a missing trigger. Remove the trigger first if the stack ever has to go.

@@ -5,12 +5,15 @@ import {
   callerFromEvent,
   createLogger,
   DELETE_CONFIRMATION,
+  groupsFromClaim,
   type HttpResponse,
+  isFixedTestAccount,
   json,
   parseJsonBody,
   problem,
   REAUTH_WINDOW_SECONDS,
   setRequestKeys,
+  TEST_USERS_GROUP,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { z } from 'zod';
@@ -75,6 +78,23 @@ export async function route(
       return problem(403, 'Sign in again', {
         detail: 'For your security, please sign in again to delete your account.',
         code: 'reauthentication-required',
+        requestId,
+      });
+    }
+    // #232 (decision 0026): the tests' fixed accounts are shared by every run of a pool (all PR
+    // runs share one); deleting one would break them all. Nothing changes. Only logins in the
+    // test group (which only an admin adds) are looked up: anyone else is deleted as before,
+    // whatever address they have set.
+    const groups = groupsFromClaim(
+      event.requestContext.authorizer?.jwt?.claims?.['cognito:groups'],
+    );
+    const email = groups.includes(TEST_USERS_GROUP)
+      ? await deps.emailOf(caller.username)
+      : undefined;
+    if (email !== undefined && isFixedTestAccount(email)) {
+      return problem(403, 'Test account', {
+        detail: 'This is a shared integration-test account, which is never deleted.',
+        code: 'fixed-test-account',
         requestId,
       });
     }

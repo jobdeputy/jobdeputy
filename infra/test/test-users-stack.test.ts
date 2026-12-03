@@ -65,3 +65,55 @@ describe('shared test user pool (#232, decision 0026)', () => {
     ).toEqual([]);
   });
 });
+
+describe('PR stacks use the shared test pool (#232 B2, decision 0026)', () => {
+  const pr = Template.fromStack(
+    buildApp({ stage: 'dev', env: {}, owner: 'pr7' }).node.findChild(
+      'jobdeputy-dev-pr7-iad',
+    ) as never,
+  );
+  const personal = Template.fromStack(
+    buildApp({ stage: 'dev', env: {}, owner: 'alice' }).node.findChild(
+      'jobdeputy-dev-alice-iad',
+    ) as never,
+  );
+
+  it('makes no pool, group, domain, trigger or session tracking of its own', () => {
+    for (const type of [
+      'AWS::Cognito::UserPool',
+      'AWS::Cognito::UserPoolGroup',
+      'AWS::Cognito::UserPoolDomain',
+      'AWS::Cognito::UserPoolSessionConfigurationAttachment',
+    ]) {
+      expect(pr.findResources(type), type).toEqual({});
+    }
+    const functions = Object.keys(pr.findResources('AWS::Lambda::Function'));
+    expect(functions.some((id) => id.startsWith('PreSignUp'))).toBe(false);
+    expect(functions.some((id) => id.startsWith('TestDataReaper'))).toBe(false);
+  });
+
+  it('adds its own clients, each with its look and session setting, to the pool read from SSM', () => {
+    const { userPoolId } = testUsersParameters('iad');
+    const parameters = Object.values(pr.toJSON().Parameters ?? {}).map(
+      (p) => (p as { Default?: string }).Default,
+    );
+    expect(parameters).toContain(userPoolId);
+    const clients = pr.findResources('AWS::Cognito::UserPoolClient');
+    const names = Object.values(clients).map((c) => c.Properties.ClientName);
+    expect(names.sort()).toEqual(['extension', 'integration-tests', 'mcp', 'web']);
+    for (const client of Object.values(clients)) {
+      expect(JSON.stringify(client.Properties.UserPoolId)).toContain('Ref');
+    }
+    pr.resourceCountIs('AWS::Cognito::UserPoolClientSessionConfigurationAttachment', 3);
+    pr.resourceCountIs('AWS::Cognito::ManagedLoginBranding', 3);
+  });
+
+  it('leaves personal stacks with a pool of their own', () => {
+    personal.resourceCountIs('AWS::Cognito::UserPool', 1);
+    expect(
+      Object.keys(personal.findResources('AWS::Lambda::Function')).some((id) =>
+        id.startsWith('PreSignUp'),
+      ),
+    ).toBe(true);
+  });
+});

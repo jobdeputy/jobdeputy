@@ -21,8 +21,36 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # #232 (decision 0026): PR stacks share one test user pool and its fixed accounts, so one
+  # PR's run at a time. The lock is a tag only these two jobs may write; the job that runs
+  # the PR's code against AWS stays read-only.
+  lock:
+    name: Integration lock
+    # Only runs that may reach AWS: not forks, not Dependabot's own (their tokens can't write the
+    # lock, and Integration refuses them anyway). Skipped here, Integration still fails.
+    if: >-
+      github.event.pull_request.head.repo.full_name == github.repository &&
+      github.actor != 'dependabot[bot]'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Wait for the one PR Integration slot
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HOLDER: ${{ github.run_id }}
+          PR: ${{ github.event.pull_request.number }}
+        run: scripts/integration-lock.sh take
+
   integration:
     name: Integration
+    # Always, so a failed or cancelled lock fails this required check rather than skipping it
+    # (a skipped required check counts as passed).
+    needs: lock
+    if: always()
     runs-on: ubuntu-24.04
     environment: pr
     timeout-minutes: 45
@@ -58,9 +86,26 @@ jobs:
           fi
           echo "Approved by $ACTOR with the safe-to-test label."
 
+      - name: Hold the Integration lock
+        env:
+          LOCK: ${{ needs.lock.result }}
+        run: |
+          if [ "$LOCK" != "success" ]; then
+            echo "::error::The Integration lock wasn't taken ($LOCK). Re-run all jobs."
+            exit 1
+          fi
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
+
+      # "Re-run failed jobs" doesn't take the lock again: refuse unless this run still holds it.
+      - name: Check this run holds the Integration lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HOLDER: ${{ github.run_id }}
+        run: scripts/integration-lock.sh check
 
       - name: Decide whether to deploy
         id: changes
@@ -186,3 +231,23 @@ jobs:
         run: |
           scripts/delete-pr-stack.sh "$STACK"
           scripts/cleanup-log-groups.sh stack "$STACK"
+
+  # Gives the lock back however Integration ended (a lock left behind is taken over after 75 minutes).
+  unlock:
+    name: Integration unlock
+    needs: [lock, integration]
+    # Also after a failed or cancelled lock job: it may have taken the lock just before it ended.
+    # Release deletes only a lock that names this run.
+    if: always() && needs.lock.result != 'skipped'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Release the Integration lock
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          HOLDER: ${{ github.run_id }}
+        run: scripts/integration-lock.sh release

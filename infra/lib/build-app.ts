@@ -51,6 +51,9 @@ const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
 /** The cell the site lives beside and signs people in to (US-only launch), in its account. */
 const SITE_CELL: CellId = 'iad';
 
+/** PR stacks' owner: `pr<number>` (integration.yml). */
+export const PR_OWNER = /^pr\d+$/;
+
 export function buildApp(options: BuildAppOptions): App {
   const { stage, owner } = options;
   const env = options.env ?? process.env;
@@ -100,6 +103,8 @@ export function buildApp(options: BuildAppOptions): App {
       stage,
       cell,
       ...(owner ? { owner } : {}),
+      // #232 (decision 0026): PR stacks sign their tests in to the shared test pool.
+      ...(owner && PR_OWNER.test(owner) ? { sharedTestPool: true } : {}),
       alertEmails: parseAlertEmails(env.JD_ALERT_EMAIL),
       ...(cell === SITE_CELL &&
       (owner ? options.googleSignIn === true : site?.googleSignIn === true)
