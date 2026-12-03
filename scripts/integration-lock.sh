@@ -157,10 +157,16 @@ check() {
 }
 
 release() {
-  local message
+  local message age
   message=$(holder_message)
+  age=$(age_of "$message")
   case "$message" in
     "holder=$HOLDER "*)
+      # Near the stale limit another run may be taking it over right now: leave it to that.
+      if [ -z "$age" ] || [ "$age" -gt $((STALE - 300)) ]; then
+        echo "This run's lock is ${age:-of unknown age}s old: left for the stale takeover."
+        return 0
+      fi
       gh api -X DELETE "repos/$REPO/git/refs/$REF" >/dev/null
       echo "Released the Integration lock."
       ;;

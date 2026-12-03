@@ -236,7 +236,9 @@ jobs:
   unlock:
     name: Integration unlock
     needs: [lock, integration]
-    if: always() && needs.lock.result == 'success'
+    # Also after a failed or cancelled lock job: it may have taken the lock just before it ended.
+    # Release deletes only a lock that names this run.
+    if: always() && needs.lock.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     permissions:
