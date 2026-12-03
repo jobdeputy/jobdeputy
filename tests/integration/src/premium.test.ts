@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs } from './stack.js';
 
 /**
  * #74, deployed: the Cognito group `premium` reaches the API through the token, and the
@@ -8,21 +10,14 @@ import { callApi, createTestUser, stackOutputs, type TestUser } from './stack.js
  * docs/runbooks/crawl-limits.md).
  */
 let api: string;
-let free: TestUser;
-let premium: TestUser;
+let free: FixedAccount;
+let premium: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
-  [free, premium] = await Promise.all([
-    createTestUser(outputs),
-    createTestUser(outputs, { premium: true }),
-  ]);
+  [free, premium] = [account('main'), account('premium')];
 }, 60_000);
-
-afterAll(async () => {
-  await Promise.all([free?.delete(), premium?.delete()]);
-});
 
 describe('premium tier (deployed)', () => {
   // The AI runs come from ai.ts, the crawl limits from crawls.ts (each unit-tested per tier).

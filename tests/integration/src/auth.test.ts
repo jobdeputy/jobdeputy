@@ -3,8 +3,10 @@ import {
   CognitoIdentityProviderClient,
   SignUpCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, region, stackOutputs, type TestUser } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, region, stackOutputs } from './stack.js';
 
 /**
  * Deployed auth wiring (T05): only what API Gateway and Cognito enforce.
@@ -12,19 +14,15 @@ import { callApi, createTestUser, region, stackOutputs, type TestUser } from './
  */
 let api: string;
 let webClientId: string;
-let alice: TestUser;
-let bob: TestUser;
+let alice: FixedAccount;
+let bob: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   webClientId = outputs.WebClientId ?? '';
   expect(api).toMatch(/^https:\/\//);
-  [alice, bob] = await Promise.all([createTestUser(outputs), createTestUser(outputs)]);
-});
-
-afterAll(async () => {
-  await Promise.allSettled([alice?.delete(), bob?.delete()]);
+  [alice, bob] = [account('main'), account('other')];
 });
 
 describe('auth (deployed)', () => {

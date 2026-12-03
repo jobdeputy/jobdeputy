@@ -1,14 +1,16 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account, resetAll } from './fixed-setup.js';
+import { callApi, stackOutputs } from './stack.js';
 
 /**
  * Requests at the same moment (found on real AWS on 2026-09-29: they failed with 500).
  * Only real DynamoDB shows transaction conflicts, so this runs on the deployed stack.
- * Each scenario uses its own user: the users' limits must not interfere.
+ * Each scenario starts from a brand-new account (#232: the main fixed account, wiped first), so
+ * one scenario's limits never interfere with the next's.
  */
 let api: string;
 let testSite: string;
-const users: TestUser[] = [];
 let outputs: Record<string, string>;
 
 beforeAll(async () => {
@@ -17,15 +19,13 @@ beforeAll(async () => {
   testSite = outputs.TestSiteUrl ?? '';
 }, 60_000);
 
-afterAll(async () => {
-  // One after another: six at once can exceed the dev API's throttle (see cleanup.ts).
-  for (const user of users) await user.delete();
-}, 180_000);
-
-async function newUser(): Promise<TestUser> {
-  const user = await createTestUser(outputs);
-  users.push(user);
-  return user;
+/**
+ * A brand-new account for one scenario. Crawls an earlier scenario left retrying stop at their
+ * next step: the wipe removes their records, and the worker only moves a crawl that exists.
+ */
+async function newUser(): Promise<FixedAccount> {
+  await resetAll();
+  return account('main');
 }
 
 const noServerErrors = (statuses: number[]) => expect(statuses.filter((s) => s >= 500)).toEqual([]);
@@ -101,12 +101,12 @@ describe('concurrent requests (deployed)', () => {
     expect(profile.body.version).toBe(1);
   });
 
-  const startUpload = (user: TestUser, name: string) =>
+  const startUpload = (user: FixedAccount, name: string) =>
     callApi(api, 'POST', 'me/documents', user.accessToken, {
       fileName: `${name}.pdf`,
       contentType: 'application/pdf',
     });
-  const defaults = async (user: TestUser) =>
+  const defaults = async (user: FixedAccount) =>
     (await callApi(api, 'GET', 'me/documents', user.accessToken)).body.documents.filter(
       (d: { isDefault: boolean }) => d.isDefault,
     );

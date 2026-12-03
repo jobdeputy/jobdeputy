@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs } from './stack.js';
 
 /**
  * #164: the deployed reports API. A report is stored with its account (its grant, its route), the
@@ -8,17 +10,13 @@ import { callApi, createTestUser, stackOutputs, type TestUser } from './stack.js
  * the request, so the publish grant is proven; shared stacks don't email them.
  */
 let api: string;
-let user: TestUser;
+let user: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
-  user = await createTestUser(outputs);
+  user = account('main');
 }, 60_000);
-
-afterAll(async () => {
-  await user?.delete();
-});
 
 const report = (description: string, path = '/matches') => ({
   description,

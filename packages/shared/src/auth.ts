@@ -96,6 +96,29 @@ export function isReservedEmailDomain(email: string): boolean {
 export const TEST_USERS_GROUP = 'integration-tests';
 
 /**
+ * #232: the long-lived accounts the integration tests sign in as, one set per dev user pool.
+ * Made once and kept (each new login counts as a Cognito monthly user); their data is wiped
+ * through `POST /test/reset` before every test file. Not `it-<uuid>@…`, which the dev reaper
+ * removes after a day. `premium` is always in `PREMIUM_GROUP`; the others never are.
+ */
+export const FIXED_TEST_ACCOUNTS = {
+  main: 'fixed-main@example.com',
+  other: 'fixed-other@example.com',
+  spare: 'fixed-spare@example.com',
+  premium: 'fixed-premium@example.com',
+} as const;
+
+export type FixedTestRole = keyof typeof FIXED_TEST_ACCOUNTS;
+
+export function isFixedTestAccount(email: string): boolean {
+  const normalized = email.trim().toLowerCase();
+  return Object.values(FIXED_TEST_ACCOUNTS).some((fixed) => fixed === normalized);
+}
+
+/** #232: the dev-only route that wipes a fixed test account's own data. Never in prod. */
+export const TEST_RESET_PATH = '/test/reset';
+
+/**
  * #111 (decision 0021): the web app signs in through managed login (code + PKCE) and comes back
  * here on its own origin.
  */

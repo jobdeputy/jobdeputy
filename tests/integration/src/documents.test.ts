@@ -1,14 +1,8 @@
 import { makeDocx, makeEicar, makePdf } from '@jobdeputy/test-fixtures';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import {
-  callApi,
-  createTestUser,
-  stackOutputs,
-  type TestUser,
-  uploadDocument,
-  waitFor,
-  waitForMalwareScanning,
-} from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, uploadDocument, waitFor, waitForMalwareScanning } from './stack.js';
 
 /**
  * Deployed wiring of T05c: presigned uploads that S3 enforces, GuardDuty scanning,
@@ -23,10 +17,10 @@ const PROCESS_TIMEOUT_MS = 300_000;
 let api: string;
 /** The download links' origin, which the extension asks for as a host (#54 PR C). */
 let documentsOrigin: string;
-let alice: TestUser;
-let bob: TestUser;
+let alice: FixedAccount;
+let bob: FixedAccount;
 /** Only the default hand-over's: whose default no other test touches. */
-let carol: TestUser;
+let carol: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
@@ -34,26 +28,18 @@ beforeAll(async () => {
   if (!outputs.DocumentsOrigin) throw new Error('No DocumentsOrigin output: redeploy the stack');
   documentsOrigin = outputs.DocumentsOrigin;
   await waitForMalwareScanning(outputs);
-  [alice, bob, carol] = await Promise.all([
-    createTestUser(outputs),
-    createTestUser(outputs),
-    createTestUser(outputs),
-  ]);
+  [alice, bob, carol] = [account('main'), account('other'), account('spare')];
 }, 360_000);
 
-afterAll(async () => {
-  await Promise.allSettled([alice?.delete(), bob?.delete(), carol?.delete()]);
-});
-
 const upload = (
-  user: TestUser,
+  user: FixedAccount,
   fileName: string,
   contentType: string,
   bytes: Uint8Array,
   formType = contentType,
 ) => uploadDocument(api, user, fileName, contentType, bytes, formType);
 
-async function finalState(user: TestUser, documentId: string) {
+async function finalState(user: FixedAccount, documentId: string) {
   return waitFor(
     async () => {
       const res = await callApi(api, 'GET', `me/documents/${documentId}`, user.accessToken);

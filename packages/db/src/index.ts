@@ -22,4 +22,5 @@ export * from './report-repository.js';
 export * from './tailoring-repository.js';
 export * from './transact.js';
 export * from './usage-counters.js';
+export * from './user-files.js';
 export * from './versioned.js';

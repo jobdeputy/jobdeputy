@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, waitFor } from './stack.js';
 
 /**
  * Deployed wiring of T08b3 (decision 0009): the free platform AI run is counted when a crawl
@@ -9,22 +11,16 @@ import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from '.
  */
 let api: string;
 let testSite: string;
-let users: TestUser[] = [];
+/** #232: one fixed account per test, each wiped before the file starts. */
+let users: FixedAccount[] = [];
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  users = await Promise.all([
-    createTestUser(outputs),
-    createTestUser(outputs),
-    createTestUser(outputs),
-  ]);
+  // All free: each test counts the free plan's weekly run.
+  users = [account('main'), account('other'), account('spare')];
 }, 90_000);
-
-afterAll(async () => {
-  await Promise.all(users.map((u) => u.delete()));
-});
 
 const site = (page: string) => new URL(`test-site/${page}`, testSite).href;
 const usage = async (token: string) => (await callApi(api, 'GET', 'me/ai-usage', token)).body;
@@ -39,7 +35,7 @@ const finished = (token: string, crawlId: string) =>
 
 describe('free platform AI runs (deployed)', () => {
   it('uses the week’s run with a platform crawl, then refuses the next; none still works', async () => {
-    const token = (users[0] as TestUser).accessToken;
+    const token = (users[0] as FixedAccount).accessToken;
     const start = await usage(token);
     expect(start.models).toEqual([]);
     expect(start.platformRuns).toMatchObject({
@@ -83,7 +79,7 @@ describe('free platform AI runs (deployed)', () => {
   });
 
   it('gives the run back when the crawl fails before any AI work', async () => {
-    const token = (users[1] as TestUser).accessToken;
+    const token = (users[1] as FixedAccount).accessToken;
     const blocked = await callApi(api, 'POST', 'me/crawls', token, {
       url: site('blocked'),
       aiSource: 'platform',
@@ -103,7 +99,7 @@ describe('free platform AI runs (deployed)', () => {
   });
 
   it('never gives more runs than the limit, even to submits at the same moment', async () => {
-    const token = (users[2] as TestUser).accessToken;
+    const token = (users[2] as FixedAccount).accessToken;
     const results = await Promise.all(
       [51, 52, 53, 54].map((n) =>
         callApi(api, 'POST', 'me/crawls', token, {

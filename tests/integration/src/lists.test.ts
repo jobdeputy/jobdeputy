@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, waitFor } from './stack.js';
 
 /**
  * Deployed wiring of #50, list runs: POST /me/crawls with a list → crawl worker reads the list
@@ -13,18 +15,14 @@ import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from '.
 const STUB_KEY = `stub-relevance-${'x'.repeat(8)}-valid`;
 let api: string;
 let testSite: string;
-let user: TestUser;
+let user: FixedAccount;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  user = await createTestUser(outputs);
+  user = account('main');
 }, 60_000);
-
-afterAll(async () => {
-  await user?.delete();
-});
 
 const site = (page: string) => new URL(`test-site/${page}`, testSite).href;
 

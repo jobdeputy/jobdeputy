@@ -28,7 +28,7 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 
 1. **Never sleep for a fixed time.** Poll for an observable fact (a status, a counter) with `waitFor`.
 2. **Generous timeouts.** A new stack's Pipe can take minutes to start. Timeouts are minutes, not seconds; a passing test finishes as soon as the fact is true, so the buffer costs nothing.
-3. **Each test creates its own data** (new IDs) and never depends on another test or on leftover data.
+3. **Each test file starts from brand-new accounts** and never depends on another file or on leftover data. The tests sign in as fixed accounts whose data is wiped before every file (below); a file that runs several scenarios on one account wipes it again between them. Within a file, each test creates its own data (new IDs).
 4. **Clean up what you read from shared queues** (for example, delete the dead-letter message you found).
 5. **A flaky test is a bug.** Fix it or delete it in the next PR; never retry a whole suite to make it pass.
 6. **Size a unit test's limit to its work under load.** `pnpm verify` runs every package's tests at once, so a test doing real work (real renders, a PDF read back) can run tens of times slower than alone. Give it its own limit with the reason (#144); never raise it to hide a test that waits for something that doesn't come.
@@ -36,7 +36,7 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 
 ## Regressions
 
-Every feature PR adds integration tests for its own feature, and the **whole** suite runs each time, so earlier features are re-checked by every change. Existing tests are only changed when behaviour is meant to change, and the PR says why.
+Every feature PR adds integration tests for its own feature, and the **whole** suite runs each time, so earlier features are re-checked by every change. The one exception is the account-deletion test: it makes a new login, so it runs only in Nightly (#232). A PR that changes the deletion path (the deletion worker, `DELETE /me`, the account repository or `user-files.ts`) runs it on its own stack too: Integration sets `JD_NIGHTLY=1` for it. Existing tests are only changed when behaviour is meant to change, and the PR says why.
 
 ## LLM tasks
 
@@ -47,9 +47,20 @@ Every feature PR adds integration tests for its own feature, and the **whole** s
 - **Prompt versions:** a change to a task's system prompt, prompt, schema, or limits needs a new `version`. `test/versions.test.ts` compares each task's fingerprint with `packages/llm/eval/versions.json` and fails with the line to add. Keep old entries.
 - **A new prompt version** starts without a baseline, and the same test fails until it has one. Save one with `--update-baseline` in the same PR, and say in the PR how it compares with the previous version. Never update a baseline to hide a regression.
 
+## Test accounts (#232)
+
+Every new Cognito login counts as a monthly active user, and the free tier is 10,000 a month. Making a login per test (about 35 a run) passed it in November 2026 and tripped the budget stop. So the tests **never make logins**:
+
+- **Four fixed accounts per user pool:** `main`, `other` (for the "can't see another person's data" checks), `spare` (a third empty account), and `premium` (always in the `premium` group; the other three never are). The addresses are `FIXED_TEST_ACCOUNTS` in `packages/shared/src/auth.ts`. They are not `it-<uuid>@example.com`, so the daily reaper leaves them alone.
+- **Made once, then kept:** the run's global setup (`tests/integration/src/global-setup.ts`) creates any that are missing, puts each in its groups, and checks its plan from its own token.
+- **No stored passwords:** every sign-in sets a new random password first, then signs in with it (`signInFixed`, retried if another run changed it in between).
+- **Wiped before every file:** `src/fixed-setup.ts` signs the four in and calls `POST /test/reset` for each, which erases that account's own items and files in the stack under test. The route exists on dev stacks only (never prod, which an infra test checks) and accepts only these accounts. Get one with `account('main')`; call `resetAll()` (or an account's `reset()`) between scenarios that need a fresh account.
+- **One run per stack at a time.** Every run against a stack uses the same four accounts, so two runs at once (say, two people testing one personal stack) wipe each other's data mid-run. CI never overlaps runs on a stack: each PR has its own, and deploy checks and Nightly share the `deploy-dev` concurrency group.
+- **Never call `DELETE /me` on a fixed account.** The account-deletion test is the one test that makes a login: it runs only in the nightly run (`JD_NIGHTLY=1`), one a night. The load test still makes its own users.
+
 ## Test data clean-up
 
-- Each test user is deleted through `DELETE /me`, which erases all of its data. If that fails, the login is still removed and the run fails (`tests/integration/src/cleanup.ts`).
+- The fixed accounts' data is wiped before every file, and the account-deletion test deletes its own login through `DELETE /me`, which erases all of its data. If that fails, the login is still removed and the run fails (`tests/integration/src/cleanup.ts`).
 - PR stacks are deleted whole. The shared dev and personal stacks also run a daily reaper that requests deletion of stale test logins and orphaned data ([runbook](runbooks/account-deletion.md)).
 
 ## Load tests
@@ -69,11 +80,11 @@ Infrastructure tests give each test file a temp folder of its own (`infra/test/s
 
 The full suite (`JD_FULL=1`) runs automatically:
 
-- **Every night** against the shared dev stack, even with no code changes (T13). A failure emails the alert list ([alarms runbook](runbooks/alarms.md)).
+- **Every night** against the shared dev stack, even with no code changes (T13), and with the account-deletion test (`JD_NIGHTLY=1`). A failure emails the alert list ([alarms runbook](runbooks/alarms.md)).
 
 - **On every PR, before merge** (required check **Integration**, T11). Dependabot is off; if it is turned back on, its PRs run only after a maintainer adds the `safe-to-test` label ([CONTRIBUTING.md](../CONTRIBUTING.md#integration-tests-on-prs)): the PR's code is deployed to its own stack `jobdeputy-dev-pr<N>-iad`, tested, and deleted. PRs that change only Markdown or the web app (`apps/web/`, which no stack deploys yet) pass without deploying, and a push that changes only those **reuses** the previous commit's passing result instead of running again (the deployed code is identical). PRs from forks get no AWS access; a maintainer pushes the branch to this repo after review.
 - **After every merge to `main`**, against the shared `jobdeputy-dev-iad`.
 
-The CI roles that run these tests can do only what the tests need (`infra/lib/cicd-stack.ts`): read stack outputs, manage throwaway test users, send to and clear the stack's queues, and (dev only, T07c) `PutItem`/`UpdateItem` on the tested stacks' `-jobs` and `-sources` tables, to seed data no test page can produce, such as a job a page listed before. They never read or delete table data, and the prod role gets none of this.
+The CI roles that run these tests can do only what the tests need (`infra/lib/cicd-stack.ts`): read stack outputs, manage the test logins (the fixed accounts, and the nightly and load tests' throwaway users), send to and clear the stack's queues, and (dev only, T07c) `PutItem`/`UpdateItem` on the tested stacks' `-jobs` and `-sources` tables, to seed data no test page can produce, such as a job a page listed before. They never read or delete table data, and the prod role gets none of this.
 
 Leftover PR stacks are deleted when the PR closes, and a daily job deletes any older than 24 hours. Deleting a stack retries up to 3 times when AWS fails a resource's delete with an internal error (`scripts/delete-pr-stack.sh`, #61); this retries the cleanup, never a test.

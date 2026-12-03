@@ -4,10 +4,16 @@ import {
   AdminUserGlobalSignOutCommand,
   CognitoIdentityProviderClient,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { DeleteObjectsCommand, ListObjectsV2Command, S3Client } from '@aws-sdk/client-s3';
+import { S3Client } from '@aws-sdk/client-s3';
 import { SendMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { AccountRepository, documentClient, eraseUserItems, type UserTable } from '@jobdeputy/db';
-import { createLogger, DERIVED_PREFIX, SCANNED_PREFIX } from '@jobdeputy/shared';
+import {
+  AccountRepository,
+  documentClient,
+  eraseUserFiles,
+  eraseUserItems,
+  type UserTable,
+} from '@jobdeputy/db';
+import { createLogger } from '@jobdeputy/shared';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { z } from 'zod';
 
@@ -65,41 +71,6 @@ export async function handleDeletion(body: unknown, deps: DeletionDeps): Promise
   await deps.scheduleFinalSweep(userId);
   logger.info('Account erased; final sweep scheduled', { userId, items, files });
   return 'erased';
-}
-
-/**
- * Deletes every file under the user's two prefixes (uploads and derived files), page by
- * page (S3 lists at most 1,000 keys at a time). A partial delete fails loudly, so the
- * message is retried rather than the account being reported erased. Returns the count.
- */
-export async function eraseUserFiles(
-  s3: Pick<S3Client, 'send'>,
-  bucket: string,
-  userId: string,
-): Promise<number> {
-  let deleted = 0;
-  for (const prefix of [`${SCANNED_PREFIX}${userId}/`, `${DERIVED_PREFIX}${userId}/`]) {
-    let token: string | undefined;
-    do {
-      const page = await s3.send(
-        new ListObjectsV2Command({
-          Bucket: bucket,
-          Prefix: prefix,
-          ...(token ? { ContinuationToken: token } : {}),
-        }),
-      );
-      const keys = (page.Contents ?? []).flatMap((o) => (o.Key ? [{ Key: o.Key }] : []));
-      if (keys.length > 0) {
-        const res = await s3.send(
-          new DeleteObjectsCommand({ Bucket: bucket, Delete: { Objects: keys, Quiet: true } }),
-        );
-        if (res.Errors?.length) throw new Error(`Could not delete ${res.Errors.length} files`);
-        deleted += keys.length;
-      }
-      token = page.IsTruncated ? page.NextContinuationToken : undefined;
-    } while (token);
-  }
-  return deleted;
 }
 
 function ignoreUserNotFound(error: unknown): void {

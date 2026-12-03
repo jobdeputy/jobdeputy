@@ -1,5 +1,7 @@
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from './stack.js';
+import { beforeAll, describe, expect, it } from 'vitest';
+import type { FixedAccount } from './fixed-accounts.js';
+import { account } from './fixed-setup.js';
+import { callApi, stackOutputs, waitFor } from './stack.js';
 
 /**
  * Deployed wiring of T08b2 (decision 0009): KMS encryption with the shared key, the table
@@ -9,7 +11,7 @@ import { callApi, createTestUser, stackOutputs, type TestUser, waitFor } from '.
  */
 let api: string;
 let testSite: string;
-let user: TestUser;
+let user: FixedAccount;
 
 // Built from repeated letters, so no secret scanner mistakes them for real keys.
 const VALID = `stub-integration-${'x'.repeat(8)}-valid`;
@@ -19,12 +21,8 @@ beforeAll(async () => {
   const outputs = await stackOutputs();
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
-  user = await createTestUser(outputs);
+  user = account('main');
 }, 60_000);
-
-afterAll(async () => {
-  await user?.delete();
-});
 
 async function waitForStatus(token: string, status: 'valid' | 'invalid') {
   return waitFor(
