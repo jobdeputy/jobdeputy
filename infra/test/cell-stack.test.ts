@@ -779,34 +779,40 @@ describe('HTTP API (T04)', () => {
     ]);
     for (const r of routes) expect(r.Properties.AuthorizationScopes).toEqual([WEB_SCOPE]);
 
-    const policies = Object.entries(t.findResources('AWS::IAM::Policy'));
+    // Every policy, inline or managed; a statement on every table (`*`) counts as on this one.
+    const policies = [
+      ...Object.entries(t.findResources('AWS::IAM::Policy')),
+      ...Object.entries(t.findResources('AWS::IAM::ManagedPolicy')),
+    ];
     const grantActions = (id: string) =>
       policies
-        .filter(([pid]) => pid.startsWith(id))
+        .filter(([pid]) => pid === id)
         .flatMap(([, p]) => p.Properties.PolicyDocument.Statement as Record<string, unknown>[])
-        .filter((st) => JSON.stringify(st.Resource).includes('AgentGrantsTable'))
+        .filter((st) => /AgentGrantsTable|"\*"/.test(JSON.stringify(st.Resource ?? '*')))
         .flatMap((st) => [st.Action].flat() as string[]);
-    const WRITES = [
-      'dynamodb:PutItem',
-      'dynamodb:UpdateItem',
-      'dynamodb:DeleteItem',
-      'dynamodb:BatchWriteItem',
-    ];
+    const isWrite = (a: string) =>
+      a === '*' ||
+      /^dynamodb:(PutItem|UpdateItem|DeleteItem|BatchWriteItem|PartiQL(Insert|Update|Delete))$/.test(
+        a,
+      ) ||
+      (a.startsWith('dynamodb:') && a.includes('*'));
+    const byPrefix = (prefix: string) =>
+      policies.map(([id]) => id).filter((id) => id.startsWith(prefix));
     // The grants routes put, change and revoke, never delete: a revoke keeps the item.
-    expect(grantActions('GrantsApi').sort()).toEqual([
+    expect(byPrefix('GrantsApi').flatMap(grantActions).sort()).toEqual([
       'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:Query',
       'dynamodb:UpdateItem',
     ]);
     // Nothing else writes grants but the MCP server (lastUsedOn), account deletion and the dev
-    // stacks' test reset (the test accounts' own data).
+    // stacks' test reset (the test accounts' own data): each named by its function, exactly.
     const writers = policies
       .map(([id]) => id)
-      .filter((id) => grantActions(id).some((a) => WRITES.includes(a)));
-    for (const id of writers) {
-      expect(id, id).toMatch(/^(GrantsApi|McpApi|AccountDeletion|Deletion|TestResetApi)/);
-    }
+      .filter((id) => grantActions(id).some(isWrite))
+      .map((id) => id.replace(/ServiceRoleDefaultPolicy[0-9A-F]{8}$/, ''))
+      .sort();
+    expect(writers).toEqual(['DeletionWorkerFn', 'GrantsApiFn', 'McpApiFn', 'TestResetApiFn']);
   });
 
   it('gives every API route an agent action, and names no route that isn’t there (#237)', () => {
