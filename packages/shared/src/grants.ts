@@ -220,7 +220,7 @@ export interface GrantView {
   version: number;
   createdAt: string;
   lastUsedOn: string;
-  /** The day it expires if unused until then (active grants). */
+  /** Active grants: the first day it reads as expired if unused until then ("expires on"). */
   expiresOn?: string;
   revokedAt?: string;
 }

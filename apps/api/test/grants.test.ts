@@ -275,6 +275,12 @@ describe('DELETE /me/grants/{platform}: disconnect (#238)', () => {
     );
   });
 
+  it('revokes even a platform this stack no longer signs in (a person can always disconnect)', async () => {
+    const d = { ...deps(), clients: new Map<string, 'claude' | 'test'>() };
+    expect((await route(del('claude'), d)).statusCode).toBe(204);
+    expect((await route(del('chatgpt'), d)).statusCode).toBe(404);
+  });
+
   it('404 when there is no active grant to revoke', async () => {
     const d = deps({ revoke: vi.fn(async () => false) });
     const res = await route(del('claude'), d);

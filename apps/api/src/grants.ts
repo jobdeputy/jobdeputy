@@ -166,7 +166,9 @@ export async function route(event: Event, deps: GrantsDeps): Promise<HttpRespons
   }
 
   const platform = event.pathParameters?.platform ?? '';
-  if (!isAgentPlatform(platform) || !clientOf(deps.clients, platform)) {
+  if (!isAgentPlatform(platform)) return unknownPlatform(requestId);
+  // A person can always disconnect; only a platform this stack signs in can be changed.
+  if (key !== 'DELETE /me/grants/{platform}' && !clientOf(deps.clients, platform)) {
     return unknownPlatform(requestId);
   }
 
