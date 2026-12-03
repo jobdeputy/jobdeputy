@@ -39,12 +39,13 @@ echo "Budget $budget: \$20, alerts at \$5/\$10/\$15 actual and \$20 forecast"
 # with no action costs nothing; alerts at 50% and 100% of 2,000 actual, and 100% forecast.
 mau_budget=jobdeputy-cognito-mau
 if ! aws budgets describe-budget --account-id "$mgmt" --budget-name "$mau_budget" >/dev/null 2>&1; then
-  # The usage type's own unit, as Cost Explorer reports it (Cognito prices per "MAU").
+  # The usage type's own unit, as Cost Explorer reports it: `CognitoUserPoolsMAU` (checked
+  # against AWS on 2026-12-03); that, too, when there is no usage to read it from yet.
   mau_unit=$(aws ce get-cost-and-usage --time-period "Start=$(date -u -v-1m +%Y-%m-01 2>/dev/null || date -u -d '1 month ago' +%Y-%m-01),End=$(date -u +%Y-%m-01)" \
     --granularity MONTHLY --metrics UsageQuantity \
     --filter '{"Dimensions": {"Key": "USAGE_TYPE", "Values": ["USE1-CognitoEssentialsMAU"]}}' \
     --query 'ResultsByTime[0].Total.UsageQuantity.Unit' --output text 2>/dev/null || true)
-  case "$mau_unit" in '' | None | N/A) mau_unit=MAU ;; esac
+  case "$mau_unit" in '' | None | N/A) mau_unit=CognitoUserPoolsMAU ;; esac
   aws budgets create-budget --account-id "$mgmt" --budget "{
     \"BudgetName\": \"$mau_budget\", \"BudgetType\": \"USAGE\", \"TimeUnit\": \"MONTHLY\",
     \"BudgetLimit\": {\"Amount\": \"2000\", \"Unit\": \"$mau_unit\"},
