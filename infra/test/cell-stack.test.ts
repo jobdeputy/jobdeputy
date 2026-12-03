@@ -766,6 +766,49 @@ describe('HTTP API (T04)', () => {
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });
 
+  it('lets only the web app reach the grants routes, and only they and the MCP server write grants (#238)', () => {
+    const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).filter((r) =>
+      String(r.Properties.RouteKey).includes('/me/grants'),
+    );
+    expect(routes.map((r) => r.Properties.RouteKey).sort()).toEqual([
+      'DELETE /me/grants/{platform}',
+      'GET /me/grants',
+      'PATCH /me/grants/{platform}',
+      'POST /me/grants',
+      'PUT /me/grants/{platform}/auto-apply',
+    ]);
+    for (const r of routes) expect(r.Properties.AuthorizationScopes).toEqual([WEB_SCOPE]);
+
+    const policies = Object.entries(t.findResources('AWS::IAM::Policy'));
+    const grantActions = (id: string) =>
+      policies
+        .filter(([pid]) => pid.startsWith(id))
+        .flatMap(([, p]) => p.Properties.PolicyDocument.Statement as Record<string, unknown>[])
+        .filter((st) => JSON.stringify(st.Resource).includes('AgentGrantsTable'))
+        .flatMap((st) => [st.Action].flat() as string[]);
+    const WRITES = [
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+      'dynamodb:DeleteItem',
+      'dynamodb:BatchWriteItem',
+    ];
+    // The grants routes put, change and revoke, never delete: a revoke keeps the item.
+    expect(grantActions('GrantsApi').sort()).toEqual([
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+    ]);
+    // Nothing else writes grants but the MCP server (lastUsedOn), account deletion and the dev
+    // stacks' test reset (the test accounts' own data).
+    const writers = policies
+      .map(([id]) => id)
+      .filter((id) => grantActions(id).some((a) => WRITES.includes(a)));
+    for (const id of writers) {
+      expect(id, id).toMatch(/^(GrantsApi|McpApi|AccountDeletion|Deletion|TestResetApi)/);
+    }
+  });
+
   it('gives every API route an agent action, and names no route that isn’t there (#237)', () => {
     const keys = Object.entries(t.findResources('AWS::ApiGatewayV2::Route'))
       .filter(
@@ -794,6 +837,7 @@ describe('HTTP API (T04)', () => {
       'DELETE /me',
       'DELETE /me/ai-keys/{provider}',
       'DELETE /me/documents/{documentId}',
+      'DELETE /me/grants/{platform}',
       'DELETE /me/roles/{roleId}',
       'GET /.well-known/oauth-protected-resource/mcp',
       'GET /mcp',
@@ -815,6 +859,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/documents/{documentId}',
       'GET /me/documents/{documentId}/education',
       'GET /me/documents/{documentId}/structured',
+      'GET /me/grants',
       'GET /me/jobs',
       'GET /me/jobs/{jobId}',
       'GET /me/matches',
@@ -826,12 +871,14 @@ describe('HTTP API (T04)', () => {
       'GET /me/tailorings/{documentId}',
       'GET /me/voluntary',
       'GET /ping-jobs/{id}',
+      'PATCH /me/grants/{platform}',
       'POST /mcp',
       'POST /me/ai-keys/{provider}/check',
       'POST /me/answer-drafts',
       'POST /me/cover-letters',
       'POST /me/crawls',
       'POST /me/documents',
+      'POST /me/grants',
       'POST /me/profile/fill-ins',
       'POST /me/profile/skills',
       'POST /me/questions/answers',
@@ -849,6 +896,7 @@ describe('HTTP API (T04)', () => {
       'PUT /me/crawl-settings',
       'PUT /me/documents/{documentId}',
       'PUT /me/documents/{documentId}/structured',
+      'PUT /me/grants/{platform}/auto-apply',
       'PUT /me/jobs/{jobId}/sent',
       'PUT /me/jobs/{jobId}/stage',
       'PUT /me/preferences/search',

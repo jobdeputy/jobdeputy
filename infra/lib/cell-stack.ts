@@ -961,6 +961,39 @@ export class CellStack extends Stack {
     // Read-only: audit entries are never changed through the API.
     auditTable.grant(auditApi.fn, 'dynamodb:Query');
 
+    // #237: which agent platform each client is (one grant per person per platform): the MCP
+    // client is Claude's (0023); on dev, the tests' client acts as a test agent. The MCP server
+    // checks grants by it; the grants routes (#238) grant only the platforms named here.
+    const agentClientsEnv = [
+      ...(auth.mcpClient ? [`${auth.mcpClient.userPoolClientId}=claude`] : []),
+      ...(auth.testsClient ? [`${auth.testsClient.userPoolClientId}=test`] : []),
+    ].join(',');
+
+    // #238 (0027): the person's grants: list, approve (the consent page), change, revoke. Web
+    // scope only. Writes are transactions with their audit entry (PutItem): connect puts the
+    // grant, a change or revoke updates it, each on a condition; refused while the account is
+    // being deleted (the users table's marker). Never deletes a grant (account deletion does).
+    const grantsApi = new AppFunction(this, 'GrantsApi', {
+      entry: 'apps/api/src/grants.ts',
+      timeout: Duration.seconds(10),
+      removalPolicy,
+      environment: {
+        AGENT_GRANTS_TABLE_NAME: agentGrantsTable.tableName,
+        AUDIT_TABLE_NAME: auditTable.tableName,
+        USERS_TABLE_NAME: usersTable.tableName,
+        AGENT_CLIENTS: agentClientsEnv,
+      },
+    });
+    agentGrantsTable.grant(
+      grantsApi.fn,
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+    );
+    auditTable.grant(grantsApi.fn, 'dynamodb:PutItem');
+    usersTable.grant(grantsApi.fn, 'dynamodb:GetItem');
+
     const jobsApi = new AppFunction(this, 'JobsApi', {
       entry: 'apps/api/src/jobs.ts',
       timeout: Duration.seconds(10),
@@ -1039,6 +1072,8 @@ export class CellStack extends Stack {
                 CorsHttpMethod.GET,
                 CorsHttpMethod.POST,
                 CorsHttpMethod.PUT,
+                // #238: a grant's scopes change with PATCH (at the version the page saw).
+                CorsHttpMethod.PATCH,
                 CorsHttpMethod.DELETE,
               ],
               allowHeaders: ['authorization', 'content-type'],
@@ -1224,6 +1259,23 @@ export class CellStack extends Stack {
       httpApi.addRoutes({ path, methods, integration: aiIntegration });
     }
 
+    const grantsIntegration = new HttpLambdaIntegration('GrantsIntegration', grantsApi.fn);
+    httpApi.addRoutes({
+      path: '/me/grants',
+      methods: [HttpMethod.GET, HttpMethod.POST],
+      integration: grantsIntegration,
+    });
+    httpApi.addRoutes({
+      path: '/me/grants/{platform}',
+      methods: [HttpMethod.PATCH, HttpMethod.DELETE],
+      integration: grantsIntegration,
+    });
+    httpApi.addRoutes({
+      path: '/me/grants/{platform}/auto-apply',
+      methods: [HttpMethod.PUT],
+      integration: grantsIntegration,
+    });
+
     httpApi.addRoutes({
       path: '/me/audit',
       methods: [HttpMethod.GET],
@@ -1390,10 +1442,7 @@ export class CellStack extends Stack {
           // #237: which agent platform each client is (one grant per person per platform):
           // the MCP client is Claude's (0023); on dev, the tests' client acts as a test agent.
           // Agents need a grant only once AGENT_GRANTS=enforce is set (#238).
-          AGENT_CLIENTS: [
-            `${auth.mcpClient.userPoolClientId}=claude`,
-            ...(auth.testsClient ? [`${auth.testsClient.userPoolClientId}=test`] : []),
-          ].join(','),
+          AGENT_CLIENTS: agentClientsEnv,
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each

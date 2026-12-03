@@ -290,7 +290,7 @@ describe('web app hosting (decision 0011)', () => {
       Name: 'jobdeputy-dev-iad',
       CorsConfiguration: {
         AllowOrigins: ['https://dev.jobdeputy.com'],
-        AllowMethods: ['GET', 'POST', 'PUT', 'DELETE'],
+        AllowMethods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE'],
         AllowHeaders: ['authorization', 'content-type'],
         // #164: each call's requestId, which a report of a problem attaches.
         ExposeHeaders: ['retry-after', 'apigw-requestid'],

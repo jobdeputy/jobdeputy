@@ -4,6 +4,7 @@
  * each MCP tool and each API route needs. The grant itself lives in `agent-grants` (#236); the
  * check is `authorize()` in apps/api.
  */
+import { z } from 'zod';
 
 /**
  * The scopes, as the consent page lists them (its tick boxes). The approved seven plus
@@ -169,6 +170,12 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'POST /ping-jobs': PERSON,
   'GET /ping-jobs/{id}': PERSON,
   'POST /test/reset': PERSON,
+  // #238: the person's own say over agents, never an agent's.
+  'GET /me/grants': PERSON,
+  'POST /me/grants': PERSON,
+  'PATCH /me/grants/{platform}': PERSON,
+  'DELETE /me/grants/{platform}': PERSON,
+  'PUT /me/grants/{platform}/auto-apply': PERSON,
 };
 
 /** Why an agent's call was refused: an MCP tool error, never a 401 (which restarts sign-in). */
@@ -180,3 +187,49 @@ export type GrantRefusal =
 
 /** Where the person approves an agent: the consent page (#238), stateless. */
 export const CONSENT_PATH = '/connect';
+
+/** #238: the scopes a person ticks: at least one, each known, each once. */
+const grantScopes = z
+  .array(z.enum(AGENT_SCOPES))
+  .min(1)
+  .max(AGENT_SCOPES.length)
+  .transform((scopes) => [...new Set(scopes)]);
+
+/** #238 `POST /me/grants`: the person's yes, on the consent page. */
+export const connectGrantInput = z.strictObject({
+  platform: z.string().refine(isAgentPlatform, 'Unknown platform'),
+  scopes: grantScopes,
+});
+
+/** #238 `PATCH /me/grants/{platform}`: new scopes for the grant the person saw. */
+export const changeGrantInput = z.strictObject({
+  scopes: grantScopes,
+  grantId: z.string().min(1).max(64),
+  version: z.number().int().min(1),
+});
+
+/** #238: a grant as the person's pages see it (`GET /me/grants`, and each write's answer). */
+export interface GrantView {
+  platform: AgentPlatform;
+  /** The registry's name, never one an agent gave. */
+  name: string;
+  grantId: string;
+  scopes: AgentScope[];
+  /** `expired`: unused for 90 days (worked out on each read; nothing sweeps). */
+  status: 'active' | 'revoked' | 'expired';
+  version: number;
+  createdAt: string;
+  lastUsedOn: string;
+  /** The day it expires if unused until then (active grants). */
+  expiresOn?: string;
+  revokedAt?: string;
+}
+
+/** #238: what the grants routes answer with besides validation. */
+export const GRANT_ERRORS = {
+  exists: 'grant-exists',
+  changed: 'grant-changed',
+  notFound: 'grant-not-found',
+  unknownPlatform: 'unknown-platform',
+  autoApplyUnavailable: 'auto-apply-unavailable',
+} as const;
