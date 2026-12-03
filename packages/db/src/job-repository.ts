@@ -5,6 +5,7 @@ import { type SentResult, versionFacts, versionMark } from './applied-versions.j
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { isConditionFailure } from './client.js';
 import type { StageGuard } from './company-applications-repository.js';
+import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import type { JobKeywordsCache } from './tailoring-repository.js';
 import { ConcurrentUpdateError, cancellationCodes, transactWrite } from './transact.js';
 
@@ -722,6 +723,11 @@ export class JobRepository {
     expiresAt: () => Promise<number>,
     /** #52 PR E: the company cooldown, written in the same transaction (or a refusal). */
     guard?: StageGuard,
+    /**
+     * #236 (0027): an agent's change carries its grant's write guard, last in the transaction;
+     * GrantGuardError when the grant changed meanwhile.
+     */
+    grantGuard?: GrantGuardItem,
   ): Promise<StageResult> {
     // #125: versions found gone at the write (pruned between the read and the write): the
     // next try records and marks the others only. Not counted as guard tries (each leaves out
@@ -730,7 +736,16 @@ export class JobRepository {
     const gone = new Set<string>();
     for (let guardTries = 1, tries = 1; ; tries++) {
       if (tries > STAGE_GUARD_ATTEMPTS + 2) throw new ConcurrentUpdateError('applied versions');
-      const result = await this.trySetStage(userId, jobId, change, audit, expiresAt, guard, gone);
+      const result = await this.trySetStage(
+        userId,
+        jobId,
+        change,
+        audit,
+        expiresAt,
+        guard,
+        gone,
+        grantGuard,
+      );
       if (result === 'guard-changed') {
         // The company's applications changed between the read and the write: read again.
         if (guardTries++ >= STAGE_GUARD_ATTEMPTS) throw new ConcurrentUpdateError('stage guard');
@@ -755,6 +770,7 @@ export class JobRepository {
     expiresAt: () => Promise<number>,
     guard: StageGuard | undefined,
     gone: ReadonlySet<string>,
+    grantGuard: GrantGuardItem | undefined,
   ): Promise<StageResult | 'guard-changed' | 'read-again' | { gone: string[] }> {
     const job = await this.getConsistent(userId, jobId);
     if (!job) return { kind: 'not-found' };
@@ -879,7 +895,11 @@ export class JobRepository {
       ...marks.map((m) => m.item),
     ];
     try {
-      await transactWrite(this.client, { TransactItems: items });
+      // #236: the grant's guard after everything else, so each item keeps its place; a failed
+      // guard is thrown as GrantGuardError before any other item's code is read.
+      await withGrantGuard(items, grantGuard, (all) =>
+        transactWrite(this.client, { TransactItems: all }),
+      );
     } catch (error) {
       const codes = cancellationCodes(error);
       // The job's own condition is a conflict; the guard's, a retry; a version's, a retry

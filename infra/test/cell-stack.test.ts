@@ -478,6 +478,8 @@ describe('least privilege (T04)', () => {
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
       'dynamodb:BatchGetItem',
+      // #236 (0027): the grant's write guard, inside each agent write's transaction.
+      'dynamodb:ConditionCheckItem',
       'dynamodb:GetItem',
       // #122 write tools (0023, amended 2026-11-29): set_application_stage's own transaction.
       'dynamodb:PutItem',
@@ -504,6 +506,7 @@ describe('least privilege (T04)', () => {
       writes.flatMap((st) => JSON.stringify(st.Resource).match(/(\w+)Table[0-9A-F]{8}/g) ?? []),
     );
     expect([...tables].map((id) => id.replace(/Table[0-9A-F]{8}$/, '')).sort()).toEqual([
+      'AgentGrants',
       'Audit',
       'Crawls',
       'Documents',
@@ -536,6 +539,39 @@ describe('least privilege (T04)', () => {
     });
     // No other write on documents (an unconditioned put or update would undo both limits).
     expect(documentWrites).toHaveLength(2);
+    // #236 (0027): grants are written in `lastUsedOn` alone (with the keys), never put or
+    // deleted, so no bug or injected call here can make, widen or revive one.
+    const grantWrites = statements.filter(
+      (st) =>
+        JSON.stringify(st.Resource).includes('AgentGrantsTable') &&
+        [st.Action]
+          .flat()
+          .some(
+            (a) =>
+              !['dynamodb:GetItem', 'dynamodb:Query', 'dynamodb:ConditionCheckItem'].includes(
+                a as string,
+              ),
+          ),
+    );
+    expect(grantWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual([
+      {
+        action: 'dynamodb:UpdateItem',
+        condition: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['userId', 'sk', 'lastUsedOn'] },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      },
+    ]);
+    // And no KMS key on it (the AWS-owned key, 0027).
+    t.hasResourceProperties('AWS::DynamoDB::Table', {
+      TableName: 'jobdeputy-dev-iad-agent-grants',
+      KeySchema: [
+        { AttributeName: 'userId', KeyType: 'HASH' },
+        { AttributeName: 'sk', KeyType: 'RANGE' },
+      ],
+      SSESpecification: Match.absent(),
+      StreamSpecification: Match.absent(),
+    });
     // S3: a tailored version's résumé JSON, PDF and DOCX, read only; never an upload or a letter.
     const reads = statements.filter((st) =>
       ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),

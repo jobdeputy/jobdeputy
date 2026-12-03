@@ -4,6 +4,8 @@ import { VERSION_FACT_FIELDS } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ConcurrentUpdateError,
+  GrantGuardError,
+  grantGuard,
   type JobPosting,
   JobRepository,
   SAVE_CONCURRENCY,
@@ -692,6 +694,53 @@ describe('JobRepository.setStage (#52)', () => {
       userId: USER,
       name: 'job.stage_changed',
     });
+  });
+
+  it('#236: an agent’s change puts its grant guard last; a failed guard is GrantGuardError', async () => {
+    const guard = grantGuard('Grants', {
+      userId: USER,
+      platform: 'claude',
+      grantId: 'G',
+      version: 1,
+    });
+    const job = { jobId: J, status: 'new' };
+    const ok = store([job]);
+    await repo(ok.c).setStage(
+      USER,
+      J,
+      { stage: 'applied', from: 'new' },
+      audit,
+      async () => 9,
+      undefined,
+      guard,
+    );
+    const tx = ok.send.mock.calls
+      .map((c) => c[0])
+      .find((c) => c instanceof TransactWriteCommand) as TransactWriteCommand;
+    expect(tx.input.TransactItems?.at(-1)).toBe(guard);
+    expect(tx.input.TransactItems?.[0]?.Update?.TableName).toBeDefined();
+
+    const revoked = store([job], () => {
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed' },
+        ],
+      });
+    });
+    await expect(
+      repo(revoked.c).setStage(
+        USER,
+        J,
+        { stage: 'applied', from: 'new' },
+        audit,
+        async () => 9,
+        undefined,
+        guard,
+      ),
+    ).rejects.toBeInstanceOf(GrantGuardError);
   });
 
   it('tries again when something but the stage changed meanwhile (#125: what it was sent with)', async () => {
