@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useRef, useState } from 'react';
 import { LinkIcon } from '@/components/icons.tsx';
 import { Section } from '@/components/section.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
@@ -32,10 +32,13 @@ function day(value: string): string {
  */
 export function ConnectedAgents({ say }: { say: (words: string) => void }) {
   const text = copy.connectPage.agents;
+  // Focusable (tabIndex -1), for after a disconnect.
+  const headingRef = useRef<HTMLHeadingElement>(null);
   const grants = useGrants();
   return (
     <Section
       id="connect-agents"
+      headingRef={headingRef}
       icon={<LinkIcon className="size-[22px]" />}
       title={text.title}
       line={text.line}
@@ -91,7 +94,9 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
   const refresh = () => queryClient.invalidateQueries({ queryKey: GRANTS_QUERY_KEY });
   const failed = async (failure: unknown) => {
     if (failure instanceof ApiError && (failure.status === 409 || failure.status === 404)) {
-      setError(text.changed);
+      // The card starts again from what is saved (a new version remounts it): said aloud, from
+      // the page's live region, which outlasts the card.
+      say(text.changed);
       await refresh();
     } else {
       setError(text.failed);
@@ -110,6 +115,8 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
       await changeScopes(api, grant, [...ticked]);
       await refresh();
       say(text.saved);
+      // The saved card is a new one: keep the person's place on it.
+      document.getElementById(`agent-${grant.platform}`)?.focus();
     } catch (failure) {
       await failed(failure);
     } finally {
@@ -125,6 +132,8 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
       await disconnect(api, grant.platform);
       await refresh();
       say(fill(text.disconnected, { name: grant.name }));
+      // Its card is gone: the list's heading keeps the person's place.
+      document.getElementById('connect-agents-title')?.focus();
     } catch (failure) {
       await failed(failure);
     } finally {
@@ -138,7 +147,11 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
       className="grid gap-4 rounded-[21px] border border-line-soft bg-paper p-[21px]"
     >
       <header className="grid gap-1">
-        <h3 id={`agent-${grant.platform}`} className="m-0 text-base font-[650]">
+        <h3
+          id={`agent-${grant.platform}`}
+          tabIndex={-1}
+          className="m-0 text-base font-[650] outline-none"
+        >
           {grant.name}
         </h3>
         <p className="m-0 text-[0.8125rem] text-muted-foreground">
@@ -214,10 +227,26 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
           </div>
         </form>
       )}
-      {!active && error && (
-        <p role="alert" className="m-0 text-sm font-[650] text-danger-ink">
-          {error}
-        </p>
+      {!active && (
+        // Expired, but still stored as allowed: it can be disconnected all the same.
+        <div className="grid gap-3">
+          {error && (
+            <p role="alert" className="m-0 text-sm font-[650] text-danger-ink">
+              {error}
+            </p>
+          )}
+          <div>
+            <Button
+              type="button"
+              variant="outline"
+              pending={busy === 'disconnecting'}
+              pendingLabel={text.disconnecting}
+              onClick={() => void remove()}
+            >
+              {text.disconnect}
+            </Button>
+          </div>
+        </div>
       )}
     </article>
   );

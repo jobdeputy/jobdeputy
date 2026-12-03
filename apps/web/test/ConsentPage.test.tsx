@@ -62,7 +62,8 @@ describe('the consent page (#238)', () => {
     expect(grant).toMatchObject({
       platform: 'claude',
       status: 'active',
-      scopes: ['jobs:read', 'applications:read'],
+      // Sorted, as the API lists them.
+      scopes: ['applications:read', 'jobs:read'],
     });
   });
 
@@ -80,7 +81,7 @@ describe('the consent page (#238)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
     await screen.findByRole('heading', { level: 1, name: 'Claude can use JobDeputy.' });
     const [grant] = (await grantsOf(api)).grants;
-    expect(grant?.scopes).toEqual(['profile:read', 'jobs:read']);
+    expect(grant?.scopes).toEqual(['jobs:read', 'profile:read']);
     expect(grant?.version).toBe(2);
   });
 
@@ -108,6 +109,15 @@ describe('the consent page (#238)', () => {
   it('says an incomplete link (no known assistant) is one, with nothing to allow', async () => {
     const { auth, api } = await setUp();
     await open(api, auth, 'platform=chatgpt&scopes=jobs:read');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link isn’t complete.' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  });
+
+  it('a link that names no account is incomplete: it never grants to whoever is signed in', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, 'platform=claude&scopes=jobs:read');
     expect(
       await screen.findByRole('heading', { level: 1, name: 'This link isn’t complete.' }),
     ).toBeTruthy();
@@ -213,7 +223,39 @@ describe('connected assistants on the Assistants page (#238)', () => {
     await waitFor(() =>
       expect(within(region).queryByRole('article', { name: 'Claude' })).toBeNull(),
     );
-    expect((await grantsOf(api)).grants).toEqual([]);
+    // Kept as revoked (its history), as the API keeps it.
+    expect((await grantsOf(api)).grants.map((g) => g.status)).toEqual(['revoked']);
+  });
+
+  it('a change made elsewhere meanwhile is said, and the card shows what is saved', async () => {
+    const { auth, api } = await setUp();
+    await api.request('POST', '/me/grants', { platform: 'claude', scopes: ['jobs:read'] });
+    const region = await openAssistants(api, auth);
+    const card = await within(region).findByRole('article', { name: 'Claude' });
+    // Another tab disconnects it.
+    await api.request('DELETE', '/me/grants/claude');
+    fireEvent.click(within(card).getByRole('checkbox', { name: 'Run new job searches' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save changes' }));
+    expect(
+      await screen.findByText('This changed somewhere else. It now shows what is saved.'),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(within(region).queryByRole('article', { name: 'Claude' })).toBeNull(),
+    );
+  });
+
+  it('a reconnect is a new grant', async () => {
+    const { api } = await setUp();
+    const first = await api.request<{ grantId: string }>('POST', '/me/grants', {
+      platform: 'claude',
+      scopes: ['jobs:read'],
+    });
+    await api.request('DELETE', '/me/grants/claude');
+    const again = await api.request<{ grantId: string }>('POST', '/me/grants', {
+      platform: 'claude',
+      scopes: ['jobs:read'],
+    });
+    expect(again.grantId).not.toBe(first.grantId);
   });
 
   it('keeps at least one ticked (disconnect to take them all away)', async () => {

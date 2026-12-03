@@ -22,6 +22,7 @@ import {
 import { fitScore } from '@jobdeputy/shared/fit';
 import {
   AGENT_PLATFORMS,
+  type AgentScope,
   changeGrantInput,
   connectGrantInput,
   GRANT_ERRORS,
@@ -159,6 +160,9 @@ export function createFakeApi({
   const aiSettings = new Map<string, { defaultSource: string; version: number }>();
   /** #238: each person's grants, by platform, as apps/api/src/grants.ts keeps them. */
   const grants = new Map<string, Map<string, GrantView>>();
+  let grantsMade = 0;
+  // The API lists a grant's scopes sorted.
+  const sortScopes = (scopes: readonly AgentScope[]) => [...scopes].sort();
   /** Saves and checks of keys today, per person: the API's daily limit. */
   const keyChecks = new Map<string, number>();
   /**
@@ -535,8 +539,7 @@ export function createFakeApi({
       }
       // #238: the person's grants, as apps/api/src/grants.ts answers them (no expiry here).
       if (path === '/me/grants' && method === 'GET') {
-        const mine = [...(grants.get(me)?.values() ?? [])].filter((g) => g.status !== 'revoked');
-        return { account: FAKE_ACCOUNT_HINT, grants: mine } as T;
+        return { account: FAKE_ACCOUNT_HINT, grants: [...(grants.get(me)?.values() ?? [])] } as T;
       }
       if (path === '/me/grants' && method === 'POST') {
         const checked = connectGrantInput.safeParse(body);
@@ -552,8 +555,8 @@ export function createFakeApi({
         const grant: GrantView = {
           platform,
           name: AGENT_PLATFORMS[platform].name,
-          grantId: `grant-${mine.size + 1}`,
-          scopes: checked.data.scopes,
+          grantId: `grant-${++grantsMade}`,
+          scopes: sortScopes(checked.data.scopes),
           status: 'active',
           version: 1,
           createdAt: at.toISOString(),
@@ -566,8 +569,11 @@ export function createFakeApi({
       const grantOf = /^\/me\/grants\/([a-z]+)$/.exec(path)?.[1];
       if (grantOf && (method === 'PATCH' || method === 'DELETE')) {
         const live = grants.get(me)?.get(grantOf);
+        // As the API: nothing live to revoke is a 404; a change to one no longer live, a 409.
         if (live?.status !== 'active') {
-          throw new ApiError('not-found', { status: 404, code: GRANT_ERRORS.notFound });
+          throw method === 'DELETE'
+            ? new ApiError('not-found', { status: 404, code: GRANT_ERRORS.notFound })
+            : new ApiError('conflict', { status: 409, code: GRANT_ERRORS.changed });
         }
         if (method === 'DELETE') {
           grants.get(me)?.set(grantOf, { ...live, status: 'revoked', version: live.version + 1 });
@@ -578,7 +584,11 @@ export function createFakeApi({
         if (checked.data.grantId !== live.grantId || checked.data.version !== live.version) {
           throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.changed });
         }
-        const next = { ...live, scopes: checked.data.scopes, version: live.version + 1 };
+        const next = {
+          ...live,
+          scopes: sortScopes(checked.data.scopes),
+          version: live.version + 1,
+        };
         grants.get(me)?.set(grantOf, next);
         return next as T;
       }

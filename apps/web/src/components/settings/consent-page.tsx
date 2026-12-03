@@ -70,7 +70,7 @@ export function ConsentPage({
       }
     >
       {(data) =>
-        ask.account !== undefined && ask.account !== data.account ? (
+        ask.account !== data.account ? (
           <WrongAccount ask={ask} email={email} search={search} onSignedOut={onSignedOut} />
         ) : (
           <Consent ask={ask} grants={data} email={email} />

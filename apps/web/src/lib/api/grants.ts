@@ -87,8 +87,8 @@ export interface ConsentAsk {
   platform: AgentPlatform;
   name: string;
   scopes: AgentScope[];
-  /** The account the link was made for (absent: none named). */
-  account?: string;
+  /** The account the link was made for. */
+  account: string;
 }
 
 export function readConsentAsk(search: string): ConsentAsk | null {
@@ -96,11 +96,8 @@ export function readConsentAsk(search: string): ConsentAsk | null {
   const platform = params.get('platform') ?? '';
   if (!isAgentPlatform(platform)) return null;
   const scopes = sortedScopes((params.get('scopes') ?? '').split(',').filter(isAgentScope));
-  const account = params.get('acct') ?? undefined;
-  return {
-    platform,
-    name: AGENT_PLATFORMS[platform].name,
-    scopes,
-    ...(account ? { account } : {}),
-  };
+  // JobDeputy's links always name the account: one without is incomplete (fails closed).
+  const account = params.get('acct');
+  if (!account) return null;
+  return { platform, name: AGENT_PLATFORMS[platform].name, scopes, account };
 }
