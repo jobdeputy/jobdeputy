@@ -565,7 +565,8 @@ describe('least privilege (T04)', () => {
       'Usage',
       'Users',
     ]);
-    // #273 save_skills: users only as an update of a profile's skills, never a put or a delete
+    // #273 save_skills and save_drafts: users only as an update of a profile's skills or the
+    // questions' entries, never a put or a delete
     // (a put could replace any item, self-ID's or the deletion marker included).
     const userWrites = writes.filter((st) => JSON.stringify(st.Resource).includes('UsersTable'));
     expect(userWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual([
@@ -573,7 +574,17 @@ describe('least privilege (T04)', () => {
         action: 'dynamodb:UpdateItem',
         condition: {
           'ForAllValues:StringEquals': {
-            'dynamodb:Attributes': ['userId', 'sk', 'type', 'skills', 'version', 'updatedAt'],
+            'dynamodb:Attributes': [
+              'userId',
+              'sk',
+              'type',
+              'skills',
+              'entries',
+              'version',
+              'createdAt',
+              'updatedAt',
+              'schemaVersion',
+            ],
           },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },
@@ -586,6 +597,16 @@ describe('least privilege (T04)', () => {
           [st.Action].flat().some((a) => a === 'dynamodb:PutItem' || a === 'dynamodb:DeleteItem'),
       ),
     ).toEqual([]);
+    // A DELETION item starts the account's deletion only with `status` `queued` (and carries
+    // the `username`): neither is ever an attribute this update may set.
+    for (const st of userWrites) {
+      const condition = st.Condition as {
+        'ForAllValues:StringEquals': { 'dynamodb:Attributes': string[] };
+      };
+      const attributes = condition['ForAllValues:StringEquals']['dynamodb:Attributes'];
+      expect(attributes).not.toContain('status');
+      expect(attributes).not.toContain('username');
+    }
     // Documents: an update only in `appliedJobIds` (a stage change). Never a put or a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),

@@ -14,8 +14,11 @@ import {
   questionKey,
   type SavedQuestion,
 } from '@jobdeputy/shared';
+import { AGENT_PLATFORMS, isAgentPlatform } from '@jobdeputy/shared/grants';
 import { ulid } from 'ulid';
+import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { UserAudit } from './audited.js';
+import type { AgentWrite } from './authorize.js';
 
 /**
  * #119: the person's own answers to questions beyond the profile (`users` → `QUESTIONS`). Never
@@ -26,6 +29,21 @@ export interface QuestionsDeps {
   questions: Pick<QuestionsRepository, 'get' | 'save'>;
   audit: UserAudit;
   now: () => Date;
+  /** #273: an assistant's add (save_drafts): `entries` alone, its grant's day count and guard. */
+  addForAgent?: (write: AgentAnswersWrite) => Promise<Questions>;
+  /** #273: an agent's add is refused while the account is being deleted (it skips the route). */
+  isBeingDeleted?: (userId: string) => Promise<boolean>;
+}
+
+/** What an assistant's add writes: every entry after it, `added` of them new. */
+export interface AgentAnswersWrite {
+  userId: string;
+  at: Date;
+  current: Questions | undefined;
+  entries: SavedQuestion[];
+  added: number;
+  audit: ReturnType<UserAudit>;
+  agent: AgentWrite;
 }
 
 const ENTITY = { type: 'questions', id: 'QUESTIONS' };
@@ -95,14 +113,29 @@ export async function saveQuestions(
 /**
  * `POST /me/questions/answers`: adds the questions not saved yet (matched by `questionKey`),
  * never changing one that is; past `MAX_QUESTIONS`, the rest are said as `full`. At the version
- * read, tried again over a save made meanwhile.
+ * read, tried again over a save made meanwhile. #273: also an assistant's add (save_drafts),
+ * through `addForAgent`, the audit naming it.
  */
 export async function addAnswers(
   userId: string,
   input: NewAnswersInput,
   deps: QuestionsDeps,
   requestId: string,
+  agent?: AgentWrite,
 ): Promise<HttpResponse> {
+  if (agent) {
+    // The route refuses writes while the account is being deleted; an agent calls this directly.
+    if (!deps.addForAgent || !deps.isBeingDeleted) {
+      throw new Error('addAnswers: an agent needs addForAgent and isBeingDeleted');
+    }
+    const blocked = await refuseWritesWhileDeleting(
+      'POST /me/questions/answers',
+      userId,
+      deps.isBeingDeleted,
+      requestId,
+    );
+    if (blocked) return blocked;
+  }
   for (let tries = 1; ; tries += 1) {
     const item = await deps.questions.get(userId);
     const current = viewOf(item);
@@ -113,7 +146,8 @@ export async function addAnswers(
       full: [],
       invalid: [],
     };
-    const savedAt = deps.now().toISOString();
+    const at = deps.now();
+    const savedAt = at.toISOString();
     let bytes = current.entries.reduce((sum, entry) => sum + entryBytes(entry), 0);
     for (const sent of input.answers) {
       const parsed = questionAnswer.safeParse(sent);
@@ -139,18 +173,40 @@ export async function addAnswers(
       }
     }
     if (added.length === 0) return json(200, { ...current, ...result } satisfies NewAnswersResult);
+    const entries = [...current.entries, ...added];
+    const count = `${added.length} ${added.length === 1 ? 'answer' : 'answers'}`;
     try {
-      const saved = await deps.questions.save(
-        userId,
-        { entries: [...current.entries, ...added] },
-        current.version,
-        deps.audit(
-          'questions.added',
-          ENTITY,
-          `${added.length} ${added.length === 1 ? 'answer' : 'answers'} saved from a form`,
-          { version: current.version + 1, count: added.length },
-        ),
-      );
+      const saved =
+        agent && deps.addForAgent
+          ? await deps.addForAgent({
+              userId,
+              at,
+              current: item,
+              entries,
+              added: added.length,
+              audit: deps.audit(
+                'questions.added',
+                ENTITY,
+                `${count} saved by ${agentName(agent)}`,
+                {
+                  version: current.version + 1,
+                  count: added.length,
+                  client: 'mcp',
+                  platform: agent.platform,
+                  grantId: agent.grantId,
+                },
+              ),
+              agent,
+            })
+          : await deps.questions.save(
+              userId,
+              { entries },
+              current.version,
+              deps.audit('questions.added', ENTITY, `${count} saved from a form`, {
+                version: current.version + 1,
+                count: added.length,
+              }),
+            );
       return json(200, { ...viewOf(saved), ...result } satisfies NewAnswersResult);
     } catch (error) {
       if (!(error instanceof VersionConflictError)) throw error;
@@ -167,4 +223,9 @@ export async function addAnswers(
       await new Promise((resolve) => setTimeout(resolve, 20 + Math.random() * 80));
     }
   }
+}
+
+/** The assistant's name for the audit ("Claude"), else a plain one. */
+function agentName(agent: AgentWrite): string {
+  return isAgentPlatform(agent.platform) ? AGENT_PLATFORMS[agent.platform].name : 'an assistant';
 }

@@ -1,4 +1,5 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
+import { agentCountSk, agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import { cancellationCodes, transactWrite } from './transact.js';
@@ -17,23 +18,9 @@ export interface AgentRating {
   ratedAt: string;
 }
 
-/**
- * #273: the grant's ratings in a UTC day, on an item of their own: the call counters' items are
- * never in a transaction (agent-call-counter.ts), so a call counted meanwhile never conflicts.
- */
+/** #273: the grant's ratings in a UTC day, on an item of their own (agent-day-count.ts). */
 export function agentRatingsSk(grantId: string, at: Date): string {
-  return `GRANT#${grantId}#RATINGS#${at.toISOString().slice(0, 10)}`;
-}
-
-/** A day's limit of the grant reached by a write (its counter is in the same transaction). */
-export class AgentDayLimitError extends Error {
-  override name = 'AgentDayLimitError';
-  constructor(
-    readonly limit: 'ratings_per_day',
-    readonly resetAt: string,
-  ) {
-    super(`Agent day limit reached: ${limit}`);
-  }
+  return agentCountSk(grantId, 'ratings', at);
 }
 
 export interface SaveAgentRatings {
@@ -83,9 +70,7 @@ export async function saveAgentRatings(
         continue;
       }
       if (missing.length === 0 && codes[ratings.length] === 'ConditionalCheckFailed') {
-        const reset = new Date(input.at);
-        reset.setUTCHours(24, 0, 0, 0);
-        throw new AgentDayLimitError('ratings_per_day', reset.toISOString());
+        throw agentDayLimitError('ratings', input.at);
       }
       throw error;
     }
@@ -101,7 +86,6 @@ function transaction(
 ): TransactItem[] {
   const { userId, at, ratings } = input;
   const ratedAt = at.toISOString();
-  const nowS = Math.floor(at.getTime() / 1000);
   return [
     ...ratings.map(
       (r): TransactItem => ({
@@ -121,22 +105,7 @@ function transaction(
         },
       }),
     ),
-    {
-      Update: {
-        TableName: tables.usage,
-        Key: { userId, sk: agentRatingsSk(input.grantId, at) },
-        UpdateExpression: 'ADD ratings :n SET #type = :type, #ttl = if_not_exists(#ttl, :ttl)',
-        // Within the day's limit after these: never past it, a partial batch neither.
-        ConditionExpression: 'attribute_not_exists(ratings) OR ratings <= :room',
-        ExpressionAttributeNames: { '#type': 'type', '#ttl': 'ttl' },
-        ExpressionAttributeValues: {
-          ':n': ratings.length,
-          ':room': input.perDay - ratings.length,
-          ':type': 'agent_ratings',
-          ':ttl': nowS + 7 * 24 * 3600,
-        },
-      },
-    },
+    agentDayCount(tables.usage, userId, input.grantId, 'ratings', ratings.length, input.perDay, at),
     auditPut(input.audit(ratings.length), userId, at),
   ];
 }

@@ -3,6 +3,7 @@ import { DECLINED_VOLUNTARY } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { addSkill, type ProfileDeps, route } from '../src/profile.js';
+import { addAnswers } from '../src/questions.js';
 import type { VoluntaryView } from '../src/voluntary.js';
 
 const ROLE_ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
@@ -1117,5 +1118,98 @@ describe('POST /me/profile/fill-ins (#118)', () => {
     expect(
       (await route(event('POST /me/profile/fill-ins', json({ firstName: 'X' })), d)).statusCode,
     ).toBe(400);
+  });
+});
+
+describe('addAnswers by an assistant (save_drafts, #273)', () => {
+  const agent = {
+    guard: { ConditionCheck: { TableName: 'G' } },
+    platform: 'claude',
+    grantId: 'g1',
+  };
+  const OLD = { id: 'Q1', question: 'Notice period?', answer: 'Two weeks.', savedAt: 'x' };
+  const current = { ...stored, sk: 'QUESTIONS', type: 'questions', version: 4, entries: [OLD] };
+  const agentDeps = () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(current);
+    const addForAgent = vi.fn(async (w: { entries: unknown[]; current?: { version: number } }) => ({
+      ...current,
+      entries: w.entries,
+      version: (w.current?.version ?? 0) + 1,
+    }));
+    return { d, addForAgent, all: { ...d, addForAgent } as unknown as ProfileDeps };
+  };
+  const ANSWERS = {
+    answers: [
+      { question: 'Why us?', answer: 'Your API work.' },
+      { question: 'notice period', answer: 'A month.' },
+    ],
+  };
+
+  it('adds only new questions through addForAgent, never a put, naming the assistant', async () => {
+    const { d, addForAgent, all } = agentDeps();
+    const res = await addAnswers('user-a', ANSWERS, all, 'req', agent as never);
+    expect(res.statusCode).toBe(200);
+    expect(d.questions.save).not.toHaveBeenCalled();
+    expect(addForAgent).toHaveBeenCalledTimes(1);
+    const write = addForAgent.mock.calls[0]?.[0] as unknown as Record<string, unknown>;
+    expect(write).toMatchObject({ userId: 'user-a', current, added: 1, agent });
+    // The saved answer is kept as it was; the new one follows it.
+    expect(write.entries).toEqual([
+      OLD,
+      expect.objectContaining({ question: 'Why us?', answer: 'Your API work.' }),
+    ]);
+    expect(d.audit).toHaveBeenCalledWith(
+      'questions.added',
+      { type: 'questions', id: 'QUESTIONS' },
+      '1 answer saved by Claude',
+      { version: 5, count: 1, client: 'mcp', platform: 'claude', grantId: 'g1' },
+    );
+    expect(JSON.parse(res.body)).toMatchObject({ skipped: ['notice period'] });
+  });
+
+  it('writes nothing and counts nothing when every question is already saved', async () => {
+    const { addForAgent, all } = agentDeps();
+    const res = await addAnswers(
+      'user-a',
+      { answers: [{ question: 'Notice period?', answer: 'Now.' }] },
+      all,
+      'req',
+      agent as never,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(addForAgent).not.toHaveBeenCalled();
+  });
+
+  it('refuses while the account is being deleted, writing nothing', async () => {
+    const { d, addForAgent, all } = agentDeps();
+    d.isBeingDeleted.mockResolvedValue(true);
+    const res = await addAnswers('user-a', ANSWERS, all, 'req', agent as never);
+    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(addForAgent).not.toHaveBeenCalled();
+  });
+
+  it('reads afresh after a save made meanwhile, then answers 409 after 3 tries', async () => {
+    const { d, addForAgent, all } = agentDeps();
+    addForAgent.mockRejectedValue(new VersionConflictError(-1));
+    const res = await addAnswers('user-a', ANSWERS, all, 'req', agent as never);
+    expect(res.statusCode).toBe(409);
+    expect(addForAgent).toHaveBeenCalledTimes(3);
+    expect(d.questions.get).toHaveBeenCalledTimes(3);
+  });
+
+  it('lets the day’s limit and a failed guard through to the MCP answer', async () => {
+    const { addForAgent, all } = agentDeps();
+    const limit = new Error('limit');
+    addForAgent.mockRejectedValue(limit);
+    await expect(addAnswers('user-a', ANSWERS, all, 'req', agent as never)).rejects.toBe(limit);
+  });
+
+  it('refuses an agent add when the deps are not wired (never a silent put)', async () => {
+    const d = deps();
+    await expect(
+      addAnswers('user-a', ANSWERS, d as unknown as ProfileDeps, 'req', agent as never),
+    ).rejects.toThrow('addForAgent');
+    expect(d.questions.save).not.toHaveBeenCalled();
   });
 });

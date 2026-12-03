@@ -87,6 +87,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'save_drafts',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -142,6 +143,30 @@ describe('the MCP server (#122, deployed)', () => {
       lastName: 'Lovelace',
       skills: ['Go', 'Rust'],
     });
+    // #273 save_drafts: answers to Alice's own questions, on the deployed grants. Her first
+    // creates the item (an update on condition there is none), the day counted, the guard
+    // checked; the same question again keeps the saved answer. Only she sees them.
+    const draft = async (answerText: string) =>
+      (
+        await mcp(alice.accessToken, 'tools/call', {
+          name: 'save_drafts',
+          arguments: { answers: [{ question: 'Why this team?', answer: answerText }] },
+        })
+      ).body.result;
+    const drafted = await draft('The API work.');
+    expect(drafted.isError, drafted.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(drafted.content[0].text)).toMatchObject({ saved: ['Why this team?'] });
+    const redrafted = await draft('Something else.');
+    expect(JSON.parse(redrafted.content[0].text)).toMatchObject({
+      saved: [],
+      skipped: ['Why this team?'],
+    });
+    const questions = await callApi(api, 'GET', 'me/questions', alice.accessToken);
+    expect(questions.body).toMatchObject({
+      version: 1,
+      entries: [{ question: 'Why this team?', answer: 'The API work.' }],
+    });
+    expect((await callApi(api, 'GET', 'me/questions', bob.accessToken)).body.entries).toEqual([]);
     expect((await call('list_resumes')).documents).toEqual([]);
     // #122: where Alice stands, from the same reads (a new account: nothing yet, next steps).
     const view = await call('get_overview');

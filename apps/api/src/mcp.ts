@@ -11,6 +11,7 @@ import {
   saveAgentRatings,
 } from '@jobdeputy/db';
 import {
+  ANSWER_MAX,
   callerFromEvent,
   crawlId as crawlIdSchema,
   createLogger,
@@ -23,7 +24,9 @@ import {
   limitsForTier,
   MAX_SKILLS,
   MAX_URL_LENGTH,
+  type NewAnswersResult,
   problem,
+  QUESTION_MAX,
   SKILL_MAX,
   setRequestKeys,
   type Tier,
@@ -33,6 +36,7 @@ import {
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
+  AGENT_DRAFTS_PER_DAY,
   AGENT_PLATFORMS,
   AGENT_RATINGS_PER_DAY,
   type AgentPlatform,
@@ -81,6 +85,7 @@ import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
 import { type OverviewReads, overview, type Page, pageUrl, searchView } from './mcp-overview.js';
 import * as profile from './profile.js';
+import { addAnswers } from './questions.js';
 import * as tailoring from './tailoring.js';
 
 const logger = createLogger('api-mcp');
@@ -194,6 +199,16 @@ export interface McpDeps {
    * #273: an assistant's own ratings of the person's jobs (`saveAgentRatings`): each on its
    * job, the grant's day count and the audit entry with its guard, in one transaction.
    */
+  /**
+   * #273: answers to the person's own questions, added as the extension's "Save N new answers"
+   * adds them (`addAnswers`: never changing one already saved), counted per grant.
+   */
+  saveDrafts?: (
+    userId: string,
+    answers: { question: string; answer: string }[],
+    requestId: string,
+    agent: AgentWrite,
+  ) => Promise<HttpResponse>;
   saveRatings?: (
     userId: string,
     ratings: { jobId: string; score: number; reasons: string[] }[],
@@ -1073,6 +1088,69 @@ function toolsFor(
       },
     );
   }
+  if (deps.saveDrafts) {
+    const saveDrafts = deps.saveDrafts;
+    register(
+      'save_drafts',
+      {
+        title: 'Save answers to application questions',
+        description: `Saves answers to questions application forms ask (beyond the profile, such as "Why do you want to work here?"), after the person reads and approves each one: JobDeputy's extension then fills them in on forms. Up to 10 at a time, each a question and the answer in the person's words. A question already saved keeps its saved answer (it is listed as skipped, never changed here); the person edits saved answers in the app. Each connection may save up to ${AGENT_DRAFTS_PER_DAY} answers a day (some apps fewer); past that the call answers limit_reached and nothing is saved.`,
+        inputSchema: {
+          answers: z
+            .array(
+              z.strictObject({
+                question: z.string().trim().min(1).max(QUESTION_MAX),
+                answer: z.string().trim().min(1).max(ANSWER_MAX),
+              }),
+            )
+            .min(1)
+            .max(10),
+        },
+        // Not idempotent in what it counts; the same answers again are skipped, never doubled.
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async ({ answers }) => {
+        const caller = callerFromEvent(apiEvent('POST /me/questions/answers', asMcp, requestId));
+        if (!caller) {
+          return answer('save_drafts', 'save_drafts', async () =>
+            problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          );
+        }
+        return answer(
+          'save_drafts',
+          'save_drafts',
+          async (agent) => {
+            // Counted per grant: none without one.
+            if (!agent) {
+              return problem(409, 'Connect first', {
+                detail: 'Answers are saved for a connected assistant only.',
+                code: 'grant-needed',
+                requestId,
+              });
+            }
+            const res = await saveDrafts(caller.userId, answers, requestId, agent);
+            if (res.statusCode !== 200) return res;
+            // What happened to the answers sent, never the person's other saved answers.
+            const { skipped, full, invalid } = JSON.parse(res.body) as NewAnswersResult;
+            const notSaved = new Set([...skipped, ...full, ...invalid]);
+            return json(200, {
+              saved: answers.map((a) => a.question).filter((q) => !notSaved.has(q)),
+              skipped,
+              full,
+              invalid,
+            });
+          },
+          // Saved answers are on the profile page (its answers section).
+          'profile',
+        );
+      },
+    );
+  }
   register(
     'find_jobs',
     {
@@ -1347,6 +1425,8 @@ function defaultDeps(): McpDeps {
     jobs: (event) => jobs.route(event, jobsDeps),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),
+    saveDrafts: (userId, answers, requestId, agent) =>
+      addAnswers(userId, { answers }, profileDeps, requestId, agent),
     // #273: an assistant's ratings, in the person's jobs, counted per grant.
     ...(JOBS_TABLE_NAME && USAGE_TABLE_NAME && AUDIT_TABLE_NAME
       ? {

@@ -1,5 +1,5 @@
 import { AgentDayLimitError, ConcurrentUpdateError, GrantGuardError } from '@jobdeputy/db';
-import type { HttpResponse } from '@jobdeputy/shared';
+import { type HttpResponse, problem } from '@jobdeputy/shared';
 import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -66,6 +66,9 @@ function deps(over: Partial<McpDeps> = {}) {
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
+    saveDrafts: vi.fn(async () =>
+      ok({ version: 2, entries: [], skipped: [], full: [], invalid: [] }),
+    ),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
     site: 'https://app.example',
     now: () => 1_000,
@@ -158,6 +161,7 @@ describe('the MCP server (#122)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'save_drafts',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -168,7 +172,7 @@ describe('the MCP server (#122)', () => {
         .filter((t) => !t.annotations.readOnlyHint)
         .map((t) => t.name)
         .sort(),
-    ).toEqual(['find_jobs', 'save_ratings', 'save_skills', 'set_application_stage']);
+    ).toEqual(['find_jobs', 'save_drafts', 'save_ratings', 'save_skills', 'set_application_stage']);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -1142,6 +1146,104 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('save_drafts (#273)', () => {
+    const ANSWERS = [
+      { question: 'Why us?', answer: 'Your API work.' },
+      { question: 'Notice period?', answer: 'Two weeks.' },
+      { question: 'Salary?', answer: 'Open.' },
+    ];
+
+    it('saves the answers with the grant, saying what was saved, never the other answers', async () => {
+      const { d } = gated(allowed);
+      d.saveDrafts = vi.fn(async () =>
+        ok({
+          version: 3,
+          // The person's other saved answers: never in the tool's answer.
+          entries: [{ id: 'Q1', question: 'Private?', answer: 'Secret', savedAt: 'x' }],
+          skipped: ['Notice period?'],
+          full: [],
+          invalid: ['Salary?'],
+        }),
+      );
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_drafts',
+        arguments: { answers: ANSWERS },
+      });
+      expect(body.result.isError).toBeUndefined();
+      expect(d.saveDrafts).toHaveBeenCalledWith(
+        'user-1',
+        ANSWERS,
+        expect.any(String),
+        expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+      );
+      expect(JSON.parse(body.result.content[0].text)).toEqual({
+        saved: ['Why us?'],
+        skipped: ['Notice period?'],
+        full: [],
+        invalid: ['Salary?'],
+      });
+      expect(JSON.stringify(body.result)).not.toContain('Secret');
+      expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/profile');
+    });
+
+    it('answers limit_reached when the day’s answers are used', async () => {
+      const { d } = gated(allowed);
+      d.saveDrafts = vi.fn(async () => {
+        throw new AgentDayLimitError('drafts_per_day', '2026-12-04T00:00:00.000Z');
+      });
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_drafts',
+        arguments: { answers: ANSWERS.slice(0, 1) },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent).toEqual({
+        error: {
+          code: 'limit_reached',
+          limit: 'drafts_per_day',
+          resetAt: '2026-12-04T00:00:00.000Z',
+        },
+      });
+    });
+
+    it('passes a refusal of the add through as it is (no profile change, no 200)', async () => {
+      const { d } = gated(allowed);
+      d.saveDrafts = vi.fn(async () =>
+        problem(409, 'Try again', { detail: 'Busy', code: 'try-again', requestId: 'r' }),
+      );
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_drafts',
+        arguments: { answers: ANSWERS.slice(0, 1) },
+      });
+      expect(body.result.isError).toBe(true);
+    });
+
+    it('refuses more than 10, an empty answer or one too long, saving nothing', async () => {
+      for (const answers of [
+        Array.from({ length: 11 }, (_, i) => ({ question: `Q${i}?`, answer: 'A' })),
+        [{ question: 'Why us?', answer: '  ' }],
+        [{ question: 'Why us?', answer: 'x'.repeat(1001) }],
+      ]) {
+        const { d } = gated(allowed);
+        const { body } = await rpc(d, 'tools/call', {
+          name: 'save_drafts',
+          arguments: { answers },
+        });
+        expect(body.result?.isError ?? body.error).toBeTruthy();
+        expect(d.saveDrafts).not.toHaveBeenCalled();
+      }
+    });
+
+    it('saves nothing without a grant (answers are counted per assistant)', async () => {
+      const { d } = deps();
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'save_drafts',
+        arguments: { answers: ANSWERS.slice(0, 1) },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(d.saveDrafts).not.toHaveBeenCalled();
+    });
+  });
+
   describe('agent reads in the audit log, once a day (#274)', () => {
     const noting = (outcome: boolean | Error = true) => {
       const { d } = gated(allowed);
@@ -1299,6 +1401,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     get_tailoring: { documentId: ID },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
+    save_drafts: { answers: [{ question: 'Why us?', answer: 'Your API work.' }] },
     save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },
   };
@@ -1325,6 +1428,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.startCrawl,
         d.addSkill,
         d.saveRatings,
+        d.saveDrafts,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }
