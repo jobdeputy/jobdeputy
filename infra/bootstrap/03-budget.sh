@@ -49,15 +49,19 @@ if ! aws budgets describe-budget --account-id "$mgmt" --budget-name "$mau_budget
     \"BudgetName\": \"$mau_budget\", \"BudgetType\": \"USAGE\", \"TimeUnit\": \"MONTHLY\",
     \"BudgetLimit\": {\"Amount\": \"2000\", \"Unit\": \"$mau_unit\"},
     \"CostFilters\": {\"UsageType\": [\"USE1-CognitoEssentialsMAU\"]}}"
-  for pct in 50 100; do
-    aws budgets create-notification --account-id "$mgmt" --budget-name "$mau_budget" \
-      --notification "NotificationType=ACTUAL,ComparisonOperator=GREATER_THAN,Threshold=$pct,ThresholdType=PERCENTAGE" \
-      --subscribers "$sub"
-  done
-  aws budgets create-notification --account-id "$mgmt" --budget-name "$mau_budget" \
-    --notification "NotificationType=FORECASTED,ComparisonOperator=GREATER_THAN,Threshold=100,ThresholdType=PERCENTAGE" \
-    --subscribers "$sub"
 fi
+# Each alert, if missing (so a run that stopped half-way is finished by the next).
+mau_alerts=$(aws budgets describe-notifications-for-budget --account-id "$mgmt" --budget-name "$mau_budget" \
+  --query 'Notifications[].[NotificationType,Threshold]' --output text)
+for alert in ACTUAL:50 ACTUAL:100 FORECASTED:100; do
+  kind=${alert%%:*}
+  pct=${alert##*:}
+  if ! grep -qE "^$kind[[:space:]]+$pct(\.0)?$" <<<"$mau_alerts"; then
+    aws budgets create-notification --account-id "$mgmt" --budget-name "$mau_budget" \
+      --notification "NotificationType=$kind,ComparisonOperator=GREATER_THAN,Threshold=$pct,ThresholdType=PERCENTAGE" \
+      --subscribers "$sub"
+  fi
+done
 echo "Budget $mau_budget: 2,000 Cognito MAU a month, alerts at 1,000 and 2,000 actual and 2,000 forecast"
 
 # Role the Budgets service uses to attach the budget-stop policy.

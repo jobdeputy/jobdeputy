@@ -9,6 +9,9 @@ import { describe, expect, it } from 'vitest';
  * accounts (#232, `account('main')`). Only these files may make one, each for a stated reason.
  */
 const ALLOWED: Record<string, readonly string[]> = {
+  // The helper itself, and the four fixed accounts' one-time setup (#232).
+  'src/stack.ts': ['createTestUser', 'AdminCreateUserCommand'],
+  'src/fixed-accounts.ts': ['AdminCreateUserCommand'],
   // The nightly deletion test deletes its account, so it can't use a fixed one (one a night).
   'src/account-deletion.test.ts': ['createTestUser'],
   // The load test, run by hand, with its own cap on users.
@@ -22,11 +25,12 @@ const MAKES_A_LOGIN = ['createTestUser', 'AdminCreateUserCommand', 'SignUpComman
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 
-function testFiles(dir: string): string[] {
+/** Every module the integration tests run: tests and their helpers (not the unit tests). */
+function sourceFiles(dir: string): string[] {
   return readdirSync(dir, { withFileTypes: true }).flatMap((entry) => {
     const path = join(dir, entry.name);
-    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : testFiles(path);
-    return /\.test\.ts$/.test(entry.name) && !/\.unit\.test\.ts$/.test(entry.name) ? [path] : [];
+    if (entry.isDirectory()) return entry.name === 'node_modules' ? [] : sourceFiles(path);
+    return /\.[jt]s$/.test(entry.name) && !/\.unit\.test\.ts$/.test(entry.name) ? [path] : [];
   });
 }
 
@@ -43,9 +47,11 @@ export function newLogins(files: Record<string, string>): Record<string, string[
 }
 
 describe('integration tests make no new logins (#234)', () => {
-  it('no test file makes a login, apart from the allowed ones', () => {
+  it('no test or helper makes a login, apart from the allowed ones', () => {
     const files = Object.fromEntries(
-      testFiles(ROOT).map((path) => [relative(ROOT, path), readFileSync(path, 'utf8')]),
+      ['src', 'load']
+        .flatMap((dir) => sourceFiles(join(ROOT, dir)))
+        .map((path) => [relative(ROOT, path), readFileSync(path, 'utf8')]),
     );
     expect(Object.keys(files).length).toBeGreaterThan(15);
     expect(newLogins(files)).toEqual({});
@@ -58,11 +64,13 @@ describe('integration tests make no new logins (#234)', () => {
         'src/raw.test.ts': 'await cognito.send(new AdminCreateUserCommand({}));',
         'src/auth.test.ts': 'new SignUpCommand({}); new AdminCreateUserCommand({});',
         'src/fine.test.ts': "const user = account('main');",
+        'src/helpers.ts': 'export const freshUser = (o) => createTestUser(o);',
       }),
     ).toEqual({
       'src/new.test.ts': ['createTestUser'],
       'src/raw.test.ts': ['AdminCreateUserCommand'],
       'src/auth.test.ts': ['AdminCreateUserCommand'],
+      'src/helpers.ts': ['createTestUser'],
     });
   });
 
