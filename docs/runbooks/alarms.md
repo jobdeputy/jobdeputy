@@ -100,6 +100,7 @@ Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; Gi
 
 1. Open the run link. Read which test failed and why.
 2. **Something changed without a code change** (AWS behaviour, an expired setting, a quota): fix it and add a test that would have caught it.
+   - **Every test that waits on background work times out** (crawls, documents, tailoring) while the plain API tests pass, after the $20 block was on: the async pipelines are still off. See step 4 of [the $20 block](#budget-alerts-5-10-15-and-the-20-block).
 3. **The test itself is flaky:** that is a bug ([testing.md](../testing.md#rules-against-flaky-tests)). Fix it or remove it in the next PR; never just re-run until it passes.
 4. Re-run the workflow (Actions → Nightly → Run workflow) to confirm.
 
@@ -147,3 +148,11 @@ Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejecte
    ```
 
    The IDs are in `infra/bootstrap/` outputs and the maintainer's notes (not in this public repository).
+4. **Then restart async work on every dev stack that existed while the block was on** (#253). The deny makes AWS stop each EventBridge Pipe (DynamoDB stream → SQS) and disable each Lambda event source mapping (SQS → worker), and lifting it does not turn them back on; a deploy doesn't either, since the template already says running. Without this, crawls, documents, relevance, tailoring and account deletions stay queued, and Nightly times out:
+
+   ```sh
+   scripts/resume-async.sh jobdeputy-dev-iad --profile jobdeputy-dev-iad
+   scripts/resume-async.sh jobdeputy-dev-<owner>-iad --profile jobdeputy-dev-iad   # each personal stack
+   ```
+
+   It prints each pipe's and mapping's state and changes only the stopped and disabled ones (safe to repeat). PR stacks made after the block are unaffected; older ones are deleted within a day. Work queued more than 24 hours before (the stream's retention) is not replayed. Then re-run Nightly to confirm.
