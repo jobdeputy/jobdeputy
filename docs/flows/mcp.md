@@ -114,6 +114,10 @@ sequenceDiagram
   Note over G,T: Agent writes stop at once (their guard names the version);<br/>reads within 60 seconds (the allow cache)
 ```
 
+## Adding skills (#273)
+
+`save_skills` adds up to 10 skills the person confirmed to their profile (scope `skills:write`). It reads the profile once, skips any skill already there (in any case), and adds the rest one at a time through the profile API's own `addSkill`: each a versioned put of the whole profile plus its `profile.skillAdded` audit entry (`client` `mcp`, the platform and grant), with the grant's write guard last in the same transaction. A full profile (50 skills) or no profile yet stops it; when some went in first, the answer lists `added`, `notAdded` and the reason. The MCP role may put a `users` item only with a profile's attributes, so no write from it can carry self-ID or the applicant answers.
+
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.

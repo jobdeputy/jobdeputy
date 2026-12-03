@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import type { ApplicantAnswers, ProfileInput, SavedQuestion } from '@jobdeputy/shared';
 import type { AuditWrite } from './audit-repository.js';
+import type { GrantGuardItem } from './grant-repository.js';
 import { getItem, putVersioned, type Versioned } from './versioned.js';
 
 /** `users` → `PROFILE` (docs/data-model.md). `email` and `homeCell` are set by the server. */
@@ -18,11 +19,13 @@ export class ProfileRepository {
     return getItem<ProfileFields>(this.client, this.tableName, userId, 'PROFILE');
   }
 
+  /** `guard`: an agent's write (#273, 0027): its grant's guard, last in the transaction. */
   save(
     userId: string,
     fields: ProfileFields,
     expectedVersion: number,
     audit: AuditWrite,
+    guard?: GrantGuardItem,
   ): Promise<Profile> {
     return putVersioned(
       this.client,
@@ -32,6 +35,7 @@ export class ProfileRepository {
       expectedVersion,
       this.now(),
       audit,
+      guard ? [guard] : [],
     );
   }
 }

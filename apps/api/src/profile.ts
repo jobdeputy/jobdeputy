@@ -38,6 +38,7 @@ import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
+import type { AgentWrite } from './authorize.js';
 import { cognitoEmailLookup } from './cognito.js';
 import { concurrentUpdateProblem } from './errors.js';
 import { fillIn } from './fill-ins.js';
@@ -363,7 +364,14 @@ const ADD_SKILL_TRIES = 3;
  * nothing else in the profile is sent or overwritten. A skill already there (in any case) changes
  * nothing. Tailoring treats profile skills as evidence (decision 0015).
  */
-async function addSkill(userId: string, skill: string, deps: ProfileDeps, requestId: string) {
+export async function addSkill(
+  userId: string,
+  skill: string,
+  deps: ProfileDeps,
+  requestId: string,
+  /** #273 (0027): an agent's add (save_skills): its grant's guard, and who in the audit. */
+  agent?: AgentWrite,
+) {
   for (let tries = 1; ; tries += 1) {
     const profile = await deps.profiles.get(userId);
     if (!profile) {
@@ -395,19 +403,20 @@ async function addSkill(userId: string, skill: string, deps: ProfileDeps, reques
       ...fields
     } = profile;
     try {
-      const saved = await deps.profiles.save(
-        userId,
-        { ...fields, skills: [...profile.skills, skill] },
-        version,
-        deps.audit(
-          'profile.skillAdded',
-          { type: 'profile', id: 'PROFILE' },
-          `Skill added: ${skill}`,
-          {
-            version: version + 1,
-          },
-        ),
+      const audit = deps.audit(
+        'profile.skillAdded',
+        { type: 'profile', id: 'PROFILE' },
+        `Skill added: ${skill}`,
+        {
+          version: version + 1,
+          ...(agent ? { client: 'mcp', platform: agent.platform, grantId: agent.grantId } : {}),
+        },
       );
+      const next = { ...fields, skills: [...profile.skills, skill] };
+      // Only an agent's add carries a guard (a person's call is unchanged).
+      const saved = agent
+        ? await deps.profiles.save(userId, next, version, audit, agent.guard)
+        : await deps.profiles.save(userId, next, version, audit);
       return json(200, view(saved));
     } catch (error) {
       if (!(error instanceof VersionConflictError) || tries >= ADD_SKILL_TRIES) throw error;

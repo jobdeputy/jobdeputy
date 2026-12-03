@@ -50,7 +50,7 @@ export const SENIORITY = [
 
 /** A profile's skills: at most this many, each at most SKILL_MAX characters. */
 export const MAX_SKILLS = 100;
-const SKILL_MAX = 60;
+export const SKILL_MAX = 60;
 
 /**
  * #51 PR C: `POST /me/profile/skills`, one skill the user confirmed ("I have this" in the job
@@ -102,6 +102,24 @@ export const profileInput = z.strictObject({
     .default({ other: [] }),
   timezone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').optional(),
 });
+
+/**
+ * #273: every attribute a saved profile item can have (its fields, the server's `email` and
+ * `homeCell`, and the versioned item's own). The MCP role may put a `users` item only with these,
+ * so it can write the profile and never the self-identification or applicant items.
+ */
+export const PROFILE_ITEM_ATTRIBUTES: readonly string[] = [
+  ...Object.keys(profileInput.shape).filter((key) => key !== 'version'),
+  'email',
+  'homeCell',
+  'userId',
+  'sk',
+  'type',
+  'version',
+  'createdAt',
+  'updatedAt',
+  'schemaVersion',
+];
 export type ProfileInput = z.infer<typeof profileInput>;
 
 export const searchInput = z.strictObject({

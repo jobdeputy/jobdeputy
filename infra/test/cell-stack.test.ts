@@ -1,6 +1,10 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { LOCAL_WEB_ORIGIN, WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared';
+import {
+  LOCAL_WEB_ORIGIN,
+  PROFILE_ITEM_ATTRIBUTES,
+  WEB_SIGN_IN_CALLBACK_PATH,
+} from '@jobdeputy/shared';
 import {
   EXTENSION_API_ROUTES,
   EXTENSION_DEV_IDS,
@@ -563,7 +567,21 @@ describe('least privilege (T04)', () => {
       'Jobs',
       'Sources',
       'Usage',
+      'Users',
     ]);
+    // #273 save_skills: users only as a put with a profile's attributes (never `ciphertext`).
+    const userWrites = writes.filter((st) => JSON.stringify(st.Resource).includes('UsersTable'));
+    expect(userWrites.map((st) => ({ action: st.Action, condition: st.Condition }))).toEqual([
+      {
+        action: 'dynamodb:PutItem',
+        condition: {
+          'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...PROFILE_ITEM_ATTRIBUTES] },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      },
+    ]);
+    expect(PROFILE_ITEM_ATTRIBUTES).not.toContain('ciphertext');
+    expect(PROFILE_ITEM_ATTRIBUTES).toContain('skills');
     // Documents: an update only in `appliedJobIds` (a stage change). Never a put or a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),

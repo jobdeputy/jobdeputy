@@ -4,6 +4,7 @@ import {
   DEFAULT_CRAWL_LIMITS,
   DERIVED_PREFIX,
   LOCAL_WEB_ORIGIN,
+  PROFILE_ITEM_ATTRIBUTES,
   SCANNED_PREFIX,
   TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
@@ -1503,6 +1504,20 @@ export class CellStack extends Stack {
       jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
+      // save_skills (#273): the profile item, through the profile API's own versioned put
+      // (addSkill), and only with a profile's attributes: no item can be written with self-ID's
+      // `ciphertext` or the applicant answers (agents never write self-ID, 0027). IAM can't pin
+      // the sort key (0024), so the code is what keeps the put to `PROFILE`.
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem'],
+          resources: [usersTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...PROFILE_ITEM_ATTRIBUTES] },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['dynamodb:UpdateItem'],

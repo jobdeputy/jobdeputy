@@ -493,3 +493,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-12-03 | Audit `tailoring.requested` with `client` `mcp` is no longer written (no assistant starts a tailoring); an assistant's `crawl.requested` searches have `aiSource` `none` | #240 |
 | 2026-12-03 | Built: `usage` `GRANT#<grantId>#MIN#…` and `#DAY#…` items count an agent grant's calls (`type` `agent_calls`, `calls`, `ttl`) | #241 |
 | 2026-12-03 | Built: `usage` `GRANT#<grantId>#READ#<date>#<kind>` (`type` `agent_read`, `ttl` 7 days) marks an agent's daily `agent.read` audit entry, in place of the designed `readAudited` on the DAY item | #274 |
+| 2026-12-03 | Audit `profile.skillAdded` may carry `client` `mcp`, `platform` and `grantId`: an assistant added the skill on the person's confirmation (`save_skills`), its grant's guard in the same transaction | #273 |
