@@ -998,6 +998,44 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     expect(listed).toEqual(Object.keys(MCP_TOOL_ACTIONS).sort());
   });
 
+  // Valid arguments for each tool, so the SDK runs its handler (the check is inside it).
+  const ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
+  const ARGS: Record<string, Record<string, unknown>> = {
+    get_search: { crawlId: ID },
+    list_tailorings: { companyKey: 'greenhouse:acme' },
+    get_tailoring: { documentId: ID },
+    set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    find_jobs: { url: 'https://boards.greenhouse.io/acme' },
+    start_tailoring: { companyKey: 'greenhouse:acme' },
+  };
+
+  it.each(Object.keys(MCP_TOOL_ACTIONS))(
+    '%s runs only after the check: refused, nothing runs',
+    async (name) => {
+      const refused: Decision = { allow: false, refusal: { code: 'service_paused' } };
+      const { d, authorize } = gated(refused);
+      const { body } = await rpc(d, 'tools/call', { name, arguments: ARGS[name] ?? {} });
+      expect(authorize).toHaveBeenCalledWith(
+        { kind: 'agent', userId: 'user-1', platform: 'claude' },
+        MCP_TOOL_ACTIONS[name],
+      );
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent).toEqual({ error: { code: 'service_paused' } });
+      for (const dep of [
+        d.profile,
+        d.jobs,
+        d.documents,
+        d.crawls,
+        d.tailoring,
+        d.setStage,
+        d.startCrawl,
+        d.startTailoring,
+      ]) {
+        expect(dep).not.toHaveBeenCalled();
+      }
+    },
+  );
+
   it('asks before every tool, with the tool’s own action, as the token’s platform', async () => {
     const { d, authorize } = gated(allowed);
     await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });

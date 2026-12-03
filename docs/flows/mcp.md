@@ -54,18 +54,18 @@ sequenceDiagram
   participant M as MCP Lambda
   participant G as agent-grants
   participant D as The tool's own tables
-  C->>M: tools/call (token's client_id → platform, AGENT_CLIENTS; unknown: 401)
+  C->>M: tools/call (enforced: token's client_id → platform, AGENT_CLIENTS; unknown: 401)
   M->>M: the tool's action (scope, or people only: web_only)
   alt an allow cached in this container under 60 seconds
     M->>M: allowed
   else
     M->>G: GetItem (userId, GRANT#platform); a deny reads again, consistently
-    M->>G: lastUsedOn = today, at most once a day (names nothing else)
+    M->>G: if allowed: lastUsedOn = today, at most once a day (names nothing else)
   end
   alt refused
     M-->>C: isError, structuredContent {error: consent_required + consentUrl | web_only | service_paused | grant_check_unavailable}
   else a write tool
-    M->>D: TransactWrite: the write's items, then ConditionCheck on the grant<br/>(active, same grantId and version); failed: consent_required, nothing written
+    M->>D: TransactWrite: the write's items, then ConditionCheck on the grant<br/>(active, same grantId and version); failed: nothing written, the grant checked<br/>again consistently, and one more try with its guard; a real refusal: consent_required
   end
 ```
 

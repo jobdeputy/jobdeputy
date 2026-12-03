@@ -119,6 +119,8 @@ describe('authorize(): agents (#237)', () => {
   });
 
   it('caches allows for at most a minute: a revoke stops reads within 60 seconds', async () => {
+    // The design's bound: a revoke stops reads within a minute.
+    expect(GRANT_CACHE_TTL_MS).toBeLessThanOrEqual(60_000);
     const { authorize, get, later } = setup([grant(), grant({ status: 'revoked' })]);
     expect((await authorize(agent, JOBS)).allow).toBe(true);
     later(GRANT_CACHE_TTL_MS - 1);
