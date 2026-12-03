@@ -82,7 +82,7 @@ Every refusal is a tool error (`isError`, words and `structuredContent: { error 
 | `service_paused` | the grant read refused by AWS (the $300 deny-all, AccessDenied; a tool's own AccessDenied stays a 500, which alarms) | stops and tells the person |
 | `rate_limited` {`retryAfter`} | the grant's calls this UTC minute are used up (20; #241) | waits `retryAfter` seconds |
 | `limit_reached` {`limit`, `resetAt`} | the grant's calls today are used up (`calls_per_day`: 1,000, premium 3,000; #241) | stops, tells the person when it resets |
-| `limited` {`retryAfter`, `reason`} | the app's own 429 (`reason`: its code, such as `tailoring_allowance`; when: its Retry-After, else its problem's `nextAt`; the daily crawl limits send Retry-After to the next UTC midnight) | tries again after `retryAfter` seconds |
+| `limited` {`retryAfter`, `reason`} | the app's own 429 (`reason`: its code, such as `tailoring_allowance`, or `cost-paused` while the platform is paused, #275; when: its Retry-After, else its problem's `nextAt`; the daily crawl limits send Retry-After to the next UTC midnight) | tries again after `retryAfter` seconds |
 
 `grant_check_unavailable` is not a tool error: the grant couldn't be read, so the request answers HTTP 503 with `Retry-After` (an outage of ours, which the API's 5xx alarm counts), and the JSON-RPC error says when to try again in words and in its `data`. A tool's other failure is still ours: a 500.
 

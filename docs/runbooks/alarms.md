@@ -102,7 +102,7 @@ Nightly emails its result every night, scheduled for 02:23 UTC (off the hour; Gi
 
 1. Open the run link. Read which test failed and why.
 2. **Something changed without a code change** (AWS behaviour, an expired setting, a quota): fix it and add a test that would have caught it.
-   - **Every test that waits on background work times out** (crawls, documents, tailoring) while the plain API tests pass, after the $20 block was on: the async pipelines are still off. See step 4 of [the $20 block](#budget-alerts-5-10-15-and-the-20-block).
+   - **Every test that waits on background work times out** (crawls, documents, tailoring) while the plain API tests pass, after the $20 block was on: the async pipelines are still off. See step 5 of [the $20 block](#budget-alerts-5-10-15-and-the-20-block).
 3. **The test itself is flaky:** that is a bug ([testing.md](../testing.md#rules-against-flaky-tests)). Fix it or remove it in the next PR; never just re-run until it passes.
 4. Re-run the workflow (Actions → Nightly → Run workflow) to confirm.
 
@@ -150,15 +150,22 @@ Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejecte
 **Meaning:** organization-wide spending reached the amount ([0005](../decisions/0005-pre-launch-cost-guardrails.md)). At $20, a deny-all policy (`budget-stop`) is attached to the Workloads OU automatically: deploys and running services stop.
 
 1. Find what costs money: Billing → Cost Explorer, grouped by service and account.
-2. Stop the cause (delete the resource or stack) and fix it in a PR.
-3. **To lift the $20 block** (management account, after the cause is fixed):
+2. **At $15 (and when the cause is the app's own use):** turn on low-cost mode on the shared stacks (#275), so searches and AI work drop to the low-cost limits before the block. `paused` also stops new searches and AI work for everyone:
+
+   ```sh
+   scripts/cost-mode.sh jobdeputy-dev-iad low-cost --profile jobdeputy-dev-iad
+   ```
+
+   The alerts lag spend by hours, so this helps but doesn't guarantee staying under $20. While the block is on, the app is stopped either way (agents get `service_paused`); the maintainer's admin role can still set the mode, so it's in place before the block is lifted ([crawl-limits.md](crawl-limits.md)).
+3. Stop the cause (delete the resource or stack) and fix it in a PR.
+4. **To lift the $20 block** (management account, after the cause is fixed):
 
    ```sh
    aws organizations detach-policy --policy-id <budget-stop-policy-id> --target-id <workloads-ou-id> --profile jobdeputy-mgmt
    ```
 
    The IDs are in `infra/bootstrap/` outputs and the maintainer's notes (not in this public repository).
-4. **Then restart async work on every dev stack that existed while the block was on** (#253). The deny makes AWS stop each EventBridge Pipe (DynamoDB stream → SQS) and disable each Lambda event source mapping (SQS → worker), and lifting it does not turn them back on; a deploy doesn't either, since the template already says running. Without this, crawls, documents, relevance, tailoring and account deletions stay queued, and Nightly times out:
+5. **Then restart async work on every dev stack that existed while the block was on** (#253). The deny makes AWS stop each EventBridge Pipe (DynamoDB stream → SQS) and disable each Lambda event source mapping (SQS → worker), and lifting it does not turn them back on; a deploy doesn't either, since the template already says running. Without this, crawls, documents, relevance, tailoring and account deletions stay queued, and Nightly times out:
 
    ```sh
    scripts/resume-async.sh jobdeputy-dev-iad --profile jobdeputy-dev-iad
@@ -166,3 +173,4 @@ Alarms `…-LlmMonitoringRejectedOutputsAlarm` (10 or more model replies rejecte
    ```
 
    It prints each pipe's and mapping's state and changes only the stopped and disabled ones (safe to repeat). PR stacks made after the block are unaffected; older ones are deleted within a day. Work queued more than 24 hours before (the stream's retention) is not replayed. Then re-run Nightly to confirm.
+6. **Back to normal** once the month's spend allows it: `scripts/cost-mode.sh <stack> normal --profile jobdeputy-dev-iad`.

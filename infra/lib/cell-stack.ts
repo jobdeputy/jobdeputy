@@ -778,7 +778,9 @@ export class CellStack extends Stack {
     /**
      * T06c: the admin's daily crawl limits for this cell (free standard parameter). Edit
      * it to change them without a deploy (docs/runbooks/crawl-limits.md). The value here
-     * is only the initial one: CloudFormation rewrites it only if this value changes.
+     * is only the initial one: CloudFormation rewrites it whenever any property here changes
+     * (the description too), which would wipe the admin's fields, the cost mode (#275)
+     * included. Leave this resource as it is.
      */
     const crawlLimits = new StringParameter(this, 'CrawlLimits', {
       parameterName: `/jobdeputy/${id}/crawl-limits`,

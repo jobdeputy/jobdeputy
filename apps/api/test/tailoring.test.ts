@@ -270,6 +270,18 @@ describe('POST /me/tailorings', () => {
     expect(empty.runs.request).not.toHaveBeenCalled();
   });
 
+  it('starts no tailoring while the platform is paused (#275)', async () => {
+    const paused = setup();
+    vi.mocked(paused.deps.limits).mockResolvedValueOnce({
+      ...DEFAULT_CRAWL_LIMITS,
+      costMode: 'paused',
+    });
+    const res = await route(post({ companyKey: 'greenhouse:acme' }), paused.deps);
+    expect(res.statusCode).toBe(429);
+    expect(body(res).code).toBe('cost-paused');
+    expect(paused.runs.request).not.toHaveBeenCalled();
+  });
+
   it('answers 429 with retry-after when the free allowance is used up, 409 while one runs', async () => {
     const used = setup();
     used.runs.request.mockRejectedValueOnce(new TailoringAllowanceError());
@@ -544,6 +556,15 @@ describe('cover letters (#51 PR D)', () => {
     jobTitle: 'Engineer',
     paragraphs: ['First paragraph.', 'Second paragraph.'],
   };
+
+  it('writes no letter while the platform is paused (#275)', async () => {
+    const { deps, runs } = setup({ newId: () => LETTER });
+    vi.mocked(deps.limits).mockResolvedValueOnce({ ...DEFAULT_CRAWL_LIMITS, costMode: 'paused' });
+    const res = await route(ask({ jobId: job(1) }), deps);
+    expect(res.statusCode).toBe(429);
+    expect(body(res).code).toBe('cost-paused');
+    expect(runs.request).not.toHaveBeenCalled();
+  });
 
   it('queues a letter for one job, from the company’s newest tailored résumé of the default', async () => {
     const { deps, runs } = setup({ newId: () => LETTER });

@@ -26,6 +26,7 @@ import {
   validationProblem,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { costPausedProblem } from './cost-mode.js';
 import { defaultResume, sourceFor } from './generation.js';
 import type { TailoringDeps } from './tailoring.js';
 
@@ -91,6 +92,8 @@ async function request(
     listed ? deps.runs.list(userId, listed.companyKey) : Promise.resolve([]),
     deps.limits(),
   ]);
+  const paused = costPausedProblem(limits, requestId);
+  if (paused) return paused;
   const from = tailored.find((v) => v.status === 'ready' && madeFromCurrentBase(v, base));
   const documentId = deps.newId();
   try {

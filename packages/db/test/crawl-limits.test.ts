@@ -1,4 +1,8 @@
-import { DEFAULT_CRAWL_LIMITS, DEFAULT_PREMIUM_LIMITS } from '@jobdeputy/shared';
+import {
+  DEFAULT_CRAWL_LIMITS,
+  DEFAULT_LOW_COST_LIMITS,
+  DEFAULT_PREMIUM_LIMITS,
+} from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { cachedCrawlLimits, LIMITS_CACHE_MS, tieredLimits } from '../src/crawl-limits.js';
 
@@ -26,6 +30,8 @@ describe('cachedCrawlLimits', () => {
       agentCallsPerMinute: 20,
       agentCallsPerDay: 1000,
       premium: DEFAULT_PREMIUM_LIMITS,
+      costMode: 'normal',
+      lowCost: DEFAULT_LOW_COST_LIMITS,
     });
     now = LIMITS_CACHE_MS - 1;
     await limits();
@@ -54,6 +60,8 @@ describe('cachedCrawlLimits', () => {
       agentCallsPerMinute: 20,
       agentCallsPerDay: 1000,
       premium: DEFAULT_PREMIUM_LIMITS,
+      costMode: 'normal',
+      lowCost: DEFAULT_LOW_COST_LIMITS,
     });
   });
 
@@ -95,6 +103,8 @@ describe('cachedCrawlLimits', () => {
       agentCallsPerMinute: 20,
       agentCallsPerDay: 1000,
       premium: DEFAULT_PREMIUM_LIMITS,
+      costMode: 'normal',
+      lowCost: DEFAULT_LOW_COST_LIMITS,
     });
   });
 
@@ -113,6 +123,67 @@ describe('cachedCrawlLimits', () => {
       JSON.stringify({ dailyDefault: 70, dailyMax: 9, premium: { listPerDay: 5 } }),
     );
     expect(await both()).toEqual(DEFAULT_CRAWL_LIMITS);
+  });
+});
+
+describe('cost modes (#275)', () => {
+  const read = (setting: object) => cachedCrawlLimits(async () => JSON.stringify(setting))();
+
+  it('is normal when the setting has no mode, and changes nothing', async () => {
+    expect(await read({ dailyDefault: 20, dailyMax: 50 })).toMatchObject({
+      costMode: 'normal',
+      dailyMax: 50,
+      platformRunsPerWeek: DEFAULT_CRAWL_LIMITS.platformRunsPerWeek,
+    });
+  });
+
+  it('lowers the costly limits in low-cost mode, for every reader', async () => {
+    const limits = await read({ dailyDefault: 20, dailyMax: 50, costMode: 'low-cost' });
+    expect(limits).toMatchObject({
+      costMode: 'low-cost',
+      dailyDefault: DEFAULT_LOW_COST_LIMITS.dailyDefault,
+      dailyMax: DEFAULT_LOW_COST_LIMITS.dailyMax,
+      platformRunsPerWeek: 0,
+      listsPerDay: 0,
+      relevanceMaxJobs: DEFAULT_LOW_COST_LIMITS.relevanceMaxJobs,
+      agentCallsPerDay: DEFAULT_LOW_COST_LIMITS.agentCallsPerDay,
+    });
+  });
+
+  it('keeps the mode when another field is a mistake (it is what keeps spend down)', async () => {
+    const limits = await read({ dailyDefault: 70, dailyMax: 9, costMode: 'paused' });
+    expect(limits.costMode).toBe('paused');
+    expect(limits.dailyMax).toBe(DEFAULT_LOW_COST_LIMITS.dailyMax);
+    // An unknown mode is a mistake like any other: the defaults, normal.
+    expect((await read({ dailyDefault: 1, dailyMax: 2, costMode: 'off' })).costMode).toBe('normal');
+  });
+
+  it('never lets premium lift a low-cost limit', async () => {
+    const limits = async () =>
+      read({ dailyDefault: 20, dailyMax: 50, costMode: 'low-cost', premium: { dailyMax: 200 } });
+    const premium = await tieredLimits(limits, 'premium')();
+    expect(premium.dailyMax).toBe(DEFAULT_LOW_COST_LIMITS.dailyMax);
+    expect(premium.dailyDefault).toBeLessThanOrEqual(premium.dailyMax);
+    expect(premium.platformTailoringsPerMonth).toBe(
+      DEFAULT_LOW_COST_LIMITS.platformTailoringsPerMonth,
+    );
+  });
+
+  it('keeps the last setting read (its pause included) when a later read fails', async () => {
+    let now = 0;
+    const read = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockResolvedValueOnce(JSON.stringify({ dailyDefault: 20, dailyMax: 50, costMode: 'paused' }))
+      .mockRejectedValueOnce(new Error('throttled'));
+    const limits = cachedCrawlLimits(read, () => now);
+    expect((await limits()).costMode).toBe('paused');
+    now += LIMITS_CACHE_MS;
+    expect((await limits()).costMode).toBe('paused');
+  });
+
+  it('never raises a limit the admin set below the low-cost one', async () => {
+    const limits = await read({ dailyDefault: 1, dailyMax: 2, costMode: 'low-cost' });
+    expect(limits).toMatchObject({ dailyDefault: 1, dailyMax: 2 });
   });
 });
 

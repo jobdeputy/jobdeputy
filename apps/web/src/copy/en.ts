@@ -611,6 +611,9 @@ export const en = {
       toResumes: 'Go to Résumés',
       noJobs: 'This company has no jobs shown for you now.',
       startFailed: 'That didn’t start. Try again.',
+      /** #275: the platform paused new AI work to keep costs down. */
+      paused:
+        'JobDeputy has paused new tailoring for a while to keep costs down. Everything you saved is still here. Try again later.',
       /** The answer to Tailor was lost: it may have started (and used a free run). */
       unsure: 'We couldn’t tell whether that started. If it did, it shows here in a moment.',
       offline: 'You’re offline, so that didn’t start. Try again once you’re back online.',
@@ -868,6 +871,9 @@ export const en = {
         dailyLists: 'You’ve used today’s lists. More from midnight UTC; company links still work.',
         /** #50: list runs are switched off for now. */
         listsOff: 'Lists can’t be read right now. Paste a company’s careers link instead.',
+        /** #275: the platform paused new searches to keep costs down. */
+        paused:
+          'JobDeputy has paused new searches for a while to keep costs down. Everything you saved is still here. Try again later.',
         tryLater: 'That didn’t go through. Try again in a moment.',
         /** The API's own words for a refusal it gives no reason for. */
         refused: 'That link can’t be read. Check it, or try another page.',

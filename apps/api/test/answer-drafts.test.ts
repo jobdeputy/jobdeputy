@@ -168,6 +168,18 @@ describe('POST /me/answer-drafts (#160)', () => {
     expect(doc?.posting).toEqual({ title: 'ML Engineer', description: BODY.posting.description });
   });
 
+  it('drafts nothing while the platform is paused (#275)', async () => {
+    const paused = setup();
+    vi.mocked(paused.deps.limits).mockResolvedValueOnce({
+      ...DEFAULT_CRAWL_LIMITS,
+      costMode: 'paused',
+    });
+    const res = await route(post(BODY), paused.deps);
+    expect(res.statusCode).toBe(429);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'cost-paused' });
+    expect(paused.answers.request).not.toHaveBeenCalled();
+  });
+
   it('says when the free AI runs are used, a run is under way, or there is no résumé', async () => {
     const week = setup();
     week.answers.request.mockRejectedValueOnce(new AiRunAllowanceError('week'));

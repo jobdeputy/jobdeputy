@@ -223,6 +223,31 @@ describe('POST /me/crawls: the AI model source (T08b2)', () => {
 });
 
 describe('POST /me/crawls', () => {
+  it('in low-cost mode, runs a search that only defaulted to the platform model as keywords (#275)', async () => {
+    const { d, repo } = deps();
+    d.limits = vi.fn(async () => ({
+      ...DEFAULT_CRAWL_LIMITS,
+      costMode: 'low-cost' as const,
+      platformRunsPerWeek: 0,
+      platformRunsPerMonth: 0,
+    }));
+    const res = await route(post('https://jobs.example.com/careers'), d);
+    expect(res.statusCode).toBe(202);
+    const input = vi.mocked(repo.request).mock.calls[0]?.[0];
+    expect(input?.aiSource).toBe('none');
+    expect(input?.platformRuns).toBeUndefined();
+  });
+
+  it('starts no search while the platform is paused (#275): 429 cost-paused, retry later', async () => {
+    const { d, repo } = deps();
+    d.limits = vi.fn(async () => ({ ...DEFAULT_CRAWL_LIMITS, costMode: 'paused' as const }));
+    const res = await route(post('https://jobs.example.com/careers'), d);
+    expect(res.statusCode).toBe(429);
+    expect(body(res)).toMatchObject({ code: 'cost-paused' });
+    expect(res.headers?.['retry-after']).toBe('3600');
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
   it('queues a crawl and answers at once with its ID (202)', async () => {
     const { d, repo } = deps();
     const res = await route(post(' https://Jobs.Example.com/careers?utm_source=x#top '), d);

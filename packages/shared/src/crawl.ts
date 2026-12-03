@@ -221,6 +221,29 @@ const premiumLimits = z.strictObject({
 export type PremiumLimits = z.infer<typeof premiumLimits>;
 
 /**
+ * #275 (0005): how much the platform may spend. `low-cost` lowers the costly limits to the
+ * `lowCost` values for everyone (premium too); `paused` also refuses new costly work (searches,
+ * tailoring, cover letters, answer drafts) with 429 `cost-paused`. Reads and stage changes
+ * always work. Set by hand (scripts/cost-mode.sh), within the 5-minute cache.
+ */
+export const COST_MODES = ['normal', 'low-cost', 'paused'] as const;
+export type CostMode = (typeof COST_MODES)[number];
+
+/** #275: the limits low-cost mode lowers to (never raises): each the lower of this and the tier's. */
+export const lowCostLimits = z.strictObject({
+  dailyDefault: z.number().int().min(1).max(1000).default(3),
+  dailyMax: z.number().int().min(1).max(1000).default(5),
+  platformRunsPerWeek: z.number().int().min(0).max(100).default(0),
+  platformRunsPerMonth: z.number().int().min(0).max(400).default(0),
+  listsPerDay: z.number().int().min(0).max(10).default(0),
+  platformTailoringsPerMonth: z.number().int().min(0).max(1000).default(1),
+  relevanceMaxJobs: z.number().int().min(1).max(50).default(20),
+  agentCallsPerDay: z.number().int().min(1).max(20_000).default(300),
+});
+export type LowCostLimits = z.infer<typeof lowCostLimits>;
+export const DEFAULT_LOW_COST_LIMITS: LowCostLimits = lowCostLimits.parse({});
+
+/**
  * T06c: daily crawl limits (0007). The admin sets a default and a maximum per stage (SSM
  * Parameter Store, JSON like this); a user may choose their own limit up to the maximum.
  */
@@ -268,6 +291,9 @@ export const crawlLimitsConfig = z
     agentCallsPerDay: z.number().int().min(1).max(20_000).default(DEFAULT_AGENT_CALLS_PER_DAY),
     /** #74: the premium tier's own values (a Cognito group `premium`); the rest as above. */
     premium: premiumLimits.prefault({}),
+    /** #275: the cost mode, and what low-cost mode lowers the limits to. */
+    costMode: z.enum(COST_MODES).default('normal'),
+    lowCost: lowCostLimits.prefault({}),
   })
   .refine((c) => c.dailyDefault <= c.dailyMax, 'dailyDefault must not exceed dailyMax')
   .refine(
@@ -296,7 +322,34 @@ export const DEFAULT_CRAWL_LIMITS: CrawlLimitsConfig = {
   agentCallsPerMinute: DEFAULT_AGENT_CALLS_PER_MINUTE,
   agentCallsPerDay: DEFAULT_AGENT_CALLS_PER_DAY,
   premium: { ...DEFAULT_PREMIUM_LIMITS },
+  costMode: 'normal',
+  lowCost: { ...DEFAULT_LOW_COST_LIMITS },
 };
+
+/**
+ * #275: the limits in the config's cost mode. Low-cost and paused take the lower of each
+ * value and its `lowCost` one (a default never above its maximum); normal changes nothing.
+ * Applying it twice gives the same limits.
+ */
+export function applyCostMode(config: CrawlLimitsConfig): CrawlLimitsConfig {
+  if (config.costMode === 'normal') return config;
+  const low = config.lowCost;
+  const dailyMax = Math.min(config.dailyMax, low.dailyMax);
+  return {
+    ...config,
+    dailyMax,
+    dailyDefault: Math.min(config.dailyDefault, low.dailyDefault, dailyMax),
+    platformRunsPerWeek: Math.min(config.platformRunsPerWeek, low.platformRunsPerWeek),
+    platformRunsPerMonth: Math.min(config.platformRunsPerMonth, low.platformRunsPerMonth),
+    listsPerDay: Math.min(config.listsPerDay, low.listsPerDay),
+    platformTailoringsPerMonth: Math.min(
+      config.platformTailoringsPerMonth,
+      low.platformTailoringsPerMonth,
+    ),
+    relevanceMaxJobs: Math.min(config.relevanceMaxJobs, low.relevanceMaxJobs),
+    agentCallsPerDay: Math.min(config.agentCallsPerDay, low.agentCallsPerDay),
+  };
+}
 
 /** #74: who gets which limits; `premium` comes only from the token's Cognito group. */
 export type Tier = 'free' | 'premium';
@@ -308,10 +361,11 @@ export type Tier = 'free' | 'premium';
  * premium maximum is lowered to it (never refused: that would reset every user's limits).
  */
 export function limitsForTier(config: CrawlLimitsConfig, tier: Tier): CrawlLimitsConfig {
-  if (tier === 'free') return config;
+  if (tier === 'free') return applyCostMode(config);
   const p = config.premium;
   const best = (key: keyof PremiumLimits, value = p[key]) => Math.max(config[key], value);
-  return {
+  // #275: the cost mode last, so premium's higher values never lift a low-cost one.
+  return applyCostMode({
     ...config,
     dailyDefault: best('dailyDefault', Math.min(p.dailyDefault, p.dailyMax)),
     dailyMax: best('dailyMax'),
@@ -320,7 +374,7 @@ export function limitsForTier(config: CrawlLimitsConfig, tier: Tier): CrawlLimit
     listsPerDay: best('listsPerDay'),
     platformTailoringsPerMonth: best('platformTailoringsPerMonth'),
     agentCallsPerDay: best('agentCallsPerDay'),
-  };
+  });
 }
 
 /**

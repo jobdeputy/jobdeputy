@@ -20,6 +20,8 @@ aws ssm put-parameter --overwrite \
   --profile jobdeputy-dev-iad
 ```
 
+This writes the whole setting: any field left out (`premium`, `costMode`, `lowCost`) goes back to its default, so a paused or low-cost stack would quietly return to normal. Read the current value first (`aws ssm get-parameter --name … --query Parameter.Value --output text`) and change only what you mean to; set the cost mode with `scripts/cost-mode.sh` (see Cost modes below).
+
 - **Rules:** the daily values are whole numbers from 1 to 1000, and the default can't be above the maximum. `maxActive` is 1 to 20 (default 1 if left out; raise it when users need to submit several pages at once). Past it, a submit gets 429 `too-many-active-crawls` with `Retry-After: 30`.
   - An invalid value is ignored: the API uses the built-in defaults (20 and 50) and logs an error (`Invalid crawl limits setting`).
 - **When it takes effect:** within 5 minutes (the API's cache). Nothing needs restarting.
@@ -35,6 +37,25 @@ aws ssm put-parameter --overwrite \
 - **Company cooldown** (#52 PR E, [0013](../decisions/0013-apply-flow-rules.md)): `applyCompanyLimit` (1 to 100, default 3) applications to one company in `applyCooldownDays` (1 to 365, default 30) rolling days; past it, marking another of its jobs applied gets `409 cooling-down`, and Matches shows `Cooling down until <date and time>`. Applies at once (within 5 minutes) to every company, counting the applications already made (each is kept 365 days, so a longer window counts them too).
 - **Platform tailored résumés** (#51, [0015](../decisions/0015-ats-match-score-and-tailored-resumes.md)): `platformTailoringsPerMonth` (0 to 1000, default 10) per user and calendar month (UTC). Runs with the user's own key are not counted. Past it, a tailoring request gets 429.
 - **AI agents' calls** (#241, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md)): `agentCallsPerMinute` (1 to 120, default 20) and `agentCallsPerDay` (1 to 20000, default 1000; premium 3000) tool calls per grant, in a UTC minute and a UTC day. Past them an agent gets the tool errors `rate_limited` (with `retryAfter`) or `limit_reached` (`limit: calls_per_day`, `resetAt`). An agent's searches count toward the person's own daily crawl limit, not a separate one. Other MCP apps, which share the `generic` platform (#246), get half of each (rounded down, at least 1). Raise the minute limit only after a load test (the prod MCP route is throttled at 10 a second, burst 20). How often agents hit them: the saved CloudWatch Logs Insights query `<stack>/agents-by-outcome` (calls per hour by `outcome`; #242).
+
+## Cost modes (#275)
+
+The setting's `costMode` says how much the platform may spend, for everyone (premium too), within the 5-minute cache and with no deploy ([0005](../decisions/0005-pre-launch-cost-guardrails.md)):
+
+| Mode | What changes |
+|---|---|
+| `normal` (default, also when the field is missing) | Nothing. |
+| `low-cost` | A search that only defaulted to the platform model runs with keyword matching (no free AI runs are left). Each costly limit becomes the lower of its value and the `lowCost` block's (built in: `dailyDefault` 3, `dailyMax` 5, `platformRunsPerWeek` 0, `platformRunsPerMonth` 0, `listsPerDay` 0, `platformTailoringsPerMonth` 1, `relevanceMaxJobs` 20, `agentCallsPerDay` 300). Never raises a limit. Past a limit, the usual 429s; agents get `limited` or `limit_reached`. |
+| `paused` | As low-cost, and no new search, tailored résumé, cover letter or answer drafts starts: 429 `cost-paused` (`Retry-After` 3600); agents get `limited` (reason `cost-paused`). Reads, saves and stage changes still work; work already queued finishes. |
+
+Set it with the script (keeps every other field, prints the mode before and after):
+
+```sh
+scripts/cost-mode.sh jobdeputy-dev-iad low-cost --profile jobdeputy-dev-iad
+scripts/cost-mode.sh jobdeputy-dev-iad normal --profile jobdeputy-dev-iad
+```
+
+A mistake elsewhere in the setting falls back to the defaults but keeps a valid `costMode`, so a typo never lifts a pause. A failed read of the setting (throttling) uses the last setting read, its mode included; only before any read has worked does it use the built-in defaults (mode `normal`), for that one request. The `lowCost` values can be changed in the setting like any other (each within the same bounds as its normal field). When to switch: the budget alerts in [alarms.md](alarms.md).
 
 ## Premium tier (#74)
 

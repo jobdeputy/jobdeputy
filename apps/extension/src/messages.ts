@@ -126,7 +126,8 @@ export type DraftsAnswer =
         | 'busy'
         | 'no-resume'
         | 'no-model'
-        | 'key';
+        | 'key'
+        | 'paused';
       message?: string;
     };
 export type FillDataResponse = ApiResult<FillData> | null;

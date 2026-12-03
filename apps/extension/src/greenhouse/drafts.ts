@@ -139,6 +139,7 @@ export type DraftsOutcome =
         | 'no-resume'
         | 'no-model'
         | 'key'
+        | 'paused'
         | 'stopped'
         | 'still'
         | 'changed';
