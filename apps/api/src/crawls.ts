@@ -533,19 +533,32 @@ async function submit(
       if (error instanceof DailyLimitError) {
         // #50: the day's lists can be full while its crawls are not.
         const today = await deps.usageToday(userId);
+        // #239: when to try again (the next UTC day), for an assistant as for the app.
+        const untilTomorrow = (res: HttpResponse): HttpResponse => {
+          const now = new Date(deps.now());
+          const seconds = Math.max(
+            1,
+            Math.ceil((nextUtcMidnight(now).getTime() - now.getTime()) / 1000),
+          );
+          return { ...res, headers: { ...res.headers, 'retry-after': String(seconds) } };
+        };
         if (list && today.lists >= config.listsPerDay) {
-          return problem(429, 'Daily list limit reached', {
-            detail: dailyListLimitMessage(today.lists, config.listsPerDay),
-            code: 'daily-list-limit-reached',
-            requestId,
-          });
+          return untilTomorrow(
+            problem(429, 'Daily list limit reached', {
+              detail: dailyListLimitMessage(today.lists, config.listsPerDay),
+              code: 'daily-list-limit-reached',
+              requestId,
+            }),
+          );
         }
         const used = today.crawls;
-        return problem(429, 'Daily crawl limit reached', {
-          detail: dailyLimitMessage(used, dailyLimit),
-          code: 'daily-limit-reached',
-          requestId,
-        });
+        return untilTomorrow(
+          problem(429, 'Daily crawl limit reached', {
+            detail: dailyLimitMessage(used, dailyLimit),
+            code: 'daily-limit-reached',
+            requestId,
+          }),
+        );
       }
       if (error instanceof TooManyActiveCrawlsError) {
         if (!healed && (await healActiveSlots(userId, deps)) > 0) {

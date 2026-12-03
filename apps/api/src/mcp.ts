@@ -23,6 +23,7 @@ import {
   type AgentPlatform,
   agentClients,
   type GrantAction,
+  type GrantRefusal,
   MCP_TOOL_ACTIONS,
   type McpToolError,
   ROUTE_ACTIONS,
@@ -312,6 +313,27 @@ export async function route(event: APIGatewayProxyEventV2, deps: McpDeps): Promi
   }
 }
 
+/**
+ * Seconds until a 429's limit lifts: its Retry-After (seconds), else its problem's `nextAt`
+ * (the monthly allowances say when they reset that way). Undefined when it says neither.
+ */
+export function limitSeconds(
+  header: string | undefined,
+  body: string | undefined,
+  now: number,
+): number | undefined {
+  const fromHeader = header === undefined ? Number.NaN : Number(header);
+  if (Number.isFinite(fromHeader) && fromHeader >= 0) return Math.ceil(fromHeader);
+  try {
+    const nextAt = (JSON.parse(body ?? '') as { nextAt?: unknown })?.nextAt;
+    const at = typeof nextAt === 'string' ? Date.parse(nextAt) : Number.NaN;
+    if (Number.isFinite(at)) return Math.max(1, Math.ceil((at - now) / 1000));
+  } catch {
+    // Not JSON: no time.
+  }
+  return undefined;
+}
+
 /** The app's problem code in a route's body (`{ code }`), or `limit` when it has none. */
 function problemCode(body: string | undefined): string {
   try {
@@ -382,7 +404,7 @@ function toolsFor(
   let calls = 0;
   let unavailableFor: number | undefined;
   /** A refusal as the tool's error; one the grant couldn't be read for also makes it a 503. */
-  const refuse = (refused: McpToolError): CallToolResult => {
+  const refuse = (refused: GrantRefusal): CallToolResult => {
     if (refused.code === 'grant_check_unavailable') unavailableFor = refused.retryAfter;
     return refusal(refused);
   };
@@ -505,14 +527,16 @@ function toolsFor(
       // The caller's own problem (a bad cursor, say): its safe problem details, and when to try
       // again where the app says (a 429's Retry-After: the assistant can't read the header).
       const retryAfter = res.headers?.['retry-after'];
-      const seconds = Number(retryAfter);
       // #239: a limit of the app's own (its 429): also as structured content, which a client
-      // can act on without reading the words.
-      const limited =
-        res.statusCode === 429 && Number.isFinite(seconds) && seconds >= 0
+      // can act on without reading the words. When: its Retry-After, else its problem's nextAt.
+      const seconds =
+        res.statusCode === 429 ? limitSeconds(retryAfter, res.body, deps.now()) : undefined;
+      const limited: McpToolError | undefined =
+        seconds !== undefined
           ? { code: 'limited' as const, retryAfter: seconds, reason: problemCode(res.body) }
           : undefined;
       if (limited) outcome = 'limited';
+      else if (res.statusCode === 429) logger.warn('A 429 with no time to try again', { tool });
       return {
         isError: true,
         ...(limited ? { structuredContent: { error: limited } } : {}),
@@ -922,7 +946,7 @@ function toolsFor(
  * #237 (0027): a refused call, as an MCP tool error (never a 401, which would make the
  * assistant sign in again): what happened in words, and the same as structured content.
  */
-export function refusal(refused: McpToolError): CallToolResult {
+export function refusal(refused: GrantRefusal): CallToolResult {
   const text = (() => {
     switch (refused.code) {
       case 'consent_required':
@@ -935,8 +959,6 @@ export function refusal(refused: McpToolError): CallToolResult {
         return 'JobDeputy is paused right now. Stop, and tell the person.';
       case 'grant_check_unavailable':
         return `JobDeputy couldn't check access just now. Try again in ${refused.retryAfter} seconds.`;
-      case 'limited':
-        return `That's over a JobDeputy limit (${refused.reason}). Try again in ${refused.retryAfter} seconds.`;
     }
   })();
   return {

@@ -186,7 +186,7 @@ export type GrantRefusal =
   | { code: 'grant_check_unavailable'; retryAfter: number };
 
 /**
- * #239: every error an MCP tool answers with, as structured content (`{ error }`) beside its
+ * #239: every refusal an MCP tool answers with, as structured content (`{ error }`) beside its
  * words: the grant's refusals, and `limited` for a limit of the app's own that the call hit (its
  * 429: `reason` is the app's code, such as `tailoring_allowance`; try again in `retryAfter`
  * seconds). An agent's own limits (`rate_limited`, `limit_reached`) come with them (#241).

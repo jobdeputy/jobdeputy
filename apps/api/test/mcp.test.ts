@@ -4,7 +4,7 @@ import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import type { Decision } from '../src/authorize.js';
-import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
+import { isTokenFault, limitSeconds, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
 import { overview, pageUrl } from '../src/mcp-overview.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
@@ -734,6 +734,16 @@ describe('find_jobs (#122 write tools)', () => {
     });
   });
 
+  it('a 429 that says when only in its problem (nextAt) is limited too; one saying neither isn’t', () => {
+    const now = Date.parse('2026-12-03T00:00:00Z');
+    expect(limitSeconds(undefined, JSON.stringify({ nextAt: '2027-01-01T00:00:00Z' }), now)).toBe(
+      29 * 24 * 3600,
+    );
+    expect(limitSeconds('30', '{}', now)).toBe(30);
+    expect(limitSeconds(undefined, '{"code":"x"}', now)).toBeUndefined();
+    expect(limitSeconds('soon', 'not json', now)).toBeUndefined();
+  });
+
   it('a 4xx that isn’t a limit stays the app’s problem, with no structured error', async () => {
     const bad = { statusCode: 400, headers: {}, body: JSON.stringify({ code: 'bad-url' }) };
     const { d } = deps({ startCrawl: vi.fn(async () => bad) });
@@ -1192,6 +1202,22 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     expect(res.statusCode).toBe(200);
     expect(body.result.isError).toBe(true);
     expect(body.result.structuredContent.error).toEqual(gone.refusal);
+    expect(d.setStage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a grant that can’t be read on the check after a failed guard is a 503 too (#239)', async () => {
+    const { d, authorize } = gated(allowed);
+    authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({
+      allow: false,
+      refusal: { code: 'grant_check_unavailable', retryAfter: 5 },
+    } as Decision);
+    vi.mocked(d.setStage).mockRejectedValueOnce(new GrantGuardError('changed'));
+    const { res } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers?.['retry-after']).toBe('5');
     expect(d.setStage).toHaveBeenCalledTimes(1);
   });
 
