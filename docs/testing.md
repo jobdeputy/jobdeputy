@@ -1,6 +1,6 @@
 # Testing
 
-Three layers, each with one job. A case is tested at the **lowest layer that can prove it**.
+Five layers, each with one job. A case is tested at the **lowest layer that can prove it**.
 
 | Layer | Where | Runs | Covers | Aim |
 |---|---|---|---|---|
@@ -27,15 +27,15 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 
 ## Smoke checks (#250)
 
-`tests/smoke/` checks a deployed stage the way any visitor could: GET requests only, no sign-in, no credentials, no AI, no writes. Its only input is the site's address; everything else comes from the site's `/config.json`, so the same command checks any stage. Each check prints one line, and any failure exits non-zero:
+`tests/smoke/` checks a deployed stage the way any visitor could: GET requests only, no sign-in, no credentials, no AI, no writes. Its only input is the site's address; everything else comes from the site's `/config.json`, so the same command checks any stage. Each check prints one line; any failure exits 1, and a missing or non-https `JD_SITE_URL` exits 2 before any request:
 
 1. **The site's page:** `GET /` gives 200 `text/html` with the security headers CloudFront's response-headers policy sets (`infra/lib/web-stack.ts`): HSTS of at least a year with `includeSubDomains`, CSP, `nosniff`, `X-Frame-Options: DENY`, Referrer-Policy, Permissions-Policy, COOP and CORP, and not S3's `Server: AmazonS3` (CloudFront then sends its own `Server: CloudFront`, which a response-headers policy can't remove, so that one is allowed).
 2. **`http://` redirects** to `https://` on the same host.
 3. **The config:** `/config.json` is JSON with `apiUrl`, `userPoolId` and `userPoolClientId`.
-4. **A script asset:** the first `<script src>` the page names gives 200.
+4. **A script asset:** the first `<script src>` the page names gives 200 with a JavaScript content-type (the site answers a missing file with `index.html` and a 200, so the type is what proves it).
 5. **The API is up:** `GET {apiUrl}/me` with no token gives 401 (the API answers and its authorizer refuses).
 6. **MCP metadata** (when the config has `mcp`): the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp` on the API) gives 200 JSON whose `resource` is the MCP server's URL.
-7. **Managed login** (when the config has `authDomain`): the web client's authorize request (code flow, back to `<site>/auth/callback`) gives 200 or a redirect to the login page on the same host, never a 400 or Cognito's error page. Loading it signs no one in, so it counts no monthly user.
+7. **Managed login** (when the config has `authDomain`): the web client's authorize request (code flow, back to `<site>/auth/callback`) gives 200, or a redirect to the login page on the same host that then gives 200; never a 400 or Cognito's error page. Loading it signs no one in, so it counts no monthly user.
 
 Run it: `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke`. **Deploy dev** runs it after every deploy, before the integration tests. Only the dev site exists (`WEB_SITES` in `infra/config/web.ts`); the checks are ready for the prod pipeline (#169) to run after each prod deploy. Each check is unit-tested against a fake `fetch` (`tests/smoke/test/`, part of `pnpm verify`). Layer 2 (a monitor account that signs in and reads its own data) is still open on #250: it needs the monitor account and a decision record for its client, secret and IAM.
 

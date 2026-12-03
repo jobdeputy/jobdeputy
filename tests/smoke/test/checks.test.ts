@@ -1,4 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { spawnSync } from 'node:child_process';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   authorizeUrl,
   checkApi,
@@ -11,6 +14,7 @@ import {
   type Fetch,
   firstScriptSrc,
   mcpMetadataUrl,
+  REQUEST_TIMEOUT_MS,
   runSmokeChecks,
   type SiteConfig,
   siteOrigin,
@@ -20,6 +24,7 @@ const SITE = 'https://dev.example.test';
 const API = 'https://abc123.execute-api.us-east-1.amazonaws.com';
 const MCP_URL = `${API}/mcp`;
 const AUTH = 'auth.dev.example.test';
+const LOGIN_PAGE = `https://${AUTH}/login?client_id=webclient`;
 
 const CONFIG = {
   userPoolId: 'us-east-1_pool',
@@ -53,15 +58,18 @@ function healthy(): Record<string, Route> {
     'http://dev.example.test/': () =>
       new Response(null, { status: 301, headers: { location: `${SITE}/` } }),
     [`${SITE}/config.json`]: () => Response.json(CONFIG),
-    [`${SITE}/assets/index-abc.js`]: () => new Response('console.log(1)'),
+    [`${SITE}/assets/index-abc.js`]: () =>
+      new Response('console.log(1)', { headers: { 'content-type': 'application/javascript' } }),
     [`${API}/me`]: () => Response.json({ message: 'Unauthorized' }, { status: 401 }),
     [`${API}/.well-known/oauth-protected-resource/mcp`]: () =>
       Response.json({ resource: MCP_URL, authorization_servers: ['x'] }),
     [authorizeUrl(SITE, CONFIG)]: () =>
       new Response(null, {
         status: 302,
-        headers: { location: `https://${AUTH}/login?client_id=webclient` },
+        headers: { location: LOGIN_PAGE },
       }),
+    [LOGIN_PAGE]: () =>
+      new Response('<html>sign in</html>', { headers: { 'content-type': 'text/html' } }),
   };
 }
 
@@ -76,6 +84,10 @@ function fakeFetch(
   };
   return Object.assign(f, { calls });
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('runSmokeChecks', () => {
   it('passes every check on a healthy stage', async () => {
@@ -106,6 +118,31 @@ describe('runSmokeChecks', () => {
       'Managed login',
     ]);
     expect(results[4]?.detail).toMatch(/config.json did not load/);
+  });
+
+  it('gives each request a timeout of REQUEST_TIMEOUT_MS', async () => {
+    const timeout = vi.spyOn(AbortSignal, 'timeout');
+    await runSmokeChecks(SITE, fakeFetch(healthy()));
+    expect(timeout).toHaveBeenCalled();
+    for (const [ms] of timeout.mock.calls) expect(ms).toBe(REQUEST_TIMEOUT_MS);
+  });
+
+  it('fails only the check whose request times out, and still runs the rest', async () => {
+    const f = fakeFetch(healthy());
+    const results = await runSmokeChecks(SITE, async (url, init) => {
+      if (url === `${API}/me`) {
+        throw new DOMException('The operation was aborted due to timeout', 'TimeoutError');
+      }
+      return f(url, init);
+    });
+    expect(results).toHaveLength(7);
+    expect(results.filter((r) => !r.ok)).toEqual([
+      {
+        name: 'API refuses /me without a token',
+        ok: false,
+        detail: `GET ${API}/me failed: The operation was aborted due to timeout`,
+      },
+    ]);
   });
 
   it('refuses a site that is not https', async () => {
@@ -156,7 +193,10 @@ describe('1. checkPage', () => {
     ],
     ['no HSTS', { 'strict-transport-security': '' }, /no strict-transport-security/],
     ['no CSP', { 'content-security-policy': '' }, /no content-security-policy/],
-    ['no nosniff', { 'x-content-type-options': '' }, /x-content-type-options/],
+    ['HSTS with no max-age', { 'strict-transport-security': 'includeSubDomains' }, /max-age under/],
+    ['no nosniff', { 'x-content-type-options': '' }, /x-content-type-options is null/],
+    ['a wrong nosniff', { 'x-content-type-options': 'sniff' }, /x-content-type-options is "sniff"/],
+    ['no x-frame-options', { 'x-frame-options': '' }, /x-frame-options is null/],
     ['SAMEORIGIN framing', { 'x-frame-options': 'SAMEORIGIN' }, /x-frame-options is "SAMEORIGIN"/],
     ['no referrer-policy', { 'referrer-policy': '' }, /no referrer-policy/],
     ['no permissions-policy', { 'permissions-policy': '' }, /no permissions-policy/],
@@ -171,6 +211,15 @@ describe('1. checkPage', () => {
     const { result } = await checkPage(SITE, fakeFetch(routes));
     expect(result.ok).toBe(false);
     expect(result.detail).toMatch(message);
+  });
+
+  it('passes with a charset on the content-type', async () => {
+    const routes = healthy();
+    routes[`${SITE}/`] = () =>
+      new Response(HTML, {
+        headers: { ...SECURITY_HEADERS, 'content-type': 'text/html; charset=utf-8' },
+      });
+    expect((await checkPage(SITE, fakeFetch(routes))).result.ok).toBe(true);
   });
 
   it("passes with CloudFront's own server header, which no policy can remove", async () => {
@@ -209,6 +258,31 @@ describe('2. checkHttpsRedirect', () => {
       new Response(null, { status: 301, headers: { location: 'http://dev.example.test/x' } });
     expect((await checkHttpsRedirect(SITE, fakeFetch(routes))).detail).toMatch(/not https:\/\//);
   });
+
+  it('fails on a redirect to https on another host', async () => {
+    const routes = healthy();
+    routes['http://dev.example.test/'] = () =>
+      new Response(null, { status: 301, headers: { location: 'https://elsewhere.test/' } });
+    expect((await checkHttpsRedirect(SITE, fakeFetch(routes))).detail).toMatch(
+      /redirects to https:\/\/elsewhere.test\/, not https:\/\/dev.example.test/,
+    );
+  });
+
+  it('fails on a redirect with no location', async () => {
+    const routes = healthy();
+    routes['http://dev.example.test/'] = () => new Response(null, { status: 301 });
+    expect((await checkHttpsRedirect(SITE, fakeFetch(routes))).detail).toMatch(
+      /gave 301 with no location/,
+    );
+  });
+
+  it('fails when the request fails', async () => {
+    const result = await checkHttpsRedirect(SITE, async () => {
+      throw new Error('connection refused');
+    });
+    expect(result.ok).toBe(false);
+    expect(result.detail).toMatch(/failed: connection refused/);
+  });
 });
 
 describe('3. checkConfig', () => {
@@ -232,6 +306,20 @@ describe('3. checkConfig', () => {
     expect((await checkConfig(SITE, fakeFetch(routes))).result.detail).toMatch(/is not JSON/);
   });
 
+  it.each([
+    ['null', null, /is not a JSON object/],
+    ['a JSON string', 'just text', /is not a JSON object/],
+    ['an empty userPoolId', { ...CONFIG, userPoolId: '' }, /has no userPoolId/],
+    ['a non-string authDomain', { ...CONFIG, authDomain: 42 }, /authDomain that is not a string/],
+  ])('fails on %s', async (_, body, message) => {
+    const routes = healthy();
+    routes[`${SITE}/config.json`] = () => Response.json(body);
+    const { result, config } = await checkConfig(SITE, fakeFetch(routes));
+    expect(result.ok).toBe(false);
+    expect(result.detail).toMatch(message);
+    expect(config).toBeUndefined();
+  });
+
   it('fails when the mcp entry is incomplete', async () => {
     const routes = healthy();
     routes[`${SITE}/config.json`] = () => Response.json({ ...CONFIG, mcp: { url: MCP_URL } });
@@ -250,6 +338,39 @@ describe('4. checkScriptAsset', () => {
     expect((await checkScriptAsset(SITE, HTML, fakeFetch(routes))).detail).toBe(
       `GET ${SITE}/assets/index-abc.js gave 404`,
     );
+  });
+
+  it.each([
+    'text/javascript',
+    'application/javascript; charset=utf-8',
+    'Text/JavaScript;charset=UTF-8',
+  ])('passes with content-type %s', async (type) => {
+    const routes = healthy();
+    routes[`${SITE}/assets/index-abc.js`] = () =>
+      new Response('1', { headers: { 'content-type': type } });
+    expect((await checkScriptAsset(SITE, HTML, fakeFetch(routes))).ok).toBe(true);
+  });
+
+  it('fails when a missing script comes back as index.html with a 200 (the SPA fallback)', async () => {
+    const routes = healthy();
+    routes[`${SITE}/assets/index-abc.js`] = () =>
+      new Response(HTML, { headers: { 'content-type': 'text/html' } });
+    expect((await checkScriptAsset(SITE, HTML, fakeFetch(routes))).detail).toMatch(
+      /content-type "text\/html", not JavaScript/,
+    );
+  });
+
+  it('fails with no content-type, or a lookalike one', async () => {
+    for (const type of [undefined, 'text/javascriptx']) {
+      const routes = healthy();
+      routes[`${SITE}/assets/index-abc.js`] = () => {
+        const res = new Response(new Blob(['1']));
+        res.headers.delete('content-type');
+        if (type) res.headers.set('content-type', type);
+        return res;
+      };
+      expect((await checkScriptAsset(SITE, HTML, fakeFetch(routes))).ok).toBe(false);
+    }
   });
 
   it('fails when the page names no script', async () => {
@@ -308,6 +429,12 @@ describe('6. checkMcpMetadata', () => {
     );
   });
 
+  it('fails when the metadata is not JSON', async () => {
+    const routes = healthy();
+    routes[`${API}/.well-known/oauth-protected-resource/mcp`] = () => new Response('<html>');
+    expect((await checkMcpMetadata(CONFIG, fakeFetch(routes))).detail).toMatch(/is not JSON/);
+  });
+
   it('fails when the metadata is missing', async () => {
     const routes = healthy();
     delete routes[`${API}/.well-known/oauth-protected-resource/mcp`];
@@ -336,10 +463,43 @@ describe('7. checkManagedLogin', () => {
     });
   });
 
-  it('passes on a redirect to the login page, without following it', async () => {
+  it('passes on a redirect to a login page that loads, following only that one redirect', async () => {
     const f = fakeFetch(healthy());
     expect((await checkManagedLogin(SITE, CONFIG, f)).ok).toBe(true);
-    expect(f.calls[0]?.[1]?.redirect).toBe('manual');
+    expect(f.calls.map(([url, init]) => [url, init?.redirect])).toEqual([
+      [authorizeUrl(SITE, CONFIG), 'manual'],
+      [LOGIN_PAGE, 'manual'],
+    ]);
+  });
+
+  it('fails when the login page it redirects to does not load', async () => {
+    for (const status of [302, 404, 500]) {
+      const routes = healthy();
+      routes[LOGIN_PAGE] = () => new Response(null, { status, headers: { location: '/x' } });
+      expect((await checkManagedLogin(SITE, CONFIG, fakeFetch(routes))).detail).toBe(
+        `the login page /login on ${AUTH} gave ${status}`,
+      );
+    }
+  });
+
+  it('fails on a redirect with no location', async () => {
+    const routes = healthy();
+    routes[authorizeUrl(SITE, CONFIG)] = () => new Response(null, { status: 302 });
+    expect((await checkManagedLogin(SITE, CONFIG, fakeFetch(routes))).detail).toMatch(
+      /gave 302 with no location/,
+    );
+  });
+
+  it('fails on a redirect carrying ?error= on another path', async () => {
+    const routes = healthy();
+    routes[authorizeUrl(SITE, CONFIG)] = () =>
+      new Response(null, {
+        status: 302,
+        headers: { location: `https://${AUTH}/login?error=unauthorized_client` },
+      });
+    expect((await checkManagedLogin(SITE, CONFIG, fakeFetch(routes))).detail).toMatch(
+      /redirects to an error/,
+    );
   });
 
   it('passes on 200', async () => {
@@ -382,4 +542,35 @@ describe('7. checkManagedLogin', () => {
       skipped: true,
     });
   });
+});
+
+describe('run.ts', () => {
+  const pkg = join(dirname(fileURLToPath(import.meta.url)), '..');
+  /** Runs the CLI with tsx; only bad-input cases, which exit before any request. */
+  const run = (siteUrl?: string) => {
+    const env = { ...process.env };
+    delete env.JD_SITE_URL;
+    if (siteUrl !== undefined) env.JD_SITE_URL = siteUrl;
+    return spawnSync(process.execPath, ['--import', 'tsx', 'src/run.ts'], {
+      cwd: pkg,
+      env,
+      encoding: 'utf8',
+      timeout: 30_000,
+    });
+  };
+
+  it.each([
+    ['no JD_SITE_URL', undefined, /JD_SITE_URL must be set/],
+    ['an http:// site', 'http://x', /must be an https:\/\/ address.*"http:\/\/x"/],
+    ['a malformed site', 'not a url', /must be an https:\/\/ address/],
+  ])(
+    'exits 2 with a clear message for %s',
+    (_, siteUrl, message) => {
+      const result = run(siteUrl);
+      expect(result.status).toBe(2);
+      expect(result.stderr).toMatch(message);
+      expect(result.stderr).not.toMatch(/\n\s+at /);
+    },
+    30_000,
+  );
 });

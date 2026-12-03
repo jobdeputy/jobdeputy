@@ -188,7 +188,10 @@ export function firstScriptSrc(html: string, site: string): string | undefined {
   return src ? new URL(src, `${site}/`).toString() : undefined;
 }
 
-/** 4. The first script the page names loads. */
+/** JavaScript's content-types, with or without parameters such as a charset. */
+const JAVASCRIPT_TYPE = /^(text|application)\/javascript\s*(;|$)/i;
+
+/** 4. The first script the page names loads, as JavaScript. */
 export async function checkScriptAsset(
   site: string,
   html: string | undefined,
@@ -201,6 +204,12 @@ export async function checkScriptAsset(
   try {
     const res = await get(fetchImpl, url);
     if (res.status !== 200) return fail(name, `GET ${url} gave ${res.status}`);
+    // The site answers a missing file with index.html and a 200 (web-stack.ts `errorResponses`),
+    // so only a JavaScript content-type proves the script itself is there.
+    const type = res.headers.get('content-type') ?? '';
+    if (!JAVASCRIPT_TYPE.test(type)) {
+      return fail(name, `GET ${url} gave content-type "${type}", not JavaScript (missing file?)`);
+    }
     return pass(name, `200 ${url}`);
   } catch (error) {
     return fail(name, `GET ${url} failed: ${errorText(error)}`);
@@ -268,7 +277,7 @@ export function authorizeUrl(site: string, config: SiteConfig & { authDomain: st
   return `https://${config.authDomain}/oauth2/authorize?${params}`;
 }
 
-/** 7. Managed login accepts the web client's sign-in: its page, or a redirect to it. */
+/** 7. Managed login accepts the web client's sign-in: its page, or a redirect to a page that loads. */
 export async function checkManagedLogin(
   site: string,
   config: SiteConfig | undefined,
@@ -294,7 +303,12 @@ export async function checkManagedLogin(
     if (target.pathname.startsWith('/error') || target.searchParams.has('error')) {
       return fail(name, `redirects to an error: ${location}`);
     }
-    return pass(name, `${res.status} to ${target.pathname} on ${authDomain}`);
+    // Follow that one redirect: the login page itself must load.
+    const page = await get(fetchImpl, target.toString(), { redirect: 'manual' });
+    if (page.status !== 200) {
+      return fail(name, `the login page ${target.pathname} on ${authDomain} gave ${page.status}`);
+    }
+    return pass(name, `${res.status} to ${target.pathname} on ${authDomain}, which gives 200`);
   } catch (error) {
     return fail(name, `GET ${url} failed: ${errorText(error)}`);
   }
