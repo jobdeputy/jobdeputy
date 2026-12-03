@@ -10,8 +10,9 @@ const PACKET_DAYS = 30;
 
 /**
  * #273 (application_packet): `usage` → `PACKET#<packetId>`, what an assistant was given to apply
- * with. The versions let #248's streak check later that nothing changed between the packet and
- * the application.
+ * with: only the parts it was given (its grant's scopes). The versions let #248's streak check
+ * later that nothing changed between the packet and the application; record_application will
+ * copy them onto the job when it records, so the 30 days never lose that evidence.
  */
 export interface AgentPacket {
   userId: string;
@@ -22,12 +23,18 @@ export interface AgentPacket {
   grantId: string;
   platform: string;
   issuedAt: string;
-  /** The résumé and cover letter in it (none: it had none). */
+  /** The résumé and cover letter in it (none: it had none, or the grant can't see documents). */
   resumeDocumentId?: string;
   coverLetterDocumentId?: string;
-  /** The `QUESTIONS` and `APPLICANT` versions it read (0: none saved yet). */
-  questionsVersion: number;
-  applicantVersion: number;
+  /** Whether each was ready (with downloads) when issued; set with its ID. */
+  resumeReady?: boolean;
+  letterReady?: boolean;
+  /**
+   * The `QUESTIONS` and `APPLICANT` versions it read (0: none saved yet); absent when the answers
+   * weren't in it (no `profile:read`).
+   */
+  questionsVersion?: number;
+  applicantVersion?: number;
   ttl: number;
 }
 
@@ -44,8 +51,10 @@ export interface IssueAgentPacket {
   at: Date;
   resumeDocumentId?: string;
   coverLetterDocumentId?: string;
-  questionsVersion: number;
-  applicantVersion: number;
+  resumeReady?: boolean;
+  letterReady?: boolean;
+  questionsVersion?: number;
+  applicantVersion?: number;
   /** Packets the grant may get in a UTC day. */
   perDay: number;
   audit: AuditWrite;
@@ -72,10 +81,17 @@ export async function issueAgentPacket(
     grantId: input.grantId,
     platform: input.platform,
     issuedAt: at.toISOString(),
-    ...(input.resumeDocumentId ? { resumeDocumentId: input.resumeDocumentId } : {}),
-    ...(input.coverLetterDocumentId ? { coverLetterDocumentId: input.coverLetterDocumentId } : {}),
-    questionsVersion: input.questionsVersion,
-    applicantVersion: input.applicantVersion,
+    ...(input.resumeDocumentId
+      ? { resumeDocumentId: input.resumeDocumentId, resumeReady: input.resumeReady === true }
+      : {}),
+    ...(input.coverLetterDocumentId
+      ? {
+          coverLetterDocumentId: input.coverLetterDocumentId,
+          letterReady: input.letterReady === true,
+        }
+      : {}),
+    ...(input.questionsVersion !== undefined ? { questionsVersion: input.questionsVersion } : {}),
+    ...(input.applicantVersion !== undefined ? { applicantVersion: input.applicantVersion } : {}),
     ttl: Math.floor(at.getTime() / 1000) + PACKET_DAYS * 24 * 3600,
   };
   try {
@@ -96,6 +112,7 @@ export async function issueAgentPacket(
       (all) => transactWrite(client, { TransactItems: all }),
     );
   } catch (error) {
+    // Only the count's condition is the limit; any other cancellation is rethrown as it is.
     if (cancelledAt(error, 1)) throw agentDayLimitError('packets', at);
     throw error;
   }

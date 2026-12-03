@@ -1,5 +1,5 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
-import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { DynamoDBDocumentClient, GetCommand, PutCommand } from '@aws-sdk/lib-dynamodb';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
@@ -241,7 +241,37 @@ describe('the MCP server (#122, deployed)', () => {
       questions: expect.any(Array),
     });
     expect(contents.packetId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
-    expect(contents.instructions).toContain('record_application');
+    expect(contents.instructions).toContain('set_application_stage');
+    // The record of what was issued, and the grant's day count (a new grant each run: 1).
+    const usage = `${stackName()}-usage`;
+    const record = await db.send(
+      new GetCommand({
+        TableName: usage,
+        Key: { userId: userId(alice.accessToken), sk: `PACKET#${contents.packetId}` },
+      }),
+    );
+    expect(record.Item).toMatchObject({
+      type: 'agent_packet',
+      jobId,
+      platform: 'test',
+      questionsVersion: expect.any(Number),
+      applicantVersion: expect.any(Number),
+    });
+    const grants = await callApi(api, 'GET', 'me/grants', alice.accessToken);
+    const grantId = (grants.body.grants as { platform: string; grantId: string }[]).find(
+      (g) => g.platform === 'test',
+    )?.grantId;
+    expect(record.Item?.grantId).toBe(grantId);
+    const counter = await db.send(
+      new GetCommand({
+        TableName: usage,
+        Key: {
+          userId: userId(alice.accessToken),
+          sk: `GRANT#${grantId}#PACKETS#${new Date().toISOString().slice(0, 10)}`,
+        },
+      }),
+    );
+    expect(counter.Item).toMatchObject({ type: 'agent_packets', packets: 1 });
     // Bob's packet for Alice's job: not found among his.
     const refused = await packet(bob.accessToken);
     expect(refused.isError).toBe(true);

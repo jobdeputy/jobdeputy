@@ -220,13 +220,15 @@ export interface McpDeps {
   ) => Promise<HttpResponse>;
   /**
    * #273: an application packet for one of the person's new jobs (`applicationPacket`): what
-   * applying needs, issued and counted per grant in one transaction. Never the self-ID answers.
+   * applying needs, issued and counted per grant in one transaction. Never the self-ID answers;
+   * the documents and answers only as far as the grant's `scopes` reach.
    */
   applicationPacket?: (
     userId: string,
     jobId: string,
     requestId: string,
     agent: AgentWrite,
+    scopes: ReadonlySet<string>,
   ) => Promise<HttpResponse>;
   /**
    * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
@@ -697,6 +699,7 @@ function toolsFor(
           return refuse(again.refusal);
         }
         agent = again.grant ? agentWrite(deps.grants.table, again.grant) : undefined;
+        granted = again.grant?.scopes;
         res = await attempt(agent);
       }
       if (res === undefined) {
@@ -976,7 +979,7 @@ function toolsFor(
       'application_packet',
       {
         title: 'Get an application packet',
-        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits), then call record_application with the packetId. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached.`,
+        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. The résumé and letter need the person's permission to see their documents, and the answers to see their profile: a part left out is named in missingScopes. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits). Once they say they submitted it, record it with set_application_stage (from new to applied), which records this résumé and cover letter; the packetId is kept for the record. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached.`,
         inputSchema: { jobId: jobIdSchema },
         // Not idempotent: each call issues a packet, counted toward the day and audited.
         annotations: {
@@ -1005,7 +1008,8 @@ function toolsFor(
                 requestId,
               });
             }
-            return issuePacket(caller.userId, jobId, requestId, agent);
+            // Read now: a grant checked again after a failed guard brings its own scopes.
+            return issuePacket(caller.userId, jobId, requestId, agent, granted ?? new Set());
           },
           'matches',
         );
@@ -1524,6 +1528,7 @@ function defaultDeps(): McpDeps {
             jobId: string,
             requestId: string,
             agent: AgentWrite,
+            scopes: ReadonlySet<string>,
           ) =>
             // The app's own reads (the jobs, tailoring and profile APIs' repositories).
             applicationPacket(
@@ -1539,11 +1544,13 @@ function defaultDeps(): McpDeps {
                 issue: (input) =>
                   issueAgentPacket(documentClient(), { usage: USAGE_TABLE_NAME }, input),
                 auditTable: AUDIT_TABLE_NAME,
+                ...(SITE_URL ? { site: SITE_URL } : {}),
                 newId: ulid,
                 now: () => new Date(),
               },
               requestId,
               agent,
+              scopes,
             ),
         }
       : {}),

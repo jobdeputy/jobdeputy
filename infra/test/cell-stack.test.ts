@@ -540,6 +540,8 @@ describe('least privilege (T04)', () => {
       's3:GetObject',
       'ssm:GetParameter',
     ]);
+    // No KMS at all: never the self-ID answers (`VOLUNTARY`, encrypted with the cell's key), so
+    // application_packet (#273) can't carry them, whatever its code does.
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
     // Its writes reach only the stage change's tables (the job, its audit entry, the APPLIED#
     // usage item, the versions it was applied with), a document only in `appliedJobIds`, and

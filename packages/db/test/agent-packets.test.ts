@@ -35,7 +35,9 @@ const input = (over = {}) => ({
   jobId: 'j1',
   at: AT,
   resumeDocumentId: 'R1',
+  resumeReady: true,
   coverLetterDocumentId: 'L1',
+  letterReady: false,
   questionsVersion: 5,
   applicantVersion: 3,
   perDay: 20,
@@ -77,7 +79,9 @@ describe('issueAgentPacket (#273)', () => {
       platform: 'claude',
       issuedAt: AT.toISOString(),
       resumeDocumentId: 'R1',
+      resumeReady: true,
       coverLetterDocumentId: 'L1',
+      letterReady: false,
       questionsVersion: 5,
       applicantVersion: 3,
       ttl: AT.getTime() / 1000 + 30 * 24 * 3600,
@@ -100,16 +104,37 @@ describe('issueAgentPacket (#273)', () => {
     expect(packet).toEqual(record);
   });
 
-  it('records no version it had none of', async () => {
+  it('records no part it didn’t give: no version, no answers', async () => {
     const { c, send } = client();
     await issueAgentPacket(
       c,
       TABLES,
-      input({ resumeDocumentId: undefined, coverLetterDocumentId: undefined }),
+      input({
+        resumeDocumentId: undefined,
+        resumeReady: undefined,
+        coverLetterDocumentId: undefined,
+        letterReady: undefined,
+        questionsVersion: undefined,
+        applicantVersion: undefined,
+      }),
     );
     const item = items(send)[0]?.Put?.Item;
-    expect(item).not.toHaveProperty('resumeDocumentId');
-    expect(item).not.toHaveProperty('coverLetterDocumentId');
+    for (const key of [
+      'resumeDocumentId',
+      'resumeReady',
+      'coverLetterDocumentId',
+      'letterReady',
+      'questionsVersion',
+      'applicantVersion',
+    ]) {
+      expect(item).not.toHaveProperty(key);
+    }
+  });
+
+  it('a cancellation of the packet itself is rethrown as it is, never as the limit', async () => {
+    const error = cancelled('ConditionalCheckFailed', 'None', 'None', 'None');
+    const { c } = client(error);
+    await expect(issueAgentPacket(c, TABLES, input())).rejects.toBe(error);
   });
 
   it('the day’s packets used up is the packets limit, resetting at UTC midnight', async () => {

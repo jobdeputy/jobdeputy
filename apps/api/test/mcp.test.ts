@@ -1156,8 +1156,14 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
   });
 
   describe('application_packet (#273)', () => {
-    it('issues a packet for the job with the grant, linking Matches', async () => {
-      const { d } = gated(allowed);
+    const scoped = (version: number, scopes: string[]) =>
+      ({
+        allow: true,
+        grant: { ...allowed.grant, version, scopes: new Set(scopes) },
+      }) as Decision;
+
+    it('issues a packet for the job with the grant and its scopes, linking Matches', async () => {
+      const { d } = gated(scoped(3, ['applications:write', 'documents:read']));
       const { body } = await rpc(d, 'tools/call', {
         name: 'application_packet',
         arguments: { jobId: JOB },
@@ -1169,8 +1175,49 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         JOB,
         'req-1',
         expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+        new Set(['applications:write', 'documents:read']),
       );
       expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('a guard that fails: checked fresh, issued once more with the fresh grant’s scopes', async () => {
+      const { d, authorize } = gated(allowed);
+      authorize
+        .mockResolvedValueOnce(scoped(3, ['applications:write']))
+        .mockResolvedValueOnce(scoped(4, ['applications:write', 'profile:read']));
+      d.applicationPacket = vi
+        .fn<NonNullable<McpDeps['applicationPacket']>>()
+        .mockRejectedValueOnce(new GrantGuardError('changed'))
+        .mockResolvedValueOnce(ok({ packetId: 'P2' }));
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB },
+      });
+      expect(body.result.isError).toBeUndefined();
+      expect(authorize.mock.calls[1]?.[2]).toEqual({ fresh: true });
+      const calls = vi.mocked(d.applicationPacket).mock.calls;
+      expect(calls.map((c) => c[4])).toEqual([
+        new Set(['applications:write']),
+        new Set(['applications:write', 'profile:read']),
+      ]);
+    });
+
+    it('a guard that fails on a revoked grant: consent asked again, nothing issued', async () => {
+      const { d, authorize } = gated(allowed);
+      authorize.mockResolvedValueOnce(scoped(3, ['applications:write'])).mockResolvedValueOnce({
+        allow: false,
+        refusal: { code: 'consent_required', missingScopes: ['applications:write'] },
+      });
+      d.applicationPacket = vi.fn(async () => {
+        throw new GrantGuardError('changed');
+      });
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB },
+      });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent.error).toMatchObject({ code: 'consent_required' });
+      expect(d.applicationPacket).toHaveBeenCalledTimes(1);
     });
 
     it('is a write the assistant can repeat only by issuing another packet', async () => {

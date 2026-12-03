@@ -128,26 +128,27 @@ sequenceDiagram
 
 ## Application packets (#273)
 
-`application_packet` (scope `applications:write`, manual mode) gives an assistant what applying to one of the person's jobs needs, for a job still at New (any other stage answers 409 `not-new`; another person's job, 404). It never applies: the person reviews the filled form and clicks Submit themselves ([0013](../decisions/0013-apply-flow-rules.md)), then the assistant calls `record_application` with the `packetId`. `mode=auto` is not built (it waits on #247).
+`application_packet` (scope `applications:write`, manual mode) gives an assistant what applying to one of the person's jobs needs, for a job still at New (any other stage answers 409 `not-new`; another person's job, 404). It never applies: the person reviews the filled form and clicks Submit themselves ([0013](../decisions/0013-apply-flow-rules.md)), then the assistant records it with `set_application_stage` (new to applied), which records the same résumé and cover letter. The `packetId` is kept for the record: when `record_application` ships, it takes the `packetId` and the wording changes. `mode=auto` is not built (it waits on #247).
 
 ```mermaid
 sequenceDiagram
   participant A as Assistant
   participant M as MCP Lambda
   participant D as DynamoDB
-  participant S as S3
   A->>M: application_packet {jobId}
   M->>D: authorize (agent-grants), count the call
-  M->>D: GetItem job (status new?), its materials versions, APPLICANT, QUESTIONS
-  M->>S: presign the résumé's and letter's PDF and DOCX (5 minutes)
+  M->>D: GetItem job (status new?); with documents:read its materials versions; with profile:read APPLICANT, QUESTIONS
+  Note over M: presign the résumé's and letter's PDF and DOCX (5 minutes; signed locally, no call to S3)
   M->>D: TransactWriteItems: Put usage PACKET#id, ADD packets on GRANT#…#PACKETS#date, audit agent.packet, grant ConditionCheck
   M-->>A: packetId, job, résumé, cover letter, applicant, questions, instructions
 ```
 
-- **In it:** a `packetId` (ULID); the job (title, company, locations, `jobUrl` and `applyUrl` as the job has them); the résumé and cover letter applying would record (the job's `materials`, through `appliedVersions`, the same choice `changeStage` makes), each with its `documentId`, `fileName` and 5-minute `downloads` as `get_tailoring` gives them (absent when the job has none, or it was pruned; a version not ready yet comes without downloads); `applicant`, the `APPLICANT` answers (only the fields its form defines); `questions`, each saved question and answer; and the instructions.
+- **As far as the grant's scopes reach:** `applications:write` gives the job. The résumé and cover letter also need `documents:read` (what `get_tailoring` needs), and the applicant and question answers `profile:read` (what `get_profile` needs). A part the grant can't see is neither read nor recorded; the answer names its scope in `missingScopes`, with a `missingNote` naming the consent page's label and its link, so the assistant can tell the person.
+- **In it:** a `packetId` (ULID); the job (title, company, locations, `jobUrl` and `applyUrl` as the job has them); the résumé and cover letter applying would record (the job's `materials`, through `appliedVersions`, the same choice `changeStage` makes), each with its `documentId`, `fileName` and 5-minute `downloads` as `get_tailoring` gives them (absent when the job has none, or it was pruned; a version not ready yet comes without downloads). With no ready tailored résumé, a `resumeNote` says what the person can do: tailor one in the app (the Matches link) or send their default résumé (`list_resumes`); the base résumé is never put in; `applicant`, the `APPLICANT` answers (only the fields its form defines); `questions`, each saved question and answer; and the instructions.
 - **Never in it:** the voluntary self-identification answers (`VOLUNTARY`): nothing on this path reads them.
-- **One transaction:** the `usage` `PACKET#<packetId>` record (jobId, grantId, platform, issuedAt, the résumé and letter IDs, the `QUESTIONS` and `APPLICANT` versions; 30 days, put only if new), `ADD packets` on the grant's `GRANT#<grantId>#PACKETS#<date>` (20 a day; a generic app's share: half), the `agent.packet` audit entry ("Claude prepared an application packet for Acme", with `jobId` and `packetId`), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: packets_per_day, resetAt}`; a changed grant, `consent_required`; no grant, 409 `grant-needed`; while the account is being deleted, 410.
+- **One transaction:** the `usage` `PACKET#<packetId>` record of what was issued (jobId, grantId, platform, issuedAt; the résumé and letter IDs, each with whether it was ready, only when in it; the `QUESTIONS` and `APPLICANT` versions only when the answers were in it; 30 days, put only if new), `ADD packets` on the grant's `GRANT#<grantId>#PACKETS#<date>` (20 a day; a generic app's share: half), the `agent.packet` audit entry ("Claude prepared an application packet for Acme", with `jobId`, `packetId`, the document IDs given and whether the answers were), and the grant's guard last. Past the day's limit it answers `limit_reached` `{limit: packets_per_day, resetAt}`; a changed grant, `consent_required`; no grant, 409 `grant-needed`; while the account is being deleted, 410.
 - **Not idempotent:** each call issues and counts a new packet.
+- **For #248's streak:** `record_application` will copy the packet's evidence (its versions and readiness) onto the job when it records the apply, so the record's 30 days never lose it.
 
 ## A write tool (#122)
 
