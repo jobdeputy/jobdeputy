@@ -1,0 +1,29 @@
+#!/usr/bin/env bash
+# CI: playwright's browsers' system libraries (apt), surviving a stalled Ubuntu mirror.
+# Usage: scripts/playwright-deps.sh <package> <playwright install args...>
+#   e.g. scripts/playwright-deps.sh @jobdeputy/web install-deps chromium webkit
+#
+# A mirror that stalled mid-download used to hang apt until the job's time ran out (four
+# browser shards on 2026-12-03). apt now gives up on a stalled connection after 30 s and tries
+# again itself; should a whole try still stall, it is stopped after 8 minutes and the lingering
+# apt (sudo runs it outside timeout's reach) killed, so the next try gets the dpkg lock.
+set -uo pipefail
+package=$1
+shift
+
+echo 'Acquire::http::Timeout "30"; Acquire::https::Timeout "30"; Acquire::Retries "3";' |
+  sudo tee /etc/apt/apt.conf.d/99-ci-network >/dev/null
+
+for try in 1 2 3; do
+  timeout --kill-after=30 480 pnpm --filter "$package" exec playwright "$@" && exit 0
+  echo "::warning::Installing the system libraries failed or stalled (try $try of 3)"
+  sudo pkill -KILL -x apt-get || true
+  sudo pkill -KILL -x apt || true
+  # Wait for the lock to be free, then finish anything dpkg had begun.
+  for _ in $(seq 1 30); do
+    sudo fuser /var/lib/dpkg/lock-frontend >/dev/null 2>&1 || break
+    sleep 2
+  done
+  sudo dpkg --configure -a || true
+done
+exit 1
