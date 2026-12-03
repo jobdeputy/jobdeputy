@@ -181,11 +181,12 @@ describe('agent grants (#238, deployed, enforced)', () => {
   }, 120_000);
 
   it('an agent that loops is held to 20 calls a minute, then told when to try again (#241)', async () => {
-    // The grant made just above (jobs:read), counted afresh. 45 calls span at most two UTC
-    // minutes (the API's throttle paces them), so at most 40 pass: one is refused.
+    // The grant made just above (jobs:read), counted afresh. 85 calls span at most two UTC
+    // minutes (the API's throttle paces them at 2 a second), so at most 40 pass on this grant,
+    // and 80 even if another warm container still counts some against the revoked one.
     let limited: ToolResult | undefined;
     let passed = 0;
-    for (let i = 0; i < 45 && !limited; i += 1) {
+    for (let i = 0; i < 85 && !limited; i += 1) {
       const res = await tool('list_matches');
       if (!res.isError) passed += 1;
       else limited = res;
