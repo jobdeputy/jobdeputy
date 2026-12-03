@@ -37,4 +37,5 @@ Option 2.
 - PR Integration runs queue behind each other.
 - The pool must exist before PR stacks import it: B1 merges and deploys first, then B2.
 - Revisit if PRs often wait long for the lock, or if pool settings start changing often.
+- Never delete `jobdeputy-dev-iad-test-users` by hand: the pool is kept but its pre-sign-up Lambda isn't, so the kept pool would point at a missing trigger. Remove the trigger first if the stack ever has to go.
 - To undo it, one PR points PR stacks back at their own pools. The shared pool is kept, empty apart from four test accounts, at no cost.
