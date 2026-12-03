@@ -157,6 +157,8 @@ function Consent({ ask, grants, email }: { ask: ConsentAsk; grants: Grants; emai
   if (ended) {
     return (
       <Frame
+        // A new frame for each outcome: its title is focused, as every page's is.
+        key={ended.kind}
         title={
           ended.kind === 'allowed' ? fill(text.doneTitle, { name: ask.name }) : text.cancelledTitle
         }
@@ -208,7 +210,7 @@ function Consent({ ask, grants, email }: { ask: ConsentAsk; grants: Grants; emai
   };
 
   return (
-    <Frame title={fill(text.title, { name: ask.name })} email={email}>
+    <Frame key="ask" title={fill(text.title, { name: ask.name })} email={email}>
       <form
         className="grid gap-5"
         onSubmit={(event) => {

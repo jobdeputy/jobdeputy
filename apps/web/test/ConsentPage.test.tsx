@@ -54,9 +54,12 @@ describe('the consent page (#238)', () => {
     expect((await grantsOf(api)).grants).toEqual([]);
 
     fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Claude can use JobDeputy.' }),
-    ).toBeTruthy();
+    const done = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Claude can use JobDeputy.',
+    });
+    // The outcome's title takes focus, as a new page's does (read out, never lost to the body).
+    await waitFor(() => expect(document.activeElement).toBe(done));
     expect(screen.getByText('Go back to Claude and ask again.')).toBeTruthy();
     const [grant] = (await grantsOf(api)).grants;
     expect(grant).toMatchObject({
@@ -137,9 +140,11 @@ describe('the consent page (#238)', () => {
       'alert',
     );
     fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'Nothing was allowed.' }),
-    ).toBeTruthy();
+    const cancelled = await screen.findByRole('heading', {
+      level: 1,
+      name: 'Nothing was allowed.',
+    });
+    await waitFor(() => expect(document.activeElement).toBe(cancelled));
     expect((await grantsOf(api)).grants).toEqual([]);
   });
 
