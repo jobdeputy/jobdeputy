@@ -489,3 +489,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-11-29 | Jobs and pages: `ats` may be `workable`, and `companyKey` `workable:<account>` (Workable boards, read from the jobs widget feed) | #64 |
 | 2026-12-03 | Designed: table `agent-grants` (an AI agent's grant, [0027](decisions/0027-agent-grants-in-a-table-of-their-own.md)), and `usage` counters `GRANT#<grantId>#MIN#…` (`ttl` 1 day) and `GRANT#<grantId>#DAY#…` (`ttl` 7 days); built in #236 and #241 | #235 |
 | 2026-12-03 | Built: table `agent-grants` and its repository; the grant's write guard also names `grantId` | #236 |
+| 2026-12-03 | Audit `tailoring.requested` with `client` `mcp` is no longer written (no assistant starts a tailoring); an assistant's `crawl.requested` searches have `aiSource` `none` | #240 |

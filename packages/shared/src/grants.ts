@@ -80,9 +80,9 @@ export function agentClients(env: string | undefined): ReadonlyMap<string, Agent
 export type GrantAction = { scope: AgentScope | null } | { person: true };
 
 /**
- * Every MCP tool's action. A guard test fails when a tool is missing. `start_tailoring` uses
- * the platform model or the person's own key, which agents never may (the design's "never for
- * agents"; #240 takes it out of the tool list).
+ * Every MCP tool's action. A guard test fails when a tool is missing. No tool uses AI (#240):
+ * the platform's model and the person's own key are never an agent's; tailoring is the person's,
+ * in the app.
  */
 export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_overview: { scope: 'profile:read' },
@@ -95,7 +95,6 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   get_tailoring: { scope: 'documents:read' },
   list_applications: { scope: 'applications:read' },
   set_application_stage: { scope: 'applications:write' },
-  start_tailoring: { person: true },
   get_ai_key_link: { scope: null },
 };
 

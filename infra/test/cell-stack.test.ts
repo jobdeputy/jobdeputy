@@ -10,7 +10,6 @@ import {
 } from '@jobdeputy/shared/extension';
 import { ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
 import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
-import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CfnUserPool } from 'aws-cdk-lib/aws-cognito';
@@ -474,7 +473,7 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server read, change a stage, start a search or a tailoring, and never decrypt (#122, decision 0023)', () => {
+  it('lets the MCP server read, change a stage, and start a search with no AI, never reading or decrypting a key (#122, #240)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
@@ -492,8 +491,7 @@ describe('least privilege (T04)', () => {
     ]);
     expect(actions.some((action) => action.startsWith('kms:'))).toBe(false);
     // Its writes reach only the stage change's tables (the job, its audit entry, the APPLIED#
-    // usage item, the versions it was applied with), a document only in `appliedJobIds` or a
-    // queued version's own attributes (start_tailoring), and
+    // usage item, the versions it was applied with), a document only in `appliedJobIds`, and
     // (find_jobs, 0023 amended 2026-11-29) a search's own (the crawl and the page it claims).
     const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
       .filter(([id]) => id.startsWith('McpApi'))
@@ -515,9 +513,7 @@ describe('least privilege (T04)', () => {
       'Sources',
       'Usage',
     ]);
-    // Documents: an update only in `appliedJobIds` (a stage change), and a put with a queued
-    // version's attributes alone (start_tailoring, as the tailoring API puts it; that it is a new
-    // item is the transaction's condition). Never a delete.
+    // Documents: an update only in `appliedJobIds` (a stage change). Never a put or a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),
     );
@@ -534,12 +530,12 @@ describe('least privilege (T04)', () => {
         },
       ]),
     );
-    expect(documentWrites.find((st) => st.Action === 'dynamodb:PutItem')?.Condition).toEqual({
-      'ForAllValues:StringEquals': { 'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES] },
-      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
-    });
+    // #240: never a put (no tool starts a tailoring: no AI work for an agent).
+    expect(documentWrites.filter((st) => [st.Action].flat().includes('dynamodb:PutItem'))).toEqual(
+      [],
+    );
     // No other write on documents (an unconditioned put or update would undo both limits).
-    expect(documentWrites).toHaveLength(2);
+    expect(documentWrites).toHaveLength(1);
     // #236 (0027): grants are written in `lastUsedOn` alone (with the keys), never put or
     // deleted, so no bug or injected call here can make, widen or revive one.
     const grantWrites = statements.filter(
@@ -584,26 +580,14 @@ describe('least privilege (T04)', () => {
       expect(files).toContain(file);
     }
     expect(files).not.toMatch(/letter|original|structured/);
-    // The person's own AI keys (BYOT): one statement, a Query of a key's `status` alone that
-    // must set Select (never a GetItem, which a policy can't hold to a projection), never the
-    // encrypted key (0023 amended 2026-11-29: a run started from an assistant uses their key as
-    // the app does; the work itself decrypts it, never this server).
+    // #240 (0027): nothing on the person's own AI keys (an agent never uses them).
     const aiKeys = Object.keys(t.findResources('AWS::DynamoDB::Table')).find((id) =>
       id.startsWith('AiKeysTable'),
     );
     expect(aiKeys).toBeDefined();
-    const onKeys = statements.filter((st) => JSON.stringify(st.Resource).includes(String(aiKeys)));
-    expect(onKeys).toEqual([
-      {
-        Effect: 'Allow',
-        Action: 'dynamodb:Query',
-        Resource: { 'Fn::GetAtt': [aiKeys, 'Arn'] },
-        Condition: {
-          'ForAllValues:StringEquals': { 'dynamodb:Attributes': ['userId', 'provider', 'status'] },
-          StringEquals: { 'dynamodb:Select': 'SPECIFIC_ATTRIBUTES' },
-        },
-      },
-    ]);
+    expect(statements.filter((st) => JSON.stringify(st.Resource).includes(String(aiKeys)))).toEqual(
+      [],
+    );
   });
 
   it('lets the reports API put only a report in its own table, count it, audit it, and alert (#164, 0024)', () => {

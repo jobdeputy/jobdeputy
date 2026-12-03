@@ -36,6 +36,7 @@ describe('agent grants: the catalogue (#237)', () => {
     ]) {
       expect(ROUTE_ACTIONS[key], key).toEqual({ person: true });
     }
-    expect(MCP_TOOL_ACTIONS.start_tailoring).toEqual({ person: true });
+    // #240: no tool starts AI work; tailoring is the person's, in the app.
+    expect(MCP_TOOL_ACTIONS.start_tailoring).toBeUndefined();
   });
 });
