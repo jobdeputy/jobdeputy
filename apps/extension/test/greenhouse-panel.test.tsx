@@ -67,6 +67,8 @@ describe('the panel on a Greenhouse form (#54 PR C)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Fill this application' }));
     expect(await screen.findByText('12 of 40 questions answered')).toBeTruthy();
     expect(screen.getByRole('heading', { name: 'Left for you (1)' })).toBeTruthy();
+    // The summary watches the form once it is drawn (an effect, a moment after the count shows).
+    await waitFor(() => expect(push).toBeDefined());
     // The person answers the rest: the count, the bar and the list follow.
     act(() => push?.({ total: 40, answered: 40, left: [] }));
     expect(screen.getByText('40 of 40 questions answered')).toBeTruthy();
