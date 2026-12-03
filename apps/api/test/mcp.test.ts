@@ -4,7 +4,7 @@ import { type GrantAction, MCP_TOOL_ACTIONS } from '@jobdeputy/shared/grants';
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import type { Decision } from '../src/authorize.js';
-import { isTokenFault, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
+import { isTokenFault, limitSeconds, type McpDeps, refusedToolCall, route } from '../src/mcp.js';
 import { overview, pageUrl } from '../src/mcp-overview.js';
 
 const DOMAIN = 'abc123.execute-api.us-east-1.amazonaws.com';
@@ -728,6 +728,37 @@ describe('find_jobs (#122 write tools)', () => {
     });
     expect(body.result.isError).toBe(true);
     expect(body.result.content[1].text).toBe('Try again in 60 seconds.');
+    // #239: and as structured content, with the app's own code.
+    expect(body.result.structuredContent).toEqual({
+      error: { code: 'limited', retryAfter: 60, reason: 'too-many-active-crawls' },
+    });
+  });
+
+  it('a 429 that says when only in its problem (nextAt) is limited too; one saying neither isn’t', () => {
+    const now = Date.parse('2026-12-03T00:00:00Z');
+    expect(limitSeconds(undefined, JSON.stringify({ nextAt: '2027-01-01T00:00:00Z' }), now)).toBe(
+      29 * 24 * 3600,
+    );
+    expect(limitSeconds('30', '{}', now)).toBe(30);
+    expect(limitSeconds(undefined, '{"code":"x"}', now)).toBeUndefined();
+    expect(limitSeconds('soon', 'not json', now)).toBeUndefined();
+  });
+
+  it('a 4xx that isn’t a limit stays the app’s problem, with no structured error', async () => {
+    const bad = { statusCode: 400, headers: {}, body: JSON.stringify({ code: 'bad-url' }) };
+    const { d } = deps({ startCrawl: vi.fn(async () => bad) });
+    const { body } = await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_ } });
+    expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent).toBeUndefined();
+  });
+
+  it('an AccessDenied inside a tool stays a 500: a missing right must alarm (#239)', async () => {
+    // The $300 deny-all is answered at the grant read (service_paused); a tool's own denial is as
+    // likely a right its role lacks, which "paused" would hide.
+    const denied = Object.assign(new Error('denied'), { name: 'AccessDeniedException' });
+    const { d } = deps({ startCrawl: vi.fn(async () => Promise.reject(denied)) });
+    const { res } = await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_ } });
+    expect(res.statusCode).toBe(500);
   });
 
   it('refuses a token the routes wouldn’t take, before starting anything', async () => {
@@ -1067,10 +1098,26 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     expect(d.jobs).not.toHaveBeenCalled();
   });
 
+  it('a grant that can’t be read is a 503 with Retry-After, not a tool error (#239)', async () => {
+    const { d } = gated({
+      allow: false,
+      refusal: { code: 'grant_check_unavailable', retryAfter: 5 },
+    } as Decision);
+    const { res, body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers?.['retry-after']).toBe('5');
+    expect(body).toMatchObject({
+      jsonrpc: '2.0',
+      id: 1,
+      error: { data: { code: 'grant_check_unavailable', retryAfter: 5 } },
+    });
+    expect(body.error.message).toContain('Try again in 5 seconds');
+    expect(d.jobs).not.toHaveBeenCalled();
+  });
+
   it.each([
     [{ code: 'web_only' }, 'Only the person can do this'],
     [{ code: 'service_paused' }, 'JobDeputy is paused right now'],
-    [{ code: 'grant_check_unavailable', retryAfter: 5 }, 'Try again in 5 seconds'],
   ] as const)('says %o in words too', async (refusal, words) => {
     const { d } = gated({ allow: false, refusal } as Decision);
     const { body } = await rpc(d, 'tools/call', { name: 'list_matches', arguments: {} });
@@ -1155,6 +1202,22 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     expect(res.statusCode).toBe(200);
     expect(body.result.isError).toBe(true);
     expect(body.result.structuredContent.error).toEqual(gone.refusal);
+    expect(d.setStage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a grant that can’t be read on the check after a failed guard is a 503 too (#239)', async () => {
+    const { d, authorize } = gated(allowed);
+    authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({
+      allow: false,
+      refusal: { code: 'grant_check_unavailable', retryAfter: 5 },
+    } as Decision);
+    vi.mocked(d.setStage).mockRejectedValueOnce(new GrantGuardError('changed'));
+    const { res } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(res.statusCode).toBe(503);
+    expect(res.headers?.['retry-after']).toBe('5');
     expect(d.setStage).toHaveBeenCalledTimes(1);
   });
 

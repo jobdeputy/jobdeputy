@@ -454,7 +454,10 @@ describe('daily crawl limit (T06c)', () => {
     expect(body(res)).toMatchObject({
       code: 'daily-limit-reached',
       detail: "You've used 20 of 20 crawls today. Resets at 00:00 UTC.",
-    });
+    }); // #239: and when to try again (the next UTC midnight), which an assistant reads.
+    const midnight = new Date(NOW);
+    midnight.setUTCHours(24, 0, 0, 0);
+    expect(Number(res.headers['retry-after'])).toBe(Math.ceil((midnight.getTime() - NOW) / 1000));
   });
 
   it('shows the limit, why it applies, and today’s use', async () => {
