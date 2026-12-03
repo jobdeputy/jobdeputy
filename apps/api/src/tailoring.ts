@@ -19,7 +19,6 @@ import {
 } from '@jobdeputy/db';
 import {
   type AiSource,
-  type Caller,
   type CrawlLimitsConfig,
   callerFromEvent,
   createLogger,
@@ -119,29 +118,6 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
-}
-
-/**
- * #122: a tailored résumé asked for by an MCP client, on the person's confirmation in it, as
- * the app's route asks for one: their AI setting unless they name a model, the month's free
- * runs, the company's lock, the audit entry naming the client `mcp`. It doesn't come through
- * `route()`, so the caller's tier and the refusal while the account is being deleted are here.
- */
-export async function startTailoring(
-  caller: Pick<Caller, 'userId' | 'tier'>,
-  body: { companyKey: string; aiSource?: string },
-  base: TailoringDeps,
-  requestId: string,
-): Promise<HttpResponse> {
-  const deps: TailoringDeps = { ...base, limits: tieredLimits(base.limits, caller.tier) };
-  const blocked = await refuseWritesWhileDeleting(
-    'POST /me/tailorings',
-    caller.userId,
-    deps.isBeingDeleted,
-    requestId,
-  );
-  if (blocked) return blocked;
-  return request(caller.userId, body, 'mcp', deps, requestId);
 }
 
 /** Precondition: the caller's tier is applied and writes are refused while deleting. */
@@ -385,7 +361,7 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
   }
 }
 
-/** Also the MCP server's (#122), which asks for a version in-process (start_tailoring). */
+/** Also the MCP server's (#122), which reads versions through the route (get_tailoring). */
 export function defaultDeps(): TailoringDeps {
   const {
     DOCUMENTS_TABLE_NAME,

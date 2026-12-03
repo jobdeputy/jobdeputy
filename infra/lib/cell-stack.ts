@@ -21,7 +21,6 @@ import {
   REPORT_ATTRIBUTES,
   REPORT_DAY_ATTRIBUTES,
 } from '@jobdeputy/shared/reports';
-import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
   CfnOutput,
@@ -1404,9 +1403,9 @@ export class CellStack extends Stack {
     // API Gateway (its 401 must say where to sign in, RFC 9728); the Lambda checks every token on
     // /mcp itself: from this pool, issued to the MCP client (and on dev, the tests' client), never
     // the web app's or the extension's. Its tools call the app's own code in-process: reads, and
-    // the write tools' own transactions (a stage change, a search, a tailored version), whose
-    // writes alone are granted below. Of the AI-keys table, a key's status only; no KMS
-    // (self-identification answers and keys are never read).
+    // the write tools' own transactions (a stage change, a search with no AI, #240), whose
+    // writes alone are granted below. Nothing of the AI-keys table and no KMS (self-identification
+    // answers and keys are never read).
     if (auth.mcpClient) {
       const mcpResource = mcpUrl;
       const mcpApi = new AppFunction(this, 'McpApi', {
@@ -1419,7 +1418,7 @@ export class CellStack extends Stack {
             .join(','),
           MCP_RESOURCE: mcpResource,
           // #122: the person's searches (get_overview) and starting one (find_jobs), as the
-          // searches API does; of the AI-keys table, a key's status only (granted below).
+          // searches API does (never with AI, #240: no right to the AI-keys table).
           CRAWLS_TABLE_NAME: crawlsTable.tableName,
           SOURCES_TABLE_NAME: sourcesTable.tableName,
           // The AI-keys table's name, and on dev the `stub` provider (as the searches API).
@@ -1499,31 +1498,12 @@ export class CellStack extends Stack {
       // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
       // its audit entry (PutItem, above).
       crawlsTable.grant(mcpApi.fn, 'dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-      // start_tailoring: asking for a version is the tailoring API's own transaction
-      // (tailoring.startTailoring): the queued version (documents PutItem, which starts the
-      // worker as the app's does), the company's lock and the month's count (usage UpdateItem,
-      // above), its audit entry (PutItem, above).
-      // Only with a queued version's own attributes, so no item it puts carries an upload's text
-      // or default flag. (A policy can't stop a put from replacing an item: the transaction's
-      // attribute_not_exists condition, in TailoringRepository.request, does that.)
-      mcpApi.fn.addToRolePolicy(
-        new PolicyStatement({
-          actions: ['dynamodb:PutItem'],
-          resources: [documentsTable.tableArn],
-          conditions: {
-            'ForAllValues:StringEquals': {
-              'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES],
-            },
-            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
-          },
-        }),
-      );
+      // #240: no tool starts AI work, so this server puts no document (start_tailoring is gone:
+      // tailoring is the person's, in the app).
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
-      // The person's own key (BYOT), decision 0023 amended 2026-11-29: whether it works, and
-      // nothing else of it (the encrypted key never reaches this server). Still no KMS: the work
-      // runs where it always does, and decrypts the key there.
-      aiKeys.grantStatusRead(mcpApi.fn);
+      // #240 (0027): no right to the AI-keys table at all, nor KMS: an agent never uses the
+      // person's own key (or the platform's model), so this server never asks whether one works.
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['ssm:GetParameter'],

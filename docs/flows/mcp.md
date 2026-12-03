@@ -123,9 +123,9 @@ sequenceDiagram
   M-->>C: the job's narrow view + "Open in JobDeputy: /applications"<br/>(or the app's refusal: stage-changed, cooling-down, not found)
 ```
 
-## Finding jobs, with the person's own model (#122)
+## Finding jobs, with no AI (#122, #240)
 
-`find_jobs` starts a search from a link (a careers page, a job posting, a list of roles), after the person confirms it. It uses their AI setting, as the app does: their own key if they chose one, otherwise the free model. A model they name for this search must be the free one or a key that works (its status, read alone); their default is taken as it is, and a key that stopped working stops the AI work later with a reason (0009). The server never sees the key itself.
+`find_jobs` starts a search from a link (a careers page, a job posting, a list of roles), after the person confirms it. Since #240 (0027) it never uses AI, neither the platform's model nor the person's own key, whatever their setting: the search runs with `aiSource: none`, keyword matching only, so nothing is charged to the person or to JobDeputy. It takes no model in its input. A search scored by AI is the person's, started in the app. The MCP Lambda has no right to the AI-keys table and no KMS.
 
 ```mermaid
 sequenceDiagram
@@ -138,23 +138,16 @@ sequenceDiagram
   C->>P: Start a JobDeputy search of that page? (the tool isn't read-only)
   P->>C: Confirm
   C->>M: tools/call find_jobs {url}
-  M->>M: crawls.startCrawl(client: mcp): the caller's tier,<br/>410 while the account is being deleted
-  alt no aiSource named
-    M->>DB: preferences GetItem AI_SETTINGS: their default, taken as it is (0009)
-  else they name a provider
-    M->>DB: ai-keys Query (Select SPECIFIC_ATTRIBUTES, status only): does that key work?
-  end
-  M->>DB: TransactWrite: crawl PutItem, source claimed, day's count (and a free run when platform),<br/>audit crawl.requested (client mcp)
-  M-->>C: the search (queued, its aiSource) + "Open in JobDeputy: /search"<br/>(or the app's refusal: ai-key-not-usable, daily-limit-reached, …)
-  DB-->>W: the crawl, as for any search: the worker decrypts their key (KMS) and scores
+  M->>M: crawls.startCrawl(client: mcp, aiSource: none): the caller's tier,<br/>410 while the account is being deleted
+  M->>DB: TransactWrite: crawl PutItem, source claimed, day's count,<br/>audit crawl.requested (client mcp), the grant's guard
+  M-->>C: the search (queued, aiSource none) + "Open in JobDeputy: /search"<br/>(or the app's refusal: daily-limit-reached, …)
+  DB-->>W: the crawl, as for any search: the keyword filter keeps what fits; no AI run after it
   C->>M: later: list_matches / get_overview
 ```
 
-## Tailoring a résumé (#122)
+## Tailoring a résumé (#122, #240)
 
-Where grants are enforced (dev and PR stacks since #238; prod after #242), `start_tailoring` is refused for every assistant with `web_only` (0027: agents never start AI work for a person; #240 takes the tool out). Elsewhere it runs as below.
-
-`start_tailoring` asks for a version of the person's default résumé tailored to one company's best jobs in Matches (at most 3), after they confirm it. It goes through the same code as the Tailor button (`tailoring.startTailoring`): their AI setting or a model they name (its key's status read alone), the month's free runs when it's the free model, one at a time per company. The documents stream starts the tailoring worker, as for the app; the version is ready in the job's pane in Matches. The answer links there, and a refusal (`tailoring_allowance`, `tailoring_busy`, `no_resume`, `no_jobs`, `model_needed` when their setting is no model, or `ai-key-not-usable` for a key that isn't saved or doesn't work) is the tool's error, with when to try again where the app says.
+Not an assistant's: tailoring uses AI (the platform's model or the person's own key), which an agent never starts (0027). The person asks for a version in the app; the assistant reads it with `list_tailorings` and `get_tailoring` below. (`start_tailoring`, from #122, was removed in #240.)
 
 ## Seeing the results (#122)
 
@@ -162,7 +155,7 @@ Read-only, through the app's own routes: `get_search` (a search's progress, what
 
 ## Bringing your own key (#122)
 
-A key is never typed into the assistant. `get_ai_key_link` answers with a link to the AI model page (`/settings/ai`) and the steps; the person adds the key there (saved encrypted, its consent given), and from then on `find_jobs` and `start_tailoring` use it when it is their setting. The server's instructions tell the assistant never to ask for a key. `get_overview`'s links include the page (`links.ai`).
+A key is never typed into the assistant. `get_ai_key_link` answers with a link to the AI model page (`/settings/ai`) and the steps; the person adds the key there (saved encrypted, its consent given), for the AI work they start in the app; an assistant's tools never use it (#240). The server's instructions tell the assistant never to ask for a key. `get_overview`'s links include the page (`links.ai`).
 
 ## Connecting (#122)
 
@@ -170,4 +163,4 @@ The web app's Connect page (`/settings/connect`) shows a person how to add JobDe
 
 ## Stored
 
-Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), `find_jobs` only what the app's own search writes (the crawl, its source, the day's counts, `crawl.requested` with `client` `mcp`), and `start_tailoring` only what the Tailor button writes (the queued version, the company's lock and the month's count, `tailoring.requested` with `client` `mcp`).
+Nothing new: the tokens live in Claude, the tools read what the app already stores, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`). The grants themselves are in `agent-grants` (0027).

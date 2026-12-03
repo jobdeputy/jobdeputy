@@ -9,7 +9,6 @@ import {
   jobStage,
   jobStageBody,
   json,
-  MAX_COMPANY_KEY,
   MAX_URL_LENGTH,
   problem,
   setRequestKeys,
@@ -100,24 +99,15 @@ export interface McpDeps {
     agent?: AgentWrite,
   ) => Promise<HttpResponse>;
   /**
-   * #122: a search started from a link as the app's route starts it (`startCrawl`), with the
-   * person's AI setting (their own key, or the free model) and their tier's limits, the audit
-   * naming the client `mcp`.
+   * #122: a search started from a link as the app's route starts it (`startCrawl`), with their
+   * tier's limits, the audit naming the client `mcp`. #240: always `aiSource: 'none'` (keyword
+   * matching only): an agent never uses the platform's AI or the person's own key.
    */
   startCrawl: (
     caller: { userId: string; tier: Tier },
-    input: { url: string; aiSource?: string },
+    input: { url: string; aiSource: 'none' },
     requestId: string,
     agent?: AgentWrite,
-  ) => Promise<HttpResponse>;
-  /**
-   * #122: a tailored résumé asked for as the app's route asks (`startTailoring`), with the
-   * person's AI setting and their tier's monthly allowance, the audit naming the client `mcp`.
-   */
-  startTailoring: (
-    caller: { userId: string; tier: Tier },
-    input: { companyKey: string; aiSource?: string },
-    requestId: string,
   ) => Promise<HttpResponse>;
   /** The web app's origin, for links to its pages (none where the stack has no site). */
   site?: string;
@@ -149,12 +139,12 @@ const SERVER_INFO = { name: 'jobdeputy', version: '0.1.0' };
 const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
-  'After find_jobs or start_tailoring, get_search and get_tailoring show how it went. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, find_jobs starts a search and start_tailoring a tailored résumé they confirm. Nothing here applies to a job. ' +
+  'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. Tailoring a résumé is done by the person in the app. Nothing here applies to a job. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
   (pageUrl(site, 'ai')
-    ? ': get_ai_key_link gives the page where the person adds or fixes it, also when a tool says their key is missing or doesn’t work. '
+    ? ': get_ai_key_link gives the page where the person adds or fixes it. '
     : '. ') +
   'If a tool named in these instructions is missing, the person disconnects and connects JobDeputy again.';
 
@@ -576,7 +566,7 @@ function toolsFor(
     {
       title: 'Your matches',
       description:
-        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s match score and stage; a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
+        'Jobs JobDeputy found that fit the person, the best few per company, with each job’s stage and its match score where an AI scored it (a search an assistant started has none); a job whose cover letter is ready has `materials.coverLetterDocumentId`.',
       annotations: readOnly,
     },
     () => call('list_matches', deps.jobs, 'GET /me/matches', undefined, 'matches'),
@@ -615,7 +605,7 @@ function toolsFor(
     {
       title: 'A search’s progress',
       description:
-        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page or scoring the jobs, or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `status: stalled`: it stopped reading the page; the person can start it again (find_jobs). `scoring: stalled`: it found jobs but stopped scoring them; they are in the app, unscored.',
+        'One of the person’s searches (find_jobs answers with its crawlId; get_overview lists recent ones with theirs): whether it is still reading the page (or, for a search the person started in the app with AI, scoring the jobs), or how it ended, with how many jobs it found and added to Matches, and why it failed if it did. `status: stalled`: it stopped reading the page; the person can start it again (find_jobs). `scoring: stalled`: it found jobs but stopped scoring them; they are in the app, unscored.',
       inputSchema: {
         crawlId: crawlIdSchema.describe(
           'The search’s crawlId, as find_jobs or get_overview gives it.',
@@ -661,10 +651,10 @@ function toolsFor(
     {
       title: 'A tailored résumé',
       description:
-        'One tailored version (start_tailoring and list_tailorings give its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
+        'One tailored version, asked for by the person in the app (list_tailorings gives its documentId): its status, and when ready its Résumé match for each job (before and after tailoring, and the job’s keywords the résumé still lacks), the tailored résumé itself, and links to download it as PDF and DOCX. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
       inputSchema: {
         documentId: tailoringIdSchema.describe(
-          'The version’s documentId, as start_tailoring (its tailoring) or list_tailorings gives it.',
+          'The version’s documentId, as list_tailorings gives it.',
         ),
       },
       annotations: readOnly,
@@ -687,7 +677,7 @@ function toolsFor(
       {
         title: 'Use your own AI key',
         description:
-          'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model. Use it when they want their own model, or when a tool said a key is missing or doesn’t work. It takes no key: never ask for one in the conversation.',
+          'A link to the person’s AI model page in JobDeputy, where they add their own OpenAI or Anthropic key (saved encrypted, never shown again) or choose the free model, for the AI work they do in the app (an assistant’s tools never use it). Use it when they want their own model. It takes no key: never ask for one in the conversation.',
         annotations: readOnly,
       },
       () =>
@@ -771,19 +761,12 @@ function toolsFor(
     {
       title: 'Find jobs from a link',
       description:
-        'Starts a JobDeputy search from one link, after the person confirms it: a company’s careers page, one job posting, or a list of roles. JobDeputy reads the jobs there, scores each against the person’s profile, and adds the ones that fit to Matches within a few minutes (list_matches shows them). It uses the person’s AI setting (their own key, or the free model) unless `aiSource` names another: `platform`, or a provider they saved a working key for. A link already being searched answers with that search, never a second one. Each search counts toward the person’s daily limit. Nothing here applies to a job.',
+        'Starts a JobDeputy search from one link, after the person confirms it: a company’s careers page, one job posting, or a list of roles. JobDeputy reads the jobs there, keeps the ones whose titles and details match the person’s profile, and adds them to Matches within a few minutes (list_matches shows them). It matches by keywords and uses no AI model, neither JobDeputy’s nor the person’s own key; for a search scored by AI the person starts it in the app. A link already being searched answers with that search, never a second one. Each search counts toward the person’s daily limit. Nothing here applies to a job.',
       inputSchema: {
         url: z
           .string()
           .max(MAX_URL_LENGTH)
           .describe('The careers page, job posting or list of roles, as the person gave it.'),
-        aiSource: z
-          .string()
-          .max(20)
-          .optional()
-          .describe(
-            'Only when the person asks for a model other than their setting: `platform` or a provider.',
-          ),
       },
       // Not read-only (it starts work and counts toward a limit); reads the open web.
       annotations: {
@@ -793,7 +776,7 @@ function toolsFor(
         openWorldHint: true,
       },
     },
-    async ({ url, aiSource }) => {
+    async ({ url }) => {
       // Exactly the tokens the routes take, as route() would check, and the caller's tier.
       const caller = callerFromEvent(apiEvent('POST /me/crawls', asMcp, requestId));
       if (!caller) {
@@ -804,68 +787,12 @@ function toolsFor(
       return answer(
         'find_jobs',
         'find_jobs',
+        // #240 (0027): no AI, ever, for an agent: nothing charged to the person or the platform.
         (agent) =>
           agent
-            ? deps.startCrawl(
-                caller,
-                { url, ...(aiSource !== undefined ? { aiSource } : {}) },
-                requestId,
-                agent,
-              )
-            : deps.startCrawl(
-                caller,
-                { url, ...(aiSource !== undefined ? { aiSource } : {}) },
-                requestId,
-              ),
+            ? deps.startCrawl(caller, { url, aiSource: 'none' }, requestId, agent)
+            : deps.startCrawl(caller, { url, aiSource: 'none' }, requestId),
         'search',
-      );
-    },
-  );
-  register(
-    'start_tailoring',
-    {
-      title: 'Tailor the résumé for a company',
-      description:
-        'Asks JobDeputy, after the person confirms it, for a version of their default résumé tailored to one company’s best jobs JobDeputy shows them (at most 3, open and not hidden). `companyKey` is the company’s, as list_matches shows it. It is written from their résumé only, never inventing experience, and scored for how well it matches the jobs; it is ready in about a minute, in Matches (open one of the company’s jobs). It uses the person’s AI setting (their own key, or the free model) unless `aiSource` names another: `platform`, or a provider they saved a working key for. With the free model it counts toward the month’s free tailored résumés and cover letters (one allowance). One at a time per company. Nothing here applies to a job.',
-      inputSchema: {
-        companyKey: z
-          .string()
-          .max(MAX_COMPANY_KEY)
-          .describe('The company, as list_matches shows it (its companyKey).'),
-        aiSource: z
-          .string()
-          .max(20)
-          .optional()
-          .describe(
-            'Only when the person asks for a model other than their setting: `platform` or a provider.',
-          ),
-      },
-      // Not read-only (it starts work and counts toward an allowance); nothing outside JobDeputy.
-      annotations: {
-        readOnlyHint: false,
-        destructiveHint: false,
-        idempotentHint: false,
-        openWorldHint: false,
-      },
-    },
-    async ({ companyKey, aiSource }) => {
-      // Exactly the tokens the routes take, as route() would check, and the caller's tier.
-      const caller = callerFromEvent(apiEvent('POST /me/tailorings', asMcp, requestId));
-      if (!caller) {
-        return answer('start_tailoring', 'start_tailoring', async () =>
-          problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
-        );
-      }
-      return answer(
-        'start_tailoring',
-        'start_tailoring',
-        () =>
-          deps.startTailoring(
-            caller,
-            { companyKey, ...(aiSource !== undefined ? { aiSource } : {}) },
-            requestId,
-          ),
-        'matches',
       );
     },
   );
@@ -1053,8 +980,6 @@ function defaultDeps(): McpDeps {
       jobs.changeStage(userId, jobId, change, 'mcp', jobsDeps, requestId, agent),
     startCrawl: (caller, input, requestId, agent) =>
       crawls.startCrawl(caller, input, 'mcp', crawlsDeps, requestId, agent),
-    startTailoring: (caller, input, requestId) =>
-      tailoring.startTailoring(caller, input, tailoringDeps, requestId),
     documents: (event) => documents.route(event, documentsDeps),
     crawls: (event) => crawls.route(event, crawlsDeps),
     tailoring: (event) => tailoring.route(event, tailoringDeps),

@@ -105,10 +105,6 @@ describe('agent grants (#238, deployed, enforced)', () => {
       code: 'consent_required',
       missingScopes: ['documents:read'],
     });
-    // Never for an assistant, whatever it holds.
-    expect(
-      (await tool('start_tailoring', { companyKey: 'greenhouse:acme' })).structuredContent?.error,
-    ).toMatchObject({ code: 'web_only' });
     // A second yes while one is live: changed, not made again.
     const again = await callApi(api, 'POST', 'me/grants', carol.accessToken, {
       platform: 'test',

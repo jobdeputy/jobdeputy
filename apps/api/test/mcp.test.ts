@@ -57,10 +57,6 @@ function deps(over: Partial<McpDeps> = {}) {
     tailoring: api({ tailorings: [] }),
     setStage: vi.fn(async () => ok({ jobId: 'j', status: 'interviewing' })),
     startCrawl: vi.fn(async () => ({ ...ok({ crawlId: 'c', status: 'queued' }), statusCode: 202 })),
-    startTailoring: vi.fn(async () => ({
-      ...ok({ tailoring: { documentId: 'd', status: 'queued' } }),
-      statusCode: 202,
-    })),
     site: 'https://app.example',
     now: () => 1_000,
     ...over,
@@ -153,7 +149,6 @@ describe('the MCP server (#122)', () => {
       'list_resumes',
       'list_tailorings',
       'set_application_stage',
-      'start_tailoring',
     ]);
     // Every tool reads, but the writes (#122), which the assistant asks the person to confirm.
     expect(
@@ -161,7 +156,7 @@ describe('the MCP server (#122)', () => {
         .filter((t) => !t.annotations.readOnlyHint)
         .map((t) => t.name)
         .sort(),
-    ).toEqual(['find_jobs', 'set_application_stage', 'start_tailoring']);
+    ).toEqual(['find_jobs', 'set_application_stage']);
   });
 
   it('calls the app’s own route as the caller, and gives its JSON', async () => {
@@ -287,7 +282,6 @@ describe('a token bound to a resource (#122, Cognito resource binding)', () => {
       tailoring: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       setStage: async () => ({ statusCode: 200, headers: {}, body: '{}' }),
       startCrawl: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
-      startTailoring: async () => ({ statusCode: 202, headers: {}, body: '{}' }),
       now: () => 0,
     });
     const send = (d: McpDeps) =>
@@ -683,10 +677,10 @@ describe('find_jobs (#122 write tools)', () => {
       name: 'find_jobs',
       arguments: { url: URL_ },
     });
-    // The person's own AI setting unless they named one: no aiSource is passed on.
+    // #240: never AI for an agent: keyword matching only, whatever the person's setting.
     expect(premium.d.startCrawl).toHaveBeenCalledWith(
       expect.objectContaining({ userId: 'user-1', tier: 'premium' }),
-      { url: URL_ },
+      { url: URL_, aiSource: 'none' },
       'req-1',
     );
     expect(body.result.isError).toBeUndefined();
@@ -694,24 +688,33 @@ describe('find_jobs (#122 write tools)', () => {
     expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/search');
   });
 
-  it('passes a model the person named, and gives the app’s refusal as the tool’s error', async () => {
-    const refusal = {
-      statusCode: 422,
-      headers: {},
-      body: JSON.stringify({ code: 'ai-key-not-usable' }),
-    };
+  it.each(['platform', 'openai', 'anthropic'])(
+    'never uses AI, even when the assistant names %s (#240)',
+    async (aiSource) => {
+      const { d } = deps();
+      await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_, aiSource } });
+      // The SDK drops what the input schema doesn't name: the search starts, with no model.
+      expect(d.startCrawl).toHaveBeenCalledTimes(1);
+      for (const [, input] of vi.mocked(d.startCrawl).mock.calls) {
+        expect(input).toEqual({ url: URL_, aiSource: 'none' });
+      }
+    },
+  );
+
+  it('takes no model in its input (#240)', async () => {
+    const { body } = await rpc(deps().d, 'tools/list');
+    const tool = (
+      body.result.tools as { name: string; inputSchema: { properties: object } }[]
+    ).find((t) => t.name === 'find_jobs');
+    expect(Object.keys(tool?.inputSchema.properties ?? {})).toEqual(['url']);
+  });
+
+  it('gives the app’s refusal as the tool’s error', async () => {
+    const refusal = { statusCode: 400, headers: {}, body: JSON.stringify({ code: 'bad-url' }) };
     const { d } = deps({ startCrawl: vi.fn(async () => refusal) });
-    const { body } = await rpc(d, 'tools/call', {
-      name: 'find_jobs',
-      arguments: { url: URL_, aiSource: 'openai' },
-    });
-    expect(d.startCrawl).toHaveBeenCalledWith(
-      expect.objectContaining({ tier: 'free' }),
-      { url: URL_, aiSource: 'openai' },
-      'req-1',
-    );
+    const { body } = await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_ } });
     expect(body.result.isError).toBe(true);
-    expect(JSON.parse(body.result.content[0].text).code).toBe('ai-key-not-usable');
+    expect(JSON.parse(body.result.content[0].text).code).toBe('bad-url');
     expect(body.result.content).toHaveLength(1);
   });
 
@@ -786,68 +789,16 @@ describe('find_jobs (#122 write tools)', () => {
   });
 });
 
-describe('start_tailoring (#122 write tools)', () => {
-  it('asks for a version as the app does, with the caller’s tier, and links to Matches', async () => {
-    const premium = deps({
-      verify: async () => ({ ...CLAIMS, 'cognito:groups': '[premium]' }),
-    });
-    const { body } = await rpc(premium.d, 'tools/call', {
-      name: 'start_tailoring',
-      arguments: { companyKey: 'greenhouse:acme' },
-    });
-    // The person's own AI setting unless they named one: no aiSource is passed on.
-    expect(premium.d.startTailoring).toHaveBeenCalledWith(
-      expect.objectContaining({ userId: 'user-1', tier: 'premium' }),
-      { companyKey: 'greenhouse:acme' },
-      'req-1',
-    );
-    expect(body.result.isError).toBeUndefined();
-    expect(JSON.parse(body.result.content[0].text).tailoring.status).toBe('queued');
-    expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
-  });
-
-  it('passes a model the person named, and gives the app’s refusal with when to try again', async () => {
-    const usedUp = {
-      statusCode: 429,
-      headers: { 'retry-after': '3600' },
-      body: JSON.stringify({ code: 'tailoring_allowance' }),
-    };
-    const { d } = deps({ startTailoring: vi.fn(async () => usedUp) });
-    const { body } = await rpc(d, 'tools/call', {
-      name: 'start_tailoring',
-      arguments: { companyKey: 'greenhouse:acme', aiSource: 'platform' },
-    });
-    expect(d.startTailoring).toHaveBeenCalledWith(
-      expect.objectContaining({ tier: 'free' }),
-      { companyKey: 'greenhouse:acme', aiSource: 'platform' },
-      'req-1',
-    );
-    expect(body.result.isError).toBe(true);
-    expect(JSON.parse(body.result.content[0].text).code).toBe('tailoring_allowance');
-    expect(body.result.content[1].text).toBe('Try again in 3600 seconds.');
-  });
-
-  it('refuses a token the routes wouldn’t take, before asking for anything', async () => {
-    const nameless = deps({ verify: async () => ({ sub: 'user-1', client_id: 'mcp-client' }) });
-    const { body } = await rpc(nameless.d, 'tools/call', {
-      name: 'start_tailoring',
-      arguments: { companyKey: 'greenhouse:acme' },
-    });
-    expect(body.result.isError).toBe(true);
-    expect(nameless.d.startTailoring).not.toHaveBeenCalled();
-  });
-});
-
 describe('a write that collided (#122)', () => {
   it('is the app’s 409 "try again", never a fault', async () => {
     const { d } = deps({
-      startTailoring: vi.fn(async () => {
+      startCrawl: vi.fn(async () => {
         throw new ConcurrentUpdateError();
       }),
     });
     const { res, body } = await rpc(d, 'tools/call', {
-      name: 'start_tailoring',
-      arguments: { companyKey: 'greenhouse:acme' },
+      name: 'find_jobs',
+      arguments: { url: 'https://jobs.example.com/careers' },
     });
     expect(res.statusCode).toBe(200);
     expect(body.result.isError).toBe(true);
@@ -1037,7 +988,6 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     get_tailoring: { documentId: ID },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
-    start_tailoring: { companyKey: 'greenhouse:acme' },
   };
 
   it.each(Object.keys(MCP_TOOL_ACTIONS))(
@@ -1060,7 +1010,6 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.tailoring,
         d.setStage,
         d.startCrawl,
-        d.startTailoring,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }

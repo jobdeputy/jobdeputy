@@ -88,7 +88,6 @@ describe('the MCP server (#122, deployed)', () => {
       'list_resumes',
       'list_tailorings',
       'set_application_stage',
-      'start_tailoring',
     ]);
 
     const call = async (name: string) => {
@@ -197,7 +196,7 @@ describe('the MCP server (#122, deployed)', () => {
     );
   });
 
-  it('starts a search with the person’s own key, as the app does (find_jobs)', async () => {
+  it('starts a search with no AI, whatever the person’s setting (find_jobs, #240)', async () => {
     // Bob's own key (the dev-only stub provider: no call leaves AWS), and his default.
     const saved = await callApi(api, 'PUT', 'me/ai-keys/stub', bob.accessToken, {
       apiKey: `stub-integration-${'z'.repeat(8)}-valid`,
@@ -229,16 +228,19 @@ describe('the MCP server (#122, deployed)', () => {
         },
         { timeoutMs: 120_000 },
       );
-    // His key named for one search: its status read with the MCP server's own grant (a Query
-    // of `status` alone), so the search starts with it, and runs as any search does.
+    // #240 (0027): an assistant's search never uses AI, his own key or the platform's, even
+    // when it names one and his default is his key: keyword matching only (aiSource none), so
+    // nothing is charged to him or to JobDeputy.
     const named = await find(bob.accessToken, {
       url: new URL('test-site/jobs?page=51', testSite).href,
       aiSource: 'stub',
     });
     expect(named.isError, named.content?.[0]?.text).toBeFalsy();
     const crawl = JSON.parse(named.content[0].text);
-    expect(crawl).toMatchObject({ status: 'queued', aiSource: 'stub' });
-    await ended(crawl.crawlId);
+    expect(crawl).toMatchObject({ status: 'queued', aiSource: 'none' });
+    const done = await ended(crawl.crawlId);
+    // No AI run after it.
+    expect(done.relevance).toBeUndefined();
     // Its progress, read from the assistant (get_search): as the app shows it.
     const progress = (
       await mcp(bob.accessToken, 'tools/call', {
@@ -256,23 +258,20 @@ describe('the MCP server (#122, deployed)', () => {
           e.name === 'crawl.requested' && e.entity.id === crawl.crawlId,
       )?.detail,
     ).toMatchObject({ client: 'mcp' });
-    // No model named: his default, read with the MCP server's own grants. (One search at a
-    // time on the free plan, so after the first has ended.)
-    const inherited = await find(bob.accessToken, {
-      url: new URL('test-site/jobs?page=53', testSite).href,
-    });
-    expect(inherited.isError, inherited.content?.[0]?.text).toBeFalsy();
-    const second = JSON.parse(inherited.content[0].text);
-    expect(second).toMatchObject({ aiSource: 'stub' });
-    // Ended before the account is deleted (afterAll), so no work runs for a deleted account.
-    await ended(second.crawlId);
-
-    // Alice has no key: naming one is refused, starting nothing.
-    const refused = await find(alice.accessToken, {
+    // Alice has no key: no AI either way, so her search starts all the same.
+    const hers = await find(alice.accessToken, {
       url: new URL('test-site/jobs?page=52', testSite).href,
-      aiSource: 'stub',
     });
-    expect(refused.isError).toBe(true);
-    expect(JSON.parse(refused.content[0].text).code).toBe('ai-key-not-usable');
+    expect(hers.isError, hers.content?.[0]?.text).toBeFalsy();
+    const third = JSON.parse(hers.content[0].text);
+    expect(third).toMatchObject({ aiSource: 'none' });
+    // Ended before the next file resets the accounts, so no work runs after.
+    await waitFor(
+      async () => {
+        const c = await callApi(api, 'GET', `me/crawls/${third.crawlId}`, alice.accessToken);
+        return ['succeeded', 'failed'].includes(c.body.status) ? c.body : undefined;
+      },
+      { timeoutMs: 120_000 },
+    );
   }, 480_000);
 });

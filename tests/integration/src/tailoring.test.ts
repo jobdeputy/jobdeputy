@@ -385,9 +385,8 @@ describe('tailored résumés (deployed)', () => {
     });
     expect(stale.status).toBe(409);
 
-    // #238 (0027): an assistant never starts AI work (start_tailoring is people-only, whatever
-    // it was granted): refused, nothing made. The person's own default (their key) is used
-    // when they ask in the app; the assistant then reads the version back.
+    // #240 (0027): an assistant never starts AI work (no tool tailors): the person asks in the
+    // app, with their own default (their key), and the assistant reads the version back.
     const current = await callApi(api, 'GET', 'me/ai-settings', token);
     ok(
       await callApi(api, 'PUT', 'me/ai-settings', token, {
@@ -403,14 +402,10 @@ describe('tailored résumés (deployed)', () => {
       }),
       201,
     );
-    const fromAssistant = (
-      await callMcp(api, token, 'tools/call', {
-        name: 'start_tailoring',
-        arguments: { companyKey: company.companyKey },
-      })
-    ).body.result;
-    expect(fromAssistant.isError).toBe(true);
-    expect(fromAssistant.structuredContent?.error).toEqual({ code: 'web_only' });
+    const offered = (await callMcp(api, token, 'tools/list')).body.result.tools as {
+      name: string;
+    }[];
+    expect(offered.map((t) => t.name)).not.toContain('start_tailoring');
     const inApp = await callApi(api, 'POST', 'me/tailorings', token, {
       companyKey: company.companyKey,
     });
