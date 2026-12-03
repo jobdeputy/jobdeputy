@@ -34,7 +34,7 @@ import { pageUrl } from './mcp-overview.js';
 /**
  * #273 (application_packet, manual mode): what an assistant needs to help the person apply to
  * one job, read in one go and recorded as issued. JobDeputy never submits: the person reviews the
- * filled form and clicks Submit (0013), then the assistant records it (set_application_stage).
+ * filled form and clicks Submit (0013), then the assistant records it (record_application).
  * It has no dependency on the self-ID answers (`VOLUNTARY`): it can't read them.
  */
 export interface PacketDeps {
@@ -54,15 +54,11 @@ export interface PacketDeps {
   now: () => Date;
 }
 
-/**
- * What the assistant is told to do with it (0013: the person submits, never JobDeputy). Until
- * record_application ships (#273), the apply is recorded with set_application_stage.
- */
+/** What the assistant is told to do with it (0013: the person submits, never JobDeputy). */
 export const PACKET_INSTRUCTIONS =
   'Help the person fill in the application at the apply link with these materials and answers. ' +
   'The person reviews the filled form and clicks Submit themselves: never submit it for them, and JobDeputy never does. ' +
-  'Once the person says they submitted it, record it with set_application_stage (from new to applied), which records this résumé and cover letter. ' +
-  'The packetId is kept for the record.';
+  'Once the person says they submitted it, call record_application with this jobId and packetId: it records the application with this résumé and cover letter, and keeps the packet with it.';
 
 /** The parts of a packet beyond the job, and the scope each needs (its own read tool's). */
 const PART_SCOPES = {

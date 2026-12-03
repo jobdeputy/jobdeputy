@@ -1,6 +1,7 @@
 import {
   AccountRepository,
   type AppliedCursor,
+  type AppliedPacket,
   CompanyApplicationsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
@@ -621,6 +622,11 @@ export async function changeStage(
   requestId: string,
   /** #237 (0027): an agent's change: its grant's write guard, and who to name in the audit. */
   agent?: AgentWrite,
+  /**
+   * #273 (record_application): the packet the person applied with, kept on the job and named in
+   * the audit entry. Only for new → applied (the caller checks).
+   */
+  appliedPacket?: AppliedPacket,
 ): Promise<HttpResponse> {
   // The route refuses writes while the account is being deleted before it gets here; an MCP
   // client calls this directly, so it's refused here (nothing written after the deletion).
@@ -649,6 +655,9 @@ export async function changeStage(
           stage,
           client,
           ...(agent ? { platform: agent.platform, grantId: agent.grantId } : {}),
+          ...(appliedPacket
+            ? { packetId: appliedPacket.packetId, confirmedBy: appliedPacket.confirmedBy }
+            : {}),
         },
       ),
       () => expiresAt(deps),
@@ -657,8 +666,13 @@ export async function changeStage(
         const limits = await deps.limits();
         return { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
       }),
-      // Only an agent's change carries a guard (a person's call is unchanged).
-      ...(agent ? ([agent.guard] as const) : ([] as const)),
+      // Only an agent's change carries a guard (a person's call is unchanged), and (#273) only
+      // record_application a packet.
+      ...(appliedPacket
+        ? ([agent?.guard, appliedPacket] as const)
+        : agent
+          ? ([agent.guard] as const)
+          : ([] as const)),
     );
     if (result.kind === 'cooling-down') {
       return problem(409, 'Cooling down', {

@@ -115,6 +115,25 @@ export function appliedVersions(job: Pick<Job, 'materials'>): {
   };
 }
 
+/**
+ * #273: an application packet's evidence on the job it applied to (`usage` `PACKET#` as issued,
+ * agent-packets.ts), with who confirmed the apply (the person: auto-apply is not built) and when.
+ */
+export interface AppliedPacket {
+  packetId: string;
+  issuedAt: string;
+  grantId: string;
+  platform: string;
+  resumeDocumentId?: string;
+  resumeReady?: boolean;
+  coverLetterDocumentId?: string;
+  letterReady?: boolean;
+  questionsVersion?: number;
+  applicantVersion?: number;
+  confirmedBy: 'person';
+  recordedAt: string;
+}
+
 /** #52: the job's stage (`JOB_STAGES` in packages/shared). */
 export type JobStatus = JobStage;
 
@@ -165,6 +184,12 @@ export interface Job extends JobPosting {
   appliedResumeId?: string;
   /** #125: the cover letter the job had when the user applied (`materials.coverLetterDocumentId`). */
   appliedCoverLetterId?: string;
+  /**
+   * #273: the application packet an assistant applied with (record_application), copied from
+   * `usage` `PACKET#` when the apply is recorded: the evidence #248's streak compares, kept as
+   * long as the job (the packet's record expires after 30 days). Removed on undo.
+   */
+  appliedPacket?: AppliedPacket;
   starred: boolean;
   notes?: string;
   createdAt: string;
@@ -748,6 +773,8 @@ export class JobRepository {
      * GrantGuardError when the grant changed meanwhile.
      */
     grantGuard?: GrantGuardItem,
+    /** #273: the packet the apply was made with (new → applied only), set on the job. */
+    appliedPacket?: AppliedPacket,
   ): Promise<StageResult> {
     // #125: versions found gone at the write (pruned between the read and the write): the
     // next try records and marks the others only. Not counted as guard tries (each leaves out
@@ -765,6 +792,7 @@ export class JobRepository {
         guard,
         gone,
         grantGuard,
+        appliedPacket,
       );
       if (result === 'guard-changed') {
         // The company's applications changed between the read and the write: read again.
@@ -791,6 +819,7 @@ export class JobRepository {
     guard: StageGuard | undefined,
     gone: ReadonlySet<string>,
     grantGuard: GrantGuardItem | undefined,
+    appliedPacket: AppliedPacket | undefined,
   ): Promise<StageResult | 'guard-changed' | 'read-again' | { gone: string[] }> {
     const job = await this.getConsistent(userId, jobId);
     if (!job) return { kind: 'not-found' };
@@ -826,10 +855,11 @@ export class JobRepository {
     // #125: the versions this change records (applying) or lets go (undoing an apply).
     let versions: string[] = [];
     if (change.stage === 'new') {
-      remove.push('appliedAt', 'appliedResumeId', 'appliedCoverLetterId');
+      remove.push('appliedAt', 'appliedResumeId', 'appliedCoverLetterId', 'appliedPacket');
       delete saved.appliedAt;
       delete saved.appliedResumeId;
       delete saved.appliedCoverLetterId;
+      delete saved.appliedPacket;
       versions = [job.appliedResumeId, job.appliedCoverLetterId].filter(
         (id): id is string => id !== undefined,
       );
@@ -866,6 +896,12 @@ export class JobRepository {
       if (change.from === 'new') {
         set.push('appliedAt = :now');
         saved.appliedAt = now;
+        // #273: only an apply records a packet; a later stage never carries one.
+        if (appliedPacket && change.stage === 'applied') {
+          set.push('appliedPacket = :packet');
+          values[':packet'] = appliedPacket;
+          saved.appliedPacket = appliedPacket;
+        }
         const { resume, letter } = appliedVersions(job);
         if (resume !== undefined && !gone.has(resume)) {
           set.push('appliedResumeId = :resume');

@@ -67,6 +67,7 @@ function deps(over: Partial<McpDeps> = {}) {
     addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
+    readPacket: vi.fn(async () => undefined),
     saveAnswers: vi.fn(async () =>
       ok({ version: 2, entries: [], skipped: [], full: [], invalid: [] }),
     ),
@@ -163,6 +164,7 @@ describe('the MCP server (#122)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'record_application',
       'save_answers',
       'save_ratings',
       'save_skills',
@@ -177,6 +179,7 @@ describe('the MCP server (#122)', () => {
     ).toEqual([
       'application_packet',
       'find_jobs',
+      'record_application',
       'save_answers',
       'save_ratings',
       'save_skills',
@@ -1155,6 +1158,148 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('record_application (#273)', () => {
+    const PACKET = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2P';
+    const issued = {
+      userId: 'user-1',
+      sk: `PACKET#${PACKET}`,
+      type: 'agent_packet' as const,
+      packetId: PACKET,
+      jobId: JOB,
+      grantId: 'G1',
+      platform: 'claude',
+      issuedAt: '2026-12-03T09:00:00.000Z',
+      resumeDocumentId: 'R1',
+      resumeReady: true,
+      questionsVersion: 5,
+      applicantVersion: 3,
+      ttl: 1,
+    };
+    const record = (d: McpDeps, args: Record<string, unknown> = { jobId: JOB }) =>
+      rpc(d, 'tools/call', { name: 'record_application', arguments: args });
+    const stageChanged = (status: string) =>
+      problem(409, 'Conflict', {
+        code: 'stage-changed',
+        requestId: 'req-1',
+        job: { jobId: JOB, status },
+      });
+
+    it('records new → applied with the grant, without a packet, linking Applications', async () => {
+      const { d } = gated(allowed);
+      vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
+      const { body } = await record(d);
+      expect(body.result.isError).toBeUndefined();
+      expect(d.setStage).toHaveBeenCalledWith(
+        'user-1',
+        JOB,
+        { stage: 'applied', from: 'new' },
+        'req-1',
+        expect.objectContaining({ grantId: 'G1' }),
+      );
+      expect(vi.mocked(d.setStage).mock.calls[0]).toHaveLength(5);
+      expect(d.readPacket).not.toHaveBeenCalled();
+      expect(body.result.content[1].text).toBe(
+        'Open in JobDeputy: https://app.example/applications',
+      );
+    });
+
+    it('with the caller’s packet for this job: its evidence goes with the change', async () => {
+      const { d } = gated(allowed);
+      d.readPacket = vi.fn(async () => issued);
+      vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
+      const { body } = await record(d, { jobId: JOB, packetId: PACKET });
+      expect(body.result.isError).toBeUndefined();
+      // The caller's own userId (from the token), never one from the input.
+      expect(d.readPacket).toHaveBeenCalledWith('user-1', PACKET);
+      expect(vi.mocked(d.setStage).mock.calls[0]?.[5]).toEqual({
+        packetId: PACKET,
+        issuedAt: issued.issuedAt,
+        grantId: 'G1',
+        platform: 'claude',
+        resumeDocumentId: 'R1',
+        resumeReady: true,
+        questionsVersion: 5,
+        applicantVersion: 3,
+        confirmedBy: 'person',
+        recordedAt: new Date(1_000).toISOString(),
+      });
+    });
+
+    it('another job’s packet, or none found: 404 packet-not-found, nothing changed', async () => {
+      for (const found of [{ ...issued, jobId: 'b'.repeat(32) }, undefined]) {
+        const { d } = gated(allowed);
+        d.readPacket = vi.fn(async () => found);
+        const { body } = await record(d, { jobId: JOB, packetId: PACKET });
+        expect(body.result.isError).toBe(true);
+        expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+          status: 404,
+          code: 'packet-not-found',
+        });
+        expect(d.setStage).not.toHaveBeenCalled();
+      }
+    });
+
+    it('already applied: not an error, and said as nothing changed', async () => {
+      const { d } = gated(allowed);
+      vi.mocked(d.setStage).mockResolvedValueOnce(stageChanged('applied'));
+      const { body } = await record(d);
+      expect(body.result.isError).toBeUndefined();
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+        status: 'applied',
+        unchanged: expect.stringContaining('nothing was changed'),
+      });
+    });
+
+    it('any other stage: 409 not-new', async () => {
+      const { d } = gated(allowed);
+      vi.mocked(d.setStage).mockResolvedValueOnce(stageChanged('interviewing'));
+      const { body } = await record(d);
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+        status: 409,
+        code: 'not-new',
+      });
+    });
+
+    it('passes on the company’s cooldown (0013) as the app answers it', async () => {
+      const { d } = gated(allowed);
+      vi.mocked(d.setStage).mockResolvedValueOnce(
+        problem(409, 'Cooling down', { code: 'cooling-down', until: 'u', requestId: 'req-1' }),
+      );
+      const { body } = await record(d);
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({ code: 'cooling-down' });
+    });
+
+    it('records nothing without a grant', async () => {
+      const { d } = deps();
+      const { body } = await record(d);
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({ code: 'grant-needed' });
+      expect(d.setStage).not.toHaveBeenCalled();
+    });
+
+    it('refuses a packet ID that is not one, recording nothing', async () => {
+      const { d } = gated(allowed);
+      const { body } = await record(d, { jobId: JOB, packetId: 'not-a-ulid' });
+      expect(body.result?.isError ?? body.error).toBeTruthy();
+      expect(d.setStage).not.toHaveBeenCalled();
+    });
+
+    it('is idempotent and not destructive', async () => {
+      const { body } = await rpc(deps().d, 'tools/list');
+      const tool = (body.result.tools as { name: string; annotations: unknown }[]).find(
+        (t) => t.name === 'record_application',
+      );
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: true,
+        openWorldHint: false,
+      });
+    });
+  });
+
   describe('application_packet (#273)', () => {
     const scoped = (version: number, scopes: string[]) =>
       ({
@@ -1553,6 +1698,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     save_ratings: { ratings: [{ jobId: JOB, score: 80 }] },
     save_skills: { skills: ['Go'] },
     application_packet: { jobId: JOB },
+    record_application: { jobId: JOB },
   };
 
   it.each(Object.keys(MCP_TOOL_ACTIONS))(
@@ -1579,6 +1725,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveRatings,
         d.saveAnswers,
         d.applicationPacket,
+        d.readPacket,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }

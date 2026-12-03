@@ -1,8 +1,9 @@
-import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
 import { agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt } from './client.js';
 import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
+import type { AppliedPacket } from './job-repository.js';
 import { transactWrite } from './transact.js';
 
 /** How long a packet's record is kept: long enough for record_application to name it. */
@@ -117,4 +118,48 @@ export async function issueAgentPacket(
     throw error;
   }
   return packet;
+}
+
+/** #273 (record_application): the person's own packet as issued, or undefined (unknown, expired). */
+export async function getAgentPacket(
+  client: DynamoDBDocumentClient,
+  tables: { usage: string },
+  userId: string,
+  packetId: string,
+): Promise<AgentPacket | undefined> {
+  const res = await client.send(
+    new GetCommand({
+      TableName: tables.usage,
+      Key: { userId, sk: agentPacketSk(packetId) },
+      ConsistentRead: true,
+    }),
+  );
+  const item = res.Item as AgentPacket | undefined;
+  return item?.type === 'agent_packet' ? item : undefined;
+}
+
+/**
+ * #273: a packet's evidence as the job keeps it (`jobs.appliedPacket`), the person having said
+ * they submitted it at `recordedAt`. Only what the packet holds: a part it didn't carry stays out.
+ */
+export function appliedPacketEvidence(packet: AgentPacket, recordedAt: Date): AppliedPacket {
+  return {
+    packetId: packet.packetId,
+    issuedAt: packet.issuedAt,
+    grantId: packet.grantId,
+    platform: packet.platform,
+    ...(packet.resumeDocumentId !== undefined
+      ? { resumeDocumentId: packet.resumeDocumentId, resumeReady: packet.resumeReady === true }
+      : {}),
+    ...(packet.coverLetterDocumentId !== undefined
+      ? {
+          coverLetterDocumentId: packet.coverLetterDocumentId,
+          letterReady: packet.letterReady === true,
+        }
+      : {}),
+    ...(packet.questionsVersion !== undefined ? { questionsVersion: packet.questionsVersion } : {}),
+    ...(packet.applicantVersion !== undefined ? { applicantVersion: packet.applicantVersion } : {}),
+    confirmedBy: 'person',
+    recordedAt: recordedAt.toISOString(),
+  };
 }

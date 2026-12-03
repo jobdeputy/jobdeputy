@@ -1502,6 +1502,8 @@ export class CellStack extends Stack {
       // transaction (jobs.changeStage): the job (UpdateItem), its audit entry (PutItem), the
       // company's APPLIED# usage item (PutItem), and the versions it was applied with marked
       // (only `appliedJobIds`, returning nothing), with the same limits as the jobs function.
+      // record_application (#273) is the same transaction (with `appliedPacket` on the job) after a
+      // usage GetItem of the packet: no new right.
       jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');

@@ -156,9 +156,7 @@ describe('applicationPacket (#273)', () => {
 
   it('tells the assistant the person submits, and to record it with the packet', () => {
     expect(PACKET_INSTRUCTIONS).toContain('clicks Submit themselves');
-    // record_application isn't built yet: the apply is recorded with the stage change.
-    expect(PACKET_INSTRUCTIONS).toContain('set_application_stage (from new to applied)');
-    expect(PACKET_INSTRUCTIONS).not.toContain('record_application');
+    expect(PACKET_INSTRUCTIONS).toContain('call record_application with this jobId and packetId');
   });
 
   it('never carries the self-ID answers, nor stored fields', async () => {

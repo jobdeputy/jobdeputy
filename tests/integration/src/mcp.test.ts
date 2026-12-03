@@ -88,6 +88,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
+      'record_application',
       'save_answers',
       'save_ratings',
       'save_skills',
@@ -241,7 +242,7 @@ describe('the MCP server (#122, deployed)', () => {
       questions: expect.any(Array),
     });
     expect(contents.packetId).toMatch(/^[0-9A-HJKMNP-TV-Z]{26}$/);
-    expect(contents.instructions).toContain('set_application_stage');
+    expect(contents.instructions).toContain('record_application');
     // The record, the day's count and the audit entry are one transaction (the guard last): its
     // `agent.packet` entry, in the person's own history, says it went through. CI's test role
     // may not read tables (only seed jobs and sources), so the items' shapes are the unit
@@ -267,9 +268,37 @@ describe('the MCP server (#122, deployed)', () => {
     expect(refused.isError).toBe(true);
     expect(JSON.parse(refused.content[0].text)).toMatchObject({ status: 404 });
 
-    const applied = await move(alice.accessToken, 'applied', 'new');
+    // #273 record_application: the person said they submitted it. Bob can't record Alice's
+    // packet (not his); Alice records with it, and the job keeps the packet's evidence.
+    const recordWith = async (token: string) =>
+      (
+        await mcp(token, 'tools/call', {
+          name: 'record_application',
+          arguments: { jobId, packetId: contents.packetId },
+        })
+      ).body.result;
+    const bobs = await recordWith(bob.accessToken);
+    expect(bobs.isError).toBe(true);
+    expect(JSON.parse(bobs.content[0].text)).toMatchObject({ code: 'packet-not-found' });
+    const applied = await recordWith(alice.accessToken);
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
     expect(JSON.parse(applied.content[0].text)).toMatchObject({ jobId, status: 'applied' });
+    const stored = await db.send(
+      new GetCommand({
+        TableName: `${stackName()}-jobs`,
+        Key: { userId: userId(alice.accessToken), jobId },
+      }),
+    );
+    expect(stored.Item?.appliedPacket).toMatchObject({
+      packetId: contents.packetId,
+      grantId,
+      platform: 'test',
+      confirmedBy: 'person',
+    });
+    // The same record again: nothing changed, not an error.
+    const again_ = await recordWith(alice.accessToken);
+    expect(again_.isError, again_.content?.[0]?.text).toBeFalsy();
+    expect(JSON.parse(again_.content[0].text)).toMatchObject({ status: 'applied' });
     // Applied now: no packet for it.
     expect(JSON.parse((await packet(alice.accessToken)).content[0].text)).toMatchObject({
       status: 409,

@@ -957,6 +957,39 @@ describe('PUT /me/jobs/{jobId}/stage (#52)', () => {
     });
   });
 
+  it('#273: a recorded application hands its packet to the write, and names it in the audit', async () => {
+    const d = deps({
+      setStage: vi.fn(async () => ({ kind: 'ok' as const, job: job({ status: 'applied' }) })),
+    });
+    const guard = { ConditionCheck: { TableName: 'Grants' } } as never;
+    const packet = {
+      packetId: 'P1',
+      issuedAt: 'i',
+      grantId: 'G1',
+      platform: 'claude',
+      confirmedBy: 'person' as const,
+      recordedAt: 'r',
+    };
+    await changeStage(
+      'user-a',
+      J1,
+      { stage: 'applied', from: 'new' },
+      'mcp',
+      d,
+      'req-1',
+      { guard, platform: 'claude', grantId: 'G1' },
+      packet,
+    );
+    const call = vi.mocked(d.repo.setStage).mock.calls[0];
+    expect(call?.[6]).toBe(guard);
+    expect(call?.[7]).toBe(packet);
+    expect(call?.[3]).toMatchObject({
+      entry: {
+        detail: { client: 'mcp', grantId: 'G1', packetId: 'P1', confirmedBy: 'person' },
+      },
+    });
+  });
+
   it('409 stage-changed when the job moved meanwhile; 404 when it is gone', async () => {
     const conflict = await put(
       { stage: 'offer', from: 'applied' },

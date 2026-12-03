@@ -928,7 +928,7 @@ describe('JobRepository.setStage (#52)', () => {
       const [tx] = transactions(send);
       const items = tx?.input.TransactItems ?? [];
       expect(items[0]?.Update?.UpdateExpression).toBe(
-        'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
+        'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket',
       );
       expect(items.slice(2)).toEqual([mark('R1', 'DELETE'), mark('L1', 'DELETE')]);
       // Only the versions as read: a change to what it was sent with meanwhile is a conflict.
@@ -1092,6 +1092,47 @@ describe('JobRepository.setStage (#52)', () => {
     });
   });
 
+  it('#273: an apply with a packet keeps its evidence on the job; without one, none', async () => {
+    const packet = {
+      packetId: 'P1',
+      issuedAt: 'i',
+      grantId: 'G1',
+      platform: 'claude',
+      resumeDocumentId: 'R1',
+      resumeReady: true,
+      confirmedBy: 'person' as const,
+      recordedAt: 'r',
+    };
+    const withPacket = store([{ jobId: J, status: 'new', materials: { resumeDocumentId: 'R1' } }]);
+    const r = await repo(withPacket.c).setStage(
+      USER,
+      J,
+      { stage: 'applied', from: 'new' },
+      audit,
+      async () => 999,
+      undefined,
+      undefined,
+      packet,
+    );
+    const u = update(withPacket.send);
+    expect(u?.UpdateExpression).toBe(
+      'SET #status = :stage, stageAt = :now, updatedAt = :now, appliedAt = :now, appliedPacket = :packet, appliedResumeId = :resume REMOVE #ttl',
+    );
+    expect(u?.ExpressionAttributeValues?.[':packet']).toEqual(packet);
+    expect(r).toMatchObject({ kind: 'ok', job: { appliedPacket: packet, appliedResumeId: 'R1' } });
+
+    const without = store([{ jobId: J, status: 'new' }]);
+    await repo(without.c).setStage(
+      USER,
+      J,
+      { stage: 'applied', from: 'new' },
+      audit,
+      async () => 999,
+    );
+    expect(update(without.send)?.UpdateExpression).not.toContain('appliedPacket');
+    expect(update(without.send)?.ExpressionAttributeValues).not.toHaveProperty(':packet');
+  });
+
   it('a later stage keeps appliedAt; back to new removes it and the résumé', async () => {
     const later = store([
       { jobId: J, status: 'applied' },
@@ -1114,7 +1155,7 @@ describe('JobRepository.setStage (#52)', () => {
     await repo(undo.c).setStage(USER, J, { stage: 'new', from: 'applied' }, audit, async () => 999);
     const u = update(undo.send);
     expect(u?.UpdateExpression).toBe(
-      'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
+      'SET #status = :stage, stageAt = :now, updatedAt = :now REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket',
     );
     // An undo is refused if a crawl closed, opened, hid, or showed the job since the read.
     expect(u?.ConditionExpression).toBe(
@@ -1139,7 +1180,7 @@ describe('JobRepository.setStage (#52)', () => {
       );
       const u = update(undo.send);
       expect(u?.UpdateExpression).toBe(
-        'SET #status = :stage, stageAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :expires) REMOVE appliedAt, appliedResumeId, appliedCoverLetterId',
+        'SET #status = :stage, stageAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :expires) REMOVE appliedAt, appliedResumeId, appliedCoverLetterId, appliedPacket',
       );
       expect(u?.ExpressionAttributeNames).toMatchObject({ '#status': 'status', '#ttl': 'ttl' });
       expect(u?.ConditionExpression).toMatch(
