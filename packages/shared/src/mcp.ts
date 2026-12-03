@@ -35,9 +35,10 @@ export const CLAUDE_CODE_CALLBACK_URLS: readonly string[] = [
 ];
 
 /**
- * #246: the shared client for any other MCP app, back to where the popular ones return (checked
- * Dec 2026; Cognito accepts any port on a loopback address, so a busy port's fallback still works,
- * but the host and path must match). Zed (no client ID field) and self-hosted apps can't use it.
+ * #246: the shared client for any other MCP app, back to where the popular ones return by default
+ * (checked Dec 2026). Matched as Cognito matches all of them, port included (see
+ * MCP_CALLBACK_PORT), so an app on another port, or a random one (Codex CLI), can't use it; nor can
+ * Zed (no client ID field) or self-hosted apps.
  */
 export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
   // Cursor (desktop, older desktop, web).
@@ -50,8 +51,6 @@ export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
   'https://vscode.dev/redirect',
   // Gemini CLI.
   'http://localhost:7777/oauth/callback',
-  // OpenAI Codex CLI.
-  'http://127.0.0.1/callback',
   // MCP Inspector (web, CLI).
   'http://127.0.0.1:6274/oauth/callback',
   'http://localhost:6274/oauth/callback',

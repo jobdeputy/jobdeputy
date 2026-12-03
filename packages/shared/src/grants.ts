@@ -68,7 +68,7 @@ export const AGENT_PLATFORMS: Record<
     limitShare: 1,
   },
   /**
-   * #246: any other MCP app (Cursor, VS Code, Gemini CLI, Codex, …), through one shared client: one
+   * #246: any other MCP app (Cursor, VS Code, Gemini CLI, …), through one shared client: one
    * grant for all of them, half the limits, never auto-apply. An app that gets popular graduates to
    * a platform of its own.
    */
