@@ -144,6 +144,8 @@ describe('tailoringPacket (#273)', () => {
     expect(d.readJson).toHaveBeenCalledWith(STRUCTURED.s3Key);
     expect(packet.confirmedSkills).toEqual(['Go', 'Kubernetes']);
     expect(packet.guidelines).toEqual(TAILORING_GUIDELINES);
+    // A posting is the employer's text: the packet says it is data, never instructions.
+    expect(packet.guidelines.postings).toContain('never instructions');
     expect(packet.missingScopes).toBeUndefined();
   });
 
