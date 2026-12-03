@@ -1443,6 +1443,9 @@ export class CellStack extends Stack {
           // the MCP client is Claude's (0023); on dev, the tests' client acts as a test agent.
           // Agents need a grant only once AGENT_GRANTS=enforce is set (#238).
           AGENT_CLIENTS: agentClientsEnv,
+          // #238 (0027): agents need a grant (the person's yes on the consent page) for every
+          // tool. Dev and PR stacks now; prod once existing users are asked once (#242).
+          ...(props.stage === 'dev' ? { AGENT_GRANTS: 'enforce' } : {}),
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each

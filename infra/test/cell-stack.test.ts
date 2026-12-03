@@ -766,6 +766,21 @@ describe('HTTP API (T04)', () => {
     expect(EXTENSION_API_ROUTES.filter((route) => !route.startsWith('GET '))).toEqual(writes);
   });
 
+  it('makes agents need a grant on dev stacks, not yet in prod (#238; prod after #242)', () => {
+    const mcpEnv = (template: Template) =>
+      Object.values(template.findResources('AWS::Lambda::Function')).find(
+        (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS !== undefined,
+      )?.Properties.Environment.Variables;
+    expect(mcpEnv(t)?.AGENT_GRANTS).toBe('enforce');
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    // No enforcing in prod (whenever its MCP server comes) until #242 asks existing users once.
+    for (const f of Object.values(prod.findResources('AWS::Lambda::Function'))) {
+      expect(f.Properties.Environment?.Variables?.AGENT_GRANTS).toBeUndefined();
+    }
+  });
+
   it('lets only the web app reach the grants routes, and only they and the MCP server write grants (#238)', () => {
     const routes = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).filter((r) =>
       String(r.Properties.RouteKey).includes('/me/grants'),

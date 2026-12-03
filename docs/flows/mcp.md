@@ -45,7 +45,7 @@ sequenceDiagram
 
 ## The grant check, before every tool (#237, [0027](../decisions/0027-agent-grants-in-a-table-of-their-own.md))
 
-Every tool is registered behind `authorize()` (a tool with no action in `MCP_TOOL_ACTIONS` can't be registered). It refuses an agent without a grant only once the stack sets `AGENT_GRANTS=enforce`, which waits for the consent page (#238); until then every tool runs as above.
+Every tool is registered behind `authorize()` (a tool with no action in `MCP_TOOL_ACTIONS` can't be registered). It refuses an agent without a grant where the stack sets `AGENT_GRANTS=enforce`: dev and PR stacks since #238 (the integration tests' `test` assistant is granted through `POST /me/grants`, as a person would); prod once existing users are asked once (#242). Without it every tool runs as above.
 
 ```mermaid
 sequenceDiagram

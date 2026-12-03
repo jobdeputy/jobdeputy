@@ -196,7 +196,7 @@ export interface ApiResponse {
 /** Calls the API with a bearer token (or none). */
 export async function callApi(
   baseUrl: string,
-  method: 'GET' | 'POST' | 'PUT' | 'DELETE',
+  method: 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE',
   path: string,
   token: string | undefined,
   body?: unknown,

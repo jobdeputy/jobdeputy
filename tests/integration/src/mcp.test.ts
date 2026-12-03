@@ -1,5 +1,6 @@
 import { DynamoDBClient } from '@aws-sdk/client-dynamodb';
 import { DynamoDBDocumentClient, PutCommand } from '@aws-sdk/lib-dynamodb';
+import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
@@ -23,6 +24,15 @@ beforeAll(async () => {
   api = outputs.ApiUrl ?? '';
   testSite = outputs.TestSiteUrl ?? '';
   [alice, bob] = [account('main'), account('other')];
+  // #238: an agent needs the person's yes (0027). These tokens are the tests' client, the `test`
+  // assistant on dev stacks: each person allows it everything, as the consent page would.
+  for (const person of [alice, bob]) {
+    const granted = await callApi(api, 'POST', 'me/grants', person.accessToken, {
+      platform: 'test',
+      scopes: [...AGENT_SCOPES],
+    });
+    expect(granted.status, JSON.stringify(granted.body)).toBe(201);
+  }
 });
 
 const mcp = (token: string | undefined, method: string, params: unknown = {}) =>
