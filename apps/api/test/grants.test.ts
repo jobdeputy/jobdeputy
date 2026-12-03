@@ -3,6 +3,7 @@ import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { userAudit } from '../src/audited.js';
+import { accountHint } from '../src/authorize.js';
 import { type GrantsDeps, grantView, route } from '../src/grants.js';
 
 const NOW = new Date('2026-12-03T10:00:00.000Z');
@@ -113,6 +114,9 @@ describe('GET /me/grants (#238)', () => {
     const res = await route(event('GET /me/grants'), d);
     expect(res.statusCode).toBe(200);
     const grants = body(res).grants;
+    // The signed-in account's hint, as the consent link carries it (never the user ID).
+    expect(body(res).account).toBe(accountHint('user-a'));
+    expect(res.body).not.toContain('user-a');
     expect(grants.map((g: { platform: string; status: string }) => [g.platform, g.status])).toEqual(
       [
         ['claude', 'active'],

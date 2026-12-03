@@ -34,6 +34,7 @@ import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambd
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
+import { accountHint } from './authorize.js';
 
 /**
  * #238 (decision 0027): the person's own say over AI agents. Web scope only: the extension's
@@ -122,6 +123,9 @@ export async function route(event: Event, deps: GrantsDeps): Promise<HttpRespons
     const now = deps.now();
     const grants = await deps.repo.list(userId);
     return json(200, {
+      // The consent page compares it with its link's `acct`: a link made for another account is
+      // blocked (the person is asked to sign in as that one). The same hash the link carries.
+      account: accountHint(userId),
       grants: grants
         .filter((g) => grantState(g, now) !== 'absent')
         .map((g) => grantView(g, now))
