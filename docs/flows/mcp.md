@@ -69,6 +69,26 @@ sequenceDiagram
   end
 ```
 
+## Approving, changing and revoking a grant (#238)
+
+Only in the web app (the routes need its scope; agents get `web_only`). The consent page (#238's web part) posts the person's yes; the Assistants page lists, changes and revokes.
+
+```mermaid
+sequenceDiagram
+  actor P as Person (web app)
+  participant G as Grants Lambda
+  participant T as agent-grants
+  participant A as audit
+  P->>G: POST /me/grants {platform, scopes}
+  G->>T: TransactWrite: Put GRANT#platform (new grantId, version 1)<br/>if absent, revoked or expired; + audit grant.created
+  G-->>P: 201 the grant (409 grant-exists: a live one; change it instead)
+  P->>G: PATCH /me/grants/{platform} {scopes, grantId, version}
+  G->>T: TransactWrite: Update scopes, version + 1, if that grant at that version is live;<br/>+ audit grant.scopes_changed (409 grant-changed otherwise)
+  P->>G: DELETE /me/grants/{platform}
+  G->>T: TransactWrite: Update status revoked, version + 1; + audit grant.revoked
+  Note over G,T: Agent writes stop at once (their guard names the version);<br/>reads within 60 seconds (the allow cache)
+```
+
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.
