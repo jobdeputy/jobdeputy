@@ -16,6 +16,8 @@ import {
   CrawlSettingsRepository,
   crawlsToday,
   DailyLimitError,
+  GrantGuardError,
+  grantGuard,
   sourceIdFor,
   TooManyActiveCrawlsError,
   USAGE_DAY_TTL_SECONDS,
@@ -252,6 +254,51 @@ describe('CrawlRepository.request', () => {
     });
     const { c: empty } = client(() => ({}));
     expect(await crawlsToday(empty, 'Usage', USER, NOW)).toBe(0);
+  });
+});
+
+describe('CrawlRepository.request with a grant guard (#236)', () => {
+  const guard = grantGuard('Grants', {
+    userId: USER,
+    platform: 'claude',
+    grantId: 'G',
+    version: 2,
+  });
+  const input = {
+    userId: USER,
+    crawlId: 'C1',
+    sourceId: 'S1',
+    url: 'https://example.com/jobs',
+    normalizedUrl: 'https://example.com/jobs',
+    audit: audit('crawl.requested'),
+    dailyLimit: 20,
+    maxActive: 3,
+    grantGuard: guard,
+  };
+
+  it('puts the guard last, after every counter', async () => {
+    const { c, send } = client();
+    await repo(c).request(input);
+    const items = sent<TransactWriteCommand>(send, 0).input.TransactItems ?? [];
+    expect(items).toHaveLength(7);
+    expect(items[6]).toBe(guard);
+  });
+
+  it('a revoked grant is GrantGuardError, not a busy page or a full day', async () => {
+    const { c } = client(() => {
+      throw named('TransactionCanceledException', {
+        CancellationReasons: [
+          'ConditionalCheckFailed',
+          'None',
+          'None',
+          'ConditionalCheckFailed',
+          'None',
+          'None',
+          'ConditionalCheckFailed',
+        ].map((Code) => ({ Code })),
+      });
+    });
+    await expect(repo(c).request(input)).rejects.toBeInstanceOf(GrantGuardError);
   });
 });
 

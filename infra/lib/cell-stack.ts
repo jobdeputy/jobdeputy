@@ -334,6 +334,10 @@ export class CellStack extends Stack {
     // #164 (0024): reports of a problem, a table of their own, so the only role that writes them
     // can write nothing else (in `users` it could have written a DELETION or a PROFILE item).
     const reportsTable = userTable('ReportsTable', 'reports', 'reportId', 'ttl');
+    // #236 (0027): what each AI agent may do for the person, a table of their own, so the MCP
+    // server's role can read and check grants but write only `lastUsedOn`. No ttl: an expired
+    // grant is kept until reconnected or the account is deleted.
+    const agentGrantsTable = userTable('AgentGrantsTable', 'agent-grants');
     /**
      * Every table keyed by userId. Account deletion erases all of them; an infra test
      * fails if a table keyed by userId is missing here (T12).
@@ -349,6 +353,7 @@ export class CellStack extends Stack {
       { table: jobsTable, sortKey: 'jobId' },
       { table: aiKeysTable, sortKey: 'provider' },
       { table: reportsTable, sortKey: 'reportId' },
+      { table: agentGrantsTable, sortKey: 'sk' },
     ];
     const documents = new Documents(this, 'Documents', {
       namePrefix: id,
@@ -1381,8 +1386,30 @@ export class CellStack extends Stack {
           DOCUMENTS_TABLE_NAME: documentsTable.tableName,
           DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
           CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
+          AGENT_GRANTS_TABLE_NAME: agentGrantsTable.tableName,
         },
       });
+      // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each
+      // write's transaction), and written only in `lastUsedOn` with the keys: an attribute policy
+      // counts a condition's attributes too, so `touch` names nothing else. Never a put or delete.
+      agentGrantsTable.grant(
+        mcpApi.fn,
+        'dynamodb:GetItem',
+        'dynamodb:Query',
+        'dynamodb:ConditionCheckItem',
+      );
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:UpdateItem'],
+          resources: [agentGrantsTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': ['userId', 'sk', 'lastUsedOn'],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       usersTable.grant(mcpApi.fn, 'dynamodb:GetItem');
       preferencesTable.grant(mcpApi.fn, 'dynamodb:GetItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:Query', 'dynamodb:GetItem');

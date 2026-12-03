@@ -13,6 +13,7 @@ import {
 } from '@jobdeputy/shared';
 import { type AuditInput, auditItem, type Page } from './audit-repository.js';
 import { cancelledAt, isConditionFailure } from './client.js';
+import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import { transactWrite } from './transact.js';
 
 /** `sources` (docs/data-model.md): a page the user saved. Keys: `userId`, `sourceId`. */
@@ -339,6 +340,8 @@ export class CrawlRepository {
     list?: { source: ListSource; perDay: number };
     /** T08b3: with the platform model, one free run is counted (exactly) against these. */
     platformRuns?: { perWeek: number; perMonth: number };
+    /** #236 (0027): an agent's search carries its grant's write guard. */
+    grantGuard?: GrantGuardItem;
   }): Promise<Crawl> {
     // #50: no list runs allowed at all (the day's condition below cannot say so before the
     // day's first list).
@@ -366,8 +369,10 @@ export class CrawlRepository {
       schemaVersion: 1,
     };
     try {
-      await transactWrite(this.client, {
-        TransactItems: [
+      // #236: an agent's search carries its grant's write guard, last, so each item keeps its
+      // place below; GrantGuardError when the grant changed meanwhile.
+      await withGrantGuard(
+        [
           claimSource(this.tables.sources, {
             userId: input.userId,
             sourceId: input.sourceId,
@@ -480,7 +485,9 @@ export class CrawlRepository {
               ]
             : []),
         ],
-      });
+        input.grantGuard,
+        (all) => transactWrite(this.client, { TransactItems: all }),
+      );
     } catch (error) {
       // An active crawl of the same page wins: a duplicate submit returns it and is not
       // counted. A full day is final; a full active set clears as crawls finish.

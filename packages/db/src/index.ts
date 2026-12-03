@@ -12,6 +12,7 @@ export * from './crawl-limits.js';
 export * from './crawl-repository.js';
 export * from './crawl-settings-repository.js';
 export * from './document-repository.js';
+export * from './grant-repository.js';
 export * from './job-repository.js';
 export * from './list-run-repository.js';
 export * from './ping-repository.js';
