@@ -227,7 +227,7 @@ jobs:
           scripts/delete-pr-stack.sh "$STACK"
           scripts/cleanup-log-groups.sh stack "$STACK"
 
-  # Gives the lock back however Integration ended (a lock left behind is taken over after an hour).
+  # Gives the lock back however Integration ended (a lock left behind is taken over after 75 minutes).
   unlock:
     name: Integration unlock
     needs: [lock, integration]
