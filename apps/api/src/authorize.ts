@@ -112,7 +112,15 @@ export function createAuthorizer(deps: AuthorizeDeps) {
   const allows = (grant: Grant | undefined, scope: AgentScope | null, at: Date) =>
     grantState(grant, at) === 'active' && (scope === null || (grant?.scopes.has(scope) ?? false));
 
-  return async function authorize(caller: AuthorizeCaller, action: GrantAction): Promise<Decision> {
+  return async function authorize(
+    caller: AuthorizeCaller,
+    action: GrantAction,
+    /**
+     * `fresh`: skip the cache and read consistently: after a write's guard failed, the grant
+     * changed, and only the stored one says whether the agent still may.
+     */
+    options: { fresh?: boolean } = {},
+  ): Promise<Decision> {
     if (caller.kind === 'person') {
       if ('person' in action && !caller.webScope) {
         return { allow: false, refusal: { code: 'web_only' } };
@@ -125,14 +133,19 @@ export function createAuthorizer(deps: AuthorizeDeps) {
     const at = deps.now();
     const now = at.getTime();
     const key = `${caller.userId}#${caller.platform}`;
-    const hit = cached(key, now);
+    if (options.fresh) cache.delete(key);
+    const hit = options.fresh ? undefined : cached(key, now);
     if (hit && allows(hit, action.scope, at)) return { allow: true, grant: hit };
 
     let grant: Grant | undefined;
     try {
-      grant = await deps.grants.get(caller.userId, caller.platform);
+      grant = await deps.grants.get(
+        caller.userId,
+        caller.platform,
+        ...(options.fresh ? [{ consistent: true }] : []),
+      );
       // A deny reads again, consistently: a grant approved a moment ago works at once.
-      if (!allows(grant, action.scope, at)) {
+      if (!options.fresh && !allows(grant, action.scope, at)) {
         grant = await deps.grants.get(caller.userId, caller.platform, { consistent: true });
       }
     } catch (error) {

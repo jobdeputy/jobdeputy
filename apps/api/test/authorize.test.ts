@@ -128,6 +128,18 @@ describe('authorize(): agents (#237)', () => {
     expect((await authorize(agent, JOBS)).allow).toBe(false);
   });
 
+  it('fresh: skips the cache and reads the stored grant consistently, once', async () => {
+    const { authorize, get } = setup([grant(), grant({ version: 3 })]);
+    await authorize(agent, JOBS);
+    const decision = await authorize(agent, JOBS, { fresh: true });
+    expect(decision).toMatchObject({ allow: true, grant: { version: 3 } });
+    expect(get).toHaveBeenLastCalledWith(USER, 'claude', { consistent: true });
+    expect(get).toHaveBeenCalledTimes(2);
+    // And the fresh grant is what is cached now.
+    expect(await authorize(agent, JOBS)).toMatchObject({ grant: { version: 3 } });
+    expect(get).toHaveBeenCalledTimes(2);
+  });
+
   it('never caches a deny', async () => {
     const { authorize, get } = setup([undefined, undefined, grant()]);
     expect((await authorize(agent, JOBS)).allow).toBe(false);

@@ -940,6 +940,23 @@ describe('PUT /me/jobs/{jobId}/stage (#52)', () => {
     });
   });
 
+  it('#237: an agent’s change hands its grant guard to the write, and names it in the audit', async () => {
+    const d = deps({
+      setStage: vi.fn(async () => ({ kind: 'ok' as const, job: job({ status: 'interviewing' }) })),
+    });
+    const guard = { ConditionCheck: { TableName: 'Grants' } } as never;
+    await changeStage('user-a', J1, { stage: 'interviewing', from: 'applied' }, 'mcp', d, 'req-1', {
+      guard,
+      platform: 'claude',
+      grantId: 'G1',
+    });
+    const call = vi.mocked(d.repo.setStage).mock.calls[0];
+    expect(call?.[6]).toBe(guard);
+    expect(call?.[3]).toMatchObject({
+      entry: { detail: { client: 'mcp', platform: 'claude', grantId: 'G1' } },
+    });
+  });
+
   it('409 stage-changed when the job moved meanwhile; 404 when it is gone', async () => {
     const conflict = await put(
       { stage: 'offer', from: 'applied' },

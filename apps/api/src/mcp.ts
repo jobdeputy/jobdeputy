@@ -25,6 +25,7 @@ import {
   type GrantAction,
   type GrantRefusal,
   MCP_TOOL_ACTIONS,
+  ROUTE_ACTIONS,
 } from '@jobdeputy/shared/grants';
 import { MCP_PATH, MCP_RESOURCE_METADATA_PATH, MCP_SCOPES } from '@jobdeputy/shared/mcp';
 import { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
@@ -128,7 +129,11 @@ export interface McpDeps {
     enforce: boolean;
     /** The token's client → its platform (`AGENT_CLIENTS`); none: a 401. */
     platformFor: (clientId: string) => AgentPlatform | undefined;
-    authorize: (caller: AuthorizeCaller, action: GrantAction) => Promise<Decision>;
+    authorize: (
+      caller: AuthorizeCaller,
+      action: GrantAction,
+      options?: { fresh?: boolean },
+    ) => Promise<Decision>;
     /** The grants table, for the write guard. */
     table: string;
   };
@@ -338,6 +343,8 @@ function toolsFor(
 
   /** The grant this call was allowed by (one tool call per request: no batches). */
   let agent: AgentWrite | undefined;
+  /** Its scopes: get_overview reads only the parts they cover. */
+  let granted: ReadonlySet<string> | undefined;
   /** The action of the tool running now, for a write guard that fails mid-call. */
   let action: GrantAction | undefined;
 
@@ -366,6 +373,7 @@ function toolsFor(
             return refusal(decision.refusal);
           }
           agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
+          granted = decision.grant?.scopes;
         }
         return handler(...args);
       }) as never,
@@ -396,17 +404,31 @@ function toolsFor(
     try {
       // A write that still collided after its retries: the app's 409 "try again" (as each
       // route's handler answers it), never a fault of ours.
-      const res = await run(agent).catch((error: unknown) => {
-        // #237: the grant changed between the check and the write (revoked, scopes cut,
-        // reconnected): nothing was written; ask the person again.
-        if (isGuardFailure(error)) return undefined;
-        const conflict = concurrentUpdateProblem(error, requestId);
-        if (conflict) {
-          logger.warn('Concurrent update after retries', { tool });
-          return conflict;
+      const attempt = (write?: AgentWrite) =>
+        run(write).catch((error: unknown) => {
+          // #237: the grant changed between the check and the write: nothing was written.
+          if (isGuardFailure(error)) return undefined;
+          const conflict = concurrentUpdateProblem(error, requestId);
+          if (conflict) {
+            logger.warn('Concurrent update after retries', { tool });
+            return conflict;
+          }
+          throw error;
+        });
+      let res = await attempt(agent);
+      // A changed grant may still allow this (another scope edited, a stale cached version):
+      // check the stored grant once, and write again with its guard; only a real refusal asks.
+      if (res === undefined && platform && deps.grants && action) {
+        const again = await deps.grants.authorize({ kind: 'agent', userId, platform }, action, {
+          fresh: true,
+        });
+        if (!again.allow) {
+          outcome = again.refusal.code;
+          return refusal(again.refusal);
         }
-        throw error;
-      });
+        agent = again.grant ? agentWrite(deps.grants.table, again.grant) : undefined;
+        res = await attempt(agent);
+      }
       if (res === undefined) {
         outcome = 'consent_required';
         const scope = action && 'scope' in action ? action.scope : null;
@@ -778,6 +800,15 @@ function toolsFor(
         // Each read as the app's own route; one that can't be read is said, never a guess.
         const unread: string[] = [];
         const read = async (api: ApiRoute, routeKey: string, query?: Record<string, string>) => {
+          // #237: an agent sees only the parts its grant covers (each route's own scope).
+          const needs = ROUTE_ACTIONS[routeKey];
+          if (
+            granted &&
+            !(needs && 'scope' in needs && (needs.scope === null || granted.has(needs.scope)))
+          ) {
+            unread.push(`${routeKey} not granted`);
+            return undefined;
+          }
           const res = await api(apiEvent(routeKey, asMcp, requestId, query));
           if (res.statusCode >= 500) throw new Error(`${routeKey} answered ${res.statusCode}`);
           if (res.statusCode >= 200 && res.statusCode < 300) return JSON.parse(res.body);

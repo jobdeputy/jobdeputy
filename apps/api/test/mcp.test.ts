@@ -978,7 +978,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     } as unknown as import('@jobdeputy/db').Grant,
   };
   function gated(decision: Decision | ((action: GrantAction) => Decision), enforce = true) {
-    const authorize = vi.fn(async (_caller: unknown, action: GrantAction) =>
+    const authorize = vi.fn(async (_caller: unknown, action: GrantAction, _options?: unknown) =>
       typeof decision === 'function' ? decision(action) : decision,
     );
     const { d } = deps({
@@ -1073,8 +1073,42 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     );
   });
 
-  it('a grant that changed before the write lands asks for consent again; nothing is a fault', async () => {
-    const { d } = gated(allowed);
+  it('a changed grant that still allows the write: checked fresh, written once more with its guard', async () => {
+    const { d, authorize } = gated(allowed);
+    const fresh = { ...allowed, grant: { ...allowed.grant, version: 4 } } as Decision;
+    authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce(fresh);
+    vi.mocked(d.setStage).mockRejectedValueOnce(new GrantGuardError('changed'));
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
+    expect(body.result.isError).toBeUndefined();
+    expect(authorize.mock.calls[1]?.[2]).toEqual({ fresh: true });
+    const guards = vi.mocked(d.setStage).mock.calls.map(
+      (c) =>
+        (
+          c[4] as {
+            guard: { ConditionCheck: { ExpressionAttributeValues: Record<string, unknown> } };
+          }
+        ).guard,
+    );
+    expect(guards.map((g) => g.ConditionCheck.ExpressionAttributeValues[':version'])).toEqual([
+      3, 4,
+    ]);
+  });
+
+  it('a grant revoked before the write lands: nothing written, consent asked again, no fault', async () => {
+    const { d, authorize } = gated(allowed);
+    const gone: Decision = {
+      allow: false,
+      refusal: {
+        code: 'consent_required',
+        missingScopes: ['applications:write'],
+        consentUrl:
+          'https://app.example/connect?platform=claude&scopes=applications%3Awrite&acct=x',
+      },
+    };
+    authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce(gone);
     vi.mocked(d.setStage).mockRejectedValueOnce(new GrantGuardError('changed'));
     const { res, body } = await rpc(d, 'tools/call', {
       name: 'set_application_stage',
@@ -1082,11 +1116,39 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
     expect(res.statusCode).toBe(200);
     expect(body.result.isError).toBe(true);
+    expect(body.result.structuredContent.error).toEqual(gone.refusal);
+    expect(d.setStage).toHaveBeenCalledTimes(1);
+  });
+
+  it('a guard failing twice (changed again meanwhile) asks for consent, never loops', async () => {
+    const { d } = gated(allowed);
+    vi.mocked(d.setStage)
+      .mockRejectedValueOnce(new GrantGuardError('changed'))
+      .mockRejectedValueOnce(new GrantGuardError('changed'));
+    const { body } = await rpc(d, 'tools/call', {
+      name: 'set_application_stage',
+      arguments: { jobId: JOB, stage: 'interviewing', from: 'applied' },
+    });
     expect(body.result.structuredContent.error).toMatchObject({
       code: 'consent_required',
       missingScopes: ['applications:write'],
     });
-    expect(body.result.structuredContent.error.consentUrl).toContain('scopes=applications%3Awrite');
+    expect(d.setStage).toHaveBeenCalledTimes(2);
+  });
+
+  it('get_overview reads only the parts the grant covers', async () => {
+    const narrow = {
+      allow: true as const,
+      grant: { ...allowed.grant, scopes: new Set(['profile:read']) },
+    } as Decision;
+    const { d } = gated(narrow);
+    const { body } = await rpc(d, 'tools/call', { name: 'get_overview', arguments: {} });
+    expect(body.result.isError).toBeUndefined();
+    expect(d.profile).toHaveBeenCalled();
+    // Matches, applications (jobs), résumés and searches need scopes it wasn't given.
+    expect(d.jobs).not.toHaveBeenCalled();
+    expect(d.documents).not.toHaveBeenCalled();
+    expect(d.crawls).not.toHaveBeenCalled();
   });
 
   it('a token from a client with no platform is a 401 when grants are enforced', async () => {
