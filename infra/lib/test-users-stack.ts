@@ -1,7 +1,7 @@
 import { LOCAL_WEB_ORIGIN } from '@jobdeputy/shared';
 import { EXTENSION_DEV_IDS, EXTENSION_STORE_IDS } from '@jobdeputy/shared/extension';
 import { Duration, RemovalPolicy, Stack, type StackProps } from 'aws-cdk-lib';
-import { UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
+import { type UserPool, UserPoolOperation } from 'aws-cdk-lib/aws-cognito';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import type { Construct } from 'constructs';
 import type { CellId } from '../config/cells.js';
@@ -53,7 +53,7 @@ export class TestUsersStack extends Stack {
       removalPolicy: RemovalPolicy.DESTROY,
       environment: { ALLOW_TEST_USERS: 'true', GOOGLE_SIGN_IN: 'off' },
     });
-    this.auth.userPool.addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
+    (this.auth.ownPool as UserPool).addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
 
     const parameters = testUsersParameters(props.cell);
     new StringParameter(this, 'UserPoolIdParameter', {

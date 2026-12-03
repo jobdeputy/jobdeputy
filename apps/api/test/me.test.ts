@@ -97,6 +97,22 @@ describe('DELETE /me', () => {
     expect(d.account.requestDeletion).not.toHaveBeenCalled();
   });
 
+  it.each(['fixed-main@example.com', 'Fixed-Premium@Example.com '])(
+    'refuses a shared test account (%s), changing nothing (#232)',
+    async (email) => {
+      const d = deps(email);
+      const res = await route(event('DELETE /me', claims(), confirm), d);
+      expect(res.statusCode).toBe(403);
+      expect(JSON.parse(res.body).code).toBe('fixed-test-account');
+      expect(d.account.requestDeletion).not.toHaveBeenCalled();
+    },
+  );
+
+  it('deletes a throwaway test login as any other (only the fixed ones are kept)', async () => {
+    const d = deps('it-00000000-0000-0000-0000-000000000000@example.com');
+    expect((await route(event('DELETE /me', claims(), confirm), d)).statusCode).toBe(202);
+  });
+
   it('accepts a sign-in exactly 15 minutes ago', async () => {
     expect((await route(event('DELETE /me', claims(15 * 60), confirm), deps())).statusCode).toBe(
       202,

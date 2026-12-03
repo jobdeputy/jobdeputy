@@ -80,12 +80,18 @@ import { QueueHealth } from './constructs/queue-health.js';
 import { Relevance } from './constructs/relevance.js';
 import { Tailoring } from './constructs/tailoring.js';
 import { aiKeysKeyParameter } from './keys-stack.js';
+import { testUsersParameters } from './test-users-stack.js';
 
 export interface CellStackProps extends StackProps {
   readonly stage: StageName;
   readonly cell: CellId;
   /** Set for personal developer stacks, for example "nava". */
   readonly owner?: string;
+  /**
+   * #232 (decision 0026): PR stacks sign in to the shared test pool (`TestUsersStack`), read from
+   * SSM at deploy time, and add only their own app clients to it.
+   */
+  readonly sharedTestPool?: boolean;
   /**
    * The site's origin (https://<domain>), for the cell the site signs people in to: its API and
    * documents bucket answer CORS for that origin only (#33). Left out, no browser may call them.
@@ -241,6 +247,20 @@ export class CellStack extends Stack {
       deletionProtection: isProd,
       testsClient: props.stage === 'dev',
       ...(props.googleSignIn ? { google: googleSignInParameters(id) } : {}),
+      ...(props.sharedTestPool
+        ? {
+            sharedPool: {
+              userPoolId: StringParameter.valueForStringParameter(
+                this,
+                testUsersParameters(props.cell).userPoolId,
+              ),
+              signInUrl: StringParameter.valueForStringParameter(
+                this,
+                testUsersParameters(props.cell).signInUrl,
+              ),
+            },
+          }
+        : {}),
       // #111: the web app signs in through managed login and comes back to its own origin; dev
       // stacks also let a web app on Vite's dev server sign in.
       webOrigins: [
@@ -342,38 +362,43 @@ export class CellStack extends Stack {
     // asks for it as a host (#54 PR C: the links answer the site's origin only, not the extension's).
     const documentsOrigin = `https://${documents.bucket.bucketRegionalDomainName}`;
 
-    // T13, every stage: reserved test domains (example.com, *.test, …) can never become
-    // real accounts. Admin-created test users are allowed only in dev pools.
-    const preSignUp = new AppFunction(this, 'PreSignUp', {
-      entry: 'apps/api/src/pre-signup.ts',
-      timeout: Duration.seconds(5),
-      removalPolicy,
-      environment: {
-        ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false',
-        // #31: only where the pool has Google does a password sign-up look for a Google account.
-        GOOGLE_SIGN_IN: auth.google ? 'on' : 'off',
-      },
-    });
-    auth.userPool.addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
-    // #31, only where the pool has Google: the trigger finds an address's accounts, links a
-    // Google sign-in to the one it belongs to (reading it back after a retried run), and removes
-    // unconfirmed sign-ups a Google sign-in replaces. Its own policy, attached after the pool:
-    // the function's default policy would make the pool (which names the trigger) depend on itself.
-    if (auth.google) {
-      new Policy(this, 'PreSignUpLinking', {
-        roles: [preSignUp.fn.role as IRole],
-        statements: [
-          new PolicyStatement({
-            actions: [
-              'cognito-idp:ListUsers',
-              'cognito-idp:AdminLinkProviderForUser',
-              'cognito-idp:AdminGetUser',
-              'cognito-idp:AdminDeleteUser',
-            ],
-            resources: [auth.userPool.userPoolArn],
-          }),
-        ],
+    // #232: a shared test pool has its trigger in its own stack (TestUsersStack).
+    const ownPool = auth.ownPool;
+    if (ownPool) {
+      // T13, every stage: reserved test domains (example.com, *.test, …) can never become
+      // real accounts. Admin-created test users are allowed only in dev pools.
+      const preSignUp = new AppFunction(this, 'PreSignUp', {
+        entry: 'apps/api/src/pre-signup.ts',
+        timeout: Duration.seconds(5),
+        removalPolicy,
+        environment: {
+          ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false',
+          // #31: only where the pool has Google does a password sign-up look for a Google account.
+          GOOGLE_SIGN_IN: auth.google ? 'on' : 'off',
+        },
       });
+      ownPool.addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
+
+      // #31, only where the pool has Google: the trigger finds an address's accounts, links a
+      // Google sign-in to the one it belongs to (reading it back after a retried run), and removes
+      // unconfirmed sign-ups a Google sign-in replaces. Its own policy, attached after the pool:
+      // the function's default policy would make the pool (which names the trigger) depend on itself.
+      if (auth.google) {
+        new Policy(this, 'PreSignUpLinking', {
+          roles: [preSignUp.fn.role as IRole],
+          statements: [
+            new PolicyStatement({
+              actions: [
+                'cognito-idp:ListUsers',
+                'cognito-idp:AdminLinkProviderForUser',
+                'cognito-idp:AdminGetUser',
+                'cognito-idp:AdminDeleteUser',
+              ],
+              resources: [auth.userPool.userPoolArn],
+            }),
+          ],
+        });
+      }
     }
 
     /**
@@ -608,7 +633,9 @@ export class CellStack extends Stack {
       documents.bucket.grantDelete(testReset.fn, `${DERIVED_PREFIX}*`);
     }
 
-    if (props.stage === 'dev') {
+    // #232: not on PR stacks with the shared pool: they last an hour, and their reaper would
+    // reach into the pool every PR shares.
+    if (props.stage === 'dev' && !props.sharedTestPool) {
       // T13, dev stacks only: once a day, request deletion (T12) of test logins older than
       // a day and of data whose login is gone. It deletes nothing itself.
       const reaper = new AppFunction(this, 'TestDataReaper', {

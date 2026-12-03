@@ -6,6 +6,7 @@ import {
   createLogger,
   DELETE_CONFIRMATION,
   type HttpResponse,
+  isFixedTestAccount,
   json,
   parseJsonBody,
   problem,
@@ -75,6 +76,16 @@ export async function route(
       return problem(403, 'Sign in again', {
         detail: 'For your security, please sign in again to delete your account.',
         code: 'reauthentication-required',
+        requestId,
+      });
+    }
+    // #232 (decision 0026): the tests' fixed accounts are shared by every run of a pool (all PR
+    // runs share one); deleting one would break them all. Nothing changes.
+    const email = await deps.emailOf(caller.username);
+    if (email !== undefined && isFixedTestAccount(email)) {
+      return problem(403, 'Test account', {
+        detail: 'This is a shared integration-test account, which is never deleted.',
+        code: 'fixed-test-account',
         requestId,
       });
     }
