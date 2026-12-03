@@ -1,5 +1,7 @@
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import {
+  applyCostMode,
+  COST_MODES,
   type CrawlLimitsConfig,
   crawlLimitsConfig,
   createLogger,
@@ -49,13 +51,21 @@ export function cachedCrawlLimits(
         logger.error('Invalid premium limits; using the built-in premium values', {
           issues: parsed.error.issues,
         });
-      } else
+      } else {
         logger.error('Invalid crawl limits setting; using the defaults', {
           issues: parsed.error.issues,
         });
+        // #275: a mistake elsewhere never drops the cost mode (it is what keeps spend down).
+        const mode = (json as { costMode?: unknown } | null)?.costMode;
+        if ((COST_MODES as readonly unknown[]).includes(mode)) {
+          value = { ...DEFAULT_CRAWL_LIMITS, costMode: mode as CrawlLimitsConfig['costMode'] };
+        }
+      }
     } catch {
       logger.error('Crawl limits setting is not JSON; using the defaults');
     }
+    // #275: every reader gets the mode's limits (workers read them untiered).
+    value = applyCostMode(value);
     cached = { value, at: now() };
     return value;
   };

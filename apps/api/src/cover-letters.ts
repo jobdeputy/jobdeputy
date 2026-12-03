@@ -25,6 +25,7 @@ import {
   validationProblem,
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
+import { costPausedProblem } from './cost-mode.js';
 import { allowanceProblem, defaultResume, sourceFor } from './generation.js';
 import type { TailoringDeps } from './tailoring.js';
 
@@ -128,6 +129,8 @@ async function request(
     deps.limits(),
   ]);
   // #124: made from the base as it is now, after the user's last edit of its structure too.
+  const paused = costPausedProblem(limits, requestId);
+  if (paused) return paused;
   const from = tailored.find((v) => v.status === 'ready' && madeFromCurrentBase(v, base));
   const perMonth = limits.platformTailoringsPerMonth;
   const documentId = deps.newId();

@@ -48,6 +48,7 @@ import { refuseWritesWhileDeleting } from './account-guard.js';
 import { answerDraftsRoute } from './answer-drafts.js';
 import { type UserAudit, userAudit } from './audited.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
+import { costPausedProblem } from './cost-mode.js';
 import { coverLetterRoute } from './cover-letters.js';
 import { attachment } from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
@@ -156,6 +157,8 @@ async function request(
     deps.companyJobsLimit(userId),
     deps.limits(),
   ]);
+  const paused = costPausedProblem(limits, requestId);
+  if (paused) return paused;
   const perMonth = limits.platformTailoringsPerMonth;
   const ranked = rankShown(shown).map((r) => r.jobId);
   const found = new Map((await deps.jobs.getSummaries(userId, ranked)).map((j) => [j.jobId, j]));

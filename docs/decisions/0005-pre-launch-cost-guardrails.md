@@ -41,3 +41,7 @@ The maintainer requires strict spend control with no surprises before launch. Pr
 - Some AWS services cannot be used until the policy is changed. Any task needing one must propose an exception.
 - Every PR states whether it adds anything that costs money when idle.
 - Before launch, the limits are raised for production and this decision is replaced.
+
+## Amended 2026-12-03 (#275): cost modes
+
+A softer step before the block: the crawl-limits setting's `costMode` (`normal`, `low-cost`, `paused`), set by hand with `scripts/cost-mode.sh` and in effect within 5 minutes. `low-cost` lowers the costly limits for everyone (premium too); `paused` also refuses new searches and AI work (429 `cost-paused`; agents get `limited`), while reads and saves keep working. The runbook ([alarms.md](../runbooks/alarms.md)) turns on low-cost mode at the $15 alert. It is one gate for people and agents, in the routes that start costly work (the Agent grants LLD's step 6 put it in the agents' check; one gate in the routes covers both). Switching it automatically from a budget (budget → SNS → a Lambda writing the setting) is left to the decision that replaces this one at launch.

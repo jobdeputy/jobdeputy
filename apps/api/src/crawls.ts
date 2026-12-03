@@ -58,6 +58,7 @@ import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { AgentWrite } from './authorize.js';
+import { costPausedProblem } from './cost-mode.js';
 import { concurrentUpdateProblem } from './errors.js';
 
 const logger = createLogger('api-crawls');
@@ -457,6 +458,9 @@ async function submit(
   const normalizedUrl = list ? listUrl(list) : checked.normalizedUrl;
   const sourceId = sourceIdFor(normalizedUrl);
   const [config, settings] = await Promise.all([deps.limits(), deps.settings.get(userId)]);
+  // #275: a paused platform starts no search (a running one is still read in Searches).
+  const paused = costPausedProblem(config, requestId);
+  if (paused) return paused;
   // #50: the admin turned list runs off (not a daily limit: no reset brings them back). A list
   // already in progress is still returned, as for any page. 409, not 403: the web app reads a
   // 403 as a closed account.
