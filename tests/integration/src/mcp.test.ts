@@ -194,33 +194,29 @@ describe('the MCP server (#122, deployed)', () => {
     const jobId = 'c'.repeat(32);
     const now = new Date().toISOString();
     const db = DynamoDBDocumentClient.from(new DynamoDBClient({ region }));
-    await db.send(
-      new PutCommand({
-        TableName: `${stackName()}-jobs`,
-        Item: {
-          userId: userId(alice.accessToken),
-          jobId,
-          type: 'job',
-          dedupeKey: 'url:https://example.com/mcp-role',
-          title: 'MCP Role',
-          jobUrl: 'https://example.com/mcp-role',
-          companyKey: 'site:example.com',
-          companyName: 'Example Test Co',
-          locations: [],
-          contentHash: 'seeded',
-          extraction: { method: 'schema_org', version: 1 },
-          firstCrawlId: 'c',
-          lastCrawlId: 'c',
-          firstSeenAt: now,
-          lastSeenAt: now,
-          status: 'new',
-          starred: false,
-          createdAt: now,
-          updatedAt: now,
-          schemaVersion: 1,
-        },
-      }),
-    );
+    const seededJob = {
+      userId: userId(alice.accessToken),
+      jobId,
+      type: 'job',
+      dedupeKey: 'url:https://example.com/mcp-role',
+      title: 'MCP Role',
+      jobUrl: 'https://example.com/mcp-role',
+      companyKey: 'site:example.com',
+      companyName: 'Example Test Co',
+      locations: [],
+      contentHash: 'seeded',
+      extraction: { method: 'schema_org', version: 1 },
+      firstCrawlId: 'c',
+      lastCrawlId: 'c',
+      firstSeenAt: now,
+      lastSeenAt: now,
+      status: 'new',
+      starred: false,
+      createdAt: now,
+      updatedAt: now,
+      schemaVersion: 1,
+    };
+    await db.send(new PutCommand({ TableName: `${stackName()}-jobs`, Item: seededJob }));
     const move = async (token: string, stage: string, from: string) =>
       (
         await mcp(token, 'tools/call', {
@@ -284,26 +280,23 @@ describe('the MCP server (#122, deployed)', () => {
     const applied = await recordWith(alice.accessToken);
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
     expect(JSON.parse(applied.content[0].text)).toMatchObject({ jobId, status: 'applied' });
-    const storedJob = async () =>
-      (
-        await db.send(
-          new GetCommand({
-            TableName: `${stackName()}-jobs`,
-            Key: { userId: userId(alice.accessToken), jobId },
-            ConsistentRead: true,
-          }),
-        )
-      ).Item;
-    const stored = await storedJob();
-    expect(stored?.status).toBe('applied');
-    expect(stored?.appliedPacket).toMatchObject({
-      packetId: contents.packetId,
-      grantId,
+    // The stage change's audit entry names the packet (its evidence is written on the job in
+    // the same transaction; CI's test role may not read tables, so its shape is the unit tests').
+    const changes = (await callApi(api, 'GET', 'me/audit?limit=50', alice.accessToken)).body
+      .entries as { name: string; detail?: Record<string, unknown> }[];
+    expect(
+      changes.find((e) => e.name === 'job.stage_changed' && e.detail?.packetId)?.detail,
+    ).toMatchObject({
+      stage: 'applied',
+      client: 'mcp',
       platform: 'test',
+      grantId,
+      packetId: contents.packetId,
       confirmedBy: 'person',
-      recordedGrantId: grantId,
-      recordedPlatform: 'test',
     });
+    expect((await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body.status).toBe(
+      'applied',
+    );
     // The app never shows it.
     expect(
       (await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken)).body,
@@ -325,11 +318,8 @@ describe('the MCP server (#122, deployed)', () => {
     // As the app shows it.
     const job = await callApi(api, 'GET', `me/jobs/${jobId}`, alice.accessToken);
     expect(job.body.status).toBe('interviewing');
-    // A later stage keeps the packet's evidence (only an undo removes it).
-    expect((await storedJob())?.appliedPacket).toMatchObject({ packetId: contents.packetId });
     // set_application_stage still records an apply itself (new → applied), on a second job.
     const otherJob = 'd'.repeat(32);
-    const { appliedAt: _at, appliedPacket: _packet, stageAt: _stage, ...seededJob } = stored ?? {};
     await db.send(
       new PutCommand({
         TableName: `${stackName()}-jobs`,
