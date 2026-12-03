@@ -30,7 +30,7 @@ What is deployed today, per cell. Every table is DynamoDB on-demand (`PAY_PER_RE
 | `<stack>-sources` | `userId` (S) | `sourceId` (S) | — | — | prod only | dev: deleted; prod: kept | T06b |
 | `<stack>-crawls` | `userId` (S) | `crawlId` (S) | `NEW_IMAGE` → Pipe (only `queued` inserts; sends `userId` and `crawlId`) → queue | `ttl` (180 days) | prod only | dev: deleted; prod: kept | T06b |
 | `<stack>-audit` | `userId` (S) | `auditId` (S) | — | `ttl` (1 year) | prod only | dev: deleted; prod: kept | T06b |
-| `<stack>-usage` | `userId` (S) | `sk` (S) | — | `ttl` (`DAY#` items only: 7 days) | prod only | dev: deleted; prod: kept | T06c |
+| `<stack>-usage` | `userId` (S) | `sk` (S) | — | `ttl` (each item that sets it; see [6](#6-usage-counters)) | prod only | dev: deleted; prod: kept | T06c |
 | `<stack>-jobs` | `userId` (S) | `jobId` (S) | — | `ttl` (T08c: hidden jobs, and closed ones the user never acted on) | prod only | dev: deleted; prod: kept | T07b, `ttl` T08c; GSI `applied` (#52, [0016](decisions/0016-applications-are-job-stages.md)): `userId` + `appliedAt`, sparse, keys only |
 | `<stack>-reports` | `userId` (S) | `reportId` (S) | — | `ttl` (180 days) | prod only | dev: deleted; prod: kept | #164 ([0024](decisions/0024-reports-in-their-own-table.md)) |
 | `<stack>-ai-keys` | `userId` (S) | `provider` (S) | `NEW_IMAGE` → Pipe (inserts and updates with `status = checking`; sends `userId` and `provider`) → queue | — | prod only | dev: deleted; prod: kept | T08b2 |
@@ -230,7 +230,7 @@ Key: `userId`, `crawlId` (ULID).
 | `ROLES` | `itemCount N`: the user's target roles. Counted in the same transaction as each create (only while fewer than 10) and delete; corrected once if it ever disagrees with the roles that exist. |
 | `DOCUMENTS` | `itemCount N`, `defaultDocumentId?`: counted like `ROLES` (cap 10). A first upload becomes the default only if it claims `defaultDocumentId` in its transaction; a default switch requires the marker it read; deleting the default hands it to the newest `ready` document in the same transaction (#33), or frees it when none is ready. Pending uploads expire without running code, so a count or marker that disagrees with the documents that exist is corrected once, then the create retried. |
 | `GRANT#<grantId>#MIN#<yyyymmddhhmm>` | #241 ([0027](decisions/0027-agent-grants-in-a-table-of-their-own.md)), designed: an agent grant's calls in one UTC minute, `calls N` (each `ADD` with a condition below the limit), `ttl` (1 day). Keyed by `grantId`, so a reconnect counts afresh. No transaction touches it. |
-| `GRANT#<grantId>#DAY#<yyyy-mm-dd>` | #241 (0027), designed: an agent grant's day, `calls N`, `searches N`, `ratings N`, `drafts N`, `packets N` (each `ADD` with a condition below its limit), `readsAudited SS` (the kinds of read already given their one `agent.read` audit line today), `ttl` (7 days). Days are UTC. |
+| `GRANT#<grantId>#DAY#<yyyy-mm-dd>` | #241 (0027), designed: an agent grant's day, `calls N`, `searches N`, `ratings N`, `drafts N`, `packets N` (each `ADD` with a condition below its limit), `readAudited?` (set once the grant's one `agent.read` audit line for the day is written), `ttl` (7 days). Days are UTC. |
 | `ACTIVE` | `crawlIds SS`: the user's queued or running crawls. Added in the crawl request transaction (only while fewer than the admin's `maxActive`), removed in the transaction that ends the crawl; a submit that finds the set full first frees IDs of crawls that are finished, gone, or stale. |
 
 **How the per-company limit works (T08c):** "company" is the job's `companyKey` until the shared company list exists ([#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)). It is a snapshot, not a count over time: after the code filter, each crawl ranks the company's candidates it read together with the shown jobs other pages listed (by role priority, then the newest posting; T08d ranks by score). The best, up to the limit, are `counted`; the rest `over_limit` (hidden and kept 7 days, ranked again on the next crawl). Jobs the crawl read and dropped leave the list; closed jobs free their places. The replace is conditional on `version`, so two crawls at once stay exact.
@@ -406,7 +406,7 @@ Designed; built in #236. Key: `userId`, `sk` (`GRANT#<platform>`): one live gran
 - **Expiry** is read, not stored: `lastUsedOn` (or `createdAt` when missing) older than 90 days reads as expired.
 - **Reconnect** replaces the item with a new `grantId`, on condition that it is absent, revoked or expired.
 - **Write guard:** an agent's write includes a `ConditionCheck` on this item, `#status = active AND version = :v`, last in its transaction.
-- **Audit:** `grant.created`, `grant.scopes_changed`, `grant.revoked`, `grant.auto_apply_changed`, `grant.auto_apply_paused`. Agent writes carry `client` `agent`, `platform` and `grantId`; agent reads of profile and documents get one `agent.read` line per grant per day.
+- **Audit:** `grant.created`, `grant.scopes_changed`, `grant.revoked`, `grant.auto_apply_changed`, `grant.auto_apply_paused`. Agent writes carry `client` `mcp` (as today), plus `platform` and `grantId`; agent reads of profile and documents get one `agent.read` line per grant per day.
 - Deleted with the account. The counters are `GRANT#` items in `usage`.
 
 ## 14–15. Infrastructure

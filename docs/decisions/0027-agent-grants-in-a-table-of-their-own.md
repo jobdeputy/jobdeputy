@@ -21,7 +21,7 @@ Where to store it: as items in `users` (`sk = GRANT#<platform>`), or in a table 
 Grants get their own table, `<stack>-agent-grants`: partition key `userId`, sort key `sk` (`GRANT#<platform>`). On demand, the AWS-owned key, point-in-time recovery in prod only, no secondary index, no stream, no `ttl` (an expired grant is kept until reconnected or the account is deleted; its history is in `audit`).
 
 - **The roles:**
-  - The MCP function may `GetItem`, `Query` and `ConditionCheckItem`, and `UpdateItem` limited by `dynamodb:Attributes` to `lastUsedOn`.
+  - The MCP function may `GetItem`, `Query` and `ConditionCheckItem`, and `UpdateItem` limited by `dynamodb:Attributes` to `userId`, `sk` and `lastUsedOn` (a policy on attributes must list the keys too).
   - The grants web routes (web scope only) read and write.
   - The account-deletion worker deletes.
   - No KMS. Infra tests pin all of this.
