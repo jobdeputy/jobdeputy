@@ -1,4 +1,4 @@
-import { CONSENT_PATH } from '@jobdeputy/shared/grants';
+import { AGENT_PLATFORMS, CONSENT_PATH } from '@jobdeputy/shared/grants';
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState } from 'react';
 import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
@@ -221,8 +221,12 @@ function Consent({ ask, grants, email }: { ask: ConsentAsk; grants: Grants; emai
         <p className="m-0 text-[0.9375rem] text-muted-foreground">{text.intro}</p>
         {/* #243: where it signs in, so a person can tell Claude's apps from a program here. */}
         <p className="m-0 text-[0.9375rem] text-muted-foreground">
-          {fill(text.signsInThrough, { name: ask.name, where: ask.signsInThrough })}
+          {fill(text.signsInThrough, { where: ask.signsInThrough })}
         </p>
+        {/* #246: one yes for many apps; said before the person allows it. */}
+        {AGENT_PLATFORMS[ask.platform].shared && (
+          <p className="m-0 text-[0.9375rem] font-[600]">{text.shared}</p>
+        )}
         <fieldset
           className="m-0 grid gap-2.5 border-0 p-0"
           aria-describedby={error ? listId : undefined}

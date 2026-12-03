@@ -62,5 +62,7 @@ describe("the site's config (#111)", () => {
     expect(value).toMatch(/clientId.{0,20}AuthUserPoolMcpClient/);
     // #243: Claude Code's own, for its command.
     expect(value).toMatch(/claudeCodeClientId.{0,20}AuthUserPoolClaudeCodeClient/);
+    // #246: the shared one, for every other MCP app.
+    expect(value).toMatch(/genericClientId.{0,20}AuthUserPoolGenericMcpClient/);
   });
 });

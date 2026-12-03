@@ -86,6 +86,7 @@ describe('Google sign-in (#31)', () => {
       'claude-code',
       'extension',
       'mcp',
+      'mcp-generic',
       'web',
     ]);
     for (const client of clients) {

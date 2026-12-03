@@ -24,6 +24,8 @@ export interface McpConnect {
   readonly clientId: string;
   /** #243: Claude Code's own client (localhost only), where the cell has one. */
   readonly claudeCodeClientId?: string;
+  /** #246: the shared client any other MCP app takes, where the cell has one. */
+  readonly genericClientId?: string;
 }
 
 /**
@@ -36,6 +38,7 @@ export async function readMcpConnect(): Promise<McpConnect | null> {
       url: 'https://api.jobdeputy.example/mcp',
       clientId: 'example-client-id',
       claudeCodeClientId: 'example-claude-code-client-id',
+      genericClientId: 'example-generic-client-id',
     };
   }
   return (await readConfig())?.mcp ?? null;
@@ -82,10 +85,11 @@ export async function readConfig(): Promise<Config | null> {
 
 /** #122: the config's MCP values, only when whole: an https address and a client ID. */
 function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
-  const { url, clientId, claudeCodeClientId } = (value ?? {}) as {
+  const { url, clientId, claudeCodeClientId, genericClientId } = (value ?? {}) as {
     url?: unknown;
     clientId?: unknown;
     claudeCodeClientId?: unknown;
+    genericClientId?: unknown;
   };
   // They go into a command a person runs in their terminal (Claude Code): a Cognito client ID
   // (letters and digits) and an https address with nothing a shell would read.
@@ -96,8 +100,12 @@ function mcpOf(value: unknown): { mcp: McpConnect } | undefined {
   // #243: Claude Code's own client; one that isn't a client ID is left out (its card then
   // says it isn't available, never a command with something else in it).
   const local = isClientId(claudeCodeClientId) ? { claudeCodeClientId } : {};
+  // #246: the same for the shared client (its card is left out without one).
+  const generic = isClientId(genericClientId) ? { genericClientId } : {};
   try {
-    return new URL(url).protocol === 'https:' ? { mcp: { url, clientId, ...local } } : undefined;
+    return new URL(url).protocol === 'https:'
+      ? { mcp: { url, clientId, ...local, ...generic } }
+      : undefined;
   } catch {
     return undefined;
   }

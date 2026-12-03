@@ -1093,6 +1093,13 @@ export const en = {
       title: 'ChatGPT.',
       line: 'Coming soon.',
     },
+    /** #246: any other MCP app (Cursor, VS Code and others), through one shared client. */
+    otherApps: {
+      title: 'Other apps.',
+      line: 'Cursor, VS Code, Gemini CLI and other MCP apps: add a remote server with this address and OAuth Client ID.',
+      shared:
+        'They share one connection, with lower limits than Claude’s, so allowing one allows them all. Disconnect it here at any time.',
+    },
     /** #238: the assistants the person has allowed, and what each may do. */
     agents: {
       title: 'Connected assistants.',
@@ -1111,7 +1118,10 @@ export const en = {
       saved: 'Saved.',
       disconnect: 'Disconnect',
       disconnecting: 'Disconnecting',
-      disconnected: '{name} is disconnected.',
+      disconnected: '{name} disconnected.',
+      /** #246: under a shared grant (other MCP apps). */
+      shared:
+        'Shared by every MCP app that uses JobDeputy’s shared client ID: disconnecting it disconnects them all.',
       atLeastOne: 'Leave at least one ticked, or disconnect it.',
       changed: 'This changed somewhere else. It now shows what is saved.',
       failed: 'That didn’t save. Try again.',
@@ -1145,7 +1155,10 @@ export const en = {
     intro:
       'Tick what it may do. It asks you before each change, and you can disconnect it at any time.',
     /** "Claude signs in through claude.ai." (#243) */
-    signsInThrough: '{name} signs in through {where}.',
+    signsInThrough: 'Signs in through {where}.',
+    /** #246: a shared grant (other MCP apps): one yes for all of them. */
+    shared:
+      'This one connection is shared: allowing it allows every MCP app that uses JobDeputy’s shared client ID (Cursor, VS Code and others), not just the one you came from. Disconnect it in Settings at any time.',
     loading: 'Loading what it asks for',
     loadFailed: 'This didn’t load.',
     retry: 'Try again',

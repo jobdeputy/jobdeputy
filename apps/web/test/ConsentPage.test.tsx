@@ -47,7 +47,9 @@ describe('the consent page (#238)', () => {
     ).toBeTruthy();
     expect(screen.getByText(`Signed in as ${EMAIL}`)).toBeTruthy();
     // #243: where it signs in.
-    expect(screen.getByText('Claude signs in through claude.ai.')).toBeTruthy();
+    expect(screen.getByText('Signs in through claude.ai.')).toBeTruthy();
+    // Claude's grant is its own: no shared note.
+    expect(screen.queryByText(/This one connection is shared/)).toBeNull();
     expect(box('See your matches and searches').checked).toBe(true);
     expect(box('See your applications').checked).toBe(true);
     // Nothing it didn't ask for.
@@ -175,6 +177,20 @@ describe('the consent page (#238)', () => {
     ).toBeTruthy();
   });
 
+  it('says, before the yes, that other MCP apps share one connection (#246)', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, `platform=generic&scopes=jobs:read&acct=${FAKE_ACCOUNT_HINT}`);
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Allow Other MCP apps to use JobDeputy for you?',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText(/This one connection is shared/)).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    await screen.findByRole('heading', { level: 1, name: 'Other MCP apps can use JobDeputy.' });
+  });
+
   it('is an app page a sign-in comes back to, and reads only what the registry knows', () => {
     expect(isAppPage('/connect')).toBe(true);
     expect(readConsentAsk('?platform=claude&scopes=jobs:read,admin,search:run&acct=a')).toEqual({
@@ -188,6 +204,11 @@ describe('the consent page (#238)', () => {
     expect(readConsentAsk('?platform=claude-code&scopes=jobs:read&acct=a')).toMatchObject({
       name: 'Claude Code',
       signsInThrough: 'this computer (localhost)',
+    });
+    // #246: other MCP apps share one grant.
+    expect(readConsentAsk('?platform=generic&scopes=jobs:read&acct=a')).toMatchObject({
+      name: 'Other MCP apps',
+      signsInThrough: 'each app’s own address',
     });
     expect(readConsentAsk('?platform=__proto__')).toBeNull();
     // e2e/screens.ts names the fake's hint as a literal (it can't import the app's code).
@@ -246,7 +267,7 @@ describe('connected assistants on the Assistants page (#238)', () => {
 
     const again = await within(region).findByRole('article', { name: 'Claude' });
     fireEvent.click(within(again).getByRole('button', { name: 'Disconnect' }));
-    expect(await screen.findByText('Claude is disconnected.')).toBeTruthy();
+    expect(await screen.findByText('Claude disconnected.')).toBeTruthy();
     await waitFor(() =>
       expect(within(region).queryByRole('article', { name: 'Claude' })).toBeNull(),
     );

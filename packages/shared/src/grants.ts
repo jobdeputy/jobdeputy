@@ -52,17 +52,49 @@ export function isAgentScope(value: string): value is AgentScope {
  * unknown client gets a 401. Claude's hosted apps (claude.ai, desktop, mobile, Cowork, Duet) all
  * sign in through the one Claude client, so they share one grant. `signsInThrough`: where its
  * sign-in returns (the consent page shows it). `local`: it returns to this computer, where any
- * program could listen, so its grants are never eligible for auto-apply (#243).
+ * program could listen, so its grants are never eligible for auto-apply (#243). `limitShare`:
+ * the share of the per-grant call limits it gets (#246: generic apps get half). `shared`: one
+ * grant for many apps (#246): allowing it allows all of them, and the pages say so.
  */
 export const AGENT_PLATFORMS: Record<
-  'claude' | 'claude-code' | 'test',
-  { name: string; signsInThrough: string; local: boolean }
+  'claude' | 'claude-code' | 'generic' | 'test',
+  { name: string; signsInThrough: string; local: boolean; limitShare: number; shared: boolean }
 > = {
-  claude: { name: 'Claude', signsInThrough: 'claude.ai', local: false },
+  claude: {
+    name: 'Claude',
+    signsInThrough: 'claude.ai',
+    local: false,
+    limitShare: 1,
+    shared: false,
+  },
   /** #243: Claude Code in a terminal, with its own client (localhost only). */
-  'claude-code': { name: 'Claude Code', signsInThrough: 'this computer (localhost)', local: true },
+  'claude-code': {
+    name: 'Claude Code',
+    signsInThrough: 'this computer (localhost)',
+    local: true,
+    limitShare: 1,
+    shared: false,
+  },
+  /**
+   * #246: any other MCP app (Cursor, VS Code, Gemini CLI, …), through one shared client: one
+   * grant for all of them, half the limits, never auto-apply. An app that gets popular graduates to
+   * a platform of its own.
+   */
+  generic: {
+    name: 'Other MCP apps',
+    signsInThrough: 'each app’s own address',
+    local: true,
+    limitShare: 0.5,
+    shared: true,
+  },
   /** Dev stacks only: the integration tests' client, acting as an agent. */
-  test: { name: 'Test agent', signsInThrough: 'the integration tests', local: true },
+  test: {
+    name: 'Test agent',
+    signsInThrough: 'the integration tests',
+    local: true,
+    limitShare: 1,
+    shared: false,
+  },
 };
 export type AgentPlatform = keyof typeof AGENT_PLATFORMS;
 
@@ -255,3 +287,15 @@ export const GRANT_ERRORS = {
   unknownPlatform: 'unknown-platform',
   autoApplyUnavailable: 'auto-apply-unavailable',
 } as const;
+
+/** #246: a platform's per-grant call limits: its share of the tier's, never below 1. */
+export function platformLimits(
+  limits: { perMinute: number; perDay: number },
+  platform: AgentPlatform,
+): { perMinute: number; perDay: number } {
+  const share = AGENT_PLATFORMS[platform].limitShare;
+  return {
+    perMinute: Math.max(1, Math.floor(limits.perMinute * share)),
+    perDay: Math.max(1, Math.floor(limits.perDay * share)),
+  };
+}

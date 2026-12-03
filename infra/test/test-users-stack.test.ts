@@ -100,12 +100,19 @@ describe('PR stacks use the shared test pool (#232 B2, decision 0026)', () => {
     expect(parameters).toContain(userPoolId);
     const clients = pr.findResources('AWS::Cognito::UserPoolClient');
     const names = Object.values(clients).map((c) => c.Properties.ClientName);
-    expect(names.sort()).toEqual(['claude-code', 'extension', 'integration-tests', 'mcp', 'web']);
+    expect(names.sort()).toEqual([
+      'claude-code',
+      'extension',
+      'integration-tests',
+      'mcp',
+      'mcp-generic',
+      'web',
+    ]);
     for (const client of Object.values(clients)) {
       expect(JSON.stringify(client.Properties.UserPoolId)).toContain('Ref');
     }
-    pr.resourceCountIs('AWS::Cognito::UserPoolClientSessionConfigurationAttachment', 4);
-    pr.resourceCountIs('AWS::Cognito::ManagedLoginBranding', 4);
+    pr.resourceCountIs('AWS::Cognito::UserPoolClientSessionConfigurationAttachment', 5);
+    pr.resourceCountIs('AWS::Cognito::ManagedLoginBranding', 5);
   });
 
   it('leaves personal stacks with a pool of their own', () => {

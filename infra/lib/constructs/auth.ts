@@ -5,7 +5,12 @@ import {
   WEB_SIGN_IN_CALLBACK_PATH,
 } from '@jobdeputy/shared';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
-import { CLAUDE_CODE_CALLBACK_URLS, MCP_CALLBACK_URLS, MCP_SCOPES } from '@jobdeputy/shared/mcp';
+import {
+  CLAUDE_CODE_CALLBACK_URLS,
+  GENERIC_MCP_CALLBACK_URLS,
+  MCP_CALLBACK_URLS,
+  MCP_SCOPES,
+} from '@jobdeputy/shared/mcp';
 import {
   Aws,
   CfnResource,
@@ -142,6 +147,8 @@ export class Auth extends Construct {
    * own: a local return can be any program on the machine. Alongside the MCP client.
    */
   readonly claudeCodeClient?: UserPoolClient;
+  /** #246: any other MCP app (one shared grant, half the limits). */
+  readonly genericMcpClient?: UserPoolClient;
   /** #31: the pool's Google provider (a custom resource), when the stack has one. */
   readonly google?: CustomResource;
 
@@ -236,6 +243,22 @@ export class Auth extends Construct {
         },
         ...tokenValidity,
       });
+      // #246: every other MCP app, through one shared client: public, PKCE, back to where the
+      // popular ones return (shared/mcp.ts).
+      this.genericMcpClient = this.userPool.addClient('GenericMcpClient', {
+        userPoolClientName: 'mcp-generic',
+        authFlows: { userSrp: false },
+        generateSecret: false,
+        preventUserExistenceErrors: true,
+        enableTokenRevocation: true,
+        supportedIdentityProviders: providers,
+        oAuth: {
+          flows: { authorizationCodeGrant: true },
+          scopes: MCP_SCOPES.map((scope) => OAuthScope.custom(scope)),
+          callbackUrls: [...GENERIC_MCP_CALLBACK_URLS],
+        },
+        ...tokenValidity,
+      });
     }
 
     if (props.extensionIds.length > 0) {
@@ -265,6 +288,9 @@ export class Auth extends Construct {
     if (this.mcpClient) oauthClients.push({ id: 'McpBranding', client: this.mcpClient });
     if (this.claudeCodeClient) {
       oauthClients.push({ id: 'ClaudeCodeBranding', client: this.claudeCodeClient });
+    }
+    if (this.genericMcpClient) {
+      oauthClients.push({ id: 'GenericMcpBranding', client: this.genericMcpClient });
     }
     // #31: first in that chain, the Google provider the clients name.
     const google = this.google;

@@ -1,8 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
+  AGENT_PLATFORMS,
   AGENT_SCOPES,
   agentClients,
   MCP_TOOL_ACTIONS,
+  platformLimits,
   ROUTE_ACTIONS,
   SCOPE_LABELS,
 } from '../src/grants.js';
@@ -38,5 +40,31 @@ describe('agent grants: the catalogue (#237)', () => {
     }
     // #240: no tool starts AI work; tailoring is the person's, in the app.
     expect(MCP_TOOL_ACTIONS.start_tailoring).toBeUndefined();
+  });
+});
+
+describe('agent platforms (#243, #246)', () => {
+  it('gives any other MCP app one shared platform: half the limits, never auto-apply', () => {
+    expect(AGENT_PLATFORMS.generic).toMatchObject({ local: true, limitShare: 0.5 });
+    expect(platformLimits({ perMinute: 20, perDay: 1000 }, 'generic')).toEqual({
+      perMinute: 10,
+      perDay: 500,
+    });
+    expect(platformLimits({ perMinute: 20, perDay: 3000 }, 'claude')).toEqual({
+      perMinute: 20,
+      perDay: 3000,
+    });
+    // Never below one call.
+    expect(platformLimits({ perMinute: 1, perDay: 1 }, 'generic')).toEqual({
+      perMinute: 1,
+      perDay: 1,
+    });
+  });
+
+  it('marks every platform that returns to an address any program could use as local', () => {
+    const local = Object.entries(AGENT_PLATFORMS)
+      .filter(([, p]) => p.local)
+      .map(([key]) => key);
+    expect(local.sort()).toEqual(['claude-code', 'generic', 'test']);
   });
 });

@@ -1,3 +1,4 @@
+import { AGENT_PLATFORMS, isAgentPlatform } from '@jobdeputy/shared/grants';
 import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { LinkIcon } from '@/components/icons.tsx';
@@ -162,6 +163,10 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
               ].join(' · ')
             : text.expired}
         </p>
+        {/* #246: a shared grant covers every app on the shared client. */}
+        {isAgentPlatform(grant.platform) && AGENT_PLATFORMS[grant.platform].shared && (
+          <p className="m-0 text-[0.8125rem] text-muted-foreground">{text.shared}</p>
+        )}
       </header>
       {active && (
         <form

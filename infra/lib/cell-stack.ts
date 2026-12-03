@@ -967,6 +967,7 @@ export class CellStack extends Stack {
     const agentClientsEnv = [
       ...(auth.mcpClient ? [`${auth.mcpClient.userPoolClientId}=claude`] : []),
       ...(auth.claudeCodeClient ? [`${auth.claudeCodeClient.userPoolClientId}=claude-code`] : []),
+      ...(auth.genericMcpClient ? [`${auth.genericMcpClient.userPoolClientId}=generic`] : []),
       ...(auth.testsClient ? [`${auth.testsClient.userPoolClientId}=test`] : []),
     ].join(',');
 
@@ -1160,6 +1161,10 @@ export class CellStack extends Stack {
                   // #243: Claude Code's own (its command names it).
                   ...(auth.claudeCodeClient
                     ? { claudeCodeClientId: auth.claudeCodeClient.userPoolClientId }
+                    : {}),
+                  // #246: the one any other MCP app takes.
+                  ...(auth.genericMcpClient
+                    ? { genericClientId: auth.genericMcpClient.userPoolClientId }
                     : {}),
                 },
               }
@@ -1427,6 +1432,7 @@ export class CellStack extends Stack {
           MCP_CLIENT_IDS: [
             auth.mcpClient,
             ...(auth.claudeCodeClient ? [auth.claudeCodeClient] : []),
+            ...(auth.genericMcpClient ? [auth.genericMcpClient] : []),
             ...(auth.testsClient ? [auth.testsClient] : []),
           ]
             .map((client) => client.userPoolClientId)
@@ -1604,6 +1610,11 @@ export class CellStack extends Stack {
       if (auth.claudeCodeClient) {
         new CfnOutput(this, 'ClaudeCodeClientId', {
           value: auth.claudeCodeClient.userPoolClientId,
+        });
+      }
+      if (auth.genericMcpClient) {
+        new CfnOutput(this, 'GenericMcpClientId', {
+          value: auth.genericMcpClient.userPoolClientId,
         });
       }
     }

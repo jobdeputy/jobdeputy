@@ -34,6 +34,15 @@ describe('the site’s config: its MCP values (#122)', () => {
     });
     serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', claudeCodeClientId: 'x; rm -rf ~' } });
     expect((await readConfig())?.mcp).toEqual({ url, clientId: 'mcpclient1' });
+    // #246: the shared client for other apps, the same way.
+    serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', genericClientId: 'gen3' } });
+    expect((await readConfig())?.mcp).toEqual({
+      url,
+      clientId: 'mcpclient1',
+      genericClientId: 'gen3',
+    });
+    serving({ ...BASE, mcp: { url, clientId: 'mcpclient1', genericClientId: '$(id)' } });
+    expect((await readConfig())?.mcp).toEqual({ url, clientId: 'mcpclient1' });
   });
 
   it('drops MCP values that aren’t whole, or not over https', async () => {
