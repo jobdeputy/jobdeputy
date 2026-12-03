@@ -137,6 +137,8 @@ sequenceDiagram
 
 ## Tailoring a résumé (#122)
 
+Where grants are enforced (dev and PR stacks since #238; prod after #242), `start_tailoring` is refused for every assistant with `web_only` (0027: agents never start AI work for a person; #240 takes the tool out). Elsewhere it runs as below.
+
 `start_tailoring` asks for a version of the person's default résumé tailored to one company's best jobs in Matches (at most 3), after they confirm it. It goes through the same code as the Tailor button (`tailoring.startTailoring`): their AI setting or a model they name (its key's status read alone), the month's free runs when it's the free model, one at a time per company. The documents stream starts the tailoring worker, as for the app; the version is ready in the job's pane in Matches. The answer links there, and a refusal (`tailoring_allowance`, `tailoring_busy`, `no_resume`, `no_jobs`, `model_needed` when their setting is no model, or `ai-key-not-usable` for a key that isn't saved or doesn't work) is the tool's error, with when to try again where the app says.
 
 ## Seeing the results (#122)
