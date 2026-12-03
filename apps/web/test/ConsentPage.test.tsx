@@ -70,6 +70,20 @@ describe('the consent page (#238)', () => {
     });
   });
 
+  it('grants exactly what is ticked: an unticked ask is left out, an added tick is in', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, ASK);
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Allow Claude to use JobDeputy for you?',
+    });
+    fireEvent.click(box('See your applications'));
+    fireEvent.click(box('Run new job searches'));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    await screen.findByRole('heading', { level: 1, name: 'Claude can use JobDeputy.' });
+    expect((await grantsOf(api)).grants[0]?.scopes).toEqual(['jobs:read', 'search:run']);
+  });
+
   it('adds to what a connected assistant already may do, never taking anything away', async () => {
     const { auth, api } = await setUp();
     await api.request('POST', '/me/grants', { platform: 'claude', scopes: ['profile:read'] });

@@ -329,6 +329,8 @@ export const SCREENS: Screen[] = [
       await page.getByRole('button', { name: 'Allow' }).click();
       await page.getByRole('link', { name: 'See your connected assistants' }).click();
       await page.getByRole('article', { name: 'Claude' }).waitFor();
+      // And the connect steps below it, loaded (never their loading gap).
+      await page.getByRole('region', { name: 'Claude.' }).waitFor();
     },
   },
   // #164: Report a problem, its sheet open over Matches (what is sent with it, shown).
