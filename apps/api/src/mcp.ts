@@ -553,8 +553,9 @@ function toolsFor(
 
   /**
    * #274: a read summarized in the audit log, once a day per grant and kind. Never stops the
-   * answer: the read was allowed and has happened; a failed note is logged (and alarms as an
-   * error), and the next read that day tries again.
+   * answer: the read was allowed and counted and has happened. A failed note is logged
+   * (`Agent read audit failed`; no alarm, within 0005's free ones: see the alarms runbook), and the
+   * next read that day tries again.
    */
   const noteRead = async (
     note: NonNullable<NonNullable<McpDeps['grants']>['noteRead']>,
