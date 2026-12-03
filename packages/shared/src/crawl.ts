@@ -178,7 +178,12 @@ export const DEFAULT_PREMIUM_LIMITS = {
   platformRunsPerMonth: 100,
   listsPerDay: 10,
   platformTailoringsPerMonth: 100,
+  agentCallsPerDay: 3000,
 } as const;
+
+/** #241 (0027): an agent's calls, per grant (the safety net is the same for both tiers). */
+export const DEFAULT_AGENT_CALLS_PER_MINUTE = 20;
+export const DEFAULT_AGENT_CALLS_PER_DAY = 1000;
 
 /**
  * #74: the limits a premium user gets (each one left out takes its built-in premium
@@ -206,6 +211,12 @@ const premiumLimits = z.strictObject({
     .min(0)
     .max(1000)
     .default(DEFAULT_PREMIUM_LIMITS.platformTailoringsPerMonth),
+  agentCallsPerDay: z
+    .number()
+    .int()
+    .min(1)
+    .max(20_000)
+    .default(DEFAULT_PREMIUM_LIMITS.agentCallsPerDay),
 });
 export type PremiumLimits = z.infer<typeof premiumLimits>;
 
@@ -252,6 +263,9 @@ export const crawlLimitsConfig = z
       .min(1)
       .max(MAX_APPLY_COOLDOWN_DAYS)
       .default(DEFAULT_APPLY_COOLDOWN_DAYS),
+    /** #241 (0027): an agent's tool calls per grant, in a UTC minute and a UTC day. */
+    agentCallsPerMinute: z.number().int().min(1).max(120).default(DEFAULT_AGENT_CALLS_PER_MINUTE),
+    agentCallsPerDay: z.number().int().min(1).max(20_000).default(DEFAULT_AGENT_CALLS_PER_DAY),
     /** #74: the premium tier's own values (a Cognito group `premium`); the rest as above. */
     premium: premiumLimits.prefault({}),
   })
@@ -279,6 +293,8 @@ export const DEFAULT_CRAWL_LIMITS: CrawlLimitsConfig = {
   platformTailoringsPerMonth: DEFAULT_PLATFORM_TAILORINGS_PER_MONTH,
   applyCompanyLimit: DEFAULT_APPLY_COMPANY_LIMIT,
   applyCooldownDays: DEFAULT_APPLY_COOLDOWN_DAYS,
+  agentCallsPerMinute: DEFAULT_AGENT_CALLS_PER_MINUTE,
+  agentCallsPerDay: DEFAULT_AGENT_CALLS_PER_DAY,
   premium: { ...DEFAULT_PREMIUM_LIMITS },
 };
 
@@ -303,6 +319,7 @@ export function limitsForTier(config: CrawlLimitsConfig, tier: Tier): CrawlLimit
     platformRunsPerMonth: best('platformRunsPerMonth'),
     listsPerDay: best('listsPerDay'),
     platformTailoringsPerMonth: best('platformTailoringsPerMonth'),
+    agentCallsPerDay: best('agentCallsPerDay'),
   };
 }
 

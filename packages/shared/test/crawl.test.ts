@@ -220,6 +220,18 @@ describe('jobs per company and expiry (T08c)', () => {
 });
 
 describe('tiers (#74)', () => {
+  it('an agent gets 20 calls a minute either way, and 1,000 or 3,000 a day (#241)', () => {
+    const config = crawlLimitsConfig.parse({ dailyDefault: 20, dailyMax: 50 });
+    expect(config).toMatchObject({ agentCallsPerMinute: 20, agentCallsPerDay: 1000 });
+    expect(limitsForTier(config, 'premium')).toMatchObject({
+      agentCallsPerMinute: 20,
+      agentCallsPerDay: 3000,
+    });
+    expect(() =>
+      crawlLimitsConfig.parse({ dailyDefault: 20, dailyMax: 50, agentCallsPerMinute: 0 }),
+    ).toThrow();
+  });
+
   it('a setting without them gets 10 tailorings a month, and the built-in premium values', () => {
     const config = crawlLimitsConfig.parse({ dailyDefault: 20, dailyMax: 50 });
     expect(config).toMatchObject({

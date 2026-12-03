@@ -62,7 +62,8 @@ const refusedWithin61s = async (name: string) => {
         last = await tool(name);
         return last.isError ? last : undefined;
       },
-      { timeoutMs: 61_000 + 15_000, intervalMs: 3_000 },
+      // Every 5 seconds: at most 12 calls a minute, well under the grant's 20 (#241).
+      { timeoutMs: 61_000 + 15_000, intervalMs: 5_000 },
     );
   } catch (error) {
     throw new Error(
@@ -177,6 +178,26 @@ describe('agent grants (#238, deployed, enforced)', () => {
     expect(names).toEqual(
       expect.arrayContaining(['grant.created', 'grant.scopes_changed', 'grant.revoked']),
     );
+  }, 120_000);
+
+  it('an agent that loops is held to 20 calls a minute, then told when to try again (#241)', async () => {
+    // The grant made just above (jobs:read), counted afresh. 85 calls span at most two UTC
+    // minutes (the API's throttle paces them at 2 a second), so at most 40 pass on this grant,
+    // and 80 even if another warm container still counts some against the revoked one.
+    let limited: ToolResult | undefined;
+    let passed = 0;
+    for (let i = 0; i < 85 && !limited; i += 1) {
+      const res = await tool('list_matches');
+      if (!res.isError) passed += 1;
+      else limited = res;
+    }
+    expect(limited, `${passed} calls passed and none was limited`).toBeDefined();
+    const error = limited?.structuredContent?.error as { code?: string; retryAfter?: number };
+    expect(error?.code, why(limited as ToolResult)).toBe('rate_limited');
+    expect(error?.retryAfter).toBeGreaterThanOrEqual(1);
+    expect(error?.retryAfter).toBeLessThanOrEqual(60);
+    // At least the minute's 20, less the reconnect check above if it fell in the same minute.
+    expect(passed).toBeGreaterThanOrEqual(19);
   }, 120_000);
 });
 
