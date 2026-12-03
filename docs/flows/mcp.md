@@ -71,7 +71,7 @@ sequenceDiagram
 
 ## Approving, changing and revoking a grant (#238)
 
-Only in the web app (the routes need its scope; agents get `web_only`). The consent page (#238's web part) posts the person's yes; the Assistants page lists, changes and revokes.
+Only in the web app (the routes need its scope; agents get `web_only`). An assistant refused with `consent_required` shows its link, `/connect?platform&scopes&acct`: the consent page checks the link's account against the signed-in one (`GET /me/grants`' `account`; another account is blocked, with Sign out), then posts the person's yes (or adds to a live grant with PATCH). The Assistants page lists, changes and revokes.
 
 ```mermaid
 sequenceDiagram

@@ -1092,6 +1092,29 @@ export const en = {
       title: 'ChatGPT.',
       line: 'Coming soon.',
     },
+    /** #238: the assistants the person has allowed, and what each may do. */
+    agents: {
+      title: 'Connected assistants.',
+      line: 'What each assistant may do for you. Change it, or disconnect it, at any time.',
+      none: 'No assistant is connected yet. Connect one below: the first time it needs something, it sends you a link to allow it.',
+      loading: 'Loading your assistants',
+      loadFailed: 'Your assistants didn’t load.',
+      /** "Last used Dec 3, 2026" */
+      lastUsed: 'Last used {date}',
+      /** "Disconnects if unused by Mar 3, 2027" */
+      expiresOn: 'Disconnects if unused by {date}',
+      expired: 'Disconnected after 90 days unused. Connect it again from the assistant.',
+      mayLabel: 'What {name} may do',
+      save: 'Save changes',
+      saving: 'Saving',
+      saved: 'Saved.',
+      disconnect: 'Disconnect',
+      disconnecting: 'Disconnecting',
+      disconnected: '{name} is disconnected.',
+      atLeastOne: 'Leave at least one ticked, or disconnect it.',
+      changed: 'This changed somewhere else. It now shows what is saved.',
+      failed: 'That didn’t save. Try again.',
+    },
     examples: {
       title: 'What you can ask.',
       line: 'In your own words; a few to start with.',
@@ -1107,6 +1130,55 @@ export const en = {
         'I want to use my own OpenAI key.',
       ],
     },
+  },
+  /**
+   * #238 (decision 0027): the consent page (`/connect`), where a person allows an assistant. Its
+   * link comes from JobDeputy (in the assistant's refusal), never from the assistant itself.
+   */
+  consentPage: {
+    eyebrow: 'Assistants',
+    /** "Allow Claude to use JobDeputy for you?" */
+    title: 'Allow {name} to use JobDeputy for you?',
+    /** "Signed in as ada@example.com" */
+    signedInAs: 'Signed in as {email}',
+    intro:
+      'Tick what it may do. It asks you before each change, and you can disconnect it at any time.',
+    loading: 'Loading what it asks for',
+    loadFailed: 'This didn’t load.',
+    retry: 'Try again',
+    scopesLabel: 'What {name} may do',
+    /** Beside a scope the assistant already has. */
+    already: 'Already allowed',
+    allow: 'Allow',
+    allowing: 'Allowing',
+    cancel: 'Cancel',
+    noneTicked: 'Tick at least one, or cancel.',
+    /** After allowing. */
+    doneTitle: '{name} can use JobDeputy.',
+    doneLine: 'Go back to {name} and ask again.',
+    cancelledTitle: 'Nothing was allowed.',
+    cancelledLine: 'You can close this page.',
+    manage: 'See your connected assistants',
+    /** The LLD's wording (0027): a link made for another account. Nothing is granted. */
+    wrongAccountTitle: 'This is a different account.',
+    wrongAccount:
+      'You’re signed in as a different account from the one {name} connected. Sign out, then sign in as that account.',
+    badLinkTitle: 'This link isn’t complete.',
+    badLink: 'Ask your assistant to connect again.',
+    changed: 'This changed somewhere else. Check what is allowed, then try again.',
+    failed: 'That didn’t work. Try again.',
+  },
+  /** #238: the words for each thing an assistant may do (one per scope in @jobdeputy/shared/grants). */
+  agentScopes: {
+    'profile:read': 'See your profile and search settings',
+    'jobs:read': 'See your matches and searches',
+    'search:run': 'Run new job searches',
+    'ratings:write': 'Rate jobs for you',
+    'documents:read': 'See your résumés and tailored versions',
+    'drafts:write': 'Save answer drafts',
+    'skills:write': 'Add skills to your profile',
+    'applications:read': 'See your applications',
+    'applications:write': 'Record and update your applications',
   },
   /**
    * #197: the AI model page (the round 7 prototype's ai-preview: Settings, AI & credits). #122:

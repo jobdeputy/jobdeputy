@@ -20,6 +20,15 @@ import {
   updateDocumentInput,
 } from '@jobdeputy/shared/documents';
 import { fitScore } from '@jobdeputy/shared/fit';
+import {
+  AGENT_PLATFORMS,
+  type AgentScope,
+  changeGrantInput,
+  connectGrantInput,
+  GRANT_ERRORS,
+  type GrantView,
+  isAgentPlatform,
+} from '@jobdeputy/shared/grants';
 import { githubListFromUrl } from '@jobdeputy/shared/lists';
 import { MATCH_THRESHOLD } from '@jobdeputy/shared/match-score';
 import {
@@ -70,6 +79,12 @@ const OUTCOMES = [
  * The fake's download link: the file itself, inline (the API's is a 5-minute S3 link that sends
  * it as an attachment). Nothing is fetched from anywhere.
  */
+/**
+ * #238: the account hint the fake gives every signed-in person (the API's is a hash of theirs): a
+ * consent link carrying it is theirs; any other is another account's.
+ */
+export const FAKE_ACCOUNT_HINT = 'fake-account-hint';
+
 export const FAKE_DOWNLOAD_URL = `data:application/pdf;base64,${btoa('%PDF-1.4\n%%EOF\n')}`;
 
 /** Counted across every fake, so a résumé's ID is never reused on a page (as ULIDs aren't). */
@@ -143,6 +158,11 @@ export function createFakeApi({
   /** #197: each person's own AI keys (never the key itself: its last 4), and their default. */
   const aiKeys = new Map<string, Map<string, FakeAiKey>>();
   const aiSettings = new Map<string, { defaultSource: string; version: number }>();
+  /** #238: each person's grants, by platform, as apps/api/src/grants.ts keeps them. */
+  const grants = new Map<string, Map<string, GrantView>>();
+  let grantsMade = 0;
+  // The API lists a grant's scopes sorted.
+  const sortScopes = (scopes: readonly AgentScope[]) => [...scopes].sort();
   /** Saves and checks of keys today, per person: the API's daily limit. */
   const keyChecks = new Map<string, number>();
   /**
@@ -516,6 +536,61 @@ export function createFakeApi({
           }
           return undefined as T;
         }
+      }
+      // #238: the person's grants, as apps/api/src/grants.ts answers them (no expiry here).
+      if (path === '/me/grants' && method === 'GET') {
+        return { account: FAKE_ACCOUNT_HINT, grants: [...(grants.get(me)?.values() ?? [])] } as T;
+      }
+      if (path === '/me/grants' && method === 'POST') {
+        const checked = connectGrantInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        const platform = checked.data.platform;
+        if (!isAgentPlatform(platform)) throw new ApiError('not-found', { status: 404 });
+        const mine = grants.get(me) ?? new Map<string, GrantView>();
+        grants.set(me, mine);
+        if (mine.get(platform)?.status === 'active') {
+          throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.exists });
+        }
+        const at = new Date(now());
+        const grant: GrantView = {
+          platform,
+          name: AGENT_PLATFORMS[platform].name,
+          grantId: `grant-${++grantsMade}`,
+          scopes: sortScopes(checked.data.scopes),
+          status: 'active',
+          version: 1,
+          createdAt: at.toISOString(),
+          lastUsedOn: at.toISOString().slice(0, 10),
+          expiresOn: new Date(at.getTime() + 91 * 86_400_000).toISOString().slice(0, 10),
+        };
+        mine.set(platform, grant);
+        return grant as T;
+      }
+      const grantOf = /^\/me\/grants\/([a-z]+)$/.exec(path)?.[1];
+      if (grantOf && (method === 'PATCH' || method === 'DELETE')) {
+        const live = grants.get(me)?.get(grantOf);
+        // As the API: nothing live to revoke is a 404; a change to one no longer live, a 409.
+        if (live?.status !== 'active') {
+          throw method === 'DELETE'
+            ? new ApiError('not-found', { status: 404, code: GRANT_ERRORS.notFound })
+            : new ApiError('conflict', { status: 409, code: GRANT_ERRORS.changed });
+        }
+        if (method === 'DELETE') {
+          grants.get(me)?.set(grantOf, { ...live, status: 'revoked', version: live.version + 1 });
+          return undefined as T;
+        }
+        const checked = changeGrantInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        if (checked.data.grantId !== live.grantId || checked.data.version !== live.version) {
+          throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.changed });
+        }
+        const next = {
+          ...live,
+          scopes: sortScopes(checked.data.scopes),
+          version: live.version + 1,
+        };
+        grants.get(me)?.set(grantOf, next);
+        return next as T;
       }
       // #164: a report of a problem, as apps/api/src/reports.ts takes it (5 a day).
       if (path === '/me/reports' && method === 'POST') {

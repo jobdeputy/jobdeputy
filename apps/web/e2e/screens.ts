@@ -309,6 +309,30 @@ export const SCREENS: Screen[] = [
   },
   // #122: the Connect page (the test build's example server and client ID).
   { name: 'connect', path: '/', open: 'Get started free', still: true, steps: toConnect },
+  // #238: an assistant's consent link (the account it was made for); one made for another
+  // account, blocked; and the Assistants page once one is allowed.
+  { name: 'consent', path: '/', open: 'Get started free', still: true, steps: toConsent },
+  {
+    name: 'consent-wrong-account',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: (page) => toConsent(page, 'another-account'),
+  },
+  {
+    name: 'connected-agents',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toConsent(page);
+      await page.getByRole('button', { name: 'Allow' }).click();
+      await page.getByRole('link', { name: 'See your connected assistants' }).click();
+      await page.getByRole('article', { name: 'Claude' }).waitFor();
+      // And the connect steps below it, loaded (never their loading gap).
+      await page.getByRole('region', { name: 'Claude.' }).waitFor();
+    },
+  },
   // #164: Report a problem, its sheet open over Matches (what is sent with it, shown).
   {
     name: 'report-problem',
@@ -576,6 +600,27 @@ async function toConnect(page: Page) {
     .getByRole('link', { name: 'Assistants' })
     .click();
   await page.getByRole('region', { name: 'Claude.' }).waitFor();
+  // #238: and the connected assistants, loaded (none yet), never their loading gap.
+  await page.getByText(/No assistant is connected yet/).waitFor();
+}
+
+/** The fake API's account hint for whoever is signed in (FAKE_ACCOUNT_HINT in src/lib/api/fake.ts). */
+const FAKE_ACCOUNT_HINT = 'fake-account-hint';
+
+/**
+ * The consent link an assistant's refusal carries, opened in the app (as a link would be, without
+ * reloading: the fake API's grants live in the page). `account`: the fake's own hint, or another.
+ */
+async function toConsent(page: Page, account = FAKE_ACCOUNT_HINT) {
+  await toJobs(page);
+  await page.evaluate((query) => {
+    window.history.pushState(null, '', `/connect?${query}`);
+    window.dispatchEvent(new Event('jobdeputy:navigate'));
+  }, `platform=claude&scopes=profile:read,jobs:read,applications:read&acct=${account}`);
+  await page
+    .getByRole('heading', { level: 1 })
+    .filter({ hasText: /Claude|different account/ })
+    .waitFor();
 }
 
 async function toAiModel(page: Page) {
