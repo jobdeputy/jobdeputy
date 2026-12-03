@@ -51,7 +51,8 @@ describe('the panel on a confirmation page (#54 PR D)', () => {
     ],
   ] as const)('says there is nothing to record: %o', async (application, line) => {
     render(<ConfirmPanel trusted={() => true} read={answer(application)} record={answer(null)} />);
-    expect(await screen.findByRole('status')).toHaveProperty('textContent', line);
+    // The line itself, never "Checking…" before it (the same element, its text not yet changed).
+    expect((await screen.findByText(line)).getAttribute('role')).toBe('status');
     expect(screen.queryByRole('button', { name: 'Mark as applied' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Try again' })).toBeNull();
   });
@@ -97,9 +98,9 @@ describe('the panel on a confirmation page (#54 PR D)', () => {
       .mockResolvedValueOnce(null);
     render(<ConfirmPanel trusted={() => true} read={read} record={answer(null)} />);
     // Signed out is not an error: said, not alerted.
-    expect((await screen.findByRole('status')).textContent).toMatch(
-      /Sign in from the JobDeputy button/,
-    );
+    expect(
+      (await screen.findByText(/Sign in from the JobDeputy button/)).getAttribute('role'),
+    ).toBe('status');
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Couldn’t record this application. Try again.',
