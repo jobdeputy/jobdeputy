@@ -10,6 +10,7 @@ import { accountEnvVar, isStageName, STAGES, type StageName } from '../config/st
 import { signInDomainName, WEB_SITES } from '../config/web.js';
 import { CellStack } from './cell-stack.js';
 import { KeysStack } from './keys-stack.js';
+import { TestUsersStack } from './test-users-stack.js';
 import { WebDnsStack, webZoneIdParameter } from './web-dns-stack.js';
 import { WebStack } from './web-stack.js';
 
@@ -87,6 +88,14 @@ export function buildApp(options: BuildAppOptions): App {
           env: stackEnv,
           crossRegionReferences: false,
         });
+    // #232: the shared pool PR stacks sign their tests in to (decision 0026). Dev only.
+    if (!owner && stage === 'dev') {
+      new TestUsersStack(app, `jobdeputy-${stage}-${cell}-test-users`, {
+        cell,
+        env: stackEnv,
+        crossRegionReferences: false,
+      });
+    }
     const cellStack = new CellStack(app, id, {
       stage,
       cell,
