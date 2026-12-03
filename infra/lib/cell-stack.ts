@@ -1441,7 +1441,7 @@ export class CellStack extends Stack {
           AGENT_GRANTS_TABLE_NAME: agentGrantsTable.tableName,
           // #237: which agent platform each client is (one grant per person per platform):
           // the MCP client is Claude's (0023); on dev, the tests' client acts as a test agent.
-          // Agents need a grant only once AGENT_GRANTS=enforce is set (#238).
+          // Every stack enforces (below, #242).
           AGENT_CLIENTS: agentClientsEnv,
           // #238, #242 (0027, 0023 amended): agents need a grant (the person's yes on the
           // consent page) for every tool, on every stack. Someone connected before is refused
@@ -1528,8 +1528,8 @@ export class CellStack extends Stack {
         logGroups: [mcpApi.fn.logGroup],
         queryString: new QueryString({
           filterStatements: ['message = "MCP tool call"'],
-          statsStatements: ['count(*) as calls by bin(1h), outcome'],
-          sort: '@timestamp desc',
+          statsStatements: ['count(*) as calls by bin(1h) as hour, outcome'],
+          sort: 'hour desc',
         }),
       });
       const mcpIntegration = new HttpLambdaIntegration('McpIntegration', mcpApi.fn);

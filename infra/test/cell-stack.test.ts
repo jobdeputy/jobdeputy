@@ -773,7 +773,7 @@ describe('HTTP API (T04)', () => {
       String(q.Properties.Name).endsWith('/agents-by-outcome'),
     );
     expect(query?.Properties.QueryString).toContain('message = "MCP tool call"');
-    expect(query?.Properties.QueryString).toContain('by bin(1h), outcome');
+    expect(query?.Properties.QueryString).toContain('by bin(1h) as hour, outcome');
     expect(
       Object.values(t.findResources('AWS::Logs::MetricFilter')).filter((f) =>
         JSON.stringify(f).includes('JobDeputy/Agents'),

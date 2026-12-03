@@ -121,8 +121,8 @@ export interface McpDeps {
   site?: string;
   /**
    * #237 (0027): agent grants. Every tool runs `authorize()` first (a tool with no action in
-   * MCP_TOOL_ACTIONS can't even be registered). Refusing agents without a grant waits for
-   * `enforce` (`AGENT_GRANTS=enforce`), set once people can grant one (#238's consent page).
+   * MCP_TOOL_ACTIONS can't even be registered). Agents without a grant are refused
+   * where `enforce` is set (`AGENT_GRANTS=enforce`): every stack since #242.
    */
   grants?: {
     enforce: boolean;
@@ -990,7 +990,7 @@ function defaultDeps(): McpDeps {
   const crawlsDeps = crawls.defaultDeps();
   const tailoringDeps = tailoring.defaultDeps();
   // #237: the grant check, wherever the stack names the grants table (the cache lives with the
-  // container). Refusing agents waits for AGENT_GRANTS=enforce (#238).
+  // container). Every stack sets AGENT_GRANTS=enforce (#242).
   const { AGENT_GRANTS_TABLE_NAME, AGENT_CLIENTS, AGENT_GRANTS, SITE_URL, USAGE_TABLE_NAME } =
     process.env;
   const clients = agentClients(AGENT_CLIENTS);
