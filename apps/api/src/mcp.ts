@@ -27,6 +27,7 @@ import {
   type NewAnswersResult,
   problem,
   QUESTION_MAX,
+  questionKey,
   SKILL_MAX,
   setRequestKeys,
   type Tier,
@@ -196,10 +197,6 @@ export interface McpDeps {
     agent?: AgentWrite,
   ) => Promise<HttpResponse>;
   /**
-   * #273: an assistant's own ratings of the person's jobs (`saveAgentRatings`): each on its
-   * job, the grant's day count and the audit entry with its guard, in one transaction.
-   */
-  /**
    * #273: answers to the person's own questions, added as the extension's "Save N new answers"
    * adds them (`addAnswers`: never changing one already saved), counted per grant.
    */
@@ -209,6 +206,10 @@ export interface McpDeps {
     requestId: string,
     agent: AgentWrite,
   ) => Promise<HttpResponse>;
+  /**
+   * #273: an assistant's own ratings of the person's jobs (`saveAgentRatings`): each on its
+   * job, the grant's day count and the audit entry with its guard, in one transaction.
+   */
   saveRatings?: (
     userId: string,
     ratings: { jobId: string; score: number; reasons: string[] }[],
@@ -1094,7 +1095,7 @@ function toolsFor(
       'save_drafts',
       {
         title: 'Save answers to application questions',
-        description: `Saves answers to questions application forms ask (beyond the profile, such as "Why do you want to work here?"), after the person reads and approves each one: JobDeputy's extension then fills them in on forms. Up to 10 at a time, each a question and the answer in the person's words. A question already saved keeps its saved answer (it is listed as skipped, never changed here); the person edits saved answers in the app. Each connection may save up to ${AGENT_DRAFTS_PER_DAY} answers a day (some apps fewer); past that the call answers limit_reached and nothing is saved.`,
+        description: `Saves answers to questions application forms ask (beyond the profile, such as "Why do you want to work here?"), after the person reads and approves each one: JobDeputy's extension then fills them in on forms. Up to 10 at a time, each question once, each a question and the answer in the person's words. A question already saved keeps its saved answer (listed as skipped, never changed here); the person edits saved answers in the app. The answer lists which were saved, skipped, full (the person's saved answers are at their limit) and invalid (one JobDeputy can't keep, such as no words to match on). Each connection may save up to ${AGENT_DRAFTS_PER_DAY} answers a day (some apps fewer); a call that would go past that saves none of its answers and answers limit_reached, so send fewer.`,
         inputSchema: {
           answers: z
             .array(
@@ -1104,9 +1105,15 @@ function toolsFor(
               }),
             )
             .min(1)
-            .max(10),
+            .max(10)
+            // Each question once (as saves match them), so the answer can say which were saved.
+            .refine(
+              (list) => new Set(list.map((a) => questionKey(a.question))).size === list.length,
+              { message: 'Each question at most once' },
+            ),
         },
-        // Not idempotent in what it counts; the same answers again are skipped, never doubled.
+        // The same answers again are skipped and count nothing, but a call can save more after
+        // the person deletes one in the app: not promised idempotent, to be safe.
         annotations: {
           readOnlyHint: false,
           destructiveHint: false,

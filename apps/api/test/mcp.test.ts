@@ -1217,11 +1217,16 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       expect(body.result.isError).toBe(true);
     });
 
-    it('refuses more than 10, an empty answer or one too long, saving nothing', async () => {
+    it('refuses more than 10, an empty answer, one too long or a question twice, saving nothing', async () => {
       for (const answers of [
         Array.from({ length: 11 }, (_, i) => ({ question: `Q${i}?`, answer: 'A' })),
         [{ question: 'Why us?', answer: '  ' }],
         [{ question: 'Why us?', answer: 'x'.repeat(1001) }],
+        // The same question twice (as saves match them): the answer couldn't say which went in.
+        [
+          { question: 'Why us?', answer: 'A' },
+          { question: 'why us', answer: 'B' },
+        ],
       ]) {
         const { d } = gated(allowed);
         const { body } = await rpc(d, 'tools/call', {

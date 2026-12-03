@@ -4,6 +4,7 @@ import {
   AgentDayLimitError,
   addAgentAnswers,
   agentCountSk,
+  agentDayCount,
   GrantGuardError,
   type GrantGuardItem,
   type Questions,
@@ -130,6 +131,29 @@ describe('addAgentAnswers (#273)', () => {
   it('a grant changed meanwhile fails its guard', async () => {
     const { c } = client(cancelled('None', 'None', 'None', 'ConditionalCheckFailed'));
     await expect(addAgentAnswers(c, TABLES, input(saved))).rejects.toBeInstanceOf(GrantGuardError);
+  });
+
+  it('counts within the day’s limit, kept 7 days, for each kind', () => {
+    for (const [kind, type] of [
+      ['drafts', 'agent_drafts'],
+      ['ratings', 'agent_ratings'],
+    ] as const) {
+      expect(agentDayCount('usage', 'u1', 'G1', kind, 3, 30, AT)).toEqual({
+        Update: {
+          TableName: 'usage',
+          Key: { userId: 'u1', sk: agentCountSk('G1', kind, AT) },
+          UpdateExpression: `ADD ${kind} :n SET #type = :type, #ttl = if_not_exists(#ttl, :ttl)`,
+          ConditionExpression: `attribute_not_exists(${kind}) OR ${kind} <= :room`,
+          ExpressionAttributeNames: { '#type': 'type', '#ttl': 'ttl' },
+          ExpressionAttributeValues: {
+            ':n': 3,
+            ':room': 27,
+            ':type': type,
+            ':ttl': AT.getTime() / 1000 + 7 * 24 * 3600,
+          },
+        },
+      });
+    }
   });
 
   it('counts each kind on its own item, never the call counters’ DAY item', () => {

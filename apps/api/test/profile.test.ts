@@ -2,7 +2,7 @@ import { RoleLimitError, VersionConflictError } from '@jobdeputy/db';
 import { DECLINED_VOLUNTARY } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { addSkill, type ProfileDeps, route } from '../src/profile.js';
+import { addSkill, agentDraftsPerDay, type ProfileDeps, route } from '../src/profile.js';
 import { addAnswers } from '../src/questions.js';
 import type { VoluntaryView } from '../src/voluntary.js';
 
@@ -1168,6 +1168,23 @@ describe('addAnswers by an assistant (save_drafts, #273)', () => {
     expect(JSON.parse(res.body)).toMatchObject({ skipped: ['notice period'] });
   });
 
+  it('names another app in the audit, else "an assistant"', async () => {
+    for (const [platform, by] of [
+      ['generic', 'Other MCP apps'],
+      ['somewhere', 'an assistant'],
+    ]) {
+      const { d, all } = agentDeps();
+      await addAnswers('user-a', ANSWERS, all, 'req', { ...agent, platform } as never);
+      expect(d.audit.mock.calls[0]?.[2]).toBe(`1 answer saved by ${by}`);
+    }
+  });
+
+  it('gives a generic or unknown app its share of the day’s answers', () => {
+    expect(agentDraftsPerDay('claude')).toBe(30);
+    expect(agentDraftsPerDay('generic')).toBe(15);
+    expect(agentDraftsPerDay('somewhere')).toBe(15);
+  });
+
   it('writes nothing and counts nothing when every question is already saved', async () => {
     const { addForAgent, all } = agentDeps();
     const res = await addAnswers(
@@ -1185,7 +1202,8 @@ describe('addAnswers by an assistant (save_drafts, #273)', () => {
     const { d, addForAgent, all } = agentDeps();
     d.isBeingDeleted.mockResolvedValue(true);
     const res = await addAnswers('user-a', ANSWERS, all, 'req', agent as never);
-    expect(res.statusCode).toBeGreaterThanOrEqual(400);
+    expect(res.statusCode).toBe(410);
+    expect(JSON.parse(res.body)).toMatchObject({ code: 'account-deleted' });
     expect(addForAgent).not.toHaveBeenCalled();
   });
 

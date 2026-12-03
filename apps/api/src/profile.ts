@@ -72,6 +72,11 @@ export interface ProfileDeps {
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
+/** #273: answers a grant may save a day (save_drafts): a generic or unknown app, its share. */
+export function agentDraftsPerDay(platform: string): number {
+  return platformShare(AGENT_DRAFTS_PER_DAY, isAgentPlatform(platform) ? platform : 'generic');
+}
+
 export function defaultDeps(): ProfileDeps {
   const {
     USERS_TABLE_NAME,
@@ -116,10 +121,7 @@ export function defaultDeps(): ProfileDeps {
           current,
           entries,
           added,
-          perDay: platformShare(
-            AGENT_DRAFTS_PER_DAY,
-            isAgentPlatform(agent.platform) ? agent.platform : 'generic',
-          ),
+          perDay: agentDraftsPerDay(agent.platform),
           audit,
           guard: agent.guard,
         },
