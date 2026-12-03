@@ -19,7 +19,8 @@ set -euo pipefail
 
 : "${GH_TOKEN:?}" "${REPO:?}" "${HOLDER:?}"
 REF=tags/integration-lock
-WAIT=$((${LOCK_WAIT_MINUTES:-70} * 60))
+# Longer than STALE, so a waiter can always take over an abandoned lock.
+WAIT=$((${LOCK_WAIT_MINUTES:-80} * 60))
 # Longer than the Integration job's timeout (45 minutes) plus CHECK_AGE.
 STALE=$((${LOCK_STALE_MINUTES:-75} * 60))
 # How old the lock may be when Integration starts (the wait for a runner).
@@ -81,9 +82,19 @@ create() {
 }
 
 # Deletes the lock if it still says exactly this, so a run that took it a moment ago keeps it.
+# Gone already (404, 422) counts as done; any other failure (a read-only token) stops the job.
 delete_if() {
+  local err
   if [ "$(holder_message)" = "$1" ]; then
-    gh api -X DELETE "repos/$REPO/git/refs/$REF" >/dev/null 2>&1 || true
+    err=$(mktemp)
+    if ! gh api -X DELETE "repos/$REPO/git/refs/$REF" >/dev/null 2>"$err" &&
+      ! grep -qE 'HTTP (404|422)' "$err"; then
+      cat "$err" >&2
+      rm -f "$err"
+      echo "::error::Could not delete the Integration lock." >&2
+      exit 1
+    fi
+    rm -f "$err"
   fi
 }
 
@@ -97,7 +108,8 @@ take() {
         echo "Took the Integration lock ($HOLDER)."
         return 0
       fi
-      continue # another run took it first: read who
+      sleep 2 # another run took it first: read who
+      continue
     fi
     age=$(age_of "$message")
     case "$message" in
@@ -105,12 +117,14 @@ take() {
         # Left by an earlier attempt of this run: take it afresh, so its age is from now.
         echo "Taking back this run's own lock from an earlier attempt."
         delete_if "$message"
+        sleep 5
         continue
         ;;
     esac
     if [ -n "$age" ] && [ "$age" -gt "$STALE" ]; then
       echo "::warning::Taking over an abandoned Integration lock ($message, ${age}s old)."
       delete_if "$message"
+      sleep 5
       continue
     fi
     if [ $(($(now) - start)) -gt "$WAIT" ]; then
