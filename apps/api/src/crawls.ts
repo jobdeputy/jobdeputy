@@ -432,7 +432,9 @@ export async function startCrawl(
   }
   const aiSource = await resolveAiSource(userId, input.aiSource, deps, requestId);
   if (typeof aiSource === 'object') return aiSource;
-  return submit(userId, input.url, aiSource, client, deps, requestId, agent);
+  return submit(userId, input.url, aiSource, client, deps, requestId, agent, {
+    aiChosen: input.aiSource !== undefined,
+  });
 }
 
 async function submit(
@@ -443,6 +445,7 @@ async function submit(
   deps: CrawlsDeps,
   requestId: string,
   agent?: AgentWrite,
+  options: { aiChosen?: boolean } = {},
 ) {
   const checked = parseCrawlUrl(rawUrl);
   if (!checked.ok) {
@@ -461,6 +464,16 @@ async function submit(
   // #275: a paused platform starts no search (a running one is still read in Searches).
   const paused = costPausedProblem(config, requestId);
   if (paused) return paused;
+  // #275: low-cost mode leaves no free platform AI runs; a search that only defaulted to the
+  // platform model still runs, keyword matching only (asked for by name, it is refused as usual).
+  if (
+    aiSource === 'platform' &&
+    !options.aiChosen &&
+    config.costMode !== 'normal' &&
+    (config.platformRunsPerWeek === 0 || config.platformRunsPerMonth === 0)
+  ) {
+    aiSource = 'none';
+  }
   // #50: the admin turned list runs off (not a daily limit: no reset brings them back). A list
   // already in progress is still returned, as for any page. 409, not 403: the web app reads a
   // 403 as a closed account.

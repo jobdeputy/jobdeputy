@@ -45,7 +45,7 @@ The setting's `costMode` says how much the platform may spend, for everyone (pre
 | Mode | What changes |
 |---|---|
 | `normal` (default, also when the field is missing) | Nothing. |
-| `low-cost` | Each costly limit becomes the lower of its value and the `lowCost` block's (built in: `dailyDefault` 3, `dailyMax` 5, `platformRunsPerWeek` 0, `platformRunsPerMonth` 0, `listsPerDay` 0, `platformTailoringsPerMonth` 1, `relevanceMaxJobs` 20, `agentCallsPerDay` 300). Never raises a limit. Past a limit, the usual 429s; agents get `limited` or `limit_reached`. |
+| `low-cost` | A search that only defaulted to the platform model runs with keyword matching (no free AI runs are left). Each costly limit becomes the lower of its value and the `lowCost` block's (built in: `dailyDefault` 3, `dailyMax` 5, `platformRunsPerWeek` 0, `platformRunsPerMonth` 0, `listsPerDay` 0, `platformTailoringsPerMonth` 1, `relevanceMaxJobs` 20, `agentCallsPerDay` 300). Never raises a limit. Past a limit, the usual 429s; agents get `limited` or `limit_reached`. |
 | `paused` | As low-cost, and no new search, tailored résumé, cover letter or answer drafts starts: 429 `cost-paused` (`Retry-After` 3600); agents get `limited` (reason `cost-paused`). Reads, saves and stage changes still work; work already queued finishes. |
 
 Set it with the script (keeps every other field, prints the mode before and after):
@@ -55,7 +55,7 @@ scripts/cost-mode.sh jobdeputy-dev-iad low-cost --profile jobdeputy-dev-iad
 scripts/cost-mode.sh jobdeputy-dev-iad normal --profile jobdeputy-dev-iad
 ```
 
-A mistake elsewhere in the setting falls back to the defaults but keeps a valid `costMode`, so a typo never lifts a pause. A failed read of the setting (throttling) uses the built-in defaults, mode `normal`, for that one request only (it isn't cached). The `lowCost` values can be changed in the setting like any other (each within the same bounds as its normal field). When to switch: the budget alerts in [alarms.md](alarms.md).
+A mistake elsewhere in the setting falls back to the defaults but keeps a valid `costMode`, so a typo never lifts a pause. A failed read of the setting (throttling) uses the last setting read, its mode included; only before any read has worked does it use the built-in defaults (mode `normal`), for that one request. The `lowCost` values can be changed in the setting like any other (each within the same bounds as its normal field). When to switch: the budget alerts in [alarms.md](alarms.md).
 
 ## Premium tier (#74)
 

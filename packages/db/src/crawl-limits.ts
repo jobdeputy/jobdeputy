@@ -31,10 +31,12 @@ export function cachedCrawlLimits(
     try {
       raw = await read();
     } catch (error) {
-      logger.error('Could not read the crawl limits; using the defaults', {
+      logger.error('Could not read the crawl limits; using the last ones read, else the defaults', {
         error: error as Error,
       });
-      return DEFAULT_CRAWL_LIMITS;
+      // #275: the last setting read (its cost mode included), so a failed read never lifts a
+      // pause; the defaults only before any read has worked. Not cached: the next call tries again.
+      return cached?.value ?? DEFAULT_CRAWL_LIMITS;
     }
     let value = DEFAULT_CRAWL_LIMITS;
     try {

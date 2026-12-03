@@ -169,6 +169,18 @@ describe('cost modes (#275)', () => {
     );
   });
 
+  it('keeps the last setting read (its pause included) when a later read fails', async () => {
+    let now = 0;
+    const read = vi
+      .fn<() => Promise<string | undefined>>()
+      .mockResolvedValueOnce(JSON.stringify({ dailyDefault: 20, dailyMax: 50, costMode: 'paused' }))
+      .mockRejectedValueOnce(new Error('throttled'));
+    const limits = cachedCrawlLimits(read, () => now);
+    expect((await limits()).costMode).toBe('paused');
+    now += LIMITS_CACHE_MS;
+    expect((await limits()).costMode).toBe('paused');
+  });
+
   it('never raises a limit the admin set below the low-cost one', async () => {
     const limits = await read({ dailyDefault: 1, dailyMax: 2, costMode: 'low-cost' });
     expect(limits).toMatchObject({ dailyDefault: 1, dailyMax: 2 });
