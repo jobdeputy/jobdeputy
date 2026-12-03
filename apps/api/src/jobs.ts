@@ -175,6 +175,17 @@ export function jobSummary(j: JobSummaryItem) {
           },
         }
       : {}),
+    // #273: the person's assistant's own rating, apart from the app's score.
+    ...(j.agentRating
+      ? {
+          agentRating: {
+            score: j.agentRating.score,
+            reasons: j.agentRating.reasons,
+            platform: j.agentRating.platform,
+            ratedAt: j.agentRating.ratedAt,
+          },
+        }
+      : {}),
     // #51 PR C: the tailored résumé's score and the base one's, when made by today's score code
     // (scores from other code are never compared, MATCH_SCORE_VERSION).
     ...(match

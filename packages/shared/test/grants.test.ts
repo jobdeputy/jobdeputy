@@ -5,6 +5,7 @@ import {
   agentClients,
   MCP_TOOL_ACTIONS,
   platformLimits,
+  platformShare,
   ROUTE_ACTIONS,
   SCOPE_LABELS,
 } from '../src/grants.js';
@@ -46,6 +47,10 @@ describe('agent grants: the catalogue (#237)', () => {
 describe('agent platforms (#243, #246)', () => {
   it('gives any other MCP app one shared platform: half the limits, never auto-apply', () => {
     expect(AGENT_PLATFORMS.generic).toMatchObject({ local: true, limitShare: 0.5 });
+    // #273: a per-grant count's share: half for other MCP apps, never below 1.
+    expect(platformShare(500, 'claude')).toBe(500);
+    expect(platformShare(500, 'generic')).toBe(250);
+    expect(platformShare(1, 'generic')).toBe(1);
     expect(platformLimits({ perMinute: 20, perDay: 1000 }, 'generic')).toEqual({
       perMinute: 10,
       perDay: 500,
