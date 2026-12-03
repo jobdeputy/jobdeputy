@@ -56,7 +56,7 @@ export interface ProfileDeps {
   applicants: Pick<ApplicantRepository, 'get' | 'save'>;
   /** #119: the person's own answers to other questions (`QUESTIONS`). */
   questions: Pick<QuestionsRepository, 'get' | 'save'>;
-  /** #273: an assistant's new answers (save_drafts), with its grant's guard and day count. */
+  /** #273: an assistant's new answers (save_answers), with its grant's guard and day count. */
   addForAgent?: NonNullable<QuestionsDeps['addForAgent']>;
   now: () => Date;
   /** #53: the voluntary self-identification answers (`VOLUNTARY`, KMS-encrypted). */
@@ -72,7 +72,7 @@ export interface ProfileDeps {
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
-/** #273: answers a grant may save a day (save_drafts): a generic or unknown app, its share. */
+/** #273: answers a grant may save a day (save_answers): a generic or unknown app, its share. */
 export function agentDraftsPerDay(platform: string): number {
   return platformShare(AGENT_DRAFTS_PER_DAY, isAgentPlatform(platform) ? platform : 'generic');
 }

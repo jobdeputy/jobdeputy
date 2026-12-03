@@ -1121,7 +1121,7 @@ describe('POST /me/profile/fill-ins (#118)', () => {
   });
 });
 
-describe('addAnswers by an assistant (save_drafts, #273)', () => {
+describe('addAnswers by an assistant (save_answers, #273)', () => {
   const agent = {
     guard: { ConditionCheck: { TableName: 'G' } },
     platform: 'claude',

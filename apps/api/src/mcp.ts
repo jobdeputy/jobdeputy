@@ -200,7 +200,7 @@ export interface McpDeps {
    * #273: answers to the person's own questions, added as the extension's "Save N new answers"
    * adds them (`addAnswers`: never changing one already saved), counted per grant.
    */
-  saveDrafts?: (
+  saveAnswers?: (
     userId: string,
     answers: { question: string; answer: string }[],
     requestId: string,
@@ -1089,10 +1089,10 @@ function toolsFor(
       },
     );
   }
-  if (deps.saveDrafts) {
-    const saveDrafts = deps.saveDrafts;
+  if (deps.saveAnswers) {
+    const saveAnswers = deps.saveAnswers;
     register(
-      'save_drafts',
+      'save_answers',
       {
         title: 'Save answers to application questions',
         description: `Saves answers to questions application forms ask (beyond the profile, such as "Why do you want to work here?"), after the person reads and approves each one: JobDeputy's extension then fills them in on forms. Up to 10 at a time, each question once, each a question and the answer in the person's words. A question already saved keeps its saved answer (listed as skipped, never changed here); the person edits saved answers in the app. The answer lists which were saved, skipped, full (the person's saved answers are at their limit) and invalid (one JobDeputy can't keep, such as no words to match on). Each connection may save up to ${AGENT_DRAFTS_PER_DAY} answers a day (some apps fewer); a call that would go past that saves none of its answers and answers limit_reached, so send fewer.`,
@@ -1124,13 +1124,13 @@ function toolsFor(
       async ({ answers }) => {
         const caller = callerFromEvent(apiEvent('POST /me/questions/answers', asMcp, requestId));
         if (!caller) {
-          return answer('save_drafts', 'save_drafts', async () =>
+          return answer('save_answers', 'save_answers', async () =>
             problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
           );
         }
         return answer(
-          'save_drafts',
-          'save_drafts',
+          'save_answers',
+          'save_answers',
           async (agent) => {
             // Counted per grant: none without one.
             if (!agent) {
@@ -1140,7 +1140,7 @@ function toolsFor(
                 requestId,
               });
             }
-            const res = await saveDrafts(caller.userId, answers, requestId, agent);
+            const res = await saveAnswers(caller.userId, answers, requestId, agent);
             if (res.statusCode !== 200) return res;
             // What happened to the answers sent, never the person's other saved answers.
             const { skipped, full, invalid } = JSON.parse(res.body) as NewAnswersResult;
@@ -1432,7 +1432,7 @@ function defaultDeps(): McpDeps {
     jobs: (event) => jobs.route(event, jobsDeps),
     addSkill: (userId, skill, requestId, agent) =>
       profile.addSkill(userId, skill, profileDeps, requestId, agent),
-    saveDrafts: (userId, answers, requestId, agent) =>
+    saveAnswers: (userId, answers, requestId, agent) =>
       addAnswers(userId, { answers }, profileDeps, requestId, agent),
     // #273: an assistant's ratings, in the person's jobs, counted per grant.
     ...(JOBS_TABLE_NAME && USAGE_TABLE_NAME && AUDIT_TABLE_NAME

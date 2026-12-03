@@ -87,7 +87,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_matches',
       'list_resumes',
       'list_tailorings',
-      'save_drafts',
+      'save_answers',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -143,13 +143,13 @@ describe('the MCP server (#122, deployed)', () => {
       lastName: 'Lovelace',
       skills: ['Go', 'Rust'],
     });
-    // #273 save_drafts: answers to Alice's own questions, on the deployed grants. Her first
+    // #273 save_answers: answers to Alice's own questions, on the deployed grants. Her first
     // creates the item (an update on condition there is none), the day counted, the guard
     // checked; the same question again keeps the saved answer. Only she sees them.
     const draft = async (answerText: string) =>
       (
         await mcp(alice.accessToken, 'tools/call', {
-          name: 'save_drafts',
+          name: 'save_answers',
           arguments: { answers: [{ question: 'Why this team?', answer: answerText }] },
         })
       ).body.result;

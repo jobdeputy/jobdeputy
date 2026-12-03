@@ -29,7 +29,7 @@ export interface QuestionsDeps {
   questions: Pick<QuestionsRepository, 'get' | 'save'>;
   audit: UserAudit;
   now: () => Date;
-  /** #273: an assistant's add (save_drafts): `entries` alone, its grant's day count and guard. */
+  /** #273: an assistant's add (save_answers): `entries` alone, its grant's day count and guard. */
   addForAgent?: (write: AgentAnswersWrite) => Promise<Questions>;
   /** #273: an agent's add is refused while the account is being deleted (it skips the route). */
   isBeingDeleted?: (userId: string) => Promise<boolean>;
@@ -113,7 +113,7 @@ export async function saveQuestions(
 /**
  * `POST /me/questions/answers`: adds the questions not saved yet (matched by `questionKey`),
  * never changing one that is; past `MAX_QUESTIONS`, the rest are said as `full`. At the version
- * read, tried again over a save made meanwhile. #273: also an assistant's add (save_drafts),
+ * read, tried again over a save made meanwhile. #273: also an assistant's add (save_answers),
  * through `addForAgent`, the audit naming it.
  */
 export async function addAnswers(

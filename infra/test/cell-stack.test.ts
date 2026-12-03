@@ -565,7 +565,7 @@ describe('least privilege (T04)', () => {
       'Usage',
       'Users',
     ]);
-    // #273 save_skills and save_drafts: users only as an update of a profile's skills or the
+    // #273 save_skills and save_answers: users only as an update of a profile's skills or the
     // questions' entries, never a put or a delete
     // (a put could replace any item, self-ID's or the deletion marker included).
     const userWrites = writes.filter((st) => JSON.stringify(st.Resource).includes('UsersTable'));

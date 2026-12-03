@@ -24,7 +24,7 @@ export interface AddAgentAnswers {
 }
 
 /**
- * #273 (save_drafts): an assistant's new answers in the person's questions (`users` →
+ * #273 (save_answers): an assistant's new answers in the person's questions (`users` →
  * `QUESTIONS`), in one transaction: `entries` alone at the version read (an update, never a put:
  * the first save creates the item, on condition there is none), the grant's day count
  * (`drafts`), the audit entry, and the grant's guard last. A save made meanwhile is

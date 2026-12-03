@@ -1505,7 +1505,7 @@ export class CellStack extends Stack {
       jobsTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       auditTable.grant(mcpApi.fn, 'dynamodb:PutItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:PutItem');
-      // save_skills and save_drafts (#273): an update of a profile's `skills`, conditioned on
+      // save_skills and save_answers (#273): an update of a profile's `skills`, conditioned on
       // `type` being `profile` (ProfileRepository.setSkills), or of the questions' `entries`,
       // conditioned on `type` being `questions` or on there being no item yet (addAgentAnswers:
       // the first save sets `type`, `createdAt` and `schemaVersion`). Never a put or a delete: no
