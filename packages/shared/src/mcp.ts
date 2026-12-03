@@ -36,9 +36,11 @@ export const CLAUDE_CODE_CALLBACK_URLS: readonly string[] = [
 
 /**
  * #246: the shared client for any other MCP app, back to where the popular ones return by default
- * (checked Dec 2026). Matched as Cognito matches all of them, port included (see
- * MCP_CALLBACK_PORT), so an app on another port, or a random one (Codex CLI), can't use it; nor can
- * Zed (no client ID field) or self-hosted apps.
+ * (checked Dec 2026), matched exactly as Cognito matches all of them (see MCP_CALLBACK_PORT).
+ * vscode.dev's redirect page forwards a code to any local port, so any program on the machine can
+ * use this client through it: the same local trust as every local app (never auto-apply; PKCE
+ * keeps a code useless to anyone who didn't start the sign-in). Zed (no client ID field) and
+ * self-hosted apps can't use it.
  */
 export const GENERIC_MCP_CALLBACK_URLS: readonly string[] = [
   // Cursor (desktop, older desktop, web).
