@@ -234,6 +234,16 @@ describe('Popup (#54)', () => {
   });
 });
 
+/** A button found once it can be clicked (a disabled one ignores the click). */
+async function enabled(
+  scope: Pick<typeof screen, 'findByRole'>,
+  name: string,
+): Promise<HTMLButtonElement> {
+  const button = (await scope.findByRole('button', { name })) as HTMLButtonElement;
+  await waitFor(() => expect(button.disabled).toBe(false));
+  return button;
+}
+
 describe('Popup: where the deputy fills in (#54, decision 0020)', () => {
   const signedIn: Status = { state: 'signed-in', email: 'sam@example.com', signingIn: false };
 
@@ -250,7 +260,8 @@ describe('Popup: where the deputy fills in (#54, decision 0020)', () => {
     render(<Popup version="0.1.0" send={send} sites={sites} />);
     const list = within(await screen.findByRole('region', { name: 'Where your deputy fills in' }));
     expect(list.getByText('Greenhouse')).toBeTruthy();
-    const turnOn = await list.findByRole('button', { name: 'Turn on Lever' });
+    // Each switch is disabled until Chrome says whether its site is on (#144: wait for that).
+    const turnOn = await enabled(list, 'Turn on Lever');
     // Ashby is on already: no button for it.
     expect(list.queryByRole('button', { name: 'Turn on Ashby' })).toBeNull();
     fireEvent.click(turnOn);
@@ -262,7 +273,7 @@ describe('Popup: where the deputy fills in (#54, decision 0020)', () => {
     const { send } = worker({ status: signedIn, readiness: ready });
     const sites = { isOn: async () => false, turnOn: async () => false };
     render(<Popup version="0.1.0" send={send} sites={sites} />);
-    fireEvent.click(await screen.findByRole('button', { name: 'Turn on Ashby' }));
+    fireEvent.click(await enabled(screen, 'Turn on Ashby'));
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Not turned on: Chrome wasn’t allowed to reach Ashby.',
     );
