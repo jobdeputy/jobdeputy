@@ -385,10 +385,9 @@ describe('tailored résumés (deployed)', () => {
     });
     expect(stale.status).toBe(409);
 
-    // #122: the same company's résumé asked for from an assistant (start_tailoring; this test's
-    // own time limit is raised for it), with the
-    // person's own key as their default: its status read with the MCP server's own grant, the
-    // version put with its writes, and made as any version is.
+    // #238 (0027): an assistant never starts AI work (start_tailoring is people-only, whatever
+    // it was granted): refused, nothing made. The person's own default (their key) is used
+    // when they ask in the app; the assistant then reads the version back.
     const current = await callApi(api, 'GET', 'me/ai-settings', token);
     ok(
       await callApi(api, 'PUT', 'me/ai-settings', token, {
@@ -397,36 +396,46 @@ describe('tailored résumés (deployed)', () => {
       }),
       200,
     );
+    ok(
+      await callApi(api, 'POST', 'me/grants', token, {
+        platform: 'test',
+        scopes: ['documents:read'],
+      }),
+      201,
+    );
     const fromAssistant = (
       await callMcp(api, token, 'tools/call', {
         name: 'start_tailoring',
         arguments: { companyKey: company.companyKey },
       })
     ).body.result;
-    expect(fromAssistant.isError, fromAssistant.content?.[0]?.text).toBeFalsy();
-    const viaMcp = JSON.parse(fromAssistant.content[0].text).tailoring;
-    expect(viaMcp).toMatchObject({
-      status: 'queued',
-      aiSource: 'stub',
-      baseDocumentId: baseId,
+    expect(fromAssistant.isError).toBe(true);
+    expect(fromAssistant.structuredContent?.error).toEqual({ code: 'web_only' });
+    const inApp = await callApi(api, 'POST', 'me/tailorings', token, {
+      companyKey: company.companyKey,
     });
-    const madeViaMcp = await waitFor(
+    ok(inApp, 202);
+    const viaApp = inApp.body.tailoring;
+    // No model named: the person's default, their own key.
+    expect(viaApp).toMatchObject({ status: 'queued', aiSource: 'stub', baseDocumentId: baseId });
+    const madeInApp = await waitFor(
       async () => {
-        const res = await callApi(api, 'GET', `me/tailorings/${viaMcp.documentId}`, token);
+        const res = await callApi(api, 'GET', `me/tailorings/${viaApp.documentId}`, token);
         return res.body.status === 'ready' || res.body.status === 'failed' ? res.body : undefined;
       },
       { timeoutMs: 240_000, intervalMs: 3_000 },
     );
-    expect(madeViaMcp.status).toBe('ready');
-    // And read back from the assistant (get_tailoring, list_tailorings): the version with its
-    // résumé, and a download link signed with the MCP server's own grant that works.
+    expect(madeInApp.status).toBe('ready');
+    // Read back from the assistant (get_tailoring, list_tailorings, with documents:read): the
+    // version with its résumé, and a download link signed with the MCP server's own grant that
+    // works.
     const tool = async (name: string, args: Record<string, string>) => {
       const result = (await callMcp(api, token, 'tools/call', { name, arguments: args })).body
         .result;
       expect(result.isError, `${name}: ${result.content?.[0]?.text}`).toBeFalsy();
       return JSON.parse(result.content[0].text);
     };
-    const seen = await tool('get_tailoring', { documentId: viaMcp.documentId });
+    const seen = await tool('get_tailoring', { documentId: viaApp.documentId });
     expect(seen).toMatchObject({ status: 'ready', resume: { contact: { name: 'Sam Example' } } });
     const download = await fetch(seen.downloads.pdf);
     expect(download.status, await download.clone().text()).toBe(200);
@@ -434,14 +443,7 @@ describe('tailored résumés (deployed)', () => {
     expect(new TextDecoder().decode(fromLink.slice(0, 5))).toBe('%PDF-');
     const versions = await tool('list_tailorings', { companyKey: company.companyKey });
     expect(versions.tailorings.map((t: { documentId: string }) => t.documentId)).toContain(
-      viaMcp.documentId,
+      viaApp.documentId,
     );
-    const history = await callApi(api, 'GET', 'me/audit?limit=50', token);
-    expect(
-      history.body.entries.find(
-        (e: { name: string; entity: { id: string } }) =>
-          e.name === 'tailoring.requested' && e.entity.id === viaMcp.documentId,
-      )?.detail,
-    ).toEqual({ client: 'mcp' });
   }, 900_000);
 });

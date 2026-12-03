@@ -271,6 +271,8 @@ describe('GrantRepository (#236)', () => {
     });
     expect(await repo.list(USER)).toEqual([{ sk: 'GRANT#claude' }]);
     const query = send.mock.calls[1]?.[0] as QueryCommand;
+    // #238: consistently, so the pages show a change at once.
+    expect(query.input.ConsistentRead).toBe(true);
     expect(query.input.ExpressionAttributeValues).toEqual({
       ':u': USER,
       ':p': 'GRANT#',
