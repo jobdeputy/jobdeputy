@@ -50,9 +50,15 @@ export function isPageAt(page: AppPage, path: string): boolean {
   return (page.paths as readonly string[]).includes(withoutJob(path));
 }
 
+/**
+ * #238: the consent page (`/connect`): an app page with no place in the nav. An assistant's
+ * refusal links there, so a sign-in lands back on it.
+ */
+export const CONSENT_PAGE_PATH = '/connect';
+
 /** #180: whether `path` is one of the app's pages (not the landing's `/`): a sign-in may land there. */
 export function isAppPage(path: string): boolean {
-  return PAGES.some((page) => isPageAt(page, path));
+  return path === CONSENT_PAGE_PATH || PAGES.some((page) => isPageAt(page, path));
 }
 
 /** The page at this path; Matches at an address that is no page. */

@@ -82,7 +82,7 @@ export const READ_LIMIT_MS = 20_000;
  */
 export const DEFAULT_RETRY_AFTER_SECONDS = 5;
 
-export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'DELETE';
+export type ApiMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE';
 
 /** A presigned form to send one file to (the API's answer to `POST /me/documents`). */
 export interface UploadForm {

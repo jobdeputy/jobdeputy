@@ -1,0 +1,231 @@
+import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { isAppPage } from '../src/components/app-shell.tsx';
+import type { ApiClient } from '../src/lib/api/client.ts';
+import { createFakeApi, FAKE_ACCOUNT_HINT } from '../src/lib/api/fake.ts';
+import type { Grants } from '../src/lib/api/grants.ts';
+import { readConsentAsk } from '../src/lib/api/grants.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { renderApp } from './render-app.tsx';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  sessionStorage.clear();
+  window.history.replaceState(null, '', '/');
+});
+
+const EMAIL = 'ada@example.com';
+
+async function setUp({ profile = true }: { profile?: boolean } = {}) {
+  const auth = createFakeAuth({ delay: 0, signedInAs: EMAIL });
+  const api = createFakeApi({ delay: 0, checkMs: 0 });
+  if (profile) {
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Ada', lastName: 'L' });
+  }
+  return { auth, api };
+}
+
+async function open(api: ApiClient, auth: ReturnType<typeof createFakeAuth>, query: string) {
+  window.history.replaceState(null, '', `/connect?${query}`);
+  await renderApp(auth, {}, api);
+}
+
+const grantsOf = (api: ApiClient) => api.request<Grants>('GET', '/me/grants');
+const ASK = `platform=claude&scopes=jobs:read,applications:read&acct=${FAKE_ACCOUNT_HINT}`;
+const box = (name: string) => screen.getByRole<HTMLInputElement>('checkbox', { name });
+
+describe('the consent page (#238)', () => {
+  it('names the assistant and who is signed in, with what it asked for ticked; Allow grants it', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, ASK);
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Allow Claude to use JobDeputy for you?',
+      }),
+    ).toBeTruthy();
+    expect(screen.getByText(`Signed in as ${EMAIL}`)).toBeTruthy();
+    expect(box('See your matches and searches').checked).toBe(true);
+    expect(box('See your applications').checked).toBe(true);
+    // Nothing it didn't ask for.
+    expect(box('Run new job searches').checked).toBe(false);
+    expect(box('Record and update your applications').checked).toBe(false);
+    expect((await grantsOf(api)).grants).toEqual([]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Claude can use JobDeputy.' }),
+    ).toBeTruthy();
+    expect(screen.getByText('Go back to Claude and ask again.')).toBeTruthy();
+    const [grant] = (await grantsOf(api)).grants;
+    expect(grant).toMatchObject({
+      platform: 'claude',
+      status: 'active',
+      scopes: ['jobs:read', 'applications:read'],
+    });
+  });
+
+  it('adds to what a connected assistant already may do, never taking anything away', async () => {
+    const { auth, api } = await setUp();
+    await api.request('POST', '/me/grants', { platform: 'claude', scopes: ['profile:read'] });
+    await open(api, auth, `platform=claude&scopes=jobs:read&acct=${FAKE_ACCOUNT_HINT}`);
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Allow Claude to use JobDeputy for you?',
+    });
+    const already = box('See your profile and search settings Already allowed');
+    expect(already.checked).toBe(true);
+    expect(already.disabled).toBe(true);
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    await screen.findByRole('heading', { level: 1, name: 'Claude can use JobDeputy.' });
+    const [grant] = (await grantsOf(api)).grants;
+    expect(grant?.scopes).toEqual(['profile:read', 'jobs:read']);
+    expect(grant?.version).toBe(2);
+  });
+
+  it('blocks a link made for another account: nothing to allow, only a way to sign out', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, 'platform=claude&scopes=jobs:read&acct=someone-else');
+    const message = await screen.findByText(
+      'You’re signed in as a different account from the one Claude connected. Sign out, then sign in as that account.',
+    );
+    const alert = message.closest('[role="alert"]') as HTMLElement;
+    expect(alert).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+    expect(screen.queryByRole('checkbox')).toBeNull();
+    fireEvent.click(within(alert).getByRole('button', { name: 'Sign out' }));
+    // Signed out, and back on this page once the right account signs in.
+    await waitFor(() =>
+      expect(sessionStorage.getItem('jobdeputy.return-to')).toContain(
+        '/connect?platform=claude&scopes=jobs:read&acct=someone-else',
+      ),
+    );
+    expect(await auth.currentUser()).toBeNull();
+    expect((await grantsOf(api).catch(() => ({ grants: [] }))).grants).toEqual([]);
+  });
+
+  it('says an incomplete link (no known assistant) is one, with nothing to allow', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, 'platform=chatgpt&scopes=jobs:read');
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'This link isn’t complete.' }),
+    ).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'Allow' })).toBeNull();
+  });
+
+  it('Cancel allows nothing; Allow with nothing ticked says to tick one', async () => {
+    const { auth, api } = await setUp();
+    await open(api, auth, `platform=claude&scopes=jobs:read&acct=${FAKE_ACCOUNT_HINT}`);
+    await screen.findByRole('heading', {
+      level: 1,
+      name: 'Allow Claude to use JobDeputy for you?',
+    });
+    fireEvent.click(box('See your matches and searches'));
+    fireEvent.click(screen.getByRole('button', { name: 'Allow' }));
+    expect((await screen.findByText('Tick at least one, or cancel.')).getAttribute('role')).toBe(
+      'alert',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Nothing was allowed.' }),
+    ).toBeTruthy();
+    expect((await grantsOf(api)).grants).toEqual([]);
+  });
+
+  it('comes before the set-up: a new account can allow its assistant first', async () => {
+    const { auth, api } = await setUp({ profile: false });
+    await open(api, auth, ASK);
+    expect(
+      await screen.findByRole('heading', {
+        level: 1,
+        name: 'Allow Claude to use JobDeputy for you?',
+      }),
+    ).toBeTruthy();
+  });
+
+  it('is an app page a sign-in comes back to, and reads only what the registry knows', () => {
+    expect(isAppPage('/connect')).toBe(true);
+    expect(readConsentAsk('?platform=claude&scopes=jobs:read,admin,search:run&acct=a')).toEqual({
+      platform: 'claude',
+      name: 'Claude',
+      scopes: ['jobs:read', 'search:run'],
+      account: 'a',
+    });
+    expect(readConsentAsk('?platform=__proto__')).toBeNull();
+    // e2e/screens.ts names the fake's hint as a literal (it can't import the app's code).
+    expect(FAKE_ACCOUNT_HINT).toBe('fake-account-hint');
+  });
+});
+
+describe('connected assistants on the Assistants page (#238)', () => {
+  async function openAssistants(api: ApiClient, auth: ReturnType<typeof createFakeAuth>) {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/config.json')
+          ? new Response('', { status: 404 })
+          : Promise.reject(new Error(`unexpected fetch ${String(input)}`)),
+      ),
+    );
+    window.history.replaceState(null, '', '/settings/connect');
+    await renderApp(auth, {}, api);
+    return screen.findByRole('region', { name: 'Connected assistants.' });
+  }
+
+  it('says when none is connected', async () => {
+    const { auth, api } = await setUp();
+    const region = await openAssistants(api, auth);
+    expect(
+      await within(region).findByText(
+        'No assistant is connected yet. Connect one below: the first time it needs something, it sends you a link to allow it.',
+      ),
+    ).toBeTruthy();
+  });
+
+  it('shows what each may do; a change is saved at its version; Disconnect revokes it', async () => {
+    const { auth, api } = await setUp();
+    await api.request('POST', '/me/grants', {
+      platform: 'claude',
+      scopes: ['profile:read', 'jobs:read'],
+    });
+    const region = await openAssistants(api, auth);
+    const card = await within(region).findByRole('article', { name: 'Claude' });
+    const may = (name: string) => within(card).getByRole<HTMLInputElement>('checkbox', { name });
+    expect(may('See your profile and search settings').checked).toBe(true);
+    expect(may('See your matches and searches').checked).toBe(true);
+    expect(may('Run new job searches').checked).toBe(false);
+    expect(card.textContent).toMatch(/Last used .* · Disconnects if unused by /);
+    // Nothing changed: nothing to save.
+    expect(
+      within(card).getByRole<HTMLButtonElement>('button', { name: 'Save changes' }).disabled,
+    ).toBe(true);
+
+    fireEvent.click(may('See your matches and searches'));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save changes' }));
+    await waitFor(async () =>
+      expect((await grantsOf(api)).grants[0]?.scopes).toEqual(['profile:read']),
+    );
+
+    const again = await within(region).findByRole('article', { name: 'Claude' });
+    fireEvent.click(within(again).getByRole('button', { name: 'Disconnect' }));
+    expect(await screen.findByText('Claude is disconnected.')).toBeTruthy();
+    await waitFor(() =>
+      expect(within(region).queryByRole('article', { name: 'Claude' })).toBeNull(),
+    );
+    expect((await grantsOf(api)).grants).toEqual([]);
+  });
+
+  it('keeps at least one ticked (disconnect to take them all away)', async () => {
+    const { auth, api } = await setUp();
+    await api.request('POST', '/me/grants', { platform: 'claude', scopes: ['jobs:read'] });
+    const region = await openAssistants(api, auth);
+    const card = await within(region).findByRole('article', { name: 'Claude' });
+    fireEvent.click(within(card).getByRole('checkbox', { name: 'See your matches and searches' }));
+    fireEvent.click(within(card).getByRole('button', { name: 'Save changes' }));
+    expect((await within(card).findByRole('alert')).textContent).toBe(
+      'Leave at least one ticked, or disconnect it.',
+    );
+    expect((await grantsOf(api)).grants[0]?.scopes).toEqual(['jobs:read']);
+  });
+});

@@ -4,6 +4,7 @@ import { useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
 import { ChatIcon, LinkIcon, SparkIcon, TerminalIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
+import { ConnectedAgents } from '@/components/settings/connected-agents.tsx';
 import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -38,6 +39,8 @@ export function ConnectPage({
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="connect-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      {/* #238: first, what connected assistants may do (the consent page links here). */}
+      <ConnectedAgents say={say} />
       <QueryRegion
         query={values}
         skeleton={{ kind: 'block', rows: 3 }}

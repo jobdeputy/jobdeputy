@@ -3,6 +3,7 @@ import { cleanup, fireEvent, render, screen, within } from '@testing-library/rea
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ConnectPage, claudeCodeCommand } from '../src/components/settings/connect-page.tsx';
 import { createFakeApi } from '../src/lib/api/fake.ts';
+import { ApiContext } from '../src/lib/api/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import type { McpConnect } from '../src/lib/config.ts';
 import { renderApp } from './render-app.tsx';
@@ -19,7 +20,10 @@ async function renderPage(values: McpConnect | null = VALUES) {
   const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <QueryClientProvider client={queries}>
-      <ConnectPage read={async () => values} />
+      {/* #238: the page lists the connected assistants too (none here). */}
+      <ApiContext.Provider value={createFakeApi({ delay: 0 })}>
+        <ConnectPage read={async () => values} />
+      </ApiContext.Provider>
     </QueryClientProvider>,
   );
   await screen.findByRole('heading', { level: 1, name: 'Use JobDeputy from your assistant.' });

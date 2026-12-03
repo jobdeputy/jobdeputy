@@ -1,7 +1,14 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
-import { AI_MODEL_PATH, AppNav, HOME_PAGE, isAppPage, pageAt } from '@/components/app-shell.tsx';
+import {
+  AI_MODEL_PATH,
+  AppNav,
+  CONSENT_PAGE_PATH,
+  HOME_PAGE,
+  isAppPage,
+  pageAt,
+} from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
@@ -11,6 +18,7 @@ import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
 import { AiPage } from '@/components/settings/ai-page.tsx';
 import { ConnectPage } from '@/components/settings/connect-page.tsx';
+import { ConsentPage } from '@/components/settings/consent-page.tsx';
 import { SetUp, type SetUpStep } from '@/components/setup/set-up.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
@@ -190,23 +198,30 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   }, [email]);
   // #120: signing out in the extension signs the site out too.
   useFollowExtensionSignOut(signedOut);
+  const path = usePath();
+  // #238: an assistant's consent link is answered first, even before the set-up.
+  const consent = path === CONSENT_PAGE_PATH;
   const step =
-    setUpStep === 'done'
+    consent || setUpStep === 'done'
       ? null
       : (setUpStep ?? (profile.data !== undefined && !hasProfile(profile.data) ? 'welcome' : null));
   // The app's pages, once the profile is read and the set-up is done.
   const pages = !step && profile.data !== undefined;
-  const path = usePath();
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
   const tab = tabAt(path);
-  usePageAddress(pages, path, page === HOME_PAGE ? tab.label : page.label);
+  usePageAddress(
+    pages,
+    path,
+    consent ? copy.consentPage.eyebrow : page === HOME_PAGE ? tab.label : page.label,
+  );
   return (
     <SignedInLayout
       email={email}
       onSignedOut={signedOut}
-      nav={pages ? <AppNav path={page.path} /> : undefined}
+      // The consent page marks no page in the nav (it has no place there).
+      nav={pages ? <AppNav path={consent ? path : page.path} /> : undefined}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
@@ -219,7 +234,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         className="mx-auto w-full max-w-[1120px] px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14"
       >
         {(data) =>
-          step ? (
+          consent ? (
+            <ConsentPage email={email} onSignedOut={signedOut} />
+          ) : step ? (
             <SetUp
               // A new step is a new form, started from what is saved.
               key={step}
