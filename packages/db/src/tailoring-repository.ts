@@ -128,8 +128,10 @@ export interface TailoringRun {
    * (its `draftResume`, checked by `checkTailored` and set on the request), by which grant:
    * scored and rendered with no model call, as an edit is. A letter draft (`save_letter_draft`)
    * carries its letter instead (`draftLetter`, checked by `checkLetter`), rendered as written.
+   * #287: `usedAt`, when the person chose it in the app (`POST /me/drafts/{id}/use`): from then
+   * on it is theirs (`isUnusedDraft` is false), the jobs' current version or the job's letter.
    */
-  agent?: { grantId: string; platform: string };
+  agent?: { grantId: string; platform: string; usedAt?: string };
   /**
    * #124: when the base content this version came from was read: an edit carries its source's
    * (else the version's own `createdAt`), so a base edit after it is seen (`madeFromCurrentBase`).
@@ -150,6 +152,33 @@ export type GeneratedKind = 'resume' | 'cover_letter' | 'answers';
  */
 export function isAgentDraft(doc: Pick<GeneratedDocument, 'tailoring'>): boolean {
   return doc.tailoring.agent !== undefined;
+}
+
+/**
+ * #287: an assistant's draft the person hasn't chosen (`agent.usedAt`). Once used it is the
+ * person's: in the app's lists, the source a letter or answers are written from, and pruned in
+ * the person's window (where, as the newest, it is kept). How it was made (`isAgentDraft`) stays.
+ */
+export function isUnusedDraft(doc: Pick<GeneratedDocument, 'tailoring'>): boolean {
+  return doc.tailoring.agent !== undefined && doc.tailoring.agent.usedAt === undefined;
+}
+
+/** #287: an assistant's draft the person chose: the version is no longer a ready draft. */
+export class DraftNotUsableError extends Error {
+  override name = 'DraftNotUsableError';
+}
+
+/** #287: a job changed while a draft was being used (closed, gone, or its materials made). */
+export class DraftJobChangedError extends Error {
+  override name = 'DraftJobChangedError';
+}
+
+/** #287: a job a used draft is linked to, as read (whether it has a `materials` map yet). */
+export interface DraftUseJob {
+  jobId: string;
+  hasMaterials: boolean;
+  /** A résumé draft: the job's score on the draft (its `match`); a letter has none. */
+  score?: JobScoreRecord;
 }
 
 /** A letter as checked (its header, its body), and which résumé it was written from. */
@@ -830,6 +859,94 @@ export class TailoringRepository {
         },
       });
     }
+  }
+
+  /**
+   * #287: the person uses an assistant's ready draft, in one transaction: the version marked
+   * used (`tailoring.agent.usedAt`; still ready, an assistant's, not being pruned), each job
+   * pointed at it as a finished run does (`saveMatches`: the job's `match` from the draft's
+   * scores and `materials.resumeDocumentId`; a letter: `materials.coverLetterDocumentId`, as
+   * `saveCoverLetter`), each job still there and open, and the audit entry. A failed condition
+   * on the version is `DraftNotUsableError`; on a job (closed, gone, or its `materials` map
+   * made meanwhile), `DraftJobChangedError`: nothing was written, and the person tries again.
+   * Returns when it was used.
+   */
+  async useDraft(input: {
+    userId: string;
+    documentId: string;
+    kind: 'resume' | 'cover_letter';
+    jobs: DraftUseJob[];
+    scoreVersion: number;
+    audit: AuditWrite;
+  }): Promise<string> {
+    const { userId, documentId, kind } = input;
+    const at = this.now();
+    const now = at.toISOString();
+    const field = kind === 'resume' ? 'resumeDocumentId' : 'coverLetterDocumentId';
+    const jobUpdates = input.jobs.map((job) => {
+      const match = job.score
+        ? {
+            resumeDocumentId: documentId,
+            score: job.score.tailored,
+            base: job.score.base,
+            missing: [...job.score.missingProven, ...job.score.missingUnproven],
+            version: input.scoreVersion,
+            scoredAt: now,
+          }
+        : undefined;
+      const sets = [
+        job.hasMaterials ? 'materials.#field = :id' : 'materials = :materials',
+        ...(match ? ['#match = :match'] : []),
+        'updatedAt = :now',
+      ];
+      return {
+        Update: {
+          TableName: this.tables.jobs,
+          Key: { userId, jobId: job.jobId },
+          UpdateExpression: `SET ${sets.join(', ')}`,
+          ConditionExpression: `attribute_exists(userId) AND attribute_not_exists(closedAt) AND ${job.hasMaterials ? 'attribute_exists(materials)' : 'attribute_not_exists(materials)'}`,
+          ...(job.hasMaterials || match
+            ? {
+                ExpressionAttributeNames: {
+                  ...(job.hasMaterials ? { '#field': field } : {}),
+                  ...(match ? { '#match': 'match' } : {}),
+                },
+              }
+            : {}),
+          ExpressionAttributeValues: {
+            ':now': now,
+            ...(job.hasMaterials
+              ? { ':id': documentId }
+              : { ':materials': { [field]: documentId } }),
+            ...(match ? { ':match': match } : {}),
+          },
+        },
+      };
+    });
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.tables.documents,
+              Key: { userId, documentId },
+              UpdateExpression: 'SET tailoring.agent.usedAt = :now, updatedAt = :now',
+              ConditionExpression:
+                '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt)',
+              ExpressionAttributeNames: { '#status': 'status', '#kind': 'kind' },
+              ExpressionAttributeValues: { ':now': now, ':ready': 'ready', ':kind': kind },
+            },
+          },
+          ...jobUpdates,
+          auditPut(input.audit, userId, at),
+        ],
+      });
+    } catch (error) {
+      if (cancelledAt(error, 0)) throw new DraftNotUsableError();
+      if (input.jobs.some((_, i) => cancelledAt(error, i + 1))) throw new DraftJobChangedError();
+      throw error;
+    }
+    return now;
   }
 
   /** #51 PR D: points the job at its newest cover letter; skipped when the job has gone. */

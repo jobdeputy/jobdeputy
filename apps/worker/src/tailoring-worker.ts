@@ -15,6 +15,7 @@ import {
   documentClient,
   isAgentDraft,
   isHidden,
+  isUnusedDraft,
   JobRepository,
   ProfileRepository,
   TailoringConflictError,
@@ -352,7 +353,8 @@ async function render(
  * Keeps the newest TAILORING_VERSIONS_KEPT ended versions of a company; deletes the rest (never
  * one applied with, #125). #273: an assistant's drafts are a window of their own
  * (TAILORING_AGENT_DRAFTS_KEPT), pruned only when a draft ends: a draft never counts in, or
- * pushes out, one of the person's versions, and the person's never push out a draft.
+ * pushes out, one of the person's versions, and the person's never push out a draft. #287: a
+ * draft the person used is theirs (`isUnusedDraft`), kept in their window: never pruned as a draft.
  */
 async function prune(
   userId: string,
@@ -361,7 +363,7 @@ async function prune(
   deps: TailoringWorkerDeps,
 ) {
   const versions = (await deps.runs.list(userId, companyKey, { includePruning: true })).filter(
-    (v) => isAgentDraft(v) === drafts,
+    (v) => isUnusedDraft(v) === drafts,
   );
   const count = await pruneVersions(
     userId,

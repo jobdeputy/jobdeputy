@@ -2,6 +2,7 @@ import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
+import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { ResumeEditDialog } from '@/components/jobs/resume-editor.tsx';
 import { ResumePreviewButton } from '@/components/jobs/resume-preview.tsx';
@@ -17,6 +18,7 @@ import { Skeleton } from '@/components/ui/skeleton.tsx';
 import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { coverLetterListsKey, useCoverLetters } from '@/lib/api/cover-letters.ts';
+import { draftedByName, draftOffer } from '@/lib/api/drafts.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
@@ -27,8 +29,10 @@ import {
   requestTailoring,
   type Tailoring,
   type Tailorings,
+  tailoringDraftsKey,
   tailoringFiles,
   tailoringsKey,
+  useTailoringDrafts,
   useTailorings,
 } from '@/lib/api/tailorings.ts';
 import { followLink } from '@/lib/router.ts';
@@ -37,6 +41,7 @@ import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
 const text = copy.matchesPage.tailor;
+const draftText = copy.matchesPage.draft;
 
 /** A message the section says, with a link to fix it where there is one. */
 export interface Said {
@@ -67,6 +72,8 @@ export function TailorSection({
   const api = useApi();
   const queries = useQueryClient();
   const list = useTailorings(job.companyKey);
+  // #287: an assistant's drafts, read apart: `list` stays the person's own versions.
+  const drafts = useTailoringDrafts(job.companyKey);
   const ids = { title: useId(), status: useId() };
   const company = companyName(job);
   const [starting, setStarting] = useState(false);
@@ -83,6 +90,36 @@ export function TailorSection({
   const startingSaid = startingShown && !!ready && !working && refusal === null;
   // The status line says why Edit and Re-tailor wait: a run at work, or one starting.
   const waitSaid = working || startingSaid;
+  const offer = draftOffer(drafts.data?.tailorings, versions);
+  // #287: said once a draft is used (its card has gone; the section shows it as current).
+  const [usedSaid, setUsedSaid] = useState<string | null>(null);
+
+  function draftUsed(used: Tailoring) {
+    // Shown as current at once, before the lists are read again.
+    queries.setQueryData<Tailorings>(tailoringsKey(job.companyKey), (was) =>
+      was
+        ? {
+            ...was,
+            tailorings: [used, ...was.tailorings.filter((t) => t.documentId !== used.documentId)],
+          }
+        : was,
+    );
+    queries.setQueryData<Tailorings>(tailoringDraftsKey(job.companyKey), (was) =>
+      was
+        ? {
+            ...was,
+            tailorings: was.tailorings.map((t) => (t.documentId === used.documentId ? used : t)),
+          }
+        : was,
+    );
+    setJustReady(null);
+    setUsedSaid(
+      fill(draftText.usedResume, {
+        name: draftedByName(used.draftedBy, draftText.someone),
+        company,
+      }),
+    );
+  }
 
   useEffect(() => {
     if (working) onWorking?.(job.companyKey);
@@ -110,6 +147,7 @@ export function TailorSection({
   async function start() {
     setStarting(true);
     setRefusal(null);
+    setUsedSaid(null);
     // An earlier run's "ready" is old news once a new one is asked for (even if it's refused).
     setJustReady(null);
     try {
@@ -162,7 +200,12 @@ export function TailorSection({
         <Heading id={ids.title} company={company} />
         {ready?.finishedAt ? (
           <p className="m-0 text-sm text-muted-foreground">
-            {fill(text.made, { date: momentHere(ready.finishedAt) })}
+            {ready.draftedBy
+              ? fill(draftText.madeBy, {
+                  name: draftedByName(ready.draftedBy, draftText.someone),
+                  date: momentHere(ready.finishedAt),
+                })
+              : fill(text.made, { date: momentHere(ready.finishedAt) })}
           </p>
         ) : (
           !ready && <p className="m-0 text-sm text-muted-foreground">{text.intro}</p>
@@ -241,8 +284,98 @@ export function TailorSection({
           </Button>
         </div>
       )}
+      {/* One element, its words changed: a status region mounted with its words is often not read. */}
+      <p role="status" className={usedSaid ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
+        {usedSaid ?? ''}
+      </p>
+      {offer.ready && (
+        <ResumeDraft
+          key={offer.ready.documentId}
+          version={offer.ready}
+          job={job}
+          company={company}
+          onUsed={draftUsed}
+          onSettled={() => {
+            void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
+            // Matches' Résumé match column: the jobs' match is the draft's now.
+            void queries.invalidateQueries({ queryKey: matchesKey });
+          }}
+        />
+      )}
+      {/* #287: a draft being made is said quietly: never the person's "Tailoring…" or failure. */}
+      {offer.drafting && (
+        <p className="m-0 text-sm text-muted-foreground">
+          {fill(draftText.draftingResume, {
+            name: draftedByName(offer.drafting.draftedBy, draftText.someoneStart),
+          })}
+        </p>
+      )}
       <Alert said={refusal} />
     </section>
+  );
+}
+
+/**
+ * #287: an assistant's résumé draft for the company, newer than the person's own: who drafted it,
+ * its match for this job, Preview (the same dialog as theirs), Download, and Use this draft.
+ */
+function ResumeDraft({
+  version,
+  job,
+  company,
+  onUsed,
+  onSettled,
+}: {
+  version: Tailoring;
+  job: JobSummary;
+  company: string;
+  onUsed: (used: Tailoring) => void;
+  onSettled: () => void;
+}) {
+  const name = draftedByName(version.draftedBy, draftText.someone);
+  const downloads = useDownloads(version);
+  const choose = useChooseDraft({
+    letter: false,
+    name,
+    onUsed: (used) => onUsed(used as Tailoring),
+    onSettled,
+  });
+  const score = version.scores?.find((s) => s.jobId === job.jobId)?.tailored;
+  return (
+    <DraftCard
+      title={fill(draftText.resumeTitle, {
+        name: draftedByName(version.draftedBy, draftText.someoneStart),
+      })}
+      lines={[
+        fill(draftText.line, { date: momentHere(version.finishedAt ?? version.createdAt) }),
+        ...(score !== undefined && score !== null
+          ? [fill(draftText.score, { score: String(score) })]
+          : []),
+      ]}
+      actions={
+        <>
+          <ResumePreviewButton
+            version={version}
+            company={company}
+            name={fill(draftText.previewName, { name })}
+            title={fill(draftText.previewTitle, { name, company })}
+            footer={<Downloads version={version} state={downloads} />}
+          />
+          <DownloadMenu state={downloads} of={fill(draftText.downloadOf, { name })} />
+          <UseDraftButton
+            pending={choose.using}
+            of={fill(draftText.useOfResume, { name })}
+            onClick={() => void choose.use(version.documentId)}
+          />
+        </>
+      }
+      alerts={
+        <>
+          <Alert said={downloads.said} />
+          <Alert said={choose.said} />
+        </>
+      }
+    />
   );
 }
 
@@ -491,7 +624,14 @@ function Chips({ items, children }: { items: string[]; children: (item: string) 
 }
 
 /** Download ▾: PDF or DOCX. The button shows the wait while the file's link is read. */
-function DownloadMenu({ state }: { state: DownloadsState }) {
+function DownloadMenu({
+  state,
+  of = text.downloadOf,
+}: {
+  state: DownloadsState;
+  /** Read after Download (not shown): what it saves (#287: an assistant's draft's own). */
+  of?: string;
+}) {
   const { getting, download } = state;
   return (
     // Not modal: the sheet under it stays as it is (no second focus trap or scroll lock).
@@ -503,14 +643,14 @@ function DownloadMenu({ state }: { state: DownloadsState }) {
           pendingLabel={
             <>
               {text.downloading}
-              <span className="sr-only"> {text.downloadOf}</span>
+              <span className="sr-only"> {of}</span>
             </>
           }
           // Named apart from the letter's Download in the same pane by words read, not seen,
           // so the name always holds the words shown (also while "Preparing…").
         >
           {text.download}
-          <span className="sr-only"> {text.downloadOf}</span>
+          <span className="sr-only"> {of}</span>
           <span aria-hidden="true" className="text-xs text-ink-soft">
             ▾
           </span>

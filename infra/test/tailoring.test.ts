@@ -122,8 +122,11 @@ describe('tailoring (#51)', () => {
       'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:Query',
+      // #287: an assistant's draft the person used.
+      'dynamodb:UpdateItem',
     ]);
-    expect(on(api(), 'JobsTable')).toEqual(['dynamodb:BatchGetItem']);
+    // #287: the jobs a used draft is linked to.
+    expect(on(api(), 'JobsTable')).toEqual(['dynamodb:BatchGetItem', 'dynamodb:UpdateItem']);
     // #122: a key's status only, a Query that must set Select (AiKeys.grantStatusRead).
     expect(on(api(), 'AiKeysTable')).toEqual(['dynamodb:Query']);
   });

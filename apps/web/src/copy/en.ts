@@ -684,6 +684,54 @@ export const en = {
       loadFailed: 'Your cover letters didn’t load.',
       retry: 'Try again',
     },
+    /**
+     * #287: an assistant's draft (save_drafts, save_letter_draft) in the résumé and letter
+     * sections: the person previews it, and uses it or not. `{name}`: the assistant's name
+     * (Claude), or `someone` / `someoneStart` for an app the registry doesn't name.
+     */
+    draft: {
+      someone: 'an assistant',
+      someoneStart: 'An assistant',
+      resumeTitle: '{name} drafted a résumé for this company',
+      letterTitle: '{name} drafted a cover letter for this job',
+      /** Under the title: when, and that the person's reading is the check. */
+      line: 'Drafted {date}. JobDeputy checked it, but only you know it’s all true: read it before you use it.',
+      /** A résumé draft's own match for this job (its scores, made with no AI). */
+      score: 'Résumé match for this job: {score}%.',
+      /** The buttons' names: the visible words first (WCAG label in name), then what they act on. */
+      previewName: 'Preview {name}’s draft résumé',
+      previewLetterName: 'Preview {name}’s draft cover letter',
+      downloadOf: '{name}’s draft résumé',
+      downloadLetterOf: '{name}’s draft cover letter',
+      previewTitle: '{name}’s draft résumé for {company}',
+      previewLetterTitle: '{name}’s draft cover letter for {company}',
+      use: 'Use this draft',
+      /** Read after Use this draft (not shown), naming it apart from the other card's. */
+      useOfResume: '({name}’s résumé)',
+      useOfLetter: '({name}’s cover letter)',
+      using: 'Using…',
+      /** Said once it's used (the card has gone: the section shows it as current). */
+      usedResume: 'You’re using {name}’s draft. It’s your résumé for {company} now.',
+      usedLetter: 'You’re using {name}’s draft. It’s your cover letter for this job now.',
+      /** A draft being made: a quiet line, never the person's own "Tailoring…" or a failure. */
+      draftingResume: '{name} is drafting a résumé for this company.',
+      draftingLetter: '{name} is drafting a cover letter for this job.',
+      /** A used draft, current: in place of "Made {date}" (a letter: "Written {date}…"). */
+      madeBy: 'Drafted by {name} {date}. You chose it.',
+      /** POST /me/drafts/{id}/use refusals (apps/api/src/draft-use.ts codes). */
+      baseChanged:
+        'Your résumé changed after this draft was made, so it can’t be used. Ask {name} for a new draft, or tailor again.',
+      baseChangedLetter:
+        'Your résumé changed after this letter was drafted, so it can’t be used. Ask {name} for a new draft, or write a new letter.',
+      superseded: 'You have a newer one than this draft, so it wasn’t used.',
+      noJobs: 'The jobs this draft is for are closed or hidden, so it wasn’t used.',
+      notReady: 'This draft can’t be used any more.',
+      tryAgain: 'Something changed at the same moment, so the draft wasn’t used. Try again.',
+      failed: 'The draft wasn’t used. Try again.',
+      offline: 'You’re offline, so the draft wasn’t used. Try again once you’re back online.',
+      /** The answer was lost: it may have been used. The section reads again and shows which. */
+      unsure: 'We couldn’t tell whether the draft was used. If it was, it shows here in a moment.',
+    },
     /** In the job pane: applying (#52 PR C; the prototype's "Did you apply?" check). */
     apply: {
       manual: 'Manual apply',

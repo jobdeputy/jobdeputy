@@ -25,10 +25,16 @@ export function LetterPreviewButton({
   documentId,
   company,
   footer,
+  name,
+  title,
 }: {
   documentId: string;
   company: string;
   footer: ReactNode;
+  /** #287: the button's name, when it previews an assistant's draft. */
+  name?: string;
+  /** #287: the dialog's title, when it isn't the person's own letter. */
+  title?: string;
 }) {
   const [open, setOpen] = useState(false);
   // A rewrite that ends while the dialog is open shows its letter here: said inside the dialog
@@ -49,7 +55,7 @@ export function LetterPreviewButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline" aria-label={text.openName}>
+        <Button variant="outline" aria-label={name ?? text.openName}>
           {text.open}
         </Button>
       </DialogTrigger>
@@ -58,7 +64,7 @@ export function LetterPreviewButton({
           <div className="flex flex-wrap-reverse items-start justify-between gap-3">
             <div className="grid gap-1">
               <DialogTitle className="m-0 font-display text-[clamp(1.375rem,3vw,1.75rem)] leading-tight font-medium tracking-[-0.02em]">
-                {fill(text.title, { company })}
+                {title ?? fill(text.title, { company })}
               </DialogTitle>
               <DialogDescription className="m-0 text-sm text-muted-foreground">
                 {text.line}

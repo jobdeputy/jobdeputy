@@ -1,7 +1,7 @@
 import {
   type GeneratedDocument,
-  isAgentDraft,
   isHidden,
+  isUnusedDraft,
   madeFromCurrentBase,
   TailoringAllowanceError,
   TailoringBusyError,
@@ -61,6 +61,8 @@ export function coverLetterView(v: GeneratedDocument, now: Date) {
     aiSource: v.aiSource ?? 'none',
     // #273: a letter an assistant drafted (save_letter_draft): the person's to review.
     ...(v.tailoring.agent ? { draftedBy: v.tailoring.agent.platform } : {}),
+    // #287: the person chose it in the app: the job's letter now.
+    ...(v.tailoring.agent?.usedAt ? { usedAt: v.tailoring.agent.usedAt } : {}),
     status,
     ...(error ? { error, message: COVER_LETTER_ERRORS[error] } : {}),
     // Which résumé it was written from: known once its letter is kept.
@@ -135,9 +137,10 @@ async function request(
   // #124: made from the base as it is now, after the user's last edit of its structure too.
   const paused = costPausedProblem(limits, requestId);
   if (paused) return paused;
-  // #273: never an assistant's draft (the person's to review, not a résumé they chose).
+  // #273: never an assistant's draft (the person's to review, not a résumé they chose), unless
+  // the person used it (#287).
   const from = tailored.find(
-    (v) => v.status === 'ready' && !isAgentDraft(v) && madeFromCurrentBase(v, base),
+    (v) => v.status === 'ready' && !isUnusedDraft(v) && madeFromCurrentBase(v, base),
   );
   const perMonth = limits.platformTailoringsPerMonth;
   const documentId = deps.newId();
@@ -204,9 +207,9 @@ export async function coverLetterRoute(
       ]);
       // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
       // (the cover-letter section, the extension's filler, the sent-with sheet) takes this
-      // list's newest ready letter as the person's.
+      // list's newest ready letter as the person's. #287: a draft the person used is theirs.
       const shown =
-        query.data.drafts === 'include' ? letters : letters.filter((v) => !isAgentDraft(v));
+        query.data.drafts === 'include' ? letters : letters.filter((v) => !isUnusedDraft(v));
       return json(200, {
         coverLetters: shown.map((v) => coverLetterView(v, now)),
         allowance: {

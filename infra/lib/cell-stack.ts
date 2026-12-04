@@ -1370,6 +1370,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.GET],
       integration: tailoringIntegration,
     });
+    // #287: the person uses an assistant's draft (web only: not an extension route).
+    httpApi.addRoutes({
+      path: '/me/drafts/{documentId}/use',
+      methods: [HttpMethod.POST],
+      integration: tailoringIntegration,
+    });
     // #160: AI-drafted answers to a form's open questions (the extension asks, on a click).
     httpApi.addRoutes({
       path: '/me/answer-drafts',

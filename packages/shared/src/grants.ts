@@ -204,6 +204,8 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'GET /me/cover-letters': read('documents:read'),
   'POST /me/cover-letters': PERSON,
   'GET /me/cover-letters/{documentId}': read('documents:read'),
+  // #287: an assistant's draft becomes the person's only by their own choice, in the app.
+  'POST /me/drafts/{documentId}/use': PERSON,
   'GET /me/answer-drafts/{documentId}': read('documents:read'),
   'POST /me/answer-drafts': PERSON,
   'GET /me/ai-keys': PERSON,

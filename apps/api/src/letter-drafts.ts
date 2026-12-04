@@ -1,7 +1,7 @@
 import {
   type DocumentRepository,
-  isAgentDraft,
   isHidden,
+  isUnusedDraft,
   type JobRepository,
   madeFromCurrentBase,
   type ProfileRepository,
@@ -44,7 +44,7 @@ import { pageUrl } from './mcp-overview.js';
  * letter's request transaction (the job's `LETTER#` lock, an audit entry), without `aiSource`
  * or `platformRun`, counted in the grant's `drafts` day count with its guard; the worker renders
  * it as written. It is saved for the person to review: never the job's letter on its own
- * (`isAgentDraft`), and the app's letter list leaves it out unless asked for.
+ * (`isUnusedDraft`), and the app's letter list leaves it out unless asked for.
  */
 export interface LetterDraftDeps {
   documents: Pick<DocumentRepository, 'list'>;
@@ -165,13 +165,13 @@ export async function saveLetterDraft(
   }
   // A tailored résumé the person asked for, ready, of this company and made from today's default
   // (as POST /me/cover-letters chooses a letter's source): never an assistant's draft, which is
-  // the person's to review, not a résumé they chose (`isAgentDraft`). The letter only names it,
-  // and is checked against the résumé.
+  // the person's to review, not a résumé they chose (`isUnusedDraft`; #287: one they used is
+  // theirs). The letter only names it, and is checked against the résumé.
   if (
     resumeDocumentId &&
     (from?.kind !== 'resume' ||
       from.status !== 'ready' ||
-      isAgentDraft(from) ||
+      isUnusedDraft(from) ||
       from.companyKey !== summary.companyKey ||
       !madeFromCurrentBase(from, base))
   ) {
@@ -250,6 +250,10 @@ export async function saveLetterDraft(
       {
         agent: { grantId: agent.grantId, platform: agent.platform },
         draftLetter: { ...read.data, from: resumeDocumentId ? 'tailored' : 'base' },
+        // #287: the base it was checked against, so using it after a change is refused
+        // (madeFromCurrentBase).
+        ...(base.eTag !== undefined ? { baseETag: base.eTag } : {}),
+        baseAt: base.structured.createdAt,
       },
       { perDay: deps.perDay(agent.platform), guard: agent.guard },
     );
@@ -260,7 +264,7 @@ export async function saveLetterDraft(
       status: view.status,
       jobId,
       companyName,
-      next: `Saved for the person to review, and being rendered. Call get_cover_letter with this documentId until its status is ready (or failed), then give the person its links. It passed JobDeputy's automatic checks, which don't prove it true: the person reads it before using it. JobDeputy doesn't use it for applying; showing and choosing drafts in JobDeputy is coming${matches ? ` (${matches})` : ''}. Meanwhile the person can download it from the link get_cover_letter gives.`,
+      next: `Saved for the person to review, and being rendered. Call get_cover_letter with this documentId until its status is ready (or failed), then give the person its links. It passed JobDeputy's automatic checks, which don't prove it true: the person reads it before using it. JobDeputy doesn't use it for applying until the person chooses it: they can preview it and use it in JobDeputy, in the job's pane on Matches${matches ? ` (${matches})` : ''}, or download it from the link get_cover_letter gives.`,
     });
   } catch (error) {
     if (error instanceof TailoringBusyError) {

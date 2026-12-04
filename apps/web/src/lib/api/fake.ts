@@ -50,6 +50,7 @@ import {
   createTailoringInput,
   editStructuredBody,
   editTailoringBody,
+  TAILORING_ERRORS,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
 
@@ -343,10 +344,15 @@ export function createFakeApi({
       jobIds: t.jobIds,
       aiSource: 'platform',
       ...(t.editedFrom ? { editedFrom: t.editedFrom } : {}),
+      ...(t.draftedBy ? { draftedBy: t.draftedBy } : {}),
+      ...(t.usedAt ? { usedAt: t.usedAt } : {}),
       createdAt: new Date(t.startedAt).toISOString(),
     };
     if (stage < 1) return { ...base, status: 'queued' };
     if (stage < 2) return { ...base, status: 'processing' };
+    if (t.fails) {
+      return { ...base, status: 'failed', error: 'stopped', message: TAILORING_ERRORS.stopped };
+    }
     return {
       ...base,
       status: 'ready',
@@ -371,6 +377,8 @@ export function createFakeApi({
       companyName: l.letter.company,
       baseDocumentId: '0'.repeat(26),
       aiSource: 'platform',
+      ...(l.draftedBy ? { draftedBy: l.draftedBy } : {}),
+      ...(l.usedAt ? { usedAt: l.usedAt } : {}),
       createdAt: new Date(l.startedAt).toISOString(),
     };
     if (stage < 1) return { ...base, status: 'queued' };
@@ -398,7 +406,7 @@ export function createFakeApi({
     const start = Date.UTC(at.getUTCFullYear(), at.getUTCMonth());
     // #124: an edit is never a free run.
     return [...(tailorings.get(me) ?? []), ...(letters.get(me) ?? [])].filter(
-      (t) => t.startedAt >= start && !('editedFrom' in t && t.editedFrom),
+      (t) => t.startedAt >= start && !('editedFrom' in t && t.editedFrom) && !t.draftedBy,
     ).length;
   }
 
@@ -410,6 +418,12 @@ export function createFakeApi({
       nextAt: new Date(Date.UTC(start.getUTCFullYear(), start.getUTCMonth() + 1)).toISOString(),
     };
   }
+
+  /** #287: a draft the person hasn't chosen (the default lists leave it out, as the API). */
+  const unusedDraft = (v: { draftedBy?: string; usedAt?: string }) =>
+    v.draftedBy !== undefined && v.usedAt === undefined;
+  /** #287: the companies and jobs whose assistant's drafts were made (once each). */
+  const drafted = new Set<string>();
 
   return {
     async upload(form: UploadForm, file: Blob, { onProgress, signal }: UploadOptions = {}) {
@@ -857,7 +871,7 @@ export function createFakeApi({
       /** #51 PR C: the newest ready version's score for the job, as the worker stores it. */
       const matchOf = (jobId: string) => {
         for (const t of tailorings.get(me) ?? []) {
-          if (tailoringView(t).status !== 'ready') continue;
+          if (tailoringView(t).status !== 'ready' || unusedDraft(t)) continue;
           const score = t.scores.find((each) => each.jobId === jobId);
           if (score)
             return { score: score.tailored, base: score.base, resumeDocumentId: t.documentId };
@@ -908,7 +922,9 @@ export function createFakeApi({
         }
         if (
           myTailorings.some(
-            (t) => t.companyKey === companyKey && tailoringView(t).status !== 'ready',
+            (t) =>
+              t.companyKey === companyKey &&
+              ['queued', 'processing'].includes(tailoringView(t).status),
           )
         ) {
           throw new ApiError('conflict', { status: 409, code: 'tailoring_busy' });
@@ -983,7 +999,9 @@ export function createFakeApi({
         }
         if (
           myTailorings.some(
-            (t) => t.companyKey === from.companyKey && tailoringView(t).status !== 'ready',
+            (t) =>
+              t.companyKey === from.companyKey &&
+              ['queued', 'processing'].includes(tailoringView(t).status),
           )
         ) {
           throw new ApiError('conflict', { status: 409, code: 'tailoring_busy' });
@@ -1000,12 +1018,71 @@ export function createFakeApi({
         return { tailoring: tailoringView(edited) } as T;
       }
       if (path.startsWith('/me/tailorings?') && method === 'GET') {
-        const companyKey = new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('companyKey');
+        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        const companyKey = query.get('companyKey');
         if (!companyKey) throw new ApiError('invalid', { status: 400 });
+        // #287: a "drafted" board's company has Claude's résumé draft, made a minute before it
+        // was first read (a "draft-fails" board's ended failed).
+        if (/drafted|draft-fails/i.test(companyKey) && !drafted.has(`${me}#${companyKey}`)) {
+          drafted.add(`${me}#${companyKey}`);
+          const jobs = myJobs()
+            .filter((job) => job.companyKey === companyKey && job.status === 'new')
+            .sort((a, b) => scoreOf(b) - scoreOf(a))
+            .slice(0, 3);
+          lastDocument += 1;
+          const name = String(jobs[0]?.companyName ?? companyKey);
+          myTailorings.push({
+            documentId: String(lastDocument).padStart(26, '0'),
+            companyKey,
+            companyName: name,
+            jobIds: jobs.map((job) => String(job.jobId)),
+            scores: jobs.map((job, at) => ({
+              ...fakeScore(String(job.jobId), at, []),
+              ...(at === 0 ? { tailored: 91 } : {}),
+            })),
+            resume: fakeResume(name, []),
+            draftedBy: 'claude',
+            ...(/draft-fails/i.test(companyKey) ? { fails: true } : {}),
+            startedAt: now() - 60_000 - 2 * crawlMs,
+          });
+          myTailorings.sort((a, b) => b.startedAt - a.startedAt);
+        }
+        const drafts = query.get('drafts') === 'include';
         return {
-          tailorings: myTailorings.filter((t) => t.companyKey === companyKey).map(tailoringView),
+          tailorings: myTailorings
+            .filter((t) => t.companyKey === companyKey && (drafts || !unusedDraft(t)))
+            .map(tailoringView),
           allowance: allowanceNow(me),
         } as T;
+      }
+      // #287: the person uses an assistant's draft: the jobs' résumé, or the job's letter.
+      const useOf = /^\/me\/drafts\/(\w+)\/use$/.exec(path)?.[1];
+      if (useOf && method === 'POST') {
+        const resume = myTailorings.find((t) => t.documentId === useOf && t.draftedBy);
+        const letter = (letters.get(me) ?? []).find((l) => l.documentId === useOf && l.draftedBy);
+        const statusOf = (v: FakeTailoring | FakeLetter) =>
+          'scores' in v ? tailoringView(v).status : letterView(v).status;
+        const draft = resume ?? letter;
+        if (!draft) throw new ApiError('not-found', { status: 404 });
+        if (statusOf(draft) !== 'ready') {
+          throw new ApiError('conflict', { status: 409, code: 'not_ready' });
+        }
+        const theirs: (FakeTailoring | FakeLetter)[] = resume
+          ? myTailorings.filter((t) => t.companyKey === resume.companyKey)
+          : (letters.get(me) ?? []).filter((l) => l.jobId === letter?.jobId);
+        if (
+          theirs.some(
+            (v) =>
+              !unusedDraft(v) &&
+              v.startedAt > draft.startedAt &&
+              ['ready', 'queued', 'processing'].includes(statusOf(v)),
+          )
+        ) {
+          throw new ApiError('conflict', { status: 409, code: 'superseded' });
+        }
+        draft.usedAt = new Date(now()).toISOString();
+        if (resume) return { tailoring: tailoringView(resume) } as T;
+        return { coverLetter: letterView(draft as FakeLetter) } as T;
       }
       if (path.startsWith('/me/tailorings/') && method === 'GET') {
         const found = myTailorings.find(
@@ -1049,7 +1126,10 @@ export function createFakeApi({
         }
         // From the company's newest ready tailored résumé, else the base one (as the API).
         const tailored = myTailorings.find(
-          (t) => t.companyKey === job.companyKey && tailoringView(t).status === 'ready',
+          (t) =>
+            t.companyKey === job.companyKey &&
+            tailoringView(t).status === 'ready' &&
+            !unusedDraft(t),
         );
         lastDocument += 1;
         const letter: FakeLetter = {
@@ -1064,10 +1144,31 @@ export function createFakeApi({
         return { coverLetter: letterView(letter) } as T;
       }
       if (path.startsWith('/me/cover-letters?') && method === 'GET') {
-        const jobId = new URLSearchParams(path.slice(path.indexOf('?') + 1)).get('jobId');
+        const query = new URLSearchParams(path.slice(path.indexOf('?') + 1));
+        const jobId = query.get('jobId');
         if (!jobId) throw new ApiError('invalid', { status: 400 });
+        // #287: a "drafted" board's jobs have Claude's letter draft, made a minute before the
+        // job's letters were first read.
+        const job = myJobs().find((each) => each.jobId === jobId);
+        if (job && /drafted/i.test(String(job.companyKey)) && !drafted.has(`${me}#${jobId}`)) {
+          drafted.add(`${me}#${jobId}`);
+          lastDocument += 1;
+          myLetters.push({
+            documentId: String(lastDocument).padStart(26, '0'),
+            jobId,
+            companyKey: String(job.companyKey),
+            from: 'base',
+            letter: fakeLetter(String(job.companyName ?? ''), String(job.title)),
+            draftedBy: 'claude',
+            startedAt: now() - 60_000 - 2 * crawlMs,
+          });
+          myLetters.sort((a, b) => b.startedAt - a.startedAt);
+        }
+        const drafts = query.get('drafts') === 'include';
         return {
-          coverLetters: myLetters.filter((l) => l.jobId === jobId).map(letterView),
+          coverLetters: myLetters
+            .filter((l) => l.jobId === jobId && (drafts || !unusedDraft(l)))
+            .map(letterView),
           allowance: allowanceNow(me),
         } as T;
       }
@@ -1098,7 +1199,10 @@ export function createFakeApi({
             const until = coolingUntil(job);
             // #188 (Matches only, as the API): the job's newest letter once it ended ready.
             const ready = (letters.get(me) ?? []).find(
-              (l) => l.jobId === String(job.jobId) && letterView(l).status === 'ready',
+              (l) =>
+                l.jobId === String(job.jobId) &&
+                letterView(l).status === 'ready' &&
+                !unusedDraft(l),
             );
             return {
               ...job,
@@ -1451,6 +1555,11 @@ interface FakeTailoring {
   resume: StructuredResume;
   /** #124: the version it was edited from (the user's own edit). */
   editedFrom?: string;
+  /** #287: an assistant's draft (its platform), and when the person used it. */
+  draftedBy?: string;
+  usedAt?: string;
+  /** #287: a draft that ended failed (a "draft-fails" board's). */
+  fails?: boolean;
   startedAt: number;
 }
 
@@ -1461,6 +1570,9 @@ interface FakeLetter {
   from: 'tailored' | 'base';
   /** #51 PR D3: the letter, as `letter.json` holds it. */
   letter: LetterContent;
+  /** #287: an assistant's draft (its platform), and when the person used it. */
+  draftedBy?: string;
+  usedAt?: string;
   startedAt: number;
 }
 

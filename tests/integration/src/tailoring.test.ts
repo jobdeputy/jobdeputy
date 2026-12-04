@@ -573,5 +573,40 @@ describe('tailored résumés (deployed)', () => {
     expect(
       appLetters.body.coverLetters.map((l: { documentId: string }) => l.documentId),
     ).not.toContain(agentLetter.documentId);
+
+    // #287: the person uses both drafts in the app (POST /me/drafts/{id}/use, web scope only,
+    // in one transaction with the jobs' materials): each is then theirs, in the app's own lists.
+    const usedLetter = await callApi(api, 'POST', `me/drafts/${agentLetter.documentId}/use`, token);
+    ok(usedLetter, 200);
+    expect(usedLetter.body.coverLetter).toMatchObject({
+      documentId: agentLetter.documentId,
+      draftedBy: 'test',
+      usedAt: expect.any(String),
+    });
+    const lettersNow = await callApi(
+      api,
+      'GET',
+      `me/cover-letters?${new URLSearchParams({ jobId: letterJob.jobId })}`,
+      token,
+    );
+    ok(lettersNow, 200);
+    expect(lettersNow.body.coverLetters[0]?.documentId).toBe(agentLetter.documentId);
+    const usedResume = await callApi(api, 'POST', `me/drafts/${agentDraft.documentId}/use`, token);
+    ok(usedResume, 200);
+    expect(usedResume.body.tailoring).toMatchObject({
+      documentId: agentDraft.documentId,
+      usedAt: expect.any(String),
+    });
+    const versionsNow = await callApi(
+      api,
+      'GET',
+      `me/tailorings?${new URLSearchParams({ companyKey: company.companyKey })}`,
+      token,
+    );
+    ok(versionsNow, 200);
+    expect(versionsNow.body.tailorings[0]?.documentId).toBe(agentDraft.documentId);
+    // A version of the person's own is never an assistant's draft to use.
+    const notDraft = await callApi(api, 'POST', `me/drafts/${viaApp.documentId}/use`, token);
+    expect(notDraft.status).toBe(404);
   }, 900_000);
 });

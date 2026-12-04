@@ -1021,6 +1021,25 @@ describe('tailoring worker: an edited version (#124)', () => {
     );
   });
 
+  it('keeps a draft the person used in their own window, never pruned as a draft (#287)', async () => {
+    const id = (prefix: string, n: number) => `${prefix}${String(n).padStart(25, '0')}`;
+    const used = agentDraft({ documentId: id('U', 50), status: 'ready' });
+    used.tailoring = {
+      ...used.tailoring,
+      agent: { grantId: 'G1', platform: 'claude', usedAt: '2026-11-30T00:00:00.000Z' },
+    };
+    // Older than seven newer drafts: as a draft it would be past the window.
+    const drafts = Array.from({ length: 7 }, (_, i) =>
+      agentDraft({ documentId: id('A', 60 - i), status: 'ready' }),
+    );
+    const ctx = setup({}, agentDraft({ documentId: drafts[0]?.documentId as string }));
+    ctx.runs.list.mockResolvedValueOnce([...drafts, used]);
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const claimed = ctx.runs.claimForPruning.mock.calls.map((c) => (c as unknown as string[])[1]);
+    expect(claimed).not.toContain(used.documentId);
+    expect(claimed).toHaveLength(7 - TAILORING_AGENT_DRAFTS_KEPT);
+  });
+
   it('never starts a model run for a version with no aiSource (#273: whatever else it carries)', async () => {
     const { aiSource: _a, ...stored } = version({ status: 'queued' });
     const ctx = setup({}, stored as GeneratedDocument);

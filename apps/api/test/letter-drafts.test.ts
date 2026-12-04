@@ -219,6 +219,9 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
         paragraphs: PARAGRAPHS,
         from: 'base',
       },
+      // #287: the base it was checked against (using it after a change is refused).
+      baseETag: '"e"',
+      baseAt: SAVED_AT,
     });
     expect(grant).toEqual({ perDay: 30, guard: AGENT.guard });
     expect(d.perDay).toHaveBeenCalledWith('claude');

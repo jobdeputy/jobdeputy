@@ -180,12 +180,20 @@ export class Tailoring extends Construct {
       }),
     );
     // The default résumé and the versions (Query), one version (GetItem), a new one (PutItem,
-    // in the request transaction).
-    tables.documents.grant(api, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:PutItem');
+    // in the request transaction); #287: an assistant's draft marked used (UpdateItem, in the
+    // use transaction).
+    tables.documents.grant(
+      api,
+      'dynamodb:Query',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+    );
     // The company's shown jobs and the month's free runs (GetItem); the allowance and the lock
     // (UpdateItem, in the request transaction).
     tables.usage.grant(api, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-    tables.jobs.grant(api, 'dynamodb:BatchGetItem');
+    // The jobs (BatchGetItem); #287: a used draft linked as their résumé or letter (UpdateItem).
+    tables.jobs.grant(api, 'dynamodb:BatchGetItem', 'dynamodb:UpdateItem');
     tables.audit.grant(api, 'dynamodb:PutItem');
     // The deletion record (writes refused while it exists).
     tables.users.grant(api, 'dynamodb:GetItem');

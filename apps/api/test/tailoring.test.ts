@@ -110,6 +110,7 @@ function setup(over: Partial<TailoringDeps> = {}) {
     listLetters: vi.fn(async (): Promise<GeneratedDocument[]> => []),
     get: vi.fn(async (): Promise<GeneratedDocument | undefined> => undefined),
     platformRunsUsed: vi.fn(async () => 2),
+    useDraft: vi.fn(async () => NOW.toISOString()),
   };
   const deps: TailoringDeps = {
     runs,

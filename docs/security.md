@@ -21,6 +21,7 @@ personal data.
 | Authorization | Every route needs a Cognito token (`defaultAuthorizer`), except the MCP server's, which checks its own (and, on dev only, the separate test-site API). The user comes only from the token's claims; no route takes a userId from the body, path or query. Every user-data table is keyed by `userId` (the dev-only ping tables are keyed by `id` and expire by TTL). | `infra/lib/cell-stack.ts`, `packages/shared/src/auth.ts` |
 | Extension | Its tokens reach only its routes: every other route asks for the web scope (an aspect, so new routes count). Permissions: `identity`, `storage`; hosts: the API, the files origin, Greenhouse. `externally_connectable`: the site only (unpacked, non-store builds also allow the local web origin), and each message's sender is checked again. | `packages/shared/src/extension.ts`, `infra/lib/cell-stack.ts` (the aspect), `apps/extension/src/manifest.ts`, `apps/extension/src/messages.ts` (the sender check) (decision 0020) |
 | MCP server | `aws-jwt-verify`: access tokens of the MCP client only (on dev, the integration-tests client too). `aud`, when present, must be this server; a token without one (a client that sent no `resource`) is bound by its client ID alone. Never given the web scope; no KMS. | `apps/api/src/mcp.ts` (decision 0023) |
+| Person-only actions | `ROUTE_ACTIONS` marks what only a person may do (`{ person: true }`): an agent is refused with `web_only` whatever its grant holds, and no MCP tool reaches those routes. #287: using an assistant's draft (`POST /me/drafts/{documentId}/use`) is one, so an assistant can never make its own draft a job's résumé or letter; the route is web scope only, refused while the account is being deleted, and audited (`tailoring.draft_used`, `cover_letter.draft_used`). | `packages/shared/src/grants.ts`, `apps/api/src/authorize.ts`, `apps/api/src/draft-use.ts` |
 | Input | Zod on every API body, with limits; `/mcp` bodies are checked by the MCP SDK and each tool's input schema (batches refused), bounded by API Gateway's payload limit. Uploads are presigned POSTs that S3 enforces (size range, fixed `Content-Type`). | `packages/shared/src/*.ts`, `apps/api/src/documents.ts` |
 | Own AI keys | KMS, encryption context `{userId, provider}`. Encrypt: the key API; decrypt: the key-check, relevance and tailoring workers only. Never logged. Voluntary self-ID answers use their own context (`purpose`), granted to the profile API alone, so neither opens the other's. | `infra/lib/constructs/ai-keys.ts`, `infra/lib/cell-stack.ts` (the profile API) (decisions 0009, 0019) |
 | SSRF | URL rules, a connect-time check of every resolved address (IPv4 inside IPv6 included), DNS pinned in the dispatcher, redirects followed by hand. Every crawler fetch goes through it. | `apps/worker/src/fetch/` |
@@ -59,9 +60,8 @@ personal data.
   company at a time; the transaction's `attribute_not_exists` stops a put from replacing an item.
   The draft passes JobDeputy's automatic checks (`checkTailored`: entries, numbers, links, skills
   and the jobs' keywords) before it is saved, which don't prove it true: it is saved for the
-  person to review, never used by JobDeputy as a job's résumé or a letter's source (showing and
-  choosing drafts in the app is #287; meanwhile the person downloads it from its link), and
-  their review is the safeguard. The infra test pins the put's attributes.
+  person to review, never used by JobDeputy as a job's résumé or a letter's source until the person chooses it
+  in the app (#287: Use this draft, a person-only route), and their review is the safeguard. The infra test pins the put's attributes.
 - **The MCP server may put a queued cover letter** (#273, `save_letter_draft`), within the same
   attributes (`TAILORING_DRAFT_ATTRIBUTES`, which gains `resumeDocumentId`: the ID of the
   person's tailored résumé it names, checked by the API to be theirs, ready, of this company and

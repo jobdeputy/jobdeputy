@@ -40,6 +40,10 @@ export interface Tailoring {
   fileName?: string;
   /** #124: the user's own edit of this version (no AI wrote it). */
   editedFrom?: string;
+  /** #273: an assistant's draft: which one (its platform, `AGENT_PLATFORMS`). */
+  draftedBy?: string;
+  /** #287: when the person chose the draft: theirs from then on (in the default list). */
+  usedAt?: string;
   createdAt: string;
   finishedAt?: string;
 }
@@ -85,6 +89,35 @@ export function useTailorings(companyKey: string, checkEvery = TAILORING_CHECK_M
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
       !isFinal(state.error) && isTailoring(state.data?.tailorings[0]) ? checkEvery : false,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
+}
+
+/** #287: a company's versions with an assistant's drafts (`drafts=include`), apart from the list. */
+export const tailoringDraftsKey = (companyKey: string) =>
+  ['tailorings', companyKey, 'drafts'] as const;
+
+/**
+ * #287: a company's versions with an assistant's drafts, read apart from `useTailorings` (whose
+ * list is the person's own: its newest ready one is their résumé). Asked about again while the
+ * newest draft is being made.
+ */
+export function useTailoringDrafts(companyKey: string, checkEvery = TAILORING_CHECK_MS) {
+  const api = useApi();
+  return useQuery({
+    queryKey: tailoringDraftsKey(companyKey),
+    queryFn: () =>
+      api.request<Tailorings>(
+        'GET',
+        `/me/tailorings?${new URLSearchParams({ companyKey, drafts: 'include' }).toString()}`,
+      ),
+    refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) =>
+      !isFinal(state.error) &&
+      isTailoring(state.data?.tailorings.find((t) => t.draftedBy && !t.usedAt))
+        ? checkEvery
+        : false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });

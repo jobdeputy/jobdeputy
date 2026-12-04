@@ -2,6 +2,7 @@ import {
   type Document,
   isAgentDraft,
   isHidden,
+  isUnusedDraft,
   type LetterDraft,
   madeFromCurrentBase,
 } from '@jobdeputy/db';
@@ -253,11 +254,12 @@ async function render(
  * Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest (never
  * one applied with, #125). #273: an assistant's drafts are a window of their own
  * (COVER_LETTER_AGENT_DRAFTS_KEPT), pruned only when a draft ends: a draft never counts in, or
- * pushes out, one of the person's letters, and the person's never push out a draft.
+ * pushes out, one of the person's letters, and the person's never push out a draft. #287: a
+ * draft the person used is theirs (`isUnusedDraft`), kept in their window: never pruned as a draft.
  */
 async function prune(userId: string, jobId: string, drafts: boolean, deps: TailoringWorkerDeps) {
   const letters = (await deps.runs.listLetters(userId, jobId, { includePruning: true })).filter(
-    (v) => isAgentDraft(v) === drafts,
+    (v) => isUnusedDraft(v) === drafts,
   );
   const count = await pruneVersions(
     userId,
