@@ -113,9 +113,16 @@ export async function saveLetterDraft(
   if (!summary) return problem(404, 'Not found', { requestId });
   // As POST /me/cover-letters: a letter for a job the person can see, open and shown, with a
   // title and the company's name (never its key).
-  if (summary.closedAt !== undefined || isHidden(summary) || summary.title.trim() === '') {
+  if (summary.closedAt !== undefined || isHidden(summary)) {
     return problem(422, 'No job to write for', {
       detail: COVER_LETTER_ERRORS.no_jobs,
+      code: 'no_jobs',
+      requestId,
+    });
+  }
+  if (summary.title.trim() === '') {
+    return problem(422, 'No job title', {
+      detail: 'This job has no title, so a letter could not be written for it.',
       code: 'no_jobs',
       requestId,
     });

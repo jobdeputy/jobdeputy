@@ -1120,23 +1120,47 @@ function toolsFor(
     {
       title: 'A cover letter',
       description:
-        'One of the person’s cover letters (save_letter_draft gives its documentId; application_packet gives the letter JobDeputy would record): its status, and when ready its text and links to download it as PDF and DOCX. A letter you drafted is marked with `draftedBy`: it is for the person to review, not a letter they chose. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
+        'The person’s cover letters. Pass exactly one of: `documentId` (save_letter_draft gives it; application_packet gives the letter JobDeputy would record), for that letter: its status, and when ready its text and links to download it as PDF and DOCX; or `jobId`, for the job’s letters, newest first, each with its documentId, status and createdAt (no text or links: ask again with its documentId). A letter you drafted is marked with `draftedBy`: it is for the person to review, not a letter they chose. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
       inputSchema: {
-        documentId: tailoringIdSchema.describe(
-          'The letter’s documentId, as save_letter_draft or application_packet gives it.',
-        ),
+        documentId: tailoringIdSchema
+          .optional()
+          .describe(
+            'One letter’s documentId, as save_letter_draft or application_packet gives it.',
+          ),
+        jobId: jobIdSchema
+          .optional()
+          .describe('A job (as list_matches gives it), to list its letters, your drafts included.'),
       },
       annotations: readOnly,
     },
-    ({ documentId }) =>
-      call(
-        'get_cover_letter',
-        deps.tailoring,
-        'GET /me/cover-letters/{documentId}',
-        undefined,
-        'matches',
-        { documentId },
-      ),
+    ({ documentId, jobId }) => {
+      if ((documentId === undefined) === (jobId === undefined)) {
+        return answer('get_cover_letter', 'get_cover_letter', async () =>
+          problem(400, 'Invalid input', {
+            detail: 'Pass exactly one of documentId (one letter) or jobId (the job’s letters).',
+            code: 'invalid_input',
+            requestId,
+          }),
+        );
+      }
+      // #273: a job's letters with the assistants' drafts (the app's own list leaves them out).
+      return jobId
+        ? call(
+            'get_cover_letter',
+            deps.tailoring,
+            'GET /me/cover-letters',
+            { jobId, drafts: 'include' },
+            'matches',
+          )
+        : call(
+            'get_cover_letter',
+            deps.tailoring,
+            'GET /me/cover-letters/{documentId}',
+            undefined,
+            'matches',
+            { documentId: documentId as string },
+          );
+    },
   );
   // #122 (decided: keys are never typed into an assistant): the page where the person adds one,
   // offered only where there is one (a stack with no web app has none).

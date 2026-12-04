@@ -115,6 +115,7 @@ function deps(over: Partial<LetterDraftDeps> = {}) {
       job(3, { closedAt: '2026-12-01T00:00:00.000Z' }),
       job(4, { filter: { state: 'not_relevant' } }),
       job(5, { companyName: undefined }),
+      job(6, { title: '  ' }),
     ],
     u2: [job(9, { userId: 'u2', companyKey: 'lever:other', companyName: 'Other' })],
   };
@@ -322,6 +323,7 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
       [3, 422, 'no_jobs'],
       [4, 422, 'no_jobs'],
       [5, 422, 'no_company'],
+      [6, 422, 'no_jobs'],
       // u2's job: not u1's.
       [9, 404, undefined],
     ];
@@ -338,6 +340,18 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
       expect(body(res).code).toBe(code);
       expect(d.runs.request).not.toHaveBeenCalled();
     }
+    // A job with no title is answered as POST /me/cover-letters answers it.
+    const untitled = await saveLetterDraft(
+      'u1',
+      { ...LETTER, jobId: job(6).jobId },
+      deps(),
+      'req-1',
+      AGENT,
+    );
+    expect(body(untitled)).toMatchObject({
+      title: 'No job title',
+      detail: 'This job has no title, so a letter could not be written for it.',
+    });
   });
 
   it('names the tailored résumé it was written from, only the person’s own for this company', async () => {

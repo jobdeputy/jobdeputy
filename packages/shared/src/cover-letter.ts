@@ -34,7 +34,7 @@ export const coverLettersQuery = z.strictObject({
    * #273: an assistant's letter drafts (`save_letter_draft`) are left out unless asked for, as
    * `GET /me/tailorings` leaves out résumé drafts: a client that takes "the newest ready letter"
    * as the person's (the extension's filler, the cover-letter section, the sent-with sheet)
-   * never gets an unreviewed draft. The MCP tools ask for them.
+   * never gets an unreviewed draft. The MCP tool get_cover_letter asks for them (with a jobId).
    */
   drafts: z.literal('include').optional(),
 });

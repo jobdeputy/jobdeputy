@@ -954,6 +954,21 @@ describe('seeing what was started (#122)', () => {
     await rpc(d, 'tools/call', { name: 'get_cover_letter', arguments: { documentId: CRAWL } });
     expect(seen[2]?.routeKey).toBe('GET /me/cover-letters/{documentId}');
     expect(seen[2]?.pathParameters).toEqual({ documentId: CRAWL });
+    // A job's letters, with the assistants' drafts, which the app's own list leaves out.
+    const job = 'a'.repeat(32);
+    await rpc(d, 'tools/call', { name: 'get_cover_letter', arguments: { jobId: job } });
+    expect(seen[3]?.routeKey).toBe('GET /me/cover-letters');
+    expect(seen[3]?.queryStringParameters).toEqual({ jobId: job, drafts: 'include' });
+  });
+
+  it('get_cover_letter takes exactly one of documentId and jobId (#273)', async () => {
+    for (const args of [{}, { documentId: CRAWL, jobId: 'a'.repeat(32) }]) {
+      const { d, seen } = deps();
+      const { body } = await rpc(d, 'tools/call', { name: 'get_cover_letter', arguments: args });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.content[0].text).toContain('exactly one of documentId');
+      expect(seen).toHaveLength(0);
+    }
   });
 
   it('says a search stuck reading its link has stalled, as get_overview does', async () => {

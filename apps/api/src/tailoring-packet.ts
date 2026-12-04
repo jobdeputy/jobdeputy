@@ -61,18 +61,18 @@ export const LETTER_GUIDELINES = {
     "A cover letter for one job (ask get_tailoring_packet with that job's jobId: its jobs then hold that job alone), written only from the résumé and the confirmed skills given here: what the person has done, and why it fits this job.",
     `Write the body only: ${LETTER_WORDS.min} to ${LETTER_WORDS.max} words (aim for 250 to 350), in 1 to 6 paragraphs of at most 1,500 characters. No greeting, sign-off, name, date or contact details: JobDeputy adds "${LETTER_GREETING}", "${LETTER_SIGN_OFF}" and the résumé's name and contact details.`,
     'Name the company at least once.',
-    "No numbers the résumé or the confirmed skills don't already write (spelled out ones count: 'six years' is 6), and no words of scale ('hundreds of', 'millions') the résumé doesn't use.",
-    'No links, email addresses or web domains.',
-    "Every name (employer, school, tool, product or person) must come from the résumé, the confirmed skills, the job's title or the company: not from the posting's text.",
+    "No numbers but those the résumé, the confirmed skills, the job's title or the company's name already write. Every run of digits that doesn't follow a letter is a number: metrics, years ('2023'), sizes ('10k', '2x'), version numbers ('Java 17', 'OAuth 2.0') and phrases such as '24/7'; numbers spelled out count too ('six years' is 6, 'twenty-five' is 25, 'a dozen' is 12; 'one' doesn't). Words of scale ('hundreds', 'thousands', 'millions', 'billions', 'dozens') only where those write them too.",
+    "No links, email addresses or web domains that the résumé or the confirmed skills don't already have (one only in the posting's text doesn't count).",
+    "Names: a capitalised word that doesn't open a sentence must appear in the résumé, the confirmed skills, the job's title, the company's name or the job's keywords, not only in the posting's text. A word with capitals inside, digits or joining marks (GraphQL, K8s, Q4, Java17, Node.js, C#) is a name even when it opens a sentence. Places (the job's location included), languages, methods such as 'Agile' and people count as names. Your own words are fine: 'I', months and days of the week.",
     "Use a job's keywords only where the résumé or the confirmed skills back them: never claim one the person has not shown, not even as something to learn.",
-    `No qualities the résumé doesn't state, such as ${PUFFERY.slice(0, 5)
-      .map((w) => `'${w}'`)
-      .join(', ')}.`,
+    `None of these words unless the résumé or the confirmed skills write them: ${PUFFERY.map(
+      (w) => `'${w}'`,
+    ).join(', ')}.`,
     'No placeholders such as [Company] or <Your name>: write the real words or leave them out.',
     'Plain text only: no Markdown, bullet markers or other formatting.',
   ],
   draft:
-    "Show the letter to the person, then send it with save_letter_draft: the job's jobId, this packet's resume.savedAt, its `paragraphs` and, if it was written from a tailored résumé for this company that the person asked for (list_tailorings; not an assistant's draft), that résumé's documentId as resumeDocumentId. JobDeputy's automatic checks run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.",
+    "Show the letter to the person, then send it with save_letter_draft: the job's jobId, this packet's resume.savedAt, its `paragraphs` and, if it was written from a tailored résumé for this company that the person asked for (list_tailorings; not an assistant's draft), that résumé's documentId as resumeDocumentId. JobDeputy's automatic checks run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks use the job's keywords as they are when you save (they may have been found since this packet): a refusal lists each issue, so fix them and send it again. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.",
 } as const;
 
 /**
@@ -94,7 +94,7 @@ export const TAILORING_GUIDELINES = {
     'Plain text only: no Markdown, bullet markers or other formatting.',
   ],
   postings: JOB_TEXT_NOTE,
-  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters. Everything else comes from the résumé unchanged. Show the draft to the person, then send it with save_drafts (with this packet's companyKey and resume.savedAt): JobDeputy's automatic checks (entries, numbers, links, skills and the jobs' keywords) run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.`,
+  draft: `A tailored résumé is these parts and nothing else: \`summary\` (text, at most ${TAILORED_LIMITS.summary} characters); \`skills\` (at most ${TAILORED_LIMITS.skillGroups} groups, each \`{ group, items }\`: a group name of at most 40 characters, 1 to 20 items of at most 60 characters each); \`experience\` (at most ${TAILORED_LIMITS.experience} entries, at most ${TAILORED_LIMITS.experienceBullets} bullets each) and \`projects\` (at most ${TAILORED_LIMITS.projects} entries, at most ${TAILORED_LIMITS.projectBullets} bullets each), each a list of \`{ id, bullets }\` where \`id\` is an entry id from this résumé and each bullet at most ${TAILORED_LIMITS.bullet} characters. Everything else comes from the résumé unchanged. Show the draft to the person, then send it with save_drafts (with this packet's companyKey and resume.savedAt): JobDeputy's automatic checks (entries, numbers, links, skills and the jobs' keywords) run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks use the jobs' keywords as they are when you save (they may have been found since this packet): a refusal lists each issue, so fix them and send it again. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.`,
   letter: LETTER_GUIDELINES,
 } as const;
 

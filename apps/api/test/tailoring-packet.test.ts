@@ -1,5 +1,6 @@
 import type { Document, Job, JobSummaryItem, Profile } from '@jobdeputy/db';
 import { COVER_LETTER_ERRORS, JOB_KEYWORDS_PROMPT, KEYWORD_REPEAT_CAP } from '@jobdeputy/shared';
+import { PUFFERY } from '@jobdeputy/shared/letter-checks';
 import { describe, expect, it, vi } from 'vitest';
 import {
   TAILORING_GUIDELINES,
@@ -290,8 +291,17 @@ describe('tailoringPacket for one job’s cover letter (#273)', () => {
     const packet = body(res);
     expect(packet.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([job(4).jobId]);
     expect(packet.jobs[0].description).toBe('Posting 4: TypeScript and AWS.');
-    expect(packet.guidelines.letter.rules.join(' ')).toContain('200 to 400 words');
+    const rules = packet.guidelines.letter.rules.join(' ');
+    expect(rules).toContain('200 to 400 words');
+    // checkLetter's rules, spelled out: every word it refuses, numbers and names as it reads them.
+    for (const word of PUFFERY) expect(rules).toContain(`'${word}'`);
+    for (const said of ["'Java 17'", "'24/7'", "'2023'", 'Q4', "'Agile'", "the job's location"]) {
+      expect(rules).toContain(said);
+    }
     expect(packet.guidelines.letter.draft).toContain('save_letter_draft');
+    // Keywords may be found between the packet and the save: the save says what to fix.
+    expect(packet.guidelines.letter.draft).toContain('keywords as they are when you save');
+    expect(packet.guidelines.draft).toContain('keywords as they are when you save');
   });
 
   it('answers 404 no_jobs for a job of another company, closed, or another person’s', async () => {
