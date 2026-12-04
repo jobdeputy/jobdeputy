@@ -2,8 +2,8 @@ import {
   AiRunAllowanceError,
   AnswerDraftsDailyError,
   type GeneratedDocument,
-  isAgentDraft,
   isHidden,
+  isUnusedDraft,
   madeFromCurrentBase,
   TailoringBusyError,
 } from '@jobdeputy/db';
@@ -95,9 +95,10 @@ async function request(
   ]);
   const paused = costPausedProblem(limits, requestId);
   if (paused) return paused;
-  // #273: never an assistant's draft (the person's to review, not a résumé they chose).
+  // #273: never an assistant's draft (the person's to review, not a résumé they chose), unless
+  // the person used it (#287).
   const from = tailored.find(
-    (v) => v.status === 'ready' && !isAgentDraft(v) && madeFromCurrentBase(v, base),
+    (v) => v.status === 'ready' && !isUnusedDraft(v) && madeFromCurrentBase(v, base),
   );
   const documentId = deps.newId();
   try {

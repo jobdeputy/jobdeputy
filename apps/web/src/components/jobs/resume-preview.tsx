@@ -27,10 +27,16 @@ export function ResumePreviewButton({
   version,
   company,
   footer,
+  name,
+  title,
 }: {
   version: Tailoring;
   company: string;
   footer: ReactNode;
+  /** #287: the button's name, when another Preview shares the section (an assistant's draft). */
+  name?: string;
+  /** #287: the dialog's title, when it isn't the person's own résumé. */
+  title?: string;
 }) {
   const [open, setOpen] = useState(false);
   // A re-tailor that ends while the dialog is open shows its version here: said inside the
@@ -51,14 +57,16 @@ export function ResumePreviewButton({
       }}
     >
       <DialogTrigger asChild>
-        <Button variant="outline">{text.open}</Button>
+        <Button variant="outline" aria-label={name}>
+          {text.open}
+        </Button>
       </DialogTrigger>
       <DialogContent>
         <div className="grid gap-5 p-5 sm:p-8">
           <div className="flex flex-wrap-reverse items-start justify-between gap-3">
             <div className="grid gap-1">
               <DialogTitle className="m-0 font-display text-[clamp(1.375rem,3vw,1.75rem)] leading-tight font-medium tracking-[-0.02em]">
-                {fill(text.title, { company })}
+                {title ?? fill(text.title, { company })}
               </DialogTitle>
               <DialogDescription className="m-0 text-sm text-muted-foreground">
                 {text.line}

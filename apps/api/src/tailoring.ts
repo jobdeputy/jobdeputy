@@ -9,8 +9,8 @@ import {
   DocumentRepository,
   documentClient,
   type GeneratedDocument,
-  isAgentDraft,
   isHidden,
+  isUnusedDraft,
   JobRepository,
   ssmCrawlLimits,
   TailoringAllowanceError,
@@ -52,8 +52,9 @@ import { companyJobsLimit } from './company-jobs-limit.js';
 import { costPausedProblem } from './cost-mode.js';
 import { coverLetterRoute } from './cover-letters.js';
 import { attachment } from './documents.js';
+import { draftUseRoute } from './draft-use.js';
 import { concurrentUpdateProblem } from './errors.js';
-import { allowanceProblem, defaultResume, sourceFor } from './generation.js';
+import { allowanceProblem, defaultResume, draftUsable, sourceFor } from './generation.js';
 
 // #51 (decision 0015): tailored résumés, one version per Tailor click.
 //   POST /me/tailorings                  ask for a version for a company's shown jobs (202)
@@ -61,6 +62,7 @@ import { allowanceProblem, defaultResume, sourceFor } from './generation.js';
 //   GET  /me/tailorings/{documentId}     one version: scores, the résumé (to preview), downloads
 // PR D: cover letters, in the same function (cover-letters.ts):
 //   POST /me/cover-letters, GET /me/cover-letters?jobId=…, GET /me/cover-letters/{documentId}
+// #287: POST /me/drafts/{documentId}/use, the person uses an assistant's draft (draft-use.ts).
 // The work is asynchronous: the queued version starts the tailoring worker (documents stream).
 
 const logger = createLogger('api-tailoring');
@@ -69,7 +71,10 @@ const logger = createLogger('api-tailoring');
 export const TAILORING_JOBS = 3;
 
 export interface TailoringDeps {
-  runs: Pick<TailoringRepository, 'request' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed'>;
+  runs: Pick<
+    TailoringRepository,
+    'request' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed' | 'useDraft'
+  >;
   /** #160: answer-drafting runs. */
   answers: Pick<AnswerDraftsRepository, 'request'>;
   documents: Pick<DocumentRepository, 'list'>;
@@ -119,6 +124,8 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(v.tailoring.edit ? { editedFrom: v.tailoring.edit.fromDocumentId } : {}),
     // #273: an assistant's draft (save_drafts): which assistant wrote it (no AI of ours).
     ...(v.tailoring.agent ? { draftedBy: v.tailoring.agent.platform } : {}),
+    // #287: the person chose it in the app: theirs now (in the app's list, the jobs' résumé).
+    ...(v.tailoring.agent?.usedAt ? { usedAt: v.tailoring.agent.usedAt } : {}),
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
@@ -338,17 +345,19 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       const query = tailoringsQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       const now = deps.now();
-      const [versions, used, limits] = await Promise.all([
+      const drafts = query.data.drafts === 'include';
+      const [versions, used, limits, base] = await Promise.all([
         deps.runs.list(userId, query.data.companyKey),
         deps.runs.platformRunsUsed(userId, now),
         deps.limits(),
+        drafts ? defaultResume(userId, deps) : undefined,
       ]);
       // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
-      // reads this list's newest ready version as the person's résumé.
-      const shown =
-        query.data.drafts === 'include' ? versions : versions.filter((v) => !isAgentDraft(v));
+      // reads this list's newest ready version as the person's résumé. #287: a draft the person
+      // used is theirs, so it is listed.
+      const shown = drafts ? versions : versions.filter((v) => !isUnusedDraft(v));
       return json(200, {
-        tailorings: shown.map((v) => tailoringView(v, now)),
+        tailorings: shown.map((v) => ({ ...tailoringView(v, now), ...draftUsable(v, base) })),
         allowance: {
           used,
           perMonth: limits.platformTailoringsPerMonth,
@@ -382,6 +391,7 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       return (
         (await coverLetterRoute(event, userId, deps, requestId)) ??
         (await answerDraftsRoute(event, userId, deps, requestId)) ??
+        (await draftUseRoute(event, userId, deps, requestId)) ??
         notFound()
       );
   }

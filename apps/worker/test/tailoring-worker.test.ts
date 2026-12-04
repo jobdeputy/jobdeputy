@@ -727,7 +727,9 @@ describe('tailoring worker', () => {
     await processRecord(record(), deps);
     const old = versions.slice(11).map((v) => v.documentId);
     // Each one claimed, then its files, then its item (#125).
-    expect(runs.claimForPruning.mock.calls).toEqual(old.map((id) => [USER, id]));
+    expect(runs.claimForPruning.mock.calls).toEqual(
+      old.map((id) => [USER, id, { unusedDraft: false }]),
+    );
     expect(runs.deleteVersions.mock.calls).toEqual(old.map((id) => [USER, [id]]));
     expect(vi.mocked(deps.files.remove).mock.calls).toEqual(
       old.map((id) => {
@@ -755,7 +757,7 @@ describe('tailoring worker', () => {
     // The other was applied with between the list and its claim: the claim is refused.
     runs.claimForPruning.mockResolvedValueOnce(false);
     await processRecord(record(), deps);
-    expect(runs.claimForPruning.mock.calls).toEqual([[USER, first]]);
+    expect(runs.claimForPruning.mock.calls).toEqual([[USER, first, { unusedDraft: false }]]);
     expect(runs.deleteVersions).not.toHaveBeenCalled();
     expect(deps.files.remove).not.toHaveBeenCalled();
   });
@@ -1010,15 +1012,36 @@ describe('tailoring worker: an edited version (#124)', () => {
     const ctx = setup({}, agentDraft({ documentId: drafts[0]?.documentId as string }));
     ctx.runs.list.mockResolvedValueOnce([...drafts.slice(0, 3), ...mine, ...drafts.slice(3)]);
     expect(await processRecord(record(), ctx.deps)).toBe('ready');
-    const pruned = drafts.slice(TAILORING_AGENT_DRAFTS_KEPT).map((v) => [USER, v.documentId]);
+    const pruned = drafts
+      .slice(TAILORING_AGENT_DRAFTS_KEPT)
+      .map((v) => [USER, v.documentId, { unusedDraft: true }]);
     expect(ctx.runs.claimForPruning.mock.calls).toEqual(pruned);
     // The person's run ends: their newest 10 stay, the drafts neither count nor go.
     const person = setup();
     person.runs.list.mockResolvedValueOnce([...drafts, ...mine]);
     await processRecord(record(), person.deps);
     expect(person.runs.claimForPruning.mock.calls).toEqual(
-      mine.slice(TAILORING_VERSIONS_KEPT).map((v) => [USER, v.documentId]),
+      mine.slice(TAILORING_VERSIONS_KEPT).map((v) => [USER, v.documentId, { unusedDraft: false }]),
     );
+  });
+
+  it('keeps a draft the person used in their own window, never pruned as a draft (#287)', async () => {
+    const id = (prefix: string, n: number) => `${prefix}${String(n).padStart(25, '0')}`;
+    const used = agentDraft({ documentId: id('U', 50), status: 'ready' });
+    used.tailoring = {
+      ...used.tailoring,
+      agent: { grantId: 'G1', platform: 'claude', usedAt: '2026-11-30T00:00:00.000Z' },
+    };
+    // Older than seven newer drafts: as a draft it would be past the window.
+    const drafts = Array.from({ length: 7 }, (_, i) =>
+      agentDraft({ documentId: id('A', 60 - i), status: 'ready' }),
+    );
+    const ctx = setup({}, agentDraft({ documentId: drafts[0]?.documentId as string }));
+    ctx.runs.list.mockResolvedValueOnce([...drafts, used]);
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const claimed = ctx.runs.claimForPruning.mock.calls.map((c) => (c as unknown as string[])[1]);
+    expect(claimed).not.toContain(used.documentId);
+    expect(claimed).toHaveLength(7 - TAILORING_AGENT_DRAFTS_KEPT);
   });
 
   it('never starts a model run for a version with no aiSource (#273: whatever else it carries)', async () => {

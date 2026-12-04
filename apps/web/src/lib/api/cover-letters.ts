@@ -19,6 +19,12 @@ export interface CoverLetter {
   /** Ready: written from the company's tailored résumé, or from the base résumé. */
   from?: 'tailored' | 'base';
   fileName?: string;
+  /** #273: an assistant's draft: which one (its platform, `AGENT_PLATFORMS`). */
+  draftedBy?: string;
+  /** #287: when the person chose the draft: the job's letter from then on (in the default list). */
+  usedAt?: string;
+  /** #287: an unused draft only (`drafts=include`): made from the default résumé as it is now. */
+  usable?: boolean;
   createdAt: string;
   finishedAt?: string;
 }
@@ -56,6 +62,9 @@ export function jobsWritingLetters(queries: QueryClient): string[] {
 /** Every job's letter lists (a tailoring run counts against the same free runs). */
 export const coverLetterListsKey = ['cover-letters', 'list'] as const;
 export const coverLettersKey = (jobId: string) => ['cover-letters', 'list', jobId] as const;
+/** #287: a job's letters with an assistant's drafts (`drafts=include`), apart from the list. */
+export const coverLetterDraftsKey = (jobId: string) =>
+  ['cover-letters', 'list', jobId, 'drafts'] as const;
 /** A ready letter's content never changes: read once, kept while the page is open. */
 export const coverLetterFilesKey = (documentId: string) =>
   ['cover-letters', 'letter', documentId] as const;
@@ -77,6 +86,31 @@ export function useCoverLetters(jobId: string, checkEvery = TAILORING_CHECK_MS) 
     refetchOnWindowFocus: false,
     refetchInterval: ({ state }) =>
       !isFinal(state.error) && isWriting(state.data?.coverLetters[0]) ? checkEvery : false,
+    retry: (failures, error) =>
+      failures < 1 && error instanceof ApiError && error.kind === 'offline',
+  });
+}
+
+/**
+ * #287: a job's letters with an assistant's drafts, read apart from `useCoverLetters` (whose list
+ * is the person's own: its newest ready one is their letter). Asked about again while the newest
+ * draft is being made.
+ */
+export function useCoverLetterDrafts(jobId: string, checkEvery = TAILORING_CHECK_MS) {
+  const api = useApi();
+  return useQuery({
+    queryKey: coverLetterDraftsKey(jobId),
+    queryFn: () =>
+      api.request<CoverLetters>(
+        'GET',
+        `/me/cover-letters?${new URLSearchParams({ jobId, drafts: 'include' }).toString()}`,
+      ),
+    refetchOnWindowFocus: false,
+    refetchInterval: ({ state }) =>
+      !isFinal(state.error) &&
+      isWriting(state.data?.coverLetters.find((l) => l.draftedBy && !l.usedAt))
+        ? checkEvery
+        : false,
     retry: (failures, error) =>
       failures < 1 && error instanceof ApiError && error.kind === 'offline',
   });

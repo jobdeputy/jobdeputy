@@ -1,5 +1,5 @@
 import type { Grant } from '@jobdeputy/db';
-import type { GrantAction } from '@jobdeputy/shared/grants';
+import { type GrantAction, ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
 import { describe, expect, it, vi } from 'vitest';
 import {
   type AuthorizeDeps,
@@ -102,6 +102,24 @@ describe('authorize(): agents (#237)', () => {
     });
     expect(get).toHaveBeenNthCalledWith(1, USER, 'claude');
     expect(get).toHaveBeenNthCalledWith(2, USER, 'claude', { consistent: true });
+  });
+
+  it('never lets an agent use a draft, whatever it was granted; the web app may (#287)', async () => {
+    const use = ROUTE_ACTIONS['POST /me/drafts/{documentId}/use'];
+    expect(use).toEqual({ person: true });
+    const every = grant({
+      scopes: new Set(['documents:read', 'drafts:write', 'applications:write', 'jobs:read']),
+    });
+    const { authorize, get } = setup([every]);
+    expect(await authorize(agent, use as GrantAction)).toEqual({
+      allow: false,
+      refusal: { code: 'web_only' },
+    });
+    expect(get).not.toHaveBeenCalled();
+    const web = { kind: 'person' as const, userId: USER, webScope: true };
+    const extension = { ...web, webScope: false };
+    expect(await authorize(web, use as GrantAction)).toEqual({ allow: true });
+    expect((await authorize(extension, use as GrantAction)).allow).toBe(false);
   });
 
   it('a grant approved a moment ago works at once (the consistent read finds it)', async () => {

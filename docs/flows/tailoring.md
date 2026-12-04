@@ -184,6 +184,7 @@ A passing letter becomes a letter version through the letter's request transacti
 - the worker never sets `jobs.materials.coverLetterDocumentId` for it, so Matches, `application_packet`, `record_application` and the extension's apply never take it as the job's letter.
 - `GET /me/cover-letters?jobId=` leaves drafts out unless asked for (`drafts=include`): the cover-letter section, the extension's filler and the sent-with sheet read the newest ready letter there as the person's. `GET /me/cover-letters/{documentId}` (and the MCP tool `get_cover_letter`) reads a draft as any letter, marked `draftedBy`.
 - pruning keeps the newest `COVER_LETTER_AGENT_DRAFTS_KEPT` (3) drafts per job, pruned only when a draft ends; drafts never count in, or push out, the person's own `COVER_LETTER_VERSIONS_KEPT` (3).
+- the person may use it in the job pane ([Using an assistant's draft](#using-an-assistants-draft-287)): then it is the job's letter.
 
 ```mermaid
 sequenceDiagram
@@ -314,14 +315,14 @@ An assistant can write the tailored résumé itself (`save_drafts`, [MCP flow](m
 
 A passing draft becomes a version through the edit path's request transaction: `assembleResume(base, parts)` as `draftResume`, `tailoring.agent = {grantId, platform}`, the base's `baseETag` and `baseAt`, and no `aiSource` or `platformRun` (read as `none` and false). It is neither a free run nor one of the person's monthly edits: the grant's `drafts` day count (with its guard) and its own prune window bound it. The audit entry is `tailoring.agent_draft` ("Résumé for Acme drafted by Claude"). The worker treats it as an edit (`isWrittenDraft`): cached keywords only, `promptVersion: agent-draft`, rendered, "Drafted résumé ready". A version without `aiSource` never gets a model (`runModel`): whatever else it carries, it ends `stopped`.
 
-**A draft is the person's to review, never their résumé on its own** (`isAgentDraft`):
+**A draft is the person's to review, never their résumé on its own** (`isAgentDraft`), until they use it (#287, below):
 
 - its scores stay on the version (its view, `get_tailoring`); the jobs' `match` and `materials.resumeDocumentId` (the current version that Matches shows and applying hands out) are never set by it.
 - a cover letter or answer drafts are never written from it (they take the newest ready version that isn't a draft).
 - `GET /me/tailorings?companyKey=` leaves drafts out unless asked for (`drafts=include`): every client of the app's own (the extension's filler, the Matches pane, the sent-with sheet, the cover-letter section) reads the newest ready version there as the person's résumé, so it never sees an unreviewed draft. The MCP tools ask for them (`list_tailorings`); `GET /me/tailorings/{documentId}` reads a draft as any version. The allowance numbers are the same either way.
 - pruning keeps the newest `TAILORING_AGENT_DRAFTS_KEPT` (5) drafts per company, pruned only when a draft ends; drafts never count in, or push out, the person's own `TAILORING_VERSIONS_KEPT` (10).
 
-The view marks it with `draftedBy` (the platform). The API allows editing a draft like any version (`POST /me/tailorings/{documentId}/edits`: the edit is the person's, and becomes the jobs' current version); the app will offer it once [#287](https://github.com/jobdeputy/jobdeputy/issues/287) shows drafts (with `drafts=include`) and adds "Use this draft". Until then JobDeputy doesn't use a draft for applying, and the person downloads it from its link.
+The view marks it with `draftedBy` (the platform). The API allows editing a draft like any version (`POST /me/tailorings/{documentId}/edits`: the edit is the person's, and becomes the jobs' current version). The person sees the draft in the job pane and may use it ([below](#using-an-assistants-draft-287)); until they do, JobDeputy doesn't use it for applying.
 
 ```mermaid
 sequenceDiagram
@@ -345,3 +346,35 @@ sequenceDiagram
 ### Editing the base résumé (#124)
 
 `GET /me/documents/{documentId}/structured` reads an upload's structured copy, which is made on its first Tailor. `PUT` saves the user's own edit of it. Each save's JSON goes to a key of its own, `structured-<eTag>-edited-<id>.json`, which neither the worker nor another save writes. `documents.structured` then points at that key with `edited: true`, `promptVersion: user-edit`, coverage 1 and the save's time. That happens only while the upload is ready, still the same file (its ETag), and still has the copy the edit was made over: GET returns the copy's `savedAt`, PUT sends it back, so a save made since (another tab) is a 409 `structured_changed` and this save's own file is removed (also when the save fails). The audit entry `document.structured_edited` is in the same transaction, and the copy it replaces is deleted. Later tailoring reads the edited copy for that file whatever the structuring prompt's version. It is never made again over the user's words while it may still be read: a passing failure is thrown, so the queue tries again, and the worker's own save of a copy is refused over an edit of the same file. An edit gone for good (no file: `NoSuchKey`, or 403 `AccessDenied`, since the worker can't list the bucket; or not JSON, or no longer a résumé this code reads) is replaced by a new structure, and so is an earlier upload's edit. A version (and a cover letter's choice of one) counts as made from the current base only if the base content it came from was read after the last edit (`madeFromCurrentBase`, by `tailoring.baseAt`: the time of the structured copy the draft was made from, which an edited version takes from its source). A new upload (another ETag) is structured afresh. There's no copy until the first Tailor: until then it's a 409 `not_structured`. The uploaded file itself is unchanged, and its download is still the original.
+
+## Using an assistant's draft (#287)
+
+The job pane shows the newest of an assistant's drafts beside the person's own résumé (the company's) and letter (the job's), read apart with `drafts=include` (`useTailoringDrafts`, `useCoverLetterDrafts`); the sections' own lists stay the person's. Each unused draft in that list says whether it is `usable` (`draftUsable`, `apps/api/src/generation.ts`: `madeFromCurrentBase` against the default résumé now; a draft saved without the file's ETag never is). A draft is offered (`draftOffer`, `apps/web/src/lib/api/drafts.ts`: the newest unused draft that hasn't failed, so an older ready one is still offered after a failed one) only when it is ready, usable, and newer than every version of the person's that is ready or being made; one that isn't usable is simply not offered. `usable` is about the résumé only: the card can be offered when every job the draft is for has since closed or been hidden, and Use then says so (422 `no_jobs`). While one is offered and the person has no ready version, the Résumé match box says "Use the draft below, or tailor your résumé, to see it." (free runs left or not). A draft being made is said in one quiet line ("Claude is drafting a résumé for this company."), never as the person's "Tailoring…"; a failed draft is not shown. Its card (`DraftCard`, `components/jobs/assistant-draft.tsx`) says who drafted it and when, a résumé draft's match for this job, and that the person's reading is the check, with Preview (the same dialog as the person's own), Download, and **Use this draft**.
+
+Use this draft is `POST /me/drafts/{documentId}/use` (`apps/api/src/draft-use.ts`, in the tailoring function). It is the **person's only**: `ROUTE_ACTIONS` marks it `{ person: true }`, so an agent is refused with `web_only` whatever it was granted, no MCP tool calls it, and API Gateway asks for the web app's scope (it isn't an extension route). Before anything is written:
+
+- refused while the account is being deleted (410);
+- **once only**: a draft already used answers 200 with its view and writes nothing (a double click, a second tab);
+- 404 unless it is an assistant's draft (`tailoring.agent`) of the caller's own (a résumé or a letter);
+- 404 for a draft being pruned (`get` leaves it out); 409 `not_ready` unless it is ready;
+- 409 `base_changed` when the default résumé changed since it was made (`madeFromCurrentBase`: another upload, file or default, or an edit of the structured copy after it; a letter draft records the base's `baseETag` and `baseAt` for this);
+- 409 `superseded` when the person has a newer version of their own (ready, or being made): the app takes the newest as current, so an older draft would be linked but never shown;
+- 422 `no_jobs` when none of its jobs is still open and shown.
+
+Then one transaction (`TailoringRepository.useDraft`): the version gets `tailoring.agent.usedAt` (still ready, an assistant's, not being pruned, and not used yet: `attribute_not_exists(tailoring.agent.usedAt)`; when that fails the draft is read again, and a use that lost the race to another answers the same 200, else 409 `not_ready`); each open, shown job is pointed at it as a finished run would (a résumé: `materials.resumeDocumentId` and the job's `match` from the draft's own scores and `scoreVersion`, as `saveMatches`; a letter: `materials.coverLetterDocumentId`, as `saveCoverLetter`), each still there and open (else 409 `try-again`, nothing written); and the audit entry `tailoring.draft_used` / `cover_letter.draft_used` ("Used Claude’s draft résumé for Acme", `client` `web`, `platform`, `grantId`). It answers the version's view (`usedAt` set). The tailoring API's role may update a job only in the attributes this writes or checks (`dynamodb:Attributes`: `userId`, `jobId`, `materials`, `match`, `updatedAt`, and `closedAt` in the condition; `DRAFT_USE_JOB_ATTRIBUTES`, pinned by the infra test).
+
+**A used draft is the person's** (`isUnusedDraft` is false; `isAgentDraft`, how it was made, still true and its view still says `draftedBy`): it is in the default lists (so the pane, the extension's filler and the sent-with sheet take it as current), a cover letter or answer drafts may be written from it, and pruning keeps it in the person's window (where, as the newest, it stays) rather than the drafts' window: the drafts' window claims a version only while it is unused (`claimForPruning` with `attribute_not_exists(tailoring.agent.usedAt)`), so a draft used between the worker's list and its claim is never pruned. The worker's render paths still use `isAgentDraft` (no model call for a draft). The section reads its lists again and shows it as current ("Drafted by Claude … You chose it."), says so in a status line, moves focus to its heading (the card and its button have gone), and Matches reads its Résumé match column again. A refusal is said in the section's own alert, outside the card, so it stays when the card goes after the lists are read again; a card that goes while it holds the focus (`DraftCard`'s `onGone`) hands it to the section's heading.
+
+```mermaid
+sequenceDiagram
+  participant P as Person (web app)
+  participant T as Tailoring API
+  participant D as DynamoDB
+  P->>T: GET /me/tailorings?companyKey=…&drafts=include
+  T-->>P: versions with drafts (draftedBy)
+  P->>T: POST /me/drafts/{documentId}/use
+  T->>D: read the draft, the default résumé, the versions, the jobs
+  T->>D: one transaction: version usedAt, each job's materials (and match), audit
+  T-->>P: 200, the version (usedAt)
+  P->>T: GET /me/tailorings?companyKey=… (the draft is the newest of the person's)
+```

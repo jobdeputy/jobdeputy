@@ -122,8 +122,24 @@ describe('tailoring (#51)', () => {
       'dynamodb:GetItem',
       'dynamodb:PutItem',
       'dynamodb:Query',
+      // #287: an assistant's draft the person used.
+      'dynamodb:UpdateItem',
     ]);
-    expect(on(api(), 'JobsTable')).toEqual(['dynamodb:BatchGetItem']);
+    // #287: the jobs a used draft is linked to: an UpdateItem of only what the use writes or checks.
+    expect(on(api(), 'JobsTable')).toEqual(['dynamodb:BatchGetItem', 'dynamodb:UpdateItem']);
+    const jobWrites = api().filter(
+      (s) =>
+        JSON.stringify(s.Resource).includes('JobsTable') &&
+        actions(s).includes('dynamodb:UpdateItem'),
+    ) as (Statement & { Condition?: unknown })[];
+    expect(jobWrites).toHaveLength(1);
+    expect(actions(jobWrites[0] as Statement)).toEqual(['dynamodb:UpdateItem']);
+    expect(jobWrites[0]?.Condition).toEqual({
+      'ForAllValues:StringEquals': {
+        'dynamodb:Attributes': ['userId', 'jobId', 'materials', 'match', 'updatedAt', 'closedAt'],
+      },
+      StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+    });
     // #122: a key's status only, a Query that must set Select (AiKeys.grantStatusRead).
     expect(on(api(), 'AiKeysTable')).toEqual(['dynamodb:Query']);
   });

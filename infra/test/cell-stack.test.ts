@@ -1026,6 +1026,7 @@ describe('HTTP API (T04)', () => {
       'POST /me/cover-letters',
       'POST /me/crawls',
       'POST /me/documents',
+      'POST /me/drafts/{documentId}/use',
       'POST /me/grants',
       'POST /me/profile/fill-ins',
       'POST /me/profile/skills',

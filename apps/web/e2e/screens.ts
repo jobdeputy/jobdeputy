@@ -211,6 +211,22 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toLetterReady,
   },
+  // #287: Claude's résumé and letter drafts in the job pane (Preview, Download, Use this draft),
+  // and the résumé draft once used: the section shows it as the current version.
+  {
+    name: 'matches-assistant-drafts',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toAssistantDrafts,
+  },
+  {
+    name: 'matches-assistant-draft-used',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toAssistantDraftUsed,
+  },
   // #52 PR E: a company cooling down: the table says until when, and Manual apply is off.
   {
     name: 'matches-cooling',
@@ -915,6 +931,27 @@ async function toMatchesApplied(page: Page) {
   await toJobsApplyAsk(page);
   await page.getByRole('button', { name: 'I applied' }).click();
   await page.getByRole('button', { name: 'Undo' }).waitFor();
+}
+
+/** #287: a job whose company Claude drafted for (the fake's "drafted" board): both drafts shown. */
+async function toAssistantDrafts(page: Page) {
+  await findJobs(page, 'boards.greenhouse.io/drafted');
+  await page.getByRole('cell', { name: 'Done', exact: true }).waitFor({ timeout: 15_000 });
+  await openTab(page, 'Matches');
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).click();
+  await page.getByRole('article', { name: 'Claude drafted a résumé for this company' }).waitFor();
+  await page.getByRole('article', { name: 'Claude drafted a cover letter for this job' }).waitFor();
+}
+
+/** #287: the résumé draft used: said, and shown as the job's résumé (its score beside Job fit). */
+async function toAssistantDraftUsed(page: Page) {
+  await toAssistantDrafts(page);
+  await page
+    .getByRole('article', { name: 'Claude drafted a résumé for this company' })
+    .getByRole('button', { name: /^Use this draft/ })
+    .click();
+  await page.getByText('You’re using Claude’s draft. It’s your résumé for Drafted now.').waitFor();
+  await page.getByRole('region', { name: 'Résumé match' }).getByText('91%').waitFor();
 }
 
 /**

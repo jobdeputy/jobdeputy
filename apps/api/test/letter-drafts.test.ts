@@ -219,6 +219,9 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
         paragraphs: PARAGRAPHS,
         from: 'base',
       },
+      // #287: the base it was checked against (using it after a change is refused).
+      baseETag: '"e"',
+      baseAt: SAVED_AT,
     });
     expect(grant).toEqual({ perDay: 30, guard: AGENT.guard });
     expect(d.perDay).toHaveBeenCalledWith('claude');
@@ -316,6 +319,15 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
     expect(body(await saveLetterDraft('u1', LETTER, none, 'req-1', AGENT)).code).toBe('no_resume');
     expect(d.runs.request).not.toHaveBeenCalled();
     expect(reuploaded.runs.request).not.toHaveBeenCalled();
+  });
+
+  it('refuses a résumé without its file’s ETag, as save_drafts does (#287: never usable)', async () => {
+    const noTag = deps({
+      documents: { list: vi.fn(async () => [resume({ eTag: undefined })]) },
+    });
+    const res = await saveLetterDraft('u1', LETTER, noTag, 'req-1', AGENT);
+    expect([res.statusCode, body(res).code]).toEqual([409, 'not_structured']);
+    expect(noTag.runs.request).not.toHaveBeenCalled();
   });
 
   it('writes only for a job the person can see, as POST /me/cover-letters does', async () => {

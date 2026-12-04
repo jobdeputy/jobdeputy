@@ -3,8 +3,12 @@ import { TAILORING_DRAFT_ATTRIBUTES, TAILORING_REQUEST_ATTRIBUTES } from '@jobde
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentDayLimitError,
+  DraftJobChangedError,
+  DraftNotUsableError,
   type GeneratedDocument,
   GrantGuardError,
+  isAgentDraft,
+  isUnusedDraft,
   runLock,
   TailoringAllowanceError,
   TailoringBusyError,
@@ -710,6 +714,23 @@ describe('TailoringRepository lists and jobs', () => {
     expect(await repo.claimForPruning(USER, 'D1')).toBe(false);
   });
 
+  it('claims a draft from the drafts’ window only while it is unused (#287)', async () => {
+    let used = false;
+    const { repo, send } = setup(() => {
+      // The person used the draft between the worker's list and its claim.
+      if (used) throw conditionFailed();
+      return {};
+    });
+    expect(await repo.claimForPruning(USER, 'D1', { unusedDraft: true })).toBe(true);
+    expect(send.mock.calls[0]?.[0].input.ConditionExpression).toBe(
+      'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds) AND attribute_not_exists(tailoring.#agent.usedAt)',
+    );
+    // `agent` is a DynamoDB reserved word: a bare one is refused on AWS (not by this mock).
+    expect(send.mock.calls[0]?.[0].input.ExpressionAttributeNames).toEqual({ '#agent': 'agent' });
+    used = true;
+    expect(await repo.claimForPruning(USER, 'D1', { unusedDraft: true })).toBe(false);
+  });
+
   it('deletes each version only if it is not applied, returning the ones deleted (#125)', async () => {
     const { repo, send } = setup((cmd) => {
       if (cmd.input.Key.documentId === 'D2') {
@@ -729,5 +750,103 @@ describe('TailoringRepository lists and jobs', () => {
       throw named('ThrottlingException');
     });
     await expect(failing.repo.deleteVersions(USER, ['D1'])).rejects.toThrow('ThrottlingException');
+  });
+});
+
+describe('TailoringRepository.useDraft (#287)', () => {
+  const score = { jobId: 'j1', base: 50, tailored: 82, missingProven: ['go'], missingUnproven: [] };
+
+  it('marks the draft used and points each job at it, with the audit, in one transaction', async () => {
+    const { repo, send } = setup();
+    const at = await repo.useDraft({
+      userId: USER,
+      documentId: DOC,
+      kind: 'resume',
+      jobs: [
+        { jobId: 'j1', hasMaterials: true, score },
+        { jobId: 'j2', hasMaterials: false, score: { ...score, jobId: 'j2' } },
+      ],
+      scoreVersion: 3,
+      audit: AUDIT,
+    });
+    expect(at).toBe(NOW.toISOString());
+    expect(send).toHaveBeenCalledTimes(1);
+    const items = send.mock.calls[0]?.[0].input.TransactItems;
+    expect(items).toHaveLength(4);
+    expect(items[0].Update.UpdateExpression).toBe(
+      'SET tailoring.#agent.usedAt = :now, updatedAt = :now',
+    );
+    // Only a ready draft of this kind, not being pruned.
+    expect(items[0].Update.ConditionExpression).toBe(
+      '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.#agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.#agent.usedAt)',
+    );
+    // `agent` is a DynamoDB reserved word: a bare one is refused on AWS (not by this mock).
+    expect(items[0].Update.ExpressionAttributeNames['#agent']).toBe('agent');
+    expect(items[0].Update.ExpressionAttributeValues[':kind']).toBe('resume');
+    // A job with a materials map: only its field; the other gets one.
+    expect(items[1].Update.UpdateExpression).toBe(
+      'SET materials.#field = :id, #match = :match, updatedAt = :now',
+    );
+    expect(items[1].Update.ConditionExpression).toBe(
+      'attribute_exists(userId) AND attribute_not_exists(closedAt) AND attribute_exists(materials)',
+    );
+    expect(items[1].Update.ExpressionAttributeValues[':match']).toEqual({
+      resumeDocumentId: DOC,
+      score: 82,
+      base: 50,
+      missing: ['go'],
+      version: 3,
+      scoredAt: NOW.toISOString(),
+    });
+    expect(items[2].Update.ExpressionAttributeValues[':materials']).toEqual({
+      resumeDocumentId: DOC,
+    });
+    expect(items[2].Update.ConditionExpression).toContain('attribute_not_exists(materials)');
+    expect(items[3].Put.TableName).toBe('audit');
+  });
+
+  it('links a letter without a match', async () => {
+    const { repo, send } = setup();
+    await repo.useDraft({
+      userId: USER,
+      documentId: DOC,
+      kind: 'cover_letter',
+      jobs: [{ jobId: 'j1', hasMaterials: true }],
+      scoreVersion: 1,
+      audit: AUDIT,
+    });
+    const job = send.mock.calls[0]?.[0].input.TransactItems[1].Update;
+    expect(job.UpdateExpression).toBe('SET materials.#field = :id, updatedAt = :now');
+    expect(job.ExpressionAttributeNames).toEqual({ '#field': 'coverLetterDocumentId' });
+  });
+
+  it('says which part failed', async () => {
+    const draft = setup(() => {
+      throw cancelled('ConditionalCheckFailed', 'None', 'None');
+    });
+    const use = (repo: TailoringRepository) =>
+      repo.useDraft({
+        userId: USER,
+        documentId: DOC,
+        kind: 'cover_letter',
+        jobs: [{ jobId: 'j1', hasMaterials: false }],
+        scoreVersion: 1,
+        audit: AUDIT,
+      });
+    await expect(use(draft.repo)).rejects.toBeInstanceOf(DraftNotUsableError);
+    const job = setup(() => {
+      throw cancelled('None', 'ConditionalCheckFailed', 'None');
+    });
+    await expect(use(job.repo)).rejects.toBeInstanceOf(DraftJobChangedError);
+  });
+
+  it('counts a used draft as the person’s, still made by an assistant', () => {
+    const agent = { grantId: 'g', platform: 'claude' };
+    const unused = { tailoring: { calls: 0, attempts: 0, agent } };
+    const used = { tailoring: { calls: 0, attempts: 0, agent: { ...agent, usedAt: 'x' } } };
+    expect(isUnusedDraft(unused)).toBe(true);
+    expect(isUnusedDraft(used)).toBe(false);
+    expect(isAgentDraft(used)).toBe(true);
+    expect(isUnusedDraft({ tailoring: { calls: 0, attempts: 0 } })).toBe(false);
   });
 });

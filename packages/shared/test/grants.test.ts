@@ -35,6 +35,8 @@ describe('agent grants: the catalogue (#237)', () => {
       'POST /me/tailorings',
       'POST /me/cover-letters',
       'POST /me/answer-drafts',
+      // #287: using an assistant's draft is the person's review, never an agent's.
+      'POST /me/drafts/{documentId}/use',
       'POST /test/reset',
     ]) {
       expect(ROUTE_ACTIONS[key], key).toEqual({ person: true });

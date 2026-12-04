@@ -488,6 +488,8 @@ export async function pruneVersions(
   kept: number,
   keysOf: (userId: string, documentId: string) => { json: string; pdf: string; docx: string },
   deps: Pick<TailoringWorkerDeps, 'runs' | 'jobs' | 'files'>,
+  /** #287: the drafts' window: a draft used meanwhile is never claimed. */
+  { drafts = false }: { drafts?: boolean } = {},
 ): Promise<number> {
   const old = versions
     .filter((v) => (v.status === 'ready' || v.status === 'failed') && !v.appliedJobIds?.size)
@@ -500,7 +502,7 @@ export async function pruneVersions(
   let deleted = 0;
   for (const { documentId } of old) {
     if (recorded.has(documentId)) continue;
-    if (!(await deps.runs.claimForPruning(userId, documentId))) continue;
+    if (!(await deps.runs.claimForPruning(userId, documentId, { unusedDraft: drafts }))) continue;
     const keys = keysOf(userId, documentId);
     await deps.files.remove([keys.json, keys.pdf, keys.docx]);
     deleted += (await deps.runs.deleteVersions(userId, [documentId])).length;

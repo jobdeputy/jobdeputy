@@ -1,6 +1,15 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
+import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
 import { LetterPreviewButton } from '@/components/jobs/letter-preview.tsx';
 import { Alert, type Said } from '@/components/jobs/tailor-section.tsx';
@@ -18,13 +27,16 @@ import { copy, fill } from '@/copy/index.ts';
 import {
   type CoverLetter,
   type CoverLetters,
+  coverLetterDraftsKey,
   coverLetterFiles,
   coverLettersKey,
   isWriting,
   requestCoverLetter,
+  useCoverLetterDrafts,
   useCoverLetterFiles,
   useCoverLetters,
 } from '@/lib/api/cover-letters.ts';
+import { draftedByName, draftOffer } from '@/lib/api/drafts.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { isTailoring, tailoringsKey, useTailorings } from '@/lib/api/tailorings.ts';
@@ -32,6 +44,7 @@ import { saveFile } from '@/lib/save-file.ts';
 
 const text = copy.matchesPage.letter;
 const shared = copy.matchesPage.tailor;
+const draftText = copy.matchesPage.draft;
 
 /**
  * #51 PR D3 (the plan agreed on #51): the job pane's "Cover letter", below the résumé. Until one
@@ -52,6 +65,8 @@ export function CoverLetterSection({
   const api = useApi();
   const queries = useQueryClient();
   const list = useCoverLetters(job.jobId);
+  // #287: an assistant's drafts, read apart: `list` stays the person's own letters.
+  const drafts = useCoverLetterDrafts(job.jobId);
   const ids = { title: useId(), status: useId(), tailoring: useId(), none: useId() };
   // The company's résumé being tailored now (the section above's list, shared): a letter asked
   // for meanwhile is written from the résumé ready before it.
@@ -70,6 +85,43 @@ export function CoverLetterSection({
   // The free runs used up: said by Write (a run with the user's own AI key still starts).
   const allowance = list.data?.allowance;
   const noRuns = allowance !== undefined && allowance.used >= allowance.perMonth;
+  const offer = draftOffer(drafts.data?.coverLetters, letters);
+  // #287: said once a draft is used (its card has gone; the section shows it as the letter).
+  const [usedSaid, setUsedSaid] = useState<string | null>(null);
+  // #287: where focus goes once a draft is used (its card, and the button, have gone).
+  const heading = useRef<HTMLHeadingElement>(null);
+
+  function draftUsed(used: CoverLetter) {
+    // Shown as the job's letter at once, before the lists are read again.
+    queries.setQueryData<CoverLetters>(coverLettersKey(job.jobId), (was) =>
+      was
+        ? {
+            ...was,
+            coverLetters: [
+              used,
+              ...was.coverLetters.filter((l) => l.documentId !== used.documentId),
+            ],
+          }
+        : was,
+    );
+    queries.setQueryData<CoverLetters>(coverLetterDraftsKey(job.jobId), (was) =>
+      was
+        ? {
+            ...was,
+            coverLetters: was.coverLetters.map((l) =>
+              l.documentId === used.documentId ? used : l,
+            ),
+          }
+        : was,
+    );
+    setJustReady(false);
+    setRefusal(null);
+    setUsedSaid(
+      fill(draftText.usedLetter, { name: draftedByName(used.draftedBy, draftText.someone) }),
+    );
+    // After the render that drops the card: the section, now showing it as the letter.
+    requestAnimationFrame(() => heading.current?.focus());
+  }
 
   // Write sits in the header until a letter is written, then as Rewrite in the letter's actions:
   // a different button. When the first letter arrives while Write has the focus, Rewrite takes it
@@ -118,6 +170,7 @@ export function CoverLetterSection({
   async function start() {
     setStarting(true);
     setRefusal(null);
+    setUsedSaid(null);
     try {
       const { coverLetter } = await requestCoverLetter(api, job.jobId);
       // Shown at once (and followed), before the list is read again.
@@ -190,7 +243,7 @@ export function CoverLetterSection({
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="grid gap-1">
-          <Heading id={ids.title} />
+          <Heading id={ids.title} focusRef={heading} />
           {/* A failed run says so below; this line would read as nothing tried. */}
           {!ready && !working && (noRuns || !failed) && (
             <p id={ids.none} className="m-0 text-sm text-muted-foreground">
@@ -220,6 +273,34 @@ export function CoverLetterSection({
         )}
       </div>
       {ready && <ReadyLetter letter={ready} company={company} rewrite={write} />}
+      {/* One element, its words changed: a status region mounted with its words is often not read. */}
+      <p role="status" className={usedSaid ? 'm-0 text-sm text-green-ink' : 'sr-only'}>
+        {usedSaid ?? ''}
+      </p>
+      {offer.ready && (
+        <LetterDraft
+          key={offer.ready.documentId}
+          letter={offer.ready}
+          company={company}
+          onUsed={draftUsed}
+          onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
+          // After the render that drops the card: the section's heading.
+          onGone={() => requestAnimationFrame(() => heading.current?.focus())}
+          onSettled={() => {
+            void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
+            // #188: Matches' row says the job's letter is ready.
+            void queries.invalidateQueries({ queryKey: matchesKey });
+          }}
+        />
+      )}
+      {/* #287: a draft being written is said quietly: never the person's "Writing…" or failure. */}
+      {offer.drafting && (
+        <p className="m-0 text-sm text-muted-foreground">
+          {fill(draftText.draftingLetter, {
+            name: draftedByName(offer.drafting.draftedBy, draftText.someoneStart),
+          })}
+        </p>
+      )}
       {ready && !working && noRuns && (
         <p id={ids.none} className="m-0 text-sm text-muted-foreground">
           {text.noRunsAgain}
@@ -238,9 +319,21 @@ export function CoverLetterSection({
 
 const SECTION_CLASS = 'grid gap-4';
 
-function Heading({ id }: { id: string }) {
+function Heading({
+  id,
+  focusRef,
+}: {
+  id: string;
+  /** #287: focused once a draft is used (its button has gone); not in the tab order. */
+  focusRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
-    <h3 id={id} className="m-0 text-base font-[700]">
+    <h3
+      id={id}
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
+      className="m-0 text-base font-[700] outline-none"
+    >
       {text.title}
     </h3>
   );
@@ -298,9 +391,14 @@ function ReadyLetter({
   return (
     <div className="grid gap-3">
       <p className="m-0 text-sm text-muted-foreground">
-        {letter.from === 'tailored'
-          ? fill(text.fromTailored, { date, company })
-          : fill(text.fromBase, { date })}
+        {letter.draftedBy
+          ? fill(draftText.madeBy, {
+              name: draftedByName(letter.draftedBy, draftText.someone),
+              date,
+            })
+          : letter.from === 'tailored'
+            ? fill(text.fromTailored, { date, company })
+            : fill(text.fromBase, { date })}
       </p>
       <Actions
         state={actions}
@@ -315,6 +413,72 @@ function ReadyLetter({
         after={rewrite}
       />
     </div>
+  );
+}
+
+/**
+ * #287: an assistant's letter draft for the job, newer than the person's own: who drafted it,
+ * Preview (the same dialog as theirs, with Copy text and the downloads), Download, and Use this
+ * draft. Copy text is in the preview only: the pane's Copy text is the person's letter's.
+ */
+function LetterDraft({
+  letter,
+  company,
+  onUsed,
+  onRefused,
+  onGone,
+  onSettled,
+}: {
+  letter: CoverLetter;
+  company: string;
+  onUsed: (used: CoverLetter) => void;
+  /** Said in the section's alert, outside the card: it may go once the lists are read again. */
+  onRefused: (words: string) => void;
+  /** The card went while it held the focus. */
+  onGone: () => void;
+  onSettled: () => void;
+}) {
+  const name = draftedByName(letter.draftedBy, draftText.someone);
+  const actions = useLetterActions(letter);
+  const choose = useChooseDraft({
+    letter: true,
+    name,
+    onUsed: (used) => onUsed(used as CoverLetter),
+    onRefused,
+    onSettled,
+  });
+  return (
+    <DraftCard
+      onGone={onGone}
+      title={fill(draftText.letterTitle, {
+        name: draftedByName(letter.draftedBy, draftText.someoneStart),
+      })}
+      lines={[fill(draftText.line, { date: momentHere(letter.finishedAt ?? letter.createdAt) })]}
+      actions={
+        <Actions
+          state={actions}
+          menu
+          copyText={false}
+          of={fill(draftText.downloadLetterOf, { name })}
+          preview={
+            <LetterPreviewButton
+              documentId={letter.documentId}
+              company={company}
+              name={fill(draftText.previewLetterName, { name })}
+              title={fill(draftText.previewLetterTitle, { name, company })}
+              footer={<Actions state={actions} />}
+            />
+          }
+          after={
+            <UseDraftButton
+              pending={choose.using}
+              of={fill(draftText.useOfLetter, { name })}
+              onClick={() => void choose.use(letter.documentId)}
+            />
+          }
+        />
+      }
+    />
   );
 }
 
@@ -403,21 +567,29 @@ function Actions({
   preview,
   after,
   menu = false,
+  copyText: withCopy = true,
+  of = text.downloadOf,
 }: {
   state: ActionsState;
   preview?: ReactNode;
   /** What follows the downloads (in the pane, Rewrite). */
   after?: ReactNode;
   menu?: boolean;
+  /** #287: Copy text in the row (an assistant's draft has it in its preview only). */
+  copyText?: boolean;
+  /** Read after the Download menu's word (not shown): what it saves. */
+  of?: string;
 }) {
   const { getting, said, copied, copyText, download } = state;
   return (
     <div className="grid gap-2">
       <div className="flex flex-wrap items-center gap-2">
         {preview}
-        <Button variant="outline" onClick={() => void copyText()}>
-          {text.copyText}
-        </Button>
+        {withCopy && (
+          <Button variant="outline" onClick={() => void copyText()}>
+            {text.copyText}
+          </Button>
+        )}
         {menu ? (
           // Not modal: the sheet under it stays as it is (no second focus trap or scroll lock).
           <DropdownMenu modal={false}>
@@ -428,14 +600,14 @@ function Actions({
                 pendingLabel={
                   <>
                     {shared.downloading}
-                    <span className="sr-only"> {text.downloadOf}</span>
+                    <span className="sr-only"> {of}</span>
                   </>
                 }
                 // Named apart from the résumé's Download in the same pane by words read, not
                 // seen, so the name always holds the words shown (also while "Preparing…").
               >
                 {shared.download}
-                <span className="sr-only"> {text.downloadOf}</span>
+                <span className="sr-only"> {of}</span>
                 <span aria-hidden="true" className="text-xs text-ink-soft">
                   ▾
                 </span>
