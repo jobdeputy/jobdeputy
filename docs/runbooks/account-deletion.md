@@ -11,6 +11,8 @@ Accounts are deleted **only** in one of these two ways, so no data is ever left 
 
    `<user-id>` is the Cognito `sub`. The script writes the same `DELETION` record as `DELETE /me`. From then on the user's writes are refused, the deletion worker removes the login, every table item, and every file, and a final sweep follows 15 minutes later.
 
+**The monitor account** (`monitor@jobdeputy.com`, #250, [0029](../decisions/0029-monitor-account-after-each-deploy.md)) is never deleted through `DELETE /me` (403 `monitor-account`); see the [monitor runbook](monitor.md) before removing it.
+
 **Never delete a user in the Cognito console.** That removes only the login and leaves all of the user's data behind.
 
 **The one exception (#31, [0025](../decisions/0025-google-sign-in-secret-in-ssm.md)):** the pre-sign-up trigger removes an *unconfirmed* password sign-up when Google proves the same address. It never got its email code, so it never signed in and has no data.

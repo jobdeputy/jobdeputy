@@ -46,16 +46,83 @@ export function scopesFromClaim(value: unknown): string[] {
 }
 
 interface EventWithClaims {
+  /** API Gateway's `METHOD /path` (the MCP server's own events carry one too). */
+  routeKey?: string;
   requestContext: { authorizer?: { jwt?: { claims?: Record<string, unknown> } } };
 }
 
-export function callerFromEvent(event: EventWithClaims): Caller | undefined {
+/**
+ * #250 (decision 0029): the monitor account, made by each prod stack and the shared dev stack
+ * (`dev-iad`) at deploy time. It signs in after every deploy through its own app client and reads
+ * its own data. On our own domain, never a reserved one: prod's pre-sign-up trigger refuses those.
+ */
+export const MONITOR_EMAIL = 'monitor@jobdeputy.com';
+
+/**
+ * #250 (decision 0029): the Cognito group that marks the monitor account. Only the stack's deploy
+ * puts anyone in it. Anything that counts or reports on users leaves its members out, and
+ * `DELETE /me` refuses them (`monitor-account`).
+ */
+export const MONITOR_GROUP = 'monitor';
+
+/**
+ * #250 (decision 0029): the only routes the monitor may call, all reads of its own data. Its
+ * client's tokens carry the web scope (an admin sign-in always does), so this list, not the
+ * scope, is what keeps them from everything else.
+ */
+export const MONITOR_ROUTES: readonly string[] = [
+  'GET /me',
+  'GET /me/profile',
+  'GET /me/jobs',
+  'GET /me/crawl-settings',
+  'GET /me/ai-settings',
+];
+
+/**
+ * #250 (decision 0029): whether a verified token may be used, as far as the monitor goes. A token
+ * from the monitor's client must be the monitor's (its group), and the monitor's tokens must come
+ * from that client; either way, only on `MONITOR_ROUTES`. Without a monitor client (PR and
+ * personal stacks) nobody may hold the monitor's group. Everyone else is unaffected.
+ */
+export function monitorAllows(
+  claims: Record<string, unknown>,
+  routeKey: string | undefined,
+  monitorClientId: string | undefined,
+): boolean {
+  const fromMonitorClient =
+    monitorClientId !== undefined && monitorClientId !== '' && claims.client_id === monitorClientId;
+  const isMonitor = groupsFromClaim(claims['cognito:groups']).includes(MONITOR_GROUP);
+  if (!fromMonitorClient && !isMonitor) return true;
+  return (
+    fromMonitorClient && isMonitor && routeKey !== undefined && MONITOR_ROUTES.includes(routeKey)
+  );
+}
+
+/** #250: the environment variable that tells each API function the monitor's client. */
+export const MONITOR_CLIENT_ID_ENV = 'MONITOR_CLIENT_ID';
+
+/** The API functions' `MONITOR_CLIENT_ID` (set where the stack has a monitor); none in a browser. */
+function monitorClientIdFromEnv(): string | undefined {
+  return (globalThis as { process?: { env?: Record<string, string | undefined> } }).process?.env?.[
+    MONITOR_CLIENT_ID_ENV
+  ];
+}
+
+/**
+ * The caller, or undefined (the route then answers 401). #250: also undefined for a token the
+ * monitor rule refuses (`monitorAllows`), so every route applies it through this one function.
+ */
+export function callerFromEvent(
+  event: EventWithClaims,
+  monitorClientId: string | undefined = monitorClientIdFromEnv(),
+): Caller | undefined {
   const claims = event.requestContext.authorizer?.jwt?.claims;
   const userId = claims?.sub;
   const username = claims?.username ?? claims?.['cognito:username'];
   if (typeof userId !== 'string' || userId === '' || typeof username !== 'string') {
     return undefined;
   }
+  if (!monitorAllows(claims ?? {}, event.routeKey, monitorClientId)) return undefined;
   // HTTP API passes claims as strings.
   const authTime = Number(claims?.auth_time);
   const tier: Tier = groupsFromClaim(claims?.['cognito:groups']).includes(PREMIUM_GROUP)

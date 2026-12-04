@@ -465,23 +465,29 @@ describe('Cognito (T05)', () => {
     t.hasOutput('GenericMcpClientId', {});
   });
 
-  it('lets the API accept tokens from the web, extension and (dev) tests clients only', () => {
+  it('lets the API accept tokens from the web, extension, (dev) tests and monitor clients only', () => {
     const authorizer = Object.values(t.findResources('AWS::ApiGatewayV2::Authorizer'))[0];
     const audience = authorizer?.Properties.JwtConfiguration.Audience as { Ref: string }[];
     expect(audience.map((ref) => ref.Ref.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual(
-      ['AuthUserPoolExtensionClient', 'AuthUserPoolTestsClient', 'AuthUserPoolWebClient'].sort(),
+      [
+        'AuthUserPoolExtensionClient',
+        'AuthUserPoolMonitorClient',
+        'AuthUserPoolTestsClient',
+        'AuthUserPoolWebClient',
+      ].sort(),
     );
   });
 
   it('has a tests client only in dev, and protects prod pools from deletion', () => {
     // The web app, the extension, the MCP server (#122), Claude Code's (#243), other apps' (#246),
-    // and the tests.
-    t.resourceCountIs('AWS::Cognito::UserPoolClient', 6);
+    // the tests, and the monitor (#250).
+    t.resourceCountIs('AWS::Cognito::UserPoolClient', 7);
     const prod = buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-lhr');
     const pt = Template.fromStack(prod as never);
     // #54: prod trusts only the store item's ID (the dev key is public); none yet, so prod has
-    // no extension client, managed login, or branding until the store item exists.
-    pt.resourceCountIs('AWS::Cognito::UserPoolClient', 1);
+    // no extension client, managed login, or branding until the store item exists. The web app's
+    // client and the monitor's (#250).
+    pt.resourceCountIs('AWS::Cognito::UserPoolClient', 2);
     pt.resourceCountIs('AWS::Cognito::UserPoolDomain', 0);
     pt.resourceCountIs('AWS::Cognito::ManagedLoginBranding', 0);
     pt.hasResource('AWS::Cognito::UserPool', {

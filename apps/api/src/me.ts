@@ -9,6 +9,7 @@ import {
   type HttpResponse,
   isFixedTestAccount,
   json,
+  MONITOR_GROUP,
   parseJsonBody,
   problem,
   REAUTH_WINDOW_SECONDS,
@@ -51,6 +52,22 @@ export async function route(
   deps: MeDeps,
 ): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
+  // #250 (decision 0029): the monitor account is never deleted through DELETE /me, whatever the
+  // token; said plainly, before the caller check (which refuses it here too, with a bare 401).
+  // Nothing changes.
+  if (
+    event.routeKey === 'DELETE /me' &&
+    groupsFromClaim(event.requestContext.authorizer?.jwt?.claims?.['cognito:groups']).includes(
+      MONITOR_GROUP,
+    )
+  ) {
+    return problem(403, 'Monitor account', {
+      detail:
+        'This is the monitor account the deploy checks sign in as. It is never deleted this way.',
+      code: 'monitor-account',
+      requestId,
+    });
+  }
   const caller = callerFromEvent(event);
   if (!caller) return problem(401, 'Unauthorized', { requestId });
   const gone = () =>

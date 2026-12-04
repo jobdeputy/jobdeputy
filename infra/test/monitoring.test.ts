@@ -151,9 +151,11 @@ describe('monitoring (T13)', () => {
         LambdaConfig: { PreSignUp: Match.anyValue() },
       });
       expect(env(prod), cell).toEqual(['false']);
-      // #74: the premium group only; the integration-tests group never reaches prod.
-      prod.resourceCountIs('AWS::Cognito::UserPoolGroup', 1);
+      // #74: the premium group, and #250's monitor group; the integration-tests group never
+      // reaches prod.
+      prod.resourceCountIs('AWS::Cognito::UserPoolGroup', 2);
       prod.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'premium' });
+      prod.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'monitor' });
     }
   });
 });
