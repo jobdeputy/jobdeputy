@@ -184,6 +184,23 @@ describe('the MCP server (#122)', () => {
       'save_skills',
       'set_application_stage',
     ]);
+    // #244: Claude's directory refuses a tool without a title and an explicit read-only or
+    // destructive hint, so every tool states all three.
+    const unlabelled = (
+      list.body.result.tools as {
+        name: string;
+        title?: string;
+        annotations?: { title?: string; readOnlyHint?: unknown; destructiveHint?: unknown };
+      }[]
+    )
+      .filter(
+        (t) =>
+          !(t.title ?? t.annotations?.title) ||
+          typeof t.annotations?.readOnlyHint !== 'boolean' ||
+          typeof t.annotations?.destructiveHint !== 'boolean',
+      )
+      .map((t) => t.name);
+    expect(unlabelled).toEqual([]);
     // Every tool reads, but the writes (#122), which the assistant asks the person to confirm.
     expect(
       tools
