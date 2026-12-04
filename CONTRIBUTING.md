@@ -74,8 +74,6 @@ Cloud sessions clone the repo from GitHub, so they pick up `CLAUDE.md`, `.claude
   AWS_DEFAULT_REGION=us-east-1
   AWS_PAGER=
   AWS_EC2_METADATA_DISABLED=true
-  CDK_DEFAULT_REGION=us-east-1
-  CDK_DEFAULT_ACCOUNT=<dev account ID>
   ```
 
   Never put a real AWS key in the environment variables: anyone who uses the environment can read them. `cdk deploy` from a cloud session is not supported yet; deploy from a maintainer's machine.
