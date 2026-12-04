@@ -1,6 +1,6 @@
 import { COVERAGE_WARNING } from '@jobdeputy/shared/tailoring';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
@@ -93,6 +93,8 @@ export function TailorSection({
   const offer = draftOffer(drafts.data?.tailorings, versions);
   // #287: said once a draft is used (its card has gone; the section shows it as current).
   const [usedSaid, setUsedSaid] = useState<string | null>(null);
+  // #287: where focus goes once a draft is used (its card, and the button, have gone).
+  const heading = useRef<HTMLHeadingElement>(null);
 
   function draftUsed(used: Tailoring) {
     // Shown as current at once, before the lists are read again.
@@ -113,12 +115,15 @@ export function TailorSection({
         : was,
     );
     setJustReady(null);
+    setRefusal(null);
     setUsedSaid(
       fill(draftText.usedResume, {
         name: draftedByName(used.draftedBy, draftText.someone),
         company,
       }),
     );
+    // After the render that drops the card: the section, now showing it as current.
+    requestAnimationFrame(() => heading.current?.focus());
   }
 
   useEffect(() => {
@@ -197,7 +202,7 @@ export function TailorSection({
   return (
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
       <div className="grid gap-1">
-        <Heading id={ids.title} company={company} />
+        <Heading id={ids.title} company={company} focusRef={heading} />
         {ready?.finishedAt ? (
           <p className="m-0 text-sm text-muted-foreground">
             {ready.draftedBy
@@ -295,6 +300,7 @@ export function TailorSection({
           job={job}
           company={company}
           onUsed={draftUsed}
+          onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
           onSettled={() => {
             void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
             // Matches' Résumé match column: the jobs' match is the draft's now.
@@ -324,12 +330,15 @@ function ResumeDraft({
   job,
   company,
   onUsed,
+  onRefused,
   onSettled,
 }: {
   version: Tailoring;
   job: JobSummary;
   company: string;
   onUsed: (used: Tailoring) => void;
+  /** Said in the section's alert, outside the card: it may go once the lists are read again. */
+  onRefused: (words: string) => void;
   onSettled: () => void;
 }) {
   const name = draftedByName(version.draftedBy, draftText.someone);
@@ -338,6 +347,7 @@ function ResumeDraft({
     letter: false,
     name,
     onUsed: (used) => onUsed(used as Tailoring),
+    onRefused,
     onSettled,
   });
   const score = version.scores?.find((s) => s.jobId === job.jobId)?.tailored;
@@ -369,12 +379,7 @@ function ResumeDraft({
           />
         </>
       }
-      alerts={
-        <>
-          <Alert said={downloads.said} />
-          <Alert said={choose.said} />
-        </>
-      }
+      alerts={<Alert said={downloads.said} />}
     />
   );
 }
@@ -410,9 +415,23 @@ export function RunsLeft({ job }: { job: JobSummary }) {
 // A plain section of the pane, as About the job: the score block holds its boxes.
 const SECTION_CLASS = 'grid gap-4';
 
-function Heading({ id, company }: { id: string; company: string }) {
+function Heading({
+  id,
+  company,
+  focusRef,
+}: {
+  id: string;
+  company: string;
+  /** #287: focused once a draft is used (its button has gone); not in the tab order. */
+  focusRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
-    <h3 id={id} className="m-0 text-base font-[700] [overflow-wrap:anywhere]">
+    <h3
+      id={id}
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
+      className="m-0 text-base font-[700] outline-none [overflow-wrap:anywhere]"
+    >
       {fill(text.title, { company })}
     </h3>
   );
@@ -752,8 +771,11 @@ function MoreMenu({
  */
 export function ResumeMatch({ job }: { job: JobSummary }) {
   const list = useTailorings(job.companyKey);
+  // #287: the same drafts query as the résumé card's (one request): a usable draft offered there.
+  const drafts = useTailoringDrafts(job.companyKey);
   const id = useId();
   const versions = list.data?.tailorings ?? [];
+  const offered = draftOffer(drafts.data?.tailorings, versions).ready !== undefined;
   const ready = versions.find((v) => v.status === 'ready');
   const score = ready?.scores?.find((s) => s.jobId === job.jobId);
   const tailored = score?.tailored ?? null;
@@ -762,6 +784,8 @@ export function ResumeMatch({ job }: { job: JobSummary }) {
   if (list.isPending) line = null;
   else if (!list.data) line = text.scoreFailed;
   else if (!score && isTailoring(versions[0])) line = text.scoreWorking;
+  // #287: the draft below is a way to a number, free runs left or not.
+  else if (!ready && offered) line = text.scoreDraft;
   else if (!ready && versions[0]?.status === 'failed') line = text.scoreRunFailed;
   else if (!ready) {
     const { used, perMonth } = list.data.allowance;

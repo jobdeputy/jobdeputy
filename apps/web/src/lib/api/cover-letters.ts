@@ -23,6 +23,8 @@ export interface CoverLetter {
   draftedBy?: string;
   /** #287: when the person chose the draft: the job's letter from then on (in the default list). */
   usedAt?: string;
+  /** #287: an unused draft only (`drafts=include`): made from the default résumé as it is now. */
+  usable?: boolean;
   createdAt: string;
   finishedAt?: string;
 }

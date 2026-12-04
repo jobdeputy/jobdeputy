@@ -346,6 +346,8 @@ export function createFakeApi({
       ...(t.editedFrom ? { editedFrom: t.editedFrom } : {}),
       ...(t.draftedBy ? { draftedBy: t.draftedBy } : {}),
       ...(t.usedAt ? { usedAt: t.usedAt } : {}),
+      // #287: the fake's résumé never changes, so every draft is usable.
+      ...(unusedDraft(t) ? { usable: true } : {}),
       createdAt: new Date(t.startedAt).toISOString(),
     };
     if (stage < 1) return { ...base, status: 'queued' };
@@ -379,6 +381,7 @@ export function createFakeApi({
       aiSource: 'platform',
       ...(l.draftedBy ? { draftedBy: l.draftedBy } : {}),
       ...(l.usedAt ? { usedAt: l.usedAt } : {}),
+      ...(unusedDraft(l) ? { usable: true } : {}),
       createdAt: new Date(l.startedAt).toISOString(),
     };
     if (stage < 1) return { ...base, status: 'queued' };
@@ -1064,6 +1067,14 @@ export function createFakeApi({
           'scores' in v ? tailoringView(v).status : letterView(v).status;
         const draft = resume ?? letter;
         if (!draft) throw new ApiError('not-found', { status: 404 });
+        // Once only: a draft already used answers as it is.
+        if (draft.usedAt !== undefined) {
+          return (
+            resume
+              ? { tailoring: tailoringView(resume) }
+              : { coverLetter: letterView(draft as FakeLetter) }
+          ) as T;
+        }
         if (statusOf(draft) !== 'ready') {
           throw new ApiError('conflict', { status: 409, code: 'not_ready' });
         }

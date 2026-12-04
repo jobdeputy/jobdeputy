@@ -863,7 +863,7 @@ export class TailoringRepository {
 
   /**
    * #287: the person uses an assistant's ready draft, in one transaction: the version marked
-   * used (`tailoring.agent.usedAt`; still ready, an assistant's, not being pruned), each job
+   * used (`tailoring.agent.usedAt`; still ready, an assistant's, unused, not being pruned), each job
    * pointed at it as a finished run does (`saveMatches`: the job's `match` from the draft's
    * scores and `materials.resumeDocumentId`; a letter: `materials.coverLetterDocumentId`, as
    * `saveCoverLetter`), each job still there and open, and the audit entry. A failed condition
@@ -932,7 +932,7 @@ export class TailoringRepository {
               Key: { userId, documentId },
               UpdateExpression: 'SET tailoring.agent.usedAt = :now, updatedAt = :now',
               ConditionExpression:
-                '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt)',
+                '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.agent.usedAt)',
               ExpressionAttributeNames: { '#status': 'status', '#kind': 'kind' },
               ExpressionAttributeValues: { ':now': now, ':ready': 'ready', ':kind': kind },
             },
@@ -1059,15 +1059,22 @@ export class TailoringRepository {
    * can no longer mark it, so its files may be removed; a prune that fails after this leaves
    * the claimed item, and the next prune finds it again. False when it is applied with or gone.
    */
-  async claimForPruning(userId: string, documentId: string): Promise<boolean> {
+  async claimForPruning(
+    userId: string,
+    documentId: string,
+    /**
+     * #287: claimed from the drafts' window: only while still unused (a draft the person used
+     * just now is theirs, kept in their own window).
+     */
+    { unusedDraft = false }: { unusedDraft?: boolean } = {},
+  ): Promise<boolean> {
     try {
       await this.client.send(
         new UpdateCommand({
           TableName: this.tables.documents,
           Key: { userId, documentId },
           UpdateExpression: 'SET pruningAt = :now',
-          ConditionExpression:
-            'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)',
+          ConditionExpression: `attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)${unusedDraft ? ' AND attribute_not_exists(tailoring.agent.usedAt)' : ''}`,
           ExpressionAttributeValues: { ':now': this.now().toISOString() },
         }),
       );

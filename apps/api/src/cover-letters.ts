@@ -27,7 +27,7 @@ import {
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { costPausedProblem } from './cost-mode.js';
-import { allowanceProblem, defaultResume, sourceFor } from './generation.js';
+import { allowanceProblem, defaultResume, draftUsable, sourceFor } from './generation.js';
 import type { TailoringDeps } from './tailoring.js';
 
 // #51 PR D (decision 0015): cover letters on demand, one job at a time. Routed by the tailoring
@@ -200,18 +200,19 @@ export async function coverLetterRoute(
       const query = coverLettersQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       const now = deps.now();
-      const [letters, used, limits] = await Promise.all([
+      const drafts = query.data.drafts === 'include';
+      const [letters, used, limits, base] = await Promise.all([
         deps.runs.listLetters(userId, query.data.jobId),
         deps.runs.platformRunsUsed(userId, now),
         deps.limits(),
+        drafts ? defaultResume(userId, deps) : undefined,
       ]);
       // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
       // (the cover-letter section, the extension's filler, the sent-with sheet) takes this
       // list's newest ready letter as the person's. #287: a draft the person used is theirs.
-      const shown =
-        query.data.drafts === 'include' ? letters : letters.filter((v) => !isUnusedDraft(v));
+      const shown = drafts ? letters : letters.filter((v) => !isUnusedDraft(v));
       return json(200, {
-        coverLetters: shown.map((v) => coverLetterView(v, now)),
+        coverLetters: shown.map((v) => ({ ...coverLetterView(v, now), ...draftUsable(v, base) })),
         allowance: {
           used,
           perMonth: limits.platformTailoringsPerMonth,

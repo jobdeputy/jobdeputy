@@ -44,6 +44,11 @@ export interface Tailoring {
   draftedBy?: string;
   /** #287: when the person chose the draft: theirs from then on (in the default list). */
   usedAt?: string;
+  /**
+   * #287: an unused draft only (`drafts=include`): made from the default résumé as it is now, so
+   * the person can use it. The app offers only a usable one.
+   */
+  usable?: boolean;
   createdAt: string;
   finishedAt?: string;
 }

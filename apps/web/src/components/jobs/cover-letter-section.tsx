@@ -1,5 +1,13 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, useEffect, useId, useLayoutEffect, useRef, useState } from 'react';
+import {
+  type ReactNode,
+  type Ref,
+  useEffect,
+  useId,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from 'react';
 import { AI_MODEL_PATH } from '@/components/app-shell.tsx';
 import { DraftCard, UseDraftButton, useChooseDraft } from '@/components/jobs/assistant-draft.tsx';
 import { momentHere } from '@/components/jobs/cooldown.ts';
@@ -80,6 +88,8 @@ export function CoverLetterSection({
   const offer = draftOffer(drafts.data?.coverLetters, letters);
   // #287: said once a draft is used (its card has gone; the section shows it as the letter).
   const [usedSaid, setUsedSaid] = useState<string | null>(null);
+  // #287: where focus goes once a draft is used (its card, and the button, have gone).
+  const heading = useRef<HTMLHeadingElement>(null);
 
   function draftUsed(used: CoverLetter) {
     // Shown as the job's letter at once, before the lists are read again.
@@ -105,9 +115,12 @@ export function CoverLetterSection({
         : was,
     );
     setJustReady(false);
+    setRefusal(null);
     setUsedSaid(
       fill(draftText.usedLetter, { name: draftedByName(used.draftedBy, draftText.someone) }),
     );
+    // After the render that drops the card: the section, now showing it as the letter.
+    requestAnimationFrame(() => heading.current?.focus());
   }
 
   // Write sits in the header until a letter is written, then as Rewrite in the letter's actions:
@@ -230,7 +243,7 @@ export function CoverLetterSection({
     <section aria-labelledby={ids.title} className={SECTION_CLASS}>
       <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-3">
         <div className="grid gap-1">
-          <Heading id={ids.title} />
+          <Heading id={ids.title} focusRef={heading} />
           {/* A failed run says so below; this line would read as nothing tried. */}
           {!ready && !working && (noRuns || !failed) && (
             <p id={ids.none} className="m-0 text-sm text-muted-foreground">
@@ -270,6 +283,7 @@ export function CoverLetterSection({
           letter={offer.ready}
           company={company}
           onUsed={draftUsed}
+          onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
           onSettled={() => {
             void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
             // #188: Matches' row says the job's letter is ready.
@@ -303,9 +317,21 @@ export function CoverLetterSection({
 
 const SECTION_CLASS = 'grid gap-4';
 
-function Heading({ id }: { id: string }) {
+function Heading({
+  id,
+  focusRef,
+}: {
+  id: string;
+  /** #287: focused once a draft is used (its button has gone); not in the tab order. */
+  focusRef?: Ref<HTMLHeadingElement>;
+}) {
   return (
-    <h3 id={id} className="m-0 text-base font-[700]">
+    <h3
+      id={id}
+      ref={focusRef}
+      tabIndex={focusRef ? -1 : undefined}
+      className="m-0 text-base font-[700] outline-none"
+    >
       {text.title}
     </h3>
   );
@@ -397,11 +423,14 @@ function LetterDraft({
   letter,
   company,
   onUsed,
+  onRefused,
   onSettled,
 }: {
   letter: CoverLetter;
   company: string;
   onUsed: (used: CoverLetter) => void;
+  /** Said in the section's alert, outside the card: it may go once the lists are read again. */
+  onRefused: (words: string) => void;
   onSettled: () => void;
 }) {
   const name = draftedByName(letter.draftedBy, draftText.someone);
@@ -410,6 +439,7 @@ function LetterDraft({
     letter: true,
     name,
     onUsed: (used) => onUsed(used as CoverLetter),
+    onRefused,
     onSettled,
   });
   return (
@@ -442,7 +472,6 @@ function LetterDraft({
           }
         />
       }
-      alerts={<Alert said={choose.said} />}
     />
   );
 }

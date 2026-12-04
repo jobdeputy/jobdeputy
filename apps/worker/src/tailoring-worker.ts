@@ -371,6 +371,7 @@ async function prune(
     drafts ? TAILORING_AGENT_DRAFTS_KEPT : TAILORING_VERSIONS_KEPT,
     tailoringKeys,
     deps,
+    { drafts },
   );
   if (count > 0) logger.info('Old versions deleted', { companyKey, count, drafts });
 }

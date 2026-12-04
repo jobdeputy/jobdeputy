@@ -484,6 +484,8 @@ export const en = {
       scoreNotYet: 'Tailor your résumé below to see it.',
       scoreWorking: 'Tailoring…',
       scoreNoRuns: 'No free runs left this month, unless you use your own AI key.',
+      /** #287: an assistant's usable draft is offered below (free runs left or not). */
+      scoreDraft: 'Use the draft below, or tailor your résumé, to see it.',
       scoreRunFailed: 'The last run didn’t finish. Try again below.',
       scoreFailed: 'Not read yet.',
       base: 'Base résumé {score}%',
@@ -725,6 +727,7 @@ export const en = {
         'Your résumé changed after this letter was drafted, so it can’t be used. Ask {name} for a new draft, or write a new letter.',
       superseded: 'You have a newer one than this draft, so it wasn’t used.',
       noJobs: 'The jobs this draft is for are closed or hidden, so it wasn’t used.',
+      noJobsLetter: 'This job has closed or is hidden, so the draft wasn’t used.',
       notReady: 'This draft can’t be used any more.',
       tryAgain: 'Something changed at the same moment, so the draft wasn’t used. Try again.',
       failed: 'The draft wasn’t used. Try again.',

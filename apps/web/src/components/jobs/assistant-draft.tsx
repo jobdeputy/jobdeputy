@@ -1,5 +1,4 @@
 import { type ReactNode, useId, useState } from 'react';
-import type { Said } from '@/components/jobs/tailor-section.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import type { CoverLetter } from '@/lib/api/cover-letters.ts';
@@ -24,7 +23,8 @@ export function DraftCard({
   title: string;
   lines: ReactNode[];
   actions: ReactNode;
-  alerts: ReactNode;
+  /** What its actions said (a download that failed). A Use refusal is the section's. */
+  alerts?: ReactNode;
 }) {
   const id = useId();
   return (
@@ -80,40 +80,41 @@ export function UseDraftButton({
 
 /**
  * Use this draft, sent once at a time: `onUsed` gets the version as the API answers it (now the
- * person's); a refusal is said (`said`), and `onSettled` reads the lists again either way (a lost
- * answer may have used it).
+ * person's); a refusal goes to `onRefused`, which the section says in its own alert (outside the
+ * card, which may go once the lists are read again), and `onSettled` reads the lists again either
+ * way (a lost answer may have used it).
  */
 export function useChooseDraft({
   letter,
   name,
   onUsed,
+  onRefused,
   onSettled,
 }: {
   letter: boolean;
   /** The assistant's name, as said mid-sentence. */
   name: string;
   onUsed: (used: Tailoring | CoverLetter) => void;
+  onRefused: (words: string) => void;
   onSettled: () => void;
 }) {
   const api = useApi();
   const [using, setUsing] = useState(false);
-  const [said, setSaid] = useState<Said | null>(null);
   async function use(documentId: string) {
     if (using) return;
     setUsing(true);
-    setSaid(null);
     try {
       const answer = await chooseDraft(api, documentId);
       const used = letter ? answer.coverLetter : answer.tailoring;
       if (used) onUsed(used);
     } catch (error) {
-      setSaid((was) => ({ words: refusalOf(error, letter, name), count: (was?.count ?? 0) + 1 }));
+      onRefused(refusalOf(error, letter, name));
     } finally {
       setUsing(false);
       onSettled();
     }
   }
-  return { using, said, use };
+  return { using, use };
 }
 
 /** Why a draft wasn't used (apps/api/src/draft-use.ts codes). */
@@ -125,7 +126,7 @@ function refusalOf(error: unknown, letter: boolean, name: string): string {
     case 'superseded':
       return text.superseded;
     case 'no_jobs':
-      return text.noJobs;
+      return letter ? text.noJobsLetter : text.noJobs;
     case 'not_ready':
       return text.notReady;
     case 'try-again':

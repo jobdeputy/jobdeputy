@@ -605,6 +605,20 @@ describe('tailored résumés (deployed)', () => {
     );
     ok(versionsNow, 200);
     expect(versionsNow.body.tailorings[0]?.documentId).toBe(agentDraft.documentId);
+    // The jobs point at them, as the app reads them: the job's résumé (its match) and, on
+    // Matches, its letter.
+    const jobNow = await callApi(api, 'GET', `me/jobs/${letterJob.jobId}`, token);
+    ok(jobNow, 200);
+    expect(jobNow.body.match?.resumeDocumentId).toBe(agentDraft.documentId);
+    const matchesNow = await callApi(api, 'GET', 'me/matches', token);
+    ok(matchesNow, 200);
+    expect(
+      matchesNow.body.jobs.find((j: { jobId: string }) => j.jobId === letterJob.jobId)?.materials,
+    ).toEqual({ coverLetterDocumentId: agentLetter.documentId });
+    // Once only: a second use answers the same, writing nothing.
+    const usedTwice = await callApi(api, 'POST', `me/drafts/${agentDraft.documentId}/use`, token);
+    ok(usedTwice, 200);
+    expect(usedTwice.body.tailoring.usedAt).toBe(usedResume.body.tailoring.usedAt);
     // A version of the person's own is never an assistant's draft to use.
     const notDraft = await callApi(api, 'POST', `me/drafts/${viaApp.documentId}/use`, token);
     expect(notDraft.status).toBe(404);

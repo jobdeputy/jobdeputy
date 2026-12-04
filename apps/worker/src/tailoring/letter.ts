@@ -267,6 +267,7 @@ async function prune(userId: string, jobId: string, drafts: boolean, deps: Tailo
     drafts ? COVER_LETTER_AGENT_DRAFTS_KEPT : COVER_LETTER_VERSIONS_KEPT,
     coverLetterKeys,
     deps,
+    { drafts },
   );
   if (count > 0) logger.info('Old letters deleted', { jobId, count, drafts });
 }

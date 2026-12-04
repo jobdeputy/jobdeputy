@@ -65,14 +65,18 @@ async function useDraft(
     return problem(404, 'Not found', { requestId });
   }
   const agent = doc.tailoring.agent;
-  if (doc.status !== 'ready' || doc.pruningAt !== undefined) {
+  const now = deps.now();
+  // Once only: a draft already used answers as it is, nothing written again (a double click,
+  // a second tab).
+  if (agent.usedAt !== undefined) return usedView(doc, now);
+  // (A version being pruned is not found: `get` leaves it out.)
+  if (doc.status !== 'ready') {
     return problem(409, 'Not ready', {
       detail: 'Only a finished draft can be used.',
       code: 'not_ready',
       requestId,
     });
   }
-  const now = deps.now();
   const letter = doc.kind === 'cover_letter';
   const [base, versions, summaries] = await Promise.all([
     defaultResume(userId, deps),
@@ -158,6 +162,11 @@ async function useDraft(
     });
   } catch (error) {
     if (error instanceof DraftNotUsableError) {
+      // Lost a race with the same use (another tab): the same answer as the first.
+      const again = await deps.runs.get(userId, documentId);
+      if (again?.tailoring.agent?.usedAt !== undefined && again.kind !== 'answers') {
+        return usedView(again, now);
+      }
       return problem(409, 'Not ready', {
         detail: 'This draft can no longer be used.',
         code: 'not_ready',
@@ -174,12 +183,14 @@ async function useDraft(
     throw error;
   }
   logger.info('Draft used', { documentId, kind: doc.kind, jobs: jobs.length });
-  const used: GeneratedDocument = {
-    ...doc,
-    tailoring: { ...doc.tailoring, agent: { ...agent, usedAt } },
-  };
+  return usedView({ ...doc, tailoring: { ...doc.tailoring, agent: { ...agent, usedAt } } }, now);
+}
+
+function usedView(used: GeneratedDocument, now: Date): HttpResponse {
   return json(
     200,
-    letter ? { coverLetter: coverLetterView(used, now) } : { tailoring: tailoringView(used, now) },
+    used.kind === 'cover_letter'
+      ? { coverLetter: coverLetterView(used, now) }
+      : { tailoring: tailoringView(used, now) },
   );
 }

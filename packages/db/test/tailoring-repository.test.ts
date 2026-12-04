@@ -714,6 +714,21 @@ describe('TailoringRepository lists and jobs', () => {
     expect(await repo.claimForPruning(USER, 'D1')).toBe(false);
   });
 
+  it('claims a draft from the drafts’ window only while it is unused (#287)', async () => {
+    let used = false;
+    const { repo, send } = setup(() => {
+      // The person used the draft between the worker's list and its claim.
+      if (used) throw conditionFailed();
+      return {};
+    });
+    expect(await repo.claimForPruning(USER, 'D1', { unusedDraft: true })).toBe(true);
+    expect(send.mock.calls[0]?.[0].input.ConditionExpression).toBe(
+      'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds) AND attribute_not_exists(tailoring.agent.usedAt)',
+    );
+    used = true;
+    expect(await repo.claimForPruning(USER, 'D1', { unusedDraft: true })).toBe(false);
+  });
+
   it('deletes each version only if it is not applied, returning the ones deleted (#125)', async () => {
     const { repo, send } = setup((cmd) => {
       if (cmd.input.Key.documentId === 'D2') {
@@ -761,7 +776,7 @@ describe('TailoringRepository.useDraft (#287)', () => {
     );
     // Only a ready draft of this kind, not being pruned.
     expect(items[0].Update.ConditionExpression).toBe(
-      '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt)',
+      '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.agent.usedAt)',
     );
     expect(items[0].Update.ExpressionAttributeValues[':kind']).toBe('resume');
     // A job with a materials map: only its field; the other gets one.

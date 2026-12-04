@@ -80,7 +80,7 @@ function answering(method: string, path: string, answer: () => unknown) {
 }
 
 describe('an assistant’s drafts in the job pane (#287)', () => {
-  it('shows Claude’s résumé draft beside the person’s own, read apart with drafts=include', async () => {
+  it('offers Claude’s usable résumé draft in its own card, the person’s list read apart', async () => {
     await setUp('drafted');
     const { resume } = await openJob('Drafted');
     const card = await resume.findByRole('article', {
@@ -98,6 +98,21 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
       true,
     );
     expect(sent.some((r) => r.includes('/me/tailorings?') && !r.includes('drafts='))).toBe(true);
+    // The Résumé match box points at it: a way to a number.
+    const match = within(screen.getByRole('region', { name: 'Résumé match' }));
+    expect(match.getByText('Use the draft below, or tailor your résumé, to see it.')).toBeTruthy();
+  });
+
+  it('never offers a draft older than the person’s own version, ready or being made', async () => {
+    await setUp('drafted');
+    const { resume } = await openJob('Drafted');
+    await resume.findByRole('article', { name: /drafted a résumé/ });
+    // The person tailors: their run, newer than the draft, is current; the draft is not offered.
+    fireEvent.click(resume.getByRole('button', { name: 'Tailor résumé' }));
+    await waitFor(() =>
+      expect(resume.queryByRole('article', { name: /drafted a résumé/ })).toBeNull(),
+    );
+    expect(await resume.findByRole('button', { name: 'More for this résumé' })).toBeTruthy();
   });
 
   it('Use this draft calls the route, then the section shows it as the current résumé', async () => {
@@ -120,6 +135,12 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     expect(resume.queryByRole('button', { name: 'Tailor résumé' })).toBeNull();
     const match = within(screen.getByRole('region', { name: 'Résumé match' }));
     expect(await match.findByText('91%')).toBeTruthy();
+    // Its button has gone: focus is on the section's heading, not lost to the page.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        resume.getByRole('heading', { name: 'Your résumé for Drafted' }),
+      ),
+    );
   });
 
   it('shows Claude’s letter draft, and Use this draft makes it the job’s letter', async () => {
@@ -190,19 +211,48 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
     expect(resume.getByRole('button', { name: 'Tailor résumé' })).toBeTruthy();
   });
 
-  it('says why a draft wasn’t used, and keeps it offered', async () => {
-    await setUp(
-      'drafted',
-      answering('POST', '/me/drafts/', () => {
-        throw new ApiError('conflict', { status: 409, code: 'base_changed' });
-      }),
-    );
+  it('says why a draft wasn’t used in the section, after its card has gone', async () => {
+    // The résumé changed: the API refuses, and the lists read again say the draft isn't usable.
+    let changed = false;
+    await setUp('drafted', (api) => ({
+      ...api,
+      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+        if (m === 'POST' && p.startsWith('/me/drafts/')) {
+          changed = true;
+          throw new ApiError('conflict', { status: 409, code: 'base_changed' });
+        }
+        const answer = await api.request<T>(m, p, body);
+        if (!changed || !p.includes('drafts=include')) return answer;
+        const read = answer as { tailorings?: { usable?: boolean }[] };
+        return {
+          ...read,
+          tailorings: read.tailorings?.map((t) => (t.usable ? { ...t, usable: false } : t)),
+        } as T;
+      },
+    }));
     const { resume } = await openJob('Drafted');
     const card = await resume.findByRole('article', { name: /drafted a résumé/ });
     fireEvent.click(within(card).getByRole('button', { name: /^Use this draft/ }));
-    expect(
-      await within(card).findByText(/^Your résumé changed after this draft was made/),
-    ).toBeTruthy();
+    await waitFor(() => expect(resume.queryByRole('article')).toBeNull());
+    const alert = resume
+      .getAllByRole('alert')
+      .find((a) => /^Your résumé changed after this draft was made/.test(a.textContent ?? ''));
+    expect(alert).toBeTruthy();
     expect(resume.getByRole('button', { name: 'Tailor résumé' })).toBeTruthy();
+  });
+
+  it('says a letter draft’s closed job as a letter’s', async () => {
+    await setUp(
+      'drafted',
+      answering('POST', '/me/drafts/', () => {
+        throw new ApiError('invalid', { status: 422, code: 'no_jobs' });
+      }),
+    );
+    const { letter } = await openJob('Drafted');
+    const card = await letter.findByRole('article', { name: /drafted a cover letter/ });
+    fireEvent.click(within(card).getByRole('button', { name: /^Use this draft/ }));
+    expect(
+      await letter.findByText('This job has closed or is hidden, so the draft wasn’t used.'),
+    ).toBeTruthy();
   });
 });

@@ -44,6 +44,16 @@ export const TAILORING_WORKER_TIMEOUT = Duration.minutes(12);
  * `queued` in documents → stream → Pipe (generated `queued` inserts only) → queue →
  * TailoringWorker, which writes its files under derived/ and ends it ready or failed.
  */
+/** #287: the jobs' attributes the use of a draft writes or checks (the infra test pins them). */
+export const DRAFT_USE_JOB_ATTRIBUTES = [
+  'userId',
+  'jobId',
+  'materials',
+  'match',
+  'updatedAt',
+  'closedAt',
+] as const;
+
 export class Tailoring extends Construct {
   readonly api: AppFunction;
   /** A tailored version's own files (its résumé JSON, PDF and DOCX), for reads elsewhere (#122). */
@@ -192,8 +202,24 @@ export class Tailoring extends Construct {
     // The company's shown jobs and the month's free runs (GetItem); the allowance and the lock
     // (UpdateItem, in the request transaction).
     tables.usage.grant(api, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-    // The jobs (BatchGetItem); #287: a used draft linked as their résumé or letter (UpdateItem).
-    tables.jobs.grant(api, 'dynamodb:BatchGetItem', 'dynamodb:UpdateItem');
+    // The jobs (BatchGetItem).
+    tables.jobs.grant(api, 'dynamodb:BatchGetItem');
+    // #287: a used draft linked as the jobs' résumé or letter (UpdateItem, in the use
+    // transaction): only what a finished run links (`materials`, `match`, `updatedAt`), and
+    // `closedAt` only in its condition (never a closed job), returning nothing. Never a job's
+    // stage, notes or anything else.
+    api.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [tables.jobs.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': [...DRAFT_USE_JOB_ATTRIBUTES],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
     tables.audit.grant(api, 'dynamodb:PutItem');
     // The deletion record (writes refused while it exists).
     tables.users.grant(api, 'dynamodb:GetItem');

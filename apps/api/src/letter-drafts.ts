@@ -147,7 +147,8 @@ export async function saveLetterDraft(
     deps.jobs.get(userId, jobId),
     resumeDocumentId ? deps.runs.get(userId, resumeDocumentId) : undefined,
   ]);
-  if (!structured || !base.structured) {
+  // As save_drafts: no ETag, no way to tell later whether the base changed (`madeFromCurrentBase`).
+  if (!structured || !base.structured || base.eTag === undefined) {
     return problem(409, 'Not structured yet', {
       detail:
         "The default résumé hasn't been read into sections yet: the person tailors a résumé once in JobDeputy, then ask get_tailoring_packet again.",
@@ -252,7 +253,7 @@ export async function saveLetterDraft(
         draftLetter: { ...read.data, from: resumeDocumentId ? 'tailored' : 'base' },
         // #287: the base it was checked against, so using it after a change is refused
         // (madeFromCurrentBase).
-        ...(base.eTag !== undefined ? { baseETag: base.eTag } : {}),
+        baseETag: base.eTag,
         baseAt: base.structured.createdAt,
       },
       { perDay: deps.perDay(agent.platform), guard: agent.guard },

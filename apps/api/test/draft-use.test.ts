@@ -224,18 +224,46 @@ describe('POST /me/drafts/{documentId}/use (#287)', () => {
     expect((await route(use('../x'), deps)).statusCode).toBe(400);
   });
 
-  it('refuses a draft not ready (or being pruned) with not_ready', async () => {
-    for (const stored of [
-      draft({ status: 'processing' }),
-      draft({ status: 'failed' }),
-      draft({ pruningAt: NOW.toISOString() }),
-    ]) {
+  it('refuses a draft not ready with not_ready', async () => {
+    for (const stored of [draft({ status: 'processing' }), draft({ status: 'failed' })]) {
       const { deps, runs } = setup(stored);
       const res = await route(use(), deps);
       expect(res.statusCode).toBe(409);
       expect(body(res).code).toBe('not_ready');
       expect(runs.useDraft).not.toHaveBeenCalled();
     }
+  });
+
+  it('is 404 for a draft being pruned: get leaves it out, as the repository does', async () => {
+    // The repository's get returns nothing for a version with pruningAt.
+    const { deps, runs } = setup(null);
+    expect((await route(use(), deps)).statusCode).toBe(404);
+    expect(runs.useDraft).not.toHaveBeenCalled();
+  });
+
+  it('is used once only: a draft already used answers 200 as it is, writing nothing', async () => {
+    const used = draft({
+      tailoring: { ...draft().tailoring, agent: { ...AGENT, usedAt: 'then' } },
+    });
+    const { deps, runs } = setup(used);
+    const res = await route(use(), deps);
+    expect(res.statusCode).toBe(200);
+    expect(body(res).tailoring).toMatchObject({ documentId: DRAFT, usedAt: 'then' });
+    expect(runs.useDraft).not.toHaveBeenCalled();
+  });
+
+  it('answers a use that lost a race with another the same 200 (read again)', async () => {
+    const { deps, runs } = setup();
+    runs.useDraft.mockRejectedValueOnce(new DraftNotUsableError());
+    runs.get
+      .mockResolvedValueOnce(draft())
+      .mockResolvedValueOnce(
+        draft({ tailoring: { ...draft().tailoring, agent: { ...AGENT, usedAt: 'first' } } }),
+      );
+    const res = await route(use(), deps);
+    expect(res.statusCode).toBe(200);
+    expect(body(res).tailoring).toMatchObject({ documentId: DRAFT, usedAt: 'first' });
+    expect(runs.useDraft).toHaveBeenCalledTimes(1);
   });
 
   it('refuses a draft made from a résumé that has changed since (409 base_changed)', async () => {
@@ -285,7 +313,7 @@ describe('POST /me/drafts/{documentId}/use (#287)', () => {
     expect(runs.useDraft).not.toHaveBeenCalled();
   });
 
-  it('answers 409 when the draft or a job changed in the same moment', async () => {
+  it('answers 409 when the draft (not used meanwhile) or a job changed in the same moment', async () => {
     const gone = setup();
     gone.runs.useDraft.mockRejectedValueOnce(new DraftNotUsableError());
     const a = await route(use(), gone.deps);
@@ -316,6 +344,33 @@ describe('a draft the person used is theirs (#287)', () => {
     expect(body(res).tailorings).toEqual([
       expect.objectContaining({ documentId: DRAFT, draftedBy: 'claude', usedAt: 'x' }),
     ]);
+  });
+
+  it('is listed with drafts=include without a usable flag; an unused draft says whether it is usable', async () => {
+    const { deps, runs } = setup();
+    const old = draft({
+      documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1CAB',
+      tailoring: { ...draft().tailoring, baseETag: 'etag-old' },
+    });
+    const legacy = draft({
+      documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1CAC',
+      tailoring: { calls: 0, attempts: 0, agent: AGENT },
+    });
+    runs.list.mockResolvedValueOnce([
+      draft({ documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1CAA' }),
+      old,
+      legacy,
+      used,
+    ]);
+    const res = await route(
+      event('GET /me/tailorings', {
+        queryStringParameters: { companyKey: 'greenhouse:acme', drafts: 'include' },
+      }),
+      deps,
+    );
+    const usable = body(res).tailorings.map((t: { usable?: boolean }) => t.usable);
+    // Made from the résumé as it is; from an older file; saved without the file's ETag; used.
+    expect(usable).toEqual([true, false, false, undefined]);
   });
 
   it('is what a new cover letter is written from', async () => {

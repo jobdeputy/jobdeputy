@@ -54,7 +54,7 @@ import { coverLetterRoute } from './cover-letters.js';
 import { attachment } from './documents.js';
 import { draftUseRoute } from './draft-use.js';
 import { concurrentUpdateProblem } from './errors.js';
-import { allowanceProblem, defaultResume, sourceFor } from './generation.js';
+import { allowanceProblem, defaultResume, draftUsable, sourceFor } from './generation.js';
 
 // #51 (decision 0015): tailored résumés, one version per Tailor click.
 //   POST /me/tailorings                  ask for a version for a company's shown jobs (202)
@@ -345,18 +345,19 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       const query = tailoringsQuery.safeParse(event.queryStringParameters ?? {});
       if (!query.success) return validationProblem(query.error, requestId);
       const now = deps.now();
-      const [versions, used, limits] = await Promise.all([
+      const drafts = query.data.drafts === 'include';
+      const [versions, used, limits, base] = await Promise.all([
         deps.runs.list(userId, query.data.companyKey),
         deps.runs.platformRunsUsed(userId, now),
         deps.limits(),
+        drafts ? defaultResume(userId, deps) : undefined,
       ]);
       // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
       // reads this list's newest ready version as the person's résumé. #287: a draft the person
       // used is theirs, so it is listed.
-      const shown =
-        query.data.drafts === 'include' ? versions : versions.filter((v) => !isUnusedDraft(v));
+      const shown = drafts ? versions : versions.filter((v) => !isUnusedDraft(v));
       return json(200, {
-        tailorings: shown.map((v) => tailoringView(v, now)),
+        tailorings: shown.map((v) => ({ ...tailoringView(v, now), ...draftUsable(v, base) })),
         allowance: {
           used,
           perMonth: limits.platformTailoringsPerMonth,

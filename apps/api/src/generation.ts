@@ -1,3 +1,4 @@
+import { type GeneratedDocument, isUnusedDraft, madeFromCurrentBase } from '@jobdeputy/db';
 import {
   type AiSource,
   aiProvider,
@@ -72,4 +73,16 @@ export function allowanceProblem(perMonth: number, now: Date, requestId: string)
   });
   const seconds = Math.max(1, Math.ceil((next.getTime() - now.getTime()) / 1000));
   return { ...res, headers: { ...res.headers, 'retry-after': String(seconds) } };
+}
+
+/**
+ * #287: an unused draft says whether the person can use it (`POST /me/drafts/{id}/use`): made
+ * from their default résumé as it is now (`madeFromCurrentBase`; a draft saved without the
+ * file's ETag never is). The app offers only a usable one.
+ */
+export function draftUsable(
+  v: GeneratedDocument,
+  base: Parameters<typeof madeFromCurrentBase>[1],
+): { usable?: boolean } {
+  return isUnusedDraft(v) ? { usable: madeFromCurrentBase(v, base) } : {};
 }

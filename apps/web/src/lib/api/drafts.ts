@@ -9,7 +9,10 @@ import type { Tailoring } from './tailorings.ts';
  * they use it (`POST /me/drafts/{documentId}/use`, apps/api/src/draft-use.ts).
  */
 
-type Version = Pick<Tailoring | CoverLetter, 'status' | 'createdAt' | 'draftedBy' | 'usedAt'>;
+type Version = Pick<
+  Tailoring | CoverLetter,
+  'status' | 'createdAt' | 'draftedBy' | 'usedAt' | 'usable'
+>;
 
 /** A draft the person hasn't chosen: the default lists leave these out. */
 export function isUnusedDraft(v: Pick<Version, 'draftedBy' | 'usedAt'>): boolean {
@@ -22,7 +25,9 @@ const atWork = (v: Version) => v.status === 'queued' || v.status === 'processing
  * What the pane offers: the newest of the assistant's drafts (`withDrafts`, newest first), when it
  * is newer than every version of the person's own (`mine`) that is ready or being made, as the API
  * allows using it (an older draft would be linked, but never shown as current). `ready` to preview
- * and use; `drafting` while it is being made (said quietly); a failed draft is never offered.
+ * and use, only when `usable` (made from the default résumé as it is now: one from an older file,
+ * or saved before the API kept its ETag, is simply not offered); `drafting` while it is being made
+ * (said quietly); a failed draft is never offered.
  */
 export function draftOffer<V extends Version>(
   withDrafts: V[] | undefined,
@@ -35,7 +40,7 @@ export function draftOffer<V extends Version>(
       (v.status === 'ready' || atWork(v)) && !isUnusedDraft(v) && v.createdAt > draft.createdAt,
   );
   if (newer) return {};
-  if (draft.status === 'ready') return { ready: draft };
+  if (draft.status === 'ready') return draft.usable === true ? { ready: draft } : {};
   if (atWork(draft)) return { drafting: draft };
   return {};
 }

@@ -727,7 +727,9 @@ describe('tailoring worker', () => {
     await processRecord(record(), deps);
     const old = versions.slice(11).map((v) => v.documentId);
     // Each one claimed, then its files, then its item (#125).
-    expect(runs.claimForPruning.mock.calls).toEqual(old.map((id) => [USER, id]));
+    expect(runs.claimForPruning.mock.calls).toEqual(
+      old.map((id) => [USER, id, { unusedDraft: false }]),
+    );
     expect(runs.deleteVersions.mock.calls).toEqual(old.map((id) => [USER, [id]]));
     expect(vi.mocked(deps.files.remove).mock.calls).toEqual(
       old.map((id) => {
@@ -755,7 +757,7 @@ describe('tailoring worker', () => {
     // The other was applied with between the list and its claim: the claim is refused.
     runs.claimForPruning.mockResolvedValueOnce(false);
     await processRecord(record(), deps);
-    expect(runs.claimForPruning.mock.calls).toEqual([[USER, first]]);
+    expect(runs.claimForPruning.mock.calls).toEqual([[USER, first, { unusedDraft: false }]]);
     expect(runs.deleteVersions).not.toHaveBeenCalled();
     expect(deps.files.remove).not.toHaveBeenCalled();
   });
@@ -1010,14 +1012,16 @@ describe('tailoring worker: an edited version (#124)', () => {
     const ctx = setup({}, agentDraft({ documentId: drafts[0]?.documentId as string }));
     ctx.runs.list.mockResolvedValueOnce([...drafts.slice(0, 3), ...mine, ...drafts.slice(3)]);
     expect(await processRecord(record(), ctx.deps)).toBe('ready');
-    const pruned = drafts.slice(TAILORING_AGENT_DRAFTS_KEPT).map((v) => [USER, v.documentId]);
+    const pruned = drafts
+      .slice(TAILORING_AGENT_DRAFTS_KEPT)
+      .map((v) => [USER, v.documentId, { unusedDraft: true }]);
     expect(ctx.runs.claimForPruning.mock.calls).toEqual(pruned);
     // The person's run ends: their newest 10 stay, the drafts neither count nor go.
     const person = setup();
     person.runs.list.mockResolvedValueOnce([...drafts, ...mine]);
     await processRecord(record(), person.deps);
     expect(person.runs.claimForPruning.mock.calls).toEqual(
-      mine.slice(TAILORING_VERSIONS_KEPT).map((v) => [USER, v.documentId]),
+      mine.slice(TAILORING_VERSIONS_KEPT).map((v) => [USER, v.documentId, { unusedDraft: false }]),
     );
   });
 
