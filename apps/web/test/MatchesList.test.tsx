@@ -855,20 +855,32 @@ describe('the company cooldown (#52 PR E)', () => {
         : answer;
     });
   }
-  /** When the fake says Cooling co's cooldown ends, as the app shows that day. */
-  async function untilDay(api: FakeApi) {
-    const matches = await api.request<{ jobs: { coolingDownUntil?: string }[] }>(
-      'GET',
-      '/me/matches',
-    );
-    const until = matches.jobs[0]?.coolingDownUntil;
-    expect(until).toBeDefined();
-    return momentHere(until as string);
+  /**
+   * #295: when the fake says Cooling co's cooldown ends, as the app shows it: the end the list was
+   * last given. The fake works it out from the clock on each read, so asking again could land in
+   * the next minute.
+   */
+  function shownUntil(api: FakeApi) {
+    let until: string | undefined;
+    const request = api.request.bind(api);
+    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
+      const answer = await request(method, path, body);
+      if (method === 'GET' && path === '/me/matches') {
+        until = (answer as { jobs: { coolingDownUntil?: string }[] }).jobs[0]?.coolingDownUntil;
+      }
+      return answer;
+    });
+    return () => {
+      expect(until).toBeDefined();
+      return momentHere(until as string);
+    };
   }
 
   it('says under the company until when, and Manual apply is unavailable, saying why', async () => {
-    const api = await renderList(undefined, COOLING);
-    const day = await untilDay(api);
+    const api = createFakeApi({ delay: 0, crawlMs: 0 });
+    const shown = shownUntil(api);
+    await renderList(api, COOLING);
+    const day = shown();
     expect(day).toBeTruthy();
     // Every job of the company says it, in the Company column (and, #121, in its phone line).
     const said = screen.getAllByText(`Cooling down until ${day}`);
