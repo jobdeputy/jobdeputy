@@ -9,6 +9,7 @@ import {
   DocumentRepository,
   documentClient,
   type GeneratedDocument,
+  isAgentDraft,
   isHidden,
   JobRepository,
   ssmCrawlLimits,
@@ -103,7 +104,7 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(v.companyName ? { companyName: v.companyName } : {}),
     jobIds: v.jobIds,
     baseDocumentId: v.baseDocumentId,
-    aiSource: v.aiSource,
+    aiSource: v.aiSource ?? 'none',
     status,
     ...(error ? { error, message: TAILORING_ERRORS[error] } : {}),
     // Scores only for a ready version: a kept draft's scores show once its files exist.
@@ -116,6 +117,8 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(v.sizeBytes !== undefined ? { sizeBytes: v.sizeBytes } : {}),
     // #124: the user's own edit (no AI wrote it), and of which version.
     ...(v.tailoring.edit ? { editedFrom: v.tailoring.edit.fromDocumentId } : {}),
+    // #273: an assistant's draft (save_drafts): which assistant wrote it (no AI of ours).
+    ...(v.tailoring.agent ? { draftedBy: v.tailoring.agent.platform } : {}),
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
@@ -222,7 +225,8 @@ async function request(
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
-        detail: 'A résumé for this company is being tailored. Wait for it to finish.',
+        detail:
+          'A résumé for this company is being made (perhaps an assistant’s draft). Wait for it to finish.',
         code: 'tailoring_busy',
         requestId,
       });
@@ -267,7 +271,8 @@ async function edit(
         ...(from.companyName ? { companyName: from.companyName } : {}),
         jobIds: from.jobIds,
         baseDocumentId: from.baseDocumentId,
-        aiSource: from.aiSource,
+        // #273: an assistant's draft has none (read as none): the edit is the person's, no model.
+        aiSource: from.aiSource ?? 'none',
         platformRun: false,
       },
       deps.audit('tailoring.edited', { type: 'document', id: newId }, `Résumé edited for ${name}`, {
@@ -296,7 +301,8 @@ async function edit(
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
-        detail: 'A résumé for this company is being made. Wait for it to finish.',
+        detail:
+          'A résumé for this company is being made (perhaps an assistant’s draft). Wait for it to finish.',
         code: 'tailoring_busy',
         requestId,
       });
@@ -337,8 +343,12 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
         deps.runs.platformRunsUsed(userId, now),
         deps.limits(),
       ]);
+      // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
+      // reads this list's newest ready version as the person's résumé.
+      const shown =
+        query.data.drafts === 'include' ? versions : versions.filter((v) => !isAgentDraft(v));
       return json(200, {
-        tailorings: versions.map((v) => tailoringView(v, now)),
+        tailorings: shown.map((v) => tailoringView(v, now)),
         allowance: {
           used,
           perMonth: limits.platformTailoringsPerMonth,

@@ -398,7 +398,8 @@ describe('tailored résumés (deployed)', () => {
     ok(
       await callApi(api, 'POST', 'me/grants', token, {
         platform: 'test',
-        scopes: ['documents:read'],
+        // #273: reading versions back, and saving a résumé draft (save_drafts).
+        scopes: ['documents:read', 'drafts:write'],
       }),
       201,
     );
@@ -424,7 +425,7 @@ describe('tailored résumés (deployed)', () => {
     // Read back from the assistant (get_tailoring, list_tailorings, with documents:read): the
     // version with its résumé, and a download link signed with the MCP server's own grant that
     // works.
-    const tool = async (name: string, args: Record<string, string>) => {
+    const tool = async (name: string, args: Record<string, unknown>) => {
       const result = (await callMcp(api, token, 'tools/call', { name, arguments: args })).body
         .result;
       expect(result.isError, `${name}: ${result.content?.[0]?.text}`).toBeFalsy();
@@ -449,5 +450,70 @@ describe('tailored résumés (deployed)', () => {
       guidelines: { rules: expect.any(Array) },
     });
     expect(packet.jobs.length).toBeGreaterThan(0);
+
+    // #273 save_drafts: a draft written from the packet's own résumé (its summary, a sentence of
+    // the résumé's own words; its skills; every bullet left as it is), checked by checkTailored
+    // in the API, put by the MCP server's own grant (a queued version's attributes alone), then
+    // scored and rendered by the worker with no model call. Read back through the API's tools.
+    const base = packet.resume.structured;
+    const sentence: string = base.experience[0]?.bullets[0] ?? base.summary;
+    const agentDraft = await tool('save_drafts', {
+      companyKey: company.companyKey,
+      savedAt: packet.resume.savedAt,
+      summary: sentence,
+      skills: base.skills.slice(0, 8),
+      experience: [],
+      projects: [],
+    });
+    expect(agentDraft).toMatchObject({ status: 'queued', companyKey: company.companyKey });
+    const agentVersion = await waitFor(
+      async () => {
+        const res = await tool('get_tailoring', { documentId: agentDraft.documentId });
+        return res.status === 'ready' || res.status === 'failed' ? res : undefined;
+      },
+      // Every few seconds: the grant's calls per minute are the suite's to share.
+      { timeoutMs: 240_000, intervalMs: 5_000 },
+    );
+    expect(agentVersion).toMatchObject({
+      status: 'ready',
+      aiSource: 'none',
+      draftedBy: 'test',
+      resume: { summary: sentence, contact: { name: 'Sam Example' } },
+    });
+    // The person's to review: the app's list (the extension's and Matches' "newest ready
+    // version") leaves it out; the assistant's list_tailorings shows it.
+    const appList = await callApi(
+      api,
+      'GET',
+      `me/tailorings?${new URLSearchParams({ companyKey: company.companyKey })}`,
+      token,
+    );
+    ok(appList, 200);
+    const appIds = appList.body.tailorings.map((t: { documentId: string }) => t.documentId);
+    expect(appIds).not.toContain(agentDraft.documentId);
+    const toolList = await tool('list_tailorings', { companyKey: company.companyKey });
+    expect(toolList.tailorings.map((t: { documentId: string }) => t.documentId)).toContain(
+      agentDraft.documentId,
+    );
+    const draftPdf = await fetch(agentVersion.downloads.pdf);
+    expect(draftPdf.status, await draftPdf.clone().text()).toBe(200);
+    const draftBytes = new Uint8Array(await draftPdf.arrayBuffer());
+    expect(new TextDecoder().decode(draftBytes.slice(0, 5))).toBe('%PDF-');
+    // A draft from a résumé that changed since the packet: refused, nothing saved.
+    const stalePacket = (
+      await callMcp(api, token, 'tools/call', {
+        name: 'save_drafts',
+        arguments: {
+          companyKey: company.companyKey,
+          savedAt: '2020-01-01T00:00:00.000Z',
+          summary: sentence,
+          skills: [],
+          experience: [],
+          projects: [],
+        },
+      })
+    ).body.result;
+    expect(stalePacket.isError).toBe(true);
+    expect(stalePacket.content[0].text).toContain('structured_changed');
   }, 900_000);
 });

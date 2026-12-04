@@ -19,7 +19,9 @@ import {
   LETTER_GREETING,
   MATCH_SCORE_VERSION,
   structuredKey,
+  TAILORING_AGENT_DRAFTS_KEPT,
   TAILORING_STALE_MS,
+  TAILORING_VERSIONS_KEPT,
   tailoringKeys,
 } from '@jobdeputy/shared';
 import type { SQSRecord } from 'aws-lambda';
@@ -934,6 +936,98 @@ describe('tailoring worker: an edited version (#124)', () => {
     expect(await processRecord(record(), ctx.deps)).toBe('ready');
     expect(ctx.deps.render.pdf).toHaveBeenCalled();
     expect(ctx.runs.saveMatches).toHaveBeenCalledWith(USER, DOC, [], MATCH_SCORE_VERSION);
+  });
+
+  /** As the MCP server puts one: no aiSource, no platformRun (its role can't set them). */
+  const agentDraft = (over: Partial<GeneratedDocument> = {}) => {
+    const {
+      aiSource: _a,
+      platformRun: _p,
+      ...stored
+    } = version({
+      status: 'queued',
+      tailoring: {
+        calls: 0,
+        attempts: 0,
+        agent: { grantId: 'G1', platform: 'claude' },
+        draftResume: edited as never,
+        baseETag: 'etag-1',
+        baseAt: NOW.toISOString(),
+      },
+      ...over,
+    });
+    return stored as GeneratedDocument;
+  };
+
+  it('an assistant’s draft (#273) takes the same path: cached keywords, rendered, no model call', async () => {
+    const ctx = setup(
+      { jobs: { getMany: vi.fn(async () => [job({ keywords: cached() })]) } },
+      agentDraft(),
+    );
+    const info = vi.spyOn(logger, 'info');
+    try {
+      expect(await processRecord(record(), ctx.deps)).toBe('ready');
+      // Not a posting with nothing to score (#165): never counted, as an edit isn't.
+      const ended = info.mock.calls.find(([message]) => message === 'Run ended');
+      expect(ended?.[1]).not.toHaveProperty('jobsUnscored');
+    } finally {
+      info.mockRestore();
+    }
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+    const [, , draft, resume] = ctx.runs.saveDraft.mock.calls[0] as unknown as [
+      string,
+      string,
+      { scores: { jobId: string; missingUnproven: string[] }[]; promptVersion: string },
+      unknown,
+    ];
+    expect(resume).toEqual(edited);
+    expect(draft.promptVersion).toBe('agent-draft');
+    expect(draft.scores).toEqual([
+      expect.objectContaining({ jobId: 'job-1', missingUnproven: ['Kubernetes'] }),
+    ]);
+    expect(ctx.deps.render.pdf).toHaveBeenCalledWith(
+      expect.objectContaining({ contact: expect.objectContaining({ name: 'Sam Edited' }) }),
+    );
+    expect(finished(ctx.runs).outcome).toMatchObject({ status: 'ready' });
+    expect(finished(ctx.runs).audit.entry.summary).toBe('Drafted résumé ready for Example Test Co');
+    // Its scores are the version's own (get_tailoring shows them); the jobs' match and current
+    // résumé (materials, which applying hands out) are never set by a draft.
+    expect(finished(ctx.runs).outcome.tailoring.scores).toEqual(draft.scores);
+    expect(ctx.runs.saveMatches).not.toHaveBeenCalled();
+  });
+
+  it('prunes an assistant’s drafts only among themselves, never the person’s versions (#273)', async () => {
+    const id = (prefix: string, n: number) => `${prefix}${String(n).padStart(25, '0')}`;
+    const mine = Array.from({ length: 12 }, (_, i) =>
+      version({ documentId: id('P', 40 - i), status: 'ready' }),
+    );
+    const drafts = Array.from({ length: 7 }, (_, i) =>
+      agentDraft({ documentId: id('A', 40 - i), status: 'ready' }),
+    );
+    // A draft ends: the newest TAILORING_AGENT_DRAFTS_KEPT drafts stay; the person's 12 (two past
+    // their own window) are left alone.
+    const ctx = setup({}, agentDraft({ documentId: drafts[0]?.documentId as string }));
+    ctx.runs.list.mockResolvedValueOnce([...drafts.slice(0, 3), ...mine, ...drafts.slice(3)]);
+    expect(await processRecord(record(), ctx.deps)).toBe('ready');
+    const pruned = drafts.slice(TAILORING_AGENT_DRAFTS_KEPT).map((v) => [USER, v.documentId]);
+    expect(ctx.runs.claimForPruning.mock.calls).toEqual(pruned);
+    // The person's run ends: their newest 10 stay, the drafts neither count nor go.
+    const person = setup();
+    person.runs.list.mockResolvedValueOnce([...drafts, ...mine]);
+    await processRecord(record(), person.deps);
+    expect(person.runs.claimForPruning.mock.calls).toEqual(
+      mine.slice(TAILORING_VERSIONS_KEPT).map((v) => [USER, v.documentId]),
+    );
+  });
+
+  it('never starts a model run for a version with no aiSource (#273: whatever else it carries)', async () => {
+    const { aiSource: _a, ...stored } = version({ status: 'queued' });
+    const ctx = setup({}, stored as GeneratedDocument);
+    expect(await processRecord(record(), ctx.deps)).toBe('failed');
+    expect(ctx.deps.model).not.toHaveBeenCalled();
+    expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+    expect(finished(ctx.runs).outcome.error).toBe('stopped');
   });
 
   it('an edit that no longer reads ends stopped, with no model call', async () => {

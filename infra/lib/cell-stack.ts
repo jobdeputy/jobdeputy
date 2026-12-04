@@ -21,6 +21,7 @@ import {
   REPORT_ATTRIBUTES,
   REPORT_DAY_ATTRIBUTES,
 } from '@jobdeputy/shared/reports';
+import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import {
   Aspects,
   CfnOutput,
@@ -1553,8 +1554,29 @@ export class CellStack extends Stack {
       // claims (sources GetItem, UpdateItem), the day's and free runs' counts (usage UpdateItem),
       // its audit entry (PutItem, above).
       crawlsTable.grant(mcpApi.fn, 'dynamodb:PutItem', 'dynamodb:GetItem', 'dynamodb:UpdateItem');
-      // #240: no tool starts AI work, so this server puts no document (start_tailoring is gone:
-      // tailoring is the person's, in the app).
+      // #240: no tool starts AI work (start_tailoring is gone: tailoring with AI is the person's,
+      // in the app). #273 save_drafts: an assistant's own résumé draft, checked by the API's code
+      // first, is the edit path's transaction (TailoringRepository.request): the queued version
+      // (documents PutItem with `tailoring.agent`, which the worker scores and renders with no
+      // model call), the company's lock and the grant's day count (usage UpdateItem, above), its
+      // audit entry (PutItem, above) and the grant's guard. Only with a draft's attributes
+      // (TAILORING_DRAFT_ATTRIBUTES): a queued version's own, but never `aiSource` or
+      // `platformRun`, so whatever this server's code does, nothing it puts names a model or a
+      // free run (the worker starts no model run for a version without `aiSource`), and no item
+      // carries an upload's text or default flag. (A policy can't stop a put from replacing an
+      // item: the transaction's attribute_not_exists condition does.)
+      mcpApi.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem'],
+          resources: [documentsTable.tableArn],
+          conditions: {
+            'ForAllValues:StringEquals': {
+              'dynamodb:Attributes': [...TAILORING_DRAFT_ATTRIBUTES],
+            },
+            StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+          },
+        }),
+      );
       sourcesTable.grant(mcpApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
       usageTable.grant(mcpApi.fn, 'dynamodb:UpdateItem');
       // #240 (0027): no right to the AI-keys table at all, nor KMS: an agent never uses the

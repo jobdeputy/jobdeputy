@@ -68,6 +68,10 @@ function deps(over: Partial<McpDeps> = {}) {
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
     tailoringPacket: vi.fn(async () => ok({ companyKey: 'greenhouse:acme', jobs: [] })),
+    saveResumeDraft: vi.fn(async () => ({
+      ...ok({ documentId: 'D9', status: 'queued' }),
+      statusCode: 202,
+    })),
     readPacket: vi.fn(async () => undefined),
     answerVersions: vi.fn(async () => ({ questionsVersion: 6, applicantVersion: 3 })),
     saveAnswers: vi.fn(async () =>
@@ -169,6 +173,7 @@ describe('the MCP server (#122)', () => {
       'list_tailorings',
       'record_application',
       'save_answers',
+      'save_drafts',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -184,6 +189,7 @@ describe('the MCP server (#122)', () => {
       'find_jobs',
       'record_application',
       'save_answers',
+      'save_drafts',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -929,7 +935,11 @@ describe('seeing what was started (#122)', () => {
       arguments: { companyKey: 'greenhouse:acme' },
     });
     expect(seen[0]?.routeKey).toBe('GET /me/tailorings');
-    expect(seen[0]?.queryStringParameters).toEqual({ companyKey: 'greenhouse:acme' });
+    // #273: with the assistants' drafts, which the app's own list leaves out.
+    expect(seen[0]?.queryStringParameters).toEqual({
+      companyKey: 'greenhouse:acme',
+      drafts: 'include',
+    });
     await rpc(d, 'tools/call', { name: 'get_tailoring', arguments: { documentId: CRAWL } });
     expect(seen[1]?.routeKey).toBe('GET /me/tailorings/{documentId}');
     expect(seen[1]?.pathParameters).toEqual({ documentId: CRAWL });
@@ -1610,6 +1620,131 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('save_drafts (#273)', () => {
+    const DRAFT = {
+      companyKey: 'greenhouse:acme',
+      savedAt: '2026-12-01T00:00:00.000Z',
+      summary: 'Backend engineer building APIs.',
+      skills: [{ group: 'Languages', items: ['TypeScript'] }],
+      experience: [{ id: 'e1', bullets: ['Built APIs in TypeScript.'] }],
+      projects: [],
+    };
+    const save = (d: McpDeps, args: unknown = DRAFT) =>
+      rpc(d, 'tools/call', { name: 'save_drafts', arguments: args });
+
+    it('saves the draft with the grant and its scopes, answering the version and linking Matches', async () => {
+      const scopes = new Set(['drafts:write', 'documents:read']);
+      const { d, authorize } = gated({
+        allow: true,
+        grant: { ...allowed.grant, scopes },
+      } as Decision);
+      const { body } = await save(d);
+      expect(authorize.mock.calls[0]?.[1]).toEqual({ scope: 'drafts:write' });
+      expect(body.result.isError).toBeUndefined();
+      // The grant's scopes: the confirmed skills are evidence only with profile:read.
+      expect(d.saveResumeDraft).toHaveBeenCalledWith(
+        'user-1',
+        DRAFT,
+        'req-1',
+        expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+        scopes,
+      );
+      expect(JSON.parse(body.result.content[0].text)).toEqual({
+        documentId: 'D9',
+        status: 'queued',
+      });
+      expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('passes a refused draft’s issues on as the tool’s error, so the assistant can fix them', async () => {
+      const { d } = gated(allowed);
+      d.saveResumeDraft = vi.fn(async () =>
+        problem(422, 'Draft not saved', {
+          code: 'draft_issues',
+          issues: ['the number 40 is not in the résumé'],
+          requestId: 'req-1',
+        }),
+      );
+      const { body } = await save(d);
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+        code: 'draft_issues',
+        issues: ['the number 40 is not in the résumé'],
+      });
+    });
+
+    it('answers limit_reached when the day’s drafts are used', async () => {
+      const { d } = gated(allowed);
+      d.saveResumeDraft = vi.fn(async () => {
+        throw new AgentDayLimitError('drafts_per_day', '2026-12-04T00:00:00.000Z');
+      });
+      const { body } = await save(d);
+      expect(body.result.structuredContent).toEqual({
+        error: {
+          code: 'limit_reached',
+          limit: 'drafts_per_day',
+          resetAt: '2026-12-04T00:00:00.000Z',
+        },
+      });
+    });
+
+    it('a guard that fails on a revoked grant: consent asked again', async () => {
+      const { d, authorize } = gated(allowed);
+      authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({
+        allow: false,
+        refusal: { code: 'consent_required', missingScopes: ['drafts:write'] },
+      });
+      d.saveResumeDraft = vi.fn(async () => {
+        throw new GrantGuardError('changed');
+      });
+      const { body } = await save(d);
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent.error).toMatchObject({ code: 'consent_required' });
+      expect(d.saveResumeDraft).toHaveBeenCalledTimes(1);
+    });
+
+    it('is a write that is never idempotent, and refuses a draft not in the shape', async () => {
+      const { body } = await rpc(deps().d, 'tools/list');
+      const tool = (body.result.tools as { name: string; annotations: unknown }[]).find(
+        (t) => t.name === 'save_drafts',
+      );
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      });
+      for (const args of [
+        { ...DRAFT, savedAt: 'yesterday' },
+        { ...DRAFT, summary: '' },
+        { ...DRAFT, experience: [{ id: 'not an id', bullets: ['x'] }] },
+        { ...DRAFT, skills: [{ group: 'Languages', items: [] }] },
+      ]) {
+        const { d } = gated(allowed);
+        const res = await save(d, args);
+        expect(res.body.result?.isError ?? res.body.error).toBeTruthy();
+        expect(d.saveResumeDraft).not.toHaveBeenCalled();
+      }
+      // Only the parts: a whole résumé's other sections are never passed on.
+      const { d } = gated(allowed);
+      await save(d, { ...DRAFT, contact: { name: 'Someone Else' } });
+      expect(d.saveResumeDraft).toHaveBeenCalledWith(
+        'user-1',
+        DRAFT,
+        'req-1',
+        expect.anything(),
+        undefined,
+      );
+    });
+
+    it('saves nothing without a grant (drafts are counted per assistant)', async () => {
+      const { d } = deps();
+      const { body } = await save(d);
+      expect(body.result.isError).toBe(true);
+      expect(d.saveResumeDraft).not.toHaveBeenCalled();
+    });
+  });
+
   describe('save_answers (#273)', () => {
     const ANSWERS = [
       { question: 'Why us?', answer: 'Your API work.' },
@@ -1891,6 +2026,14 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     list_tailorings: { companyKey: 'greenhouse:acme' },
     get_tailoring: { documentId: ID },
     get_tailoring_packet: { companyKey: 'greenhouse:acme' },
+    save_drafts: {
+      companyKey: 'greenhouse:acme',
+      savedAt: '2026-12-01T00:00:00.000Z',
+      summary: 'Backend engineer.',
+      skills: [],
+      experience: [],
+      projects: [],
+    },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
     save_answers: { answers: [{ question: 'Why us?', answer: 'Your API work.' }] },
@@ -1925,6 +2068,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveAnswers,
         d.applicationPacket,
         d.tailoringPacket,
+        d.saveResumeDraft,
         d.readPacket,
         d.answerVersions,
       ]) {

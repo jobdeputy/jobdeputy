@@ -271,6 +271,43 @@ sequenceDiagram
 
 The edited text is the user's own, so there is no honesty check. An edit is a version like any other: the newest 10 per company are kept (plus any applied with), so an older version, the one edited from included, can be pruned after enough newer ones. Edits are never free runs, but they have their own cap: `TAILORING_EDITS_PER_MONTH` (100, `MONTH#` `tailoringEditIds`, 429 `edit_limit`). Every open job uses the edit (its match and materials, written before the run ends). A job whose keywords are not cached gets no score for it. The base score is the base résumé's, against the same keywords, from the version's own base file's cached structured copy (none without it), and that copy (else the edit) splits the missing keywords. With no open job left, the edit is rendered unscored, never lost. The view marks an edit with `editedFrom`, and its audit entry says "Edited résumé ready".
 
+## An assistant's draft (#273)
+
+An assistant can write the tailored résumé itself (`save_drafts`, [MCP flow](mcp.md#a-résumé-draft-from-an-assistant-273)), from what `get_tailoring_packet` gives it. `saveResumeDraft` (`apps/api/src/tailoring-drafts.ts`) takes the draft's parts (`TailoredParts`: summary, skills, bullets by entry ID) and the packet's `savedAt`, and, before anything is written:
+
+- reads the default résumé's current structured copy and the company's jobs as the packet did (`tailoringJobs`); a copy other than the one with that `savedAt` (an edit, an upload, another default) is 409 `structured_changed`.
+- cleans the parts as our runs do (`plainParts`), then runs the automatic checks our runs pass (`checkTailored`, now in `packages/shared/src/resume-checks.ts`: entries, numbers, links, skills and the jobs' keywords) against that copy, the profile's confirmed skills (only with `profile:read`) and the jobs' cached keywords. Any issue is 422 `draft_issues` with each issue's message, and nothing is saved. The checks don't prove the draft true: the person's review is the safeguard.
+
+A passing draft becomes a version through the edit path's request transaction: `assembleResume(base, parts)` as `draftResume`, `tailoring.agent = {grantId, platform}`, the base's `baseETag` and `baseAt`, and no `aiSource` or `platformRun` (read as `none` and false). It is neither a free run nor one of the person's monthly edits: the grant's `drafts` day count (with its guard) and its own prune window bound it. The audit entry is `tailoring.agent_draft` ("Résumé for Acme drafted by Claude"). The worker treats it as an edit (`isWrittenDraft`): cached keywords only, `promptVersion: agent-draft`, rendered, "Drafted résumé ready". A version without `aiSource` never gets a model (`runModel`): whatever else it carries, it ends `stopped`.
+
+**A draft is the person's to review, never their résumé on its own** (`isAgentDraft`):
+
+- its scores stay on the version (its view, `get_tailoring`); the jobs' `match` and `materials.resumeDocumentId` (the current version that Matches shows and applying hands out) are never set by it.
+- a cover letter or answer drafts are never written from it (they take the newest ready version that isn't a draft).
+- `GET /me/tailorings?companyKey=` leaves drafts out unless asked for (`drafts=include`): every client of the app's own (the extension's filler, the Matches pane, the sent-with sheet, the cover-letter section) reads the newest ready version there as the person's résumé, so it never sees an unreviewed draft. The MCP tools ask for them (`list_tailorings`); `GET /me/tailorings/{documentId}` reads a draft as any version. The allowance numbers are the same either way.
+- pruning keeps the newest `TAILORING_AGENT_DRAFTS_KEPT` (5) drafts per company, pruned only when a draft ends; drafts never count in, or push out, the person's own `TAILORING_VERSIONS_KEPT` (10).
+
+The view marks it with `draftedBy` (the platform). The API allows editing a draft like any version (`POST /me/tailorings/{documentId}/edits`: the edit is the person's, and becomes the jobs' current version); the app will offer it once [#287](https://github.com/jobdeputy/jobdeputy/issues/287) shows drafts (with `drafts=include`) and adds "Use this draft". Until then JobDeputy doesn't use a draft for applying, and the person downloads it from its link.
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant (MCP)
+  participant M as MCP Lambda
+  participant D as DynamoDB
+  participant W as Tailoring worker
+  A->>M: get_tailoring_packet (companyKey)
+  M-->>A: jobs, structured résumé + savedAt, rules
+  A->>M: save_drafts (companyKey, savedAt, parts)
+  M->>D: read default résumé, jobs, profile skills
+  M->>M: automatic checks, checkTailored (refused with issues: nothing written)
+  M->>D: TransactWrite: version (queued, tailoring.agent, no aiSource), audit, MONTH# (no count), TAILOR# lock, GRANT#…#DRAFTS#, grant guard
+  M-->>A: {documentId, status: queued}
+  D-->>W: documents stream → Pipe → SQS
+  W->>W: score with cached keywords (no model), render PDF + DOCX
+  Note over W: scores on the version only: jobs' match and materials untouched; drafts pruned among drafts (5)
+  A->>M: get_tailoring (documentId) until ready
+```
+
 ### Editing the base résumé (#124)
 
 `GET /me/documents/{documentId}/structured` reads an upload's structured copy, which is made on its first Tailor. `PUT` saves the user's own edit of it. Each save's JSON goes to a key of its own, `structured-<eTag>-edited-<id>.json`, which neither the worker nor another save writes. `documents.structured` then points at that key with `edited: true`, `promptVersion: user-edit`, coverage 1 and the save's time. That happens only while the upload is ready, still the same file (its ETag), and still has the copy the edit was made over: GET returns the copy's `savedAt`, PUT sends it back, so a save made since (another tab) is a 409 `structured_changed` and this save's own file is removed (also when the save fails). The audit entry `document.structured_edited` is in the same transaction, and the copy it replaces is deleted. Later tailoring reads the edited copy for that file whatever the structuring prompt's version. It is never made again over the user's words while it may still be read: a passing failure is thrown, so the queue tries again, and the worker's own save of a copy is refused over an edit of the same file. An edit gone for good (no file: `NoSuchKey`, or 403 `AccessDenied`, since the worker can't list the bucket; or not JSON, or no longer a résumé this code reads) is replaced by a new structure, and so is an earlier upload's edit. A version (and a cover letter's choice of one) counts as made from the current base only if the base content it came from was read after the last edit (`madeFromCurrentBase`, by `tailoring.baseAt`: the time of the structured copy the draft was made from, which an edited version takes from its source). A new upload (another ETag) is structured afresh. There's no copy until the first Tailor: until then it's a 409 `not_structured`. The uploaded file itself is unchanged, and its download is still the original.

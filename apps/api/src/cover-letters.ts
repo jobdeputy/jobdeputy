@@ -1,5 +1,6 @@
 import {
   type GeneratedDocument,
+  isAgentDraft,
   isHidden,
   madeFromCurrentBase,
   TailoringAllowanceError,
@@ -56,7 +57,7 @@ export function coverLetterView(v: GeneratedDocument, now: Date) {
     ...(v.resumeDocumentId && v.tailoring.draftLetter?.from !== 'base'
       ? { resumeDocumentId: v.resumeDocumentId }
       : {}),
-    aiSource: v.aiSource,
+    aiSource: v.aiSource ?? 'none',
     status,
     ...(error ? { error, message: COVER_LETTER_ERRORS[error] } : {}),
     // Which résumé it was written from: known once its letter is kept.
@@ -131,7 +132,10 @@ async function request(
   // #124: made from the base as it is now, after the user's last edit of its structure too.
   const paused = costPausedProblem(limits, requestId);
   if (paused) return paused;
-  const from = tailored.find((v) => v.status === 'ready' && madeFromCurrentBase(v, base));
+  // #273: never an assistant's draft (the person's to review, not a résumé they chose).
+  const from = tailored.find(
+    (v) => v.status === 'ready' && !isAgentDraft(v) && madeFromCurrentBase(v, base),
+  );
   const perMonth = limits.platformTailoringsPerMonth;
   const documentId = deps.newId();
   try {

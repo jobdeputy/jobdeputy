@@ -11,6 +11,7 @@ import {
 import { ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
 import { GENERIC_MCP_CALLBACK_URLS } from '@jobdeputy/shared/mcp';
 import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
+import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CfnUserPool } from 'aws-cdk-lib/aws-cognito';
@@ -524,7 +525,7 @@ describe('least privilege (T04)', () => {
     expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
   });
 
-  it('lets the MCP server read, change a stage, and start a search with no AI, never reading or decrypting a key (#122, #240)', () => {
+  it('lets the MCP server read, change a stage, start a search and save a draft with no AI, never reading or decrypting a key (#122, #240, #273)', () => {
     const actions = [...new Set(actionsFor('McpApi'))].sort();
     expect(actions).toEqual([
       'cognito-idp:AdminGetUser',
@@ -609,7 +610,8 @@ describe('least privilege (T04)', () => {
       expect(attributes).not.toContain('status');
       expect(attributes).not.toContain('username');
     }
-    // Documents: an update only in `appliedJobIds` (a stage change). Never a put or a delete.
+    // Documents: an update only in `appliedJobIds` (a stage change), and (#273 save_drafts) a put
+    // only with a queued version's own attributes. Never a delete.
     const documentWrites = writes.filter((st) =>
       JSON.stringify(st.Resource).includes('DocumentsTable'),
     );
@@ -626,12 +628,27 @@ describe('least privilege (T04)', () => {
         },
       ]),
     );
-    // #240: never a put (no tool starts a tailoring: no AI work for an agent).
-    expect(documentWrites.filter((st) => [st.Action].flat().includes('dynamodb:PutItem'))).toEqual(
-      [],
-    );
+    // #273: an assistant's draft is a queued version with these attributes alone, never
+    // `aiSource` or `platformRun` (#240: no tool starts AI work, whatever the server's code does).
+    expect(
+      documentWrites
+        .filter((st) => [st.Action].flat().includes('dynamodb:PutItem'))
+        .map((st) => ({ action: st.Action, condition: st.Condition })),
+    ).toEqual([
+      {
+        action: 'dynamodb:PutItem',
+        condition: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': [...TAILORING_DRAFT_ATTRIBUTES],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      },
+    ]);
+    expect(TAILORING_DRAFT_ATTRIBUTES).not.toContain('aiSource');
+    expect(TAILORING_DRAFT_ATTRIBUTES).not.toContain('platformRun');
     // No other write on documents (an unconditioned put or update would undo both limits).
-    expect(documentWrites).toHaveLength(1);
+    expect(documentWrites).toHaveLength(2);
     // #236 (0027): grants are written in `lastUsedOn` alone (with the keys), never put or
     // deleted, so no bug or injected call here can make, widen or revive one.
     const grantWrites = statements.filter(

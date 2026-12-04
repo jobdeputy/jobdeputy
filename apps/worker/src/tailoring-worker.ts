@@ -13,6 +13,7 @@ import {
   AnswerDraftsRepository,
   DocumentRepository,
   documentClient,
+  isAgentDraft,
   isHidden,
   JobRepository,
   ProfileRepository,
@@ -32,6 +33,7 @@ import {
   MATCH_SCORE_VERSION,
   type StructuredResume,
   structuredResume,
+  TAILORING_AGENT_DRAFTS_KEPT,
   TAILORING_VERSIONS_KEPT,
   tailoringKeys,
   tailoringMessage,
@@ -40,7 +42,7 @@ import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 import { ulid } from 'ulid';
 import { modelLoader } from './ai-source.js';
 import { writeAnswers } from './tailoring/answers.js';
-import { renderEdit } from './tailoring/edit.js';
+import { isWrittenDraft, renderEdit } from './tailoring/edit.js';
 import { writeLetter } from './tailoring/letter.js';
 import { renderLetterDocx, renderResumeDocx } from './tailoring/render-docx.js';
 import { renderLetterPdf, renderResumePdf } from './tailoring/render-pdf.js';
@@ -55,6 +57,7 @@ import {
   PDF,
   pruneVersions,
   type Run,
+  runModel,
   structuredBase,
   TAILORING_MAX_CALLS,
   type TailoringOutcome,
@@ -193,8 +196,9 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
       ...(doc.tailoring.baseAt !== undefined ? { baseAt: doc.tailoring.baseAt } : {}),
     });
   }
-  // #124: a version the user edited: scored and rendered with no model call.
-  if (doc.tailoring.edit) return renderEdit(run, deps, render);
+  // #124: a version the user edited, #273: or an assistant drafted: scored and rendered with no
+  // model call.
+  if (isWrittenDraft(doc.tailoring)) return renderEdit(run, deps, render);
   if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
 
   const base = usableBase(await deps.documents.get(userId, doc.baseDocumentId));
@@ -207,7 +211,7 @@ async function tailor(run: Run, deps: TailoringWorkerDeps): Promise<TailoringOut
   if (jobs.length === 0) return fail(run, deps, 'no_jobs');
   const companyName = doc.companyName ?? jobs.find((j) => j.companyName)?.companyName;
   const company = companyName ?? doc.companyKey;
-  const model = await deps.model(userId, doc.aiSource);
+  const model = await runModel(run, deps);
   if (typeof model === 'string') return fail(run, deps, model);
   const profile = await deps.profile(userId);
   const calls = modelCalls(run, deps, model);
@@ -305,7 +309,11 @@ async function render(
   // version only once it is ready).
   // The draft's own score version: a draft kept by older score code is never saved as today's
   // (#117 raised it; the API shows only today's, decision 0015).
-  await deps.runs.saveMatches(userId, documentId, draft.scores ?? [], draft.scoreVersion ?? 1);
+  // #273: an assistant's draft is the person's to review: its scores stay on the version (its
+  // view), never on the jobs (their match and current résumé, which applying hands out).
+  if (!isAgentDraft(doc)) {
+    await deps.runs.saveMatches(userId, documentId, draft.scores ?? [], draft.scoreVersion ?? 1);
+  }
   const ended = await finish(
     run,
     deps,
@@ -316,19 +324,21 @@ async function render(
       fileName: versionFileName(resume.contact.name, company),
       tailoring: draft,
     },
-    doc.tailoring.edit
-      ? `Edited résumé ready for ${company}`
-      : `Tailored résumé ready for ${company}`,
+    doc.tailoring.agent
+      ? `Drafted résumé ready for ${company}`
+      : doc.tailoring.edit
+        ? `Edited résumé ready for ${company}`
+        : `Tailored résumé ready for ${company}`,
     // #165: how often a posting gives nothing to score, measured: tailored runs scored by
     // today's code only (an edit's job may be unscored because its keywords changed since).
-    doc.tailoring.edit || draft.scoreVersion !== MATCH_SCORE_VERSION
+    isWrittenDraft(doc.tailoring) || draft.scoreVersion !== MATCH_SCORE_VERSION
       ? {}
       : { jobsUnscored: (draft.scores ?? []).filter((s) => s.tailored === null).length },
   );
   if (!ended) return 'skipped';
   // The version is ready: pruning is best effort (a retry would find the run ended).
   try {
-    await prune(userId, doc.companyKey, deps);
+    await prune(userId, doc.companyKey, isAgentDraft(doc), deps);
   } catch (error) {
     logger.error('Version ready, but old versions were not pruned', {
       documentId,
@@ -338,16 +348,29 @@ async function render(
   return 'ready';
 }
 
-/** Keeps the newest TAILORING_VERSIONS_KEPT ended versions of a company; deletes the rest (never one applied with, #125). */
-async function prune(userId: string, companyKey: string, deps: TailoringWorkerDeps) {
+/**
+ * Keeps the newest TAILORING_VERSIONS_KEPT ended versions of a company; deletes the rest (never
+ * one applied with, #125). #273: an assistant's drafts are a window of their own
+ * (TAILORING_AGENT_DRAFTS_KEPT), pruned only when a draft ends: a draft never counts in, or
+ * pushes out, one of the person's versions, and the person's never push out a draft.
+ */
+async function prune(
+  userId: string,
+  companyKey: string,
+  drafts: boolean,
+  deps: TailoringWorkerDeps,
+) {
+  const versions = (await deps.runs.list(userId, companyKey, { includePruning: true })).filter(
+    (v) => isAgentDraft(v) === drafts,
+  );
   const count = await pruneVersions(
     userId,
-    await deps.runs.list(userId, companyKey, { includePruning: true }),
-    TAILORING_VERSIONS_KEPT,
+    versions,
+    drafts ? TAILORING_AGENT_DRAFTS_KEPT : TAILORING_VERSIONS_KEPT,
     tailoringKeys,
     deps,
   );
-  if (count > 0) logger.info('Old versions deleted', { companyKey, count });
+  if (count > 0) logger.info('Old versions deleted', { companyKey, count, drafts });
 }
 
 function queueUrlFromArn(arn: string): string {

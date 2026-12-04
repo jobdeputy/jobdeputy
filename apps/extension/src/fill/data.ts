@@ -179,7 +179,10 @@ export function isAttachable(doc: { status?: unknown; isDefault?: unknown } | nu
   return doc?.isDefault === true && doc.status === 'ready';
 }
 
-/** The newest ready version with a file name (ISO times sort as text). */
+/**
+ * The newest ready version with a file name (ISO times sort as text). The server leaves an
+ * assistant's unreviewed drafts out of the list (#286), so this is always the person's own.
+ */
 function newestReady(list: z.infer<typeof generated>[]) {
   return list
     .filter((v) => v.status === 'ready' && v.fileName)

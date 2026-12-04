@@ -25,6 +25,7 @@ import {
   PDF,
   pruneVersions,
   type Run,
+  runModel,
   structuredBase,
   TAILORING_MAX_CALLS,
   type TailoringOutcome,
@@ -91,7 +92,7 @@ export async function writeLetter(run: Run, deps: TailoringWorkerDeps): Promise<
   const jobTitle = cutAtWord(job.title.trim(), LETTER_TITLE_CHARS);
   if (!coverLetter.shape.jobTitle.safeParse(jobTitle).success) return fail(run, deps, 'no_jobs');
 
-  const model = await deps.model(userId, doc.aiSource);
+  const model = await runModel(run, deps);
   if (typeof model === 'string') return fail(run, deps, model);
   const profile = await deps.profile(userId);
   const calls = modelCalls(run, deps, model);

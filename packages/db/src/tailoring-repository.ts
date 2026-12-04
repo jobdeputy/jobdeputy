@@ -10,10 +10,12 @@ import {
   utcMonth,
 } from '@jobdeputy/shared';
 import { decodeTime } from 'ulid';
+import { agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AiUsageRecord, aiUsageUpdate } from './ai-usage-repository.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt, isConditionFailure } from './client.js';
 import type { PlatformRun } from './crawl-repository.js';
+import { type GrantGuardItem, isGuardFailure, withGrantGuard } from './grant-repository.js';
 import { transactWrite } from './transact.js';
 
 /**
@@ -46,9 +48,17 @@ export interface GeneratedDocument {
    * is written from; absent, it is written from the base résumé.
    */
   resumeDocumentId?: string;
-  aiSource: AiSource;
-  /** Counted against the free platform allowance (given back when no model call was made). */
-  platformRun: boolean;
+  /**
+   * The model that makes it. #273: absent on an assistant's draft (`tailoring.agent`), which the
+   * MCP server puts without it (its role can't set it): read as `none`, and the worker never
+   * starts a model run for a version without one.
+   */
+  aiSource?: AiSource;
+  /**
+   * Counted against the free platform allowance (given back when no model call was made).
+   * #273: absent on an assistant's draft: read as false.
+   */
+  platformRun?: boolean;
   tailoring: TailoringRun;
   generation?: Generation;
   /**
@@ -111,6 +121,12 @@ export interface TailoringRun {
    */
   edit?: { fromDocumentId: string };
   /**
+   * #273 (save_drafts): a version an assistant drafted from the base résumé's structured copy
+   * (its `draftResume`, checked by `checkTailored` and set on the request), by which grant:
+   * scored and rendered with no model call, as an edit is.
+   */
+  agent?: { grantId: string; platform: string };
+  /**
    * #124: when the base content this version came from was read: an edit carries its source's
    * (else the version's own `createdAt`), so a base edit after it is seen (`madeFromCurrentBase`).
    */
@@ -121,6 +137,15 @@ export interface TailoringRun {
 }
 
 export type GeneratedKind = 'resume' | 'cover_letter' | 'answers';
+
+/**
+ * #273: a version an assistant drafted (`save_drafts`). It is the person's to review: never a
+ * job's résumé on its own (no `materials` or match), never the résumé a letter or answers are
+ * written from, and pruned only among the company's other drafts.
+ */
+export function isAgentDraft(doc: Pick<GeneratedDocument, 'tailoring'>): boolean {
+  return doc.tailoring.agent !== undefined;
+}
 
 /** A letter as checked (its header, its body), and which résumé it was written from. */
 export interface LetterDraft extends CoverLetter {
@@ -219,6 +244,8 @@ export const LETTER_LOCK_TTL_SECONDS = 24 * 60 * 60;
 const DOC_ITEM = 0;
 const MONTH_ITEM = 2;
 const LOCK_ITEM = 3;
+/** #273: an assistant's draft's day count (`drafts`), right after the lock. */
+const DAY_ITEM = 4;
 
 /**
  * #125: whether a list keeps versions being pruned (`pruningAt`: their files may be gone).
@@ -251,8 +278,17 @@ export class TailoringRepository {
     audit: AuditWrite,
     /** `editsPerMonth` (#124): an edit's own monthly cap (`tailoringEditIds`), never a free run. */
     limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
-    /** #124: an edit's start: what it was edited from, its résumé, and the base's ETag. */
-    start: Pick<TailoringRun, 'edit' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
+    /**
+     * #124: an edit's start: what it was edited from, its résumé, and the base's ETag. #273: an
+     * assistant's draft (`agent`) starts the same way, counted in neither (a free run nor an
+     * edit): the grant's day count bounds it.
+     */
+    start: Pick<TailoringRun, 'edit' | 'agent' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
+    /**
+     * #273: an assistant's draft (`start.agent`): one more in the grant's `drafts` day count
+     * (within `perDay`), and the grant's guard, last in the same transaction.
+     */
+    grant?: { perDay: number; guard: GrantGuardItem },
   ): Promise<GeneratedDocument> {
     const at = this.now();
     const now = at.toISOString();
@@ -269,11 +305,20 @@ export class TailoringRepository {
     const { userId, documentId } = doc;
     const lock = runLock(doc);
     // #124: an edit counts toward its own monthly cap, never the free runs; never uncapped.
+    // #273: an assistant's draft counts in neither: its grant's day count (and its own prune
+    // window) bound it.
     const edits = start.edit !== undefined;
     if (edits && limits.editsPerMonth === undefined) throw new Error('An edit needs its cap');
+    if ((start.agent === undefined) !== (grant === undefined)) {
+      throw new Error("An assistant's draft needs its grant's count and guard");
+    }
+    // Put by the MCP server, whose role may not set them: never a model or a free run.
+    if (start.agent && (doc.aiSource !== undefined || doc.platformRun !== undefined)) {
+      throw new Error("An assistant's draft has no aiSource or platformRun");
+    }
     try {
-      await transactWrite(this.client, {
-        TransactItems: [
+      await withGrantGuard(
+        [
           {
             Put: {
               TableName: this.tables.documents,
@@ -330,11 +375,29 @@ export class TailoringRepository {
               },
             },
           },
+          ...(start.agent && grant
+            ? [
+                agentDayCount(
+                  this.tables.usage,
+                  userId,
+                  start.agent.grantId,
+                  'drafts',
+                  1,
+                  grant.perDay,
+                  at,
+                ),
+              ]
+            : []),
         ],
-      });
+        grant?.guard,
+        (all) => transactWrite(this.client, { TransactItems: all }),
+      );
       return item;
     } catch (error) {
+      // The grant changed (revoked, a scope taken away): nothing was written.
+      if (isGuardFailure(error)) throw error;
       if (cancelledAt(error, MONTH_ITEM)) throw new TailoringAllowanceError();
+      if (cancelledAt(error, DAY_ITEM)) throw agentDayLimitError('drafts', at);
       if (cancelledAt(error, LOCK_ITEM)) {
         const active = await this.lock(userId, lock);
         throw new TailoringBusyError(active ?? '');

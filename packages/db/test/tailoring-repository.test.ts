@@ -1,8 +1,10 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared';
+import { TAILORING_DRAFT_ATTRIBUTES, TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AgentDayLimitError,
   type GeneratedDocument,
+  GrantGuardError,
   runLock,
   TailoringAllowanceError,
   TailoringBusyError,
@@ -118,6 +120,94 @@ describe('TailoringRepository.request', () => {
       }),
     ).rejects.toThrow('An edit needs its cap');
     expect(uncapped.send).not.toHaveBeenCalled();
+  });
+
+  describe('an assistant’s draft (#273)', () => {
+    const GUARD = {
+      ConditionCheck: {
+        TableName: 'grants',
+        Key: { userId: USER, sk: 'GRANT#claude' },
+        ConditionExpression: 'version = :v',
+        ExpressionAttributeValues: { ':v': 3 },
+      },
+    };
+    const start = {
+      agent: { grantId: 'G1', platform: 'claude' },
+      draftResume: { contact: { name: 'Sam' } } as never,
+      baseETag: 'e1',
+      baseAt: '2026-11-20T00:00:00.000Z',
+    };
+    // As the MCP server puts it: no aiSource, no platformRun (its role can't set them).
+    const { aiSource: _source, platformRun: _run, ...drafted } = ask;
+    const draft = (repo: TailoringRepository) =>
+      repo.request(drafted, AUDIT, LIMITS, start, { perDay: 30, guard: GUARD });
+
+    it('counts it in the grant’s drafts only, the guard last, in one transaction', async () => {
+      const { repo, send } = setup();
+      const doc = await draft(repo);
+      expect(doc.tailoring).toEqual({ calls: 0, attempts: 0, ...start });
+      const items = send.mock.calls[0]?.[0].input.TransactItems;
+      expect(items).toHaveLength(6);
+      const item = items[0].Put.Item;
+      expect(item.tailoring.agent).toEqual({ grantId: 'G1', platform: 'claude' });
+      // Within the attributes the MCP server's role may put: never a model or a free run.
+      expect(item).not.toHaveProperty('aiSource');
+      expect(item).not.toHaveProperty('platformRun');
+      expect(
+        Object.keys(item).every((k) =>
+          (TAILORING_DRAFT_ATTRIBUTES as readonly string[]).includes(k),
+        ),
+      ).toBe(true);
+      // Neither a free run nor one of the person's edits.
+      expect(items[2].Update.UpdateExpression).not.toContain('tailoringEditIds');
+      expect(items[2].Update.UpdateExpression).not.toContain('tailoringRunIds');
+      expect(items[2].Update.ConditionExpression).toBeUndefined();
+      expect(items[4].Update).toMatchObject({
+        Key: { userId: USER, sk: 'GRANT#G1#DRAFTS#2026-11-22' },
+        ConditionExpression: 'attribute_not_exists(drafts) OR drafts <= :room',
+      });
+      expect(items[4].Update.ExpressionAttributeValues[':room']).toBe(29);
+      expect(items[5]).toEqual(GUARD);
+    });
+
+    it('the day’s limit, the company’s lock and a changed grant each refuse it', async () => {
+      const day = setup(() => {
+        throw cancelled('None', 'None', 'None', 'None', 'ConditionalCheckFailed', 'None');
+      });
+      await expect(draft(day.repo)).rejects.toThrow(AgentDayLimitError);
+      const busy = setup((cmd) => {
+        if (cmd.constructor.name === 'GetCommand') return { Item: { activeId: 'RUN1' } };
+        throw cancelled('None', 'None', 'None', 'ConditionalCheckFailed', 'None', 'None');
+      });
+      const refused = await draft(busy.repo).catch((e: unknown) => e);
+      expect(refused).toBeInstanceOf(TailoringBusyError);
+      expect((refused as TailoringBusyError).activeId).toBe('RUN1');
+      const revoked = setup(() => {
+        throw cancelled(
+          'None',
+          'None',
+          'None',
+          'None',
+          'ConditionalCheckFailed',
+          'ConditionalCheckFailed',
+        );
+      });
+      await expect(draft(revoked.repo)).rejects.toThrow(GrantGuardError);
+    });
+
+    it('never without its grant’s count and guard, nor with a model or a free run', async () => {
+      const { repo, send } = setup();
+      await expect(repo.request(drafted, AUDIT, LIMITS, start)).rejects.toThrow('needs its grant');
+      for (const doc of [
+        { ...drafted, aiSource: 'platform' as const },
+        { ...drafted, platformRun: false },
+      ]) {
+        await expect(
+          repo.request(doc, AUDIT, LIMITS, start, { perDay: 30, guard: GUARD }),
+        ).rejects.toThrow('no aiSource or platformRun');
+      }
+      expect(send).not.toHaveBeenCalled();
+    });
   });
 
   it('puts a company’s version with the attributes the MCP server’s role allows (#122)', async () => {

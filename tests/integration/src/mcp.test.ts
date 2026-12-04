@@ -91,6 +91,7 @@ describe('the MCP server (#122, deployed)', () => {
       'list_tailorings',
       'record_application',
       'save_answers',
+      'save_drafts',
       'save_ratings',
       'save_skills',
       'set_application_stage',
