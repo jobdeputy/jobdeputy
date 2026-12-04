@@ -79,6 +79,33 @@ function answering(method: string, path: string, answer: () => unknown) {
   });
 }
 
+/** The résumé changed: Use is refused, and the lists read again say no draft is usable. */
+function baseChanged(api: ApiClient): ApiClient {
+  let changed = false;
+  const unusable = <V extends { usable?: boolean }>(list: V[] | undefined) =>
+    list?.map((v) => (v.usable ? { ...v, usable: false } : v));
+  return {
+    ...api,
+    async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
+      if (m === 'POST' && p.startsWith('/me/drafts/')) {
+        changed = true;
+        throw new ApiError('conflict', { status: 409, code: 'base_changed' });
+      }
+      const answer = await api.request<T>(m, p, body);
+      if (!changed || !p.includes('drafts=include')) return answer;
+      const read = answer as {
+        tailorings?: { usable?: boolean }[];
+        coverLetters?: { usable?: boolean }[];
+      };
+      return {
+        ...read,
+        ...(read.tailorings ? { tailorings: unusable(read.tailorings) } : {}),
+        ...(read.coverLetters ? { coverLetters: unusable(read.coverLetters) } : {}),
+      } as T;
+    },
+  };
+}
+
 describe('an assistant’s drafts in the job pane (#287)', () => {
   it('offers Claude’s usable résumé draft in its own card, the person’s list read apart', async () => {
     await setUp('drafted');
@@ -212,33 +239,40 @@ describe('an assistant’s drafts in the job pane (#287)', () => {
   });
 
   it('says why a draft wasn’t used in the section, after its card has gone', async () => {
-    // The résumé changed: the API refuses, and the lists read again say the draft isn't usable.
-    let changed = false;
-    await setUp('drafted', (api) => ({
-      ...api,
-      async request<T>(m: ApiMethod, p: `/${string}`, body?: unknown): Promise<T> {
-        if (m === 'POST' && p.startsWith('/me/drafts/')) {
-          changed = true;
-          throw new ApiError('conflict', { status: 409, code: 'base_changed' });
-        }
-        const answer = await api.request<T>(m, p, body);
-        if (!changed || !p.includes('drafts=include')) return answer;
-        const read = answer as { tailorings?: { usable?: boolean }[] };
-        return {
-          ...read,
-          tailorings: read.tailorings?.map((t) => (t.usable ? { ...t, usable: false } : t)),
-        } as T;
-      },
-    }));
+    await setUp('drafted', baseChanged);
     const { resume } = await openJob('Drafted');
     const card = await resume.findByRole('article', { name: /drafted a résumé/ });
-    fireEvent.click(within(card).getByRole('button', { name: /^Use this draft/ }));
+    const use = within(card).getByRole('button', { name: /^Use this draft/ });
+    use.focus();
+    fireEvent.click(use);
     await waitFor(() => expect(resume.queryByRole('article')).toBeNull());
     const alert = resume
       .getAllByRole('alert')
       .find((a) => /^Your résumé changed after this draft was made/.test(a.textContent ?? ''));
     expect(alert).toBeTruthy();
     expect(resume.getByRole('button', { name: 'Tailor résumé' })).toBeTruthy();
+    // The card held the focus (its Use button): the section's heading has it now.
+    await waitFor(() =>
+      expect(document.activeElement).toBe(
+        resume.getByRole('heading', { name: 'Your résumé for Drafted' }),
+      ),
+    );
+  });
+
+  it('keeps the focus in the letter section when a refused letter draft’s card goes', async () => {
+    await setUp('drafted', baseChanged);
+    const { letter } = await openJob('Drafted');
+    const card = await letter.findByRole('article', { name: /drafted a cover letter/ });
+    const use = within(card).getByRole('button', { name: /^Use this draft/ });
+    use.focus();
+    fireEvent.click(use);
+    await waitFor(() => expect(letter.queryByRole('article')).toBeNull());
+    expect(
+      await letter.findByText(/^Your résumé changed after this letter was drafted/),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(document.activeElement).toBe(letter.getByRole('heading', { name: 'Cover letter' })),
+    );
   });
 
   it('says a letter draft’s closed job as a letter’s', async () => {

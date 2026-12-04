@@ -284,6 +284,8 @@ export function CoverLetterSection({
           company={company}
           onUsed={draftUsed}
           onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
+          // After the render that drops the card: the section's heading.
+          onGone={() => requestAnimationFrame(() => heading.current?.focus())}
           onSettled={() => {
             void queries.invalidateQueries({ queryKey: coverLettersKey(job.jobId) });
             // #188: Matches' row says the job's letter is ready.
@@ -424,6 +426,7 @@ function LetterDraft({
   company,
   onUsed,
   onRefused,
+  onGone,
   onSettled,
 }: {
   letter: CoverLetter;
@@ -431,6 +434,8 @@ function LetterDraft({
   onUsed: (used: CoverLetter) => void;
   /** Said in the section's alert, outside the card: it may go once the lists are read again. */
   onRefused: (words: string) => void;
+  /** The card went while it held the focus. */
+  onGone: () => void;
   onSettled: () => void;
 }) {
   const name = draftedByName(letter.draftedBy, draftText.someone);
@@ -444,6 +449,7 @@ function LetterDraft({
   });
   return (
     <DraftCard
+      onGone={onGone}
       title={fill(draftText.letterTitle, {
         name: draftedByName(letter.draftedBy, draftText.someoneStart),
       })}

@@ -301,6 +301,8 @@ export function TailorSection({
           company={company}
           onUsed={draftUsed}
           onRefused={(words) => setRefusal((was) => ({ words, count: (was?.count ?? 0) + 1 }))}
+          // After the render that drops the card: the section's heading.
+          onGone={() => requestAnimationFrame(() => heading.current?.focus())}
           onSettled={() => {
             void queries.invalidateQueries({ queryKey: tailoringsKey(job.companyKey) });
             // Matches' Résumé match column: the jobs' match is the draft's now.
@@ -331,6 +333,7 @@ function ResumeDraft({
   company,
   onUsed,
   onRefused,
+  onGone,
   onSettled,
 }: {
   version: Tailoring;
@@ -339,6 +342,8 @@ function ResumeDraft({
   onUsed: (used: Tailoring) => void;
   /** Said in the section's alert, outside the card: it may go once the lists are read again. */
   onRefused: (words: string) => void;
+  /** The card went while it held the focus. */
+  onGone: () => void;
   onSettled: () => void;
 }) {
   const name = draftedByName(version.draftedBy, draftText.someone);
@@ -353,6 +358,7 @@ function ResumeDraft({
   const score = version.scores?.find((s) => s.jobId === job.jobId)?.tailored;
   return (
     <DraftCard
+      onGone={onGone}
       title={fill(draftText.resumeTitle, {
         name: draftedByName(version.draftedBy, draftText.someoneStart),
       })}

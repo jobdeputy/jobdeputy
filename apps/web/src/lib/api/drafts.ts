@@ -33,7 +33,8 @@ export function draftOffer<V extends Version>(
   withDrafts: V[] | undefined,
   mine: Version[],
 ): { ready?: V; drafting?: V } {
-  const draft = withDrafts?.find(isUnusedDraft);
+  // The newest that hasn't failed: an older ready one is still offered after a failed one.
+  const draft = withDrafts?.find((v) => isUnusedDraft(v) && v.status !== 'failed');
   if (!draft) return {};
   const newer = mine.some(
     (v) =>

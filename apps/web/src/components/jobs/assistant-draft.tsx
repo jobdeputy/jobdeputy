@@ -1,4 +1,4 @@
-import { type ReactNode, useId, useState } from 'react';
+import { type ReactNode, useId, useLayoutEffect, useRef, useState } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import type { CoverLetter } from '@/lib/api/cover-letters.ts';
@@ -19,16 +19,33 @@ export function DraftCard({
   lines,
   actions,
   alerts,
+  onGone,
 }: {
   title: string;
   lines: ReactNode[];
   actions: ReactNode;
   /** What its actions said (a download that failed). A Use refusal is the section's. */
   alerts?: ReactNode;
+  /**
+   * Called when the card goes while it holds the focus (used, or no longer offered once the lists
+   * are read again): the section moves it to its heading, rather than lose it to the page.
+   */
+  onGone?: () => void;
 }) {
   const id = useId();
+  const card = useRef<HTMLElement>(null);
+  const gone = useRef(onGone);
+  gone.current = onGone;
+  // A layout effect's cleanup runs while the card is still in the page: it can tell where focus is.
+  useLayoutEffect(
+    () => () => {
+      if (card.current?.contains(document.activeElement)) gone.current?.();
+    },
+    [],
+  );
   return (
     <article
+      ref={card}
       aria-labelledby={id}
       className="grid gap-3 rounded-[14px] border border-line p-3 sm:p-4"
     >
