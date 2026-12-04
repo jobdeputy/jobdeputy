@@ -21,6 +21,7 @@ import {
 import {
   ANSWER_DRAFT_ERRORS,
   COVER_LETTER_ERRORS,
+  cachedKeywords,
   createLogger,
   type JobKeyword,
   type StructuredResume,
@@ -391,14 +392,8 @@ export async function jobKeywords(
   const keywordsVersion = promptVersion(jobKeywordsTask);
   const keywords = new Map<string, JobKeyword[]>();
   for (const job of jobs) {
-    const cached = job.keywords;
-    if (
-      cached &&
-      cached.descriptionHash === (job.descriptionHash ?? '') &&
-      cached.promptVersion === keywordsVersion
-    ) {
-      keywords.set(job.jobId, cached.terms);
-    }
+    const cached = cachedKeywords(job);
+    if (cached) keywords.set(job.jobId, cached);
   }
   const missing = jobs.filter((j) => !keywords.has(j.jobId));
   if (missing.length === 0) return keywords;

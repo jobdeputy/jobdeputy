@@ -440,5 +440,14 @@ describe('tailored résumés (deployed)', () => {
     expect(versions.tailorings.map((t: { documentId: string }) => t.documentId)).toContain(
       viaApp.documentId,
     );
+    // #273 get_tailoring_packet: the structured copy read with the MCP server's own S3 grant
+    // (\`structured-*\`; a missing grant would read as none, a 409 not_structured), and its jobs.
+    const packet = await tool('get_tailoring_packet', { companyKey: company.companyKey });
+    expect(packet).toMatchObject({
+      companyKey: company.companyKey,
+      resume: { documentId: baseId, structured: { contact: { name: 'Sam Example' } } },
+      guidelines: { rules: expect.any(Array) },
+    });
+    expect(packet.jobs.length).toBeGreaterThan(0);
   }, 900_000);
 });

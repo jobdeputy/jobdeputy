@@ -121,6 +121,31 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
   };
 }
 
+/**
+ * The jobs a version is made for: the company's shown jobs, best first, still open and shown
+ * (those the user sees), at most TAILORING_JOBS and never more than their own jobs per company.
+ * #273: also get_tailoring_packet's, so an assistant writes for the jobs a Tailor click would.
+ */
+export async function tailoringJobs(
+  userId: string,
+  companyKey: string,
+  deps: Pick<TailoringDeps, 'shown' | 'companyJobsLimit' | 'jobs'>,
+) {
+  const [{ shown }, perCompany] = await Promise.all([
+    deps.shown.get(userId, companyKey),
+    deps.companyJobsLimit(userId),
+  ]);
+  const ranked = rankShown(shown).map((r) => r.jobId);
+  const found = new Map((await deps.jobs.getSummaries(userId, ranked)).map((j) => [j.jobId, j]));
+  return ranked
+    .map((id) => found.get(id))
+    .filter(
+      (j): j is NonNullable<typeof j> =>
+        j !== undefined && j.closedAt === undefined && !isHidden(j),
+    )
+    .slice(0, Math.min(TAILORING_JOBS, perCompany));
+}
+
 /** Precondition: the caller's tier is applied and writes are refused while deleting. */
 async function request(
   userId: string,
@@ -150,25 +175,13 @@ async function request(
       requestId,
     });
   }
-  // The company's shown jobs, best first, still open and shown: those the user sees, at most
-  // TAILORING_JOBS (and never more than their own jobs per company).
-  const [{ shown }, perCompany, limits] = await Promise.all([
-    deps.shown.get(userId, companyKey),
-    deps.companyJobsLimit(userId),
+  const [jobs, limits] = await Promise.all([
+    tailoringJobs(userId, companyKey, deps),
     deps.limits(),
   ]);
   const paused = costPausedProblem(limits, requestId);
   if (paused) return paused;
   const perMonth = limits.platformTailoringsPerMonth;
-  const ranked = rankShown(shown).map((r) => r.jobId);
-  const found = new Map((await deps.jobs.getSummaries(userId, ranked)).map((j) => [j.jobId, j]));
-  const jobs = ranked
-    .map((id) => found.get(id))
-    .filter(
-      (j): j is NonNullable<typeof j> =>
-        j !== undefined && j.closedAt === undefined && !isHidden(j),
-    )
-    .slice(0, Math.min(TAILORING_JOBS, perCompany));
   if (jobs.length === 0) {
     return problem(422, 'No jobs to tailor for', {
       detail: TAILORING_ERRORS.no_jobs,

@@ -1569,10 +1569,16 @@ export class CellStack extends Stack {
       // as the tailoring API reads them: a version's own files only, never an upload.
       // application_packet (#273): also a cover letter's two downloads, never its JSON (the
       // packet links the files; it never reads them).
+      // get_tailoring_packet (#273): the default résumé's structured copy, as the documents API
+      // reads it (structuredKey, or the person's edit of it): read only, never written.
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['s3:GetObject'],
-          resources: [...tailoring.versionFiles, ...tailoring.letterDownloads],
+          resources: [
+            ...tailoring.versionFiles,
+            ...tailoring.letterDownloads,
+            documents.bucket.arnForObjects(`${DERIVED_PREFIX}*/documents/*/structured-*`),
+          ],
         }),
       );
       // A profile not saved yet shows the sign-in email (as GET /me/profile does).

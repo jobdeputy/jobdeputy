@@ -3,11 +3,11 @@ import {
   MATCH_THRESHOLD,
   matchScore,
   resumeIndex,
-  resumeSkillGroup,
   type StructuredResume,
   TermIndex,
+  tailoredParts,
 } from '@jobdeputy/shared';
-import { z } from 'zod';
+import type { z } from 'zod';
 import type { ModelSource } from '../models.js';
 import { dataBlock } from '../prompt.js';
 import {
@@ -54,22 +54,8 @@ export interface TailorInput {
   repair?: { draft: TailoredParts; fixes: string[] };
 }
 
-const bullets = (max: number) =>
-  z
-    .object({
-      id: z.string().regex(/^[a-z]\d{1,2}$/),
-      bullets: z.array(z.string().trim().min(1).max(400)).max(max),
-    })
-    .strict();
-
-export const tailorResumeOutput = z
-  .object({
-    summary: z.string().trim().min(1).max(800),
-    skills: z.array(resumeSkillGroup).max(8),
-    experience: z.array(bullets(10)).max(12),
-    projects: z.array(bullets(6)).max(8),
-  })
-  .strict();
+/** In packages/shared (#273), so an assistant's draft is held to the same limits. */
+export const tailorResumeOutput = tailoredParts;
 
 export type TailorResumeOutput = z.infer<typeof tailorResumeOutput>;
 

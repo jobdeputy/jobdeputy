@@ -250,7 +250,10 @@ export async function callMcp(
   token: string | undefined,
   method: string,
   params: unknown = {},
+  /** Off where a test checks the per-minute refusal itself (grants.test.ts). */
+  options: { retryRateLimited?: boolean } = {},
 ) {
+  const retryRateLimited = options.retryRateLimited ?? true;
   for (let attempt = 1; ; attempt += 1) {
     const res = await fetch(new URL('mcp', api), {
       method: 'POST',
@@ -271,6 +274,17 @@ export async function callMcp(
     try {
       body = JSON.parse(text);
     } catch {}
+    // The grant's calls per minute (#237): the suite calls tools faster than an assistant would,
+    // so it does what the refusal tells an assistant to do: wait as long as it says, then again.
+    const refused = (
+      body as {
+        result?: { structuredContent?: { error?: { code?: string; retryAfter?: number } } };
+      }
+    )?.result?.structuredContent?.error;
+    if (retryRateLimited && refused?.code === 'rate_limited' && attempt < 4) {
+      await new Promise((resolve) => setTimeout(resolve, ((refused.retryAfter ?? 5) + 1) * 1000));
+      continue;
+    }
     // biome-ignore lint/suspicious/noExplicitAny: tests read arbitrary JSON-RPC answers.
     return { status: res.status, headers: res.headers, body: body as any };
   }

@@ -83,6 +83,42 @@ export const structuredResume = z
   .strict();
 
 export type StructuredResume = z.infer<typeof structuredResume>;
+
+/**
+ * The limits a tailored résumé's parts are held to (#51's `tailor-resume` output; #273: also
+ * what an assistant's draft must keep to, so the tailoring packet states them).
+ */
+export const TAILORED_LIMITS = {
+  summary: 800,
+  skillGroups: 8,
+  experience: 12,
+  experienceBullets: 10,
+  projects: 8,
+  projectBullets: 6,
+  bullet: 400,
+} as const;
+
+const tailoredBullets = (max: number) =>
+  z
+    .object({
+      id: z.string().regex(/^[a-z]\d{1,2}$/),
+      bullets: z.array(z.string().trim().min(1).max(TAILORED_LIMITS.bullet)).max(max),
+    })
+    .strict();
+
+/** A tailored résumé's parts: summary, skills, and bullets by the base's entry IDs. */
+export const tailoredParts = z
+  .object({
+    summary: z.string().trim().min(1).max(TAILORED_LIMITS.summary),
+    skills: z.array(resumeSkillGroup).max(TAILORED_LIMITS.skillGroups),
+    experience: z
+      .array(tailoredBullets(TAILORED_LIMITS.experienceBullets))
+      .max(TAILORED_LIMITS.experience),
+    projects: z
+      .array(tailoredBullets(TAILORED_LIMITS.projectBullets))
+      .max(TAILORED_LIMITS.projects),
+  })
+  .strict();
 export type ResumeExperience = z.infer<typeof resumeExperience>;
 export type ResumeSkillGroup = z.infer<typeof resumeSkillGroup>;
 

@@ -202,9 +202,9 @@ function view(d: Document) {
 /**
  * The document's structured copy (#124), or undefined when it has none: not ready, made for an
  * older file, or its file gone for good or unreadable. A passing S3 error is thrown (500, try
- * again), never said as "tailor first".
+ * again), never said as "tailor first". #273: also get_tailoring_packet's.
  */
-async function structuredOf(doc: Document, deps: DocumentsDeps) {
+export async function structuredOf(doc: Document, deps: Pick<DocumentsDeps, 'readJson'>) {
   const cache = doc.structured;
   if (doc.status !== 'ready' || !cache || cache.eTag !== doc.eTag) return undefined;
   const resume = structuredResume.safeParse(

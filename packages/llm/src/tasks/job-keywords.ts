@@ -1,4 +1,9 @@
-import { groundKeywords, type JobKeyword, KEYWORD_KINDS } from '@jobdeputy/shared';
+import {
+  groundKeywords,
+  JOB_KEYWORDS_VERSION,
+  type JobKeyword,
+  KEYWORD_KINDS,
+} from '@jobdeputy/shared';
 import { z } from 'zod';
 import type { ModelSource } from '../models.js';
 import { dataBlock } from '../prompt.js';
@@ -57,7 +62,8 @@ export function keywordsPosting(job: KeywordsJob): string {
 
 export const jobKeywordsTask = defineTask<KeywordsInput, JobKeywordsOutput>({
   name: 'job-keywords',
-  version: 2,
+  // Kept in packages/shared, so the API reads the cache as the worker does (#273).
+  version: JOB_KEYWORDS_VERSION,
   // v2 (#170): the posting's title always, keywords a recruiter searches for (no tasks,
   // outcomes, or qualifiers), and short soft skills.
   system: `You list the keywords an applicant tracking system would look for in a résumé for each job posting.

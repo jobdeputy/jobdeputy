@@ -666,11 +666,12 @@ describe('least privilege (T04)', () => {
       StreamSpecification: Match.absent(),
     });
     // S3: a tailored version's résumé JSON, PDF and DOCX, and (#273, application_packet) a cover
-    // letter's PDF and DOCX, read only; never an upload or a letter's JSON.
+    // letter's PDF and DOCX, and (#273, get_tailoring_packet) a résumé's structured copy, read
+    // only; never an upload, a résumé's text or a letter's JSON.
     const reads = statements.filter((st) =>
       ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),
     );
-    // Every S3 statement: GetObject alone, on a version's own files alone.
+    // Every S3 statement: GetObject alone, on those derived files alone.
     expect(reads.flatMap((st) => [st.Action].flat())).toEqual(['s3:GetObject']);
     const files = JSON.stringify(reads.map((st) => st.Resource));
     for (const file of [
@@ -679,10 +680,15 @@ describe('least privilege (T04)', () => {
       '/resume.docx',
       '/letter.pdf',
       '/letter.docx',
+      '/documents/*/structured-*',
     ]) {
       expect(files).toContain(file);
     }
-    expect(files).not.toMatch(/letter\.json|original|structured/);
+    expect(files).not.toMatch(/letter\.json|original|text\.txt|scanned/);
+    // Every resource is under the derived prefix (no upload, scanned or not).
+    for (const st of reads) {
+      for (const r of [st.Resource].flat()) expect(JSON.stringify(r)).toContain('derived/users/');
+    }
     // #240 (0027): nothing on the person's own AI keys (an agent never uses them).
     const aiKeys = Object.keys(t.findResources('AWS::DynamoDB::Table')).find((id) =>
       id.startsWith('AiKeysTable'),

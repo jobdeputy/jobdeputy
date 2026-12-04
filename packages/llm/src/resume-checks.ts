@@ -1,5 +1,6 @@
 import {
   type JobKeyword,
+  KEYWORD_REPEAT_CAP,
   printable,
   RESUME_HEADINGS,
   resumeText,
@@ -35,11 +36,8 @@ export interface Issue {
   message: string;
 }
 
-/**
- * A keyword may appear this many times in a tailored résumé (no keyword stuffing): the skills
- * list, the summary, and two bullets. The prompt asks for at most 3, leaving a margin.
- */
-export const KEYWORD_REPEAT_CAP = 4;
+/** How often a keyword may appear (shared: the API's guidelines for assistants say it too). */
+export { KEYWORD_REPEAT_CAP };
 
 /**
  * Repeats allowed for a keyword the base résumé has `before` times: the cap, or two more than

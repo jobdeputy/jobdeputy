@@ -67,6 +67,7 @@ function deps(over: Partial<McpDeps> = {}) {
     addSkill: vi.fn(async () => ok({ version: 2, skills: ['Go'] })),
     saveRatings: vi.fn(async () => ok({ saved: ['j'], notFound: [] })),
     applicationPacket: vi.fn(async () => ok({ packetId: 'P1', instructions: 'x' })),
+    tailoringPacket: vi.fn(async () => ok({ companyKey: 'greenhouse:acme', jobs: [] })),
     readPacket: vi.fn(async () => undefined),
     answerVersions: vi.fn(async () => ({ questionsVersion: 6, applicantVersion: 3 })),
     saveAnswers: vi.fn(async () =>
@@ -161,6 +162,7 @@ describe('the MCP server (#122)', () => {
       'get_profile',
       'get_search',
       'get_tailoring',
+      'get_tailoring_packet',
       'list_applications',
       'list_matches',
       'list_resumes',
@@ -1538,6 +1540,76 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('get_tailoring_packet (#273)', () => {
+    const scoped = (scopes: string[]) =>
+      ({ allow: true, grant: { ...allowed.grant, scopes: new Set(scopes) } }) as Decision;
+    const read = (d: McpDeps, companyKey: unknown = 'greenhouse:acme') =>
+      rpc(d, 'tools/call', { name: 'get_tailoring_packet', arguments: { companyKey } });
+
+    it('reads the packet as the caller, with the grant’s scopes, linking Matches', async () => {
+      const { d, authorize } = gated(scoped(['documents:read']));
+      const { body } = await read(d);
+      expect(authorize.mock.calls[0]?.[1]).toEqual({ scope: 'documents:read' });
+      expect(body.result.isError).toBeUndefined();
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+        companyKey: 'greenhouse:acme',
+      });
+      expect(d.tailoringPacket).toHaveBeenCalledWith(
+        'user-1',
+        'greenhouse:acme',
+        'req-1',
+        new Set(['documents:read']),
+        'claude',
+      );
+      expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('without documents:read: consent asked for it, nothing read', async () => {
+      const { d } = gated({
+        allow: false,
+        refusal: { code: 'consent_required', missingScopes: ['documents:read'] },
+      });
+      const { body } = await read(d);
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent.error).toEqual({
+        code: 'consent_required',
+        missingScopes: ['documents:read'],
+      });
+      expect(d.tailoringPacket).not.toHaveBeenCalled();
+    });
+
+    it('passes on not_structured and no_jobs as the tool’s error', async () => {
+      for (const [status, code] of [
+        [409, 'not_structured'],
+        [404, 'no_jobs'],
+      ] as const) {
+        const { d } = gated(scoped(['documents:read']));
+        d.tailoringPacket = vi.fn(async () => problem(status, 'x', { code, requestId: 'req-1' }));
+        const { body } = await read(d);
+        expect(body.result.isError).toBe(true);
+        expect(JSON.parse(body.result.content[0].text)).toMatchObject({ code });
+      }
+    });
+
+    it('is read-only, and refuses a company key that is not one', async () => {
+      const { body } = await rpc(deps().d, 'tools/list');
+      const tool = (body.result.tools as { name: string; annotations: unknown }[]).find(
+        (t) => t.name === 'get_tailoring_packet',
+      );
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: true,
+        destructiveHint: false,
+        openWorldHint: false,
+      });
+      for (const companyKey of ['', 42]) {
+        const { d } = gated(allowed);
+        const res = await read(d, companyKey);
+        expect(res.body.result?.isError ?? res.body.error).toBeTruthy();
+        expect(d.tailoringPacket).not.toHaveBeenCalled();
+      }
+    });
+  });
+
   describe('save_answers (#273)', () => {
     const ANSWERS = [
       { question: 'Why us?', answer: 'Your API work.' },
@@ -1663,6 +1735,28 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       );
       await rpc(d, 'tools/call', { name: 'list_resumes', arguments: {} });
       expect(noteRead).toHaveBeenLastCalledWith('user-1', expect.anything(), 'documents');
+    });
+
+    it('notes the tailoring packet’s profile read too, only where the grant allows it (#273)', async () => {
+      // A grant of its own per call: each container remembers the day's notes by grant.
+      let n = 0;
+      const kinds = async (scopes: string[]) => {
+        n += 1;
+        const { d: g } = gated({
+          allow: true,
+          grant: { ...allowed.grant, grantId: `G-packet-${n}`, scopes: new Set(scopes) },
+        } as Decision);
+        const note = vi.fn(async () => true);
+        g.grants = { ...(g.grants as NonNullable<McpDeps['grants']>), noteRead: note };
+        await rpc(g, 'tools/call', {
+          name: 'get_tailoring_packet',
+          arguments: { companyKey: 'greenhouse:acme' },
+        });
+        return note.mock.calls.map((c) => (c as unknown[])[2]);
+      };
+      // With profile:read the confirmed skills were given, so the profile was read too.
+      expect(await kinds(['documents:read', 'profile:read'])).toEqual(['documents', 'profile']);
+      expect(await kinds(['documents:read'])).toEqual(['documents']);
     });
 
     it('notes nothing for other reads, or for a read that failed', async () => {
@@ -1796,6 +1890,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     get_search: { crawlId: ID },
     list_tailorings: { companyKey: 'greenhouse:acme' },
     get_tailoring: { documentId: ID },
+    get_tailoring_packet: { companyKey: 'greenhouse:acme' },
     set_application_stage: { jobId: JOB, stage: 'interviewing', from: 'applied' },
     find_jobs: { url: 'https://boards.greenhouse.io/acme' },
     save_answers: { answers: [{ question: 'Why us?', answer: 'Your API work.' }] },
@@ -1829,6 +1924,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveRatings,
         d.saveAnswers,
         d.applicationPacket,
+        d.tailoringPacket,
         d.readPacket,
         d.answerVersions,
       ]) {
