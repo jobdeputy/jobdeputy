@@ -930,10 +930,11 @@ export class TailoringRepository {
             Update: {
               TableName: this.tables.documents,
               Key: { userId, documentId },
-              UpdateExpression: 'SET tailoring.agent.usedAt = :now, updatedAt = :now',
+              // `agent` is a DynamoDB reserved word: always through `#agent`.
+              UpdateExpression: 'SET tailoring.#agent.usedAt = :now, updatedAt = :now',
               ConditionExpression:
-                '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.agent.usedAt)',
-              ExpressionAttributeNames: { '#status': 'status', '#kind': 'kind' },
+                '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.#agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.#agent.usedAt)',
+              ExpressionAttributeNames: { '#status': 'status', '#kind': 'kind', '#agent': 'agent' },
               ExpressionAttributeValues: { ':now': now, ':ready': 'ready', ':kind': kind },
             },
           },
@@ -1074,7 +1075,9 @@ export class TailoringRepository {
           TableName: this.tables.documents,
           Key: { userId, documentId },
           UpdateExpression: 'SET pruningAt = :now',
-          ConditionExpression: `attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)${unusedDraft ? ' AND attribute_not_exists(tailoring.agent.usedAt)' : ''}`,
+          // `agent` is a DynamoDB reserved word: always through `#agent`.
+          ConditionExpression: `attribute_exists(documentId) AND attribute_not_exists(appliedJobIds)${unusedDraft ? ' AND attribute_not_exists(tailoring.#agent.usedAt)' : ''}`,
+          ...(unusedDraft ? { ExpressionAttributeNames: { '#agent': 'agent' } } : {}),
           ExpressionAttributeValues: { ':now': this.now().toISOString() },
         }),
       );

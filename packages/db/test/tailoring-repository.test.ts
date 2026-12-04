@@ -723,8 +723,10 @@ describe('TailoringRepository lists and jobs', () => {
     });
     expect(await repo.claimForPruning(USER, 'D1', { unusedDraft: true })).toBe(true);
     expect(send.mock.calls[0]?.[0].input.ConditionExpression).toBe(
-      'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds) AND attribute_not_exists(tailoring.agent.usedAt)',
+      'attribute_exists(documentId) AND attribute_not_exists(appliedJobIds) AND attribute_not_exists(tailoring.#agent.usedAt)',
     );
+    // `agent` is a DynamoDB reserved word: a bare one is refused on AWS (not by this mock).
+    expect(send.mock.calls[0]?.[0].input.ExpressionAttributeNames).toEqual({ '#agent': 'agent' });
     used = true;
     expect(await repo.claimForPruning(USER, 'D1', { unusedDraft: true })).toBe(false);
   });
@@ -772,12 +774,14 @@ describe('TailoringRepository.useDraft (#287)', () => {
     const items = send.mock.calls[0]?.[0].input.TransactItems;
     expect(items).toHaveLength(4);
     expect(items[0].Update.UpdateExpression).toBe(
-      'SET tailoring.agent.usedAt = :now, updatedAt = :now',
+      'SET tailoring.#agent.usedAt = :now, updatedAt = :now',
     );
     // Only a ready draft of this kind, not being pruned.
     expect(items[0].Update.ConditionExpression).toBe(
-      '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.agent.usedAt)',
+      '#status = :ready AND #kind = :kind AND attribute_exists(tailoring.#agent) AND attribute_not_exists(pruningAt) AND attribute_not_exists(tailoring.#agent.usedAt)',
     );
+    // `agent` is a DynamoDB reserved word: a bare one is refused on AWS (not by this mock).
+    expect(items[0].Update.ExpressionAttributeNames['#agent']).toBe('agent');
     expect(items[0].Update.ExpressionAttributeValues[':kind']).toBe('resume');
     // A job with a materials map: only its field; the other gets one.
     expect(items[1].Update.UpdateExpression).toBe(
