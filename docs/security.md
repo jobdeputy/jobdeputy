@@ -51,13 +51,16 @@ personal data.
   reach). It can't start an account deletion: that needs `status` `queued` on a `DELETION` item,
   and `status` is never one of the attributes. The infra test pins it.
 - **The MCP server may put a queued tailored version** (#273, `save_drafts`). IAM limits the put
-  to a queued version's own attributes (`TAILORING_REQUEST_ATTRIBUTES`, so never an upload's text
-  or default flag) but can't pin their values: the code sets `aiSource` `none` and
-  `tailoring.agent`, so the worker only scores and renders it (no model call). A bug that put
-  another `aiSource` would start a run the person's free runs or key pay for (still one company's
-  lock at a time, and the platform's spend caps); the transaction's `attribute_not_exists`
-  stops a put from replacing an item. The draft itself is checked by `checkTailored` before it
-  is saved, as our own runs are. The infra test pins the put's attributes.
+  to a draft's attributes (`TAILORING_DRAFT_ATTRIBUTES`: a queued version's own, so never an
+  upload's text or default flag, and never `aiSource` or `platformRun`), and the worker starts no
+  model run for a version without `aiSource` (`runModel`), so even a wrong put can't spend the
+  platform's model or the person's key, or use a free run. What it can do is queue a version that
+  is rendered with no model call (two files), bounded by the grant's drafts a day and one run per
+  company at a time; the transaction's `attribute_not_exists` stops a put from replacing an item.
+  The draft passes JobDeputy's automatic checks (`checkTailored`: entries, numbers, links, skills
+  and the jobs' keywords) before it is saved, which don't prove it true: it is saved for the
+  person to review, never used as a job's résumé (or a letter's source) until they choose it, and
+  their review is the safeguard. The infra test pins the put's attributes.
 
 ## Open
 

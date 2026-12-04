@@ -3,7 +3,6 @@ import {
   type Job,
   type JobRepository,
   type ProfileRepository,
-  TailoringAllowanceError,
   TailoringBusyError,
   type TailoringRepository,
 } from '@jobdeputy/db';
@@ -13,15 +12,13 @@ import {
   checkTailored,
   type HttpResponse,
   json,
-  nextUtcMonthStart,
   plainParts,
   problem,
-  TAILORING_EDITS_PER_MONTH,
   TAILORING_ERRORS,
   TAILORING_STALE_MS,
   type TailoredParts,
 } from '@jobdeputy/shared';
-import { AGENT_PLATFORMS, isAgentPlatform } from '@jobdeputy/shared/grants';
+import { AGENT_PLATFORMS, type AgentScope, isAgentPlatform } from '@jobdeputy/shared/grants';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { UserAudit } from './audited.js';
 import type { AgentWrite } from './authorize.js';
@@ -32,12 +29,15 @@ import { type TailoringDeps, tailoringJobs, tailoringView } from './tailoring.js
 
 /**
  * #273 (save_drafts): an assistant's tailored résumé for a company, written from
- * get_tailoring_packet with no model call of ours. Checked at once by the same honesty checks
- * our own runs pass (`checkTailored`, against the default résumé's structured copy, the
- * confirmed skills, and the jobs' cached keywords); a draft with any issue is refused, its
- * issues listed, and nothing is saved. A passing draft becomes a new version as an edit does
- * (#124: the company's lock, the edits' monthly cap, an audit entry, no free run), counted in the
- * grant's `drafts` day count with its guard; the worker scores and renders it.
+ * get_tailoring_packet with no model call of ours. Checked at once by the automatic checks our
+ * own runs pass (`checkTailored`: entries, numbers, links, skills and the jobs' keywords, against
+ * the default résumé's structured copy, the confirmed skills where the grant may read them, and
+ * the jobs' cached keywords). The checks don't prove a draft true: the person's review in the
+ * app is the safeguard. A draft with any issue is refused, its issues listed, and nothing is
+ * saved. A passing draft becomes a new version through the edit path's transaction (the
+ * company's lock, an audit entry), without `aiSource` or `platformRun`, counted in the grant's
+ * `drafts` day count with its guard; the worker scores and renders it. It is saved for the
+ * person to review: never a job's résumé on its own (`isAgentDraft`).
  */
 export interface ResumeDraftDeps extends Pick<TailoringDeps, 'shown' | 'companyJobsLimit'> {
   documents: Pick<DocumentRepository, 'list'>;
@@ -69,12 +69,17 @@ const WRITE_ROUTE = 'POST /me/tailorings/{documentId}/edits';
 const agentName = (platform: string) =>
   isAgentPlatform(platform) ? AGENT_PLATFORMS[platform].name : 'an assistant';
 
+/** The confirmed skills are the profile's: evidence only where the grant may read the profile. */
+const SKILLS_SCOPE: AgentScope = 'profile:read';
+
 export async function saveResumeDraft(
   userId: string,
   input: ResumeDraftInput,
   deps: ResumeDraftDeps,
   requestId: string,
   agent: AgentWrite,
+  /** The grant's scopes (undefined where no grant is checked: everything). */
+  scopes?: ReadonlySet<string>,
 ): Promise<HttpResponse> {
   // The route refuses writes while the account is being deleted; an agent calls this directly.
   const blocked = await refuseWritesWhileDeleting(
@@ -126,7 +131,10 @@ export async function saveResumeDraft(
     });
   }
   const jobs = full.filter((j): j is Job => j !== undefined);
-  const profile = await deps.profiles.get(userId);
+  // As get_tailoring_packet gives them: without profile:read, the draft is checked against the
+  // résumé alone, so no answer can tell what the person confirmed.
+  const confirmed =
+    !scopes || scopes.has(SKILLS_SCOPE) ? ((await deps.profiles.get(userId))?.skills ?? []) : [];
   // What the file will show (no Markdown, no control characters), checked as our runs are.
   const parts = plainParts({
     summary: input.summary,
@@ -138,13 +146,13 @@ export async function saveResumeDraft(
     ? checkTailored(
         structured,
         parts,
-        profile?.skills ?? [],
+        confirmed,
         jobs.flatMap((job) => cachedKeywords(job) ?? []),
       ).map((i) => i.message)
     : ['the summary is empty once formatting is removed'];
   if (issues.length > 0) {
     return problem(422, 'Draft not saved', {
-      detail: `The draft breaks the writing rules (get_tailoring_packet's guidelines), so nothing was saved. Fix each issue and send it again: ${issues.join('; ')}.`,
+      detail: `JobDeputy's automatic checks (entries, numbers, links, skills and the jobs' keywords, as in get_tailoring_packet's guidelines) found issues, so nothing was saved. Fix each one and send the draft again: ${issues.join('; ')}.`,
       code: 'draft_issues',
       issues,
       requestId,
@@ -166,9 +174,8 @@ export async function saveResumeDraft(
         ...(companyName ? { companyName } : {}),
         jobIds: chosen.map((j) => j.jobId),
         baseDocumentId: base.documentId,
-        // No AI of ours (nor the person's key): the assistant wrote it.
-        aiSource: 'none',
-        platformRun: false,
+        // No `aiSource` or `platformRun` (the MCP server's role can't set them): read as `none`,
+        // and the worker never starts a model run for it.
       },
       deps.audit(
         'tailoring.agent_draft',
@@ -176,8 +183,8 @@ export async function saveResumeDraft(
         `Résumé for ${name} drafted by ${assistant}`,
         { client: 'mcp', platform: agent.platform, grantId: agent.grantId, companyKey },
       ),
-      // Never a free run (no model call): counted with the edits, as a rendered version.
-      { perMonth: 0, staleMs: TAILORING_STALE_MS, editsPerMonth: TAILORING_EDITS_PER_MONTH },
+      // Never a free run nor one of the person's edits: the grant's day count bounds it.
+      { perMonth: 0, staleMs: TAILORING_STALE_MS },
       {
         agent: { grantId: agent.grantId, platform: agent.platform },
         draftResume: assembleResume(structured, parts),
@@ -194,17 +201,9 @@ export async function saveResumeDraft(
       status: view.status,
       companyKey,
       ...(companyName ? { companyName } : {}),
-      next: `Saved and being rendered. Call get_tailoring with this documentId until its status is ready (or failed), then give the person its links; they review it in JobDeputy${matches ? ` (${matches})` : ' (Matches)'}.`,
+      next: `Saved for the person to review, and being rendered. Call get_tailoring with this documentId until its status is ready (or failed), then give the person its links. It passed JobDeputy's automatic checks, which don't prove it true: the person reads it before using it. It isn't used for applying until they choose it in JobDeputy${matches ? ` (${matches})` : ' (Matches)'}; until then they can download it from the link.`,
     });
   } catch (error) {
-    if (error instanceof TailoringAllowanceError) {
-      return problem(429, 'Edit limit reached', {
-        detail: `The person can save ${TAILORING_EDITS_PER_MONTH} edited or drafted résumés a month. Try again next month.`,
-        code: 'edit_limit',
-        nextAt: nextUtcMonthStart(deps.now()).toISOString(),
-        requestId,
-      });
-    }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
         detail:

@@ -276,9 +276,17 @@ The edited text is the user's own, so there is no honesty check. An edit is a ve
 An assistant can write the tailored résumé itself (`save_drafts`, [MCP flow](mcp.md#a-résumé-draft-from-an-assistant-273)), from what `get_tailoring_packet` gives it. `saveResumeDraft` (`apps/api/src/tailoring-drafts.ts`) takes the draft's parts (`TailoredParts`: summary, skills, bullets by entry ID) and the packet's `savedAt`, and, before anything is written:
 
 - reads the default résumé's current structured copy and the company's jobs as the packet did (`tailoringJobs`); a copy other than the one with that `savedAt` (an edit, an upload, another default) is 409 `structured_changed`.
-- cleans the parts as our runs do (`plainParts`), then runs the same honesty checks (`checkTailored`, now in `packages/shared/src/resume-checks.ts`) against that copy, the profile's confirmed skills and the jobs' cached keywords. Any issue is 422 `draft_issues` with each issue's message, and nothing is saved.
+- cleans the parts as our runs do (`plainParts`), then runs the automatic checks our runs pass (`checkTailored`, now in `packages/shared/src/resume-checks.ts`: entries, numbers, links, skills and the jobs' keywords) against that copy, the profile's confirmed skills (only with `profile:read`) and the jobs' cached keywords. Any issue is 422 `draft_issues` with each issue's message, and nothing is saved. The checks don't prove the draft true: the person's review is the safeguard.
 
-A passing draft becomes a version through the edit path's request transaction: `assembleResume(base, parts)` as `draftResume`, `tailoring.agent = {grantId, platform}`, the base's `baseETag` and `baseAt`, `aiSource: none`, `platformRun: false`, counted with the edits (`tailoringEditIds`, `TAILORING_EDITS_PER_MONTH`: no model call, but two rendered files), plus the grant's `drafts` day count and its guard. The audit entry is `tailoring.agent_draft` ("Résumé for Acme drafted by Claude"). The worker treats it as an edit (`isWrittenDraft`): cached keywords only, `promptVersion: agent-draft`, rendered, "Drafted résumé ready". The view marks it with `draftedBy` (the platform); the person can edit it like any version.
+A passing draft becomes a version through the edit path's request transaction: `assembleResume(base, parts)` as `draftResume`, `tailoring.agent = {grantId, platform}`, the base's `baseETag` and `baseAt`, and no `aiSource` or `platformRun` (read as `none` and false). It is neither a free run nor one of the person's monthly edits: the grant's `drafts` day count (with its guard) and its own prune window bound it. The audit entry is `tailoring.agent_draft` ("Résumé for Acme drafted by Claude"). The worker treats it as an edit (`isWrittenDraft`): cached keywords only, `promptVersion: agent-draft`, rendered, "Drafted résumé ready". A version without `aiSource` never gets a model (`runModel`): whatever else it carries, it ends `stopped`.
+
+**A draft is the person's to review, never their résumé on its own** (`isAgentDraft`):
+
+- its scores stay on the version (its view, `get_tailoring`); the jobs' `match` and `materials.resumeDocumentId` (the current version that Matches shows and applying hands out) are never set by it.
+- a cover letter or answer drafts are never written from it (they take the newest ready version that isn't a draft).
+- pruning keeps the newest `TAILORING_AGENT_DRAFTS_KEPT` (5) drafts per company, pruned only when a draft ends; drafts never count in, or push out, the person's own `TAILORING_VERSIONS_KEPT` (10).
+
+The view marks it with `draftedBy` (the platform). The person can edit it like any version (the edit is theirs, and becomes the jobs' current one); a "Use this draft" action and marking drafts in the app are a follow-up.
 
 ```mermaid
 sequenceDiagram
@@ -290,11 +298,12 @@ sequenceDiagram
   M-->>A: jobs, structured résumé + savedAt, rules
   A->>M: save_drafts (companyKey, savedAt, parts)
   M->>D: read default résumé, jobs, profile skills
-  M->>M: checkTailored (refused with issues: nothing written)
-  M->>D: TransactWrite: version (queued, tailoring.agent), audit, MONTH# edits, TAILOR# lock, GRANT#…#DRAFTS#, grant guard
+  M->>M: automatic checks, checkTailored (refused with issues: nothing written)
+  M->>D: TransactWrite: version (queued, tailoring.agent, no aiSource), audit, MONTH# (no count), TAILOR# lock, GRANT#…#DRAFTS#, grant guard
   M-->>A: {documentId, status: queued}
   D-->>W: documents stream → Pipe → SQS
   W->>W: score with cached keywords (no model), render PDF + DOCX
+  Note over W: scores on the version only: jobs' match and materials untouched; drafts pruned among drafts (5)
   A->>M: get_tailoring (documentId) until ready
 ```
 

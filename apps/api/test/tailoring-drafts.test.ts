@@ -6,10 +6,9 @@ import {
   type Job,
   type JobSummaryItem,
   type Profile,
-  TailoringAllowanceError,
   TailoringBusyError,
 } from '@jobdeputy/db';
-import { JOB_KEYWORDS_PROMPT, TAILORING_EDITS_PER_MONTH } from '@jobdeputy/shared';
+import { JOB_KEYWORDS_PROMPT } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import type { AgentWrite } from '../src/authorize.js';
 import {
@@ -91,7 +90,18 @@ const DRAFT: ResumeDraftInput = {
   projects: [],
 };
 
-/** In-memory reads keyed by user: `u1` has the résumé, three shown jobs and skills. */
+const U2_KEY = 'derived/users/u2/documents/D2/structured-e.json';
+const u2Resume = () =>
+  resume({
+    userId: 'u2',
+    documentId: 'D2',
+    structured: { s3Key: U2_KEY, eTag: '"e"', createdAt: SAVED_AT },
+  });
+
+/**
+ * In-memory reads keyed by user: `u1` has the résumé, two shown jobs and the skill Go; `u2` a
+ * résumé of its own and a job at another company, no skills.
+ */
 function deps(over: Partial<ResumeDraftDeps> = {}) {
   const jobs: Record<string, Job[]> = {
     u1: [job(1), job(2)],
@@ -102,7 +112,9 @@ function deps(over: Partial<ResumeDraftDeps> = {}) {
     u2: { 'lever:other': { [job(9).jobId]: { p: 90 } } },
   };
   const d: ResumeDraftDeps = {
-    documents: { list: vi.fn(async (u: string) => (u === 'u1' ? [resume()] : [])) },
+    documents: {
+      list: vi.fn(async (u: string) => (u === 'u1' ? [resume()] : u === 'u2' ? [u2Resume()] : [])),
+    },
     readJson: vi.fn(async (): Promise<unknown> => RESUME),
     shown: {
       get: vi.fn(async (u: string, key: string) => ({
@@ -167,6 +179,9 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
     });
     expect(body(res).next).toContain('get_tailoring');
     expect(body(res).next).toContain('https://app.example/matches');
+    // Saved for the person to review: not used for applying until they choose it.
+    expect(body(res).next).toContain('review');
+    expect(body(res).next).toContain('download it from the link');
     const [doc, audit, limits, start, grant] = vi.mocked(d.runs.request).mock.calls[0] ?? [];
     expect(doc).toEqual({
       userId: 'u1',
@@ -177,16 +192,17 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
       companyName: 'Acme',
       jobIds: [job(1).jobId, job(2).jobId],
       baseDocumentId: 'D1',
-      aiSource: 'none',
-      platformRun: false,
     });
+    // Never a model or a free run: the MCP server's role can't even set them.
+    expect(doc).not.toHaveProperty('aiSource');
+    expect(doc).not.toHaveProperty('platformRun');
     expect(audit?.entry).toMatchObject({
       name: 'tailoring.agent_draft',
       summary: 'Résumé for Acme drafted by Claude',
       detail: { client: 'mcp', platform: 'claude', grantId: 'G1', companyKey: COMPANY },
     });
-    // Counted with the edits, never a free run.
-    expect(limits).toMatchObject({ perMonth: 0, editsPerMonth: TAILORING_EDITS_PER_MONTH });
+    // Neither a free run nor one of the person's monthly edits: the grant's day count bounds it.
+    expect(limits).toEqual({ perMonth: 0, staleMs: expect.any(Number) });
     expect(start).toEqual({
       agent: { grantId: 'G1', platform: 'claude' },
       // The base with the draft's parts in place: contact, dates and employers the base's.
@@ -290,12 +306,7 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
     }
   });
 
-  it('answers the month’s edits used up and a run in progress as the edit path does', async () => {
-    const full = deps();
-    vi.mocked(full.runs.request).mockRejectedValueOnce(new TailoringAllowanceError());
-    const limited = await saveResumeDraft('u1', DRAFT, full, 'req-1', AGENT);
-    expect(limited.statusCode).toBe(429);
-    expect(body(limited)).toMatchObject({ code: 'edit_limit', nextAt: '2027-01-01T00:00:00.000Z' });
+  it('answers a run in progress as the edit path does', async () => {
     const busy = deps();
     vi.mocked(busy.runs.request).mockRejectedValueOnce(new TailoringBusyError('X'));
     expect(body(await saveResumeDraft('u1', DRAFT, busy, 'req-1', AGENT)).code).toBe(
@@ -314,15 +325,62 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
       AGENT,
     );
     expect(other.statusCode).toBe(404);
-    // u2 sending a draft for u1's company: every read is u2's, and u2 has no résumé.
+    // u2 sending a draft for u1's company: none of u2's jobs.
     const u2 = deps();
-    const res = await saveResumeDraft('u2', DRAFT, u2, 'req-1', AGENT);
-    expect(res.statusCode).toBe(422);
-    for (const fn of [u2.documents.list, u2.shown.get, u2.companyJobsLimit, u2.isBeingDeleted]) {
+    expect((await saveResumeDraft('u2', DRAFT, u2, 'req-1', AGENT)).statusCode).toBe(404);
+    // u2's own company: every read is u2's (its résumé's copy, its job, its profile), so u1's
+    // confirmed Go is no evidence for u2's draft.
+    const res = await saveResumeDraft(
+      'u2',
+      { ...DRAFT, companyKey: 'lever:other' },
+      u2,
+      'req-1',
+      AGENT,
+    );
+    expect(body(res).issues).toEqual(['the skill "Go" is not shown to be true']);
+    for (const fn of [
+      u2.documents.list,
+      u2.shown.get,
+      u2.companyJobsLimit,
+      u2.isBeingDeleted,
+      u2.jobs.get,
+      u2.profiles.get,
+    ]) {
+      expect(vi.mocked(fn).mock.calls.length).toBeGreaterThan(0);
       for (const call of vi.mocked(fn).mock.calls) expect(call[0]).toBe('u2');
     }
+    expect(vi.mocked(u2.jobs.get).mock.calls).toEqual([['u2', job(9).jobId]]);
+    expect(vi.mocked(u2.readJson).mock.calls).toEqual([[U2_KEY]]);
     expect(u2.runs.request).not.toHaveBeenCalled();
     expect(d.runs.request).not.toHaveBeenCalled();
+  });
+
+  it('uses the confirmed skills only where the grant may read the profile', async () => {
+    // Without profile:read: the résumé alone, the profile never read, so Go is not shown.
+    const without = deps();
+    const res = await saveResumeDraft(
+      'u1',
+      DRAFT,
+      without,
+      'req-1',
+      AGENT,
+      new Set(['documents:read', 'drafts:write']),
+    );
+    expect(body(res).issues).toEqual(['the skill "Go" is not shown to be true']);
+    expect(without.profiles.get).not.toHaveBeenCalled();
+    expect(without.runs.request).not.toHaveBeenCalled();
+    // With it: the confirmed Go counts.
+    const withSkills = deps();
+    const ok = await saveResumeDraft(
+      'u1',
+      DRAFT,
+      withSkills,
+      'req-1',
+      AGENT,
+      new Set(['documents:read', 'drafts:write', 'profile:read']),
+    );
+    expect(ok.statusCode).toBe(202);
+    expect(withSkills.profiles.get).toHaveBeenCalledWith('u1');
   });
 
   it('cleans formatting as our runs do, and refuses a summary left empty', async () => {

@@ -9,6 +9,11 @@ import { structuredResume } from './resume.js';
 /** Versions kept per company; older ones are deleted when a new one is ready. */
 export const TAILORING_VERSIONS_KEPT = 10;
 /**
+ * #273: an assistant's drafts kept per company (`save_drafts`), counted apart from the person's
+ * own versions: a draft never pushes one of theirs out.
+ */
+export const TAILORING_AGENT_DRAFTS_KEPT = 5;
+/**
  * Below this share of the résumé's text covered by its structured copy, the version says
  * part of the résumé could not be read (the model stopped early or skipped entries).
  */
@@ -142,3 +147,13 @@ export const TAILORING_REQUEST_ATTRIBUTES = [
   'updatedAt',
   'schemaVersion',
 ] as const;
+
+/**
+ * #273: the attributes an assistant's draft is put with (`save_drafts`, the MCP server's role):
+ * a queued version's own, but never `aiSource` or `platformRun`, so whatever the server's code
+ * does, nothing it puts can start a model run or use a free one (the worker reads a version
+ * without `aiSource` as `none`). The infra test pins the policy to these.
+ */
+export const TAILORING_DRAFT_ATTRIBUTES = TAILORING_REQUEST_ATTRIBUTES.filter(
+  (a) => a !== 'aiSource' && a !== 'platformRun',
+);

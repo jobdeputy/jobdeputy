@@ -9,6 +9,7 @@ import {
   jobKeywords,
   modelCalls,
   type Run,
+  runModel,
   structuredBase,
   TAILORING_MAX_CALLS,
   type TailoringOutcome,
@@ -48,7 +49,7 @@ export async function writeAnswers(run: Run, deps: TailoringWorkerDeps): Promise
   const companyName = doc.companyName?.trim() || listed?.companyName?.trim() || undefined;
   if (!companyName) return fail(run, deps, 'no_company');
 
-  const model = await deps.model(userId, doc.aiSource);
+  const model = await runModel(run, deps);
   if (typeof model === 'string') return fail(run, deps, model);
   const profile = await deps.profile(userId);
   const calls = modelCalls(run, deps, model);

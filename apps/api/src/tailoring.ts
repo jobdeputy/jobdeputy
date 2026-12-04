@@ -103,7 +103,7 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(v.companyName ? { companyName: v.companyName } : {}),
     jobIds: v.jobIds,
     baseDocumentId: v.baseDocumentId,
-    aiSource: v.aiSource,
+    aiSource: v.aiSource ?? 'none',
     status,
     ...(error ? { error, message: TAILORING_ERRORS[error] } : {}),
     // Scores only for a ready version: a kept draft's scores show once its files exist.
@@ -269,7 +269,8 @@ async function edit(
         ...(from.companyName ? { companyName: from.companyName } : {}),
         jobIds: from.jobIds,
         baseDocumentId: from.baseDocumentId,
-        aiSource: from.aiSource,
+        // #273: an assistant's draft has none (read as none): the edit is the person's, no model.
+        aiSource: from.aiSource ?? 'none',
         platformRun: false,
       },
       deps.audit('tailoring.edited', { type: 'document', id: newId }, `Résumé edited for ${name}`, {

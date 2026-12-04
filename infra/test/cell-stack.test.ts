@@ -11,7 +11,7 @@ import {
 import { ROUTE_ACTIONS } from '@jobdeputy/shared/grants';
 import { GENERIC_MCP_CALLBACK_URLS } from '@jobdeputy/shared/mcp';
 import { REPORT_ATTRIBUTES, REPORT_DAY_ATTRIBUTES } from '@jobdeputy/shared/reports';
-import { TAILORING_REQUEST_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
+import { TAILORING_DRAFT_ATTRIBUTES } from '@jobdeputy/shared/tailoring';
 import { App, Stack } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { CfnUserPool } from 'aws-cdk-lib/aws-cognito';
@@ -628,8 +628,8 @@ describe('least privilege (T04)', () => {
         },
       ]),
     );
-    // #273: an assistant's draft is a queued version with these attributes alone (#240: no tool
-    // starts AI work; the draft's `aiSource` is `none`, which the code sets).
+    // #273: an assistant's draft is a queued version with these attributes alone, never
+    // `aiSource` or `platformRun` (#240: no tool starts AI work, whatever the server's code does).
     expect(
       documentWrites
         .filter((st) => [st.Action].flat().includes('dynamodb:PutItem'))
@@ -639,12 +639,14 @@ describe('least privilege (T04)', () => {
         action: 'dynamodb:PutItem',
         condition: {
           'ForAllValues:StringEquals': {
-            'dynamodb:Attributes': [...TAILORING_REQUEST_ATTRIBUTES],
+            'dynamodb:Attributes': [...TAILORING_DRAFT_ATTRIBUTES],
           },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },
       },
     ]);
+    expect(TAILORING_DRAFT_ATTRIBUTES).not.toContain('aiSource');
+    expect(TAILORING_DRAFT_ATTRIBUTES).not.toContain('platformRun');
     // No other write on documents (an unconditioned put or update would undo both limits).
     expect(documentWrites).toHaveLength(2);
     // #236 (0027): grants are written in `lastUsedOn` alone (with the keys), never put or

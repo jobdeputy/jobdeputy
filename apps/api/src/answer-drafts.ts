@@ -2,6 +2,7 @@ import {
   AiRunAllowanceError,
   AnswerDraftsDailyError,
   type GeneratedDocument,
+  isAgentDraft,
   isHidden,
   madeFromCurrentBase,
   TailoringBusyError,
@@ -94,7 +95,10 @@ async function request(
   ]);
   const paused = costPausedProblem(limits, requestId);
   if (paused) return paused;
-  const from = tailored.find((v) => v.status === 'ready' && madeFromCurrentBase(v, base));
+  // #273: never an assistant's draft (the person's to review, not a résumé they chose).
+  const from = tailored.find(
+    (v) => v.status === 'ready' && !isAgentDraft(v) && madeFromCurrentBase(v, base),
+  );
   const documentId = deps.newId();
   try {
     const doc = await deps.answers.request(

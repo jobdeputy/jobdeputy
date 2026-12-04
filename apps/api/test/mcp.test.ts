@@ -1628,16 +1628,22 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     const save = (d: McpDeps, args: unknown = DRAFT) =>
       rpc(d, 'tools/call', { name: 'save_drafts', arguments: args });
 
-    it('saves the draft with the grant, answering the version and linking Matches', async () => {
-      const { d, authorize } = gated(allowed);
+    it('saves the draft with the grant and its scopes, answering the version and linking Matches', async () => {
+      const scopes = new Set(['drafts:write', 'documents:read']);
+      const { d, authorize } = gated({
+        allow: true,
+        grant: { ...allowed.grant, scopes },
+      } as Decision);
       const { body } = await save(d);
       expect(authorize.mock.calls[0]?.[1]).toEqual({ scope: 'drafts:write' });
       expect(body.result.isError).toBeUndefined();
+      // The grant's scopes: the confirmed skills are evidence only with profile:read.
       expect(d.saveResumeDraft).toHaveBeenCalledWith(
         'user-1',
         DRAFT,
         'req-1',
         expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+        scopes,
       );
       expect(JSON.parse(body.result.content[0].text)).toEqual({
         documentId: 'D9',
@@ -1718,7 +1724,13 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       // Only the parts: a whole résumé's other sections are never passed on.
       const { d } = gated(allowed);
       await save(d, { ...DRAFT, contact: { name: 'Someone Else' } });
-      expect(d.saveResumeDraft).toHaveBeenCalledWith('user-1', DRAFT, 'req-1', expect.anything());
+      expect(d.saveResumeDraft).toHaveBeenCalledWith(
+        'user-1',
+        DRAFT,
+        'req-1',
+        expect.anything(),
+        undefined,
+      );
     });
 
     it('saves nothing without a grant (drafts are counted per assistant)', async () => {

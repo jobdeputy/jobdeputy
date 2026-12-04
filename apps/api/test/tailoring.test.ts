@@ -515,6 +515,21 @@ describe('POST /me/tailorings/{documentId}/edits (#124)', () => {
 });
 
 describe('tailoringView', () => {
+  it('shows an assistant’s draft (no aiSource stored) as none, naming who drafted it (#273)', () => {
+    const {
+      aiSource: _a,
+      platformRun: _p,
+      ...stored
+    } = version({
+      status: 'ready',
+      tailoring: { calls: 0, attempts: 0, agent: { grantId: 'G1', platform: 'claude' } },
+    });
+    expect(tailoringView(stored as GeneratedDocument, NOW)).toMatchObject({
+      aiSource: 'none',
+      draftedBy: 'claude',
+    });
+  });
+
   it('shows scores only once a version is ready (a kept draft has them earlier)', () => {
     const drafted = version({
       status: 'processing',
@@ -579,6 +594,12 @@ describe('cover letters (#51 PR D)', () => {
       }),
       // Made before versions recorded their file: not used either.
       version({ documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C3F', status: 'ready' }),
+      // #273: an assistant's draft, newer but the person's to review: never written from.
+      version({
+        documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C3G',
+        status: 'ready',
+        tailoring: { ...made('etag-now'), agent: { grantId: 'G1', platform: 'claude' } },
+      }),
       version({ documentId: TAILORED, status: 'ready', tailoring: made('etag-now') }),
       version({
         documentId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C3D',

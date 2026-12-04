@@ -19,6 +19,7 @@ import {
   type TaskResult,
 } from '@jobdeputy/llm';
 import {
+  type AiSource,
   ANSWER_DRAFT_ERRORS,
   COVER_LETTER_ERRORS,
   cachedKeywords,
@@ -84,10 +85,7 @@ export interface TailoringWorkerDeps {
   jobs: Pick<JobRepository, 'getMany' | 'getSummaries'>;
   /** The profile's name (the résumé's fallback) and skills (evidence the user confirmed). */
   profile: (userId: string) => Promise<{ name: string; skills: string[] }>;
-  model: (
-    userId: string,
-    source: GeneratedDocument['aiSource'],
-  ) => Promise<ModelSource | ModelProblem>;
+  model: (userId: string, source: AiSource) => Promise<ModelSource | ModelProblem>;
   files: TailoringFiles;
   render: {
     pdf: typeof renderResumePdf;
@@ -217,7 +215,7 @@ export async function fail(
   const ended = await finish(
     run,
     deps,
-    { status: 'failed', error, giveBack: run.doc.platformRun && run.calls === 0 },
+    { status: 'failed', error, giveBack: run.doc.platformRun === true && run.calls === 0 },
     summary,
     logged,
   );
@@ -238,7 +236,9 @@ export async function endAnswers(
     documentId: doc.documentId,
     jobId: doc.jobIds[0] as string,
     ...(doc.aiRun ? { aiRun: doc.aiRun } : {}),
-    outcome: ready ? outcome : { ...outcome, giveBack: doc.platformRun && run.calls === 0 },
+    outcome: ready
+      ? outcome
+      : { ...outcome, giveBack: doc.platformRun === true && run.calls === 0 },
     audit: {
       table: deps.auditTable,
       entry: {
@@ -506,4 +506,18 @@ export async function pruneVersions(
     deleted += (await deps.runs.deleteVersions(userId, [documentId])).length;
   }
   return deleted;
+}
+
+/**
+ * The run's model, as its version names it. #273: a version with no `aiSource` (an assistant's
+ * draft, which the MCP server puts without one) or `none` never gets one, whatever else it
+ * carries: no model run is started for it (it ends stopped), so a wrong put can't spend.
+ */
+export async function runModel(
+  run: Run,
+  deps: Pick<TailoringWorkerDeps, 'model'>,
+): Promise<ModelSource | ModelProblem | 'stopped'> {
+  const source = run.doc.aiSource;
+  if (source === undefined || source === 'none') return 'stopped';
+  return deps.model(run.doc.userId, source);
 }

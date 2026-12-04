@@ -48,9 +48,17 @@ export interface GeneratedDocument {
    * is written from; absent, it is written from the base résumé.
    */
   resumeDocumentId?: string;
-  aiSource: AiSource;
-  /** Counted against the free platform allowance (given back when no model call was made). */
-  platformRun: boolean;
+  /**
+   * The model that makes it. #273: absent on an assistant's draft (`tailoring.agent`), which the
+   * MCP server puts without it (its role can't set it): read as `none`, and the worker never
+   * starts a model run for a version without one.
+   */
+  aiSource?: AiSource;
+  /**
+   * Counted against the free platform allowance (given back when no model call was made).
+   * #273: absent on an assistant's draft: read as false.
+   */
+  platformRun?: boolean;
   tailoring: TailoringRun;
   generation?: Generation;
   /**
@@ -129,6 +137,15 @@ export interface TailoringRun {
 }
 
 export type GeneratedKind = 'resume' | 'cover_letter' | 'answers';
+
+/**
+ * #273: a version an assistant drafted (`save_drafts`). It is the person's to review: never a
+ * job's résumé on its own (no `materials` or match), never the résumé a letter or answers are
+ * written from, and pruned only among the company's other drafts.
+ */
+export function isAgentDraft(doc: Pick<GeneratedDocument, 'tailoring'>): boolean {
+  return doc.tailoring.agent !== undefined;
+}
 
 /** A letter as checked (its header, its body), and which résumé it was written from. */
 export interface LetterDraft extends CoverLetter {
@@ -287,11 +304,16 @@ export class TailoringRepository {
     const { userId, documentId } = doc;
     const lock = runLock(doc);
     // #124: an edit counts toward its own monthly cap, never the free runs; never uncapped.
-    // #273: so does an assistant's draft (no model call either: a rendered version).
-    const edits = start.edit !== undefined || start.agent !== undefined;
+    // #273: an assistant's draft counts in neither: its grant's day count (and its own prune
+    // window) bound it.
+    const edits = start.edit !== undefined;
     if (edits && limits.editsPerMonth === undefined) throw new Error('An edit needs its cap');
     if ((start.agent === undefined) !== (grant === undefined)) {
       throw new Error("An assistant's draft needs its grant's count and guard");
+    }
+    // Put by the MCP server, whose role may not set them: never a model or a free run.
+    if (start.agent && (doc.aiSource !== undefined || doc.platformRun !== undefined)) {
+      throw new Error("An assistant's draft has no aiSource or platformRun");
     }
     try {
       await withGrantGuard(
