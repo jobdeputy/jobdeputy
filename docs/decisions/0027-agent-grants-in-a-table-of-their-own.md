@@ -37,4 +37,4 @@ Grants get their own table, `<stack>-agent-grants`: partition key `userId`, sort
 - **Blast radius:** a bug in the MCP function can't widen a grant or change its status: it can write only `lastUsedOn`. At worst a call without the condition below could move `lastUsedOn`, so a grant left unused would not expire, or leave a stub item with no `status` (which authorizes nothing). IAM can't stop that; the repository's one `lastUsedOn` write and its test do.
 - **Single-item agent writes become two-item transactions** (the write and its guard), so they cost two writes.
 - **Existing MCP users** are asked to consent once when grants ship (#242), since nothing about their access is stored yet.
-- **Not decided here:** the scope catalogue and limits (#237, #239, #241) and auto-apply on a grant, which first needs 0013 amended (#247).
+- **Not decided here:** the scope catalogue and limits (#237, #239, #241) and auto-apply on a grant, which first needs 0013 amended (#247, done in [0028](0028-auto-apply-for-one-trusted-agent.md)).
