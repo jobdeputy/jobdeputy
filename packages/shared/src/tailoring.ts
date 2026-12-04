@@ -156,11 +156,14 @@ export const TAILORING_REQUEST_ATTRIBUTES = [
 ] as const;
 
 /**
- * #273: the attributes an assistant's draft is put with (`save_drafts`, the MCP server's role):
- * a queued version's own, but never `aiSource` or `platformRun`, so whatever the server's code
- * does, nothing it puts can start a model run or use a free one (the worker reads a version
- * without `aiSource` as `none`). The infra test pins the policy to these.
+ * #273: the attributes an assistant's draft is put with (`save_drafts` and `save_letter_draft`,
+ * the MCP server's role): a queued version's own, but never `aiSource` or `platformRun`, so
+ * whatever the server's code does, nothing it puts can start a model run or use a free one (the
+ * worker reads a version without `aiSource` as `none`). The infra test pins the policy to these.
  */
-export const TAILORING_DRAFT_ATTRIBUTES = TAILORING_REQUEST_ATTRIBUTES.filter(
-  (a) => a !== 'aiSource' && a !== 'platformRun',
-);
+export const TAILORING_DRAFT_ATTRIBUTES = [
+  ...TAILORING_REQUEST_ATTRIBUTES.filter((a) => a !== 'aiSource' && a !== 'platformRun'),
+  // A letter draft's résumé version (`save_letter_draft`): which of the person's tailored
+  // résumés the assistant wrote it from, as a requested letter names its source.
+  'resumeDocumentId',
+] as const;

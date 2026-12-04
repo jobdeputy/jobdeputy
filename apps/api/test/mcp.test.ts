@@ -72,6 +72,10 @@ function deps(over: Partial<McpDeps> = {}) {
       ...ok({ documentId: 'D9', status: 'queued' }),
       statusCode: 202,
     })),
+    saveLetterDraft: vi.fn(async () => ({
+      ...ok({ documentId: 'L9', status: 'queued' }),
+      statusCode: 202,
+    })),
     readPacket: vi.fn(async () => undefined),
     answerVersions: vi.fn(async () => ({ questionsVersion: 6, applicantVersion: 3 })),
     saveAnswers: vi.fn(async () =>
@@ -162,6 +166,7 @@ describe('the MCP server (#122)', () => {
       'application_packet',
       'find_jobs',
       'get_ai_key_link',
+      'get_cover_letter',
       'get_overview',
       'get_profile',
       'get_search',
@@ -174,6 +179,7 @@ describe('the MCP server (#122)', () => {
       'record_application',
       'save_answers',
       'save_drafts',
+      'save_letter_draft',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -190,6 +196,7 @@ describe('the MCP server (#122)', () => {
       'record_application',
       'save_answers',
       'save_drafts',
+      'save_letter_draft',
       'save_ratings',
       'save_skills',
       'set_application_stage',
@@ -943,6 +950,25 @@ describe('seeing what was started (#122)', () => {
     await rpc(d, 'tools/call', { name: 'get_tailoring', arguments: { documentId: CRAWL } });
     expect(seen[1]?.routeKey).toBe('GET /me/tailorings/{documentId}');
     expect(seen[1]?.pathParameters).toEqual({ documentId: CRAWL });
+    // #273: a cover letter (an assistant's draft too), as the letter route reads it.
+    await rpc(d, 'tools/call', { name: 'get_cover_letter', arguments: { documentId: CRAWL } });
+    expect(seen[2]?.routeKey).toBe('GET /me/cover-letters/{documentId}');
+    expect(seen[2]?.pathParameters).toEqual({ documentId: CRAWL });
+    // A job's letters, with the assistants' drafts, which the app's own list leaves out.
+    const job = 'a'.repeat(32);
+    await rpc(d, 'tools/call', { name: 'get_cover_letter', arguments: { jobId: job } });
+    expect(seen[3]?.routeKey).toBe('GET /me/cover-letters');
+    expect(seen[3]?.queryStringParameters).toEqual({ jobId: job, drafts: 'include' });
+  });
+
+  it('get_cover_letter takes exactly one of documentId and jobId (#273)', async () => {
+    for (const args of [{}, { documentId: CRAWL, jobId: 'a'.repeat(32) }]) {
+      const { d, seen } = deps();
+      const { body } = await rpc(d, 'tools/call', { name: 'get_cover_letter', arguments: args });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.content[0].text).toContain('exactly one of documentId');
+      expect(seen).toHaveLength(0);
+    }
   });
 
   it('says a search stuck reading its link has stalled, as get_overview does', async () => {
@@ -1010,7 +1036,7 @@ describe('seeing what was started (#122)', () => {
       name: string;
       annotations: { readOnlyHint: boolean };
     }[];
-    for (const name of ['get_search', 'list_tailorings', 'get_tailoring']) {
+    for (const name of ['get_search', 'list_tailorings', 'get_tailoring', 'get_cover_letter']) {
       expect(tools.find((t) => t.name === name)?.annotations.readOnlyHint, name).toBe(true);
     }
   });
@@ -1570,8 +1596,25 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         'req-1',
         new Set(['documents:read']),
         'claude',
+        undefined,
       );
       expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('passes one job on, for a cover letter', async () => {
+      const { d } = gated(scoped(['documents:read']));
+      await rpc(d, 'tools/call', {
+        name: 'get_tailoring_packet',
+        arguments: { companyKey: 'greenhouse:acme', jobId: JOB },
+      });
+      expect(d.tailoringPacket).toHaveBeenCalledWith(
+        'user-1',
+        'greenhouse:acme',
+        'req-1',
+        new Set(['documents:read']),
+        'claude',
+        JOB,
+      );
     });
 
     it('without documents:read: consent asked for it, nothing read', async () => {
@@ -1742,6 +1785,129 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
       const { body } = await save(d);
       expect(body.result.isError).toBe(true);
       expect(d.saveResumeDraft).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('save_letter_draft (#273)', () => {
+    const VERSION = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2D';
+    const LETTER = {
+      jobId: JOB,
+      savedAt: '2026-12-01T00:00:00.000Z',
+      paragraphs: ['I build APIs in TypeScript at Acme.', 'I would like to do so for you.'],
+    };
+    const save = (d: McpDeps, args: unknown = LETTER) =>
+      rpc(d, 'tools/call', { name: 'save_letter_draft', arguments: args });
+
+    it('saves the letter with the grant and its scopes, answering the letter and linking Matches', async () => {
+      const scopes = new Set(['drafts:write', 'documents:read']);
+      const { d, authorize } = gated({
+        allow: true,
+        grant: { ...allowed.grant, scopes },
+      } as Decision);
+      const { body } = await save(d, { ...LETTER, resumeDocumentId: VERSION });
+      expect(authorize.mock.calls[0]?.[1]).toEqual({ scope: 'drafts:write' });
+      expect(body.result.isError).toBeUndefined();
+      expect(d.saveLetterDraft).toHaveBeenCalledWith(
+        'user-1',
+        { ...LETTER, resumeDocumentId: VERSION },
+        'req-1',
+        expect.objectContaining({ grantId: 'G1', platform: 'claude' }),
+        scopes,
+      );
+      expect(JSON.parse(body.result.content[0].text)).toEqual({
+        documentId: 'L9',
+        status: 'queued',
+      });
+      expect(body.result.content[1].text).toBe('Open in JobDeputy: https://app.example/matches');
+    });
+
+    it('passes a refused letter’s issues on as the tool’s error', async () => {
+      const { d } = gated(allowed);
+      d.saveLetterDraft = vi.fn(async () =>
+        problem(422, 'Draft not saved', {
+          code: 'draft_issues',
+          issues: ['the number 40 is not in the résumé'],
+          requestId: 'req-1',
+        }),
+      );
+      const { body } = await save(d);
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text)).toMatchObject({
+        code: 'draft_issues',
+        issues: ['the number 40 is not in the résumé'],
+      });
+    });
+
+    it('answers limit_reached when the day’s drafts are used', async () => {
+      const { d } = gated(allowed);
+      d.saveLetterDraft = vi.fn(async () => {
+        throw new AgentDayLimitError('drafts_per_day', '2026-12-04T00:00:00.000Z');
+      });
+      const { body } = await save(d);
+      expect(body.result.structuredContent).toEqual({
+        error: {
+          code: 'limit_reached',
+          limit: 'drafts_per_day',
+          resetAt: '2026-12-04T00:00:00.000Z',
+        },
+      });
+    });
+
+    it('a guard that fails on a revoked grant: consent asked again', async () => {
+      const { d, authorize } = gated(allowed);
+      authorize.mockResolvedValueOnce(allowed).mockResolvedValueOnce({
+        allow: false,
+        refusal: { code: 'consent_required', missingScopes: ['drafts:write'] },
+      });
+      d.saveLetterDraft = vi.fn(async () => {
+        throw new GrantGuardError('changed');
+      });
+      const { body } = await save(d);
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent.error).toMatchObject({ code: 'consent_required' });
+    });
+
+    it('is a write that is never idempotent, and refuses a letter not in the shape', async () => {
+      const { body } = await rpc(deps().d, 'tools/list');
+      const tool = (body.result.tools as { name: string; annotations: unknown }[]).find(
+        (t) => t.name === 'save_letter_draft',
+      );
+      expect(tool?.annotations).toEqual({
+        readOnlyHint: false,
+        destructiveHint: false,
+        idempotentHint: false,
+        openWorldHint: false,
+      });
+      for (const args of [
+        { ...LETTER, savedAt: 'yesterday' },
+        { ...LETTER, paragraphs: [] },
+        { ...LETTER, paragraphs: ['x'.repeat(1_501)] },
+        { ...LETTER, paragraphs: Array.from({ length: 7 }, () => 'A paragraph.') },
+        { ...LETTER, jobId: 'not a job' },
+        { ...LETTER, resumeDocumentId: 'not an id' },
+      ]) {
+        const { d } = gated(allowed);
+        const res = await save(d, args);
+        expect(res.body.result?.isError ?? res.body.error).toBeTruthy();
+        expect(d.saveLetterDraft).not.toHaveBeenCalled();
+      }
+      // Only the body: a header of the assistant's own is never passed on.
+      const { d } = gated(allowed);
+      await save(d, { ...LETTER, contact: { name: 'Someone Else' } });
+      expect(d.saveLetterDraft).toHaveBeenCalledWith(
+        'user-1',
+        LETTER,
+        'req-1',
+        expect.anything(),
+        undefined,
+      );
+    });
+
+    it('saves nothing without a grant (drafts are counted per assistant)', async () => {
+      const { d } = deps();
+      const { body } = await save(d);
+      expect(body.result.isError).toBe(true);
+      expect(d.saveLetterDraft).not.toHaveBeenCalled();
     });
   });
 
@@ -2026,6 +2192,12 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     list_tailorings: { companyKey: 'greenhouse:acme' },
     get_tailoring: { documentId: ID },
     get_tailoring_packet: { companyKey: 'greenhouse:acme' },
+    get_cover_letter: { documentId: ID },
+    save_letter_draft: {
+      jobId: JOB,
+      savedAt: '2026-12-01T00:00:00.000Z',
+      paragraphs: ['I build APIs.'],
+    },
     save_drafts: {
       companyKey: 'greenhouse:acme',
       savedAt: '2026-12-01T00:00:00.000Z',
@@ -2069,6 +2241,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.applicationPacket,
         d.tailoringPacket,
         d.saveResumeDraft,
+        d.saveLetterDraft,
         d.readPacket,
         d.answerVersions,
       ]) {

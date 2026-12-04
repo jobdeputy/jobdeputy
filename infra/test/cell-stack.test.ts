@@ -682,9 +682,9 @@ describe('least privilege (T04)', () => {
       SSESpecification: Match.absent(),
       StreamSpecification: Match.absent(),
     });
-    // S3: a tailored version's résumé JSON, PDF and DOCX, and (#273, application_packet) a cover
-    // letter's PDF and DOCX, and (#273, get_tailoring_packet) a résumé's structured copy, read
-    // only; never an upload, a résumé's text or a letter's JSON.
+    // S3: a tailored version's résumé JSON, PDF and DOCX, and (#273, application_packet and
+    // get_cover_letter) a cover letter's JSON, PDF and DOCX, and (#273, get_tailoring_packet) a
+    // résumé's structured copy, read only; never an upload or a résumé's text.
     const reads = statements.filter((st) =>
       ([st.Action].flat() as string[]).some((a) => a.startsWith('s3:')),
     );
@@ -695,13 +695,14 @@ describe('least privilege (T04)', () => {
       '/resume.json',
       '/resume.pdf',
       '/resume.docx',
+      '/letter.json',
       '/letter.pdf',
       '/letter.docx',
       '/documents/*/structured-*',
     ]) {
       expect(files).toContain(file);
     }
-    expect(files).not.toMatch(/letter\.json|original|text\.txt|scanned/);
+    expect(files).not.toMatch(/original|text\.txt|scanned/);
     // Every resource is under the derived prefix (no upload, scanned or not).
     for (const st of reads) {
       for (const r of [st.Resource].flat()) expect(JSON.stringify(r)).toContain('derived/users/');

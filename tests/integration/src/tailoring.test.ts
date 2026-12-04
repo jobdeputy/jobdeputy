@@ -515,5 +515,63 @@ describe('tailored résumés (deployed)', () => {
     ).body.result;
     expect(stalePacket.isError).toBe(true);
     expect(stalePacket.content[0].text).toContain('structured_changed');
+
+    // #273 save_letter_draft: a cover letter for one job, from the packet asked with its jobId,
+    // written only from the résumé's own words (its first bullet), the job's title and the
+    // company's name, and plain sentences that name nothing; checked by checkLetter in the API,
+    // put by the MCP server's own grant, then rendered by the worker as written (no model).
+    const letterJob = packet.jobs[0] as { jobId: string; title: string };
+    const letterPacket = await tool('get_tailoring_packet', {
+      companyKey: company.companyKey,
+      jobId: letterJob.jobId,
+    });
+    expect(letterPacket.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([letterJob.jobId]);
+    expect(letterPacket.guidelines.letter.rules.length).toBeGreaterThan(0);
+    const plain =
+      'I care about clear and careful work, and I enjoy learning from the people around me while keeping the whole team informed about what I am doing and why it matters to them. I would welcome the chance to talk about how my experience could help your team do the same.';
+    const paragraphs = [
+      `I am writing about the ${letterJob.title} role at ${letterPacket.company}. ${sentence} ${plain}`,
+      plain,
+      plain,
+      `${plain} Thank you for reading this letter.`,
+    ];
+    const agentLetter = await tool('save_letter_draft', {
+      jobId: letterJob.jobId,
+      savedAt: letterPacket.resume.savedAt,
+      paragraphs,
+    });
+    expect(agentLetter).toMatchObject({ status: 'queued', jobId: letterJob.jobId });
+    const letterRead = await waitFor(
+      async () => {
+        const res = await tool('get_cover_letter', { documentId: agentLetter.documentId });
+        return res.status === 'ready' || res.status === 'failed' ? res : undefined;
+      },
+      // Every few seconds: the grant's calls per minute are the suite's to share.
+      { timeoutMs: 240_000, intervalMs: 5_000 },
+    );
+    expect(letterRead).toMatchObject({
+      status: 'ready',
+      aiSource: 'none',
+      draftedBy: 'test',
+      letter: { contact: { name: 'Sam Example' }, paragraphs },
+    });
+    expect(letterRead.text).toContain(sentence);
+    // The letter's files, signed with the MCP server's own grant.
+    const draftLetterPdf = await fetch(letterRead.downloads.pdf);
+    expect(draftLetterPdf.status, await draftLetterPdf.clone().text()).toBe(200);
+    const letterBytes = new Uint8Array(await draftLetterPdf.arrayBuffer());
+    expect(new TextDecoder().decode(letterBytes.slice(0, 5))).toBe('%PDF-');
+    // The person's to review: the app's letter list (the cover-letter section's, the
+    // extension's, the sent-with sheet's) leaves it out.
+    const appLetters = await callApi(
+      api,
+      'GET',
+      `me/cover-letters?${new URLSearchParams({ jobId: letterJob.jobId })}`,
+      token,
+    );
+    ok(appLetters, 200);
+    expect(
+      appLetters.body.coverLetters.map((l: { documentId: string }) => l.documentId),
+    ).not.toContain(agentLetter.documentId);
   }, 900_000);
 });

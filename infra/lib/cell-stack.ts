@@ -1589,8 +1589,9 @@ export class CellStack extends Stack {
       );
       // get_tailoring: a ready version's résumé (to show) and its two downloads (presigned GET),
       // as the tailoring API reads them: a version's own files only, never an upload.
-      // application_packet (#273): also a cover letter's two downloads, never its JSON (the
-      // packet links the files; it never reads them).
+      // application_packet (#273): also a cover letter's two downloads (the packet links the
+      // files; it never reads them). get_cover_letter (#273): a letter's JSON too (its text, as
+      // GET /me/cover-letters/{documentId} reads it) and its downloads.
       // get_tailoring_packet (#273): the default résumé's structured copy, as the documents API
       // reads it (structuredKey, or the person's edit of it): read only, never written.
       mcpApi.fn.addToRolePolicy(
@@ -1598,7 +1599,7 @@ export class CellStack extends Stack {
           actions: ['s3:GetObject'],
           resources: [
             ...tailoring.versionFiles,
-            ...tailoring.letterDownloads,
+            ...tailoring.letterFiles,
             documents.bucket.arnForObjects(`${DERIVED_PREFIX}*/documents/*/structured-*`),
           ],
         }),

@@ -1,6 +1,13 @@
-import { type Document, isHidden, type LetterDraft, madeFromCurrentBase } from '@jobdeputy/db';
+import {
+  type Document,
+  isAgentDraft,
+  isHidden,
+  type LetterDraft,
+  madeFromCurrentBase,
+} from '@jobdeputy/db';
 import { coverLetterTask, promptVersion, writeCoverLetter } from '@jobdeputy/llm';
 import {
+  COVER_LETTER_AGENT_DRAFTS_KEPT,
   COVER_LETTER_VERSIONS_KEPT,
   type CoverLetter,
   coverLetter,
@@ -39,6 +46,7 @@ import {
 // base résumé (structured once per file); the job's keywords (once per description); then
 // the letter: a draft and at most two repairs, the first honest one kept (writeCoverLetter).
 // At most TAILORING_MAX_CALLS task calls, as tailoring: structure 1, keywords 1, letter 3.
+// #273: an assistant's letter draft (`tailoring.agent`) is rendered as written: no model call.
 
 /**
  * The résumé a letter is written from: the tailored version's, while it is ready and made from
@@ -81,6 +89,13 @@ export async function writeLetter(run: Run, deps: TailoringWorkerDeps): Promise<
   if (doc.tailoring.drafted) {
     const kept = coverLetter.safeParse(stripFrom(doc.tailoring.draftLetter));
     return kept.success ? render(run, deps, kept.data) : fail(run, deps, 'stopped');
+  }
+  // #273: an assistant's letter draft (save_letter_draft): its letter was checked by the API and
+  // set on the request; rendered as written, with no model call (the version has no aiSource).
+  if (isAgentDraft(doc)) {
+    if (!job) return fail(run, deps, 'no_jobs');
+    const written = coverLetter.safeParse(stripFrom(doc.tailoring.draftLetter));
+    return written.success ? render(run, deps, written.data) : fail(run, deps, 'stopped');
   }
   if (run.calls >= TAILORING_MAX_CALLS) return fail(run, deps, 'stopped');
   if (!job) return fail(run, deps, 'no_jobs');
@@ -185,6 +200,7 @@ async function render(
   const { doc } = run;
   const { userId, documentId } = doc;
   const jobId = doc.jobIds[0] as string;
+  const drafted = isAgentDraft(doc);
   const keys = coverLetterKeys(userId, documentId);
   const [pdf, docx] = await Promise.all([
     deps.render.letterPdf(letter),
@@ -204,22 +220,26 @@ async function render(
       sizeBytes: pdf.length,
       fileName: versionFileName(letter.contact.name, letter.company, 'Cover letter'),
     },
-    `Cover letter ready for ${letter.jobTitle} at ${letter.company}`,
+    `${drafted ? 'Drafted cover letter' : 'Cover letter'} ready for ${letter.jobTitle} at ${letter.company}`,
   );
   if (!ended) return 'skipped';
   // Only once this delivery ended the run ready: a job never points at a letter another
   // delivery ended failed. Best effort, as pruning: the job's letters are listed by their own
   // query (`GET /me/cover-letters`), so a missed link only leaves it at the older letter.
-  try {
-    await deps.runs.saveCoverLetter(userId, jobId, documentId);
-  } catch (error) {
-    logger.error('Letter ready, but the job was not linked to it', {
-      documentId,
-      error: (error as Error).name,
-    });
+  // #273: never an assistant's draft: it is the person's to review, not the job's letter (which
+  // applying and the extension hand out).
+  if (!drafted) {
+    try {
+      await deps.runs.saveCoverLetter(userId, jobId, documentId);
+    } catch (error) {
+      logger.error('Letter ready, but the job was not linked to it', {
+        documentId,
+        error: (error as Error).name,
+      });
+    }
   }
   try {
-    await prune(userId, jobId, deps);
+    await prune(userId, jobId, drafted, deps);
   } catch (error) {
     logger.error('Letter ready, but old letters were not pruned', {
       documentId,
@@ -229,14 +249,22 @@ async function render(
   return 'ready';
 }
 
-/** Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest (never one applied with, #125). */
-async function prune(userId: string, jobId: string, deps: TailoringWorkerDeps) {
+/**
+ * Keeps the newest COVER_LETTER_VERSIONS_KEPT ended letters of a job; deletes the rest (never
+ * one applied with, #125). #273: an assistant's drafts are a window of their own
+ * (COVER_LETTER_AGENT_DRAFTS_KEPT), pruned only when a draft ends: a draft never counts in, or
+ * pushes out, one of the person's letters, and the person's never push out a draft.
+ */
+async function prune(userId: string, jobId: string, drafts: boolean, deps: TailoringWorkerDeps) {
+  const letters = (await deps.runs.listLetters(userId, jobId, { includePruning: true })).filter(
+    (v) => isAgentDraft(v) === drafts,
+  );
   const count = await pruneVersions(
     userId,
-    await deps.runs.listLetters(userId, jobId, { includePruning: true }),
-    COVER_LETTER_VERSIONS_KEPT,
+    letters,
+    drafts ? COVER_LETTER_AGENT_DRAFTS_KEPT : COVER_LETTER_VERSIONS_KEPT,
     coverLetterKeys,
     deps,
   );
-  if (count > 0) logger.info('Old letters deleted', { jobId, count });
+  if (count > 0) logger.info('Old letters deleted', { jobId, count, drafts });
 }

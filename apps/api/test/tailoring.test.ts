@@ -768,6 +768,34 @@ describe('cover letters (#51 PR D)', () => {
     });
   });
 
+  it('leaves an assistant’s letter drafts out unless asked for (#273)', async () => {
+    const DRAFT_ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C9Z';
+    const list = async (query: Record<string, string>) => {
+      const { deps, runs } = setup();
+      runs.listLetters.mockResolvedValueOnce([
+        letter({
+          documentId: DRAFT_ID,
+          status: 'ready',
+          tailoring: { calls: 0, attempts: 0, agent: { grantId: 'G1', platform: 'claude' } },
+        }),
+        letter({ status: 'ready' }),
+      ]);
+      return route(event('GET /me/cover-letters', { queryStringParameters: query }), deps);
+    };
+    const ids = (res: { body: string }) =>
+      (body(res).coverLetters as { documentId: string }[]).map((l) => l.documentId);
+    // By default (the web app, the extension): the newest ready one is the person's own.
+    const plain = await list({ jobId: job(1) });
+    expect(ids(plain)).toEqual([LETTER]);
+    const withDrafts = await list({ jobId: job(1), drafts: 'include' });
+    expect(ids(withDrafts)).toEqual([DRAFT_ID, LETTER]);
+    // Marked as the assistant's.
+    expect(body(withDrafts).coverLetters[0]).toMatchObject({ draftedBy: 'claude' });
+    expect(body(withDrafts).coverLetters[1]).not.toHaveProperty('draftedBy');
+    expect(body(withDrafts).allowance).toEqual(body(plain).allowance);
+    expect((await list({ jobId: job(1), drafts: 'yes' })).statusCode).toBe(400);
+  });
+
   it('shows a ready letter with its text, the résumé it came from, and both downloads', async () => {
     const { deps, runs } = setup({ readFile: vi.fn(async () => JSON.stringify(LETTER_JSON)) });
     runs.get.mockResolvedValueOnce(

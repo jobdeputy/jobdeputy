@@ -34,6 +34,7 @@ import type { TailoringDeps } from './tailoring.js';
 // function (tailoring.ts), with its dependencies; the work is the tailoring worker's.
 //   POST /me/cover-letters                 ask for a letter for one job (202)
 //   GET  /me/cover-letters?jobId=…         the job's letters, newest first, and the allowance
+//                                          (#273: an assistant's drafts only with drafts=include)
 //   GET  /me/cover-letters/{documentId}    one letter: its text (to preview and copy), downloads
 
 const logger = createLogger('api-cover-letters');
@@ -58,6 +59,8 @@ export function coverLetterView(v: GeneratedDocument, now: Date) {
       ? { resumeDocumentId: v.resumeDocumentId }
       : {}),
     aiSource: v.aiSource ?? 'none',
+    // #273: a letter an assistant drafted (save_letter_draft): the person's to review.
+    ...(v.tailoring.agent ? { draftedBy: v.tailoring.agent.platform } : {}),
     status,
     ...(error ? { error, message: COVER_LETTER_ERRORS[error] } : {}),
     // Which résumé it was written from: known once its letter is kept.
@@ -199,8 +202,13 @@ export async function coverLetterRoute(
         deps.runs.platformRunsUsed(userId, now),
         deps.limits(),
       ]);
+      // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
+      // (the cover-letter section, the extension's filler, the sent-with sheet) takes this
+      // list's newest ready letter as the person's.
+      const shown =
+        query.data.drafts === 'include' ? letters : letters.filter((v) => !isAgentDraft(v));
       return json(200, {
-        coverLetters: letters.map((v) => coverLetterView(v, now)),
+        coverLetters: shown.map((v) => coverLetterView(v, now)),
         allowance: {
           used,
           perMonth: limits.platformTailoringsPerMonth,
