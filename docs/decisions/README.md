@@ -16,7 +16,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0010](0010-platform-ai-model.md) | Platform AI model (Ministral 3 14B) and prompt-injection rules | Accepted |
 | [0011](0011-web-hosting.md) | Web app hosting: dev.jobdeputy.com on S3 and CloudFront, with a delegated zone | Accepted |
 | [0012](0012-web-ui-styling-and-testing.md) | Web UI: Tailwind + shadcn/ui, Playwright on seven devices, translation-ready copy | Accepted |
-| [0013](0013-apply-flow-rules.md) | Apply flow: one résumé per company, an 80% match score, a per-company cooldown, and the user submits | Accepted (amended by 0015) |
+| [0013](0013-apply-flow-rules.md) | Apply flow: one résumé per company, an 80% match score, a per-company cooldown, and the user submits | Accepted (amended by 0015, 0028) |
 | [0014](0014-browser-extension-in-monorepo.md) | The browser extension lives in the monorepo (`apps/extension`) | Accepted |
 | [0015](0015-ats-match-score-and-tailored-resumes.md) | ATS match score (LLM keywords, code score), honesty checks, and tailored résumés in `documents` | Accepted |
 | [0016](0016-applications-are-job-stages.md) | Applications are job stages: one jobs table, a sparse `applied` index | Accepted (amended by 0018) |
@@ -31,6 +31,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0025](0025-google-sign-in-secret-in-ssm.md) | Google sign-in on managed login, its secret in SSM, accounts linked by verified email | Accepted |
 | [0026](0026-shared-test-user-pool-for-pr-stacks.md) | One shared test user pool for PR stacks, and one PR Integration run at a time | Accepted |
 | [0027](0027-agent-grants-in-a-table-of-their-own.md) | Agent grants in a table of their own; their counters in `usage` | Accepted |
+| [0028](0028-auto-apply-for-one-trusted-agent.md) | Auto-apply: a trusted agent may submit without a per-application yes, once the person turns it on | Accepted |
 
 ## Template
 
