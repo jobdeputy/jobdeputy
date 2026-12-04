@@ -1,5 +1,5 @@
 import type { Document, Job, JobSummaryItem, Profile } from '@jobdeputy/db';
-import { JOB_KEYWORDS_PROMPT, KEYWORD_REPEAT_CAP } from '@jobdeputy/shared';
+import { COVER_LETTER_ERRORS, JOB_KEYWORDS_PROMPT, KEYWORD_REPEAT_CAP } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   TAILORING_GUIDELINES,
@@ -316,5 +316,50 @@ describe('tailoringPacket for one job’s cover letter (#273)', () => {
       expect(body(res).code).toBe('no_jobs');
     }
     expect(vi.mocked(u2.jobs.getSummaries).mock.calls).toEqual([['u2', [job(1).jobId]]]);
+  });
+
+  it('refuses what save_letter_draft refuses: a job with no title or no company name', async () => {
+    const withJob = (over: Record<string, unknown>) =>
+      deps({
+        jobs: {
+          getSummaries: vi.fn(async () => [{ ...job(1), ...over } as unknown as JobSummaryItem]),
+          get: vi.fn(async () => job(1)),
+        },
+      });
+    const untitled = await tailoringPacket(
+      'u1',
+      COMPANY,
+      withJob({ title: '  ' }),
+      'req-1',
+      undefined,
+      undefined,
+      job(1).jobId,
+    );
+    expect(untitled.statusCode).toBe(404);
+    expect(body(untitled).code).toBe('no_jobs');
+    for (const companyName of [undefined, ' ']) {
+      const res = await tailoringPacket(
+        'u1',
+        COMPANY,
+        withJob({ companyName }),
+        'req-1',
+        undefined,
+        undefined,
+        job(1).jobId,
+      );
+      expect(res.statusCode).toBe(422);
+      expect(body(res)).toMatchObject({
+        code: 'no_company',
+        detail: COVER_LETTER_ERRORS.no_company,
+      });
+    }
+    // Without a jobId (a résumé), a company without a name is still tailored for.
+    const resumePacket = await tailoringPacket(
+      'u1',
+      COMPANY,
+      withJob({ companyName: undefined }),
+      'req-1',
+    );
+    expect(body(resumePacket).code).not.toBe('no_company');
   });
 });

@@ -1,5 +1,6 @@
 import {
   type DocumentRepository,
+  isAgentDraft,
   isHidden,
   type JobRepository,
   madeFromCurrentBase,
@@ -155,18 +156,21 @@ export async function saveLetterDraft(
       requestId,
     });
   }
-  // The person's own ready résumé for this company, made from today's default (as a requested
-  // letter's source is chosen): the letter only names it, and is checked against the résumé.
+  // A tailored résumé the person asked for, ready, of this company and made from today's default
+  // (as POST /me/cover-letters chooses a letter's source): never an assistant's draft, which is
+  // the person's to review, not a résumé they chose (`isAgentDraft`). The letter only names it,
+  // and is checked against the résumé.
   if (
     resumeDocumentId &&
     (from?.kind !== 'resume' ||
       from.status !== 'ready' ||
+      isAgentDraft(from) ||
       from.companyKey !== summary.companyKey ||
       !madeFromCurrentBase(from, base))
   ) {
     return problem(422, 'Not a résumé for this job', {
       detail:
-        "resumeDocumentId isn't a ready tailored résumé of this company made from the person's current résumé (list_tailorings lists them). Leave it out, or pass one it lists.",
+        "resumeDocumentId isn't a ready tailored résumé of this company that the person asked for (not an assistant's draft), made from their current résumé (list_tailorings lists them; drafts are marked draftedBy). Leave it out, or pass one of those.",
       code: 'invalid_resume',
       requestId,
     });

@@ -64,8 +64,8 @@ personal data.
   their review is the safeguard. The infra test pins the put's attributes.
 - **The MCP server may put a queued cover letter** (#273, `save_letter_draft`), within the same
   attributes (`TAILORING_DRAFT_ATTRIBUTES`, which gains `resumeDocumentId`: the ID of the
-  person's tailored résumé it names, checked by the API to be theirs, ready and of this company;
-  never `aiSource` or `platformRun`). The letter itself sits in `tailoring.draftLetter`, checked
+  person's tailored résumé it names, checked by the API to be theirs, ready, of this company and
+  not an assistant's draft; never `aiSource` or `platformRun`). The letter itself sits in `tailoring.draftLetter`, checked
   before it is saved by JobDeputy's automatic checks (`checkLetter`, as our own letters: numbers,
   links, names, the job's keywords, length, the company named), and the worker renders it as
   written with no model call. The checks don't prove it true: it is saved for the person to

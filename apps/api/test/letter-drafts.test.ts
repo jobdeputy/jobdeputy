@@ -353,13 +353,22 @@ describe('saveLetterDraft (#273, save_letter_draft)', () => {
     const [doc, , , start] = vi.mocked(d.runs.request).mock.calls[0] ?? [];
     expect(doc?.resumeDocumentId).toBe('V1');
     expect(start?.draftLetter?.from).toBe('tailored');
-    // Unknown, another company's, not ready, from an older file, or not a résumé: refused.
+    // Unknown, another company's, not ready, from an older file, not a résumé, or an
+    // assistant's draft: refused.
     const others: [string, GeneratedDocument | undefined][] = [
       ['unknown', undefined],
       ['company', { ...VERSION, companyKey: 'lever:other' }],
       ['queued', { ...VERSION, status: 'queued' }],
       ['old file', { ...VERSION, tailoring: { calls: 1, attempts: 1, baseETag: '"old"' } }],
       ['letter', { ...VERSION, kind: 'cover_letter' }],
+      // An assistant's draft: the person's to review, not a résumé they asked for.
+      [
+        'draft',
+        {
+          ...VERSION,
+          tailoring: { ...VERSION.tailoring, agent: { grantId: 'G1', platform: 'claude' } },
+        },
+      ],
     ];
     for (const [why, version] of others) {
       const refused = deps();

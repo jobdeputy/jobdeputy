@@ -6,6 +6,7 @@ import {
   type ProfileRepository,
 } from '@jobdeputy/db';
 import {
+  COVER_LETTER_ERRORS,
   cachedKeywords,
   type HttpResponse,
   json,
@@ -71,7 +72,7 @@ export const LETTER_GUIDELINES = {
     'Plain text only: no Markdown, bullet markers or other formatting.',
   ],
   draft:
-    "Show the letter to the person, then send it with save_letter_draft: the job's jobId, this packet's resume.savedAt, its `paragraphs` and, if it was written from one of the person's tailored résumés for this company (list_tailorings), that résumé's documentId as resumeDocumentId. JobDeputy's automatic checks run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.",
+    "Show the letter to the person, then send it with save_letter_draft: the job's jobId, this packet's resume.savedAt, its `paragraphs` and, if it was written from a tailored résumé for this company that the person asked for (list_tailorings; not an assistant's draft), that résumé's documentId as resumeDocumentId. JobDeputy's automatic checks run on it, and it is saved and rendered as a draft the person reviews in JobDeputy. The checks don't prove it true: keep to the rules yourself, and the person's review is the safeguard.",
 } as const;
 
 /**
@@ -142,6 +143,15 @@ export async function tailoringPacket(
       requestId,
     });
   }
+  // A letter names the company, never by its key: refused here as save_letter_draft refuses it,
+  // so the assistant learns before writing.
+  if (jobId && !chosen[0]?.companyName?.trim()) {
+    return problem(422, 'No company name', {
+      detail: COVER_LETTER_ERRORS.no_company,
+      code: 'no_company',
+      requestId,
+    });
+  }
   // Each job in full as `GET /me/jobs/{jobId}` reads it (at most TAILORING_JOBS).
   const [structured, full] = await Promise.all([
     structuredOf(base, deps),
@@ -203,7 +213,12 @@ async function letterJob(
   deps: Pick<TailoringPacketDeps, 'jobs'>,
 ) {
   const [job] = await deps.jobs.getSummaries(userId, [jobId]);
-  return job && job.companyKey === companyKey && job.closedAt === undefined && !isHidden(job)
+  // With a title, as save_letter_draft needs (its company name is checked by the caller).
+  return job &&
+    job.companyKey === companyKey &&
+    job.closedAt === undefined &&
+    !isHidden(job) &&
+    job.title.trim() !== ''
     ? [job]
     : [];
 }
