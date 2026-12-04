@@ -583,7 +583,7 @@ export const en = {
         invalid: 'Something here can’t be saved. Check each field and try again.',
         failed: 'Your edits didn’t save. Try again.',
         offline: 'You’re offline, so your edits didn’t save. Try again once you’re back online.',
-        busy: 'A résumé for {company} is being made. Save again once it’s ready.',
+        busy: 'A résumé for {company} is being made (perhaps an assistant’s draft). Save again once it’s ready.',
         limit: 'You’ve saved this month’s {max} edits. Edit again from {date}.',
         limitNoDate: 'You’ve saved this month’s {max} edits. Edit again next month.',
         /** A version made before its résumé was kept as data: nothing to edit. */
@@ -599,7 +599,7 @@ export const en = {
       /** #124: an edit whose files weren't made (the version it came from is still there). */
       editFailedTitle: 'Your edits weren’t saved as a new version.',
       /** POST refusals (apps/api/src/tailoring.ts codes). */
-      busy: 'A tailoring for this company is already running.',
+      busy: 'A résumé for this company is being made (perhaps an assistant’s draft).',
       modelNeeded:
         'Tailoring needs an AI model. Choose the free one, or a key you saved, on the AI model page.',
       /** #197: the link with `modelNeeded` and `keyNotUsable` (the cover letter's too). */

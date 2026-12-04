@@ -225,7 +225,8 @@ async function request(
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
-        detail: 'A résumé for this company is being tailored. Wait for it to finish.',
+        detail:
+          'A résumé for this company is being made (perhaps an assistant’s draft). Wait for it to finish.',
         code: 'tailoring_busy',
         requestId,
       });
@@ -300,7 +301,8 @@ async function edit(
     }
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
-        detail: 'A résumé for this company is being made. Wait for it to finish.',
+        detail:
+          'A résumé for this company is being made (perhaps an assistant’s draft). Wait for it to finish.',
         code: 'tailoring_busy',
         requestId,
       });

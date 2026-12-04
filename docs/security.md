@@ -59,7 +59,8 @@ personal data.
   company at a time; the transaction's `attribute_not_exists` stops a put from replacing an item.
   The draft passes JobDeputy's automatic checks (`checkTailored`: entries, numbers, links, skills
   and the jobs' keywords) before it is saved, which don't prove it true: it is saved for the
-  person to review, never used as a job's résumé (or a letter's source) until they choose it, and
+  person to review, never used by JobDeputy as a job's résumé or a letter's source (showing and
+  choosing drafts in the app is #287; meanwhile the person downloads it from its link), and
   their review is the safeguard. The infra test pins the put's attributes.
 
 ## Open

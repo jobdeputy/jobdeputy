@@ -243,7 +243,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
 
   it.each([
     ['no_resume', 422, 'invalid', /Upload a résumé/, 'Go to Résumés'],
-    ['tailoring_busy', 409, 'conflict', /already running/, undefined],
+    ['tailoring_busy', 409, 'conflict', /is being made/, undefined],
     ['model_needed', 422, 'invalid', /needs an AI model/, 'Go to AI model'],
     ['ai-key-not-usable', 422, 'invalid', /AI key is missing or doesn’t work/, 'Go to AI model'],
     ['no_jobs', 422, 'invalid', /no jobs shown/, undefined],
@@ -508,7 +508,7 @@ describe('tailoring in the job pane (#51 PR C)', () => {
       }),
     });
     const section = await openSection(BACKEND);
-    const refusal = 'A tailoring for this company is already running.';
+    const refusal = 'A résumé for this company is being made (perhaps an assistant’s draft).';
     fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
     // The list read after the refusal shows the other tab's run: the refusal stays said.
     expect(await section.findByText('Tailoring your résumé for Acme…')).toBeTruthy();
@@ -1085,7 +1085,9 @@ describe('Re-tailor from ⋯, said (#121 slice 3, review round 3)', () => {
     release?.();
     // Refused: the alert says why, and the start is no longer said.
     expect(
-      await section.findByText('A tailoring for this company is already running.'),
+      await section.findByText(
+        'A résumé for this company is being made (perhaps an assistant’s draft).',
+      ),
     ).toBeTruthy();
     await waitFor(() => expect(section.queryByText('Starting a new version…')).toBeNull());
   });
@@ -1119,7 +1121,9 @@ describe('Re-tailor from ⋯, said (#121 slice 3, review round 3)', () => {
     refuse = true;
     await choose(section, MORE, 'Re-tailor');
     expect(
-      await section.findByText('A tailoring for this company is already running.'),
+      await section.findByText(
+        'A résumé for this company is being made (perhaps an assistant’s draft).',
+      ),
     ).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(statuses()).not.toContain('is ready');

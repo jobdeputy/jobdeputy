@@ -201,13 +201,13 @@ export async function saveResumeDraft(
       status: view.status,
       companyKey,
       ...(companyName ? { companyName } : {}),
-      next: `Saved for the person to review, and being rendered. Call get_tailoring with this documentId until its status is ready (or failed), then give the person its links. It passed JobDeputy's automatic checks, which don't prove it true: the person reads it before using it. It isn't used for applying until they choose it in JobDeputy${matches ? ` (${matches})` : ' (Matches)'}; until then they can download it from the link.`,
+      next: `Saved for the person to review, and being rendered. Call get_tailoring with this documentId until its status is ready (or failed), then give the person its links. It passed JobDeputy's automatic checks, which don't prove it true: the person reads it before using it. JobDeputy doesn't use it for applying; showing and choosing drafts in JobDeputy is coming${matches ? ` (${matches})` : ''}. Meanwhile the person can download it from the link get_tailoring gives.`,
     });
   } catch (error) {
     if (error instanceof TailoringBusyError) {
       return problem(409, 'Already tailoring', {
         detail:
-          'A résumé for this company is being made. Wait for it to finish (list_tailorings shows it), then send the draft again.',
+          'A résumé for this company is being made (perhaps an earlier draft of yours). Wait for it to finish (list_tailorings shows it), then send the draft again.',
         code: 'tailoring_busy',
         requestId,
       });

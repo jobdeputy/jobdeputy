@@ -152,7 +152,7 @@ describe('tailoringPacket (#273)', () => {
   it('says the keyword cap the checks use, the digits in names they allow, and the tool that saves', () => {
     const text = [...TAILORING_GUIDELINES.rules, TAILORING_GUIDELINES.draft].join('\n');
     expect(text).toContain(`at most ${KEYWORD_REPEAT_CAP} times`);
-    // checkTailored's numbers: digits right after a letter are part of a name.
+    // Names the résumé already writes keep their numbers; never glued onto a word.
     expect(text).toMatch(/EC2, S3, K8s/);
     expect(TAILORING_GUIDELINES.draft).toContain('save_drafts');
     expect(text).not.toMatch(/cannot save/);

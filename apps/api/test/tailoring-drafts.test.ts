@@ -179,7 +179,7 @@ describe('saveResumeDraft (#273, save_drafts)', () => {
     });
     expect(body(res).next).toContain('get_tailoring');
     expect(body(res).next).toContain('https://app.example/matches');
-    // Saved for the person to review: not used for applying until they choose it.
+    // Saved for the person to review: JobDeputy doesn't use it for applying.
     expect(body(res).next).toContain('review');
     expect(body(res).next).toContain('download it from the link');
     const [doc, audit, limits, start, grant] = vi.mocked(d.runs.request).mock.calls[0] ?? [];

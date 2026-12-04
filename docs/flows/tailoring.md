@@ -287,7 +287,7 @@ A passing draft becomes a version through the edit path's request transaction: `
 - `GET /me/tailorings?companyKey=` leaves drafts out unless asked for (`drafts=include`): every client of the app's own (the extension's filler, the Matches pane, the sent-with sheet, the cover-letter section) reads the newest ready version there as the person's résumé, so it never sees an unreviewed draft. The MCP tools ask for them (`list_tailorings`); `GET /me/tailorings/{documentId}` reads a draft as any version. The allowance numbers are the same either way.
 - pruning keeps the newest `TAILORING_AGENT_DRAFTS_KEPT` (5) drafts per company, pruned only when a draft ends; drafts never count in, or push out, the person's own `TAILORING_VERSIONS_KEPT` (10).
 
-The view marks it with `draftedBy` (the platform). The person can edit it like any version (the edit is theirs, and becomes the jobs' current one). Showing drafts in the app (with `drafts=include`) and a "Use this draft" action are [#287](https://github.com/jobdeputy/jobdeputy/issues/287).
+The view marks it with `draftedBy` (the platform). The API allows editing a draft like any version (`POST /me/tailorings/{documentId}/edits`: the edit is the person's, and becomes the jobs' current version); the app will offer it once [#287](https://github.com/jobdeputy/jobdeputy/issues/287) shows drafts (with `drafts=include`) and adds "Use this draft". Until then JobDeputy doesn't use a draft for applying, and the person downloads it from its link.
 
 ```mermaid
 sequenceDiagram

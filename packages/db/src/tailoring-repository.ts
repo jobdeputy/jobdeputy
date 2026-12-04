@@ -280,7 +280,8 @@ export class TailoringRepository {
     limits: { perMonth: number; staleMs: number; editsPerMonth?: number },
     /**
      * #124: an edit's start: what it was edited from, its résumé, and the base's ETag. #273: an
-     * assistant's draft (`agent`) starts the same way, counted as an edit.
+     * assistant's draft (`agent`) starts the same way, counted in neither (a free run nor an
+     * edit): the grant's day count bounds it.
      */
     start: Pick<TailoringRun, 'edit' | 'agent' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
     /**
