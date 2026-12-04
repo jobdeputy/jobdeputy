@@ -354,6 +354,41 @@ describe('GET /me/tailorings', () => {
     expect((await route(event('GET /me/tailorings'), deps)).statusCode).toBe(400);
   });
 
+  it('leaves an assistant’s drafts out unless asked for, the allowance unchanged (#273)', async () => {
+    const DRAFT_ID = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C9Z';
+    const versions = () => [
+      version({
+        documentId: DRAFT_ID,
+        status: 'ready',
+        tailoring: { calls: 0, attempts: 0, agent: { grantId: 'G1', platform: 'claude' } },
+      }),
+      version({ status: 'ready' }),
+    ];
+    const list = async (query: Record<string, string>) => {
+      const { deps, runs } = setup();
+      runs.list.mockResolvedValueOnce(versions());
+      return body(await route(event('GET /me/tailorings', { queryStringParameters: query }), deps));
+    };
+    const ids = (b: { tailorings: { documentId: string }[] }) =>
+      b.tailorings.map((t) => t.documentId);
+    // By default (the web app, the extension): the newest ready one is the person's own.
+    const plain = await list({ companyKey: 'greenhouse:acme' });
+    expect(ids(plain)).toEqual([DOC]);
+    const withDrafts = await list({ companyKey: 'greenhouse:acme', drafts: 'include' });
+    expect(ids(withDrafts)).toEqual([DRAFT_ID, DOC]);
+    expect(withDrafts.tailorings[0]).toMatchObject({ draftedBy: 'claude' });
+    expect(withDrafts.allowance).toEqual(plain.allowance);
+    // Only the one value.
+    const { deps } = setup();
+    const bad = await route(
+      event('GET /me/tailorings', {
+        queryStringParameters: { companyKey: 'greenhouse:acme', drafts: 'yes' },
+      }),
+      deps,
+    );
+    expect(bad.statusCode).toBe(400);
+  });
+
   it('shows a premium user the premium allowance', async () => {
     const { deps } = setup();
     const res = await route(

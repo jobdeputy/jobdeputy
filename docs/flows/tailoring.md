@@ -284,9 +284,10 @@ A passing draft becomes a version through the edit path's request transaction: `
 
 - its scores stay on the version (its view, `get_tailoring`); the jobs' `match` and `materials.resumeDocumentId` (the current version that Matches shows and applying hands out) are never set by it.
 - a cover letter or answer drafts are never written from it (they take the newest ready version that isn't a draft).
+- `GET /me/tailorings?companyKey=` leaves drafts out unless asked for (`drafts=include`): every client of the app's own (the extension's filler, the Matches pane, the sent-with sheet, the cover-letter section) reads the newest ready version there as the person's résumé, so it never sees an unreviewed draft. The MCP tools ask for them (`list_tailorings`); `GET /me/tailorings/{documentId}` reads a draft as any version. The allowance numbers are the same either way.
 - pruning keeps the newest `TAILORING_AGENT_DRAFTS_KEPT` (5) drafts per company, pruned only when a draft ends; drafts never count in, or push out, the person's own `TAILORING_VERSIONS_KEPT` (10).
 
-The view marks it with `draftedBy` (the platform). The person can edit it like any version (the edit is theirs, and becomes the jobs' current one); a "Use this draft" action and marking drafts in the app are a follow-up.
+The view marks it with `draftedBy` (the platform). The person can edit it like any version (the edit is theirs, and becomes the jobs' current one). Showing drafts in the app (with `drafts=include`) and a "Use this draft" action are [#287](https://github.com/jobdeputy/jobdeputy/issues/287).
 
 ```mermaid
 sequenceDiagram

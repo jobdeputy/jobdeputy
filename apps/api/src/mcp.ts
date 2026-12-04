@@ -915,7 +915,7 @@ function toolsFor(
     {
       title: 'A company’s tailored résumés',
       description:
-        'The tailored versions of the person’s résumé for one company (`companyKey`, as list_matches shows it), newest first, each with its status and Résumé match, and how many of the month’s free tailored résumés and cover letters they have used.',
+        'The tailored versions of the person’s résumé for one company (`companyKey`, as list_matches shows it), newest first, each with its status and Résumé match, and how many of the month’s free tailored résumés and cover letters they have used. Drafts saved with save_drafts are listed too, marked with `draftedBy`: they are for the person to review, not résumés they chose.',
       inputSchema: {
         companyKey: tailoringsQuery.shape.companyKey.describe(
           'The company, as list_matches shows it (its companyKey).',
@@ -924,7 +924,14 @@ function toolsFor(
       annotations: readOnly,
     },
     ({ companyKey }) =>
-      call('list_tailorings', deps.tailoring, 'GET /me/tailorings', { companyKey }, 'matches'),
+      // #273: with the assistants' drafts (the app's own list leaves them out).
+      call(
+        'list_tailorings',
+        deps.tailoring,
+        'GET /me/tailorings',
+        { companyKey, drafts: 'include' },
+        'matches',
+      ),
   );
   register(
     'get_tailoring',

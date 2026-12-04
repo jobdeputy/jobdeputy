@@ -9,6 +9,7 @@ import {
   DocumentRepository,
   documentClient,
   type GeneratedDocument,
+  isAgentDraft,
   isHidden,
   JobRepository,
   ssmCrawlLimits,
@@ -340,8 +341,12 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
         deps.runs.platformRunsUsed(userId, now),
         deps.limits(),
       ]);
+      // #273: an assistant's drafts only when asked for (`drafts=include`): every other client
+      // reads this list's newest ready version as the person's résumé.
+      const shown =
+        query.data.drafts === 'include' ? versions : versions.filter((v) => !isAgentDraft(v));
       return json(200, {
-        tailorings: versions.map((v) => tailoringView(v, now)),
+        tailorings: shown.map((v) => tailoringView(v, now)),
         allowance: {
           used,
           perMonth: limits.platformTailoringsPerMonth,

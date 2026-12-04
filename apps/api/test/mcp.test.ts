@@ -935,7 +935,11 @@ describe('seeing what was started (#122)', () => {
       arguments: { companyKey: 'greenhouse:acme' },
     });
     expect(seen[0]?.routeKey).toBe('GET /me/tailorings');
-    expect(seen[0]?.queryStringParameters).toEqual({ companyKey: 'greenhouse:acme' });
+    // #273: with the assistants' drafts, which the app's own list leaves out.
+    expect(seen[0]?.queryStringParameters).toEqual({
+      companyKey: 'greenhouse:acme',
+      drafts: 'include',
+    });
     await rpc(d, 'tools/call', { name: 'get_tailoring', arguments: { documentId: CRAWL } });
     expect(seen[1]?.routeKey).toBe('GET /me/tailorings/{documentId}');
     expect(seen[1]?.pathParameters).toEqual({ documentId: CRAWL });

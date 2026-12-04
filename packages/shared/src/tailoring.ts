@@ -61,6 +61,13 @@ export const TAILORING_EDITS_PER_MONTH = 100;
 
 export const tailoringsQuery = z.strictObject({
   companyKey: z.string().trim().min(1).max(MAX_COMPANY_KEY),
+  /**
+   * #273: an assistant's drafts (`save_drafts`) are left out unless asked for: a client that
+   * takes "the newest ready version" as the person's résumé (the extension's filler, the
+   * Matches pane, the sent-with sheet) never gets an unreviewed draft. The MCP tools ask for
+   * them; the app will once it shows drafts (#287).
+   */
+  drafts: z.literal('include').optional(),
 });
 
 export const tailoringId = documentId;

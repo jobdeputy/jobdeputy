@@ -480,6 +480,21 @@ describe('tailored résumés (deployed)', () => {
       draftedBy: 'test',
       resume: { summary: sentence, contact: { name: 'Sam Example' } },
     });
+    // The person's to review: the app's list (the extension's and Matches' "newest ready
+    // version") leaves it out; the assistant's list_tailorings shows it.
+    const appList = await callApi(
+      api,
+      'GET',
+      `me/tailorings?${new URLSearchParams({ companyKey: company.companyKey })}`,
+      token,
+    );
+    ok(appList, 200);
+    const appIds = appList.body.tailorings.map((t: { documentId: string }) => t.documentId);
+    expect(appIds).not.toContain(agentDraft.documentId);
+    const toolList = await tool('list_tailorings', { companyKey: company.companyKey });
+    expect(toolList.tailorings.map((t: { documentId: string }) => t.documentId)).toContain(
+      agentDraft.documentId,
+    );
     const draftPdf = await fetch(agentVersion.downloads.pdf);
     expect(draftPdf.status, await draftPdf.clone().text()).toBe(200);
     const draftBytes = new Uint8Array(await draftPdf.arrayBuffer());
