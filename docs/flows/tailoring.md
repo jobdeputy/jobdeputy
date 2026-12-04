@@ -170,6 +170,40 @@ sequenceDiagram
 - **Which jobs:** any job open and shown (not hidden by the filter or the company limit), with a title and a company name; unlike a résumé, not only the company's top shown jobs (a button on every job, as agreed).
 - **Known cost:** a letter and its company's résumé run may start together on a new upload, before either has cached the structured copy; both then structure it (one extra call, the same result, each within its own 5). Rare, so not worth a wait between them.
 
+### An assistant's letter draft (#273)
+
+An assistant can write a job's cover letter itself (`save_letter_draft`, [MCP flow](mcp.md#a-cover-letter-draft-from-an-assistant-273)), from what `get_tailoring_packet` gives it when asked with the job's `jobId` (that job alone, with its posting's text and cached keywords, the default résumé's structured copy and `guidelines.letter`). `saveLetterDraft` (`apps/api/src/letter-drafts.ts`) takes the job, the packet's `savedAt`, the body's `paragraphs` and, optionally, the tailored résumé it was written from (`resumeDocumentId`). Before anything is written:
+
+- the job is checked as `POST /me/cover-letters` checks it (the caller's, open and shown, with a title and a company name), the default résumé's current structured copy must be the packet's (`savedAt`, else 409 `structured_changed`), and a `resumeDocumentId` must be the person's ready résumé of this company made from that default (`madeFromCurrentBase`), else 422 `invalid_resume`.
+- the header is made as the worker makes ours: the résumé's contact details, the company's name and the job's title within the letter's limits. The body is cleaned as ours is (`plainLetter`: no Markdown, and no greeting or sign-off, which the file adds), then goes through the automatic checks our own letters pass (`checkLetter`, now in `packages/shared/src/letter-checks.ts`: length, numbers and words of scale, links, names, the job's keywords, qualities the résumé doesn't state, placeholders, the company named) against the structured copy, the confirmed skills (only with `profile:read`) and the job's cached keywords. Any issue is 422 `draft_issues` with each message, and nothing is saved. The checks don't prove the letter true: the person's review is the safeguard.
+
+A passing letter becomes a letter version through the letter's request transaction: `kind: cover_letter`, the job's `LETTER#<jobId>` lock (409 `cover_letter_busy`), the letter as `tailoring.draftLetter` (with `from`: `tailored` when `resumeDocumentId` is given, else `base`), `tailoring.agent = {grantId, platform}`, and no `aiSource` or `platformRun`. It is not a free run: the grant's `drafts` day count (with its guard) and its own prune window bound it. The audit entry is `cover_letter.agent_draft` ("Cover letter for Backend Engineer at Acme drafted by Claude"). The worker renders the letter as written (`isAgentDraft`: no model call, no keywords, no structuring) and ends it ready ("Drafted cover letter ready"); a job closed or hidden since is `no_jobs`, and a letter that no longer reads ends `stopped`.
+
+**A letter draft is the person's to review, never the job's letter on its own:**
+
+- the worker never sets `jobs.materials.coverLetterDocumentId` for it, so Matches, `application_packet`, `record_application` and the extension's apply never take it as the job's letter.
+- `GET /me/cover-letters?jobId=` leaves drafts out unless asked for (`drafts=include`): the cover-letter section, the extension's filler and the sent-with sheet read the newest ready letter there as the person's. `GET /me/cover-letters/{documentId}` (and the MCP tool `get_cover_letter`) reads a draft as any letter, marked `draftedBy`.
+- pruning keeps the newest `COVER_LETTER_AGENT_DRAFTS_KEPT` (3) drafts per job, pruned only when a draft ends; drafts never count in, or push out, the person's own `COVER_LETTER_VERSIONS_KEPT` (3).
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant (MCP)
+  participant M as MCP Lambda
+  participant D as DynamoDB
+  participant W as Tailoring worker
+  A->>M: get_tailoring_packet (companyKey, jobId)
+  M-->>A: that job, structured résumé + savedAt, rules (guidelines.letter)
+  A->>M: save_letter_draft (jobId, savedAt, paragraphs, resumeDocumentId?)
+  M->>D: read the job, default résumé, its tailored version, profile skills
+  M->>M: automatic checks, checkLetter (refused with issues: nothing written)
+  M->>D: TransactWrite: letter (queued, tailoring.agent, draftLetter, no aiSource), audit, MONTH# (no count), LETTER# lock, GRANT#…#DRAFTS#, grant guard
+  M-->>A: {documentId, status: queued}
+  D-->>W: documents stream → Pipe → SQS
+  W->>W: render the letter as written (no model): letter.json, PDF, DOCX
+  Note over W: the job's materials untouched; drafts pruned among drafts (3)
+  A->>M: get_cover_letter (documentId) until ready
+```
+
 ## AI-drafted answers to a form's questions (#160)
 
 **Draft N answers with AI** in the extension's panel drafts a Greenhouse form's open questions (decided on #160, 2026-11-28: on a click, into the fields and marked, both tiers). It is the same kind of run: a `documents` item (`origin: generated`, `kind: answers`) inserted `queued` starts the same Pipe, queue, and worker, which branches on `kind`. One click is **one free AI run** (`AIWEEK#` and `MONTH#` `platformRunIds`, the crawls' allowance, tiered), not a tailoring run; a run on the person's own key counts nothing. It locks the job (`ANSWERS#<jobId>`).

@@ -208,6 +208,60 @@ describe('TailoringRepository.request', () => {
       }
       expect(send).not.toHaveBeenCalled();
     });
+
+    describe('a cover letter (save_letter_draft)', () => {
+      const LETTER = {
+        contact: { name: 'Sam', links: [] },
+        company: 'Acme',
+        jobTitle: 'Engineer',
+        paragraphs: ['I build APIs.'],
+        from: 'tailored' as const,
+      };
+      const letterDoc = {
+        ...drafted,
+        kind: 'cover_letter' as const,
+        jobIds: ['J1'],
+        resumeDocumentId: 'V1',
+      };
+      const letterStart = { agent: start.agent, draftLetter: LETTER };
+
+      it('takes the job’s letter lock, carries its letter, and is put within the role’s attributes', async () => {
+        const { repo, send } = setup();
+        const doc = await repo.request(letterDoc, AUDIT, LIMITS, letterStart, {
+          perDay: 30,
+          guard: GUARD,
+        });
+        expect(doc.tailoring).toEqual({ calls: 0, attempts: 0, ...letterStart });
+        const items = send.mock.calls[0]?.[0].input.TransactItems;
+        expect(items).toHaveLength(6);
+        const item = items[0].Put.Item;
+        expect(item.tailoring.draftLetter).toEqual(LETTER);
+        expect(item).not.toHaveProperty('aiSource');
+        expect(item).not.toHaveProperty('platformRun');
+        // Exactly: a new attribute fails here, never as an MCP AccessDenied on real AWS.
+        expect(Object.keys(item).sort()).toEqual([...TAILORING_DRAFT_ATTRIBUTES].sort());
+        // Neither a free run nor an edit; the job's own lock; the grant's day count.
+        expect(items[2].Update.UpdateExpression).not.toContain('ADD');
+        expect(items[3].Update.Key).toEqual({ userId: USER, sk: 'LETTER#J1' });
+        expect(items[4].Update.Key.sk).toMatch(/^GRANT#G1#DRAFTS#/);
+        expect(items[5]).toEqual(GUARD);
+      });
+
+      it('a letter on the request is an assistant’s letter draft’s only', async () => {
+        const { repo, send } = setup();
+        // A person's letter never carries one (the worker writes it, once a model has).
+        await expect(
+          repo.request({ ...letterDoc, aiSource: 'platform' }, AUDIT, LIMITS, {
+            draftLetter: LETTER,
+          }),
+        ).rejects.toThrow("Only an assistant's letter draft carries its letter");
+        // Nor a résumé draft.
+        await expect(
+          repo.request(drafted, AUDIT, LIMITS, letterStart, { perDay: 30, guard: GUARD }),
+        ).rejects.toThrow("Only an assistant's letter draft carries its letter");
+        expect(send).not.toHaveBeenCalled();
+      });
+    });
   });
 
   it('puts a company’s version with the attributes the MCP server’s role allows (#122)', async () => {

@@ -18,6 +18,7 @@
     "./fill-ins": "./src/fill-ins.ts",
     "./fit": "./src/fit.ts",
     "./job-id": "./src/job-id.ts",
+    "./letter-checks": "./src/letter-checks.ts",
     "./lists": "./src/lists.ts",
     "./match-score": "./src/match-score.ts",
     "./grants": "./src/grants.ts",

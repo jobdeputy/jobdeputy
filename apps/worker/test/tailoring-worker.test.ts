@@ -1416,6 +1416,131 @@ describe('tailoring worker: cover letters (#51 PR D)', () => {
       'ready',
     );
   });
+
+  describe('an assistant’s letter draft (#273, save_letter_draft)', () => {
+    const written = {
+      contact: { name: 'Sam Example', links: [] },
+      company: 'Example Test Co',
+      jobTitle: 'Backend Engineer',
+      paragraphs: ['A paragraph the assistant wrote.'],
+    };
+    /** As the MCP server puts it: no aiSource, no platformRun, its letter on the request. */
+    const agentLetter = (over: Partial<GeneratedDocument> = {}) => {
+      const {
+        aiSource: _source,
+        platformRun: _run,
+        ...doc
+      } = letterDoc({
+        tailoring: {
+          calls: 0,
+          attempts: 0,
+          agent: { grantId: 'G1', platform: 'claude' },
+          draftLetter: { ...written, from: 'base' },
+        },
+        ...over,
+      });
+      return doc as GeneratedDocument;
+    };
+
+    it('renders the letter as written, with no model call, never as the job’s letter', async () => {
+      const ctx = setup({}, agentLetter());
+      expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
+        'ready',
+      );
+      expect(ctx.deps.model).not.toHaveBeenCalled();
+      expect(ctx.runs.saveCall).not.toHaveBeenCalled();
+      expect(ctx.runs.saveLetterDraft).not.toHaveBeenCalled();
+      expect(ctx.deps.render.letterPdf).toHaveBeenCalledWith(written);
+      const keys = coverLetterKeys(USER, LETTER);
+      expect(JSON.parse(ctx.files.get(keys.json) as string)).toEqual(written);
+      expect(finished(ctx.runs)).toMatchObject({
+        lock: 'LETTER#job-1',
+        outcome: { status: 'ready', s3Key: keys.pdf },
+        audit: {
+          entry: {
+            name: 'cover_letter.ready',
+            summary: 'Drafted cover letter ready for Backend Engineer at Example Test Co',
+          },
+        },
+      });
+      // The person's to review: the job's letter (which applying hands out) is unchanged.
+      expect(ctx.runs.saveCoverLetter).not.toHaveBeenCalled();
+    });
+
+    it('prunes an assistant’s letters only among themselves, never the person’s', async () => {
+      const ctx = setup({}, agentLetter());
+      const agent = { grantId: 'G1', platform: 'claude' };
+      const own = ['01E', '01D', '01C', '01B'].map((documentId) =>
+        version({ documentId, status: 'ready', kind: 'cover_letter' }),
+      );
+      const drafts = ['02E', '02D', '02C', '02B'].map((documentId) =>
+        version({
+          documentId,
+          status: 'ready',
+          kind: 'cover_letter',
+          tailoring: { calls: 0, attempts: 0, agent },
+        }),
+      );
+      ctx.runs.listLetters.mockResolvedValue([...drafts, ...own]);
+      await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps);
+      expect(ctx.runs.deleteVersions.mock.calls).toEqual([[USER, ['02B']]]);
+    });
+
+    it('a person’s letter never prunes an assistant’s drafts', async () => {
+      const ctx = setup({}, letterDoc());
+      const agent = { grantId: 'G1', platform: 'claude' };
+      ctx.runs.listLetters.mockResolvedValue(
+        ['02E', '02D', '02C', '02B', '02A'].map((documentId) =>
+          version({
+            documentId,
+            status: 'ready',
+            kind: 'cover_letter',
+            tailoring: { calls: 0, attempts: 0, agent },
+          }),
+        ),
+      );
+      await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps);
+      expect(ctx.runs.deleteVersions).not.toHaveBeenCalled();
+    });
+
+    it('writes no letter for a job closed or hidden since, and ends one that no longer reads', async () => {
+      const closed = setup(
+        { jobs: { getMany: vi.fn(async () => [job({ closedAt: NOW.toISOString() })]) } },
+        agentLetter(),
+      );
+      expect(await processRecord(record({ userId: USER, documentId: LETTER }), closed.deps)).toBe(
+        'failed',
+      );
+      // No free run to give back: it never had one.
+      expect(finished(closed.runs).outcome).toMatchObject({ error: 'no_jobs', giveBack: false });
+      const broken = setup(
+        {},
+        agentLetter({
+          tailoring: {
+            calls: 0,
+            attempts: 0,
+            agent: { grantId: 'G1', platform: 'claude' },
+            draftLetter: { ...written, paragraphs: [], from: 'base' },
+          },
+        }),
+      );
+      expect(await processRecord(record({ userId: USER, documentId: LETTER }), broken.deps)).toBe(
+        'failed',
+      );
+      expect(finished(broken.runs).outcome).toMatchObject({ error: 'stopped' });
+      expect(broken.deps.model).not.toHaveBeenCalled();
+    });
+
+    it('never starts a model for a letter with no aiSource, even without its letter', async () => {
+      const { aiSource: _s, platformRun: _r, ...bare } = letterDoc();
+      const ctx = setup({}, bare as GeneratedDocument);
+      expect(await processRecord(record({ userId: USER, documentId: LETTER }), ctx.deps)).toBe(
+        'failed',
+      );
+      expect(ctx.deps.model).not.toHaveBeenCalled();
+      expect(finished(ctx.runs).outcome).toMatchObject({ error: 'stopped' });
+    });
+  });
 });
 
 describe('tailoring worker: answer drafts (#160)', () => {

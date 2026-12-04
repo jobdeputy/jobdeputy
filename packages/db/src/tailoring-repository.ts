@@ -108,7 +108,10 @@ export interface TailoringRun {
   drafted?: boolean;
   /** The kept draft itself, with `drafted`: a retry renders exactly this résumé. */
   draftResume?: StructuredResume;
-  /** A letter's kept draft, with `drafted`: a retry renders exactly this letter. */
+  /**
+   * A letter's kept draft, with `drafted`: a retry renders exactly this letter. #273: an
+   * assistant's letter draft (`agent`) carries it from the request, checked by the API.
+   */
   draftLetter?: LetterDraft;
   /**
    * The ETag of the base résumé's file the draft was made from: a re-upload keeps the
@@ -123,7 +126,8 @@ export interface TailoringRun {
   /**
    * #273 (save_drafts): a version an assistant drafted from the base résumé's structured copy
    * (its `draftResume`, checked by `checkTailored` and set on the request), by which grant:
-   * scored and rendered with no model call, as an edit is.
+   * scored and rendered with no model call, as an edit is. A letter draft (`save_letter_draft`)
+   * carries its letter instead (`draftLetter`, checked by `checkLetter`), rendered as written.
    */
   agent?: { grantId: string; platform: string };
   /**
@@ -139,9 +143,10 @@ export interface TailoringRun {
 export type GeneratedKind = 'resume' | 'cover_letter' | 'answers';
 
 /**
- * #273: a version an assistant drafted (`save_drafts`). It is the person's to review: never a
- * job's résumé on its own (no `materials` or match), never the résumé a letter or answers are
- * written from, and pruned only among the company's other drafts.
+ * #273: a version an assistant drafted (`save_drafts`, `save_letter_draft`). It is the person's
+ * to review: never a job's résumé or letter on its own (no `materials` or match), never the
+ * résumé a letter or answers are written from, and pruned only among the other drafts (the
+ * company's résumés, the job's letters).
  */
 export function isAgentDraft(doc: Pick<GeneratedDocument, 'tailoring'>): boolean {
   return doc.tailoring.agent !== undefined;
@@ -281,9 +286,13 @@ export class TailoringRepository {
     /**
      * #124: an edit's start: what it was edited from, its résumé, and the base's ETag. #273: an
      * assistant's draft (`agent`) starts the same way, counted in neither (a free run nor an
-     * edit): the grant's day count bounds it.
+     * edit): the grant's day count bounds it. An assistant's letter draft (`kind: cover_letter`)
+     * carries its letter (`draftLetter`), which the worker renders with no model call.
      */
-    start: Pick<TailoringRun, 'edit' | 'agent' | 'draftResume' | 'baseETag' | 'baseAt'> = {},
+    start: Pick<
+      TailoringRun,
+      'edit' | 'agent' | 'draftResume' | 'draftLetter' | 'baseETag' | 'baseAt'
+    > = {},
     /**
      * #273: an assistant's draft (`start.agent`): one more in the grant's `drafts` day count
      * (within `perDay`), and the grant's guard, last in the same transaction.
@@ -315,6 +324,10 @@ export class TailoringRepository {
     // Put by the MCP server, whose role may not set them: never a model or a free run.
     if (start.agent && (doc.aiSource !== undefined || doc.platformRun !== undefined)) {
       throw new Error("An assistant's draft has no aiSource or platformRun");
+    }
+    // A letter set on the request is an assistant's only, and only on a letter.
+    if (start.draftLetter && (!start.agent || doc.kind !== 'cover_letter')) {
+      throw new Error("Only an assistant's letter draft carries its letter");
     }
     try {
       await withGrantGuard(

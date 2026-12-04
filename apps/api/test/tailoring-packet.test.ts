@@ -272,3 +272,49 @@ describe('tailoringPacket (#273)', () => {
     expect(other.profiles.get).not.toHaveBeenCalled();
   });
 });
+
+describe('tailoringPacket for one job’s cover letter (#273)', () => {
+  it('gives that job alone, any of the company’s shown jobs, with the letter’s rules', async () => {
+    const d = deps();
+    // The fourth job: past the three a Tailor click takes, but shown to the person.
+    const res = await tailoringPacket(
+      'u1',
+      COMPANY,
+      d,
+      'req-1',
+      undefined,
+      undefined,
+      job(4).jobId,
+    );
+    expect(res.statusCode).toBe(200);
+    const packet = body(res);
+    expect(packet.jobs.map((j: { jobId: string }) => j.jobId)).toEqual([job(4).jobId]);
+    expect(packet.jobs[0].description).toBe('Posting 4: TypeScript and AWS.');
+    expect(packet.guidelines.letter.rules.join(' ')).toContain('200 to 400 words');
+    expect(packet.guidelines.letter.draft).toContain('save_letter_draft');
+  });
+
+  it('answers 404 no_jobs for a job of another company, closed, or another person’s', async () => {
+    const closed = deps({
+      jobs: {
+        getSummaries: vi.fn(async () => [
+          { ...job(1), closedAt: '2026-12-01T00:00:00.000Z' } as unknown as JobSummaryItem,
+        ]),
+        get: vi.fn(async () => undefined),
+      },
+    });
+    // u2 with a résumé of its own, asking for u1's job: every read is u2's.
+    const u2 = deps({ documents: { list: vi.fn(async () => [resume()]) } });
+    const cases: [string, string, TailoringPacketDeps][] = [
+      ['u1', job(9).jobId, deps()],
+      ['u2', job(1).jobId, u2],
+      ['u1', job(1).jobId, closed],
+    ];
+    for (const [user, jobId, d] of cases) {
+      const res = await tailoringPacket(user, COMPANY, d, 'req-1', undefined, undefined, jobId);
+      expect(res.statusCode, `${user} ${jobId}`).toBe(404);
+      expect(body(res).code).toBe('no_jobs');
+    }
+    expect(vi.mocked(u2.jobs.getSummaries).mock.calls).toEqual([['u2', [job(1).jobId]]]);
+  });
+});

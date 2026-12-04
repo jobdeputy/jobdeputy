@@ -26,6 +26,7 @@ import {
   jobStage,
   jobStageBody,
   json,
+  letterParagraphs,
   limitsForTier,
   MAX_SKILLS,
   MAX_URL_LENGTH,
@@ -92,6 +93,7 @@ import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
 import * as jobs from './jobs.js';
+import { type LetterDraftInput, saveLetterDraft } from './letter-drafts.js';
 import { type OverviewReads, overview, type Page, pageUrl, searchView } from './mcp-overview.js';
 import * as profile from './profile.js';
 import { addAnswers } from './questions.js';
@@ -271,6 +273,8 @@ export interface McpDeps {
     requestId: string,
     scopes?: ReadonlySet<string>,
     platform?: string,
+    /** One job of the company's, for a cover letter: the packet's jobs are that job alone. */
+    jobId?: string,
   ) => Promise<HttpResponse>;
   /**
    * #273: an assistant's tailored résumé for a company (`saveResumeDraft`): through our own runs'
@@ -282,6 +286,20 @@ export interface McpDeps {
   saveResumeDraft?: (
     userId: string,
     input: ResumeDraftInput,
+    requestId: string,
+    agent: AgentWrite,
+    scopes?: ReadonlySet<string>,
+  ) => Promise<HttpResponse>;
+  /**
+   * #273: an assistant's cover letter for one job (`saveLetterDraft`): through our own letters'
+   * automatic checks, then a new letter for the person to review (the job's letter lock, the
+   * grant's `drafts` day count and the audit entry with its guard, in one transaction) that the
+   * worker renders as written, with no model call. The confirmed skills are evidence only with
+   * `profile:read` among `scopes` (undefined: no grant checked).
+   */
+  saveLetterDraft?: (
+    userId: string,
+    input: LetterDraftInput,
     requestId: string,
     agent: AgentWrite,
     scopes?: ReadonlySet<string>,
@@ -347,7 +365,7 @@ const instructions = (site: string | undefined) =>
   'JobDeputy finds jobs that fit the person, tailors their résumé, and tracks applications. ' +
   'Start with get_overview: it says what JobDeputy holds for the person and what to do next. ' +
   'After find_jobs, get_search shows how it went; get_tailoring shows a tailored résumé the person asked for in the app. ' +
-  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. The person tailors a résumé in the app, or you draft one for a company: get_tailoring_packet gives the jobs, the résumé and the rules; write the draft and show it to the person; save_drafts runs JobDeputy’s automatic checks on it (entries, numbers, links, skills and the jobs’ keywords, which don’t prove it true) and saves it for the person to review, which get_tailoring then shows once ready; the person’s review in JobDeputy is the safeguard, JobDeputy doesn’t use it for applying (showing and choosing drafts in the app is coming; meanwhile the person downloads it from get_tailoring’s link). application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
+  'These tools read the signed-in person’s own JobDeputy data; set_application_stage records a change they confirm, and find_jobs starts a search they confirm. The person tailors a résumé in the app, or you draft one for a company: get_tailoring_packet gives the jobs, the résumé and the rules; write the draft and show it to the person; save_drafts runs JobDeputy’s automatic checks on it (entries, numbers, links, skills and the jobs’ keywords, which don’t prove it true) and saves it for the person to review, which get_tailoring then shows once ready; the person’s review in JobDeputy is the safeguard, JobDeputy doesn’t use it for applying (showing and choosing drafts in the app is coming; meanwhile the person downloads it from get_tailoring’s link). A cover letter for one job goes the same way: get_tailoring_packet with the job’s jobId, then save_letter_draft, then get_cover_letter. application_packet gives what applying to a new job needs, but nothing here applies to a job: the person reviews the form and clicks Submit themselves, then record_application records it. ' +
   'Pass on the JobDeputy links answers give as clickable links. ' +
   'Never ask for an AI key in the conversation' +
   (pageUrl(site, 'ai')
@@ -963,22 +981,27 @@ function toolsFor(
       {
         title: 'Get what tailoring a résumé needs',
         description:
-          'Everything to tailor the person’s résumé for one company yourself (`companyKey`, as list_matches shows it): the company’s top jobs (the ones JobDeputy would tailor for), each with where to apply, its posting’s text and the keywords JobDeputy found in it (null when none were found yet); the person’s default résumé as structured sections, each experience and project entry with its id, and its `savedAt`; the skills the person confirmed; and `guidelines`: the rules a tailored résumé must keep (only what the résumé or the confirmed skills show, no new numbers or links, no keyword stuffing) and the shape it takes. Nothing is saved. A company with no jobs shown is not found; a résumé JobDeputy hasn’t read into sections yet is refused with `not_structured`, naming where the person tailors one once in the app.',
+          'Everything to tailor the person’s résumé for one company yourself (`companyKey`, as list_matches shows it): the company’s top jobs (the ones JobDeputy would tailor for), each with where to apply, its posting’s text and the keywords JobDeputy found in it (null when none were found yet); the person’s default résumé as structured sections, each experience and project entry with its id, and its `savedAt`; the skills the person confirmed; and `guidelines`: the rules a tailored résumé must keep (only what the résumé or the confirmed skills show, no new numbers or links, no keyword stuffing) and the shape it takes, and under `letter` the rules a cover letter keeps. For a cover letter, pass the job’s jobId too: the jobs are then that job alone (any of the company’s open jobs shown to the person). Nothing is saved. A company with no jobs shown is not found; a résumé JobDeputy hasn’t read into sections yet is refused with `not_structured`, naming where the person tailors one once in the app.',
         inputSchema: {
           companyKey: tailoringsQuery.shape.companyKey.describe(
             'The company, as list_matches shows it (its companyKey).',
           ),
+          jobId: jobIdSchema
+            .optional()
+            .describe(
+              'For a cover letter: one of this company’s jobs (as list_matches gives it). The packet’s jobs are then that job alone, with its posting’s text.',
+            ),
         },
         annotations: readOnly,
       },
-      async ({ companyKey }) => {
+      async ({ companyKey, jobId }) => {
         const caller = callerFromEvent(apiEvent('GET /me/tailorings', asMcp, requestId));
         return answer(
           'get_tailoring_packet',
           'get_tailoring_packet',
           async () =>
             caller
-              ? readPacket(caller.userId, companyKey, requestId, granted, agent?.platform)
+              ? readPacket(caller.userId, companyKey, requestId, granted, agent?.platform, jobId)
               : problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
           'matches',
         );
@@ -1036,6 +1059,85 @@ function toolsFor(
       },
     );
   }
+  if (deps.saveLetterDraft) {
+    const saveLetter = deps.saveLetterDraft;
+    register(
+      'save_letter_draft',
+      {
+        title: 'Save a cover letter draft',
+        description: `Saves the cover letter you wrote for one of the person's jobs from get_tailoring_packet (asked with that jobId), after the person has seen it, as a draft for them to review in JobDeputy, which renders it as PDF and DOCX with the résumé's name and contact details, the greeting and the sign-off (no AI of JobDeputy's). Send the jobId, the packet's resume.savedAt, the letter's body as \`paragraphs\` (the packet's letter guidelines give the rules), and resumeDocumentId if you wrote it from one of the person's tailored résumés for this company. The letter goes through JobDeputy's automatic checks at once (numbers, links, names, the job's keywords, length and the company named): one that fails any is refused with each issue listed and nothing saved, so fix them and send it again. The checks don't prove a letter true; the person's review is the safeguard. A résumé changed since the packet is refused with structured_changed: get the packet again. Answers the letter's documentId, queued: call get_cover_letter with it until it is ready, then give the person its links. JobDeputy doesn't use a draft for applying; showing and choosing drafts in the app is coming, and meanwhile the person can download it from get_cover_letter's link. Each connection may save up to ${AGENT_DRAFTS_PER_DAY} drafts a day, together with save_drafts' résumés and save_answers' answers (some apps fewer); past that the call answers limit_reached.`,
+        inputSchema: {
+          jobId: jobIdSchema.describe('The job, as get_tailoring_packet gives it (its jobId).'),
+          savedAt: z
+            .string()
+            .datetime()
+            .describe('The packet’s resume.savedAt: the résumé the letter was written from.'),
+          paragraphs: letterParagraphs.describe(
+            'The letter’s body, one string per paragraph: no greeting, sign-off or contact details (JobDeputy adds them).',
+          ),
+          resumeDocumentId: tailoringIdSchema
+            .optional()
+            .describe(
+              'The tailored résumé of this company the letter was written from (list_tailorings gives it), if any.',
+            ),
+        },
+        // A new letter each time (and counted): never idempotent.
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: false,
+          openWorldHint: false,
+        },
+      },
+      async (input) => {
+        const caller = callerFromEvent(apiEvent('POST /me/cover-letters', asMcp, requestId));
+        if (!caller) {
+          return answer('save_letter_draft', 'save_letter_draft', async () =>
+            problem(401, 'Unauthorized', { detail: 'Not signed in', requestId }),
+          );
+        }
+        return answer(
+          'save_letter_draft',
+          'save_letter_draft',
+          async (agent) => {
+            // Counted per grant: none without one.
+            if (!agent) {
+              return problem(409, 'Connect first', {
+                detail: 'Drafts are saved for a connected assistant only.',
+                code: 'grant-needed',
+                requestId,
+              });
+            }
+            return saveLetter(caller.userId, input, requestId, agent, granted);
+          },
+          'matches',
+        );
+      },
+    );
+  }
+  register(
+    'get_cover_letter',
+    {
+      title: 'A cover letter',
+      description:
+        'One of the person’s cover letters (save_letter_draft gives its documentId; application_packet gives the letter JobDeputy would record): its status, and when ready its text and links to download it as PDF and DOCX. A letter you drafted is marked with `draftedBy`: it is for the person to review, not a letter they chose. The links work for 5 minutes: give them to the person as they are; for fresh ones call this again and use only its `downloads`.',
+      inputSchema: {
+        documentId: tailoringIdSchema.describe(
+          'The letter’s documentId, as save_letter_draft or application_packet gives it.',
+        ),
+      },
+      annotations: readOnly,
+    },
+    ({ documentId }) =>
+      call(
+        'get_cover_letter',
+        deps.tailoring,
+        'GET /me/cover-letters/{documentId}',
+        undefined,
+        'matches',
+        { documentId },
+      ),
+  );
   // #122 (decided: keys are never typed into an assistant): the page where the person adds one,
   // offered only where there is one (a stack with no web app has none).
   if (pageUrl(deps.site, 'ai')) {
@@ -1817,7 +1919,7 @@ function defaultDeps(): McpDeps {
         }
       : {}),
     // #273: the tailoring packet, from the app's own reads (read-only).
-    tailoringPacket: (userId, companyKey, requestId, scopes, platform) =>
+    tailoringPacket: (userId, companyKey, requestId, scopes, platform, jobId) =>
       tailoringPacket(
         userId,
         companyKey,
@@ -1833,6 +1935,29 @@ function defaultDeps(): McpDeps {
         requestId,
         scopes,
         platform,
+        jobId,
+      ),
+    // #273: an assistant's cover letter, checked, then a letter the worker renders as written.
+    saveLetterDraft: (userId, input, requestId, agent, scopes) =>
+      saveLetterDraft(
+        userId,
+        input,
+        {
+          documents: documentsDeps.repo,
+          readJson: documentsDeps.readJson,
+          jobs: jobsDeps.repo,
+          profiles: profileDeps.profiles,
+          runs: tailoringDeps.runs,
+          perDay: profile.agentDraftsPerDay,
+          isBeingDeleted: tailoringDeps.isBeingDeleted,
+          audit: tailoringDeps.audit,
+          newId: tailoringDeps.newId,
+          now: tailoringDeps.now,
+          ...(SITE_URL ? { site: SITE_URL } : {}),
+        },
+        requestId,
+        agent,
+        scopes,
       ),
     // #273: an assistant's résumé draft, checked, then a version the worker renders.
     saveResumeDraft: (userId, input, requestId, agent, scopes) =>

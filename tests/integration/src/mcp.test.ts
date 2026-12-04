@@ -80,6 +80,7 @@ describe('the MCP server (#122, deployed)', () => {
     expect(names.filter((n) => n !== 'get_ai_key_link').sort()).toEqual([
       'application_packet',
       'find_jobs',
+      'get_cover_letter',
       'get_overview',
       'get_profile',
       'get_search',
@@ -92,6 +93,7 @@ describe('the MCP server (#122, deployed)', () => {
       'record_application',
       'save_answers',
       'save_drafts',
+      'save_letter_draft',
       'save_ratings',
       'save_skills',
       'set_application_stage',

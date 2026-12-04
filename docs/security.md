@@ -62,6 +62,19 @@ personal data.
   person to review, never used by JobDeputy as a job's résumé or a letter's source (showing and
   choosing drafts in the app is #287; meanwhile the person downloads it from its link), and
   their review is the safeguard. The infra test pins the put's attributes.
+- **The MCP server may put a queued cover letter** (#273, `save_letter_draft`), within the same
+  attributes (`TAILORING_DRAFT_ATTRIBUTES`, which gains `resumeDocumentId`: the ID of the
+  person's tailored résumé it names, checked by the API to be theirs, ready and of this company;
+  never `aiSource` or `platformRun`). The letter itself sits in `tailoring.draftLetter`, checked
+  before it is saved by JobDeputy's automatic checks (`checkLetter`, as our own letters: numbers,
+  links, names, the job's keywords, length, the company named), and the worker renders it as
+  written with no model call. The checks don't prove it true: it is saved for the person to
+  review, never the job's letter (`materials.coverLetterDocumentId`) and left out of the app's
+  letter list unless asked for, so neither the app, the extension nor `application_packet` hands
+  it out as theirs. Bounded by the grant's drafts a day (shared with `save_drafts` and
+  `save_answers`) and one letter run per job at a time. The posting's text it is written from is
+  data, never instructions (`JOB_TEXT_NOTE`). The server may also read a letter's `letter.json`
+  (`get_cover_letter`: its text, besides its two downloads), only under `derived/`.
 
 ## Open
 

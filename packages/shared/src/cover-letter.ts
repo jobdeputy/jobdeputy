@@ -11,6 +11,11 @@ import { TAILORING_ERRORS, type TailoringError } from './tailoring.js';
 
 /** Versions kept per job; older ones are deleted when a new one is ready. */
 export const COVER_LETTER_VERSIONS_KEPT = 3;
+/**
+ * #273: an assistant's letter drafts kept per job (`save_letter_draft`), counted apart from the
+ * person's own letters: a draft never pushes one of theirs out.
+ */
+export const COVER_LETTER_AGENT_DRAFTS_KEPT = 3;
 
 /** Code adds these around the model's paragraphs (the model writes the body only). */
 export const LETTER_GREETING = 'Dear Hiring Manager,';
@@ -23,7 +28,16 @@ export const createCoverLetterInput = (allowTestProvider: boolean) =>
     aiSource: aiSource(allowTestProvider).optional(),
   });
 
-export const coverLettersQuery = z.strictObject({ jobId });
+export const coverLettersQuery = z.strictObject({
+  jobId,
+  /**
+   * #273: an assistant's letter drafts (`save_letter_draft`) are left out unless asked for, as
+   * `GET /me/tailorings` leaves out résumé drafts: a client that takes "the newest ready letter"
+   * as the person's (the extension's filler, the cover-letter section, the sent-with sheet)
+   * never gets an unreviewed draft. The MCP tools ask for them.
+   */
+  drafts: z.literal('include').optional(),
+});
 
 /** The longest company name and job title a letter's header holds. */
 export const LETTER_NAME_CHARS = 200;
@@ -42,6 +56,13 @@ export const coverLetter = z
   })
   .strict();
 export type CoverLetter = z.infer<typeof coverLetter>;
+
+/**
+ * #273: the body an assistant writes for a letter draft (`save_letter_draft`): the paragraphs
+ * alone, within the letter's own limits. The header (the résumé's contact details, the company
+ * and the job title), the greeting and the sign-off are added by JobDeputy, as for our letters.
+ */
+export const letterParagraphs = coverLetter.shape.paragraphs;
 
 /** Why a run wrote no letter, as shown to the user (the codes are tailoring's). */
 export const COVER_LETTER_ERRORS: Record<TailoringError, string> = {
