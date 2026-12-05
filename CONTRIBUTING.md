@@ -65,7 +65,7 @@ Cloud sessions clone the repo from GitHub, so they pick up `CLAUDE.md`, `.claude
 - Use `/autofix-pr` on a PR branch to let Claude respond to CI failures and review comments.
 - Put secrets that tests need into the cloud environment's settings, never into the repo. Keep network access at **Trusted** unless a task needs more.
 - Set the cloud environment's setup script to `bash scripts/cloud-setup.sh`. It installs pnpm, the dependencies, and the AWS CLI, so sessions can run `pnpm verify`, `pnpm synth`, and AWS commands.
-- **AWS access is dev-account only.** It comes from an **AWS SigV4** network secret on the environment (Add secret → AWS SigV4), holding the access key of the IAM user `claude-cloud-dev`. The proxy signs each AWS request, so the key never enters the session. That user can work with dev resources but cannot change IAM; it has no access to the prod account. List the `us-east-1` service hosts the session needs (and `sts.amazonaws.com`) as the secret's allowed websites. The environment variables only hold placeholders and defaults:
+- **AWS access is dev-account only.** It comes from an **AWS SigV4** network secret on the environment (Add secret → AWS SigV4), holding the access key of the IAM user `claude-cloud-dev`. The proxy signs each AWS request, so the key never enters the session. That user is an administrator of the dev account, except that it cannot create IAM users, access keys or console logins, change its own policies, add identity providers, or change the organization, account or budgets; it has no access to the prod account. List the `us-east-1` service hosts the session needs (and `sts.amazonaws.com`) as the secret's allowed websites. The environment variables only hold placeholders and defaults:
 
   ```sh
   AWS_ACCESS_KEY_ID=placeholder
@@ -76,4 +76,4 @@ Cloud sessions clone the repo from GitHub, so they pick up `CLAUDE.md`, `.claude
   AWS_EC2_METADATA_DISABLED=true
   ```
 
-  Never put a real AWS key in the environment variables: anyone who uses the environment can read them. `cdk deploy` from a cloud session is not supported yet; deploy from a maintainer's machine.
+  Never put a real AWS key in the environment variables: anyone who uses the environment can read them. Whether `cdk deploy` works from a cloud session is being checked in #293; until then, deploy from a maintainer's machine.
