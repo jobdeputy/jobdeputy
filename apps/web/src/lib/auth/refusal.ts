@@ -10,5 +10,6 @@ export function refusalKind(description: string | null): AuthErrorKind | undefin
   if (refusal === 'linked' || refusal === 'unverified') return refusal;
   if (refusal === 'ambiguous') return refusal;
   if (refusal === 'needsPassword') return 'needs-password';
+  if (refusal === 'inviteOnly') return 'invite-only';
   return refusal ? 'sign-in-failed' : undefined;
 }

@@ -81,6 +81,8 @@ export type AuthErrorKind =
   | 'needs-password'
   /** #31: more than one account has this address. */
   | 'ambiguous'
+  /** #321: prod is a closed private beta, and this address isn't invited. */
+  | 'invite-only'
   | 'unknown';
 
 export class AuthError extends Error {

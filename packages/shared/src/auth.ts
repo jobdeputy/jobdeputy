@@ -231,6 +231,8 @@ export const SIGN_UP_REFUSALS = {
    * user on this attempt, so it stops here, and the web app signs in with Google again by itself.
    */
   linked: 'Your account is now linked. Please sign in again.',
+  /** #321: prod is a closed private beta: only invited addresses can create an account. */
+  inviteOnly: 'JobDeputy is in a private beta. Sign-up is by invitation only for now.',
 } as const;
 
 export type SignUpRefusal = keyof typeof SIGN_UP_REFUSALS;
