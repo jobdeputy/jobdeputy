@@ -161,6 +161,11 @@ const input: PipelineInput = {
   rollbacks,
   current: { ...(dev ? { dev } : {}), ...(prod ? { prod } : {}) },
   now: new Date().toISOString(),
+  // From the workflow (repository variables): unset when run by hand, then read from the runs.
+  ...(process.env.JD_PROD_SET_UP ? { prodSetUp: process.env.JD_PROD_SET_UP === 'true' } : {}),
+  ...(/^\d{1,3}$/.test(process.env.JD_SOAK_MINUTES ?? '')
+    ? { soakMinutes: Number(process.env.JD_SOAK_MINUTES) }
+    : {}),
 };
 const body = render(input);
 // JD_PIPELINE_DRY=1: print the body, write nothing (to try it locally).
