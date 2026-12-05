@@ -1948,7 +1948,7 @@ export const en = {
     intro:
       'What JobDeputy keeps about you, why, where, for how long, who else sees it, and how to have it deleted.',
     tabTitle: 'Privacy',
-    /** "Effective December 5, 2026". Blocks may say {email} (the support address) and {operator}. */
+    /** "Effective December 5, 2026". Blocks may say {email} (a link to the support address), {operator} and {maintainers} (a link to the contributors). */
     updated: 'Effective {date}',
     date: 'December 5, 2026',
     /**
@@ -1956,8 +1956,12 @@ export const en = {
      * the maintainer on 2026-12-05 (#304); change it only with the maintainer's approval.
      */
     operator:
-      'operated by Navaneeth Kumar Buddi, 2121 6th Ave, Seattle, WA 98121, United States, together with the project’s maintainers listed on GitHub',
+      'operated by Navaneeth Kumar Buddi, 2121 6th Ave, Seattle, WA 98121, United States, together with the project’s maintainers listed {maintainers}',
     sectionsLabel: 'Privacy policy sections',
+    contentsTitle: 'Contents',
+    /** The {maintainers} link in a block. */
+    maintainersUrl: 'https://github.com/jobdeputy/jobdeputy/graphs/contributors',
+    maintainersLabel: 'on GitHub',
     sections: [
       {
         id: 'who',
@@ -2132,7 +2136,7 @@ export const en = {
         blocks: [
           'Questions, or a request about your data: write to {email}.',
           'By post: Navaneeth Kumar Buddi, JobDeputy, 2121 6th Ave, Seattle, WA 98121, United States.',
-          'The project’s maintainers are listed at github.com/jobdeputy/jobdeputy/graphs/contributors.',
+          'The project’s maintainers are listed {maintainers}.',
         ],
       },
     ],

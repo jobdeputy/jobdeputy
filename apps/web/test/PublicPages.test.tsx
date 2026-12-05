@@ -82,11 +82,22 @@ describe('the privacy policy (#304)', () => {
   it('has every section, each reachable from the links at the top', () => {
     render(<PrivacyPage />);
     const links = within(screen.getByRole('navigation', { name: 'Privacy policy sections' }));
-    for (const section of copy.privacyPage.sections) {
-      expect(screen.getByRole('heading', { level: 2, name: section.title })).toBeTruthy();
-      expect(links.getByRole('link', { name: section.title }).getAttribute('href')).toBe(
+    copy.privacyPage.sections.forEach((section, index) => {
+      const numbered = `${index + 1}. ${section.title}`;
+      expect(screen.getByRole('heading', { level: 2, name: numbered })).toBeTruthy();
+      expect(links.getByRole('link', { name: numbered }).getAttribute('href')).toBe(
         `#privacy-${section.id}`,
       );
+    });
+  });
+
+  it('links the support address and the maintainers', () => {
+    render(<PrivacyPage />);
+    const email = screen.getAllByRole('link', { name: copy.support.email });
+    expect(email[0]?.getAttribute('href')).toBe(`mailto:${copy.support.email}`);
+    const maintainers = screen.getAllByRole('link', { name: copy.privacyPage.maintainersLabel });
+    for (const link of maintainers) {
+      expect(link.getAttribute('href')).toBe(copy.privacyPage.maintainersUrl);
     }
   });
 
