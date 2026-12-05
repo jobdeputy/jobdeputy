@@ -4,8 +4,13 @@ import { describe, expect, it } from 'vitest';
 // #305: agents get read-only access to prod, never admin or PowerUser (the maintainer's call).
 const read = (path: string) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const script = read('../bootstrap/08-agent-readonly.sh');
+interface Statement {
+  Effect: string;
+  Action: string[];
+  Resource: string;
+}
 const deny = JSON.parse(read('../bootstrap/policies/agent-readonly-deny.json')) as {
-  Statement: { Effect: string; Action: string[]; Resource: string }[];
+  Statement: Statement[];
 };
 
 describe("agents' prod access (08-agent-readonly.sh)", () => {
@@ -23,7 +28,7 @@ describe("agents' prod access (08-agent-readonly.sh)", () => {
 
   it("denies reading users' data and secrets everywhere", () => {
     expect(deny.Statement).toHaveLength(1);
-    const [statement] = deny.Statement;
+    const statement = deny.Statement[0] as Statement;
     expect(statement.Effect).toBe('Deny');
     expect(statement.Resource).toBe('*');
     for (const action of [
