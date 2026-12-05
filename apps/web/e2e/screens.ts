@@ -372,6 +372,30 @@ export const SCREENS: Screen[] = [
       await page.getByRole('alertdialog', { name: 'Let Claude apply for you?' }).waitFor();
     },
   },
+  // #249: what Claude may apply to on its own, on its card once auto-apply is unlocked.
+  {
+    name: 'auto-apply-rules',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toConsent(page);
+      await page.getByRole('button', { name: 'Allow' }).click();
+      await page.getByRole('link', { name: 'See your connected assistants' }).click();
+      const rules = page
+        .getByRole('article', { name: 'Claude' })
+        .getByRole('form', { name: 'What it may apply to' });
+      await rules.scrollIntoViewIfNeeded();
+      await rules.getByRole('button', { name: 'Save rules' }).waitFor();
+    },
+  },
+  // #249: a tailored résumé approved for auto-apply, in the job's pane.
+  {
+    name: 'resume-approved',
+    path: '/',
+    open: 'Get started free',
+    steps: toResumeApproved,
+  },
   // #164: Report a problem, its sheet open over Matches (what is sent with it, shown).
   {
     name: 'report-problem',
@@ -842,6 +866,28 @@ async function toMatchesTailored(
   // Beside the table (wide screens), the shot waits for its Score column read again too.
   const table = page.getByRole('table', { name: 'Your matches' });
   if (await table.isVisible()) await table.getByText(score).filter({ visible: true }).waitFor();
+}
+
+/**
+ * #249: Claude allowed (its auto-apply unlocked, as the fake's 10 clean applications), then the
+ * Backend job's tailored résumé approved for auto-apply in its pane.
+ */
+async function toResumeApproved(page: Page) {
+  await toMatchesTailored(page, 'Senior Backend Engineer', '86%');
+  await page.evaluate((query) => {
+    window.history.pushState(null, '', `/connect?${query}`);
+    window.dispatchEvent(new Event('jobdeputy:navigate'));
+  }, `platform=claude&scopes=profile:read,jobs:read,applications:read&acct=${FAKE_ACCOUNT_HINT}`);
+  await page.getByRole('button', { name: 'Allow' }).click();
+  await page.getByRole('link', { name: 'See your connected assistants' }).waitFor();
+  await page.evaluate(() => {
+    window.history.pushState(null, '', '/matches');
+    window.dispatchEvent(new Event('jobdeputy:navigate'));
+  });
+  await page.getByRole('button', { name: 'Senior Backend Engineer' }).first().click();
+  const section = page.getByRole('region', { name: 'Your résumé for Acme' });
+  await section.getByRole('button', { name: 'Approve for auto-apply' }).click();
+  await section.getByText('Approved for auto-apply', { exact: true }).waitFor();
 }
 
 /** #170: a "skills-gap" company's job tailored: a 4% match, its fit lowered to a stretch. */

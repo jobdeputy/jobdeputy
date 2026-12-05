@@ -1,3 +1,4 @@
+import type { AutoApplyRules } from '@jobdeputy/shared/auto-apply';
 import {
   AGENT_PLATFORMS,
   AGENT_SCOPES,
@@ -10,7 +11,7 @@ import {
 import { useQuery } from '@tanstack/react-query';
 import { type ApiClient, ApiError, useApi } from './index.ts';
 
-export type { AgentPlatform, AgentScope, GrantView };
+export type { AgentPlatform, AgentScope, AutoApplyRules, GrantView };
 export { AGENT_SCOPES };
 
 /** #238: the person's grants (`GET /me/grants`), and the hint of the account signed in. */
@@ -82,6 +83,22 @@ export function setAutoApply(api: ApiClient, grant: GrantView, on: boolean): Pro
     on,
     grantId: grant.grantId,
     version: grant.version,
+  });
+}
+
+/**
+ * #249 (decision 0028): the person's rules for an assistant's automatic applications, at the grant
+ * and version the page read. Refused with `reauthentication-required` without a recent sign-in.
+ */
+export function setAutoApplyRules(
+  api: ApiClient,
+  grant: GrantView,
+  rules: AutoApplyRules,
+): Promise<GrantView> {
+  return api.request<GrantView>('PUT', `/me/grants/${grant.platform}/auto-apply/rules`, {
+    grantId: grant.grantId,
+    version: grant.version,
+    rules,
   });
 }
 

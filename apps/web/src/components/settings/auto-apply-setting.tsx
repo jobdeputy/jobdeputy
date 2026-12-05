@@ -1,5 +1,6 @@
 import { useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
+import { AutoApplyRulesForm } from '@/components/settings/auto-apply-rules.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { ConfirmSheet } from '@/components/ui/confirm-sheet.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -172,6 +173,15 @@ export function AutoApplySetting({
         <p role="alert" className="m-0 text-sm font-[650] text-danger-ink">
           {error}
         </p>
+      )}
+      {view.eligible && view.rules && !needsSignIn && view.state !== 'locked' && (
+        <AutoApplyRulesForm
+          key={grant.version}
+          grant={grant}
+          rules={view.rules}
+          say={say}
+          onSignIn={() => setNeedsSignIn(true)}
+        />
       )}
       {view.eligible && !needsSignIn && (view.state === 'available' || view.state === 'paused') && (
         <div>

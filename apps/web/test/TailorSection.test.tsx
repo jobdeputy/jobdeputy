@@ -52,12 +52,23 @@ const PLATFORM = 'Platform Engineer, Developer Experience';
 async function setUp({
   crawlMs = 0,
   wrap,
+  autoApplyStreak,
 }: {
   crawlMs?: number;
   wrap?: (api: ApiClient) => ApiClient;
+  /** #249: a Claude grant with this clean streak (10 unlocks auto-apply). */
+  autoApplyStreak?: number;
 } = {}) {
   const clock = { now: Date.parse('2026-11-25T15:00:00Z') };
-  const fake = createFakeApi({ delay: 0, crawlMs, now: () => clock.now });
+  const fake = createFakeApi({
+    delay: 0,
+    crawlMs,
+    now: () => clock.now,
+    ...(autoApplyStreak !== undefined ? { autoApplyStreak } : {}),
+  });
+  if (autoApplyStreak !== undefined) {
+    await fake.request('POST', '/me/grants', { platform: 'claude', scopes: ['jobs:read'] });
+  }
   await fake.request('POST', '/me/crawls', { url: 'https://boards.greenhouse.io/acme' });
   clock.now += 10 * crawlMs;
   const api = wrap ? wrap(fake) : fake;
@@ -1127,5 +1138,46 @@ describe('Re-tailor from ⋯, said (#121 slice 3, review round 3)', () => {
     ).toBeTruthy();
     await act(() => vi.advanceTimersByTimeAsync(1000));
     expect(statuses()).not.toContain('is ready');
+  });
+
+  describe('approving the résumé for auto-apply (#249)', () => {
+    it('is not offered until an assistant’s auto-apply is unlocked', async () => {
+      await setUp({ autoApplyStreak: 3 });
+      const section = await openSection(BACKEND);
+      fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+      await section.findByRole('button', { name: MORE });
+      expect(section.queryByRole('button', { name: 'Approve for auto-apply' })).toBeNull();
+    });
+
+    it('approves the ready version, says so, and takes it back', async () => {
+      const { fake } = await setUp({ autoApplyStreak: 10 });
+      const section = await openSection(BACKEND);
+      fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+      fireEvent.click(await section.findByRole('button', { name: 'Approve for auto-apply' }));
+      expect(await section.findByText('Approved for auto-apply')).toBeTruthy();
+      // Said in a status line (read out, not shown).
+      expect(section.getByText('Approved for auto-apply.').getAttribute('role')).toBe('status');
+      const listed = await fake.request<{ tailorings: { approvedAt?: string }[] }>(
+        'GET',
+        '/me/tailorings?companyKey=greenhouse:acme',
+      );
+      expect(listed.tailorings[0]?.approvedAt).toBeTruthy();
+      fireEvent.click(section.getByRole('button', { name: 'Remove approval' }));
+      expect(await section.findByRole('button', { name: 'Approve for auto-apply' })).toBeTruthy();
+      expect(section.queryByText('Approved for auto-apply')).toBeNull();
+    });
+
+    it('says when the approval didn’t save', async () => {
+      await setUp({
+        autoApplyStreak: 10,
+        wrap: answering('PUT', '/me/tailorings/', () => {
+          throw new ApiError('server', { status: 500 });
+        }),
+      });
+      const section = await openSection(BACKEND);
+      fireEvent.click(section.getByRole('button', { name: 'Tailor résumé' }));
+      fireEvent.click(await section.findByRole('button', { name: 'Approve for auto-apply' }));
+      expect(await section.findByText('That didn’t save. Try again.')).toBeTruthy();
+    });
   });
 });
