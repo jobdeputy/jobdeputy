@@ -1952,11 +1952,10 @@ export const en = {
     updated: 'Effective {date}',
     date: 'December 5, 2026',
     /**
-     * Who runs JobDeputy, as the law names it (a person or a company, and its postal address). Set by
+     * Who runs JobDeputy, as the law names it. No postal address: email is the only contact (the maintainer's call, 2026-12-05). Set by
      * the maintainer on 2026-12-05 (#304); change it only with the maintainer's approval.
      */
-    operator:
-      'operated by Navaneeth Kumar Buddi, 2121 6th Ave, Seattle, WA 98121, United States, together with the project’s maintainers listed {maintainers}',
+    operator: 'run by its open-source maintainers, led by Navaneeth Kumar Buddi',
     sectionsLabel: 'Privacy policy sections',
     /** The fold under a section's first paragraph, as on Starlink's policy. */
     readMore: 'Read more',
@@ -1968,7 +1967,7 @@ export const en = {
         id: 'who',
         title: 'Who are we?',
         blocks: [
-          'JobDeputy ({operator}) runs app.jobdeputy.com, its assistant connector and its browser extension, and decides how your data is used. Write to us at {email}.',
+          'JobDeputy, {operator}, runs app.jobdeputy.com, its assistant connector and its browser extension, and decides how your data is used. Write to us at {email}.',
           'JobDeputy is a personal, open-source project, built so anyone can use it. It makes no money: there is nothing to buy, no ads, and we don’t ask for funding or donations. If that changes, we will update this policy first.',
         ],
       },
@@ -2136,7 +2135,6 @@ export const en = {
         title: 'How can you contact us?',
         blocks: [
           'Questions, or a request about your data: write to {email}.',
-          'By post: Navaneeth Kumar Buddi, JobDeputy, 2121 6th Ave, Seattle, WA 98121, United States.',
           'The project’s maintainers are listed {maintainers}.',
         ],
       },
