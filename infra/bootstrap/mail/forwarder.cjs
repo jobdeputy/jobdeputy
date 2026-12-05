@@ -35,6 +35,18 @@ function shouldForward(receipt, sender, addresses) {
   return receipt.recipients.map((r) => r.toLowerCase()).find((r) => addresses.includes(r));
 }
 
+// One send per inbox: a bad one never blocks the rest. Failures log the inbox's index, never
+// its address; throws only if all failed.
+async function sendEach(inboxes, send) {
+  const r = await Promise.allSettled(inboxes.map((to) => send(to)));
+  for (const [i, x] of r.entries()) {
+    if (x.status === 'rejected') console.error(JSON.stringify({ inbox: i, error: x.reason?.name }));
+  }
+  const sent = r.filter((x) => x.status === 'fulfilled').length;
+  if (!sent) throw new Error(`no inbox accepted the message (${r.length} tried)`);
+  return sent;
+}
+
 exports.handler = async (event) => {
   const { S3Client, GetObjectCommand } = require('@aws-sdk/client-s3');
   const { SESClient, SendRawEmailCommand } = require('@aws-sdk/client-ses');
@@ -54,14 +66,15 @@ exports.handler = async (event) => {
     .map((s) => s.trim())
     .filter(Boolean);
   const { message } = rewrite(raw, address);
-  await new SESClient({}).send(
-    new SendRawEmailCommand({
-      Source: address,
-      Destinations: inboxes,
-      RawMessage: { Data: Buffer.from(message, 'latin1') },
-    }),
+  const ses = new SESClient({});
+  const data = Buffer.from(message, 'latin1');
+  const sent = await sendEach(inboxes, (to) =>
+    ses.send(
+      new SendRawEmailCommand({ Source: address, Destinations: [to], RawMessage: { Data: data } }),
+    ),
   );
-  console.log(JSON.stringify({ forwarded: mail.messageId, to: address }));
+  console.log(JSON.stringify({ forwarded: mail.messageId, to: address, sent }));
 };
 exports.rewrite = rewrite;
 exports.shouldForward = shouldForward;
+exports.sendEach = sendEach;

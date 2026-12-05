@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 // @ts-expect-error: a plain .mjs script (08-mail.sh runs it with node), no type declarations
 import { smtpPassword } from '../bootstrap/mail/smtp-password.mjs';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
@@ -20,6 +20,7 @@ const forwarder = require(join(MAIL, 'forwarder.cjs')) as {
     sender: string,
     addresses: string[],
   ) => string | undefined;
+  sendEach: (inboxes: string[], send: (to: string) => Promise<unknown>) => Promise<number>;
 };
 const ADDRESSES = ['alert@jobdeputy.com', 'support@jobdeputy.com'];
 
@@ -117,6 +118,45 @@ describe('forwarder: shouldForward', () => {
     expect(forwarder.shouldForward({ recipients: ['x@jobdeputy.com'] }, 'a@b.c', ADDRESSES)).toBe(
       undefined,
     );
+  });
+});
+
+describe('forwarder: sendEach', () => {
+  const INBOXES = ['one@example.org', 'two@example.org'];
+  const failing = (bad: string[]) => async (to: string) => {
+    if (bad.includes(to)) throw Object.assign(new Error('rejected'), { name: 'MessageRejected' });
+  };
+
+  it('sends to each inbox in its own call', async () => {
+    const calls: string[] = [];
+    const sent = await forwarder.sendEach(INBOXES, async (to) => {
+      calls.push(to);
+    });
+    expect(sent).toBe(2);
+    expect(calls).toEqual(INBOXES);
+  });
+
+  it('still delivers to the others when one inbox is refused, logging its index only', async () => {
+    const errors: string[] = [];
+    const spy = vi.spyOn(console, 'error').mockImplementation((line: string) => errors.push(line));
+    try {
+      expect(await forwarder.sendEach(INBOXES, failing(['one@example.org']))).toBe(1);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(errors).toEqual([JSON.stringify({ inbox: 0, error: 'MessageRejected' })]);
+    expect(errors.join('')).not.toContain('@');
+  });
+
+  it('fails the invocation only when every inbox refused', async () => {
+    const spy = vi.spyOn(console, 'error').mockImplementation(() => {});
+    try {
+      await expect(forwarder.sendEach(INBOXES, failing(INBOXES))).rejects.toThrow(
+        'no inbox accepted the message (2 tried)',
+      );
+    } finally {
+      spy.mockRestore();
+    }
   });
 });
 

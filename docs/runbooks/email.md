@@ -43,7 +43,7 @@ Run from the repository root, on an up-to-date `main`.
 
    It deploys the `jobdeputy-mail` stack, sets the DNS records (MX, three DKIM CNAMEs, `bounce.jobdeputy.com` MX and SPF, DMARC when missing), and makes its rule set active. It stops without changing anything if jobdeputy.com already has another MX (re-run with `REPLACE_MX=1` only if mail for the whole domain should move to SES), or if another SES rule set is active.
 
-3. **Click the verification links.** While SES is in the sandbox, it delivers only to verified addresses, so each inbox gets a mail from Amazon Web Services: open it and click the link. Re-run step 2's command without `FORWARD_TO` (`infra/bootstrap/08-mail.sh`) to see which are still waiting.
+3. **Click the verification links.** While SES is in the sandbox, it delivers only to verified addresses, so each inbox gets a mail from Amazon Web Services: open it and click the link. Re-run step 2's command without `FORWARD_TO` (`infra/bootstrap/08-mail.sh`) to see which are still waiting. Each inbox gets its own copy, so one that hasn't clicked yet doesn't stop the others.
 
 4. **Wait for DKIM** (usually under an hour). The script prints its status at the end. `SUCCESS` means mail from jobdeputy.com is signed.
 
@@ -83,7 +83,7 @@ SNS sends a subscription confirmation to alert@: it arrives in the inboxes; clic
 | The inboxes | `FORWARD_TO=… infra/bootstrap/08-mail.sh`. In the sandbox, a new inbox gets a verification link to click. The forwarder reads the list for every message, so it applies to the next one. |
 | Rotate the SMTP credentials | `CREATE_SMTP_KEY=1 infra/bootstrap/08-mail.sh`, update the password in Gmail's *Send mail as* (*edit info*), send a test reply, then delete the old key: `aws iam list-access-keys --user-name jobdeputy-ses-smtp --profile jobdeputy-mgmt` and `aws iam delete-access-key --user-name jobdeputy-ses-smtp --access-key-id <old id> --profile jobdeputy-mgmt`. Rotate once a year, and at once if the Gmail account may be compromised. |
 | Tighten DMARC | Once a few weeks of replies pass DKIM, change `_dmarc.jobdeputy.com` to `p=quarantine` in Route 53 by hand. The script never overwrites an existing DMARC record. |
-| A message didn't arrive | The forwarder's log group `/aws/lambda/jobdeputy-mail-forwarder` (30 days) names each message as `forwarded` or `skipped` (spam, a virus, or a loop), never its contents. The message itself is in the stack's bucket under `incoming/` for 7 days. |
+| A message didn't arrive | The forwarder's log group `/aws/lambda/jobdeputy-mail-forwarder` (30 days) names each message as `forwarded` (with how many inboxes took it) or `skipped` (spam, a virus, or a loop), never its contents. An inbox that refused it is logged by its position in `FORWARD_TO` (`inbox: 0` is the first), never its address. The message itself is in the stack's bucket under `incoming/` for 7 days. |
 | Remove it all | `aws ses set-active-receipt-rule-set --profile jobdeputy-mgmt --region us-east-1` (no name: none active), delete the `jobdeputy-mail` stack, then remove the MX, DKIM, `bounce` and `_dmarc` records from jobdeputy.com. |
 
 ## Cost
