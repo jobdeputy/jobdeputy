@@ -2,6 +2,7 @@ import { platformModelArn } from '@jobdeputy/shared';
 import { CfnOutput, Duration, Stack, type StackProps } from 'aws-cdk-lib';
 import { CfnOIDCProvider, FederatedPrincipal, PolicyStatement, Role } from 'aws-cdk-lib/aws-iam';
 import type { Construct } from 'constructs';
+import { monitorParameterPrefix } from './constructs/auth.js';
 
 export interface CicdStackProps extends StackProps {
   /** GitHub OIDC subject prefix for the repository; see config/github.ts. */
@@ -28,6 +29,13 @@ export interface CicdStackProps extends StackProps {
    * platform model, with `bedrock:InvokeModel` on that one model in this Region only.
    */
   readonly modelChecks?: boolean;
+  /**
+   * #305: the integration tests after a deploy (dev only): throwaway Cognito users, the nightly
+   * failure email, and the queue tests. Without it (prod) the role keeps only what Release prod's
+   * checks use: the stack's outputs, the monitor's sign-in and password, and the stack's alarms.
+   * A prod role that could create, reset or delete users could bypass `DELETE /me`.
+   */
+  readonly integrationTests?: boolean;
 }
 
 /** T08b: invoke the pinned platform model (decision 0010), nothing else in Bedrock. */
@@ -97,17 +105,28 @@ export class CicdStack extends Stack {
         resources: [`arn:aws:cloudformation:${this.region}:${this.account}:stack/${tested}/*`],
       }),
     );
-    // Integration tests sign in as throwaway users (T05). Pool IDs are generated
-    // at deploy time, so they cannot be named; this account holds only dev pools.
-    role.addToPolicy(testUserStatement(this.region, this.account));
-    role.addToPolicy(malwarePlanStatusStatement(this.region, this.account));
-    // The nightly integration run emails the alert list if it fails (T13).
-    role.addToPolicy(
-      new PolicyStatement({
-        actions: ['sns:Publish'],
-        resources: [`arn:aws:sns:${this.region}:${this.account}:${tested}-alarms`],
-      }),
-    );
+    if (props.integrationTests) {
+      // Integration tests sign in as throwaway users (T05). Pool IDs are generated
+      // at deploy time, so they cannot be named; this account holds only dev pools.
+      role.addToPolicy(testUserStatement(this.region, this.account));
+      role.addToPolicy(malwarePlanStatusStatement(this.region, this.account));
+      // The nightly integration run emails the alert list if it fails (T13).
+      role.addToPolicy(
+        new PolicyStatement({
+          actions: ['sns:Publish'],
+          resources: [`arn:aws:sns:${this.region}:${this.account}:${tested}-alarms`],
+        }),
+      );
+    } else {
+      // #250 (decision 0029): the monitor check signs in as the monitor, through its admin
+      // client. The pool's ID is made at deploy time; this account holds the one prod pool.
+      role.addToPolicy(
+        new PolicyStatement({
+          actions: ['cognito-idp:AdminInitiateAuth'],
+          resources: [`arn:aws:cognito-idp:${this.region}:${this.account}:userpool/*`],
+        }),
+      );
+    }
     // #169 (decision 0030): the release gate and the watch after a deploy read the stack's own
     // alarms (CloudFormation names them `<stack>-<logicalId>-<suffix>`). Read only; our stacks
     // have no composite alarms, which would need `*`.
@@ -117,21 +136,33 @@ export class CicdStack extends Stack {
         resources: [`arn:aws:cloudwatch:${this.region}:${this.account}:alarm:${tested}-*`],
       }),
     );
-    // Duplicate-delivery test: send to the stack's work queues.
+    // #250 (decision 0029), #305: the monitor checks after a deploy read the monitor's password,
+    // and nothing else in SSM. Prod never skips them, so its first deploy needs this.
     role.addToPolicy(
       new PolicyStatement({
-        actions: ['sqs:SendMessage'],
-        resources: [sqsArn(`${tested}-*`)],
+        actions: ['ssm:GetParameter'],
+        resources: [
+          `arn:aws:ssm:${this.region}:${this.account}:parameter${monitorParameterPrefix(tested)}*`,
+        ],
       }),
     );
-    // Dead-letter test: read, then delete the one test message found, so the
-    // "dead-letter queue not empty" alarm does not email everyone after each deploy.
-    role.addToPolicy(
-      new PolicyStatement({
-        actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'],
-        resources: [sqsArn(`${tested}-*-dlq`)],
-      }),
-    );
+    if (props.integrationTests) {
+      // Duplicate-delivery test: send to the stack's work queues.
+      role.addToPolicy(
+        new PolicyStatement({
+          actions: ['sqs:SendMessage'],
+          resources: [sqsArn(`${tested}-*`)],
+        }),
+      );
+      // Dead-letter test: read, then delete the one test message found, so the
+      // "dead-letter queue not empty" alarm does not email everyone after each deploy.
+      role.addToPolicy(
+        new PolicyStatement({
+          actions: ['sqs:ReceiveMessage', 'sqs:DeleteMessage'],
+          resources: [sqsArn(`${tested}-*-dlq`)],
+        }),
+      );
+    }
 
     if (props.testDataWrites)
       role.addToPolicy(testDataStatement(this.region, this.account, tested));

@@ -37,8 +37,8 @@ It refuses a run that holds no good build of this repository. Then it deploys th
 
 ## Maintainer steps (once)
 
-1. **Dev's alarm read:** `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` redeploys dev's CI/CD stack (`cloudwatch:DescribeAlarms` on its own alarms). Then remove `skip-on-access-denied: '1'` from Deploy dev and Rollback, and the dev skip from Release prod's gate.
-2. **Prod (#305):** after prod's account exists, `06-stage-ci.sh prod` sets:
+1. **Dev's alarm and monitor reads:** `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` redeploys dev's CI/CD stack (`cloudwatch:DescribeAlarms` on its own alarms; #305: `ssm:GetParameter` on its monitor's password). Then remove `skip-on-access-denied: '1'` from Deploy dev and Rollback, and the dev skip from Release prod's gate.
+2. **Prod (#305):** the whole order is in [prod-launch.md](prod-launch.md). Its `06-stage-ci.sh prod` sets:
    - the prod environment's approval (you);
    - `JD_ACCOUNT_PROD_IAD`, which switches prod's synth and release on;
    - `JD_ALERT_EMAIL_PROD`.

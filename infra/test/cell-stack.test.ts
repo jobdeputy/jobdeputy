@@ -216,15 +216,29 @@ describe('Cognito (T05)', () => {
       CallbackURLs: [`${LOCAL_WEB_ORIGIN}${WEB_SIGN_IN_CALLBACK_PATH}`],
       LogoutURLs: [`${LOCAL_WEB_ORIGIN}/`],
     });
-    // Prod has no site yet: no managed login for the web client, and never localhost.
+    // #305: prod's site, app.jobdeputy.com, and only it: never localhost.
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
     prod.hasResourceProperties('AWS::Cognito::UserPoolClient', {
       ClientName: 'web',
-      AllowedOAuthFlowsUserPoolClient: false,
+      AllowedOAuthFlowsUserPoolClient: true,
+      CallbackURLs: [`https://app.jobdeputy.com${WEB_SIGN_IN_CALLBACK_PATH}`],
+      LogoutURLs: ['https://app.jobdeputy.com/'],
     });
-    expect(JSON.stringify(prod.toJSON())).not.toContain('localhost');
+    // Only the native MCP apps' clients return to this computer (#243, #246: RFC 8252 loopback);
+    // never the web client, nor anything else in the template (CORS origins, logout URLs).
+    const clients = prod.findResources('AWS::Cognito::UserPoolClient');
+    const local = Object.values(clients)
+      .filter((c) => JSON.stringify(c.Properties.CallbackURLs ?? []).includes('localhost'))
+      .map((c) => c.Properties.ClientName)
+      .sort();
+    expect(local).toEqual(['claude-code', 'mcp-generic']);
+    const rest = { ...prod.toJSON().Resources };
+    for (const [id, c] of Object.entries(clients)) {
+      if (['claude-code', 'mcp-generic'].includes(c.Properties.ClientName)) delete rest[id];
+    }
+    expect(JSON.stringify(rest)).not.toContain('localhost');
   });
 
   it('lets the extension client only sign in through managed login with a code, back to the extension (#54)', () => {
@@ -1137,16 +1151,26 @@ describe('HTTP API (T04)', () => {
     ).toEqual(['jobdeputy-dev-iad-idempotency', 'jobdeputy-dev-iad-ping-jobs']);
   });
 
-  it('has no route without a token in prod (no test site)', () => {
+  it('has no route without a token in prod but the MCP server’s (no test site)', () => {
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
     const routes = Object.values(prod.findResources('AWS::ApiGatewayV2::Route'));
     expect(routes.length).toBeGreaterThan(0);
-    for (const route of routes) {
-      expect(route.Properties.RouteKey).not.toContain('test-site');
-      expect(route.Properties.AuthorizationType).toBe('JWT');
-    }
+    for (const route of routes) expect(route.Properties.RouteKey).not.toContain('test-site');
+    // #305: prod has a site, so the MCP server (#122), which checks its own tokens
+    // (docs/security.md), and nothing else.
+    expect(
+      routes
+        .filter((route) => route.Properties.AuthorizationType !== 'JWT')
+        .map((route) => route.Properties.RouteKey)
+        .sort(),
+    ).toEqual([
+      'DELETE /mcp',
+      'GET /.well-known/oauth-protected-resource/mcp',
+      'GET /mcp',
+      'POST /mcp',
+    ]);
     expect(JSON.stringify(prod.toJSON())).not.toContain('test-site.ts');
   });
 

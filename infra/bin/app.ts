@@ -40,13 +40,16 @@ if (app.node.tryGetContext('cicd') === 'true' || app.node.tryGetContext('cicd') 
     subjectPrefix: GITHUB_OIDC_SUBJECT_PREFIX,
     githubEnvironment: stage,
     testedStackName: `jobdeputy-${stage}-iad`,
-    // PR integration runs, seeding test data, and model checks exist only in dev (T11, T07c, T08b).
+    // PR integration runs, seeding test data, model checks and the integration tests' rights exist
+    // only in dev (T11, T07c, T08b, #305).
     ...(stage === 'dev'
       ? {
           prEnvironment: 'pr',
           prStackPrefix: 'jobdeputy-dev-pr',
           testDataWrites: true,
           modelChecks: true,
+          // #305: prod's role keeps only what its post-deploy checks use.
+          integrationTests: true,
         }
       : {}),
   });

@@ -70,7 +70,7 @@ The dev deploy role (`jobdeputy-github-deploy`) already has what signing in need
 - `cloudformation:DescribeStacks` on the tested stack.
 - `cognito-idp:AdminInitiateAuth` on `userpool/*` (`TEST_USER_ACTIONS`).
 
-It lacks reading the password. Until that is granted, the Deploy dev step skips with a notice (`JD_MONITOR_SKIP_ON_ACCESS_DENIED=1`) instead of failing. The statement to add, in `CicdStack`'s constructor beside the other post-deploy test statements (so prod's role gets it too):
+It lacks reading the password. Until that is granted, the Deploy dev step skips with a notice (`JD_MONITOR_SKIP_ON_ACCESS_DENIED=1`) instead of failing. **#305 added this statement to `CicdStack`** (prod never skips, so its first deploy needs it); the maintainer's part is now only re-running `06-stage-ci.sh dev`, then removing the skip. The statement:
 
 ```ts
 // #250 (decision 0029): the monitor checks read the monitor's password, and nothing else in SSM.
@@ -99,7 +99,7 @@ Then:
 
 No `kms:Decrypt` is needed: the AWS managed key `aws/ssm` lets the account's principals decrypt through SSM.
 
-For prod (#169), the same statement reaches prod's role through the same code. That role also needs `cognito-idp:AdminInitiateAuth` on the prod pool, and today has it on `userpool/*` through `TEST_USER_ACTIONS`. When #169 narrows that, keep `AdminInitiateAuth` on the prod pool for the monitor.
+For prod (#169), the same statement reaches prod's role through the same code. #305 narrowed prod's role: it keeps `cognito-idp:AdminInitiateAuth` on its pool for the monitor, and drops the rest of `TEST_USER_ACTIONS`.
 
 ## Consequences
 

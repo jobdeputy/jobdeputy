@@ -28,7 +28,10 @@ describe('Region cells (decision 0004)', () => {
     const stacks = Object.fromEntries(
       app.synth().stacks.map((s) => [s.stackName, s.environment.region]),
     );
+    // #305: the web app at app.jobdeputy.com and its zone, in us-east-1 as dev's (0011).
     expect(stacks).toEqual({
+      'jobdeputy-prod-web-dns': 'us-east-1',
+      'jobdeputy-prod-web': 'us-east-1',
       'jobdeputy-prod-iad': 'us-east-1',
       'jobdeputy-prod-iad-keys': 'us-east-1',
       'jobdeputy-prod-bom': 'ap-south-1',
@@ -170,6 +173,7 @@ describe('CI/CD deploy role', () => {
       subjectPrefix: 'repo:jobdeputy@334723288/jobdeputy@1457183993',
       githubEnvironment: 'dev',
       testedStackName: 'jobdeputy-dev-iad',
+      integrationTests: true,
     });
     const t = Template.fromStack(stack);
     t.hasResourceProperties('AWS::IAM::Role', {
@@ -228,6 +232,12 @@ describe('CI/CD deploy role', () => {
             Resource: 'arn:aws:cloudwatch:us-east-1:111111111111:alarm:jobdeputy-dev-iad-*',
           },
           {
+            Action: 'ssm:GetParameter',
+            Effect: 'Allow',
+            Resource:
+              'arn:aws:ssm:us-east-1:111111111111:parameter/jobdeputy/jobdeputy-dev-iad/monitor/*',
+          },
+          {
             Action: 'sqs:SendMessage',
             Effect: 'Allow',
             Resource: 'arn:aws:sqs:us-east-1:111111111111:jobdeputy-dev-iad-*',
@@ -241,5 +251,41 @@ describe('CI/CD deploy role', () => {
       },
     });
     expect(checkGuards(app)).toEqual([]);
+  });
+
+  it('gives prod’s role only what its checks after a deploy use (#305)', async () => {
+    const { Template } = await import('aws-cdk-lib/assertions');
+    const { CicdStack } = await import('../lib/cicd-stack.js');
+    const stack = new CicdStack(new App(), 'cicd', {
+      env: { region: 'us-east-1', account: '222222222222' },
+      subjectPrefix: 'repo:jobdeputy@334723288/jobdeputy@1457183993',
+      githubEnvironment: 'prod',
+      testedStackName: 'jobdeputy-prod-iad',
+    });
+    const actions = Object.values(Template.fromStack(stack).findResources('AWS::IAM::Policy'))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .flatMap((s: { Action: string | string[] }) => [s.Action].flat());
+    // No throwaway users, password resets or deletes: a real pool's people go only through
+    // DELETE /me. No test messages to its queues, no nightly email.
+    for (const forbidden of [
+      'cognito-idp:AdminCreateUser',
+      'cognito-idp:AdminSetUserPassword',
+      'cognito-idp:AdminDeleteUser',
+      'cognito-idp:AdminAddUserToGroup',
+      'sqs:SendMessage',
+      'sqs:ReceiveMessage',
+      'sqs:DeleteMessage',
+      'sns:Publish',
+    ]) {
+      expect(actions).not.toContain(forbidden);
+    }
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        'cloudformation:DescribeStacks',
+        'cognito-idp:AdminInitiateAuth',
+        'cloudwatch:DescribeAlarms',
+        'ssm:GetParameter',
+      ]),
+    );
   });
 });
