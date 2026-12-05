@@ -24,6 +24,13 @@ export interface Job {
   steps?: Step[];
 }
 
+/** A review of a run's waiting deployment (GitHub's `/actions/runs/{id}/approvals`). */
+export interface Approval {
+  state: 'approved' | 'rejected' | string;
+  user: { login: string; html_url?: string; avatar_url?: string } | null;
+  environments: { name: string }[];
+}
+
 export interface Run {
   id: number;
   run_number: number;
@@ -35,6 +42,8 @@ export interface Run {
   created_at: string;
   updated_at: string;
   jobs: Job[];
+  /** Release prod's reviews of its prod deployment, once read: who approved or rejected it. */
+  approvals?: Approval[];
 }
 
 export interface Commit {

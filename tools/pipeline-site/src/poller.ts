@@ -7,12 +7,14 @@
  * localStorage across visits.
  */
 import {
+  type Approval,
   type Artifact,
   type Commit,
   focusCommit,
   type Job,
   type KnownRun,
   liveRelease,
+  NAMES,
   type Release,
   type Run,
   runsFor,
@@ -55,6 +57,7 @@ export const WORKFLOWS: Record<Workflow, { file: string; name: string; perPage: 
 export type Need =
   | { kind: 'runs'; workflow: Workflow }
   | { kind: 'jobs'; runId: number }
+  | { kind: 'approvals'; runId: number }
   | { kind: 'commits' }
   | { kind: 'live'; stage: 'dev' | 'prod' };
 
@@ -81,6 +84,8 @@ export class Poller {
   };
   /** Jobs per run, with the run's updated_at they were read at. */
   private jobs = new Map<number, { updatedAt: string; jobs: Job[] }>();
+  /** Who reviewed a Release prod run's deployment: read once, after the review (it never changes). */
+  private approvals = new Map<number, Approval[]>();
   /** Runs that were in progress when what's live was last read: when one ends, read it again. */
   private liveWatch = new Set<number>();
   private liveStale = false;
@@ -120,6 +125,10 @@ export class Poller {
     return `/repos/${this.repo}/actions/runs/${runId}/jobs?per_page=30`;
   }
 
+  private approvalsPath(runId: number): string {
+    return `/repos/${this.repo}/actions/runs/${runId}/approvals`;
+  }
+
   private livePath(stage: 'dev' | 'prod'): string {
     return `/repos/${this.repo}/actions/artifacts?name=released-${stage}&per_page=30`;
   }
@@ -129,7 +138,7 @@ export class Poller {
       this.jobs.get(r.id)?.jobs ??
       this.client.peek<{ jobs: Job[] }>(this.jobsPath(r.id))?.jobs ??
       [];
-    return {
+    const run: Run = {
       id: r.id,
       run_number: r.run_number,
       head_sha: r.head_sha,
@@ -141,6 +150,19 @@ export class Poller {
       updated_at: r.updated_at,
       jobs,
     };
+    const approvals =
+      this.approvals.get(r.id) ?? this.client.peek<Approval[]>(this.approvalsPath(r.id));
+    if (approvals) run.approvals = approvals;
+    return run;
+  }
+
+  /** A Release prod run whose prod job was reviewed (it ran, or ended unskipped), not yet read. */
+  private reviewUnread(run: Run): boolean {
+    if (run.approvals || this.approvals.has(run.id)) return false;
+    const job = run.jobs.find((j) => j.name === NAMES.prodJob);
+    if (!job || job.status === 'waiting' || job.status === 'queued') return false;
+    const ran = (job.steps ?? []).some((s) => s.status !== 'queued' && s.status !== 'pending');
+    return ran || (job.status === 'completed' && job.conclusion !== 'skipped');
   }
 
   snapshot(): Snapshot {
@@ -192,7 +214,7 @@ export class Poller {
 
   /** Every list the page needs has been read once on this visit. */
   ready(): boolean {
-    return this.needs().every((n) => n.kind === 'jobs');
+    return this.needs().every((n) => n.kind === 'jobs' || n.kind === 'approvals');
   }
 
   /** Everything worth asking for now, most useful first. */
@@ -213,6 +235,9 @@ export class Poller {
         ? had.updatedAt !== run.updated_at
         : run.jobs.length === 0 || run.jobs.some((j) => j.status !== 'completed');
       if (run.status !== 'completed' || stale) out.push({ kind: 'jobs', runId: run.id });
+      if (snap.prodRuns.some((r) => r.id === run.id) && this.reviewUnread(run)) {
+        out.push({ kind: 'approvals', runId: run.id });
+      }
     }
     const shas = new Set(snap.commits.map((c) => c.sha));
     // A new merge: the newest dev run's commit isn't in our list yet.
@@ -259,6 +284,11 @@ export class Poller {
         const { data, changed } = await this.client.get<{ jobs: Job[] }>(this.jobsPath(need.runId));
         this.jobs.set(need.runId, { updatedAt: run?.updated_at ?? '', jobs: data.jobs });
         return changed;
+      }
+      case 'approvals': {
+        const { data } = await this.client.get<Approval[]>(this.approvalsPath(need.runId));
+        this.approvals.set(need.runId, data);
+        return true;
       }
       case 'commits': {
         const { data, changed } = await this.client.get<ApiCommit[]>(this.commitsPath());

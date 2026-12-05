@@ -157,11 +157,31 @@ function progress(a: Action, now: number): string {
   return '<div class="bar indeterminate" aria-hidden="true"><span></span></div>';
 }
 
+/** The reviewer: their GitHub picture and "approved by @login", linking their profile. */
+function byLine(a: Action): string {
+  if (!a.by || !a.note) return '';
+  const picture = safeUrl(a.by.avatar);
+  const img = picture
+    ? `<img class="avatar" src="${esc(`${picture}${picture.includes('?') ? '&' : '?'}s=40`)}" alt="" width="20" height="20">`
+    : '';
+  const handle = `@${a.by.login}`;
+  const profile = safeUrl(a.by.url);
+  const who = profile
+    ? `<a href="${esc(profile)}" target="_blank" rel="noopener">${esc(handle)}</a>`
+    : esc(handle);
+  return `<small class="by">${img}${esc(a.note.replace(handle, '').trimEnd())} ${who}</small>`;
+}
+
 function actionItem(a: Action, now: number, stageNote?: string): string {
   const open = link(a.url, `Open ${a.name} in GitHub`, '<span aria-hidden="true">↗</span>', 'open');
+  const note = a.by
+    ? byLine(a)
+    : a.note && a.note !== stageNote
+      ? `<small>${esc(a.note)}</small>`
+      : '';
   return `<li class="action l-${a.look}">
     ${icon(a.look)}
-    <span class="a-name">${esc(a.name)}<span class="sr-only">: ${WORDS[a.look]}</span>${a.note && a.note !== stageNote ? `<small>${esc(a.note)}</small>` : ''}</span>
+    <span class="a-name">${esc(a.name)}<span class="sr-only">: ${WORDS[a.look]}</span>${note}</span>
     ${timeOf(a, now)}${open}
     ${progress(a, now)}
   </li>`;
