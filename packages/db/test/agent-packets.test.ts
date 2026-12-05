@@ -6,6 +6,7 @@ import type {
 import { describe, expect, it, vi } from 'vitest';
 import {
   AgentDayLimitError,
+  AutoApplyCapError,
   agentCountSk,
   appliedPacketEvidence,
   appliedVersions,
@@ -158,6 +159,31 @@ describe('issueAgentPacket (#273)', () => {
     await expect(issueAgentPacket(c, TABLES, input())).rejects.toBeInstanceOf(GrantGuardError);
   });
 
+  it('an automatic packet (#249) puts its reservation and slot after the audit, guard still last', async () => {
+    const reserve: [
+      NonNullable<TransactWriteCommand['input']['TransactItems']>[number],
+      NonNullable<TransactWriteCommand['input']['TransactItems']>[number],
+    ] = [
+      { Put: { TableName: 'usage', Item: { sk: 'RES' } } },
+      { Update: { TableName: 'usage', Key: { sk: 'DAY' }, UpdateExpression: 'ADD #r :n' } },
+    ];
+    const { c, send } = client();
+    await issueAgentPacket(c, TABLES, input({ reserve }));
+    const all = items(send);
+    expect(all).toHaveLength(6);
+    expect(all[3]).toBe(reserve[0]);
+    expect(all[4]).toBe(reserve[1]);
+    expect(all[5]).toBe(guard);
+
+    // The slot's condition failed: the day's cap, as its own error.
+    const full = client(
+      cancelled('None', 'None', 'None', 'None', 'ConditionalCheckFailed', 'None'),
+    );
+    await expect(issueAgentPacket(full.c, TABLES, input({ reserve }))).rejects.toBeInstanceOf(
+      AutoApplyCapError,
+    );
+  });
+
   it('counts packets on their own item', () => {
     expect(agentCountSk('G1', 'packets', AT)).toBe('GRANT#G1#PACKETS#2026-12-03');
   });
@@ -227,6 +253,12 @@ describe('the packet read back and copied onto the job (#273, record_application
       recordedGrantId: 'G2',
       recordedPlatform: 'claude-code',
     });
+  });
+
+  it('an automatic application (#249) is recorded as auto, with its autoApplyId', () => {
+    expect(appliedPacketEvidence(packet, recorded, { recording, autoApplyId: 'A1' })).toMatchObject(
+      { confirmedBy: 'auto', autoApplyId: 'A1' },
+    );
   });
 
   it('keeps the answer versions at record time beside the packet’s own', () => {

@@ -167,3 +167,6 @@ export const TAILORING_DRAFT_ATTRIBUTES = [
   // résumés the assistant wrote it from, as a requested letter names its source.
   'resumeDocumentId',
 ] as const;
+
+/** #249 (0028): `PUT /me/tailorings/{documentId}/approval`: approved for automatic applications. */
+export const tailoringApprovalInput = z.strictObject({ approved: z.boolean() });

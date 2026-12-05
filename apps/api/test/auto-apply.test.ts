@@ -5,6 +5,7 @@ import { autoApplyStageItem } from '../src/auto-apply.js';
 
 const AT = new Date('2026-12-04T10:10:00.000Z');
 const ITEM = { Put: { TableName: 'Usage', Item: {} } };
+const COMMIT = { Update: { TableName: 'Usage', Key: {}, UpdateExpression: 'SET x = :x' } };
 
 const packet = (over: Partial<AppliedPacket> = {}): AppliedPacket => ({
   packetId: 'P1',
@@ -47,6 +48,7 @@ function repoOf(progress: AutoApplyProgress = { streak: [] }, personReset?: Pers
         return next ? ITEM : undefined;
       },
     ),
+    commitItem: vi.fn((_userId: string, _grantId: string, _id: string, _at: Date) => COMMIT),
   };
   return { repo, written };
 }
@@ -150,6 +152,32 @@ describe('a stage change moves the streak (#248)', () => {
     });
     expect(await sideOther?.(job({ appliedPacket: packet() }), job(), AT)).toBeUndefined();
     expect(await sideOther?.(job(), job(), AT)).toBeUndefined();
+  });
+
+  it('an automatic record (#249) commits its reservation and leaves the streak as it is', async () => {
+    const { repo } = repoOf();
+    const side = record(repo, {
+      packet: packet({ confirmedBy: 'auto', autoApplyId: 'A1' }),
+    });
+    expect(await side?.(job(), job({ status: 'applied', appliedResumeId: 'R1' }), AT)).toBe(COMMIT);
+    expect(repo.commitItem).toHaveBeenCalledWith('u1', 'G1', 'A1', AT);
+    expect(repo.changeItem).not.toHaveBeenCalled();
+  });
+
+  it('undoing an automatic application pauses auto-apply (#249)', async () => {
+    const { repo, written } = repoOf({ streak: [] });
+    const side = autoApplyStageItem({
+      repo,
+      change: { stage: 'new', from: 'applied' },
+      client: 'web',
+      minGapSeconds: async () => 300,
+    });
+    await side?.(
+      job({ status: 'applied', appliedPacket: packet({ confirmedBy: 'auto', autoApplyId: 'A1' }) }),
+      job(),
+      AT,
+    );
+    expect(written[0]).toMatchObject({ pausedReason: 'auto_undone', pausedAt: AT.toISOString() });
   });
 
   it('later stages move nothing', () => {

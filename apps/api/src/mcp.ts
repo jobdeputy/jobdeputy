@@ -4,10 +4,13 @@ import {
   type AgentReadKind,
   type AppliedPacket,
   type AuditWrite,
+  AutoApplyRepository,
   appliedPacketEvidence,
   type CallCount,
+  CompanyApplicationsRepository,
   countAgentCall,
   documentClient,
+  type Grant,
   GrantRepository,
   getAgentPacket,
   isGuardFailure,
@@ -42,6 +45,12 @@ import {
   tailoringsQuery,
 } from '@jobdeputy/shared';
 import { groupsFromClaim, PREMIUM_GROUP } from '@jobdeputy/shared/auth';
+import {
+  AUTO_APPLY_DAILY_CAP,
+  AUTO_SUBMIT_SITES,
+  type AutoApplyPauseReason,
+  autoApplyEligible,
+} from '@jobdeputy/shared/auto-apply';
 import type { CrawlWork } from '@jobdeputy/shared/crawl-work';
 import {
   AGENT_DRAFTS_PER_DAY,
@@ -79,7 +88,7 @@ import type {
 } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { z } from 'zod';
-import { applicationPacket } from './application-packet.js';
+import { type AutoMode, applicationPacket } from './application-packet.js';
 import {
   type AgentWrite,
   type AuthorizeCaller,
@@ -89,6 +98,7 @@ import {
   type Decision,
   UNAVAILABLE_RETRY_SECONDS,
 } from './authorize.js';
+import { autoApplyPauseAudit } from './auto-apply.js';
 import * as crawls from './crawls.js';
 import * as documents from './documents.js';
 import { concurrentUpdateProblem } from './errors.js';
@@ -260,7 +270,18 @@ export interface McpDeps {
     requestId: string,
     agent: AgentWrite,
     scopes: ReadonlySet<string>,
+    /** #249: an automatic packet (0028's checks and a reservation). */
+    auto?: AutoMode,
   ) => Promise<HttpResponse>;
+  /**
+   * #249 (0028): an automatic application's reservation (record_application and
+   * report_auto_apply_failure), and the pauses an agent call causes, each with its audit entry.
+   */
+  autoApply?: {
+    reservation: AutoApplyRepository['reservation'];
+    release: AutoApplyRepository['release'];
+    pause: (agent: AgentWrite, userId: string, reason: AutoApplyPauseReason) => Promise<void>;
+  };
   /**
    * #273: what an assistant needs to tailor the résumé for a company itself
    * (`tailoringPacket`, read-only): the jobs, the default résumé's structured copy, the
@@ -549,6 +570,18 @@ export function limitSeconds(
   return undefined;
 }
 
+/** #249: an automatic packet's refusal (`confirm_required`, a 409), as the tool error it is. */
+function confirmRequired(res: HttpResponse): McpToolError | undefined {
+  if (res.statusCode !== 409) return undefined;
+  try {
+    const body = JSON.parse(res.body) as { code?: unknown; reasons?: unknown };
+    if (body.code !== 'confirm_required' || !Array.isArray(body.reasons)) return undefined;
+    return { code: 'confirm_required', reasons: body.reasons.map(String) };
+  } catch {
+    return undefined;
+  }
+}
+
 /** The app's problem code in a route's body (`{ code }`), or `limit` when it has none. */
 function problemCode(body: string | undefined): string {
   try {
@@ -631,6 +664,8 @@ function toolsFor(
   let agent: AgentWrite | undefined;
   /** Its scopes: get_overview reads only the parts they cover. */
   let granted: ReadonlySet<string> | undefined;
+  /** #249: the grant itself (its auto-apply setting), for an automatic packet. */
+  let grantSeen: Grant | undefined;
   /** The action of the tool running now, for a write guard that fails mid-call. */
   let action: GrantAction | undefined;
 
@@ -668,6 +703,7 @@ function toolsFor(
           }
           agent = decision.grant ? agentWrite(deps.grants.table, decision.grant) : undefined;
           granted = decision.grant?.scopes;
+          grantSeen = decision.grant;
           const kind = 'scope' in needs ? READ_KINDS[needs.scope ?? ''] : undefined;
           if (kind && decision.grant && deps.grants.noteRead) {
             const grant = decision.grant;
@@ -781,6 +817,7 @@ function toolsFor(
         }
         agent = again.grant ? agentWrite(deps.grants.table, again.grant) : undefined;
         granted = again.grant?.scopes;
+        grantSeen = again.grant;
         res = await attempt(agent);
       }
       if (res === undefined) {
@@ -820,9 +857,13 @@ function toolsFor(
           : undefined;
       if (limited) outcome = 'limited';
       else if (res.statusCode === 429) logger.warn('A 429 with no time to try again', { tool });
+      // #249: an automatic packet that failed a check: its reasons, as structured content too.
+      const confirm = confirmRequired(res);
+      if (confirm) outcome = 'confirm_required';
+      const structured = limited ?? confirm;
       return {
         isError: true,
-        ...(limited ? { structuredContent: { error: limited } } : {}),
+        ...(structured ? { structuredContent: { error: structured } } : {}),
         content: [
           { type: 'text', text: res.body },
           ...(retryAfter
@@ -1257,7 +1298,7 @@ function toolsFor(
     {
       title: 'Record an application',
       description:
-        'Records that the person applied to one of their new jobs, once they say they submitted it themselves (JobDeputy never submits). It moves the job from new to applied, recording the tailored résumé and cover letter it has; JobDeputy’s limit of applications per company applies. Pass the packetId application_packet gave for this job, if there was one: it is kept with the application. A job already applied is left as it is (nothing changed); a job at any other stage is refused, as is a packetId that isn’t this job’s.',
+        'Records that the person applied to one of their new jobs, once they say they submitted it themselves (JobDeputy never submits). It moves the job from new to applied, recording the tailored résumé and cover letter it has; JobDeputy’s limit of applications per company applies. Pass the packetId application_packet gave for this job, if there was one: it is kept with the application. An application you submitted under auto-apply also passes the autoApplyId its automatic packet gave, within the hour: it is recorded as automatic (late, it is still recorded, and auto-apply pauses). A job already applied is left as it is (nothing changed); a job at any other stage is refused, as is a packetId that isn’t this job’s, and an autoApplyId that isn’t this job’s, packet’s and connection’s (which also pauses auto-apply).',
       inputSchema: {
         jobId: jobIdSchema,
         packetId: z
@@ -1265,6 +1306,13 @@ function toolsFor(
           .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'Not a packet ID')
           .optional()
           .describe('The packetId application_packet gave for this job.'),
+        autoApplyId: z
+          .string()
+          .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'Not an autoApplyId')
+          .optional()
+          .describe(
+            'The autoApplyId an automatic packet (application_packet with mode auto) gave for this job, with its packetId.',
+          ),
       },
       // Idempotent: the same record again finds the job applied, and changes nothing.
       annotations: {
@@ -1274,7 +1322,7 @@ function toolsFor(
         openWorldHint: false,
       },
     },
-    async ({ jobId, packetId }) => {
+    async ({ jobId, packetId, autoApplyId }) => {
       const refuseWith = (status: number, title: string, detail: string, code?: string) =>
         answer('record_application', 'record_application', async () =>
           problem(status, title, { detail, ...(code ? { code } : {}), requestId }),
@@ -1282,6 +1330,14 @@ function toolsFor(
       // Exactly the tokens the routes take (a person and a username), as route() would check.
       const caller = callerFromEvent(apiEvent('PUT /me/jobs/{jobId}/stage', asMcp, requestId));
       if (!caller) return refuseWith(401, 'Unauthorized', 'Not signed in');
+      if (autoApplyId && !packetId) {
+        return refuseWith(
+          400,
+          'Packet needed',
+          'An automatic application is recorded with its packetId and autoApplyId together.',
+          'packet-needed',
+        );
+      }
       const applied = { stage: 'applied', from: 'new' } as const;
       /** A job past new: already applied is not an error (nothing changed); any other, 409. */
       const notNew = (job: { status?: string; [key: string]: unknown }) =>
@@ -1325,6 +1381,7 @@ function toolsFor(
             });
           }
           let evidence: AppliedPacket | undefined;
+          let lateAuto = false;
           if (packetId) {
             if (!deps.readPacket) throw new Error('record_application: no packet store');
             // The caller's own packet (their userId, never the input's), issued for this job.
@@ -1344,14 +1401,51 @@ function toolsFor(
               throw new Error('record_application: no answer versions');
             }
             const now = hadAnswers ? await deps.answerVersions?.(caller.userId) : undefined;
+            // #249: an automatic application's reservation: this job's, packet's and grant's,
+            // not used or failed. Any other is refused and pauses auto-apply.
+            let late = false;
+            if (autoApplyId) {
+              if (!deps.autoApply) throw new Error('record_application: no auto-apply store');
+              const r = await deps.autoApply.reservation(caller.userId, agent.grantId, autoApplyId);
+              if (
+                !r ||
+                r.jobId !== jobId ||
+                r.packetId !== packetId ||
+                r.grantId !== agent.grantId ||
+                (r.state !== 'reserved' && r.state !== 'expired')
+              ) {
+                if (autoApplyEligible(agent.platform)) {
+                  await deps.autoApply.pause(agent, caller.userId, 'auto_mismatch');
+                }
+                return problem(409, 'Not this application', {
+                  detail:
+                    'This autoApplyId isn’t one given for this job and packet to you, or it was already used. Nothing was recorded, and auto-apply is paused: tell the person.',
+                  code: 'auto-apply-mismatch',
+                  requestId,
+                });
+              }
+              late = r.state === 'expired' || r.expiresAt <= new Date(deps.now()).toISOString();
+            }
             evidence = appliedPacketEvidence(packet, new Date(deps.now()), {
               recording: { grantId: agent.grantId, platform: agent.platform },
               ...(now ? { answersNow: now } : {}),
+              ...(autoApplyId ? { autoApplyId } : {}),
             });
+            if (late) lateAuto = true;
           }
           const res = await (evidence
             ? deps.setStage(caller.userId, jobId, applied, requestId, agent, evidence)
             : deps.setStage(caller.userId, jobId, applied, requestId, agent));
+          // #249: a late automatic record is recorded, then auto-apply pauses (0028).
+          if (lateAuto && res.statusCode === 200 && deps.autoApply) {
+            await deps.autoApply.pause(agent, caller.userId, 'late_record');
+            const body = JSON.parse(res.body) as Record<string, unknown>;
+            return json(200, {
+              ...body,
+              autoApplyPaused:
+                'Recorded, but after its hour: auto-apply is paused until the person turns it on again. Tell them.',
+            });
+          }
           if (res.statusCode !== 409) return res;
           const found = JSON.parse(res.body) as { code?: string; job?: { status?: string } };
           if (found.code !== 'stage-changed' || !found.job) return res;
@@ -1367,8 +1461,23 @@ function toolsFor(
       'application_packet',
       {
         title: 'Get an application packet',
-        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. The résumé and letter need the person's permission to see their documents, and the answers to see their profile: a part left out is named in missingScopes. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits). Once they say they submitted it, call record_application with the jobId and this packetId. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached.`,
-        inputSchema: { jobId: jobIdSchema },
+        description: `Everything to help the person apply to one of their jobs that is still new (from list_matches): the job and where to apply, the tailored résumé and cover letter JobDeputy will record with the application (either may be missing; when ready, with links to download them as PDF and DOCX that work for 5 minutes), the person's everyday application answers, and their saved answers to application questions. The résumé and letter need the person's permission to see their documents, and the answers to see their profile: a part left out is named in missingScopes. Help them fill in the form; they review it and click Submit themselves (JobDeputy never submits). Once they say they submitted it, call record_application with the jobId and this packetId. A job no longer new is refused. Each call issues a new packet; each connection may get up to ${AGENT_PACKETS_PER_DAY} a day (some apps fewer), past that the call answers limit_reached. Only if the person turned on auto-apply for you in JobDeputy: mode auto, with every question the form asks in \`questions\`, asks to submit it yourself without asking them. JobDeputy checks it against their rules (your rating of the job, its ATS match, the roles, companies and places they allow, a saved answer for each question, a site that allows automatic submits, a résumé they approved, the company cooldown, and at most ${AUTO_APPLY_DAILY_CAP} a day). If every check passes, the packet carries an autoApplyId: submit, then call record_application with it within the hour, or report_auto_apply_failure if submitting fails. If one fails, the call answers confirm_required with the reasons, and nothing is issued: ask the person, and use the manual mode.`,
+        inputSchema: {
+          jobId: jobIdSchema,
+          mode: z
+            .enum(['manual', 'auto'])
+            .optional()
+            .describe(
+              'manual (the default): the person submits. auto: you submit under auto-apply, if every check passes.',
+            ),
+          questions: z
+            .array(z.string().trim().min(1).max(QUESTION_MAX))
+            .max(100)
+            .optional()
+            .describe(
+              'Auto mode: every question the application form asks beyond the everyday answers, as the form words it.',
+            ),
+        },
         // Not idempotent: each call issues a packet, counted toward the day and audited.
         annotations: {
           readOnlyHint: false,
@@ -1377,7 +1486,7 @@ function toolsFor(
           openWorldHint: false,
         },
       },
-      async ({ jobId }) => {
+      async ({ jobId, mode, questions }) => {
         const caller = callerFromEvent(apiEvent('GET /me/jobs/{jobId}', asMcp, requestId));
         if (!caller) {
           return answer('application_packet', 'application_packet', async () =>
@@ -1397,9 +1506,87 @@ function toolsFor(
               });
             }
             // Read now: a grant checked again after a failed guard brings its own scopes.
-            return issuePacket(caller.userId, jobId, requestId, agent, granted ?? new Set());
+            const grant = grantSeen;
+            // #249: automatic only for a grant read this call (its setting, at its version: the
+            // write's guard fails if it changed since).
+            if (mode === 'auto' && !grant) {
+              return problem(409, 'Ask the person', {
+                detail: 'Auto-apply isn’t on for this connection.',
+                code: 'confirm_required',
+                reasons: ['not_on'],
+                requestId,
+              });
+            }
+            return mode === 'auto' && grant
+              ? issuePacket(caller.userId, jobId, requestId, agent, granted ?? new Set(), {
+                  questions: questions ?? [],
+                  grant,
+                })
+              : issuePacket(caller.userId, jobId, requestId, agent, granted ?? new Set());
           },
           'matches',
+        );
+      },
+    );
+  }
+  // #249 (0028): an automatic application that couldn't be submitted: its slot is given back
+  // and auto-apply pauses until the person turns it on again.
+  if (deps.autoApply) {
+    const store = deps.autoApply;
+    register(
+      'report_auto_apply_failure',
+      {
+        title: 'Report an automatic application that failed',
+        description:
+          'Tells JobDeputy that an application you were submitting under auto-apply (an automatic packet’s autoApplyId) could not be submitted: the form failed, a question had no saved answer, the site refused it, or anything else. Its slot of the day is given back and auto-apply pauses until the person turns it on again in JobDeputy; tell them. Nothing about the job changes. An autoApplyId already recorded, already reported, or not yours is refused.',
+        inputSchema: {
+          autoApplyId: z
+            .string()
+            .regex(/^[0-9A-HJKMNP-TV-Z]{26}$/, 'Not an autoApplyId')
+            .describe('The autoApplyId the automatic packet gave.'),
+        },
+        annotations: {
+          readOnlyHint: false,
+          destructiveHint: false,
+          idempotentHint: true,
+          openWorldHint: false,
+        },
+      },
+      async ({ autoApplyId }) => {
+        const caller = callerFromEvent(apiEvent('PUT /me/jobs/{jobId}/stage', asMcp, requestId));
+        return answer(
+          'report_auto_apply_failure',
+          'report_auto_apply_failure',
+          async (agent) => {
+            if (!caller)
+              return problem(401, 'Unauthorized', { detail: 'Not signed in', requestId });
+            if (!agent) {
+              return problem(409, 'Connect first', {
+                detail: 'Only a connected assistant has automatic applications.',
+                code: 'grant-needed',
+                requestId,
+              });
+            }
+            const r = await store.reservation(caller.userId, agent.grantId, autoApplyId);
+            if (!r || r.state !== 'reserved') {
+              return problem(409, 'Not an open application', {
+                detail:
+                  'No automatic application with this autoApplyId is waiting for you: it was recorded, reported, ran out its hour, or isn’t yours.',
+                code: 'auto-apply-not-open',
+                requestId,
+              });
+            }
+            await store.release(r, 'failed');
+            await store.pause(agent, caller.userId, 'agent_failure');
+            return json(200, {
+              autoApplyId,
+              jobId: r.jobId,
+              reported: true,
+              autoApplyPaused:
+                'Auto-apply is paused until the person turns it on again in JobDeputy. Tell them what went wrong.',
+            });
+          },
+          'applications',
         );
       },
     );
@@ -1917,6 +2104,7 @@ function defaultDeps(): McpDeps {
             requestId: string,
             agent: AgentWrite,
             scopes: ReadonlySet<string>,
+            auto?: AutoMode,
           ) =>
             // The app's own reads (the jobs, tailoring and profile APIs' repositories).
             applicationPacket(
@@ -1935,11 +2123,41 @@ function defaultDeps(): McpDeps {
                 ...(SITE_URL ? { site: SITE_URL } : {}),
                 newId: ulid,
                 now: () => new Date(),
+                // #249: automatic packets' own reads and reservations.
+                auto: {
+                  autoApply: new AutoApplyRepository(documentClient(), USAGE_TABLE_NAME),
+                  companyApplied: new CompanyApplicationsRepository(
+                    documentClient(),
+                    USAGE_TABLE_NAME,
+                  ),
+                  cooldown: async () => {
+                    const limits = await jobsDeps.limits();
+                    return { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
+                  },
+                  sites: AUTO_SUBMIT_SITES,
+                  pauseAudit: (a, reason) =>
+                    autoApplyPauseAudit(AUDIT_TABLE_NAME, a, reason, ulid()),
+                },
               },
               requestId,
               agent,
               scopes,
+              auto,
             ),
+          autoApply: (() => {
+            const repo = new AutoApplyRepository(documentClient(), USAGE_TABLE_NAME);
+            return {
+              reservation: repo.reservation.bind(repo),
+              release: repo.release.bind(repo),
+              pause: (agent: AgentWrite, userId: string, reason: AutoApplyPauseReason) =>
+                repo.pause(
+                  userId,
+                  { grantId: agent.grantId, platform: agent.platform },
+                  reason,
+                  autoApplyPauseAudit(AUDIT_TABLE_NAME, agent, reason, ulid()),
+                ),
+            };
+          })(),
         }
       : {}),
     // #273: the tailoring packet, from the app's own reads (read-only).

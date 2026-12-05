@@ -390,3 +390,215 @@ describe('applicationPacket (#273)', () => {
     ).toBe('An assistant prepared an application packet for Acme');
   });
 });
+
+describe('applicationPacket in auto mode (#249, decision 0028)', () => {
+  const SITE = 'boards.greenhouse.io';
+  const grant = (over: Record<string, unknown> = {}) =>
+    ({
+      userId: 'u1',
+      platform: 'claude',
+      grantId: 'G1',
+      version: 4,
+      autoApply: {
+        state: 'on',
+        enabledAt: '2026-12-01T00:00:00.000Z',
+        changedAt: '2026-12-01T00:00:00.000Z',
+      },
+      ...over,
+    }) as never;
+  const ready = job({
+    agentRating: { score: 92, reasons: [], platform: 'claude', ratedAt: 'r' },
+    match: {
+      resumeDocumentId: 'R1',
+      score: 86,
+      base: 60,
+      missing: [],
+      version: 1,
+      scoredAt: 's',
+    },
+  });
+  const RESERVE = [
+    { Put: { TableName: 'usage', Item: { sk: 'RES' } } },
+    { Update: { TableName: 'usage', Key: {}, UpdateExpression: 'ADD #r :n' } },
+  ] as const;
+
+  function autoDeps(over: Partial<PacketDeps> = {}, auto: Record<string, unknown> = {}) {
+    let n = 0;
+    const autoApply = {
+      read: vi.fn(async () => ({})),
+      sweepExpired: vi.fn(async () => 0),
+      usedToday: vi.fn(async () => 0),
+      reserveItems: vi.fn((input: { autoApplyId: string; dailyCap: number }) => ({
+        items: [...RESERVE] as never,
+        reservation: {
+          autoApplyId: input.autoApplyId,
+          expiresAt: '2026-12-03T11:00:00.000Z',
+        } as never,
+      })),
+    };
+    const companyApplied = { get: vi.fn(async () => ({ applied: {}, version: 0 })) };
+    const made = deps({
+      jobs: { get: vi.fn(async () => ready) },
+      versions: {
+        get: vi.fn(async (_u: string, id: string) =>
+          id === 'R1'
+            ? version('R1', 'resume', { approvedAt: '2026-12-02T00:00:00.000Z' })
+            : id === 'L1'
+              ? version('L1', 'cover_letter')
+              : undefined,
+        ),
+      },
+      newId: vi.fn(() => (n++ === 0 ? 'P1' : 'A1')),
+      auto: {
+        autoApply,
+        companyApplied,
+        cooldown: async () => ({ limit: 3, days: 30 }),
+        sites: [SITE],
+        pauseAudit: vi.fn(() => ({ table: 'Audit', entry: {} }) as never),
+        ...auto,
+      },
+      ...over,
+    });
+    return { ...made, autoApply, companyApplied };
+  }
+
+  const ask = (d: PacketDeps, scopes = ALL, g = grant(), questionsAsked = ['Why us?']) =>
+    applicationPacket('u1', JOB, d, 'req-1', agent, scopes, {
+      questions: questionsAsked,
+      grant: g,
+    });
+
+  it('passes every check: one transaction issues the packet and reserves a slot', async () => {
+    const { d, issue, autoApply } = autoDeps();
+    const res = await ask(d);
+    expect(res.statusCode).toBe(200);
+    const body = JSON.parse(res.body);
+    expect(body).toMatchObject({
+      packetId: 'P1',
+      autoApplyId: 'A1',
+      expiresAt: '2026-12-03T11:00:00.000Z',
+    });
+    expect(body.instructions).toContain('submit this application');
+    expect(body.instructions).toContain('report_auto_apply_failure');
+    expect(autoApply.sweepExpired).toHaveBeenCalledWith(
+      'u1',
+      { grantId: 'G1', platform: 'claude' },
+      '2026-12-01T00:00:00.000Z',
+      expect.anything(),
+    );
+    expect(autoApply.reserveItems).toHaveBeenCalledWith(
+      expect.objectContaining({ jobId: JOB, packetId: 'P1', autoApplyId: 'A1', dailyCap: 5 }),
+    );
+    expect(issue.mock.calls[0]?.[0].reserve).toEqual([...RESERVE]);
+  });
+
+  it('a failed check answers confirm_required with every reason, issuing nothing', async () => {
+    const { d, issue } = autoDeps({
+      jobs: {
+        get: vi.fn(async () =>
+          job({ applyUrl: 'https://elsewhere.example/apply', jobUrl: 'https://elsewhere.example' }),
+        ),
+      },
+    });
+    const res = await ask(d, ALL, grant(), ['What is your favourite colour?']);
+    expect(res.statusCode).toBe(409);
+    const body = JSON.parse(res.body);
+    expect(body.code).toBe('confirm_required');
+    expect(body.reasons).toEqual([
+      'score_low',
+      'ats_low',
+      'question_unanswered',
+      'site_not_supported',
+    ]);
+    expect(issue).not.toHaveBeenCalled();
+
+    // A résumé the person hasn't approved (or not ready) fails too.
+    const unapproved = autoDeps({
+      versions: { get: vi.fn(async () => version('R1', 'resume')) },
+    });
+    expect(JSON.parse((await ask(unapproved.d)).body).reasons).toEqual(['resume_not_approved']);
+  });
+
+  it('only while on, with all three scopes, for an eligible assistant', async () => {
+    const off = autoDeps();
+    const paused = await ask(off.d, ALL, grant({ autoApply: undefined }));
+    expect(JSON.parse(paused.body).reasons).toEqual(['not_on']);
+    const narrow = await ask(autoDeps().d, new Set(['applications:write']));
+    expect(JSON.parse(narrow.body).reasons).toContain('scopes_missing');
+    const local = await applicationPacket(
+      'u1',
+      JOB,
+      autoDeps().d,
+      'r',
+      { ...agent, platform: 'claude-code' },
+      ALL,
+      { questions: [], grant: grant({ platform: 'claude-code' }) },
+    );
+    expect(JSON.parse(local.body).reasons).toEqual(['not_on']);
+  });
+
+  it('a reservation that ran out since turning on reads as paused', async () => {
+    const { d, autoApply } = autoDeps();
+    autoApply.read.mockResolvedValueOnce({ expiredAt: '2026-12-02T00:00:00.000Z' } as never);
+    expect(JSON.parse((await ask(d)).body).reasons).toEqual(['not_on']);
+  });
+
+  it('the company cooldown and the day’s cap refuse it', async () => {
+    const { d, companyApplied, autoApply } = autoDeps();
+    companyApplied.get.mockResolvedValueOnce({
+      applied: {
+        a: '2026-12-01T00:00:00.000Z',
+        b: '2026-12-02T00:00:00.000Z',
+        c: AT.toISOString(),
+      },
+      version: 3,
+    });
+    autoApply.usedToday.mockResolvedValueOnce(5);
+    expect(JSON.parse((await ask(d)).body).reasons).toEqual(['cooling_down', 'daily_cap']);
+  });
+
+  it('the person’s lower cap applies; a slot taken meanwhile is the cap too', async () => {
+    const { d, autoApply } = autoDeps();
+    autoApply.usedToday.mockResolvedValueOnce(2);
+    const capped = grant({
+      autoApply: {
+        state: 'on',
+        enabledAt: '2026-12-01T00:00:00.000Z',
+        changedAt: '2026-12-01T00:00:00.000Z',
+        rules: { minScore: 85, dailyCap: 2, roles: [], companies: [], locations: [] },
+      },
+    });
+    expect(JSON.parse((await ask(d, ALL, capped)).body).reasons).toEqual(['daily_cap']);
+
+    const { AutoApplyCapError } = await import('@jobdeputy/db');
+    const race = autoDeps({
+      issue: vi.fn(async () => {
+        throw new AutoApplyCapError('cap');
+      }),
+    });
+    const res = await ask(race.d);
+    expect(res.statusCode).toBe(409);
+    expect(JSON.parse(res.body).reasons).toEqual(['daily_cap']);
+  });
+
+  it('an ATS match of another résumé than the one applying doesn’t count', async () => {
+    const { d } = autoDeps({
+      jobs: {
+        get: vi.fn(async () => ({
+          ...ready,
+          match: { ...(ready.match as NonNullable<Job['match']>), resumeDocumentId: 'R0' },
+        })),
+      },
+    });
+    expect(JSON.parse((await ask(d)).body).reasons).toEqual(['ats_low']);
+  });
+
+  it('a manual packet is unchanged: no checks, no reservation', async () => {
+    const { d, issue, autoApply } = autoDeps();
+    const res = await applicationPacket('u1', JOB, d, 'req-1', agent, ALL);
+    expect(JSON.parse(res.body).autoApplyId).toBeUndefined();
+    expect(JSON.parse(res.body).instructions).toBe(PACKET_INSTRUCTIONS);
+    expect(autoApply.sweepExpired).not.toHaveBeenCalled();
+    expect(issue.mock.calls[0]?.[0].reserve).toBeUndefined();
+  });
+});

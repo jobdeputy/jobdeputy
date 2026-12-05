@@ -74,6 +74,12 @@ export interface GeneratedDocument {
   aiRun?: PlatformRun;
   /** #160, `kind: answers` only: deleted (DynamoDB TTL) a month after it was asked for. */
   ttl?: number;
+  /**
+   * #249 (0028): when the person marked this ready tailored résumé approved for automatic
+   * applications (`PUT /me/tailorings/{documentId}/approval`); removed when they take it back.
+   * An edit makes a new version, which starts without it.
+   */
+  approvedAt?: string;
   /** The PDF (the default download); set when ready. */
   s3Key?: string;
   sizeBytes?: number;
@@ -485,6 +491,54 @@ export class TailoringRepository {
     const item = res.Item as GeneratedDocument | undefined;
     // #125: one being pruned is gone already (its files may be).
     return item?.origin === 'generated' && item.pruningAt === undefined ? item : undefined;
+  }
+
+  /**
+   * #249: the person marks a ready tailored résumé approved for automatic applications, or takes
+   * the mark back, with its audit entry. Only their own (not an assistant's draft they haven't
+   * chosen) and not being pruned. Returns false when it isn't one (nothing changed).
+   */
+  async setApproval(
+    userId: string,
+    documentId: string,
+    approved: boolean,
+    audit: AuditWrite,
+  ): Promise<boolean> {
+    const at = this.now();
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.tables.documents,
+              Key: { userId, documentId },
+              UpdateExpression: approved
+                ? 'SET approvedAt = :now, updatedAt = :now'
+                : 'SET updatedAt = :now REMOVE approvedAt',
+              ConditionExpression:
+                '#origin = :generated AND #kind = :resume AND #status = :ready AND attribute_not_exists(pruningAt) AND (attribute_not_exists(tailoring.#agent) OR attribute_exists(tailoring.#agent.usedAt))',
+              ExpressionAttributeNames: {
+                '#origin': 'origin',
+                '#kind': 'kind',
+                '#status': 'status',
+                '#agent': 'agent',
+              },
+              ExpressionAttributeValues: {
+                ':now': at.toISOString(),
+                ':generated': 'generated',
+                ':resume': 'resume',
+                ':ready': 'ready',
+              },
+            },
+          },
+          auditPut(audit, userId, at),
+        ],
+      });
+      return true;
+    } catch (error) {
+      if (cancelledAt(error, 0)) return false;
+      throw error;
+    }
   }
 
   /** The résumé versions for one company (or every company), newest first. */

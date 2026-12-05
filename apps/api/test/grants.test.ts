@@ -6,7 +6,7 @@ import {
   GrantChangedError,
   GrantExistsError,
 } from '@jobdeputy/db';
-import type { StreakEntry } from '@jobdeputy/shared/auto-apply';
+import { DEFAULT_AUTO_APPLY_RULES, type StreakEntry } from '@jobdeputy/shared/auto-apply';
 import { WEB_SCOPE } from '@jobdeputy/shared/extension';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
@@ -155,11 +155,13 @@ describe('GET /me/grants (#238)', () => {
         needed: 10,
         waitingForDays: false,
         applications: [],
+        // #249: the person's rules (the defaults until saved).
+        rules: DEFAULT_AUTO_APPLY_RULES,
       },
     });
-    // Only the live, eligible grant's progress is read.
+    // Only the live, eligible grant's progress is read (#249: with its reservations).
     expect(d.autoApply.read).toHaveBeenCalledTimes(1);
-    expect(d.autoApply.read).toHaveBeenCalledWith('user-a', 'G1');
+    expect(d.autoApply.read).toHaveBeenCalledWith('user-a', 'G1', { reservations: true });
   });
 
   it('a grant’s expiry is the first day authorize() reads it as expired', () => {
@@ -599,5 +601,138 @@ describe('PUT /me/grants/{platform}/auto-apply (#248, decision 0028)', () => {
       expect.not.objectContaining({ pauseAutoApply: expect.anything() }),
       expect.anything(),
     );
+  });
+});
+
+describe('PUT /me/grants/{platform}/auto-apply/rules (#249, decision 0028)', () => {
+  const claims = (ago = 60) => ({
+    sub: 'user-a',
+    username: 'u-a',
+    scope: `openid ${WEB_SCOPE}`,
+    auth_time: String(NOW.getTime() / 1000 - ago),
+  });
+  const rules = {
+    minScore: 90,
+    dailyCap: 3,
+    roles: ['Platform Engineer'],
+    companies: [],
+    locations: ['Remote'],
+  };
+  const put = (b: unknown, platform = 'claude', ago = 60) =>
+    event(
+      'PUT /me/grants/{platform}/auto-apply/rules',
+      { pathParameters: { platform }, body: JSON.stringify(b) },
+      claims(ago),
+    );
+  function stored(over: Partial<Grant> = {}) {
+    const current = { value: grant(over) };
+    const d = deps({
+      get: vi.fn(async () => current.value),
+      setAutoApply: vi.fn(
+        async (_u: string, _p: string, change: { setting: Grant['autoApply'] }) => {
+          current.value = {
+            ...current.value,
+            version: current.value.version + 1,
+            ...(change.setting ? { autoApply: change.setting } : {}),
+          };
+        },
+      ),
+    });
+    return d;
+  }
+
+  it('saves the rules at the version seen, keeping the state, and answers with them', async () => {
+    const on = {
+      state: 'on' as const,
+      enabledAt: '2026-12-02T00:00:00.000Z',
+      changedAt: '2026-12-02T00:00:00.000Z',
+    };
+    const d = stored({ autoApply: on });
+    const res = await route(put({ grantId: 'G1', version: 1, rules }), d);
+    expect(res.statusCode).toBe(200);
+    expect(body(res).autoApply.rules).toEqual(rules);
+    expect(d.repo.setAutoApply).toHaveBeenCalledWith(
+      'user-a',
+      'claude',
+      expect.objectContaining({
+        expectedVersion: 1,
+        setting: expect.objectContaining({ state: 'on', enabledAt: on.enabledAt, rules }),
+      }),
+      expect.objectContaining({
+        entry: expect.objectContaining({ name: 'grant.auto_apply_changed' }),
+      }),
+    );
+  });
+
+  it('refuses a score below 85 or a cap above 5, changing nothing', async () => {
+    const d = stored();
+    for (const bad of [
+      { ...rules, minScore: 80 },
+      { ...rules, dailyCap: 6 },
+    ]) {
+      const res = await route(put({ grantId: 'G1', version: 1, rules: bad }), d);
+      expect(res.statusCode).toBe(400);
+    }
+    expect(d.repo.setAutoApply).not.toHaveBeenCalled();
+  });
+
+  it('needs a recent sign-in, the version seen, and an eligible assistant', async () => {
+    const d = stored();
+    const stale = await route(put({ grantId: 'G1', version: 1, rules }, 'claude', 3600), d);
+    expect(stale.statusCode).toBe(403);
+    expect(body(stale).code).toBe('reauthentication-required');
+    const moved = await route(put({ grantId: 'G1', version: 9, rules }), d);
+    expect(moved.statusCode).toBe(409);
+    const local = await route(put({ grantId: 'G1', version: 1, rules }, 'claude-code'), d);
+    expect(local.statusCode).toBe(409);
+    expect(d.repo.setAutoApply).not.toHaveBeenCalled();
+  });
+
+  it('turning on keeps the rules (#249)', async () => {
+    const d = stored({
+      autoApply: {
+        state: 'off',
+        unlockedAt: '2026-12-01T00:00:00.000Z',
+        rules,
+        changedAt: '2026-12-01T00:00:00.000Z',
+      },
+    });
+    const DAY = 24 * 60 * 60 * 1000;
+    const streak = Array.from({ length: 10 }, (_, i) => ({
+      jobId: `J${i}`,
+      companyKey: `c${i}`,
+      title: `Job ${i}`,
+      packetId: `P${i}`,
+      issuedAt: new Date(NOW.getTime() - 4 * DAY + i * 8 * 3600_000 - 600_000).toISOString(),
+      recordedAt: new Date(NOW.getTime() - 4 * DAY + i * 8 * 3600_000).toISOString(),
+    }));
+    d.autoApply.read = vi.fn(async () => ({
+      progress: {
+        userId: 'user-a',
+        sk: 'GRANT#G1#AUTO',
+        type: 'auto_apply' as const,
+        grantId: 'G1',
+        platform: 'claude',
+        streak,
+        version: 10,
+        updatedAt: NOW.toISOString(),
+        ttl: 1,
+        schemaVersion: 1 as const,
+      },
+    }));
+    d.autoApply.unchangedChecks = vi.fn(() => []);
+    const res = await route(
+      event(
+        'PUT /me/grants/{platform}/auto-apply',
+        {
+          pathParameters: { platform: 'claude' },
+          body: JSON.stringify({ on: true, grantId: 'G1', version: 1 }),
+        },
+        claims(),
+      ),
+      d,
+    );
+    expect(res.statusCode).toBe(200);
+    expect(body(res).autoApply).toMatchObject({ state: 'on', rules });
   });
 });

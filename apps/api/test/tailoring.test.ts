@@ -111,6 +111,7 @@ function setup(over: Partial<TailoringDeps> = {}) {
     get: vi.fn(async (): Promise<GeneratedDocument | undefined> => undefined),
     platformRunsUsed: vi.fn(async () => 2),
     useDraft: vi.fn(async () => NOW.toISOString()),
+    setApproval: vi.fn(async (..._: Parameters<TailoringDeps['runs']['setApproval']>) => true),
   };
   const deps: TailoringDeps = {
     runs,
@@ -883,5 +884,52 @@ describe('cover letters (#51 PR D)', () => {
     const res = await route(ask({ jobId: job(1) }), deps);
     expect(res.statusCode).toBe(422);
     expect(runs.request).not.toHaveBeenCalled();
+  });
+});
+
+describe('PUT /me/tailorings/{documentId}/approval (#249, decision 0028)', () => {
+  const put = (payload: unknown, documentId = DOC) =>
+    event('PUT /me/tailorings/{documentId}/approval', {
+      pathParameters: { documentId },
+      body: JSON.stringify(payload),
+    });
+
+  it('marks a ready résumé approved, audited, and answers with the mark', async () => {
+    const { deps, runs } = setup();
+    runs.get
+      .mockResolvedValueOnce(version({ status: 'ready' }))
+      .mockResolvedValueOnce(version({ status: 'ready', approvedAt: NOW.toISOString() }));
+    const res = await route(put({ approved: true }), deps);
+    expect(res.statusCode).toBe(200);
+    expect(body(res).approvedAt).toBe(NOW.toISOString());
+    const [user, id, approved, audit] = runs.setApproval.mock.calls[0] as unknown as [
+      string,
+      string,
+      boolean,
+      { entry: { name: string } },
+    ];
+    expect([user, id, approved]).toEqual(['user-a', DOC, true]);
+    expect(audit.entry.name).toBe('tailoring.approved');
+  });
+
+  it('takes it back; one that can’t be approved is a 409; none, a 404', async () => {
+    const { deps, runs } = setup();
+    runs.get.mockResolvedValue(version({ status: 'ready' }));
+    expect((await route(put({ approved: false }), deps)).statusCode).toBe(200);
+    expect(runs.setApproval.mock.calls[0]?.[2]).toBe(false);
+
+    runs.setApproval.mockResolvedValueOnce(false);
+    const refused = await route(put({ approved: true }), deps);
+    expect(refused.statusCode).toBe(409);
+    expect(body(refused).code).toBe('not-approvable');
+
+    runs.get.mockResolvedValue(undefined);
+    expect((await route(put({ approved: true }), deps)).statusCode).toBe(404);
+  });
+
+  it('validates the body', async () => {
+    const { deps, runs } = setup();
+    expect((await route(put({ approved: 'yes' }), deps)).statusCode).toBe(400);
+    expect(runs.setApproval).not.toHaveBeenCalled();
   });
 });

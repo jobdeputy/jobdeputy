@@ -1234,6 +1234,9 @@ export const en = {
           scopes_cut: 'You changed what it may do.',
           agent_failure: 'It reported a problem with an application.',
           auto_undone: 'You undid an application it sent.',
+          reservation_expired: 'It didn’t record an application within the hour it had.',
+          late_record: 'It recorded an application after its hour was up.',
+          auto_mismatch: 'It used an application’s ID for another job.',
         },
         turnOnAgain: 'Turn on again',
         confirm: {
