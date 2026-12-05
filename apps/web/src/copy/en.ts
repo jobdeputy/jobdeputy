@@ -1952,10 +1952,11 @@ export const en = {
     updated: 'Effective {date}',
     date: 'December 5, 2026',
     /**
-     * Who runs JobDeputy, as the law names it (a person or a company, and its postal address). THE
-     * MAINTAINER FILLS THIS IN before the policy is approved.
+     * Who runs JobDeputy, as the law names it (a person or a company, and its postal address). Set by
+     * the maintainer on 2026-12-05 (#304); change it only with the maintainer's approval.
      */
-    operator: 'operated by the JobDeputy maintainer',
+    operator:
+      'operated by Navaneeth Kumar Buddi, 2121 6th Ave, Seattle, WA 98121, United States, together with the project’s maintainers listed on GitHub',
     sectionsLabel: 'Privacy policy sections',
     sections: [
       {
@@ -2128,7 +2129,11 @@ export const en = {
       {
         id: 'contact',
         title: 'Contact',
-        blocks: ['Questions, or a request about your data: write to {email}.'],
+        blocks: [
+          'Questions, or a request about your data: write to {email}.',
+          'By post: Navaneeth Kumar Buddi, JobDeputy, 2121 6th Ave, Seattle, WA 98121, United States.',
+          'The project’s maintainers are listed at github.com/jobdeputy/jobdeputy/graphs/contributors.',
+        ],
       },
     ],
   },
