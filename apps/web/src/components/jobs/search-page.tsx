@@ -338,8 +338,11 @@ function Outcome({ crawl, host }: { crawl: Crawl; host: string }) {
   }
   if (crawl.kind === 'list') return <ListOutcome crawl={crawl} host={host} />;
   const found = crawl.stats?.jobsFound ?? 0;
-  const line =
-    found === 0
+  // A page the deputy couldn't read may still list jobs: say so, and which links it reads.
+  const unreadable = found === 0 && crawl.extraction?.outcome === 'no_readable_jobs';
+  const line = unreadable
+    ? fill(text.result.doneUnreadable, { host })
+    : found === 0
       ? fill(text.result.doneEmpty, { host })
       : crawl.stats?.jobsRelevant === 0
         ? fill(text.result.doneNone, { host })
@@ -347,6 +350,9 @@ function Outcome({ crawl, host }: { crawl: Crawl; host: string }) {
   return (
     <>
       <p className="m-0 text-sm font-[650] text-ink">{line}</p>
+      {unreadable && (
+        <p className="m-0 text-sm text-muted-foreground">{text.result.unreadableHint}</p>
+      )}
       <NoScore crawl={crawl} />
     </>
   );

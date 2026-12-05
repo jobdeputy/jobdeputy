@@ -35,6 +35,12 @@ export interface Crawl {
     /** #50: a list run's company crawls that succeeded and failed. */
     companies?: { succeeded: number; failed: number };
   };
+  /**
+   * How the page was read, once the crawl succeeded: `no_readable_jobs` when nothing on it was in
+   * a form the deputy reads (no job board, no schema.org data), so its 0 jobs say nothing about
+   * the page.
+   */
+  extraction?: { outcome: 'read' | 'no_readable_jobs' };
   /** #50: a list run, once its list is read: the companies chosen and how far it is. */
   list?: CrawlList;
   relevance?: { status: 'running' | 'done' | 'failed'; error?: { code: string; message: string } };

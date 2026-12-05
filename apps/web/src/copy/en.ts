@@ -1048,6 +1048,14 @@ export const en = {
         other: 'Done with {host}: {count} jobs read.',
       },
       doneEmpty: 'Done with {host}: no jobs on that page.',
+      /**
+       * The page was read, but nothing on it is in a form the deputy reads yet (the crawl's
+       * `no_readable_jobs`): the page may well list jobs, so never say it has none.
+       */
+      doneUnreadable: 'Done with {host}, but your deputy can’t read the jobs on that page yet.',
+      /** Under doneUnreadable: the links it does read. */
+      unreadableHint:
+        'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
       stalled: 'Your deputy couldn’t finish {host}. Send the link again to start over.',
       doneNone: 'Done with {host}: no jobs there fit your roles.',
       noScore: 'Your deputy ranked them without AI: {reason}',

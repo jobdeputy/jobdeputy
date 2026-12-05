@@ -111,6 +111,14 @@ export const SCREENS: Screen[] = [
   // #121 slice 6: Search on a visit with runs (its compact header).
   { name: 'search-again', path: '/', open: 'Get started free', still: true, steps: toSearchAgain },
   { name: 'jobs-failed', path: '/', open: 'Get started free', still: true, steps: toJobsFailed },
+  // #300: a page read with nothing on it the deputy reads: not said to have no jobs.
+  {
+    name: 'jobs-unreadable',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: toJobsUnreadable,
+  },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
   { name: 'jobs-preview', path: '/', open: 'Get started free', still: true, steps: toJobsPreview },
   // #52 PR C: applying from the pane: "Did you apply?", then the job out of Matches with Undo.
@@ -1027,6 +1035,14 @@ async function toJobsFailed(page: Page) {
   await page.getByText('Couldn’t read unreachable.example.com.', { exact: false }).waitFor({
     timeout: 15_000,
   });
+}
+
+/** #300: a page read, but nothing on it in a form the deputy reads, and the links it does read. */
+async function toJobsUnreadable(page: Page) {
+  await findJobs(page, 'no-readable-jobs.example.com/careers');
+  await page
+    .getByText('Done with no-readable-jobs.example.com, but your deputy can’t read the jobs on')
+    .waitFor({ timeout: 15_000 });
 }
 
 /** The free AI runs used up: the reason, and the way on (keywords only). */
