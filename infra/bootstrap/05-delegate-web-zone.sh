@@ -1,17 +1,18 @@
 #!/usr/bin/env bash
 # Decision 0011: delegates a web app zone (for example dev.jobdeputy.com) from the
-# jobdeputy.com zone in the management account to the zone that the stage's web DNS
+# jobdeputy.com zone (prod's account since decision 0032) to the zone that the stage's web DNS
 # stack (jobdeputy-<stage>-web-dns) created in its workload account. Run it once after
 # that stack's first deploy, and again only if the zone is ever re-created (a new zone
 # gets new name servers). Idempotent: the NS record is upserted.
 # Usage: ./05-delegate-web-zone.sh [domain]   (default dev.jobdeputy.com)
 #   WORKLOAD_PROFILE  profile of the account that owns the zone (default jobdeputy-dev-iad)
-#   MGMT_PROFILE      profile of the management account (default jobdeputy-mgmt)
+#   ZONE_PROFILE      profile of the account holding jobdeputy.com's zone (default jobdeputy-prod-iad;
+#                     it was jobdeputy-mgmt until decision 0032 moved the zone)
 set -euo pipefail
 domain="${1:-dev.jobdeputy.com}"
 parent="jobdeputy.com"
 workload="${WORKLOAD_PROFILE:-jobdeputy-dev-iad}"
-mgmt="${MGMT_PROFILE:-jobdeputy-mgmt}"
+mgmt="${ZONE_PROFILE:-jobdeputy-prod-iad}"
 
 zone_id() {
   aws route53 list-hosted-zones-by-name --profile "$1" --dns-name "$2" \

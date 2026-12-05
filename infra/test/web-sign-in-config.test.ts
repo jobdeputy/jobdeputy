@@ -4,7 +4,7 @@ import { buildApp } from '../lib/build-app.js';
 import { webSignInParameter } from '../lib/cell-stack.js';
 
 // Prod once the store item exists: an extension client (so managed login), but no site (as before
-// #305 gave prod app.jobdeputy.com): what a stage without a site names.
+// #305 gave prod a site, now jobdeputy.com): what a stage without a site names.
 vi.mock('@jobdeputy/shared/extension', async (original) => ({
   ...(await original<typeof import('@jobdeputy/shared/extension')>()),
   EXTENSION_STORE_IDS: ['abcdefghijklmnopabcdefghijklmnop'],

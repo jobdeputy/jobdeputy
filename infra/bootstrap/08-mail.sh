@@ -17,6 +17,8 @@ cd "$(dirname "$0")"
 export AWS_PROFILE="${AWS_PROFILE:-jobdeputy-mgmt}"
 export AWS_REGION=us-east-1
 domain=jobdeputy.com
+# Decision 0032: jobdeputy.com's zone is in prod's account; SES stays in this one.
+zone_profile="${ZONE_PROFILE:-jobdeputy-prod-iad}"
 stack=jobdeputy-mail
 rule_set=jobdeputy-mail
 param=/jobdeputy/mail/forward-to
@@ -54,14 +56,14 @@ else
   echo "Inboxes unchanged (${#list[@]}, in $param)"
 fi
 
-zone=$(aws route53 list-hosted-zones-by-name --dns-name "$domain" \
+zone=$(aws --profile "$zone_profile" route53 list-hosted-zones-by-name --dns-name "$domain" \
   --query "HostedZones[?Name=='$domain.'].Id | [0]" --output text)
 if [ "$zone" = "None" ] || [ -z "$zone" ]; then
-  echo "No $domain hosted zone in this account." >&2
+  echo "No $domain hosted zone in $zone_profile's account." >&2
   exit 1
 fi
 record() { # <name> <type>: its values, one per line
-  aws route53 list-resource-record-sets --hosted-zone-id "$zone" \
+  aws --profile "$zone_profile" route53 list-resource-record-sets --hosted-zone-id "$zone" \
     --query "ResourceRecordSets[?Name=='$1.' && Type=='$2'].ResourceRecords[].Value" --output text |
     tr '\t' '\n'
 }
@@ -126,7 +128,7 @@ if [ -z "$(record "_dmarc.$domain" TXT)" ]; then
   upsert "_dmarc.$domain" TXT '"v=DMARC1; p=none; adkim=r; aspf=r"'
 fi
 batch=$(IFS=,; echo "{\"Comment\": \"#318 mail\", \"Changes\": [${changes[*]}]}")
-aws route53 change-resource-record-sets --hosted-zone-id "$zone" --change-batch "$batch" >/dev/null
+aws --profile "$zone_profile" route53 change-resource-record-sets --hosted-zone-id "$zone" --change-batch "$batch" >/dev/null
 echo "DNS: MX, DKIM, bounce.$domain and DMARC set"
 
 aws ses set-active-receipt-rule-set --rule-set-name "$rule_set"
