@@ -2,7 +2,8 @@
 // - web: the web app's reads (Matches, Applications, one job, Profile, past searches, connected
 //   assistants) and the extension's (documents, applicant answers, saved questions);
 // - mcp: an assistant's read tools through POST /mcp, under the `test` assistant's grant.
-// Run by load/load.test.ts, which makes and seeds the users and passes their tokens and job IDs;
+// Run by load/load.test.ts, which signs in, wipes and seeds the fixed accounts and passes their
+// tokens and job IDs;
 // never run against anything but a dev stack.
 import { check } from 'k6';
 import exec from 'k6/execution';
