@@ -176,6 +176,25 @@ export class Poller {
     return [dev, prod].filter((r): r is Run => !!r);
   }
 
+  /** Whether a run's jobs have been read (on this visit, or kept from the last one). */
+  jobsRead(runId: number): boolean {
+    return this.jobs.has(runId) || !!this.client.peek(this.jobsPath(runId));
+  }
+
+  /** The shown commit has a run that started, whose steps haven't been read yet. */
+  stepsPending(): boolean {
+    return this.shownRuns().some(
+      (r) =>
+        !['queued', 'pending', 'waiting', 'requested'].includes(r.status ?? '') &&
+        !this.jobsRead(r.id),
+    );
+  }
+
+  /** Every list the page needs has been read once on this visit. */
+  ready(): boolean {
+    return this.needs().every((n) => n.kind === 'jobs');
+  }
+
   /** Everything worth asking for now, most useful first. */
   needs(): Need[] {
     const out: Need[] = [];

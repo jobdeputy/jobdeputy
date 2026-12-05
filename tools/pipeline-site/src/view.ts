@@ -25,6 +25,33 @@ export interface ViewOptions {
   prodSetUp?: boolean;
   soakMinutes?: number;
   now: number;
+  /**
+   * Where the first load is: until GitHub has answered, missing data is "Loading…", never an
+   * empty state that reads like a real answer ("No runs yet", "no good build yet"). Default ready.
+   */
+  phase?: 'loading' | 'ready' | 'failed';
+  /** The shown commit's runs have started, but their jobs (the steps) haven't been read yet. */
+  stepsPending?: boolean;
+}
+
+type Phase = NonNullable<ViewOptions['phase']>;
+
+/** A placeholder while data is on its way, or after the first load failed. */
+function pending(phase: Phase, what: string): string {
+  return phase === 'failed'
+    ? `<span class="muted">couldn't load ${esc(what)} yet</span>`
+    : `<span class="skeleton-text" aria-busy="true">Loading…</span>`;
+}
+
+function skeletonPipeline(phase: Phase): string {
+  const card = (name: string) =>
+    `<li class="stage skeleton" aria-hidden="true"><div class="stage-head"><h3>${name}</h3></div><span class="bone"></span><span class="bone short"></span></li>`;
+  const label =
+    phase === 'failed'
+      ? "Couldn't reach GitHub yet; trying again shortly."
+      : 'Loading the pipeline from GitHub…';
+  return `<p class="empty-state" id="exec-title" aria-busy="${phase === 'loading'}">${label}</p>
+    <ol class="pipeline skeleton-pipeline">${['Source', 'Build', 'Test', 'Approval', 'Prod'].map(card).join('<li class="arrow" aria-hidden="true"><span></span></li>')}</ol>`;
 }
 
 export function esc(text: string): string {
@@ -240,9 +267,12 @@ function liveEnv(
   snap: Snapshot,
   opts: ViewOptions,
   notSetUp: boolean,
+  phase: Phase,
 ): string {
   let body: string;
+  const waiting = !r && !notSetUp && phase !== 'ready';
   if (notSetUp) body = '<span class="muted">not set up yet</span>';
+  else if (waiting) body = pending(phase, "what's live");
   else if (!r) body = '<span class="muted">no good build yet</span>';
   else {
     const commit = r.sha ? snap.commits.find((c) => c.sha === r.sha) : undefined;
@@ -252,7 +282,7 @@ function liveEnv(
       : `<a href="${esc(safeUrl(r.runUrl) ?? '#')}" target="_blank" rel="noopener">rolled back, see the run</a>`;
     body = `${sha}${title?.pr ? ` <span class="pr">#${title.pr}</span>` : ''} <span class="env-title">${esc(title?.title ?? '')}</span> <time data-ago="${Date.parse(r.at)}">${ago(r.at, opts.now)}</time>`;
   }
-  return `<div class="env${notSetUp || !r ? ' empty' : ''}"><span class="env-name">${name}</span>${body}</div>`;
+  return `<div class="env${notSetUp || !r ? ' empty' : ''}${waiting ? ' loading' : ''}"><span class="env-name">${name}</span>${body}</div>`;
 }
 
 function stripItem(
@@ -295,6 +325,8 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   // Whether prod is set up: the workflow's config.json, else what the shown release's jobs say.
   const prodSetUp = opts.prodSetUp ?? (ex?.prod?.jobs.length ? ex.prodSetUp : undefined);
   const stripOpts: ViewOptions = { ...opts, ...(prodSetUp !== undefined ? { prodSetUp } : {}) };
+  const phase: Phase = opts.phase ?? 'ready';
+  const stepsPending = !!ex && !!opts.stepsPending;
   const recent = snap.commits.filter((c) => {
     const r = runsFor(c.sha, snap);
     return r.dev || r.prod;
@@ -304,19 +336,29 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   <section class="whats-live" aria-label="What's live">
     <h2>What's live</h2>
     <div class="envs">
-      ${liveEnv('Dev', snap.live.dev, snap, opts, false)}
+      ${liveEnv('Dev', snap.live.dev, snap, opts, false, phase)}
       <span class="env-arrow" aria-hidden="true">→</span>
-      ${liveEnv('Prod', snap.live.prod, snap, opts, prodNotSetUp && !snap.live.prod)}
+      ${liveEnv('Prod', snap.live.prod, snap, opts, prodNotSetUp && !snap.live.prod, phase)}
     </div>
   </section>
-  <section class="exec" aria-labelledby="exec-title">
-    ${ex && commit ? `${commitHead(ex, commit, opts, following)}${pipeline(ex, opts.now)}` : '<p class="empty-state" id="exec-title">No runs yet.</p>'}
+  <section class="exec${stepsPending ? ' steps-pending' : ''}" aria-labelledby="exec-title" aria-busy="${stepsPending || (!ex && phase === 'loading')}">
+    ${
+      ex && commit
+        ? `${commitHead(ex, commit, opts, following)}${stepsPending ? '<p class="steps-note" role="status">Loading steps…</p>' : ''}${pipeline(ex, opts.now)}`
+        : phase === 'ready'
+          ? '<p class="empty-state" id="exec-title">No runs yet.</p>'
+          : skeletonPipeline(phase)
+    }
   </section>
   <section class="history" aria-labelledby="history-title">
     <h2 id="history-title">Recent executions</h2>
-    <ol class="strip">${recent
-      .slice(0, 10)
-      .map((c) => stripItem(c, snap, sha, stripOpts))
-      .join('')}</ol>
+    <ol class="strip">${
+      recent.length === 0 && phase !== 'ready'
+        ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(4)
+        : recent
+            .slice(0, 10)
+            .map((c) => stripItem(c, snap, sha, stripOpts))
+            .join('')
+    }</ol>
   </section>`;
 }
