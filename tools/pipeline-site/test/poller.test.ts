@@ -126,7 +126,17 @@ describe('Poller', () => {
       },
     ];
     state.approvals = {
-      5: [{ state: 'approved', user: { login: 'maintainer' }, environments: [{ name: 'prod' }] }],
+      5: [
+        {
+          state: 'approved',
+          user: {
+            login: 'maintainer',
+            html_url: 'https://github.com/maintainer',
+            avatar_url: 'https://avatars.githubusercontent.com/u/9?v=4',
+          },
+          environments: [{ name: 'prod' }],
+        },
+      ],
     };
     poller.selected = A;
     await poller.load();
@@ -135,6 +145,13 @@ describe('Poller', () => {
     expect(poller.snapshot().prodRuns[0]?.approvals?.[0]?.user?.login).toBe('maintainer');
     expect(poller.needs()).toEqual([]);
     expect(gh.paths.filter((p) => p.endsWith('/approvals'))).toHaveLength(1);
+    // The approval shows the reviewer's GitHub picture and links their profile.
+    const html = render(poller.snapshot(), { repo: REPO, selected: A, prodSetUp: true, now: NOW });
+    expect(html).toContain(
+      '<img class="avatar" src="https://avatars.githubusercontent.com/u/9?v=4&#38;s=40"',
+    );
+    expect(html).toContain('approved by <a href="https://github.com/maintainer"');
+    expect(html).toContain('>@maintainer</a>');
   });
 
   it('loads everything once, then only the shown run in progress', async () => {

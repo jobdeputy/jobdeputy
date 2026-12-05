@@ -27,7 +27,7 @@ export interface Job {
 /** A review of a run's waiting deployment (GitHub's `/actions/runs/{id}/approvals`). */
 export interface Approval {
   state: 'approved' | 'rejected' | string;
-  user: { login: string; html_url?: string } | null;
+  user: { login: string; html_url?: string; avatar_url?: string } | null;
   environments: { name: string }[];
 }
 

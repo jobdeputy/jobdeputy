@@ -555,6 +555,16 @@ h2 {
   color: var(--muted);
   font-size: 12px;
 }
+.a-name small.by {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+.a-name small.by a {
+  color: inherit;
+  font-weight: 600;
+}
 .open {
   text-decoration: none;
   color: var(--muted);

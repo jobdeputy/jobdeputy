@@ -198,7 +198,11 @@ describe('execution', () => {
         jobs,
         approvals: [
           { state: 'approved', user: { login: 'someone-else' }, environments: [{ name: 'dev' }] },
-          { state, user: { login: 'maintainer' }, environments: [{ name: 'prod' }] },
+          {
+            state,
+            user: { login: 'maintainer', avatar_url: 'https://avatars.githubusercontent.com/u/9' },
+            environments: [{ name: 'prod' }],
+          },
         ],
       });
     const shipped = reviewed('approved', [
@@ -210,6 +214,10 @@ describe('execution', () => {
     const ok = byId(execution(commit, devOk, shipped, { prodSetUp: true }).stages, 'approval');
     expect(ok).toMatchObject({ look: 'ok', note: 'approved by @maintainer' });
     expect(ok.actions[0]?.note).toBe('approved by @maintainer');
+    expect(ok.actions[0]?.by).toEqual({
+      login: 'maintainer',
+      avatar: 'https://avatars.githubusercontent.com/u/9',
+    });
 
     const refused = reviewed('rejected', [
       job(NAMES.soak, 'completed', 'success'),
@@ -220,8 +228,9 @@ describe('execution', () => {
 
     // Before the reviews are read, nothing is guessed.
     const { approvals: _read, ...unread } = shipped;
-    expect(byId(execution(commit, devOk, unread, { prodSetUp: true }).stages, 'approval').note)
-      .toBeUndefined();
+    expect(
+      byId(execution(commit, devOk, unread, { prodSetUp: true }).stages, 'approval').note,
+    ).toBeUndefined();
   });
 
   it('waits for the approval, and the prod stage stays not started', () => {

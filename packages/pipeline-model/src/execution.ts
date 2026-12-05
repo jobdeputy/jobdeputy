@@ -50,6 +50,8 @@ export interface Action {
   url?: string;
   /** A short note shown under the name ("only on failure", "none until prod is set up"). */
   note?: string;
+  /** Who did it (the approval's reviewer): their GitHub login, picture and profile. */
+  by?: { login: string; avatar?: string; url?: string };
 }
 
 export type StageId = 'source' | 'build' | 'dev' | 'soak' | 'approval' | 'prod';
@@ -270,6 +272,13 @@ export function execution(
             ? { note: 'rejected or cancelled' }
             : {}),
   };
+  if (reviewer && approvalAction.note?.includes(`@${reviewer}`)) {
+    approvalAction.by = {
+      login: reviewer,
+      ...(review?.user?.avatar_url ? { avatar: review.user.avatar_url } : {}),
+      ...(review?.user?.html_url ? { url: review.user.html_url } : {}),
+    };
+  }
   if (approvalLook === 'waiting' && soakJob?.completed_at)
     approvalAction.startedAt = soakJob.completed_at;
   const approvalStage: Stage = {
