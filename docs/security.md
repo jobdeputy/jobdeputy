@@ -38,6 +38,10 @@ personal data.
 
 ## Accepted risks
 
+- **One long-lived AWS key outside AWS** (#318, decision 0031): the SES SMTP credential in the
+  maintainer's Gmail ("Send mail as" support@). It may only send as `support@jobdeputy.com`, lives in
+  no repository or workflow, and is rotated yearly ([email runbook](runbooks/email.md)).
+
 - **Sign-in tokens are kept in `localStorage`** (Amplify's default). An XSS could read them; the
   strict CSP is the guard.
 - **Sign-up can confirm an account exists.** Cognito's sign-up answers that an email is already
