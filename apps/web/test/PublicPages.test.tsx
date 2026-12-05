@@ -1,0 +1,182 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ICON_SIZES } from '../scripts/icon-sizes.ts';
+import { HelpPage } from '../src/components/public/help-page.tsx';
+import { PrivacyPage } from '../src/components/public/privacy-page.tsx';
+import { isPublicPage, publicPageAt } from '../src/components/public/public-paths.ts';
+import { SiteFooter } from '../src/components/public/site-footer.tsx';
+import { copy } from '../src/copy/index.ts';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import type { McpConnect } from '../src/lib/config.ts';
+import { renderApp } from './render-app.tsx';
+
+afterEach(() => {
+  cleanup();
+  vi.unstubAllGlobals();
+  window.history.replaceState(null, '', '/');
+});
+
+const VALUES: McpConnect = {
+  url: 'https://api.example/mcp',
+  clientId: 'client-123',
+  claudeCodeClientId: 'code-456',
+};
+
+function renderHelp(values: McpConnect | null) {
+  const queries = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  render(
+    <QueryClientProvider client={queries}>
+      <HelpPage read={async () => values} />
+    </QueryClientProvider>,
+  );
+}
+
+describe('the public pages (#304)', () => {
+  it('are /privacy and /help, with or without a trailing slash, and nothing else', () => {
+    expect(isPublicPage('/privacy')).toBe(true);
+    expect(isPublicPage('/help/')).toBe(true);
+    expect(isPublicPage('/')).toBe(false);
+    expect(isPublicPage('/privacy-x')).toBe(false);
+    expect(isPublicPage('/settings/connect')).toBe(false);
+    expect(publicPageAt('/privacy/')).toBe('/privacy');
+    expect(publicPageAt('/help')).toBe('/help');
+  });
+
+  it('shows the privacy policy signed out, without the landing page taking the address', async () => {
+    window.history.replaceState(null, '', '/privacy');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    expect(await screen.findByRole('heading', { level: 1, name: 'Privacy policy.' })).toBeTruthy();
+    expect(window.location.pathname).toBe('/privacy');
+    expect(document.title).toBe('Privacy · JobDeputy');
+  });
+
+  it('shows the same page to someone signed in', async () => {
+    // The site's config (the connect values): none here.
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+    window.history.replaceState(null, '', '/help');
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
+      waitForPage: false,
+    });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Connect your assistant.' }),
+    ).toBeTruthy();
+    expect(window.location.pathname).toBe('/help');
+  });
+
+  it('opens the app from a public page without reloading', async () => {
+    window.history.replaceState(null, '', '/privacy');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    fireEvent.click(await screen.findByRole('link', { name: 'Open JobDeputy' }));
+    expect(window.location.pathname).toBe('/');
+    expect((await screen.findByRole('heading', { level: 1 })).textContent).not.toBe(
+      'Privacy policy.',
+    );
+  });
+});
+
+describe('the privacy policy (#304)', () => {
+  it('has every section, each reachable from the links at the top', () => {
+    render(<PrivacyPage />);
+    const links = within(screen.getByRole('navigation', { name: 'Privacy policy sections' }));
+    for (const section of copy.privacyPage.sections) {
+      expect(screen.getByRole('heading', { level: 2, name: section.title })).toBeTruthy();
+      expect(links.getByRole('link', { name: section.title }).getAttribute('href')).toBe(
+        `#privacy-${section.id}`,
+      );
+    }
+  });
+
+  it('names the support address, and leaves no slot unfilled', () => {
+    const { container } = render(<PrivacyPage />);
+    expect(container.textContent).toContain(copy.support.email);
+    expect(container.textContent).not.toMatch(/\{\w+\}/);
+  });
+});
+
+describe('the help page (#304)', () => {
+  it('gives Claude’s steps with the site’s server and client ID', async () => {
+    renderHelp(VALUES);
+    await screen.findByLabelText('Server address');
+    const claude = screen.getByRole('region', { name: 'Claude.' });
+    expect(within(claude).getByLabelText<HTMLInputElement>('Server address').value).toBe(
+      VALUES.url,
+    );
+    expect(within(claude).getByLabelText<HTMLInputElement>('OAuth Client ID').value).toBe(
+      VALUES.clientId,
+    );
+  });
+
+  it('says where to find the values where the site has none', async () => {
+    renderHelp(null);
+    expect(await screen.findByText(copy.helpPage.claude.signInForValues)).toBeTruthy();
+  });
+
+  it('explains every permission an assistant can be given', async () => {
+    renderHelp(VALUES);
+    const permissions = await screen.findByRole('region', { name: 'What an assistant may do.' });
+    for (const scope of AGENT_SCOPES) {
+      expect(within(permissions).getByText(copy.agentScopes[scope])).toBeTruthy();
+      expect(within(permissions).getByText(copy.helpPage.permissions.scopes[scope])).toBeTruthy();
+    }
+  });
+
+  it('links each section from the top, to a part of the page that exists', async () => {
+    const { container } = render(
+      <QueryClientProvider client={new QueryClient()}>
+        <HelpPage read={async () => VALUES} />
+      </QueryClientProvider>,
+    );
+    await screen.findByLabelText('Server address');
+    for (const section of copy.helpPage.sections) {
+      expect(container.querySelector(`#${section.id}`)).not.toBeNull();
+    }
+  });
+});
+
+describe('the footer (#304)', () => {
+  it('opens Help and Privacy in a new tab from the app, so a set-up step is never lost', async () => {
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }));
+    const footer = within(await screen.findByRole('navigation', { name: 'Help and privacy' }));
+    const privacy = footer.getByRole('link', { name: 'Privacy (opens in a new tab)' });
+    expect(privacy.getAttribute('target')).toBe('_blank');
+    expect(privacy.getAttribute('rel')).toBe('noopener');
+    expect(
+      footer.getByRole('link', { name: 'Help (opens in a new tab)' }).getAttribute('target'),
+    ).toBe('_blank');
+  });
+
+  it('shows no signed-in app on a public page', async () => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+    window.history.replaceState(null, '', '/help');
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
+      waitForPage: false,
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Connect your assistant.' });
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
+  it('links Help, Privacy and the support address', () => {
+    render(<SiteFooter />);
+    const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
+    expect(footer.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help');
+    expect(footer.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy');
+    expect(footer.getByRole('link', { name: 'Contact (email)' }).getAttribute('href')).toBe(
+      `mailto:${copy.support.email}`,
+    );
+  });
+});
+
+describe('the store icons (#304)', () => {
+  it('are square PNGs of every size listed', () => {
+    for (const size of ICON_SIZES) {
+      const png = readFileSync(join(import.meta.dirname, `../public/icons/jobdeputy-${size}.png`));
+      expect(png.subarray(1, 4).toString()).toBe('PNG');
+      // The IHDR chunk: width, then height, big-endian, at bytes 16 and 20.
+      expect([png.readUInt32BE(16), png.readUInt32BE(20)]).toEqual([size, size]);
+    }
+  });
+});

@@ -169,6 +169,35 @@ export function ChatIcon({ className = 'size-5' }: { className?: string }) {
   );
 }
 
+/** #304: a shield with a tick: privacy, and what an assistant may do (the prototype's Privacy). */
+export function ShieldIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M12 3.75 5.5 6.25v5.5c0 4 2.75 7.25 6.5 8.5 3.75-1.25 6.5-4.5 6.5-8.5v-5.5Z" />
+      <path d="m9.25 12 2 2 3.5-3.75" />
+    </LineIcon>
+  );
+}
+
+/** #304: a puzzle piece: the browser extension. */
+export function PuzzleIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <path d="M9.5 4.5a2 2 0 0 1 4 0V6H18a1 1 0 0 1 1 1v4h-1.5a2 2 0 0 0 0 4H19v3a1 1 0 0 1-1 1h-4v-1.5a2 2 0 0 0-4 0V19H6a1 1 0 0 1-1-1v-4h1.5a2 2 0 0 0 0-4H5V7a1 1 0 0 1 1-1h3.5Z" />
+    </LineIcon>
+  );
+}
+
+/** #304: an envelope: writing to support. */
+export function MailIcon({ className = 'size-5' }: { className?: string }) {
+  return (
+    <LineIcon className={className}>
+      <rect x="3.5" y="5.5" width="17" height="13" rx="2" />
+      <path d="m4 7 8 6 8-6" />
+    </LineIcon>
+  );
+}
+
 function LineIcon({ className, children }: { className: string; children: ReactNode }) {
   return (
     <svg

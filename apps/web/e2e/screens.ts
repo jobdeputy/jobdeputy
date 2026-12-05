@@ -46,6 +46,9 @@ export const SCREENS: Screen[] = [
   // The landing page, its story paused on the first step (chosen in the strip), so every device
   // and run shows the same frame.
   { name: 'home', path: '/', firstStep: true },
+  // #304: the public pages, the same signed in or not.
+  { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
+  { name: 'help', path: '/help', ready: '#connect-claude-title' },
   // The drawer, opened from the first visible "Sign in" button; the story behind it held still
   // (reduced motion), so every run shows the same.
   { name: 'sign-in', path: '/', open: 'Sign in', still: true },
