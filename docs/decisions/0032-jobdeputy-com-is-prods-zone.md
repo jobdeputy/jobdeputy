@@ -26,7 +26,7 @@ A stage's web stack makes its certificate's DNS checks and the site's alias reco
   3. check them;
   4. with `MOVE=1`, point the domain's registration (Route 53 Domains, management account) at the new zone.
 
-  Both zones answer alike while resolvers switch, so mail doesn't drop. The old zone is deleted by hand after two days (the .com delegation's TTL).
+  Both zones answer alike while resolvers switch, so mail doesn't drop. With `BRIDGE=1` it also puts the site's own records (jobdeputy.com and www, aliases to prod's distribution) in the old zone. Without them, a resolver still on the old name servers finds no site: the first release serving jobdeputy.com failed its checks from GitHub's runners that way and rolled back (2026-12-05). The old zone is deleted by hand after two days (the .com delegation's TTL).
 - **Mail stays in the management account** (decision [0031](0031-email-through-ses-in-the-management-account.md)): SES checks DNS wherever the zone is. `08-mail.sh` and `05-delegate-web-zone.sh` now write to the zone through `ZONE_PROFILE` (default `jobdeputy-prod-iad`).
 - **Sign-in** becomes `auth.jobdeputy.com` when step 9 of the prod launch runbook turns it on. The web client's callback and CORS origins are `https://jobdeputy.com`.
 - **Order:** the zone moves and the switch has spread **before** the release that serves jobdeputy.com is approved, or its certificate can't be checked.
