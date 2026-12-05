@@ -49,29 +49,3 @@ export function PublicLayout({ title, children }: { title: string; children: Rea
     </div>
   );
 }
-
-/**
- * The prototype's `.section-links`: a row of in-page links above a long page's sections, each a
- * compact pill; the row wraps.
- */
-export function SectionLinks({
-  label,
-  links,
-}: {
-  label: string;
-  links: readonly { href: string; label: string }[];
-}) {
-  return (
-    <nav aria-label={label} className="flex flex-wrap gap-2">
-      {links.map((link) => (
-        <a
-          key={link.href}
-          href={link.href}
-          className="inline-flex min-h-11 items-center rounded-full border border-line bg-surface-strong px-[15px] text-sm font-[650] text-ink transition-colors duration-180 hover:border-line-strong focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
-        >
-          {link.label}
-        </a>
-      ))}
-    </nav>
-  );
-}
