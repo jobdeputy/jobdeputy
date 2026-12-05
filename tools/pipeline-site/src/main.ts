@@ -59,6 +59,7 @@ let lastCheck = 0;
 let nextAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
+let loadFailed = false;
 
 function draw(): void {
   const active = document.activeElement as HTMLElement | null;
@@ -69,6 +70,8 @@ function draw(): void {
     ...(config.prodSetUp !== undefined ? { prodSetUp: config.prodSetUp } : {}),
     ...(config.soakMinutes !== undefined ? { soakMinutes: config.soakMinutes } : {}),
     now: Date.now(),
+    phase: poller.ready() ? 'ready' : loadFailed ? 'failed' : 'loading',
+    stepsPending: poller.stepsPending(),
   });
   if (keep) {
     const el =
@@ -102,7 +105,9 @@ function tickClocks(): void {
   const left = budget
     ? ` · ${budget.remaining} of ${budget.limit} GitHub requests left this hour`
     : '';
-  const checked = lastCheck ? `checked ${ago(new Date(lastCheck).toISOString(), now)}` : 'loading';
+  const checked = lastCheck
+    ? `checked ${ago(new Date(lastCheck).toISOString(), now)}`
+    : 'loading from GitHub…';
   const next = nextAt > now ? ` · next in ${clock(nextAt - now)}` : '';
   status.textContent = `${checked}${next}${left}`;
   refresh.disabled = !!budget && budget.remaining <= 1;
@@ -195,6 +200,7 @@ try {
   draw();
   schedule(client.nextDelay());
 } catch (err) {
+  loadFailed = true;
   draw();
   onError(err);
 }

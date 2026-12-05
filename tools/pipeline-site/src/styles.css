@@ -867,6 +867,65 @@ h2 {
   }
 }
 
+/* Loading: placeholders until GitHub has answered, so nothing empty reads like a real answer. */
+.skeleton-text,
+.bone,
+.stage.skeleton,
+.exec-item.skeleton {
+  background: linear-gradient(
+      90deg,
+      transparent 0%,
+      color-mix(in srgb, var(--paper) 65%, transparent) 50%,
+      transparent 100%
+    )
+    var(--paper-deep);
+  background-size: 200% 100%;
+  animation: shimmer 1.4s ease-in-out infinite;
+}
+.skeleton-text {
+  color: var(--muted);
+  border-radius: 6px;
+  padding: 0 8px;
+}
+.env.loading {
+  border-style: dashed;
+  border-color: var(--line-strong);
+}
+.skeleton-pipeline {
+  margin-top: 14px;
+}
+.stage.skeleton {
+  min-height: 120px;
+  border-color: var(--line);
+  border-top-color: var(--line-strong);
+  color: var(--muted);
+}
+.bone {
+  display: block;
+  height: 30px;
+  border-radius: 10px;
+}
+.bone.short {
+  width: 60%;
+}
+.stage.skeleton .bone {
+  margin-top: 10px;
+  background-color: var(--line);
+}
+.exec-item.skeleton {
+  min-height: 112px;
+  border-radius: 14px;
+  list-style: none;
+}
+.steps-note {
+  margin: -10px 0 12px;
+  color: var(--muted);
+  font-size: 13px;
+}
+.steps-pending .actions {
+  opacity: 0.55;
+}
+
 @keyframes spin {
   to {
     transform: rotate(360deg);
@@ -895,6 +954,14 @@ h2 {
   }
   100% {
     transform: translateX(320%);
+  }
+}
+@keyframes shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
   }
 }
 @keyframes flow {

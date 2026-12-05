@@ -197,6 +197,43 @@ describe('the page', () => {
     expect(html).toContain('data-since=');
   });
 
+  it('says "Loading…" until GitHub answers, and "No runs yet" only when it really has none', () => {
+    const empty = { commits: [], devRuns: [], prodRuns: [], rollbacks: [], live: {} };
+    const base = { repo: REPO, selected: undefined, now: NOW };
+    const loading = render(empty, { ...base, phase: 'loading' });
+    expect(loading).toContain('Loading the pipeline from GitHub…');
+    expect(loading).toContain('Loading…');
+    expect(loading).not.toContain('No runs yet');
+    expect(loading).not.toContain('no good build yet');
+    const failed = render(empty, { ...base, phase: 'failed' });
+    expect(failed).toContain("Couldn't reach GitHub yet");
+    expect(failed).not.toContain('No runs yet');
+    const ready = render(empty, { ...base, phase: 'ready' });
+    expect(ready).toContain('No runs yet.');
+    expect(ready).toContain('no good build yet');
+    // Prod not set up is known from the config, so it shows even while loading.
+    expect(render(empty, { ...base, phase: 'loading', prodSetUp: false })).toContain(
+      'not set up yet',
+    );
+  });
+
+  it("says the steps are loading while a shown run's jobs are on their way", async () => {
+    const { poller } = setup();
+    await poller.load();
+    expect(poller.ready()).toBe(true);
+    poller.selected = A; // its finished run's jobs haven't been read yet
+    expect(poller.stepsPending()).toBe(true);
+    const html = render(poller.snapshot(), {
+      repo: REPO,
+      selected: A,
+      now: NOW,
+      stepsPending: poller.stepsPending(),
+    });
+    expect(html).toContain('Loading steps…');
+    await poller.fetch({ kind: 'jobs', runId: 1 });
+    expect(poller.stepsPending()).toBe(false);
+  });
+
   it('only links to GitHub', () => {
     expect(safeUrl('javascript:alert(1)')).toBeUndefined();
     expect(safeUrl('https://evil.example/x')).toBeUndefined();
