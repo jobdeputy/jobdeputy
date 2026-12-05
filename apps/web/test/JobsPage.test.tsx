@@ -744,12 +744,33 @@ describe('how a link went, in words', () => {
     [{ stats: { jobsFound: 7, jobsRelevant: 2 } }, 'Done with acme.example.com: 7 jobs read.'],
     [{ stats: { jobsFound: 0 } }, 'Done with acme.example.com: no jobs on that page.'],
     [
+      { stats: { jobsFound: 0 }, extraction: { outcome: 'read' as const } },
+      'Done with acme.example.com: no jobs on that page.',
+    ],
+    // A page with nothing the deputy reads may still list jobs: it never says there are none.
+    [
+      { stats: { jobsFound: 0 }, extraction: { outcome: 'no_readable_jobs' as const } },
+      'Done with acme.example.com, but your deputy can’t read the jobs on that page yet.',
+    ],
+    [
       { stats: { jobsFound: 4, jobsRelevant: 0 } },
       'Done with acme.example.com: no jobs there fit your roles.',
     ],
   ])('%j', async (over, said) => {
     await renderPage(finished(over));
     expect(await screen.findByText(said)).toBeTruthy();
+  });
+
+  it('names the links it reads when it couldn’t read the page', async () => {
+    await renderPage(
+      finished({ stats: { jobsFound: 0 }, extraction: { outcome: 'no_readable_jobs' } }),
+    );
+    expect(
+      await screen.findByText(
+        'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+      ),
+    ).toBeTruthy();
+    expect(screen.queryByText(/no jobs on that page/)).toBeNull();
   });
 
   it('says why the AI did not score them', async () => {
