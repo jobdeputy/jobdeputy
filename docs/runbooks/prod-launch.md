@@ -58,6 +58,20 @@ Two account limits to check now, in the prod account's console (Service Quotas, 
 - **Lambda concurrent executions.** A new account can start at 10. Prod's MCP routes take requests without a token (the MCP server checks its own tokens), so a flood could use all 10 and every function would return 503 ([security.md](../security.md), #168). Request 1,000; it's free. If it is still 10 at the first release, the checks after the deploy can fail.
 - **CloudFront.** A brand-new account is sometimes refused CloudFront until AWS verifies it ("Your account must be verified before you can add new CloudFront resources"). If the first deploy fails on `jobdeputy-prod-web` with that message, open an AWS Support case (Account and billing, free), then release again.
 
+### Agents' access: read-only (prod account)
+
+```sh
+infra/bootstrap/08-agent-readonly.sh prod
+```
+
+This creates the role `jobdeputy-prod-agent-readonly`. Agents (Claude sessions) get **only** this role in prod, never admin or PowerUser:
+
+- AWS `ReadOnlyAccess`, with a deny on reading users' data and secrets: objects, table items, queue messages, SSM parameters, secrets, KMS decrypt, Cognito user lists, and the identity provider's Google secret.
+- Only the dev account's agent user (`claude-cloud-dev`) can assume it.
+- Re-running the script removes anything else attached to the role.
+
+On the Mac, the script prints the profile to add. It uses the same base key as `jobdeputy-dev` and needs no new key. A cloud session holds the same key (through its SigV4 secret), so it may reach this role too. That's still read-only, but it is untested whether the proxy passes the role's credentials through.
+
 ## 5. Sign-in domain off for the first deploy (repository variable)
 
 ```sh
@@ -133,7 +147,7 @@ Sign out and in again: the **Admin** page lists the invites and sends new ones f
 
 | Step | Who | Where |
 |---|---|---|
-| 1 to 4, 6 | maintainer | management account, then the new prod account (AWS profiles) |
+| 1 to 4 (with `08`), 6 | maintainer | management account, then the new prod account (AWS profiles) |
 | 5, 7 to 10 | maintainer | GitHub (repository admin) and the prod account |
 | Code: the prod address, the account script, the deploy roles' rights (#305), the release path (#169) | agents | pull requests |
 
