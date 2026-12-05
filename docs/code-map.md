@@ -140,7 +140,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `audit.ts` | `GET /me/audit` |
 | `account-guard.ts` | 410 on writes while a deletion is pending |
 | `audited.ts`, `errors.ts` | audit entry builder; error-to-HTTP mapping (409 `try-again`) |
-| `cognito.ts`, `pre-signup.ts` | email lookup; sign-up trigger (blocks reserved test domains; #31: a first Google sign-in needs a Google-verified address and is linked to the confirmed account with it, then asked once more; a password sign-up for an address that signs in with Google is refused) |
+| `cognito.ts`, `pre-signup.ts` | email lookup; sign-up trigger (blocks reserved test domains; #31: a first Google sign-in needs a Google-verified address and is linked to the confirmed account with it, then asked once more; a password sign-up for an address that signs in with Google is refused; #321: where `INVITE_ONLY` is on (prod), a new account needs an address on the SSM invite list, failing closed) |
 | `google-sign-in-provider.ts` | #31 (decision 0025): the deploy-time custom resource that makes the pool's Google provider, its client secret read from an SSM SecureString |
 | `monitor-account-provider.ts` | #250 (decision 0029): the deploy-time custom resource that makes the monitor account (verified, no email, in the `monitor` group; refuses a login with its address outside the group) and keeps a random password in an SSM SecureString; a new `Revision` resets it; delete removes the password, never the login |
 | `test-site.ts` | dev-only pages the integration tests crawl (#50: `list-simplify`, a list linking to them; #168: `list-load` and its 20 `load-<n>` careers pages, the load test's accounts) |
@@ -279,6 +279,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `load-limits.ts`; `../load/load.test.ts`, `../load/seed.ts`, `../load/mix.k6.js` | #168: the load test's bounds (up to 3 fixed accounts, rates, MCP calls a minute under each grant's limit); the runner (signs in, wipes and seeds the fixed accounts, runs k6, reads its summary per route, wipes them again), the seeding through the app's routes (a list run of the test site's `list-load` with no AI, applications, a grant) and the k6 web, extension and MCP scenarios (`pnpm test:load`, the **Load test** workflow) |
 | `scripts/request-account-deletion.sh` | the only way to delete an account by hand |
 | `scripts/cleanup-log-groups.sh`, `scripts/cloud-setup.sh` | orphaned log groups; cloud dev environment |
+| `scripts/sign-up-invites.sh` | #321: writes a stack's sign-up invite list (prod's closed private beta) to SSM as a SecureString, asked for at a prompt, never in the repo |
 | `scripts/google-sign-in.sh` | #31 (decision 0025): stores a stack's Google sign-in client ID, secret (SecureString, asked for without showing it) and revision in SSM |
 | `scripts/delete-pr-stack.sh` | deletes a PR stack, retrying AWS internal delete failures (#61) |
 | `scripts/resume-async.sh` | restarts a stack's stopped Pipes and disabled SQS mappings after the budget block is lifted (#253) |

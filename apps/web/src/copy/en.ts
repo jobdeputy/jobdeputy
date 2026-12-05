@@ -128,6 +128,9 @@ export const en = {
       'needs-password':
         'Your account with this email can’t use Google sign-in yet. Sign in with your email and password.',
       ambiguous: 'More than one account uses this email. Sign in with your email and password.',
+      // #321: prod's closed private beta.
+      'invite-only':
+        'JobDeputy is in a private beta, and sign-up is by invitation only for now. Thanks for your interest.',
       offline: 'Can’t reach JobDeputy. Check your connection and try again.',
       'not-set-up': 'Sign-in isn’t available here yet.',
       unknown: 'Something went wrong. Try again.',

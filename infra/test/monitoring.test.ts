@@ -158,4 +158,35 @@ describe('monitoring (T13)', () => {
       prod.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'monitor' });
     }
   });
+
+  it('makes prod sign-up invite-only, reading only its own invite list (#321)', () => {
+    const vars = (t: Template) =>
+      Object.values(t.findResources('AWS::Lambda::Function'))
+        .map((f) => f.Properties.Environment?.Variables)
+        .filter((v) => v?.INVITE_ONLY !== undefined);
+    const dev = stack('dev', 'jobdeputy-dev-iad');
+    expect(vars(dev)).toEqual([expect.objectContaining({ INVITE_ONLY: 'off' })]);
+    expect(vars(dev)[0]).not.toHaveProperty('SIGN_UP_INVITES_PARAMETER');
+    expect(JSON.stringify(dev.toJSON())).not.toContain('sign-up-invites');
+    for (const cell of ['iad', 'bom', 'lhr']) {
+      const prod = stack('prod', `jobdeputy-prod-${cell}`);
+      expect(vars(prod), cell).toEqual([
+        expect.objectContaining({
+          INVITE_ONLY: 'on',
+          SIGN_UP_INVITES_PARAMETER: `/jobdeputy/jobdeputy-prod-${cell}/sign-up-invites`,
+        }),
+      ]);
+      // Read only, that one parameter, and the list itself is never in the template.
+      const policies = Object.entries(prod.findResources('AWS::IAM::Policy')).filter(([id]) =>
+        id.startsWith('PreSignUpInvites'),
+      );
+      expect(policies, cell).toHaveLength(1);
+      const statements = (policies[0]?.[1].Properties.PolicyDocument.Statement ?? []) as {
+        Action: unknown;
+      }[];
+      expect(statements.map((statement) => statement.Action)).toEqual(['ssm:GetParameter']);
+      const parameters = Object.values(prod.findResources('AWS::SSM::Parameter'));
+      expect(JSON.stringify(parameters), cell).not.toContain('sign-up-invites');
+    }
+  });
 });

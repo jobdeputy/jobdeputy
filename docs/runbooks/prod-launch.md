@@ -116,12 +116,22 @@ Then run **Deploy dev** again and approve its release. Prod's sign-in page moves
 
 Check it yourself: open app.jobdeputy.com, sign up with a real address, and sign in. That is one Cognito monthly user, inside the free tier.
 
+## 10. Invite list: prod is a closed private beta (#321)
+
+Prod's sign-up is invite-only until the maintainer opens it. With no list, **no one** can create an account. Set yours (and up to 2 contributors') before you sign up:
+
+```sh
+scripts/sign-up-invites.sh jobdeputy-prod-iad --profile jobdeputy-prod-iad
+```
+
+It asks for the addresses and replaces the whole list. It applies at once, with no deploy. Taking an address off stops new sign-ups only. To open sign-up to everyone, a reviewed PR sets `inviteOnly` to false in `infra/lib/cell-stack.ts`; until then, no directory listing (#244, #307) and no announcement.
+
 ## Who runs what
 
 | Step | Who | Where |
 |---|---|---|
 | 1 to 4, 6 | maintainer | management account, then the new prod account (AWS profiles) |
-| 5, 7 to 9 | maintainer | GitHub (repository admin) and the prod account |
+| 5, 7 to 10 | maintainer | GitHub (repository admin) and the prod account |
 | Code: the prod address, the account script, the deploy roles' rights (#305), the release path (#169) | agents | pull requests |
 
 ## Later (not #305)
