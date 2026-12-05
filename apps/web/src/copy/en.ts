@@ -739,10 +739,11 @@ export const en = {
     apply: {
       manual: 'Manual apply',
       manualHint: 'Opens the employer’s application in a new tab. You apply there yourself.',
-      auto: 'Auto apply',
+      /** #248 (decision 0028): "Autofill", not "Auto apply": it fills the form; you submit. */
+      auto: 'Autofill',
       soon: 'Soon',
       autoHint: 'Soon your deputy fills in applications for you, through its browser extension.',
-      /** #54 PR D: Auto apply, through the browser extension. */
+      /** #54 PR D: Autofill, through the browser extension. */
       autoOpening: 'Opening…',
       autoChecking: 'Checking for the JobDeputy extension…',
       autoReady:
@@ -751,15 +752,15 @@ export const en = {
         'Opens the application and fills it in. Sign in to the JobDeputy extension from your browser’s toolbar first.',
       autoMissing:
         'Add the JobDeputy browser extension, and your deputy fills in Greenhouse applications for you.',
-      autoNotGreenhouse: 'Auto apply fills Greenhouse applications for now. Use Manual apply here.',
+      autoNotGreenhouse: 'Autofill fills Greenhouse applications for now. Use Manual apply here.',
       /** The job's posting couldn't be read, so its form isn't known. */
-      autoJobFailed: 'Couldn’t check this job for Auto apply. Close it and open it again.',
+      autoJobFailed: 'Couldn’t check this job for Autofill. Close it and open it again.',
       /** A Greenhouse job without the posting's ID: its form isn't known. */
       autoNoForm: 'Couldn’t find this job’s application form. Use Manual apply here.',
       autoCooling: 'Off while you can’t apply to this company.',
       autoFailed: {
         signedOut:
-          'Sign in to the JobDeputy extension from your browser’s toolbar, then try Auto apply again.',
+          'Sign in to the JobDeputy extension from your browser’s toolbar, then try Autofill again.',
         cantOpen: 'The extension couldn’t open this application. Use Manual apply.',
         noAnswer: 'The extension didn’t answer. Try again, or use Manual apply.',
         /** Reached, but no answer in time: the form may have opened anyway. */
@@ -1182,6 +1183,67 @@ export const en = {
       atLeastOne: 'Leave at least one ticked, or disconnect it.',
       changed: 'This changed somewhere else. It now shows what is saved.',
       failed: 'That didn’t save. Try again.',
+      /**
+       * #248 (decision 0028): auto-apply, an assistant applying without asking each time. Unlocked
+       * by 10 clean applications in a row; only the person turns it on, here.
+       */
+      autoApply: {
+        title: 'Auto-apply',
+        /** A local or shared assistant: never. */
+        ineligible:
+          '{name} can’t apply for you on its own: it signs in on this computer, or is shared by many apps. It can still help you apply.',
+        lockedLine:
+          'Once {name} has helped you send 10 applications in a row exactly as it prepared them, at 10 different companies over at least 3 days, you can let it apply without asking each time.',
+        /** "3 of 10 clean applications" */
+        progress: '{count} of {needed} clean applications',
+        waitingForDays: 'All 10 are in. They need to span at least 3 days: keep going.',
+        /** Why the streak started again, by the API's reason. */
+        resetReasons: {
+          no_packet: 'The count started again: an application was recorded without its packet.',
+          other_grant:
+            'The count started again: an application was recorded with another assistant’s packet.',
+          draft_changed:
+            'The count started again: an application went with a different résumé or cover letter than the one prepared.',
+          draft_not_ready:
+            'The count started again: a résumé or cover letter wasn’t ready when the application was prepared.',
+          answers_changed:
+            'The count started again: your answers changed between preparing and sending an application.',
+          too_soon:
+            'The count started again: an application was recorded too soon after it was prepared to have been checked.',
+          person_edited: 'The count started again: you edited your answers or a tailored résumé.',
+        },
+        availableLine:
+          '{name} sent 10 applications in a row exactly as it prepared them. You can let it apply without asking each time.',
+        turnOn: 'Turn on auto-apply',
+        onLine:
+          'On since {date}. {name} may send applications that pass every check without asking you first.',
+        turnOff: 'Turn off',
+        turningOff: 'Turning off',
+        turnedOff: 'Auto-apply is off.',
+        turnedOn: 'Auto-apply is on for {name}.',
+        pausedLine: 'Paused. {reason} Turn it on again when you’re ready.',
+        pausedReasons: {
+          scopes_cut: 'You changed what it may do.',
+          agent_failure: 'It reported a problem with an application.',
+          auto_undone: 'You undid an application it sent.',
+        },
+        turnOnAgain: 'Turn on again',
+        confirm: {
+          eyebrow: 'Auto-apply',
+          title: 'Let {name} apply for you?',
+          description:
+            '{name} may send applications without asking you first, only when each one passes every check, and at most 5 a day. JobDeputy can’t stop an assistant that ignores these rules; you can turn this off at any time. These 10 unlocked it:',
+          /** "Engineer at Acme, Dec 3, 2026" */
+          application: '{title} at {company}, {date}',
+          applicationNoCompany: '{title}, {date}',
+          turnOn: 'Turn on',
+          turningOn: 'Turning on',
+          keep: 'Not now',
+        },
+        reauth: 'For your security, sign in again to turn this on. You come back here afterwards.',
+        signInAgain: 'Sign in again',
+        locked: 'This isn’t unlocked any more. It now shows what is saved.',
+      },
     },
     examples: {
       title: 'What you can ask.',

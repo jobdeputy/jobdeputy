@@ -7,6 +7,7 @@ import {
 } from '@aws-sdk/lib-dynamodb';
 import { describe, expect, it, vi } from 'vitest';
 import {
+  AutoApplyMovedError,
   GRANT_EXPIRY_DAYS,
   GrantChangedError,
   GrantExistsError,
@@ -215,11 +216,88 @@ describe('GrantRepository (#236)', () => {
     expect(await repo.revoke(USER, 'claude', 'person', audit('grant.revoked'))).toBe(true);
     const [update, entry] = cmd().input.TransactItems;
     expect(update.Update.UpdateExpression).toBe(
-      'SET #status = :revoked, version = version + :one, revokedAt = :now, revokedBy = :by, updatedAt = :now',
+      'SET #status = :revoked, version = version + :one, revokedAt = :now, revokedBy = :by, updatedAt = :now REMOVE autoApply',
     );
     expect(update.Update.ConditionExpression).toBe('#status = :active');
     expect(update.Update.ExpressionAttributeValues[':by']).toBe('person');
     expect(entry.Put.Item.name).toBe('grant.revoked');
+  });
+
+  it('#248 setAutoApply: the setting at the version seen, with its audit and the checks', async () => {
+    const { repo, cmd } = setup();
+    const setting = { state: 'on' as const, enabledAt: 'x', changedAt: 'x' };
+    const check = { ConditionCheck: { TableName: 'Usage', Key: {}, ConditionExpression: 'c' } };
+    await repo.setAutoApply(
+      USER,
+      'claude',
+      { grantId: GRANT, expectedVersion: 4, setting },
+      audit('grant.auto_apply_changed'),
+      [check],
+    );
+    const [update, entry, checked] = cmd().input.TransactItems;
+    expect(update.Update.UpdateExpression).toBe(
+      'SET #autoApply = :setting, version = version + :one, updatedAt = :now',
+    );
+    expect(update.Update.ConditionExpression).toBe(
+      '#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff',
+    );
+    expect(update.Update.ExpressionAttributeNames).toEqual({
+      '#status': 'status',
+      '#autoApply': 'autoApply',
+    });
+    expect(update.Update.ExpressionAttributeValues).toMatchObject({
+      ':setting': setting,
+      ':expected': 4,
+      ':grantId': GRANT,
+    });
+    expect(entry.Put.Item.name).toBe('grant.auto_apply_changed');
+    expect(checked).toBe(check);
+  });
+
+  it('#248 setAutoApply: the grant changed is GrantChangedError; a check, AutoApplyMovedError', async () => {
+    const args = [
+      USER,
+      'claude',
+      { grantId: GRANT, expectedVersion: 4, setting: { state: 'off' as const, changedAt: 'x' } },
+      audit('grant.auto_apply_changed'),
+      [{ ConditionCheck: {} }, { ConditionCheck: {} }] as never,
+    ] as const;
+    const changed = setup(() => {
+      throw cancelled('ConditionalCheckFailed', 'None', 'None', 'None');
+    });
+    await expect(changed.repo.setAutoApply(...args)).rejects.toBeInstanceOf(GrantChangedError);
+    const moved = setup(() => {
+      throw cancelled('None', 'None', 'None', 'ConditionalCheckFailed');
+    });
+    await expect(moved.repo.setAutoApply(...args)).rejects.toBeInstanceOf(AutoApplyMovedError);
+  });
+
+  it('#248 changeScopes: a scope cut pauses auto-apply on the grant, with its own audit entry', async () => {
+    const { repo, cmd } = setup();
+    await repo.changeScopes(
+      USER,
+      'claude',
+      {
+        scopes: ['jobs:read'],
+        catalogVersion: 1,
+        grantId: GRANT,
+        expectedVersion: 2,
+        pauseAutoApply: { reason: 'scopes_cut', audit: audit('grant.auto_apply_paused') },
+      },
+      audit('grant.scopes_changed'),
+    );
+    const [update, changed, paused] = cmd().input.TransactItems;
+    expect(update.Update.UpdateExpression).toBe(
+      'SET scopes = :scopes, catalogVersion = :catalog, version = version + :one, updatedAt = :now, #autoApply.#state = :paused, #autoApply.#pausedAt = :now, #autoApply.#pausedReason = :reason, #autoApply.#changedAt = :now',
+    );
+    expect(update.Update.ConditionExpression).toContain('attribute_exists(#autoApply)');
+    // Every name in the expressions is given (state is a reserved word).
+    for (const name of ['#autoApply', '#state', '#pausedAt', '#pausedReason', '#changedAt']) {
+      expect(update.Update.ExpressionAttributeNames[name]).toBe(name.slice(1));
+    }
+    expect(update.Update.ExpressionAttributeValues[':reason']).toBe('scopes_cut');
+    expect(changed.Put.Item.name).toBe('grant.scopes_changed');
+    expect(paused.Put.Item.name).toBe('grant.auto_apply_paused');
   });
 
   it('revoke: nothing active to revoke writes nothing and says so', async () => {

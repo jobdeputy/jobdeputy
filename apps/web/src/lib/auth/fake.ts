@@ -67,6 +67,12 @@ export function createFakeAuth({
       storage.setItem(PENDING_KEY, mode);
       go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=${mode}`);
     },
+    async signInAgain() {
+      // As managed login asking for the password again: back signed in as the same person.
+      await settle();
+      storage.setItem(PENDING_KEY, 'sign-in');
+      go(`${WEB_SIGN_IN_CALLBACK_PATH}?code=fake&state=sign-in`);
+    },
     async signInWithGoogle() {
       // As Google straight back to the site: signed in as the test build's user.
       await settle();

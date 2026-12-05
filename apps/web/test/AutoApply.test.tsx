@@ -72,7 +72,7 @@ async function renderWith(
 }
 
 const autoButton = (pane: ReturnType<typeof within>) =>
-  pane.getByRole('button', { name: /^Auto apply/ });
+  pane.getByRole('button', { name: /^Autofill/ });
 const hintOf = (button: HTMLElement) =>
   document.getElementById(button.getAttribute('aria-describedby') ?? '')?.textContent;
 
@@ -122,7 +122,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
       return request(method, path, body);
     });
     const { pane } = await renderWith(link, 'https://boards.greenhouse.io/acme', api);
-    await pane.findByText(/Couldn’t check this job for Auto apply/);
+    await pane.findByText(/Couldn’t check this job for Autofill/);
     expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
   });
 
@@ -150,7 +150,7 @@ describe('Auto apply through the extension (#54 PR D3)', () => {
   it('for a job not on Greenhouse, it is unavailable and says so', async () => {
     const link = fakeLink(READY);
     const { pane } = await renderWith(link, 'https://jobs.lever.co/acme');
-    await pane.findByText(/Auto apply fills Greenhouse applications for now/);
+    await pane.findByText(/Autofill fills Greenhouse applications for now/);
     expect(autoButton(pane).getAttribute('aria-disabled')).toBe('true');
   });
 

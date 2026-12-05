@@ -319,3 +319,89 @@ describe('connected assistants on the Assistants page (#238)', () => {
     expect((await grantsOf(api)).grants[0]?.scopes).toEqual(['jobs:read']);
   });
 });
+
+describe('auto-apply on an assistant’s card (#248, decision 0028)', () => {
+  async function openWith({
+    streak = 0,
+    reauth = () => false,
+    platform = 'claude',
+  }: {
+    streak?: number;
+    reauth?: () => boolean;
+    platform?: string;
+  } = {}) {
+    const go = vi.fn();
+    const auth = createFakeAuth({ delay: 0, signedInAs: EMAIL, go });
+    const api = createFakeApi({
+      delay: 0,
+      checkMs: 0,
+      autoApplyStreak: streak,
+      reauthRequired: reauth,
+    });
+    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Ada', lastName: 'L' });
+    await api.request('POST', '/me/grants', { platform, scopes: ['jobs:read'] });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL) =>
+        String(input).endsWith('/config.json')
+          ? new Response('', { status: 404 })
+          : Promise.reject(new Error(`unexpected fetch ${String(input)}`)),
+      ),
+    );
+    window.history.replaceState(null, '', '/settings/connect');
+    await renderApp(auth, {}, api);
+    const region = await screen.findByRole('region', { name: 'Connected assistants.' });
+    const name = platform === 'claude' ? 'Claude' : 'Claude Code';
+    const card = await within(region).findByRole('article', { name });
+    const section = () => within(card).getByRole('region', { name: 'Auto-apply' });
+    return { api, go, card, region, section };
+  }
+
+  it('is locked until 10 clean applications in a row, showing how many so far', async () => {
+    const { section } = await openWith({ streak: 3 });
+    expect(within(section()).getByText('3 of 10 clean applications')).toBeTruthy();
+    expect(section().textContent).toMatch(/Once Claude has helped you send 10 applications/);
+    expect(within(section()).queryByRole('button', { name: 'Turn on auto-apply' })).toBeNull();
+  });
+
+  it('is never for an assistant that signs in on this computer', async () => {
+    const { section } = await openWith({ streak: 12, platform: 'claude-code' });
+    expect(section().textContent).toMatch(/Claude Code can’t apply for you on its own/);
+    expect(within(section()).queryByRole('button')).toBeNull();
+  });
+
+  it('turning on lists the 10 behind the unlock first; then it can be turned off', async () => {
+    const { api, region, section } = await openWith({ streak: 10 });
+    expect(section().textContent).toMatch(/Claude sent 10 applications in a row/);
+    fireEvent.click(within(section()).getByRole('button', { name: 'Turn on auto-apply' }));
+    const sheet = await screen.findByRole('alertdialog', { name: 'Let Claude apply for you?' });
+    const listed = within(sheet).getAllByRole('listitem');
+    expect(listed).toHaveLength(10);
+    expect(listed[0]?.textContent).toMatch(/^Platform Engineer at Company 1, /);
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Turn on' }));
+    expect(await screen.findByText('Auto-apply is on for Claude.')).toBeTruthy();
+    await waitFor(async () => expect((await grantsOf(api)).grants[0]?.autoApply?.state).toBe('on'));
+    const again = await within(region).findByRole('article', { name: 'Claude' });
+    const turnOff = await within(again).findByRole('button', { name: 'Turn off' });
+    fireEvent.click(turnOff);
+    expect(await screen.findByText('Auto-apply is off.')).toBeTruthy();
+    await waitFor(async () =>
+      expect((await grantsOf(api)).grants[0]?.autoApply?.state).toBe('available'),
+    );
+  });
+
+  it('asks for a new sign-in when the last one isn’t recent, and comes back here', async () => {
+    const { api, go, section } = await openWith({ streak: 10, reauth: () => true });
+    fireEvent.click(within(section()).getByRole('button', { name: 'Turn on auto-apply' }));
+    const sheet = await screen.findByRole('alertdialog');
+    fireEvent.click(within(sheet).getByRole('button', { name: 'Turn on' }));
+    const words = await screen.findByText(/For your security, sign in again to turn this on/);
+    const alert = words.closest('[role="alert"]') as HTMLElement;
+    await waitFor(() => expect(section()).toBeTruthy());
+    expect((await grantsOf(api)).grants[0]?.autoApply?.state).toBe('available');
+    fireEvent.click(within(alert).getByRole('button', { name: 'Sign in again' }));
+    await waitFor(() => expect(go).toHaveBeenCalledWith('/auth/callback?code=fake&state=sign-in'));
+    // The sign-in lands back on this page.
+    expect(sessionStorage.getItem('jobdeputy.return-to')).toContain('/settings/connect');
+  });
+});

@@ -1,4 +1,4 @@
-import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { BatchGetCommand, GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { APPLIED_INDEX, JOB_SUMMARY_FIELDS, type JobStage } from '@jobdeputy/shared';
 import type { AgentRating } from './agent-ratings.js';
@@ -141,6 +141,16 @@ export interface AppliedPacket {
   recordedGrantId: string;
   recordedPlatform: string;
 }
+
+/**
+ * #248: an item for a stage change's own transaction, from the job as read and as it will be
+ * saved (undefined: none). Read again on each try.
+ */
+export type StageSideItem = (
+  before: Job,
+  after: Job,
+  at: Date,
+) => Promise<NonNullable<TransactWriteCommandInput['TransactItems']>[number] | undefined>;
 
 /** #52: the job's stage (`JOB_STAGES` in packages/shared). */
 export type JobStatus = JobStage;
@@ -783,6 +793,11 @@ export class JobRepository {
     grantGuard?: GrantGuardItem,
     /** #273: the packet the apply was made with (new → applied only), set on the job. */
     appliedPacket?: AppliedPacket,
+    /**
+     * #248: one more item for the same transaction, built from the job as read and as it will be
+     * saved (auto-apply's streak); its failed condition reads everything again.
+     */
+    sideItem?: StageSideItem,
   ): Promise<StageResult> {
     // #125: versions found gone at the write (pruned between the read and the write): the
     // next try records and marks the others only. Not counted as guard tries (each leaves out
@@ -801,6 +816,7 @@ export class JobRepository {
         gone,
         grantGuard,
         appliedPacket,
+        sideItem,
       );
       if (result === 'guard-changed') {
         // The company's applications changed between the read and the write: read again.
@@ -828,6 +844,7 @@ export class JobRepository {
     gone: ReadonlySet<string>,
     grantGuard: GrantGuardItem | undefined,
     appliedPacket: AppliedPacket | undefined,
+    sideItem: StageSideItem | undefined,
   ): Promise<StageResult | 'guard-changed' | 'read-again' | { gone: string[] }> {
     const job = await this.getConsistent(userId, jobId);
     if (!job) return { kind: 'not-found' };
@@ -940,6 +957,7 @@ export class JobRepository {
           }))
       : [];
     if (set.some((e) => e.includes('#ttl')) || remove.includes('#ttl')) names['#ttl'] = 'ttl';
+    const side = sideItem ? await sideItem(job, saved, at) : undefined;
     const items = [
       {
         Update: {
@@ -956,6 +974,8 @@ export class JobRepository {
       ...(checked.item ? [checked.item] : []),
       // #125: last, after the guard (if any).
       ...marks.map((m) => m.item),
+      // #248: after the marks, before the grant's guard.
+      ...(side ? [side] : []),
     ];
     try {
       // #236: the grant's guard after everything else, so each item keeps its place; a failed
@@ -974,6 +994,8 @@ export class JobRepository {
         if (checked.item && failed(checked.item)) return 'guard-changed';
         const lost = marks.filter((m) => failed(m.item)).map((m) => m.documentId);
         if (lost.length > 0) return { gone: lost };
+        // #248: the streak changed meanwhile (another record): read it again.
+        if (side && failed(side)) return 'read-again';
         throw error;
       }
       // Changed or deleted (expired) between the read and the write: say what it is now, or,

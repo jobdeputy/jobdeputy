@@ -986,6 +986,7 @@ export class CellStack extends Stack {
         AGENT_GRANTS_TABLE_NAME: agentGrantsTable.tableName,
         AUDIT_TABLE_NAME: auditTable.tableName,
         USERS_TABLE_NAME: usersTable.tableName,
+        USAGE_TABLE_NAME: usageTable.tableName,
         AGENT_CLIENTS: agentClientsEnv,
       },
     });
@@ -998,6 +999,9 @@ export class CellStack extends Stack {
     );
     auditTable.grant(grantsApi.fn, 'dynamodb:PutItem');
     usersTable.grant(grantsApi.fn, 'dynamodb:GetItem');
+    // #248 (0028): auto-apply's progress (`GRANT#<grantId>#AUTO`, `AUTO_APPLY_RESET`), read with
+    // the grants and checked unchanged in the transaction that turns it on. Never written here.
+    usageTable.grant(grantsApi.fn, 'dynamodb:GetItem', 'dynamodb:ConditionCheckItem');
 
     const jobsApi = new AppFunction(this, 'JobsApi', {
       entry: 'apps/api/src/jobs.ts',
@@ -1031,6 +1035,8 @@ export class CellStack extends Stack {
     );
     usersTable.grant(jobsApi.fn, 'dynamodb:GetItem');
     auditTable.grant(jobsApi.fn, 'dynamodb:PutItem');
+    // #248: also auto-apply's progress (`GRANT#<grantId>#AUTO`), put in a stage change's own
+    // transaction when an undone apply leaves a streak (GetItem, then PutItem at the version read).
     usageTable.grant(jobsApi.fn, 'dynamodb:Query', 'dynamodb:GetItem', 'dynamodb:PutItem');
     preferencesTable.grant(jobsApi.fn, 'dynamodb:GetItem');
     // #125: the stage change also marks the tailored versions it records (UpdateItem in the

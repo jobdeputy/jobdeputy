@@ -2,6 +2,7 @@ import {
   AccountRepository,
   type AppliedCursor,
   type AppliedPacket,
+  AutoApplyRepository,
   CompanyApplicationsRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
@@ -48,6 +49,7 @@ import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import { type UserAudit, userAudit } from './audited.js';
 import type { AgentWrite } from './authorize.js';
+import { autoApplyStageItem } from './auto-apply.js';
 import { companyJobsLimit } from './company-jobs-limit.js';
 import { concurrentUpdateProblem } from './errors.js';
 
@@ -69,6 +71,18 @@ export interface JobsDeps {
   isBeingDeleted: (userId: string) => Promise<boolean>;
   audit: UserAudit;
   now: () => Date;
+  /**
+   * #248 (0028): auto-apply's progress (`usage` `GRANT#<grantId>#AUTO`), moved in a stage
+   * change's own transaction: an assistant's record, or an undone apply.
+   */
+  autoApply?: Pick<AutoApplyRepository, 'changeItem'>;
+}
+
+/** Arguments left out from the last one given (a call without them stays as it was). */
+function trimmed<T extends readonly unknown[]>(args: T): T {
+  let end = args.length;
+  while (end > 0 && args[end - 1] === undefined) end--;
+  return args.slice(0, end) as unknown as T;
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
@@ -109,6 +123,7 @@ export function defaultDeps(): JobsDeps {
     applications: new CompanyApplicationsRepository(client, USAGE_TABLE_NAME),
     limits: ssmCrawlLimits(CRAWL_LIMITS_PARAMETER),
     settings: new CrawlSettingsRepository(client, PREFERENCES_TABLE_NAME),
+    autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME),
   };
 }
 
@@ -640,6 +655,16 @@ export async function changeStage(
     if (blocked) return blocked;
   }
   const view = client === 'web' ? jobView : extensionJobView;
+  const streak = deps.autoApply
+    ? autoApplyStageItem({
+        repo: deps.autoApply,
+        change: { stage, from },
+        client,
+        ...(agent ? { agent } : {}),
+        ...(appliedPacket ? { appliedPacket } : {}),
+        minGapSeconds: async () => (await deps.limits()).autoApplyMinGapSeconds,
+      })
+    : undefined;
   try {
     const result = await deps.repo.setStage(
       userId,
@@ -666,13 +691,9 @@ export async function changeStage(
         const limits = await deps.limits();
         return { limit: limits.applyCompanyLimit, days: limits.applyCooldownDays };
       }),
-      // Only an agent's change carries a guard (a person's call is unchanged), and (#273) only
-      // record_application a packet.
-      ...(appliedPacket
-        ? ([agent?.guard, appliedPacket] as const)
-        : agent
-          ? ([agent.guard] as const)
-          : ([] as const)),
+      // Only an agent's change carries a guard (a person's call is unchanged), (#273) only
+      // record_application a packet, and (#248) only a change that moves a streak its item.
+      ...trimmed([agent?.guard, appliedPacket, streak] as const),
     );
     if (result.kind === 'cooling-down') {
       return problem(409, 'Cooling down', {

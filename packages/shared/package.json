@@ -8,6 +8,7 @@
     "./answer-drafts": "./src/answer-drafts.ts",
     "./applicant": "./src/applicant.ts",
     "./applications": "./src/applications.ts",
+    "./auto-apply": "./src/auto-apply.ts",
     "./auth": "./src/auth.ts",
     "./cover-letter": "./src/cover-letter.ts",
     "./crawl": "./src/crawl.ts",

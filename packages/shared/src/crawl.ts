@@ -4,6 +4,7 @@ import {
   DEFAULT_APPLY_COOLDOWN_DAYS,
   MAX_APPLY_COOLDOWN_DAYS,
 } from './applications.js';
+import { DEFAULT_AUTO_APPLY_MIN_GAP_SECONDS } from './auto-apply.js';
 import { DERIVED_PREFIX, ulidId } from './documents.js';
 import { DEFAULT_LIST_COMPANIES, DEFAULT_LISTS_PER_DAY } from './lists.js';
 
@@ -289,6 +290,16 @@ export const crawlLimitsConfig = z
     /** #241 (0027): an agent's tool calls per grant, in a UTC minute and a UTC day. */
     agentCallsPerMinute: z.number().int().min(1).max(120).default(DEFAULT_AGENT_CALLS_PER_MINUTE),
     agentCallsPerDay: z.number().int().min(1).max(20_000).default(DEFAULT_AGENT_CALLS_PER_DAY),
+    /**
+     * #248 (0028): the least time between an application packet and its record for the record to
+     * count toward auto-apply's clean streak.
+     */
+    autoApplyMinGapSeconds: z
+      .number()
+      .int()
+      .min(0)
+      .max(24 * 3600)
+      .default(DEFAULT_AUTO_APPLY_MIN_GAP_SECONDS),
     /** #74: the premium tier's own values (a Cognito group `premium`); the rest as above. */
     premium: premiumLimits.prefault({}),
     /** #275: the cost mode, and what low-cost mode lowers the limits to. */
@@ -321,6 +332,7 @@ export const DEFAULT_CRAWL_LIMITS: CrawlLimitsConfig = {
   applyCooldownDays: DEFAULT_APPLY_COOLDOWN_DAYS,
   agentCallsPerMinute: DEFAULT_AGENT_CALLS_PER_MINUTE,
   agentCallsPerDay: DEFAULT_AGENT_CALLS_PER_DAY,
+  autoApplyMinGapSeconds: DEFAULT_AUTO_APPLY_MIN_GAP_SECONDS,
   premium: { ...DEFAULT_PREMIUM_LIMITS },
   costMode: 'normal',
   lowCost: { ...DEFAULT_LOW_COST_LIMITS },

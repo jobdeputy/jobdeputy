@@ -22,9 +22,9 @@ sequenceDiagram
   Note over Web: sorts any column in the browser: every row is there
 ```
 
-## Auto apply (#54 PR D3)
+## Autofill (#54 PR D3; called Auto apply until #248)
 
-The job's pane hands the job to the browser extension ([extension flow](extension.md#auto-apply-and-recording-the-application-54-pr-d)); the person still submits on the employer's form.
+The button is named Autofill since #248 ([0028](../decisions/0028-auto-apply-for-one-trusted-agent.md)'s name clash: auto-apply is an assistant applying for the person; this button only fills the form). The job's pane hands the job to the browser extension ([extension flow](extension.md#auto-apply-and-recording-the-application-54-pr-d)); the person still submits on the employer's form.
 
 ```mermaid
 sequenceDiagram
@@ -35,14 +35,14 @@ sequenceDiagram
   Web->>X: hello (chrome.runtime.sendMessage, each ID in /config.json extensionIds)
   X-->>Web: version, signed in (none answers: missing; no IDs: Soon)
   Web->>API: GET /me/jobs/{jobId} (a Greenhouse job: its externalId)
-  User->>Web: Auto apply
+  User->>Web: Autofill
   Web->>X: auto-apply {jobId, url: job-boards.greenhouse.io/<board>/jobs/<externalId>}
   X-->>Web: ok (it opened and fills the form) / signed-out / not-greenhouse / wrong-job / failed
   Web->>User: ok: "Did you apply on the employer site?" (as Manual apply); else why, said below
   Note over Web: back on the page (focus): GET /me/matches again;<br/>a job the extension recorded has left it, and the pane closes, saying so
 ```
 
-- Auto apply is unavailable, saying why, for a job not on Greenhouse, while its company cools down, and without the extension (then it says to add it). Signed out of the extension, it can still be pressed: the extension tries a sign-in without a window first.
+- Autofill is unavailable, saying why, for a job not on Greenhouse, while its company cools down, and without the extension (then it says to add it). Signed out of the extension, it can still be pressed: the extension tries a sign-in without a window first.
 - The form's address is built from the job's board and posting ID (`greenhouseFormUrl`), never `jobUrl`, which is often the company's careers page.
 
 ## Applying by hand, and moving a stage

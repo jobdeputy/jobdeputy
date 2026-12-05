@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
 import { GetCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import { utcDay } from '@jobdeputy/shared';
+import type { AutoApplyPauseReason, AutoApplySetting } from '@jobdeputy/shared/auto-apply';
 import { type AuditWrite, auditPut } from './audit-repository.js';
 import { cancelledAt } from './client.js';
 import { cancellationCodes, transactWrite } from './transact.js';
@@ -36,6 +37,11 @@ export interface Grant {
   lastUsedOn: string;
   revokedAt?: string;
   revokedBy?: 'person' | 'deletion';
+  /**
+   * #248 (0028): the person's auto-apply setting, written by the web routes only (never the MCP
+   * function, which writes progress to `usage`).
+   */
+  autoApply?: AutoApplySetting;
   schemaVersion: 1;
 }
 
@@ -129,6 +135,11 @@ export class GrantExistsError extends Error {
 /** No active grant at the version the person saw: read it again. */
 export class GrantChangedError extends Error {
   override name = 'GrantChangedError';
+}
+
+/** #248: the streak or the person's edits changed since the page was answered: read again. */
+export class AutoApplyMovedError extends Error {
+  override name = 'AutoApplyMovedError';
 }
 
 const GRANT_ITEM = 0;
@@ -239,11 +250,17 @@ export class GrantRepository {
       /** The grant the person saw: a reconnect makes a new one at version 1 again. */
       grantId: string;
       expectedVersion: number;
+      /**
+       * #248: a scope cut while auto-apply is on (or paused) pauses it, with its own audit entry.
+       * The caller read the grant at `expectedVersion`, so its `autoApply` map is there.
+       */
+      pauseAutoApply?: { reason: AutoApplyPauseReason; audit: AuditWrite };
     },
     audit: AuditWrite,
   ): Promise<void> {
     if (change.scopes.length === 0) throw new RangeError('A grant needs at least one scope');
     const at = this.now();
+    const pause = change.pauseAutoApply;
     try {
       await transactWrite(this.client, {
         TransactItems: [
@@ -251,11 +268,26 @@ export class GrantRepository {
             Update: {
               TableName: this.table,
               Key: { userId, sk: grantKey(platform) },
-              UpdateExpression:
-                'SET scopes = :scopes, catalogVersion = :catalog, version = version + :one, updatedAt = :now',
-              ConditionExpression:
-                '#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff',
-              ExpressionAttributeNames: { '#status': 'status' },
+              UpdateExpression: `SET scopes = :scopes, catalogVersion = :catalog, version = version + :one, updatedAt = :now${
+                pause
+                  ? ', #autoApply.#state = :paused, #autoApply.#pausedAt = :now, #autoApply.#pausedReason = :reason, #autoApply.#changedAt = :now'
+                  : ''
+              }`,
+              ConditionExpression: `#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff${
+                pause ? ' AND attribute_exists(#autoApply)' : ''
+              }`,
+              ExpressionAttributeNames: {
+                '#status': 'status',
+                ...(pause
+                  ? {
+                      '#autoApply': 'autoApply',
+                      '#state': 'state',
+                      '#pausedAt': 'pausedAt',
+                      '#pausedReason': 'pausedReason',
+                      '#changedAt': 'changedAt',
+                    }
+                  : {}),
+              },
               ExpressionAttributeValues: {
                 ':scopes': new Set(change.scopes),
                 ':catalog': change.catalogVersion,
@@ -265,10 +297,12 @@ export class GrantRepository {
                 ':grantId': change.grantId,
                 ':expected': change.expectedVersion,
                 ':cutoff': grantCutoff(at),
+                ...(pause ? { ':paused': 'paused', ':reason': pause.reason } : {}),
               },
             },
           },
           auditPut(audit, userId, at),
+          ...(pause ? [auditPut(pause.audit, userId, at)] : []),
         ],
       });
     } catch (error) {
@@ -297,7 +331,8 @@ export class GrantRepository {
               TableName: this.table,
               Key: { userId, sk: grantKey(platform) },
               UpdateExpression:
-                'SET #status = :revoked, version = version + :one, revokedAt = :now, revokedBy = :by, updatedAt = :now',
+                // #248: a revoke resets auto-apply (a reconnect is a new grant, from locked).
+                'SET #status = :revoked, version = version + :one, revokedAt = :now, revokedBy = :by, updatedAt = :now REMOVE autoApply',
               ConditionExpression: '#status = :active',
               ExpressionAttributeNames: { '#status': 'status' },
               ExpressionAttributeValues: {
@@ -315,6 +350,54 @@ export class GrantRepository {
       return true;
     } catch (error) {
       if (cancelledAt(error, GRANT_ITEM)) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * #248 (0028): the person turns auto-apply on or off (web only), at the grant and version they
+   * saw, with its audit entry and `checks` (that the progress read is unchanged) in the same
+   * transaction. Bumps the version. GrantChangedError when the grant changed; AutoApplyMovedError
+   * when one of `checks` failed (an agent call or the person's edit meanwhile).
+   */
+  async setAutoApply(
+    userId: string,
+    platform: string,
+    change: { grantId: string; expectedVersion: number; setting: AutoApplySetting },
+    audit: AuditWrite,
+    checks: TransactItem[] = [],
+  ): Promise<void> {
+    const at = this.now();
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.table,
+              Key: { userId, sk: grantKey(platform) },
+              UpdateExpression:
+                'SET #autoApply = :setting, version = version + :one, updatedAt = :now',
+              ConditionExpression:
+                '#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff',
+              ExpressionAttributeNames: { '#status': 'status', '#autoApply': 'autoApply' },
+              ExpressionAttributeValues: {
+                ':setting': change.setting,
+                ':one': 1,
+                ':now': at.toISOString(),
+                ':active': 'active',
+                ':grantId': change.grantId,
+                ':expected': change.expectedVersion,
+                ':cutoff': grantCutoff(at),
+              },
+            },
+          },
+          auditPut(audit, userId, at),
+          ...checks,
+        ],
+      });
+    } catch (error) {
+      if (cancelledAt(error, GRANT_ITEM)) throw new GrantChangedError();
+      if (checks.some((_, index) => cancelledAt(error, 2 + index))) throw new AutoApplyMovedError();
       throw error;
     }
   }

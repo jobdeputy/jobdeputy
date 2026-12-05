@@ -1,4 +1,5 @@
 import { AlertDialog } from 'radix-ui';
+import type { ReactNode } from 'react';
 import { Button } from '@/components/ui/button.tsx';
 import { SHEET_OVERLAY, SHEET_PANEL } from '@/components/ui/sheet.tsx';
 import { cn } from '@/lib/utils.ts';
@@ -24,6 +25,7 @@ export function ConfirmSheet({
   error,
   onConfirm,
   onCloseAutoFocus,
+  children,
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -38,6 +40,8 @@ export function ConfirmSheet({
   onConfirm: () => void;
   /** Where focus goes once it has closed (Radix's default: back where it was). */
   onCloseAutoFocus?: (event: Event) => void;
+  /** #248: more to read before answering, under the description (a list). */
+  children?: ReactNode;
 }) {
   return (
     <AlertDialog.Root
@@ -65,6 +69,7 @@ export function ConfirmSheet({
           <AlertDialog.Description className="m-0 max-w-[390px] text-[0.9375rem] leading-normal text-muted-foreground">
             {description}
           </AlertDialog.Description>
+          {children}
           <p
             role="alert"
             className={cn('m-0 text-sm font-[650] text-danger-ink', !error && 'sr-only')}

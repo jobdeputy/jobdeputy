@@ -1,4 +1,9 @@
-import { type Questions, type QuestionsRepository, VersionConflictError } from '@jobdeputy/db';
+import {
+  type AutoApplyRepository,
+  type Questions,
+  type QuestionsRepository,
+  VersionConflictError,
+} from '@jobdeputy/db';
 import {
   cleanQuestion,
   entryBytes,
@@ -33,6 +38,11 @@ export interface QuestionsDeps {
   addForAgent?: (write: AgentAnswersWrite) => Promise<Questions>;
   /** #273: an agent's add is refused while the account is being deleted (it skips the route). */
   isBeingDeleted?: (userId: string) => Promise<boolean>;
+  /**
+   * #248 (0028): the person's edit of a saved answer (changed or removed; an added one is not an
+   * edit) resets every assistant's auto-apply streak.
+   */
+  autoApply?: Pick<AutoApplyRepository, 'markPersonEdit'>;
 }
 
 /** What an assistant's add writes: every entry after it, `added` of them new. */
@@ -97,6 +107,12 @@ export async function saveQuestions(
     entries.every((entry, index) => entry === current.entries[index])
   ) {
     return json(200, current);
+  }
+  // #248: an answer changed or removed (not only added): before the write, so it never lands
+  // without resetting the streaks.
+  const kept = new Set(entries);
+  if (current.entries.some((entry) => !kept.has(entry))) {
+    await deps.autoApply?.markPersonEdit(userId);
   }
   const saved = await deps.questions.save(
     userId,
