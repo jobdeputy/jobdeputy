@@ -11,6 +11,12 @@ import { followLink } from '@/lib/router.ts';
  * signed-in person see one page. The tab's title names the page.
  */
 export function PublicLayout({ title, children }: { title: string; children: ReactNode }) {
+  // A link to one section (`/privacy#privacy-delete`): shown once the page is up, after its title
+  // took focus (which scrolls to the top). Effects run children first, so this runs after.
+  useEffect(() => {
+    const id = decodeURIComponent(window.location.hash.slice(1));
+    if (id) document.getElementById(id)?.scrollIntoView?.();
+  }, []);
   useEffect(() => {
     const before = document.title;
     document.title = fill(copy.nav.pageTitle, { page: title });

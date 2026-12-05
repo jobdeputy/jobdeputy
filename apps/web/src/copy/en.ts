@@ -1802,6 +1802,10 @@ export const en = {
     help: 'Help',
     privacy: 'Privacy',
     contact: 'Contact',
+    /** Read after Contact's name (a mailto: link). */
+    contactHint: '(email)',
+    /** Read after Help's and Privacy's names from inside the app. */
+    newTabHint: '(opens in a new tab)',
   },
   /** #304: the public pages' frame (privacy, help), the same signed in or not. */
   publicPages: {
@@ -1833,7 +1837,7 @@ export const en = {
     },
     chatgpt: {
       title: 'ChatGPT.',
-      line: 'Coming soon. Until then, Claude and other MCP apps can use JobDeputy.',
+      line: 'Coming soon. Until then, use JobDeputy from Claude or Claude Code.',
     },
     extension: {
       title: 'Browser extension.',
@@ -1845,7 +1849,7 @@ export const en = {
         },
         {
           name: 'Storage',
-          why: 'To keep you signed in until the browser closes. Your sign-in and any answers waiting to be saved are cleared when it does.',
+          why: 'To keep your sign-in and any answers waiting to be saved, in storage the browser clears when it closes.',
         },
         {
           name: 'Fill in forms (scripting)',
@@ -1882,10 +1886,10 @@ export const en = {
         'skills:write': 'Add skills to your profile.',
         'applications:read': 'Read your applications and their stages.',
         'applications:write':
-          'Record an application you sent, and move it through its stages (interviewing, offer, and so on).',
+          'Record an application you sent, move it through its stages (interviewing, offer, and so on), and prepare the packet of what it will send for one.',
       },
       always: [
-        'An assistant never sees your AI keys, your settings, your activity history or your voluntary self-identification answers, and it can’t delete your account.',
+        'An assistant never sees your AI keys or AI settings, your activity history, or your voluntary self-identification answers, and it can’t change its own permissions or delete your account.',
         'It never applies for you on its own unless you turn on auto-apply for it, which you can only do in JobDeputy after it has helped you send 10 applications in a row exactly as prepared.',
         'Change what it may do, or disconnect it, at any time in JobDeputy, under Assistants. An assistant unused for 90 days is disconnected.',
       ],
@@ -1910,11 +1914,23 @@ export const en = {
     intro:
       'What JobDeputy keeps about you, why, where, for how long, who else sees it, and how to have it deleted.',
     tabTitle: 'Privacy',
-    /** "Effective December 5, 2026". Blocks may say {email}: the support address. */
+    /** "Effective December 5, 2026". Blocks may say {email} (the support address) and {operator}. */
     updated: 'Effective {date}',
     date: 'December 5, 2026',
+    /**
+     * Who runs JobDeputy, as the law names it (a person or a company, and its postal address). THE
+     * MAINTAINER FILLS THIS IN before the policy is approved.
+     */
+    operator: 'operated by the JobDeputy maintainer',
     sectionsLabel: 'Privacy policy sections',
     sections: [
+      {
+        id: 'who',
+        title: 'Who we are',
+        blocks: [
+          'JobDeputy ({operator}) runs app.jobdeputy.com, its assistant connector and its browser extension, and decides how your data is used. Write to us at {email}.',
+        ],
+      },
       {
         id: 'collect',
         title: 'What we keep',
@@ -1922,7 +1938,7 @@ export const en = {
           'JobDeputy helps you find jobs and apply for them. To do that it keeps what you give it, and what it makes for you:',
           {
             items: [
-              'Your account: your email address, and your password or the Google account you sign in with. From Google we take only your email address.',
+              'Your account: your email address, and your password or the Google account you sign in with. From Google we take only your email address and an ID for your Google account.',
               'Your profile: your name, contact details, location, links, experience, skills and languages, and your answers to common application questions (such as work authorization, notice period and expected salary). We never ask for or keep your current salary, government ID numbers, or bank or card details.',
               'Voluntary self-identification answers (such as gender, race, veteran and disability status), only if you give them. They are encrypted, used only to fill those same questions on applications, and never sent to an AI model or shown to an assistant.',
               'Your résumés, the tailored résumés and cover letters made from them, and answer drafts.',
@@ -1933,7 +1949,7 @@ export const en = {
               'Problem reports you send: what you write, the page, the app version, your browser, and recent error codes. Never your answers, résumés or email address.',
             ],
           },
-          'We use no advertising or analytics tools, and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in.',
+          'We use no advertising or analytics tools, and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in. Like any website, our hosting sees your IP address and browser when you visit; we use them only to deliver the service and keep it secure, and they can appear in service logs.',
         ],
       },
       {
@@ -1941,6 +1957,7 @@ export const en = {
         title: 'How we use it',
         blocks: [
           'Only to run JobDeputy for you: to find and rank jobs, tailor your résumé and cover letters, fill applications when you ask, track your applications, keep your account secure, and answer your problem reports. We don’t sell your data, share it for advertising, or use it to train AI models.',
+          'We process your data because you asked us to run JobDeputy for you (our contract with you); with your consent, for your own AI key and your voluntary self-identification answers, which you can withdraw at any time; and in our legitimate interest in keeping the service secure.',
           'Searches fetch public careers pages and job-board listings you point us to, as an openly named crawler that follows each site’s rules. They send nothing about you to those sites.',
         ],
       },
@@ -1957,14 +1974,15 @@ export const en = {
         title: 'Assistants you connect',
         blocks: [
           'You can connect an AI assistant, such as Claude, to JobDeputy. It can then read and change only what you allowed when you connected it (listed in Help), and only while it stays connected. What it reads goes to that assistant’s provider, under the provider’s terms and privacy policy.',
-          'An assistant never sees your AI keys, settings, activity history or voluntary self-identification answers. JobDeputy doesn’t receive your conversations with the assistant, only its requests to JobDeputy. You can change what an assistant may do, or disconnect it, at any time under Assistants; one unused for 90 days is disconnected.',
+          'An assistant never sees your AI keys or AI settings, your activity history or your voluntary self-identification answers. JobDeputy doesn’t receive your conversations with the assistant, only its requests to JobDeputy. You can change what an assistant may do, or disconnect it, at any time under Assistants; one unused for 90 days is disconnected.',
         ],
       },
       {
         id: 'extension',
         title: 'The browser extension',
         blocks: [
-          'If you install it, the extension reads an application form’s questions on the job sites it supports, and fills them from your JobDeputy data when you ask. It saves something to your account only when you choose to. It keeps your sign-in only until the browser closes, and reads no other pages, tabs or browsing history.',
+          'If you install it, the extension reads an application form’s questions on the job sites it supports, and fills them from your JobDeputy data when you ask. It saves something to your account only when you choose to, and reads no other pages, tabs or browsing history. Its sign-in is kept in storage the browser clears when it closes.',
+          'When you ask it for answer drafts, it sends the form’s questions and the job posting to JobDeputy, where an AI model (ours, or your own key’s provider) drafts the answers. They are kept with your drafts for 30 days.',
         ],
       },
       {
@@ -1981,14 +1999,14 @@ export const en = {
               'The law: if we are legally required to, and only as much as required.',
             ],
           },
-          'No one else. The people who run JobDeputy see your data only to fix a problem you reported, or to keep the service secure.',
+          'No one else. The people who run JobDeputy see your data only to fix a problem you reported, or to keep the service secure. A problem report’s first lines are emailed to them so they can answer it.',
         ],
       },
       {
         id: 'where',
         title: 'Where it is kept, and how',
         blocks: [
-          'Your data is stored in the United States (AWS’s us-east-1 Region), whichever country you live in. It is encrypted when stored and when it travels. Your AI keys and self-identification answers are encrypted again with a key only the parts of JobDeputy that need them can use. Every file you upload is scanned for malware.',
+          'Your data is stored in the United States (AWS’s us-east-1 Region), whichever country you live in, including the United Kingdom and India: using JobDeputy from there means your data is transferred to the United States. It is encrypted when stored and when it travels. Your AI keys and self-identification answers are encrypted again with a key only the parts of JobDeputy that need them can use. Every file you upload is scanned for malware.',
         ],
       },
       {
@@ -1998,9 +2016,9 @@ export const en = {
           {
             items: [
               'Your account, profile, résumés, applications and connected assistants: until you delete your account.',
-              'Tailored versions: the latest 10 per company and 3 cover letters per job, plus any you applied with.',
+              'Tailored versions: the latest 10 per company and 3 cover letters per job, plus any you applied with. Drafts from an assistant: the latest 5 per company and 3 per job.',
               'Jobs you never acted on: 7 days after they close or you hide them.',
-              'Pages fetched by a search, answer drafts and application packets: 30 days. Search runs and problem reports: 180 days. Your activity history and per-company application history: 1 year.',
+              'Pages fetched by a search, answer drafts and application packets: 30 days. Search runs, problem reports and auto-apply records: 180 days. Your activity history and per-company application history: 1 year. Usage counts: until you delete your account.',
               'Service logs: 14 days. They identify your account by a number, never by your email, answers or résumé text.',
             ],
           },
@@ -2010,22 +2028,37 @@ export const en = {
         id: 'delete',
         title: 'Deleting your account',
         blocks: [
-          'Write to us from your account’s email address and we will delete your account. Deleting it signs you out everywhere, disconnects every assistant, and erases your profile, résumés, applications, keys and every other record and file, with a final check within 15 minutes. Copies in our encrypted backups are gone within 35 days, and service logs within 14 days.',
-          'You can also correct most of your data yourself in the app at any time, and ask us for a copy of it or about anything in this policy.',
+          'Write to us from your account’s email address and we will delete your account within 30 days of confirming the request is yours. Deleting it signs you out everywhere, disconnects every assistant, and erases your profile, résumés, applications, keys and every other record and file, with a final check within 15 minutes. Copies in our encrypted backups are gone within 35 days, and service logs within 14 days.',
+        ],
+      },
+      {
+        id: 'rights',
+        title: 'Your rights',
+        blocks: [
+          'Wherever you live, you can ask us to:',
+          {
+            items: [
+              'show you, or give you a copy of, the data we keep about you;',
+              'correct it (you can correct most of it yourself in the app);',
+              'delete it, or your whole account;',
+              'stop using it for a purpose, or withdraw a consent you gave.',
+            ],
+          },
+          'Write to {email}; we answer within 30 days. You can also complain to your data protection authority: in the United Kingdom, the Information Commissioner’s Office; in India, the Data Protection Board of India. Our contact for grievances in India is the same address.',
         ],
       },
       {
         id: 'children',
         title: 'Children',
         blocks: [
-          'JobDeputy is for people looking for work, and isn’t meant for children under 16. If you think a child has given us data, write to us and we will delete it.',
+          'JobDeputy is for adults looking for work, and isn’t meant for anyone under 18. If you think someone under 18 has given us data, write to us and we will delete it.',
         ],
       },
       {
         id: 'changes',
         title: 'Changes to this policy',
         blocks: [
-          'When this policy changes, we update the date at the top. If a change affects how we use data you already gave us, we tell you by email or in the app before it takes effect.',
+          'When this policy changes, we update the date at the top. We won’t use data you already gave us in a new way without asking you first.',
         ],
       },
       {

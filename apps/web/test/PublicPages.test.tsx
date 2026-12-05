@@ -138,12 +138,33 @@ describe('the help page (#304)', () => {
 });
 
 describe('the footer (#304)', () => {
+  it('opens Help and Privacy in a new tab from the app, so a set-up step is never lost', async () => {
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }));
+    const footer = within(await screen.findByRole('navigation', { name: 'Help and privacy' }));
+    const privacy = footer.getByRole('link', { name: 'Privacy (opens in a new tab)' });
+    expect(privacy.getAttribute('target')).toBe('_blank');
+    expect(privacy.getAttribute('rel')).toBe('noopener');
+    expect(
+      footer.getByRole('link', { name: 'Help (opens in a new tab)' }).getAttribute('target'),
+    ).toBe('_blank');
+  });
+
+  it('shows no signed-in app on a public page', async () => {
+    vi.stubGlobal('fetch', async () => new Response('', { status: 404 }));
+    window.history.replaceState(null, '', '/help');
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
+      waitForPage: false,
+    });
+    await screen.findByRole('heading', { level: 1, name: 'Connect your assistant.' });
+    expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
+  });
+
   it('links Help, Privacy and the support address', () => {
     render(<SiteFooter />);
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help');
     expect(footer.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy');
-    expect(footer.getByRole('link', { name: 'Contact' }).getAttribute('href')).toBe(
+    expect(footer.getByRole('link', { name: 'Contact (email)' }).getAttribute('href')).toBe(
       `mailto:${copy.support.email}`,
     );
   });

@@ -53,8 +53,9 @@ export function SignedInLayout({
           <HeaderAsideSlot.Provider value={aside}>{children}</HeaderAsideSlot.Provider>
         </main>
       </div>
-      {/* #304: Help, Privacy and Contact, under every signed-in page. */}
-      <SiteFooter />
+      {/* #304: Help, Privacy and Contact, under every signed-in page; new tabs, so a set-up step
+          or a half-filled form is never lost. */}
+      <SiteFooter newTab />
     </div>
   );
 }

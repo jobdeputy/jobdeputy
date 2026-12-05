@@ -371,7 +371,8 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   return (
     <>
       {/* The header takes its height; the main area (and the hero in it) fills the rest. Page
-          content (a footer too) goes inside this wrapper: it bounds where the header sticks.
+          content goes inside this wrapper: it bounds where the header sticks (the footer, #304,
+          is the one exception, below).
           minmax(0,1fr) columns keep wide content from widening the page. */}
       <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
         <SiteHeader auth={auth} />
@@ -379,8 +380,10 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           <Hero auth={auth} />
         </main>
       </div>
-      {/* #304: under the first screen, so the hero still fills it. */}
-      <SiteFooter />
+      {/* #304: under the first screen, so the hero still fills it. Outside the wrapper on
+          purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
+          only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
+      <SiteFooter newTab />
       <AuthDrawer
         mode={authMode}
         open={authOpen}

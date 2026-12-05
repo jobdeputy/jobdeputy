@@ -3,7 +3,7 @@
  * Chrome Web Store, a home-screen shortcut), drawn from the one logo, `public/jobdeputy-mark.svg`.
  * The mark is wider than tall, so it sits centred on the paper colour with room around it.
  *
- *   pnpm --filter @jobdeputy/web icons
+ *   pnpm --filter @jobdeputy/web icons   (needs Playwright's Chromium: pnpm exec playwright install chromium)
  *
  * Writes `public/icons/jobdeputy-<size>.png`. Run it again only when the mark changes; the PNGs
  * are committed (a test holds them to their sizes).
@@ -14,14 +14,20 @@ import { fileURLToPath } from 'node:url';
 import { chromium } from '@playwright/test';
 import { ICON_SIZES } from './icon-sizes.ts';
 
-/** The paper token (`--color-paper` in tokens.css): stores show icons on light and dark pages. */
-const PAPER = '#faf8f3';
+/** The paper token (`--color-paper` in tokens.css), read from there so the two never differ. */
+async function paper(): Promise<string> {
+  const tokens = await readFile(join(web, 'src/styles/tokens.css'), 'utf8');
+  const found = /--color-paper:\s*(#[0-9a-f]{3,8})\s*;/i.exec(tokens)?.[1];
+  if (!found) throw new Error('--color-paper not found in tokens.css');
+  return found;
+}
 /** The share of the square the mark's width takes. */
 const MARK_WIDTH = 0.84;
 
 const web = join(dirname(fileURLToPath(import.meta.url)), '..');
 
 async function main() {
+  const PAPER = await paper();
   const svg = await readFile(join(web, 'public/jobdeputy-mark.svg'), 'utf8');
   const src = `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`;
   const out = join(web, 'public/icons');

@@ -35,7 +35,7 @@ export function PrivacyPage() {
             {section.blocks.map((block) =>
               typeof block === 'string' ? (
                 <p key={block} className="m-0">
-                  {fill(block, { email: copy.support.email })}
+                  {fill(block, { email: copy.support.email, operator: text.operator })}
                 </p>
               ) : (
                 <ul key={block.items[0]} className="m-0 grid list-disc gap-2 ps-5">
