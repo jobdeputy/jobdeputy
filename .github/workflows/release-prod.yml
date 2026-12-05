@@ -1,4 +1,7 @@
 name: Release prod
+# The build's own commit in the title: this run's head_sha is main's tip when it started, which may
+# be newer (the pinned "Release pipeline" issue reads the commit from here, pipeline-view.ts).
+run-name: "Release prod: ${{ github.event.workflow_run.display_title }} (${{ github.event.workflow_run.head_sha }})"
 
 # #169 (decision 0030): after Deploy dev passes on main, the same build goes to prod:
 #   1. Soak: dev runs the new build for JD_SOAK_MINUTES (default 120), then, unless dev has moved

@@ -7,7 +7,8 @@
     "test": "vitest run",
     "smoke": "tsx src/run.ts",
     "monitor": "tsx src/monitor-run.ts",
-    "alarms": "tsx src/alarms-run.ts"
+    "alarms": "tsx src/alarms-run.ts",
+    "pipeline-view": "tsx src/pipeline-view-run.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "3.1141.0",
