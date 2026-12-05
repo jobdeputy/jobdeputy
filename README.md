@@ -12,6 +12,7 @@ JobDeputy helps job seekers find relevant roles from any job site and prepare ta
 - [Current slice scope](docs/scope-current-slice.md)
 - Tasks: [GitHub issues](https://github.com/jobdeputy/jobdeputy/issues)
 - [Decision records](docs/decisions/README.md)
+- [Release pipeline](https://github.com/jobdeputy/jobdeputy/issues?q=is%3Aissue+is%3Aopen+label%3Apipeline): each change from merge to prod, stage by stage
 - Earlier history (the T01–T14 task write-ups, design rounds 1–7, and the HTML prototypes): the read-only [archive repository](https://github.com/jobdeputy/jobdeputy-archive)
 
 ## Quick start
