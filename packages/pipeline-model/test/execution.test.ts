@@ -187,6 +187,43 @@ describe('execution', () => {
     expect(ex2.look).toBe('running');
   });
 
+  it('names who approved or rejected the release, once its reviews are read', () => {
+    const reviewed = (state: string, jobs: Run['jobs']) =>
+      run({
+        id: 12,
+        head_sha: B,
+        display_title: `Release prod: x (${A})`,
+        status: 'completed',
+        conclusion: state === 'approved' ? 'success' : 'failure',
+        jobs,
+        approvals: [
+          { state: 'approved', user: { login: 'someone-else' }, environments: [{ name: 'dev' }] },
+          { state, user: { login: 'maintainer' }, environments: [{ name: 'prod' }] },
+        ],
+      });
+    const shipped = reviewed('approved', [
+      job(NAMES.soak, 'completed', 'success'),
+      job(NAMES.prodJob, 'completed', 'success', [
+        step(NAMES.prodDeploy[0], 3, 'success', 140, 142),
+      ]),
+    ]);
+    const ok = byId(execution(commit, devOk, shipped, { prodSetUp: true }).stages, 'approval');
+    expect(ok).toMatchObject({ look: 'ok', note: 'approved by @maintainer' });
+    expect(ok.actions[0]?.note).toBe('approved by @maintainer');
+
+    const refused = reviewed('rejected', [
+      job(NAMES.soak, 'completed', 'success'),
+      job(NAMES.prodJob, 'completed', 'failure'),
+    ]);
+    const no = byId(execution(commit, devOk, refused, { prodSetUp: true }).stages, 'approval');
+    expect(no).toMatchObject({ look: 'fail', note: 'rejected by @maintainer' });
+
+    // Before the reviews are read, nothing is guessed.
+    const { approvals: _read, ...unread } = shipped;
+    expect(byId(execution(commit, devOk, unread, { prodSetUp: true }).stages, 'approval').note)
+      .toBeUndefined();
+  });
+
   it('waits for the approval, and the prod stage stays not started', () => {
     const waiting = run({
       id: 12,

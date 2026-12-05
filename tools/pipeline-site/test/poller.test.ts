@@ -16,12 +16,15 @@ function fakeGitHub(state: {
   runs: Record<string, ApiRun[]>;
   jobs: Record<number, unknown[]>;
   commits: ApiCommit[];
+  approvals?: Record<number, unknown[]>;
 }) {
   let remaining = 60;
   const paths: string[] = [];
   const body = (path: string): unknown => {
     if (path.includes('/commits?')) return state.commits;
     if (path.includes('/artifacts?')) return { artifacts: [] };
+    const reviews = path.match(/\/runs\/(\d+)\/approvals/);
+    if (reviews) return state.approvals?.[Number(reviews[1])] ?? [];
     const jobs = path.match(/\/runs\/(\d+)\/jobs/);
     if (jobs) return { jobs: state.jobs[Number(jobs[1])] ?? [] };
     const wf = path.match(/workflows\/([\w-]+)\.yml/)?.[1] ?? '';
@@ -92,6 +95,7 @@ function setup() {
       rollback: [] as ApiRun[],
     } as Record<string, ApiRun[]>,
     jobs: { 1: [buildJob('completed')], 2: [buildJob('in_progress')] } as Record<number, unknown[]>,
+    approvals: {} as Record<number, unknown[]>,
   };
   const gh = fakeGitHub(state);
   const client = new GitHubClient({ fetch: gh.fetch, now: () => NOW });
@@ -99,6 +103,40 @@ function setup() {
 }
 
 describe('Poller', () => {
+  it('reads who approved a release once, after the approval, and keeps it', async () => {
+    const { state, gh, poller } = setup();
+    state.runs['release-prod'] = [
+      apiRun(5, B, 'completed', { display_title: `Release prod: x (${A})` }),
+    ];
+    state.jobs[5] = [
+      { ...buildJob('completed'), name: NAMES.soak },
+      {
+        ...buildJob('completed'),
+        name: NAMES.prodJob,
+        steps: [
+          {
+            name: NAMES.prodDeploy[0],
+            number: 3,
+            status: 'completed',
+            conclusion: 'success',
+            started_at: '2026-12-05T09:20:00Z',
+            completed_at: '2026-12-05T09:40:00Z',
+          },
+        ],
+      },
+    ];
+    state.approvals = {
+      5: [{ state: 'approved', user: { login: 'maintainer' }, environments: [{ name: 'prod' }] }],
+    };
+    poller.selected = A;
+    await poller.load();
+    expect(poller.needs()).toEqual([{ kind: 'approvals', runId: 5 }]);
+    await poller.fetch({ kind: 'approvals', runId: 5 });
+    expect(poller.snapshot().prodRuns[0]?.approvals?.[0]?.user?.login).toBe('maintainer');
+    expect(poller.needs()).toEqual([]);
+    expect(gh.paths.filter((p) => p.endsWith('/approvals'))).toHaveLength(1);
+  });
+
   it('loads everything once, then only the shown run in progress', async () => {
     const { gh, poller } = setup();
     await poller.load();
