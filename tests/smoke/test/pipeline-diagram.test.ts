@@ -241,6 +241,7 @@ describe('render', () => {
     expect(body.indexOf('```mermaid')).toBeLessThan(body.indexOf('| Commit |'));
     expect(body.match(/```mermaid/g)).toHaveLength(2);
     expect(body).toContain('<details><summary>1 older commit with no run');
+    expect(body).toContain('[Watch it live](https://jobdeputy.github.io/jobdeputy/)');
   });
 
   it('keeps a hostile title out of the Mermaid labels and under the size limit', () => {

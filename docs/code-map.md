@@ -237,6 +237,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `llm/src/tasks/cover-letter.ts` | #51 PR D: the `cover-letter` task (the body's paragraphs for one job) and `writeCoverLetter` (a letter and at most two repairs, ends at the first honest one) |
 | `llm/src/letter-checks.ts` | Re-exports `shared/src/letter-checks.ts` (#273 moved the checks there), so the package's imports keep working |
 | `llm/src/resume-checks.ts` | Re-exports `shared/src/resume-checks.ts` (#273 moved the checks there), so the package's imports keep working |
+| `pipeline-model/src/` | #169: what the release pipeline shows, shared by the pinned issue and the live site so they never disagree: `model.ts` (GitHub's run, job and step types, the workflows' job and step names, states, the issue table's `rows`), `execution.ts` (`execution`: one commit as stages and actions, Source → Build → Dev → Soak → Approval → Prod, with times, links, countdown ends and "queued"), `live.ts` (`liveRelease`: what runs on dev and prod now, from the `released-<stage>` artifacts). Pure |
 | `llm/src/fingerprint.ts` | hash of a task's prompt, schema, and limits; must match `eval/versions.json` for its version |
 | `llm/eval/` | eval harness (`harness.ts`), runner (`run.ts`, `pnpm --filter @jobdeputy/llm eval`, `--model` to compare another Bedrock model), cases (`tailoring.ts`: #51's people and companies for `job-keywords`, `tailor-resume`, `cover-letter` (one letter per job), and #160's `answer-drafts` (four questions per job); `keywords.ts`: #170's job-keywords-only case, with the non-keywords (`noise`) a model must not keep; `structure.ts`: the same people laid out as PDF text, a planted note, and a 12-job résumé), saved baselines |
 
@@ -269,6 +270,15 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `pipeline-diagram.ts` | #169: the issue's Mermaid diagrams: the newest commit in flight as boxes, Source → Build → Test (Dev: deploy, smoke · monitor · alarms, integration tests; Soak: the wait with its time left, dev's alarm gate) → Approval (⏳ Approve) → Prod (deploy, checks, 60-minute alarm watch, auto-rollback), each coloured by state with its time; and what runs on dev and prod now. `mermaidText` keeps outside text from ending a label; pure |
 | `pipeline-view-run.ts` | reads the runs, jobs and good builds with `GITHUB_TOKEN` and rewrites the pinned "Release pipeline" issue (label `pipeline`, made and pinned the first time; `JD_PIPELINE_DRY=1` prints it instead). Run by `.github/workflows/pipeline-view.yml` after every Deploy dev, Release prod and Rollback run, and every 30 minutes |
 
+## tools/pipeline-site: the live Release pipeline page (#169, GitHub Pages)
+
+| File | Role |
+|---|---|
+| `src/github.ts` | the browser's GitHub client, no token: ETag requests (a 304 is served from the copy kept in localStorage), the rate-limit budget from the `X-RateLimit-*` headers, `nextDelay` (what's left of the hour spread to its reset, at least 10 s apart), `RateLimited` |
+| `src/poller.ts` | which request to send: everything once on load, then one a tick, alternating the shown commit's jobs (while its runs are going or changed), commits after a new merge and what's live after a run ends, with the three workflows' run lists in turn |
+| `src/view.ts` | the page from a snapshot (pure): what's live, the shown commit's stage cards with each action's state, time, countdown and link, "Approve in GitHub" while it waits, recent executions; escapes all text and links only to GitHub |
+| `src/main.ts`, `src/styles.css`, `index.html` | wiring (polling, timers ticking every second, selection by `#<sha>`, the rate-limit notice) and the look (the brand tokens, light and dark, phone layout, reduced motion) |
+
 ## tests/integration/src and scripts
 
 | File | Role |
@@ -288,6 +298,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `scripts/release-superseded.sh` | #169: whether dev moved on from a release's build during its soak (a newer Deploy dev started deploying, or a Rollback ran); Release prod stops then |
 | `.github/workflows/deploy-dev.yml`, `release-prod.yml`, `rollback.yml` | #169 (decision 0030, [docs/release.md](release.md)): build once (dev and prod assemblies) and deploy dev; soak, dev's alarms, approval, prod with 60 minutes of watching and automatic rollback; a stage's last good build redeployed by hand |
 | `.github/workflows/pipeline-view.yml` | #169: rewrites the pinned "Release pipeline" issue (`tests/smoke/src/pipeline-view-run.ts`) after every Deploy dev, Release prod and Rollback run and every 30 minutes; `issues: write`, `actions: read`, no AWS |
+| `.github/workflows/pipeline-site.yml` | #169: builds `tools/pipeline-site` and deploys it to GitHub Pages (https://jobdeputy.github.io/jobdeputy/) on a change to it or the model; writes `config.json` (prod set up, soak length) from repository variables |
 | `.github/actions/deploy-assembly`, `.github/actions/post-deploy-checks` | #169: deploy a built assembly (`cdk deploy --app`, no new synth); the smoke, monitor and alarm checks after it |
 | `scripts/integration-lock.sh` | the PR Integration lock: one PR run at a time, since PR stacks share the test user pool (#232, decision 0026) |
 | `scripts/playwright-deps.sh` | CI: playwright's system libraries (apt) for the browser tests, with apt's own network timeouts and up to 3 tries of 8 minutes, a stalled try's apt killed so the next gets the dpkg lock |

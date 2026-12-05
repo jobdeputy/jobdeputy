@@ -1,0 +1,251 @@
+import { describe, expect, it } from 'vitest';
+import {
+  type Artifact,
+  execution,
+  focusCommit,
+  type Job,
+  type KnownRun,
+  liveRelease,
+  NAMES,
+  PROD_WATCH_MINUTES,
+  type Run,
+  runLook,
+  runsFor,
+  type Stage,
+} from '../src/index.js';
+
+// #169: the execution model both the issue's diagram and the live site draw.
+
+const A = 'a'.repeat(40);
+const B = 'b'.repeat(40);
+const T0 = '2026-12-05T10:00:00Z';
+const at = (min: number) => new Date(Date.parse(T0) + min * 60_000).toISOString();
+
+const step = (
+  name: string,
+  number: number,
+  conclusion: string | null,
+  from = 0,
+  to = 1,
+  status = 'completed',
+) => ({
+  name,
+  number,
+  status,
+  conclusion,
+  started_at: at(from),
+  completed_at: status === 'completed' ? at(to) : null,
+});
+
+const job = (
+  name: string,
+  status: string,
+  conclusion: string | null,
+  steps: Job['steps'] = [],
+  from = 0,
+  to = 6,
+): Job => ({
+  name,
+  status,
+  conclusion,
+  html_url: `https://github.com/o/r/job/${name.length}`,
+  started_at: at(from),
+  completed_at: status === 'completed' ? at(to) : null,
+  steps,
+});
+
+const run = (over: Partial<Run> & Pick<Run, 'id' | 'head_sha' | 'jobs'>): Run => ({
+  run_number: over.id,
+  display_title: 't',
+  status: 'completed',
+  conclusion: 'success',
+  html_url: `https://github.com/o/r/actions/runs/${over.id}`,
+  created_at: T0,
+  updated_at: at(20),
+  ...over,
+});
+
+const devOk = run({
+  id: 1,
+  head_sha: A,
+  jobs: [
+    job(NAMES.build, 'completed', 'success', [], 0, 4),
+    job(
+      NAMES.devJob,
+      'completed',
+      'success',
+      [
+        step(NAMES.devDeploy[0], 5, 'success', 4, 5),
+        step(NAMES.postChecks, 6, 'success', 5, 6),
+        step(NAMES.devIntegration, 7, 'success', 6, 13),
+      ],
+      4,
+      13,
+    ),
+  ],
+});
+const commit = {
+  sha: A,
+  message: 'Add a thing (#11)',
+  html_url: 'https://github.com/o/r/commit/a',
+};
+const byId = (stages: Stage[], id: Stage['id']) => stages.find((s) => s.id === id) as Stage;
+
+describe('execution', () => {
+  it('maps a finished dev run onto Source, Build and Dev, and waits at the soak', () => {
+    const ex = execution(commit, devOk, undefined, { prodSetUp: true });
+    expect(ex.stages.map((s) => s.id)).toEqual([
+      'source',
+      'build',
+      'dev',
+      'soak',
+      'approval',
+      'prod',
+    ]);
+    expect(ex.pr).toBe(11);
+    expect(byId(ex.stages, 'build').look).toBe('ok');
+    const dev = byId(ex.stages, 'dev');
+    expect(dev.actions.map((a) => [a.name, a.look])).toEqual([
+      ['Deploy', 'ok'],
+      ['Smoke · monitor · alarms', 'ok'],
+      ['Integration tests', 'ok'],
+    ]);
+    expect(dev.actions[2]?.url).toBe('https://github.com/o/r/job/14#step:7:1');
+    expect(ex.at).toBe('dev');
+    expect(ex.look).toBe('none');
+  });
+
+  it('says a run waiting its turn is queued', () => {
+    const queued = run({ id: 2, head_sha: A, status: 'pending', conclusion: null, jobs: [] });
+    const ex = execution(commit, queued, undefined);
+    expect(byId(ex.stages, 'build')).toMatchObject({ look: 'running', note: 'queued' });
+    expect(ex.at).toBe('build');
+  });
+
+  it('counts the soak and the prod watch down', () => {
+    const soaking = run({
+      id: 10,
+      head_sha: B,
+      display_title: `Release prod: x (${A})`,
+      status: 'in_progress',
+      conclusion: null,
+      jobs: [
+        job(
+          NAMES.soak,
+          'in_progress',
+          null,
+          [step(NAMES.soakWait, 2, null, 18, 0, 'in_progress')],
+          18,
+        ),
+      ],
+    });
+    const ex = execution(commit, devOk, soaking, { prodSetUp: true, soakMinutes: 120 });
+    const wait = byId(ex.stages, 'soak').actions[0];
+    expect(wait).toMatchObject({ look: 'running', startedAt: at(18), endsAt: at(138) });
+    expect(ex.at).toBe('soak');
+
+    const watching = run({
+      id: 11,
+      head_sha: B,
+      display_title: `Release prod: x (${A})`,
+      status: 'in_progress',
+      conclusion: null,
+      jobs: [
+        job(NAMES.soak, 'completed', 'success'),
+        job(
+          NAMES.prodJob,
+          'in_progress',
+          null,
+          [
+            step(NAMES.prodDeploy[0], 3, 'success', 140, 142),
+            step(NAMES.postChecks, 4, 'success', 142, 143),
+            step(NAMES.prodAlarms[0], 5, null, 143, 0, 'in_progress'),
+          ],
+          140,
+        ),
+      ],
+    });
+    const ex2 = execution(commit, devOk, watching, { prodSetUp: true });
+    const watch = byId(ex2.stages, 'prod').actions[2];
+    expect(watch).toMatchObject({ look: 'running', endsAt: at(143 + PROD_WATCH_MINUTES) });
+    expect(byId(ex2.stages, 'approval').look).toBe('ok');
+    expect(ex2.at).toBe('prod');
+    expect(ex2.look).toBe('running');
+  });
+
+  it('waits for the approval, and the prod stage stays not started', () => {
+    const waiting = run({
+      id: 12,
+      head_sha: B,
+      display_title: `Release prod: x (${A})`,
+      status: 'waiting',
+      conclusion: null,
+      jobs: [job(NAMES.soak, 'completed', 'success'), job(NAMES.prodJob, 'waiting', null)],
+    });
+    const ex = execution(commit, devOk, waiting, { prodSetUp: true });
+    expect(byId(ex.stages, 'approval')).toMatchObject({ look: 'waiting', url: waiting.html_url });
+    expect(byId(ex.stages, 'prod').look).toBe('none');
+    expect(ex).toMatchObject({ at: 'approval', look: 'waiting' });
+  });
+
+  it('marks a rollback, and prod not set up', () => {
+    const rolled = run({
+      id: 13,
+      head_sha: B,
+      display_title: `Release prod: x (${A})`,
+      conclusion: 'failure',
+      jobs: [
+        job(NAMES.soak, 'completed', 'success'),
+        job(NAMES.prodJob, 'completed', 'failure', [
+          step(NAMES.prodDeploy[0], 3, 'success'),
+          step(NAMES.postChecks, 4, 'failure'),
+          step(NAMES.prodRollback, 9, 'success'),
+        ]),
+      ],
+    });
+    const ex = execution(commit, devOk, rolled, { prodSetUp: true });
+    expect(byId(ex.stages, 'prod').look).toBe('rolled');
+    expect(byId(ex.stages, 'prod').actions[3]?.look).toBe('rolled');
+    expect(ex.look).toBe('rolled');
+
+    const off = execution(commit, devOk, undefined, { prodSetUp: false });
+    expect(byId(off.stages, 'prod')).toMatchObject({ look: 'none', note: 'not set up yet' });
+    expect(byId(off.stages, 'approval').note).toBe('prod not set up yet');
+  });
+});
+
+describe('focus, runs and what is live', () => {
+  it('follows the newest commit with a run', () => {
+    const input = { commits: [{ ...commit, sha: B }, commit], devRuns: [devOk], prodRuns: [] };
+    expect(focusCommit(input)?.commit.sha).toBe(A);
+    expect(runsFor(A, input).dev?.id).toBe(1);
+    expect(runLook(devOk, undefined)).toEqual({ dev: 'ok', prod: 'none' });
+  });
+
+  it('picks the newest good build among our own runs on main', () => {
+    const art = (
+      id: number,
+      created: string,
+      over: Partial<Artifact['workflow_run']> = {},
+    ): Artifact => ({
+      expired: false,
+      created_at: created,
+      workflow_run: {
+        id,
+        head_branch: 'main',
+        head_sha: A,
+        repository_id: 1,
+        head_repository_id: 1,
+        ...over,
+      },
+    });
+    const known = new Map<number, KnownRun>([[1, { run: devOk, workflow: 'Deploy dev' }]]);
+    const artifacts = [art(1, at(10)), art(99, at(30)), art(1, at(40), { head_repository_id: 2 })];
+    expect(liveRelease(artifacts, known, [devOk])).toMatchObject({
+      sha: A,
+      runNumber: 1,
+      at: at(10),
+    });
+    expect(liveRelease([], known, [devOk])).toBeUndefined();
+  });
+});

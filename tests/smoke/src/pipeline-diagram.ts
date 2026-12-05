@@ -2,26 +2,26 @@
  * #169: the Release pipeline issue's diagrams, in Mermaid (GitHub draws it in issue bodies): the
  * newest commit in flight as a box diagram, Source → Build → Test (Dev, Soak) → Approval → Prod,
  * each stage's real steps under it and every box coloured by its state; and what runs on dev and
- * prod now. Pure, like `pipeline-view.ts`.
+ * prod now. Drawn from `execution()` in @jobdeputy/pipeline-model, the same model the live site
+ * (tools/pipeline-site) draws, so the two never disagree. Pure.
  */
 import {
-  type Commit,
-  combine,
-  fromConclusion,
-  type Job,
-  NAMES,
-  newestBy,
+  type Action,
+  type Execution,
+  execution,
+  focusCommit,
+  type Look,
   type PipelineInput,
-  type Run,
-  releasedSha,
-  type State,
-  type Step,
+  type Stage,
   splitTitle,
-  stepState,
-} from './pipeline-view.js';
+} from '@jobdeputy/pipeline-model';
+
+export { focusCommit };
+
+type Colour = 'ok' | 'running' | 'waiting' | 'fail' | 'none' | 'rolled';
 
 /** Box colours, set in full (fill, stroke, text) so they read the same in light and dark themes. */
-const CLASSES: Record<Look, string> = {
+const CLASSES: Record<Colour, string> = {
   ok: 'fill:#dafbe1,stroke:#1a7f37,color:#0b3d1b,stroke-width:2px',
   running: 'fill:#fff8c5,stroke:#9a6700,color:#3b2300,stroke-width:2px',
   waiting: 'fill:#ddf4ff,stroke:#0969da,color:#0a2a52,stroke-width:3px',
@@ -30,31 +30,21 @@ const CLASSES: Record<Look, string> = {
   rolled: 'fill:#fbefff,stroke:#8250df,color:#3b1a6b,stroke-width:2px',
 };
 
-type Look = 'ok' | 'running' | 'waiting' | 'fail' | 'none' | 'rolled';
-
 const MARK: Record<Look, string> = {
   ok: '✅',
   running: '🟡',
   waiting: '⏳',
   fail: '❌',
+  cancelled: '⏹',
+  skip: '⏭',
   none: '',
   rolled: '↩',
 };
 
-function look(state: State): Look {
-  switch (state) {
-    case 'ok':
-      return 'ok';
-    case 'running':
-      return 'running';
-    case 'waiting':
-      return 'waiting';
-    case 'fail':
-    case 'cancelled':
-      return 'fail';
-    default:
-      return 'none';
-  }
+function colour(look: Look): Colour {
+  if (look === 'cancelled') return 'fail';
+  if (look === 'skip') return 'none';
+  return look;
 }
 
 /**
@@ -80,59 +70,30 @@ export function duration(ms: number): string {
   return `${Math.floor(m / 60)}h ${m % 60}m`;
 }
 
-function took(from: string | null | undefined, to: string | null | undefined, now: string): string {
-  if (!from) return '';
-  return duration(Date.parse(to ?? now) - Date.parse(from));
+function took(item: { startedAt?: string; completedAt?: string }, now: string): string {
+  if (!item.startedAt) return '';
+  return duration(Date.parse(item.completedAt ?? now) - Date.parse(item.startedAt));
 }
 
-interface Box {
-  id: string;
-  label: string;
-  look: Look;
+function label(parts: (string | undefined)[]): string {
+  return parts.filter(Boolean).join(' ');
 }
 
-function steps(job: Job | undefined, names: readonly string[]): Step[] {
-  return (job?.steps ?? []).filter((s) => names.includes(s.name));
-}
-
-/** A box for some of a job's steps: their state, and how long they took (or have taken). */
-function stepBox(
-  id: string,
-  name: string,
-  job: Job | undefined,
-  names: readonly string[],
-  now: string,
-): Box {
-  const list = steps(job, names);
-  let state = combine(list.map(stepState));
-  if (state === 'none' && job?.status === 'completed' && job.conclusion === 'skipped')
-    state = 'skip';
-  const first = list.find((s) => s.started_at);
-  const last = [...list].reverse().find((s) => s.completed_at);
-  const time =
-    state === 'none' || state === 'skip'
-      ? ''
-      : took(first?.started_at, state === 'running' ? null : last?.completed_at, now);
-  const l = look(state);
-  return { id, label: [name, MARK[l], time].filter(Boolean).join(' '), look: l };
+function actionLabel(a: Action, now: string): string {
+  if (a.id === 'soak-wait' && a.look === 'running' && a.endsAt) {
+    const left = Math.max(Date.parse(a.endsAt) - Date.parse(now), 0);
+    return `Wait ⏳ ${duration(left)} left`;
+  }
+  if (a.id === 'prod-rollback') {
+    if (a.look === 'rolled') return 'Auto-rollback ↩ done';
+    if (a.look === 'none') return 'Auto-rollback<br/>only on failure';
+    return label(['Auto-rollback', MARK[a.look]]);
+  }
+  return label([a.name, MARK[a.look], a.look === 'none' || a.look === 'skip' ? '' : took(a, now)]);
 }
 
 function q(text: string): string {
   return `"${text}"`;
-}
-
-/** The newest commit with a run: the one the diagram follows. */
-export function focusCommit(
-  input: PipelineInput,
-): { commit: Commit; dev?: Run; prod?: Run } | undefined {
-  const dev = newestBy(input.devRuns, (r) => r.head_sha);
-  const prod = newestBy(input.prodRuns, (r) => releasedSha(r, input.devRuns));
-  for (const commit of input.commits) {
-    const d = dev.get(commit.sha);
-    const p = prod.get(commit.sha);
-    if (d || p) return { commit, ...(d ? { dev: d } : {}), ...(p ? { prod: p } : {}) };
-  }
-  return undefined;
 }
 
 export interface Diagram {
@@ -140,152 +101,92 @@ export interface Diagram {
   links: { name: string; url: string }[];
 }
 
+function stage(ex: Execution, id: Stage['id']): Stage {
+  return ex.stages.find((s) => s.id === id) as Stage;
+}
+
 /** The pipeline diagram for the newest commit in flight, or undefined when nothing has run. */
 export function pipelineDiagram(input: PipelineInput): Diagram | undefined {
   const focus = focusCommit(input);
   if (!focus) return undefined;
-  const { commit, dev, prod } = focus;
+  const ex = execution(focus.commit, focus.dev, focus.prod, {
+    ...(input.prodSetUp !== undefined ? { prodSetUp: input.prodSetUp } : {}),
+    ...(input.soakMinutes !== undefined ? { soakMinutes: input.soakMinutes } : {}),
+  });
   const now = input.now;
-  const job = (run: Run | undefined, name: string) => run?.jobs.find((j) => j.name === name);
-  const build = job(dev, NAMES.build);
-  const devJob = job(dev, NAMES.devJob);
-  const soakJob = job(prod, NAMES.soak);
-  const prodJob = job(prod, NAMES.prodJob);
-  const prodSetUp =
-    input.prodSetUp ?? !(prodJob?.status === 'completed' && prodJob.conclusion === 'skipped');
-  const soakMinutes = prodSetUp ? (input.soakMinutes ?? 120) : 0;
+  const build = stage(ex, 'build');
+  const dev = stage(ex, 'dev');
+  const soak = stage(ex, 'soak');
+  const approval = stage(ex, 'approval');
+  const prod = stage(ex, 'prod');
 
-  const { pr } = splitTitle(commit.message);
-  const source: Box = {
-    id: 'src',
-    label: `Source ✅<br/>${mermaidText(commit.sha.slice(0, 7))}${pr ? ` · PR #35;${pr}` : ''}`,
-    look: 'ok',
-  };
-  const buildState = build ? fromConclusion(build.status, build.conclusion) : 'none';
-  const buildBox: Box = {
-    id: 'build',
-    label: [
-      'Build',
-      MARK[look(buildState)],
-      buildState === 'none' ? '' : took(build?.started_at, build?.completed_at, now),
-    ]
-      .filter(Boolean)
-      .join(' '),
-    look: look(buildState),
-  };
+  const node = (id: string, text: string, look: Look, indent: string) =>
+    `${indent}${id}(${q(text)}):::${colour(look)}`;
+  const box = (a: Action, id: string, indent: string) =>
+    node(id, actionLabel(a, now), a.look, indent);
+  // The wait's name says how long the soak is.
+  const soakWait = soak.actions[0] as Action;
+  const waitText =
+    soakWait.look === 'running' && soakWait.endsAt
+      ? actionLabel(soakWait, now)
+      : label([
+          ex.soakMinutes
+            ? `Wait ${duration(ex.soakMinutes * 60_000)}`
+            : 'Wait (none until prod is set up)',
+          MARK[soakWait.look],
+          soakWait.look === 'none' || soakWait.look === 'skip' ? '' : took(soakWait, now),
+        ]);
 
-  const devBoxes = [
-    stepBox('d1', 'Deploy', devJob, NAMES.devDeploy, now),
-    stepBox('d2', 'Smoke · monitor · alarms', devJob, [NAMES.postChecks], now),
-    stepBox('d3', 'Integration tests', devJob, [NAMES.devIntegration], now),
-  ];
-  const devState = devJob ? fromConclusion(devJob.status, devJob.conclusion) : 'none';
-  const devTitle = [
-    'Dev',
-    MARK[look(devState)],
-    devState === 'none' ? '' : took(devJob?.started_at, devJob?.completed_at, now),
-  ]
-    .filter(Boolean)
-    .join(' ');
+  const approvalText =
+    approval.look === 'waiting'
+      ? 'Approval<br/>⏳ Approve'
+      : approval.note
+        ? `${label(['Approval', MARK[approval.look]])}<br/>${approval.note}`
+        : label(['Approval', MARK[approval.look]]);
+  const stageTitle = (s: Stage) =>
+    label([s.name, MARK[s.look], s.look === 'none' || s.look === 'skip' ? '' : took(s, now)]);
 
-  // The soak: its wait (time left while it runs), then dev's alarms as the gate.
-  const wait = steps(soakJob, [NAMES.soakWait])[0];
-  const waitBox = stepBox(
-    's1',
-    soakMinutes ? `Wait ${duration(soakMinutes * 60_000)}` : 'Wait (none until prod is set up)',
-    soakJob,
-    [NAMES.soakWait],
-    now,
-  );
-  if (wait && stepState(wait) === 'running' && wait.started_at && soakMinutes) {
-    const left = soakMinutes * 60_000 - (Date.parse(now) - Date.parse(wait.started_at));
-    waitBox.label = `Wait ⏳ ${duration(Math.max(left, 0))} left`;
-  }
-  const soakBoxes = [waitBox, stepBox('s2', 'Dev alarm gate', soakJob, [NAMES.soakGate], now)];
-  const soakState = soakJob ? fromConclusion(soakJob.status, soakJob.conclusion) : 'none';
-  const soakTitle = ['Soak', MARK[look(soakState)]].filter(Boolean).join(' ');
-
-  // The approval: the prod job waits for it before any step.
-  let approval: Box;
-  if (!prodSetUp)
-    approval = { id: 'appr', label: 'Approval<br/>prod not set up yet', look: 'none' };
-  else if (prodJob?.status === 'waiting')
-    approval = { id: 'appr', label: 'Approval<br/>⏳ Approve', look: 'waiting' };
-  else if ((prodJob?.steps ?? []).some((s) => stepState(s) !== 'none'))
-    approval = { id: 'appr', label: 'Approval ✅', look: 'ok' };
-  else if (prodJob?.status === 'completed')
-    approval = { id: 'appr', label: 'Approval ❌<br/>rejected or cancelled', look: 'fail' };
-  else approval = { id: 'appr', label: 'Approval', look: 'none' };
-
-  const rollback = steps(prodJob, [NAMES.prodRollback])[0];
-  const rolledBack = rollback?.conclusion === 'success';
-  const prodBoxes = [
-    stepBox('p1', 'Deploy', prodJob, NAMES.prodDeploy, now),
-    stepBox('p2', 'Smoke · monitor · alarms', prodJob, [NAMES.postChecks], now),
-    stepBox('p3', 'Alarm watch 60m', prodJob, NAMES.prodAlarms, now),
-    rolledBack
-      ? { id: 'p4', label: 'Auto-rollback ↩ done', look: 'rolled' as Look }
-      : rollback && stepState(rollback) === 'running'
-        ? { id: 'p4', label: 'Auto-rollback 🟡', look: 'running' as Look }
-        : rollback && stepState(rollback) === 'fail'
-          ? { id: 'p4', label: 'Auto-rollback ❌', look: 'fail' as Look }
-          : { id: 'p4', label: 'Auto-rollback<br/>only on failure', look: 'none' as Look },
-  ];
-  const prodState: Look = !prodSetUp
-    ? 'none'
-    : rolledBack
-      ? 'rolled'
-      : prodJob &&
-          prodJob.status !== 'waiting' &&
-          (prodJob.steps ?? []).some((s) => stepState(s) !== 'none')
-        ? look(fromConclusion(prodJob.status, prodJob.conclusion))
-        : 'none';
-  const prodTitle = !prodSetUp
-    ? 'Prod · not set up yet'
-    : [
-        'Prod',
-        MARK[prodState],
-        prodState === 'none' ? '' : took(prodJob?.started_at, prodJob?.completed_at, now),
-      ]
-        .filter(Boolean)
-        .join(' ');
-
-  const node = (b: Box) => `    ${b.id}(${q(b.label)}):::${b.look}`;
   const lines = [
     'flowchart LR',
     ...Object.entries(CLASSES).map(([name, css]) => `  classDef ${name} ${css}`),
-    node(source).trimStart().replace(/^/, '  '),
-    node(buildBox).trimStart().replace(/^/, '  '),
+    node(
+      'src',
+      `Source ✅<br/>${mermaidText(ex.commit.sha.slice(0, 7))}${ex.pr ? ` · PR #35;${ex.pr}` : ''}`,
+      'ok',
+      '  ',
+    ),
+    node('build', stageTitle(build), build.look, '  '),
     `  subgraph test[${q('Test')}]`,
     '    direction LR',
-    `    subgraph dev[${q(devTitle)}]`,
+    `    subgraph dev[${q(stageTitle(dev))}]`,
     '      direction TB',
-    ...devBoxes.map((b) => `  ${node(b)}`),
-    `      ${devBoxes.map((b) => b.id).join(' --> ')}`,
+    ...dev.actions.map((a, i) => box(a, `d${i + 1}`, '      ')),
+    `      ${dev.actions.map((_, i) => `d${i + 1}`).join(' --> ')}`,
     '    end',
-    `    subgraph soak[${q(soakTitle)}]`,
+    `    subgraph soak[${q(label(['Soak', MARK[soak.look]]))}]`,
     '      direction TB',
-    ...soakBoxes.map((b) => `  ${node(b)}`),
-    `      ${soakBoxes.map((b) => b.id).join(' --> ')}`,
+    node('s1', waitText, soakWait.look, '      '),
+    box(soak.actions[1] as Action, 's2', '      '),
+    '      s1 --> s2',
     '    end',
     '    dev --> soak',
     '  end',
-    node(approval).trimStart().replace(/^/, '  '),
-    `  subgraph prod[${q(prodTitle)}]`,
+    node('appr', approvalText, approval.look, '  '),
+    `  subgraph prod[${q(ex.prodSetUp ? stageTitle(prod) : 'Prod · not set up yet')}]`,
     '    direction TB',
-    ...prodBoxes.map(node),
-    `    ${prodBoxes.map((b) => b.id).join(' --> ')}`,
+    ...prod.actions.map((a, i) => box(a, `p${i + 1}`, '    ')),
+    `    ${prod.actions.map((_, i) => `p${i + 1}`).join(' --> ')}`,
     '  end',
     '  src --> build --> test --> appr --> prod',
-    `  style test fill:none,stroke:#8c959f,stroke-width:2px,stroke-dasharray:6 4,color:#57606a`,
-    `  style dev ${CLASSES[look(devState)]}`,
-    `  style soak ${CLASSES[look(soakState)]}`,
-    `  style prod ${CLASSES[prodState]}`,
+    '  style test fill:none,stroke:#8c959f,stroke-width:2px,stroke-dasharray:6 4,color:#57606a',
+    `  style dev ${CLASSES[colour(dev.look)]}`,
+    `  style soak ${CLASSES[colour(soak.look)]}`,
+    `  style prod ${CLASSES[colour(prod.look)]}`,
   ];
   const links = [
-    ...(build?.html_url ? [{ name: 'Build', url: build.html_url }] : []),
-    ...(devJob?.html_url ? [{ name: 'Dev', url: devJob.html_url }] : []),
-    ...(prod ? [{ name: 'Release', url: prod.html_url }] : []),
+    ...(build.url ? [{ name: 'Build', url: build.url }] : []),
+    ...(dev.url ? [{ name: 'Dev', url: dev.url }] : []),
+    ...(ex.prod ? [{ name: 'Release', url: ex.prod.html_url }] : []),
   ];
   return { mermaid: lines.join('\n'), links };
 }

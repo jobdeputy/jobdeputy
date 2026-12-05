@@ -3,6 +3,7 @@ packages:
   - "packages/*"
   - "infra"
   - "tests/*"
+  - "tools/*"
 allowBuilds:
   esbuild: true
 # Security fixes in packages we get through @strands-agents/sdk (high advisories, Nov 2026).
