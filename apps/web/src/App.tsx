@@ -1,7 +1,9 @@
 import { WEB_SIGN_IN_CALLBACK_PATH } from '@jobdeputy/shared/auth';
 import { useQueryClient } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
+import { AdminPage } from '@/components/admin/admin-page.tsx';
 import {
+  ADMIN_PAGE,
   AI_MODEL_PATH,
   AppNav,
   CONSENT_PAGE_PATH,
@@ -29,6 +31,7 @@ import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
+import { useIsAdmin } from '@/lib/api/admin.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
 import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
@@ -187,6 +190,8 @@ export function App() {
  */
 function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () => void }) {
   const profile = useProfile();
+  // #324: the Admin page's place in the nav (the API refuses anyone else itself).
+  const admin = useIsAdmin(email);
   const queryClient = useQueryClient();
   // The set-up is entered when the person has no profile yet, and then stays until it is done,
   // even once its first step has saved one. Null: not entered (or done).
@@ -230,7 +235,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
       email={email}
       onSignedOut={signedOut}
       // The consent page marks no page in the nav (it has no place there).
-      nav={pages ? <AppNav path={consent ? path : page.path} /> : undefined}
+      nav={pages ? <AppNav path={consent ? path : page.path} admin={admin} /> : undefined}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
@@ -263,6 +268,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
             <AiPage />
           ) : page.path === '/settings/connect' ? (
             <ConnectPage />
+          ) : page === ADMIN_PAGE ? (
+            <AdminPage />
           ) : (
             <ProfilePage profile={data} />
           )

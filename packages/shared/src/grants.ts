@@ -160,6 +160,10 @@ const PERSON: GrantAction = { person: true };
  * only. An infra test fails when a route is missing here (#239 refines the scopes).
  */
 export const ROUTE_ACTIONS: Record<string, GrantAction> = {
+  // #324: the private beta's invites, admins only (people, never an agent).
+  'GET /admin/invites': PERSON,
+  'POST /admin/invites': PERSON,
+  'DELETE /admin/invites': PERSON,
   'GET /me': read('profile:read'),
   'DELETE /me': PERSON,
   'GET /me/profile': read('profile:read'),

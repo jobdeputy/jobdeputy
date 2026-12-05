@@ -4,6 +4,7 @@ import {
   DocumentIcon,
   LinkIcon,
   PersonIcon,
+  ShieldIcon,
   SparkIcon,
 } from '@/components/icons.tsx';
 import { HOME_TAB, JOBS_TABS, withoutJob } from '@/components/jobs/tabs.ts';
@@ -39,7 +40,15 @@ export const PAGES = [
   },
 ] as const;
 
-type AppPage = (typeof PAGES)[number];
+/** #324: the Admin page: in the nav for admins only (the API refuses anyone else). */
+export const ADMIN_PAGE = {
+  path: '/admin',
+  paths: ['/admin'],
+  label: copy.nav.admin,
+  icon: <ShieldIcon />,
+} as const;
+
+type AppPage = (typeof PAGES)[number] | typeof ADMIN_PAGE;
 
 /** Where the app opens, and the page shown at an address that is no page: Jobs' Matches (#52). */
 export const HOME_PAGE = PAGES[0];
@@ -58,11 +67,16 @@ export const CONSENT_PAGE_PATH = '/connect';
 
 /** #180: whether `path` is one of the app's pages (not the landing's `/`): a sign-in may land there. */
 export function isAppPage(path: string): boolean {
-  return path === CONSENT_PAGE_PATH || PAGES.some((page) => isPageAt(page, path));
+  return (
+    path === CONSENT_PAGE_PATH ||
+    isPageAt(ADMIN_PAGE, path) ||
+    PAGES.some((page) => isPageAt(page, path))
+  );
 }
 
 /** The page at this path; Matches at an address that is no page. */
 export function pageAt(path: string): AppPage {
+  if (isPageAt(ADMIN_PAGE, path)) return ADMIN_PAGE;
   return PAGES.find((page) => isPageAt(page, path)) ?? HOME_PAGE;
 }
 
@@ -71,7 +85,8 @@ export function pageAt(path: string): AppPage {
  * page from md up; across the top on phones (SignedInLayout places it, beside `main`). The current
  * page is marked (aria-current, and the prototype's 3px green edge, which survives forced colours).
  */
-export function AppNav({ path }: { path: string }) {
+export function AppNav({ path, admin = false }: { path: string; admin?: boolean }) {
+  const pages: readonly AppPage[] = admin ? [...PAGES, ADMIN_PAGE] : PAGES;
   // On a phone row too narrow for every name, the row scrolls to show the current page. Only the
   // row moves (its scrollLeft), never the page, wherever the page is scrolled to.
   const current = useRef<HTMLAnchorElement>(null);
@@ -90,7 +105,7 @@ export function AppNav({ path }: { path: string }) {
           never the page, and a name never breaks inside a word. Its 4px padding (taken back by
           the margin) holds a link's focus ring, which a scrolling box would clip. */}
       <ul className="relative -m-1 flex list-none gap-1 overflow-x-auto p-1 md:m-0 md:grid md:overflow-visible md:p-0">
-        {PAGES.map((page) => {
+        {pages.map((page) => {
           const isCurrent = page.path === path;
           return (
             <li key={page.path} className="shrink-0">

@@ -10,6 +10,7 @@ import {
   VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
 } from '@jobdeputy/shared';
+import { ADMIN_INVITES_PATH } from '@jobdeputy/shared/admin';
 import {
   EXTENSION_API_ROUTES,
   EXTENSION_DEV_IDS,
@@ -173,6 +174,12 @@ export function openRouteThrottle(stage: 'prod' | 'dev', routeKey: string): Thro
 export function signUpInvitesParameter(stackId: string): string {
   return `/jobdeputy/${stackId}/sign-up-invites`;
 }
+
+/**
+ * #324: the ARN of the management account's jobdeputy.com SES identity, which lets this account send
+ * as admin@ (written by infra/bootstrap/09-invite-sender.sh; until then invites aren't emailed).
+ */
+export const INVITE_SENDER_IDENTITY_PARAMETER = '/jobdeputy/mail/invite-sender-identity-arn';
 
 /** The SSM parameter that holds a shared cell's web sign-in config (its user pool and client). */
 export function webSignInParameter(stage: StageName, cell: CellId): string {
@@ -999,6 +1006,54 @@ export class CellStack extends Stack {
       health: queueHealth,
     });
 
+    // #324: the private beta's invites, for admins: reads and writes #321's invite list, and
+    // emails each new invitee from admin@jobdeputy.com as the management account's verified
+    // jobdeputy.com identity (#318), which lets this account send as it
+    // (infra/bootstrap/09-invite-sender.sh writes that identity's ARN here).
+    const adminInvitesApi = new AppFunction(this, 'AdminInvitesApi', {
+      entry: 'apps/api/src/admin-invites.ts',
+      timeout: Duration.seconds(10),
+      removalPolicy,
+      environment: {
+        SIGN_UP_INVITES_PARAMETER: invitesParameter,
+        INVITE_SENDER_PARAMETER: INVITE_SENDER_IDENTITY_PARAMETER,
+        ...(props.siteOrigin ? { SITE_URL: props.siteOrigin } : {}),
+      },
+    });
+    adminInvitesApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter', 'ssm:PutParameter'],
+        resources: [
+          this.formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: invitesParameter.slice(1),
+          }),
+        ],
+      }),
+    );
+    adminInvitesApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          this.formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: INVITE_SENDER_IDENTITY_PARAMETER.slice(1),
+          }),
+        ],
+      }),
+    );
+    // Only as admin@jobdeputy.com, and only through jobdeputy.com's identity in this Region (the
+    // management account's; its sending policy names this account).
+    adminInvitesApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ses:SendEmail'],
+        resources: [`arn:aws:ses:${this.region}:*:identity/jobdeputy.com`],
+        conditions: { StringEquals: { 'ses:FromAddress': 'admin@jobdeputy.com' } },
+      }),
+    );
+
     const auditApi = new AppFunction(this, 'AuditApi', {
       entry: 'apps/api/src/audit.ts',
       timeout: Duration.seconds(10),
@@ -1316,6 +1371,13 @@ export class CellStack extends Stack {
       path: '/me/documents/{documentId}/education',
       methods: [HttpMethod.GET],
       integration: documentsIntegration,
+    });
+
+    // #324: the private beta's invites (admins only, checked by the function).
+    httpApi.addRoutes({
+      path: ADMIN_INVITES_PATH,
+      methods: [HttpMethod.GET, HttpMethod.POST, HttpMethod.DELETE],
+      integration: behindApi('AdminInvitesIntegration', adminInvitesApi.fn),
     });
 
     const crawlsIntegration = behindApi('CrawlsIntegration', crawlsApi.fn);

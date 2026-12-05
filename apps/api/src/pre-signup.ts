@@ -7,7 +7,12 @@ import {
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
-import { createLogger, isReservedEmailDomain, SIGN_UP_REFUSALS } from '@jobdeputy/shared';
+import {
+  createLogger,
+  isReservedEmailDomain,
+  parseInviteList,
+  SIGN_UP_REFUSALS,
+} from '@jobdeputy/shared';
 import type { PreSignUpTriggerEvent } from 'aws-lambda';
 
 const logger = createLogger('pre-signup');
@@ -90,10 +95,7 @@ async function refuseIfNotInvited(email: string): Promise<void> {
     ssm ??= new SSMClient({});
     try {
       const found = await ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
-      invited = (found.Parameter?.Value ?? '')
-        .split(',')
-        .map((address) => address.trim().toLowerCase())
-        .filter((address) => address !== '');
+      invited = parseInviteList(found.Parameter?.Value);
     } catch (error) {
       logger.error('Could not read the invite list; refused the sign-up', {
         error: (error as { name?: string }).name ?? 'unknown',

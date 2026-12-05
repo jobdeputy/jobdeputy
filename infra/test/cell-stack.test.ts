@@ -1007,6 +1007,7 @@ describe('HTTP API (T04)', () => {
         .map((r) => r.Properties.RouteKey)
         .sort(),
     ).toEqual([
+      'DELETE /admin/invites',
       'DELETE /mcp',
       'DELETE /me',
       'DELETE /me/ai-keys/{provider}',
@@ -1014,6 +1015,7 @@ describe('HTTP API (T04)', () => {
       'DELETE /me/grants/{platform}',
       'DELETE /me/roles/{roleId}',
       'GET /.well-known/oauth-protected-resource/mcp',
+      'GET /admin/invites',
       'GET /mcp',
       'GET /me',
       'GET /me/ai-keys',
@@ -1046,6 +1048,7 @@ describe('HTTP API (T04)', () => {
       'GET /me/voluntary',
       'GET /ping-jobs/{id}',
       'PATCH /me/grants/{platform}',
+      'POST /admin/invites',
       'POST /mcp',
       'POST /me/ai-keys/{provider}/check',
       'POST /me/answer-drafts',

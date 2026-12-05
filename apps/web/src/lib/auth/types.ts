@@ -31,6 +31,12 @@ export type Auth = {
    */
   tier(): Promise<Tier>;
   /**
+   * #324: whether the signed-in person is an admin (the Cognito group `admin`), to show the Admin
+   * page: the API refuses anyone else itself. False when nobody is signed in; fails `offline`
+   * when the token can't be read now. A change of group shows with the next token.
+   */
+  isAdmin(): Promise<boolean>;
+  /**
    * Leaves for managed login: its sign-in form, or its create-account form (`sign-up`). Resolves
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.
    */

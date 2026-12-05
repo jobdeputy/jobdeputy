@@ -20,6 +20,8 @@ export interface Caller {
    * serves the web app limits what they may do. A token without a `scope` claim counts as without.
    */
   webScope: boolean;
+  /** #324: true when the token says the user is in the `admin` group (the invite routes). */
+  admin?: boolean;
 }
 
 /** #74: an admin adds a user to this group in their home cell's pool (never in code). */
@@ -125,15 +127,16 @@ export function callerFromEvent(
   if (!monitorAllows(claims ?? {}, event.routeKey, monitorClientId)) return undefined;
   // HTTP API passes claims as strings.
   const authTime = Number(claims?.auth_time);
-  const tier: Tier = groupsFromClaim(claims?.['cognito:groups']).includes(PREMIUM_GROUP)
-    ? 'premium'
-    : 'free';
+  const groups = groupsFromClaim(claims?.['cognito:groups']);
+  const tier: Tier = groups.includes(PREMIUM_GROUP) ? 'premium' : 'free';
   return {
     userId,
     username,
     ...(Number.isFinite(authTime) && authTime > 0 ? { authTime } : {}),
     tier,
     webScope: scopesFromClaim(claims?.scope).includes(WEB_SCOPE),
+    // #324: the group's name, kept here so auth.ts needs nothing from admin.ts (it imports us).
+    ...(groups.includes('admin') ? { admin: true } : {}),
   };
 }
 

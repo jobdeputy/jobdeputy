@@ -36,7 +36,7 @@ describe('shared test user pool (#232, decision 0026)', () => {
     const groups = Object.values(template.findResources('AWS::Cognito::UserPoolGroup')).map(
       (g) => g.Properties.GroupName,
     );
-    expect(groups.sort()).toEqual(['integration-tests', 'premium']);
+    expect(groups.sort()).toEqual(['admin', 'integration-tests', 'premium']);
   });
 
   it('refuses reserved domains except admin-made test users, with no Google', () => {
