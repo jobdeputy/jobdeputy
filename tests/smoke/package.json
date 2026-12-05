@@ -15,6 +15,7 @@
     "@aws-sdk/client-cloudwatch": "3.1141.0",
     "@aws-sdk/client-cognito-identity-provider": "3.1141.0",
     "@aws-sdk/client-ssm": "3.1141.0",
+    "@jobdeputy/pipeline-model": "workspace:*",
     "@jobdeputy/shared": "workspace:*",
     "tsx": "4.23.15"
   }
