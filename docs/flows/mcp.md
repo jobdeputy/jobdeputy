@@ -181,7 +181,6 @@ sequenceDiagram
 - **An automatic application (#249):** with `autoApplyId` (and its `packetId`), see below.
 - **Unchanged:** `set_application_stage` still moves any stage the app allows (its description points an apply to `record_application`); it never carries a packet. Without the usage table (every stack sets `USAGE_TABLE_NAME` on the MCP function), a `packetId` is a fault (500), never a 404. No new IAM right: the jobs `UpdateItem` and the usage `GetItem` were the Lambda's already.
 
-
 ## Automatic applications (#249)
 
 Decision [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md). Only while the person has turned auto-apply **on** for this assistant (below): `application_packet` with `mode: auto` and `questions` (every question the form asks) asks to submit without the person. JobDeputy never submits; the assistant does, in its own browser or tools.
@@ -217,6 +216,7 @@ sequenceDiagram
 - **`report_auto_apply_failure`** (scope `applications:write`): a reservation still open is marked failed, its slot given back, and auto-apply pauses (`agent_failure`); anything else, 409 `auto-apply-not-open`.
 - **Pauses** caused by an agent call are written on the progress (`GRANT#<grantId>#AUTO`, `pausedAt`, `pausedReason`) with a `grant.auto_apply_paused` audit entry, in one transaction. Undoing an automatic application in the app pauses it too (`auto_undone`, #248's stage side item). Only the person turns it on again.
 - **No new IAM right:** the MCP function already had `usage` `Query`, `GetItem`, `PutItem` and `UpdateItem`. The grants function gains `usage` `Query` (to read the reservations).
+
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.
