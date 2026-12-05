@@ -4,13 +4,20 @@ export type StageName = 'dev' | 'prod';
 
 export interface StageConfig {
   readonly name: StageName;
+  /** Every cell the code builds for the stage (the cell code stays, decision 0017). */
   readonly cells: readonly CellId[];
+  /**
+   * #305: the cells that have an account and are deployed. The stage scripts
+   * (infra/bootstrap/06, 07) set up only these. Decision 0017: one prod Region, us-east-1, for
+   * every country; bom and lhr are built in code but never created.
+   */
+  readonly accounts: readonly CellId[];
 }
 
-/** Dev runs only in the US; prod runs in all three cells (created at launch). */
+/** Dev runs only in the US; prod's code has three cells, and only the US one exists (0017). */
 export const STAGES: Record<StageName, StageConfig> = {
-  dev: { name: 'dev', cells: ['iad'] },
-  prod: { name: 'prod', cells: ['iad', 'bom', 'lhr'] },
+  dev: { name: 'dev', cells: ['iad'], accounts: ['iad'] },
+  prod: { name: 'prod', cells: ['iad', 'bom', 'lhr'], accounts: ['iad'] },
 };
 
 export function isStageName(value: unknown): value is StageName {

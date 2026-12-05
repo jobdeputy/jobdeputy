@@ -28,7 +28,10 @@ describe('Region cells (decision 0004)', () => {
     const stacks = Object.fromEntries(
       app.synth().stacks.map((s) => [s.stackName, s.environment.region]),
     );
+    // #305: the web app at app.jobdeputy.com and its zone, in us-east-1 as dev's (0011).
     expect(stacks).toEqual({
+      'jobdeputy-prod-web-dns': 'us-east-1',
+      'jobdeputy-prod-web': 'us-east-1',
       'jobdeputy-prod-iad': 'us-east-1',
       'jobdeputy-prod-iad-keys': 'us-east-1',
       'jobdeputy-prod-bom': 'ap-south-1',
@@ -226,6 +229,12 @@ describe('CI/CD deploy role', () => {
             Action: 'cloudwatch:DescribeAlarms',
             Effect: 'Allow',
             Resource: 'arn:aws:cloudwatch:us-east-1:111111111111:alarm:jobdeputy-dev-iad-*',
+          },
+          {
+            Action: 'ssm:GetParameter',
+            Effect: 'Allow',
+            Resource:
+              'arn:aws:ssm:us-east-1:111111111111:parameter/jobdeputy/jobdeputy-dev-iad/monitor/*',
           },
           {
             Action: 'sqs:SendMessage',

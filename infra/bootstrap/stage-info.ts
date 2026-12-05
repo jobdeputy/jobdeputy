@@ -17,7 +17,8 @@ if (!isStageName(stage)) {
 console.log(
   JSON.stringify({
     stage,
-    cells: STAGES[stage].cells.map((cell) => ({
+    // #305: only the cells with an account (prod: iad, decision 0017).
+    cells: STAGES[stage].accounts.map((cell) => ({
       cell,
       region: CELLS[cell].region,
       accountVar: accountEnvVar(stage, cell),

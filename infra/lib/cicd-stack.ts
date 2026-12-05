@@ -2,6 +2,7 @@ import { platformModelArn } from '@jobdeputy/shared';
 import { CfnOutput, Duration, Stack, type StackProps } from 'aws-cdk-lib';
 import { CfnOIDCProvider, FederatedPrincipal, PolicyStatement, Role } from 'aws-cdk-lib/aws-iam';
 import type { Construct } from 'constructs';
+import { monitorParameterPrefix } from './constructs/auth.js';
 
 export interface CicdStackProps extends StackProps {
   /** GitHub OIDC subject prefix for the repository; see config/github.ts. */
@@ -115,6 +116,16 @@ export class CicdStack extends Stack {
       new PolicyStatement({
         actions: ['cloudwatch:DescribeAlarms'],
         resources: [`arn:aws:cloudwatch:${this.region}:${this.account}:alarm:${tested}-*`],
+      }),
+    );
+    // #250 (decision 0029), #305: the monitor checks after a deploy read the monitor's password,
+    // and nothing else in SSM. Prod never skips them, so its first deploy needs this.
+    role.addToPolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [
+          `arn:aws:ssm:${this.region}:${this.account}:parameter${monitorParameterPrefix(tested)}*`,
+        ],
       }),
     );
     // Duplicate-delivery test: send to the stack's work queues.

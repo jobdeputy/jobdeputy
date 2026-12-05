@@ -1,10 +1,13 @@
 #!/usr/bin/env bash
-# Creates OUs and a workload account, enables centralized root access,
-# and gives the human admin access to the new account.
-# Usage: DEV_IAD_EMAIL=... ADMIN_USERNAME=... ./01-organization.sh
+# Creates the OUs and the workload accounts, enables centralized root access,
+# and gives the human admin access to each account. Safe to re-run: an account
+# that exists is kept (its email is then not needed).
+#   jobdeputy-dev-iad   in Workloads/Dev   (DEV_IAD_EMAIL)
+#   jobdeputy-prod-iad  in Workloads/Prod  (PROD_IAD_EMAIL; #305, decision 0017: prod's only cell)
+# Usage: [DEV_IAD_EMAIL=...] [PROD_IAD_EMAIL=...] ADMIN_USERNAME=... ./01-organization.sh
+#   Prod is created only when PROD_IAD_EMAIL is set (or it already exists).
 set -euo pipefail
 export AWS_PROFILE="${AWS_PROFILE:-jobdeputy-mgmt}"
-: "${DEV_IAD_EMAIL:?set DEV_IAD_EMAIL}"
 : "${ADMIN_USERNAME:?set ADMIN_USERNAME}"
 
 root_id=$(aws organizations list-roots --query 'Roots[0].Id' --output text)
@@ -31,11 +34,16 @@ aws iam enable-organizations-root-credentials-management >/dev/null
 aws iam enable-organizations-root-sessions >/dev/null
 echo "Centralized root access: enabled"
 
-create_account() { # name email ou
+account_id() { # name -> ID, or None
+  aws organizations list-accounts --query "Accounts[?Name=='$1'].Id | [0]" --output text
+}
+
+create_account() { # name email ou -> ID (creates it only if missing)
   local id
-  id=$(aws organizations list-accounts --query "Accounts[?Name=='$1'].Id | [0]" --output text)
+  id=$(account_id "$1")
   if [[ "$id" == "None" ]]; then
-    local req
+    [[ -n "$2" ]] || { echo "$1 doesn't exist yet: set its email to create it" >&2; exit 1; }
+    local req state reason
     req=$(aws organizations create-account --account-name "$1" --email "$2" \
       --iam-user-access-to-billing DENY --query 'CreateAccountStatus.Id' --output text)
     while :; do
@@ -43,7 +51,7 @@ create_account() { # name email ou
         --create-account-request-id "$req" \
         --query 'CreateAccountStatus.[State,AccountId,FailureReason]' --output text)
       [[ "$state" == "SUCCEEDED" ]] && break
-      [[ "$state" == "FAILED" ]] && { echo "Account creation failed: $reason" >&2; exit 1; }
+      [[ "$state" == "FAILED" ]] && { echo "Account creation failed for $1: $reason" >&2; exit 1; }
       sleep 10
     done
     aws organizations move-account --account-id "$id" \
@@ -52,10 +60,17 @@ create_account() { # name email ou
   echo "$id"
 }
 
-dev_iad=$(create_account jobdeputy-dev-iad "$DEV_IAD_EMAIL" "$dev_ou")
+accounts=()
+dev_iad=$(create_account jobdeputy-dev-iad "${DEV_IAD_EMAIL:-}" "$dev_ou")
 echo "Account jobdeputy-dev-iad: $dev_iad"
+accounts+=("jobdeputy-dev-iad:$dev_iad")
+if [[ -n "${PROD_IAD_EMAIL:-}" || "$(account_id jobdeputy-prod-iad)" != "None" ]]; then
+  prod_iad=$(create_account jobdeputy-prod-iad "${PROD_IAD_EMAIL:-}" "$prod_ou")
+  echo "Account jobdeputy-prod-iad: $prod_iad"
+  accounts+=("jobdeputy-prod-iad:$prod_iad")
+fi
 
-# Give the human admin AdministratorAccess on the new account.
+# Give the human admin AdministratorAccess on each account (an existing assignment is kept).
 instance_arn=$(aws sso-admin list-instances --query 'Instances[0].InstanceArn' --output text)
 store_id=$(aws sso-admin list-instances --query 'Instances[0].IdentityStoreId' --output text)
 user_id=$(aws identitystore list-users --identity-store-id "$store_id" \
@@ -66,7 +81,10 @@ for arn in $(aws sso-admin list-permission-sets --instance-arn "$instance_arn" -
     --query 'PermissionSet.Name' --output text)
   [[ "$name" == "AdministratorAccess" ]] && ps_arn="$arn"
 done
-aws sso-admin create-account-assignment --instance-arn "$instance_arn" \
-  --target-id "$dev_iad" --target-type AWS_ACCOUNT \
-  --permission-set-arn "$ps_arn" --principal-type USER --principal-id "$user_id" >/dev/null
-echo "Assigned $ADMIN_USERNAME AdministratorAccess on jobdeputy-dev-iad"
+for pair in "${accounts[@]}"; do
+  name=${pair%%:*}; id=${pair#*:}
+  aws sso-admin create-account-assignment --instance-arn "$instance_arn" \
+    --target-id "$id" --target-type AWS_ACCOUNT \
+    --permission-set-arn "$ps_arn" --principal-type USER --principal-id "$user_id" >/dev/null
+  echo "Assigned $ADMIN_USERNAME AdministratorAccess on $name"
+done

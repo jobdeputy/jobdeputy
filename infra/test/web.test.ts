@@ -20,11 +20,28 @@ describe('web app hosting (decision 0011)', () => {
   const web = stack('jobdeputy-dev-web');
   const dns = stack('jobdeputy-dev-web-dns');
 
-  it('serves dev at dev.jobdeputy.com; prod has no site until launch', () => {
+  it('serves dev at dev.jobdeputy.com and prod at app.jobdeputy.com (#305)', () => {
     expect(WEB_SITES.dev?.domain).toBe('dev.jobdeputy.com');
-    expect(WEB_SITES.prod).toBeUndefined();
+    // jobdeputy.com itself stays free for a landing page.
+    expect(WEB_SITES.prod?.domain).toBe('app.jobdeputy.com');
     const prod = buildApp({ stage: 'prod', env: {} }).node.children.map((c) => c.node.id);
-    expect(prod.filter((id) => id.includes('web'))).toEqual([]);
+    expect(prod.filter((id) => id.includes('web')).sort()).toEqual([
+      'jobdeputy-prod-web',
+      'jobdeputy-prod-web-dns',
+    ]);
+  });
+
+  it('leaves managed login’s own address out of prod’s first deploy (#305, decision 0021)', () => {
+    const cell = (signInDomain: boolean) =>
+      JSON.stringify(
+        Template.fromStack(
+          buildApp({ stage: 'prod', env: {}, signInDomain }).node.findChild(
+            'jobdeputy-prod-iad',
+          ) as never,
+        ).toJSON(),
+      );
+    expect(cell(true)).toContain('auth.app.jobdeputy.com');
+    expect(cell(false)).not.toContain('auth.app.jobdeputy.com');
   });
 
   it('keeps the delegated zone when its stack is deleted', () => {

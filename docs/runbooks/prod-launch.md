@@ -1,0 +1,123 @@
+# Runbook: prod's account and first deploy (#305)
+
+How `jobdeputy-prod-iad` is created and first deployed, serving the web app at **app.jobdeputy.com**. Prod has one account, in `us-east-1`, for every country ([0017](../decisions/0017-one-prod-region-for-all-countries.md)). It ships through the release path ([0030](../decisions/0030-release-path-dev-soak-prod.md), [flows/release.md](../flows/release.md)).
+
+**Only the maintainer runs these steps.** They need the management account, the new account's admin and a repository admin's `gh`. Agents never run them. Run them in this order, from the repository root, on an up-to-date `main`. Steps 1 and 2 use the `jobdeputy-mgmt` profile by default.
+
+Before you start:
+
+- [ ] The PR for #305 is merged, and the last **Deploy dev** on `main` passed.
+- [ ] Logged in: `aws sso login --profile jobdeputy-mgmt`, and `gh auth status` as a repository admin.
+- [ ] A new email address for the prod account's root user. It must be one no AWS account uses yet; a plus address works (`you+jobdeputy-prod@…`). No one signs in with it: root access is centrally managed.
+
+## 1. Create the account (management account)
+
+```sh
+PROD_IAD_EMAIL=you+jobdeputy-prod@example.com ADMIN_USERNAME=<your Identity Center user> \
+  infra/bootstrap/01-organization.sh
+```
+
+This creates `jobdeputy-prod-iad` in `Workloads/Prod` and gives you `AdministratorAccess` on it. It keeps `jobdeputy-dev-iad` as it is. Note the account ID it prints.
+
+## 2. Guardrails (management account)
+
+```sh
+infra/bootstrap/02-guardrails.sh
+```
+
+This attaches the `us-east-1` Region lock to the new account. The cost guardrails and the budget stop are on `Workloads`, so prod is under them already.
+
+`03-budget.sh` needs no new run. The $20 budget is the organization's, and its automatic stop attaches to `Workloads`, prod included.
+
+> **Before real users:** the stop that protects dev also stops prod at $20 a month ([0005](../decisions/0005-pre-launch-cost-guardrails.md) is pre-launch). Decide prod's budget before you announce it (follow-up, not part of #305).
+
+## 3. A profile for the new account
+
+```sh
+aws configure sso --profile jobdeputy-prod-iad
+#   SSO start URL and Region: as for jobdeputy-dev-iad
+#   account: the ID from step 1, role: AdministratorAccess, Region: us-east-1, output: json
+aws sso login --profile jobdeputy-prod-iad
+```
+
+The stage scripts find the account by this name (`jobdeputy-<stage>-<cell>`).
+
+## 4. CDK bootstrap (prod account)
+
+```sh
+(cd infra && pnpm exec cdk bootstrap "aws://<prod account ID>/us-east-1" --profile jobdeputy-prod-iad)
+```
+
+This happens once per account and Region. The deploy role uses the bootstrap's roles and its assets bucket.
+
+## 5. Sign-in domain off for the first deploy (repository variable)
+
+```sh
+gh variable set JD_PROD_SIGN_IN_DOMAIN -R jobdeputy/jobdeputy --body off
+```
+
+Cognito refuses managed login's own address (`auth.app.jobdeputy.com`) until `app.jobdeputy.com` resolves, which needs prod's first deploy ([0021](../decisions/0021-one-sign-in-through-managed-login.md)). Deploy dev passes the variable to prod's synth. Set it **before step 7**, which switches prod on.
+
+## 6. The web address (prod account and management account)
+
+```sh
+infra/bootstrap/07-stage-web.sh prod
+```
+
+This deploys the `app.jobdeputy.com` zone (`jobdeputy-prod-web-dns`) into the prod account and delegates it from `jobdeputy.com` (`05-delegate-web-zone.sh`). It must come before the first deploy: the site's certificate validates only once the delegation exists.
+
+## 7. Connect prod to GitHub Actions (prod account and GitHub)
+
+```sh
+ALERT_EMAILS=you@example.com infra/bootstrap/06-stage-ci.sh prod
+```
+
+This step:
+
+- Deploys `jobdeputy-cicd-prod-iad`, prod's deploy role. It may deploy prod's stacks, read its alarms and read the monitor's password ([0029](../decisions/0029-monitor-account-after-each-deploy.md)).
+- Creates the GitHub environment **prod**: deploys from `main` only, and **you approve every release**.
+- Sets the repository variable `JD_ACCOUNT_PROD_IAD` and the secret `JD_ALERT_EMAIL_PROD`. **This switches prod on:** from the next Deploy dev, the build makes prod's assembly too, and Release prod runs after the soak.
+
+Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0` skips the 2-hour soak. Delete it afterwards.
+
+## 8. The first deploy (GitHub)
+
+1. Actions → **Deploy dev** → **Run workflow** on `main`, or merge anything. It builds dev's and prod's assemblies once, then deploys and checks dev.
+2. When it passes, **Release prod** starts: the soak, then the dev alarm gate, then **Deploy prod-iad** waits for you.
+3. Approve it: the run → **Review deployments** → **prod** → **Approve and deploy**. It deploys `jobdeputy-prod-iad`, its keys stack and the web stacks (never `bom` or `lhr`). Then it runs:
+   - the smoke checks (#250);
+   - the monitor sign-in (0029);
+   - 60 minutes of watching prod's alarms.
+4. If a check fails, there is no earlier good build to roll back to. The run says so, and prod keeps this build. Nobody uses prod yet: fix forward on `main` and release again ([runbooks/release.md](release.md)).
+
+**Done when:**
+
+- `https://app.jobdeputy.com` serves the app;
+- the smoke checks pass;
+- the monitor step says it signed in;
+- the run kept a `released-prod` artifact.
+
+## 9. Turn managed login's address on (second release)
+
+```sh
+gh variable delete JD_PROD_SIGN_IN_DOMAIN -R jobdeputy/jobdeputy
+gh variable delete JD_SOAK_MINUTES -R jobdeputy/jobdeputy   # if you set it in step 7
+```
+
+Then run **Deploy dev** again and approve its release. Prod's sign-in page moves to `auth.app.jobdeputy.com`, shared by the web app and the extension.
+
+Check it yourself: open app.jobdeputy.com, sign up with a real address, and sign in. That is one Cognito monthly user, inside the free tier.
+
+## Who runs what
+
+| Step | Who | Where |
+|---|---|---|
+| 1 to 4, 6 | maintainer | management account, then the new prod account (AWS profiles) |
+| 5, 7 to 9 | maintainer | GitHub (repository admin) and the prod account |
+| Code: the prod address, the account script, the deploy role's monitor read (#305), the release path (#169) | agents | pull requests |
+
+## Later (not #305)
+
+- **Google sign-in in prod:** the Google OAuth client for `auth.app.jobdeputy.com`, then `scripts/google-sign-in.sh` for `jobdeputy-prod-iad`, then `googleSignIn: true` in `WEB_SITES.prod` ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)).
+- **Assistants on prod:** every platform connects to prod (#306), then the directory listings (#244, #307).
+- **Prod's budget**, before real users (step 2).

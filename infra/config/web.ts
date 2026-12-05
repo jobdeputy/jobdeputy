@@ -5,7 +5,10 @@ import type { StageName } from './stages.js';
  * the stage's own account and is delegated once from the jobdeputy.com zone in the
  * management account (infra/bootstrap/05-delegate-web-zone.sh).
  *
- * Prod has no entry yet: its address is decided at launch.
+ * #305: prod is app.jobdeputy.com (jobdeputy.com stays free for a landing page). Its first deploy
+ * runs with the repository variable `JD_PROD_SIGN_IN_DOMAIN=off` (decision 0021), which Deploy dev
+ * passes to prod's synth; delete the variable once app.jobdeputy.com resolves
+ * (docs/runbooks/prod-launch.md).
  */
 export interface WebSite {
   readonly domain: string;
@@ -34,6 +37,7 @@ export function signInDomainName(site: WebSite): string {
 
 export const WEB_SITES: Partial<Record<StageName, WebSite>> = {
   dev: { domain: 'dev.jobdeputy.com', signInDomain: true },
+  prod: { domain: 'app.jobdeputy.com', signInDomain: true },
 };
 
 /** The built web app (`pnpm --filter @jobdeputy/web build`), relative to the repo root. */

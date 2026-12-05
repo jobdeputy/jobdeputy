@@ -114,7 +114,8 @@ describe('ai-keys (T08b2)', () => {
         .filter((v) => v !== undefined);
     expect(new Set(flags(dev))).toEqual(new Set(['true']));
     expect(new Set(flags(cell('prod')))).toEqual(new Set(['false']));
-    // AI API, key-check and relevance workers, crawls API, #51 tailoring API and worker.
-    expect(flags(cell('prod')).length).toBe(6);
+    // AI API, key-check and relevance workers, crawls API, #51 tailoring API and worker, and
+    // #305 the MCP server (prod has a site now).
+    expect(flags(cell('prod')).length).toBe(7);
   });
 });
