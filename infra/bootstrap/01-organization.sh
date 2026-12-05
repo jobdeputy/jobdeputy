@@ -34,30 +34,36 @@ aws iam enable-organizations-root-credentials-management >/dev/null
 aws iam enable-organizations-root-sessions >/dev/null
 echo "Centralized root access: enabled"
 
-account_id() { # name -> ID, or None
-  aws organizations list-accounts --query "Accounts[?Name=='$1'].Id | [0]" --output text
+# Called directly, never inside $(...): bash turns `set -e` off in command substitutions, so a
+# failed call there (a move, a creation) would be ignored and the script would carry on.
+account_id() { # name -> sets $found (an ID, or None)
+  found=$(aws organizations list-accounts --query "Accounts[?Name=='$1'].Id | [0]" --output text)
 }
 
-create_account() { # name email ou -> ID (creates it only if missing)
-  local id
-  id=$(account_id "$1")
+create_account() { # name email ou -> sets $id (creates the account only if missing)
+  account_id "$1"
+  id=$found
   if [[ "$id" == "None" ]]; then
     [[ -n "$2" ]] || { echo "$1 doesn't exist yet: set its email to create it" >&2; exit 1; }
     # A creation still under way (an earlier run stopped while it waited): wait for that one.
-    if [[ "$(aws organizations list-create-account-status --states IN_PROGRESS \
-      --query "length(CreateAccountStatuses[?AccountName=='$1'])" --output text)" != "0" ]]; then
+    local pending
+    pending=$(aws organizations list-create-account-status --states IN_PROGRESS \
+      --query "length(CreateAccountStatuses[?AccountName=='$1'])" --output text)
+    if [[ "$pending" != "0" ]]; then
       echo "$1 is still being created by an earlier run: wait a few minutes, then run this again" >&2
       exit 1
     fi
     local req state reason
     req=$(aws organizations create-account --account-name "$1" --email "$2" \
       --iam-user-access-to-billing DENY --query 'CreateAccountStatus.Id' --output text)
+    [[ -n "$req" ]] || { echo "Couldn't start creating $1" >&2; exit 1; }
     while :; do
       read -r state id reason < <(aws organizations describe-create-account-status \
         --create-account-request-id "$req" \
         --query 'CreateAccountStatus.[State,AccountId,FailureReason]' --output text)
       [[ "$state" == "SUCCEEDED" ]] && break
       [[ "$state" == "FAILED" ]] && { echo "Account creation failed for $1: $reason" >&2; exit 1; }
+      [[ "$state" == "IN_PROGRESS" ]] || { echo "Couldn't read $1's creation status" >&2; exit 1; }
       sleep 10
     done
   fi
@@ -69,17 +75,17 @@ create_account() { # name email ou -> ID (creates it only if missing)
     aws organizations move-account --account-id "$id" \
       --source-parent-id "$parent" --destination-parent-id "$3"
   fi
-  echo "$id"
 }
 
 accounts=()
-dev_iad=$(create_account jobdeputy-dev-iad "${DEV_IAD_EMAIL:-}" "$dev_ou")
-echo "Account jobdeputy-dev-iad: $dev_iad"
-accounts+=("jobdeputy-dev-iad:$dev_iad")
-if [[ -n "${PROD_IAD_EMAIL:-}" || "$(account_id jobdeputy-prod-iad)" != "None" ]]; then
-  prod_iad=$(create_account jobdeputy-prod-iad "${PROD_IAD_EMAIL:-}" "$prod_ou")
-  echo "Account jobdeputy-prod-iad: $prod_iad"
-  accounts+=("jobdeputy-prod-iad:$prod_iad")
+create_account jobdeputy-dev-iad "${DEV_IAD_EMAIL:-}" "$dev_ou"
+echo "Account jobdeputy-dev-iad: $id"
+accounts+=("jobdeputy-dev-iad:$id")
+account_id jobdeputy-prod-iad
+if [[ -n "${PROD_IAD_EMAIL:-}" || "$found" != "None" ]]; then
+  create_account jobdeputy-prod-iad "${PROD_IAD_EMAIL:-}" "$prod_ou"
+  echo "Account jobdeputy-prod-iad: $id"
+  accounts+=("jobdeputy-prod-iad:$id")
 fi
 
 # Give the human admin AdministratorAccess on each account (an existing assignment is kept).
