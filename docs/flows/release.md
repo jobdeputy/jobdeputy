@@ -2,7 +2,7 @@
 
 Decision [0030](../decisions/0030-release-path-dev-soak-prod.md). What runs from a merge to `main` until prod runs the same build, and how it is rolled back. Recovering by hand: [runbooks/release.md](../runbooks/release.md).
 
-**See it:** the pinned [Release pipeline](https://github.com/jobdeputy/jobdeputy/issues?q=is%3Aissue+is%3Aopen+label%3Apipeline) issue shows each recent commit's stages, from build to prod, and what runs on dev and prod now. `.github/workflows/pipeline-view.yml` rewrites it after every run of these workflows (`tests/smoke/src/pipeline-view.ts`).
+**See it:** the pinned [Release pipeline](https://github.com/jobdeputy/jobdeputy/issues?q=is%3Aissue+is%3Aopen+label%3Apipeline) issue draws the newest change as a pipeline diagram (Source, Build, Test with Dev and Soak, Approval, Prod, each stage's steps coloured by state), what runs on dev and prod now, and each recent commit's stages in a table. `.github/workflows/pipeline-view.yml` rewrites it after every run of these workflows (`tests/smoke/src/pipeline-view.ts`).
 
 ```mermaid
 sequenceDiagram
