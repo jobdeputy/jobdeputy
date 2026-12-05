@@ -14,9 +14,10 @@ const USERS = JSON.parse(open(__ENV.USERS_FILE));
 const RATE = Number(__ENV.RATE);
 const MCP_PER_MINUTE = Number(__ENV.MCP_PER_MINUTE);
 
-// `job` is one of the user's own jobs (its own route: GET /me/jobs/{jobId}).
+// `job` is one of the user's own jobs (its own route: GET /me/jobs/:jobId).
 const WEB = [
   '/me/matches',
+  '/me/jobs?limit=50',
   '/me/applications',
   'job',
   '/me/profile',
@@ -77,7 +78,7 @@ export const options = {
 };
 
 function routeName(path) {
-  return path === 'job' ? '/me/jobs/{jobId}' : path;
+  return path === 'job' ? '/me/jobs/:jobId' : path.split('?')[0];
 }
 
 function auth(token) {

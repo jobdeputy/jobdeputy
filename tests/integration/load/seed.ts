@@ -3,12 +3,18 @@ import { callApi, waitFor } from '../src/stack.js';
 
 /**
  * #168: gives a wiped fixed account an account like a real one, through the app's own routes:
- * a profile and a target role, one list run of the stack's test site (`list-load`: 20 companies,
- * 5 roles each, crawled with no AI, so no model call), APPLIED_PER_USER of its matches moved to
- * Applied, and the `test` assistant allowed every scope (the MCP scenario's grant, as the consent
- * page would give it). Returns the job IDs the reads use.
+ * a profile, a target role and the most jobs a company may show (10), one list run of the stack's
+ * test site (`list-load`: 100 jobs from 20 companies, crawled with no AI, so no model call), as
+ * many of its matches moved to Applied as applying's company limit allows, and the `test`
+ * assistant allowed every scope (the MCP scenario's grant, as the consent page would give it).
+ * Returns the job IDs the reads use.
+ *
+ * All the test site's pages share one host, and a careers page's jobs are keyed by host
+ * (`site:<host>`), so its 20 companies are one company to the app: Matches shows 10 jobs and 3
+ * can be applied to, where a real account spread over 20 companies shows more. The jobs list
+ * (`GET /me/jobs`) still holds all 100.
  */
-export const APPLIED_PER_USER = 10;
+export const COMPANY_JOBS_LIMIT = 10;
 
 export interface SeededUser {
   token: string;
@@ -32,6 +38,15 @@ export async function seedUser(api: string, testSite: string, token: string): Pr
     200,
   );
   ok('role', await callApi(api, 'POST', 'me/roles', token, { title: 'Engineer' }), 201);
+  ok(
+    'company jobs limit',
+    await callApi(api, 'PUT', 'me/crawl-settings', token, {
+      version: 0,
+      dailyLimit: null,
+      companyJobsLimit: COMPANY_JOBS_LIMIT,
+    }),
+    200,
+  );
   const started = await callApi(api, 'POST', 'me/crawls', token, {
     url: new URL('test-site/list-load', testSite).href,
     aiSource: 'none',
@@ -39,7 +54,7 @@ export async function seedUser(api: string, testSite: string, token: string): Pr
   ok('list run', started, 202);
   const listId = (started.body as { crawlId: string }).crawlId;
   // The list ends once every company crawl it started has ended.
-  await waitFor(
+  const ended = await waitFor(
     async () => {
       const one = await callApi(api, 'GET', `me/crawls/${listId}`, token);
       const body = one.body as { status?: string; list?: { waiting?: number; running?: number } };
@@ -52,25 +67,22 @@ export async function seedUser(api: string, testSite: string, token: string): Pr
   );
   const matches = await callApi(api, 'GET', 'me/matches', token);
   ok('matches', matches, 200);
-  const jobs = (matches.body as { jobs?: { jobId: string; companyKey: string }[] }).jobs ?? [];
-  if (jobs.length < APPLIED_PER_USER) {
-    throw new Error(`only ${jobs.length} matches after the list run; expected many more`);
-  }
-  // One application per company, as applying's own cooldown would allow.
-  const applied = new Set<string>();
-  for (const job of jobs) {
-    if (applied.size >= APPLIED_PER_USER) break;
-    if ([...applied].some((id) => jobs.find((j) => j.jobId === id)?.companyKey === job.companyKey))
-      continue;
-    ok(
-      `apply ${job.jobId}`,
-      await callApi(api, 'PUT', `me/jobs/${job.jobId}/stage`, token, {
-        stage: 'applied',
-        from: 'new',
-      }),
-      200,
+  const jobs = (matches.body as { jobs?: { jobId: string }[] }).jobs ?? [];
+  if (jobs.length < COMPANY_JOBS_LIMIT) {
+    throw new Error(
+      `only ${jobs.length} matches after the list run; expected at least the company limit: ${JSON.stringify(ended).slice(0, 1500)}`,
     );
-    applied.add(job.jobId);
+  }
+  // Applying's own company limit (3 in 30 days) stops it: its refusal ends the applications.
+  let applied = 0;
+  for (const job of jobs) {
+    const res = await callApi(api, 'PUT', `me/jobs/${job.jobId}/stage`, token, {
+      stage: 'applied',
+      from: 'new',
+    });
+    if (res.status !== 200 && applied > 0) break;
+    ok(`apply ${job.jobId}`, res, 200);
+    applied += 1;
   }
   ok(
     'grant',

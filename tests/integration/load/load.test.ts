@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, it } from 'vitest';
-import { type FixedAccount, fixedAccount } from '../src/fixed-accounts.js';
+import { ensureFixedAccount, type FixedAccount, fixedAccount } from '../src/fixed-accounts.js';
 import { durationMinutes, LOAD_LIMITS, LOAD_ROLES, mcpPerMinuteLimit } from '../src/load-limits.js';
 import { stackName, stackOutputs } from '../src/stack.js';
 import { type SeededUser, seedUser } from './seed.js';
@@ -99,7 +99,12 @@ it('keeps seeded accounts’ reads and an assistant’s calls within their thres
   const api = outputs.ApiUrl;
   const testSite = outputs.TestSiteUrl;
   if (!api || !testSite) throw new Error(`${stackName()} has no ApiUrl or TestSiteUrl output.`);
-  for (const role of LOAD_ROLES.slice(0, USERS)) users.push(await fixedAccount(outputs, role));
+  // Made once in the stack's pool if missing (as the integration suite's global setup does), then
+  // reused by every later run: never more than these 3 logins.
+  for (const role of LOAD_ROLES.slice(0, USERS)) {
+    await ensureFixedAccount(outputs, role);
+    users.push(await fixedAccount(outputs, role));
+  }
   const seedStart = Date.now();
   await Promise.all(users.map((u) => u.reset()));
   const seeded: SeededUser[] = await Promise.all(
@@ -137,34 +142,36 @@ it('keeps seeded accounts’ reads and an assistant’s calls within their thres
       .filter(([key]) => key.startsWith('http_req_duration{name:'))
       .map(([key, value]) => [key.slice('http_req_duration{name:'.length, -1), stats(value)]),
   );
-  console.log(
-    JSON.stringify(
-      {
-        rate: RATE,
-        mcpPerMinute: MCP_PER_MINUTE,
-        duration: DURATION,
-        users: USERS,
-        seedSeconds,
-        jobsPerUser: Math.round(seeded.reduce((n, u) => n + u.jobIds.length, 0) / seeded.length),
-        requests: m.http_reqs?.count,
-        dropped: m.dropped_iterations?.count ?? 0,
-        serverErrors: m.server_errors?.count ?? 0,
-        web: {
-          failed: m['http_req_failed{kind:web}']?.value,
-          ...stats(m['http_req_duration{kind:web}']),
-        },
-        mcp: MCP_PER_MINUTE
-          ? {
-              failed: m['http_req_failed{kind:mcp}']?.value,
-              ...stats(m['http_req_duration{kind:mcp}']),
-            }
-          : undefined,
-        byName,
+  const report = JSON.stringify(
+    {
+      rate: RATE,
+      mcpPerMinute: MCP_PER_MINUTE,
+      duration: DURATION,
+      users: USERS,
+      seedSeconds,
+      matchesPerUser: Math.round(seeded.reduce((n, u) => n + u.jobIds.length, 0) / seeded.length),
+      requests: m.http_reqs?.count,
+      dropped: m.dropped_iterations?.count ?? 0,
+      serverErrors: m.server_errors?.count ?? 0,
+      web: {
+        failed: m['http_req_failed{kind:web}']?.value,
+        ...stats(m['http_req_duration{kind:web}']),
       },
-      null,
-      1,
-    ),
+      mcp: MCP_PER_MINUTE
+        ? {
+            failed: m['http_req_failed{kind:mcp}']?.value,
+            ...stats(m['http_req_duration{kind:mcp}']),
+          }
+        : undefined,
+      byName,
+    },
+    null,
+    1,
   );
+  // Vitest keeps a passing test's console to itself: the report also goes to a file when asked
+  // (the workflow prints it into the run's summary).
+  console.log(report);
+  if (process.env.JD_LOAD_REPORT) writeFileSync(process.env.JD_LOAD_REPORT, `${report}\n`);
   // The summary marks each threshold true when it was crossed: name them in the failure.
   const crossed = Object.entries(summary.metrics).flatMap(([metric, values]) =>
     Object.entries((values as { thresholds?: Record<string, boolean> }).thresholds ?? {})
