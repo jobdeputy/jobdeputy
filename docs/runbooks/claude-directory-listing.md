@@ -13,9 +13,9 @@ Anthropic's own pages (checked 2026-12-04): [Submit a connector](https://claude.
 | Every tool has a `title`, `readOnlyHint` and `destructiveHint` | Done, and pinned by a unit test in `apps/api/test/mcp.test.ts` |
 | Separate read and write tools, narrow descriptions, no instructions to Claude in descriptions | Done: each tool does one thing. Re-read the descriptions in `apps/api/src/mcp.ts` against the review criteria before submitting |
 | Every tool tested in Claude as a custom connector and in MCP Inspector | To do on prod, just before submitting |
-| A privacy policy page | **Missing:** the web app has none. Needed: data collected, use and storage, sharing, retention, contact |
-| A public documentation page (setup and usage) | **Missing:** a help page on the site is enough |
-| An icon | **Missing:** a square PNG of the logo |
+| A privacy policy page | Built (#304): `/privacy` on the site (`copy.privacyPage`). **The maintainer approves its wording** before it counts |
+| A public documentation page (setup and usage) | Built (#304): `/help` on the site: connecting from Claude, what each permission does, the extension, contact |
+| An icon | Built (#304): `apps/web/public/icons/jobdeputy-<size>.png`, 16 to 1024 px (served at `/icons/…`; `pnpm --filter @jobdeputy/web icons` redraws them) |
 | A paid Claude plan account to submit from | Maintainer's (Team or Enterprise: an Owner submits) |
 
 ## Portal steps and our answers
@@ -36,8 +36,8 @@ Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **
      > You need a JobDeputy account. Sign in when Claude asks, then approve the permissions on JobDeputy's own page.
 
    - **Categories:** Productivity; Career (or the nearest offered).
-   - **Documentation URL, privacy policy URL, support contact:** the pages above, and the support address chosen by the maintainer.
-   - **Icon:** the square logo.
+   - **Documentation URL, privacy policy URL, support contact:** `https://<prod site>/help`, `https://<prod site>/privacy`, and the support address (`copy.support.email`, chosen by the maintainer).
+   - **Icon:** `jobdeputy-512.png` (or the size the form asks for).
    - **Slug:** `jobdeputy`. It's permanent once published.
 4. **Use cases:**
    - Find and rank job matches.

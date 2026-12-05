@@ -15,6 +15,11 @@ import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landin
 import { Hero } from '@/components/landing/hero.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
+import { HelpPage } from '@/components/public/help-page.tsx';
+import { PrivacyPage } from '@/components/public/privacy-page.tsx';
+import { PublicLayout } from '@/components/public/public-layout.tsx';
+import { isPublicPage, PRIVACY_PATH, publicPageAt } from '@/components/public/public-paths.ts';
+import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
 import { AiPage } from '@/components/settings/ai-page.tsx';
 import { ConnectPage } from '@/components/settings/connect-page.tsx';
@@ -164,8 +169,12 @@ export function App() {
       current = false;
     };
   }, [session, extension, queries]);
-  useFinishBoot(user !== undefined);
+  // #304: the public pages (privacy, help) show at once, the same for everyone, signed in or not.
+  const path = usePath();
+  const publicPage = isPublicPage(path);
+  useFinishBoot(user !== undefined || publicPage);
 
+  if (publicPage) return <PublicPage path={path} />;
   if (user === undefined) return null;
   if (user) return <SignedInApp email={user} onSignedOut={() => setUser(null)} />;
   return <Landing {...(failed ? { failed } : {})} />;
@@ -370,6 +379,8 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           <Hero auth={auth} />
         </main>
       </div>
+      {/* #304: under the first screen, so the hero still fills it. */}
+      <SiteFooter />
       <AuthDrawer
         mode={authMode}
         open={authOpen}
@@ -382,5 +393,18 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
         }}
       />
     </>
+  );
+}
+
+/** #304: a public page (privacy, help) in its frame. */
+function PublicPage({ path }: { path: string }) {
+  return publicPageAt(path) === PRIVACY_PATH ? (
+    <PublicLayout title={copy.privacyPage.tabTitle}>
+      <PrivacyPage />
+    </PublicLayout>
+  ) : (
+    <PublicLayout title={copy.helpPage.tabTitle}>
+      <HelpPage />
+    </PublicLayout>
   );
 }

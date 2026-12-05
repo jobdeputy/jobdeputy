@@ -90,7 +90,7 @@ export function ConnectPage({
   );
 }
 
-function Claude({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
+export function Claude({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
   const text = copy.connectPage;
   const [first, address, client, last] = text.claude.steps;
   return (
@@ -121,7 +121,13 @@ function Claude({ connect, say }: { connect: McpConnect; say: (words: string) =>
   );
 }
 
-function ClaudeCode({ connect, say }: { connect: McpConnect; say: (words: string) => void }) {
+export function ClaudeCode({
+  connect,
+  say,
+}: {
+  connect: McpConnect;
+  say: (words: string) => void;
+}) {
   const text = copy.connectPage;
   const command = claudeCodeCommand(connect);
   return (
