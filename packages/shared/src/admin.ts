@@ -57,6 +57,8 @@ export interface InviteResult extends InvitesView {
 export const ADMIN_ERRORS = {
   /** Not in the `admin` group (or not the web app). */
   notAdmin: 'not-admin',
+  /** The stored list is at its size limit (409). */
+  listFull: 'list-full',
 } as const;
 
 /** Reads the stored list: comma-separated, any case and spaces; empty entries dropped, no repeats. */

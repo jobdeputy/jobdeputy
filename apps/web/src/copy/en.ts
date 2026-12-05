@@ -1165,6 +1165,8 @@ export const en = {
     /** {email}: whose invite was removed. */
     removed: 'Removed the invite for {email}.',
     notAdmin: 'Only admins can see this page.',
+    /** The stored list is at its size limit. */
+    listFull: 'The invite list is full. Remove someone first.',
     failed: 'That didn’t work. Try again.',
     loading: 'Loading the invites',
     loadFailed: 'The invites didn’t load.',

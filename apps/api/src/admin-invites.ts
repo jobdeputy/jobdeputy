@@ -38,7 +38,9 @@ type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 
 /**
  * #324: the private beta's invites, for an admin only (the `admin` group, web scope): the list
- * #321's sign-up check reads, and an email from admin@jobdeputy.com to each new invitee.
+ * #321's sign-up check reads, and an email from admin@jobdeputy.com to each new invitee. The list
+ * is the admin's own cell's (one cell, iad, exists; each keeps its own, decision 0017). Two edits
+ * at the same moment may lose one (read, then write): with one admin, an accepted risk.
  */
 export async function route(event: Event, deps: AdminInvitesDeps): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
@@ -61,7 +63,16 @@ export async function route(event: Event, deps: AdminInvitesDeps): Promise<HttpR
       const list = await deps.readList();
       if (!list.includes(email)) {
         list.push(email);
-        await deps.writeList(list);
+        try {
+          await deps.writeList(list);
+        } catch (error) {
+          // A standard parameter holds 4 KB (about 150 addresses): remove some, or open sign-up.
+          if ((error as { name?: string }).name !== 'ValidationException') throw error;
+          return problem(409, 'The invite list is full', {
+            requestId,
+            code: ADMIN_ERRORS.listFull,
+          });
+        }
       }
       // Sent again for an address already invited: the admin asked for it (a lost email).
       const emailSent = await deps.sendInvite(email);

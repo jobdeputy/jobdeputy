@@ -150,6 +150,27 @@ describe('admin invites (#324)', () => {
     expect(body(response)).toEqual({ invites: ['ada@gmail.com'] });
   });
 
+  it('says when the list is full, and keeps it as it was', async () => {
+    deps.writeList.mockRejectedValueOnce(
+      Object.assign(new Error('too long'), { name: 'ValidationException' }),
+    );
+    const response = await route(
+      event('POST /admin/invites', { body: { email: 'g@x.org' } }),
+      deps,
+    );
+    expect(response.statusCode).toBe(409);
+    expect(body(response).code).toBe('list-full');
+    expect(deps.sendInvite).not.toHaveBeenCalled();
+  });
+
+  it('refuses the monitor and an ID-token-style caller without the web scope', async () => {
+    const response = await route(
+      event('GET /admin/invites', {}, { ...ADMIN, scope: undefined }),
+      deps,
+    );
+    expect(response.statusCode).toBe(403);
+  });
+
   it('answers 404 for any other route', async () => {
     expect((await route(event('PUT /admin/invites'), deps)).statusCode).toBe(404);
   });

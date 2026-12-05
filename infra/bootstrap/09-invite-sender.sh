@@ -8,7 +8,8 @@
 # Usage (management account profile, plus one profile per app account to write the ARN there):
 #   APP_PROFILES="jobdeputy-dev-iad jobdeputy-prod-iad" infra/bootstrap/09-invite-sender.sh
 #
-# Each app account's own SES must also leave the sandbox to email an address that isn't verified
+# Only the us-east-1 identity exists, and SES sends as an identity only in its own Region: give only
+# us-east-1 (iad) app accounts. Each app account's own SES must also leave the sandbox to email an address that isn't verified
 # there (SES console in that account → Account dashboard → Request production access).
 set -euo pipefail
 
@@ -44,8 +45,9 @@ policy=$(cat <<JSON
 "Resource":"$identity_arn","Condition":{"StringEquals":{"ses:FromAddress":"admin@$domain"}}}]}
 JSON
 )
+# The identity's policies: a real error (credentials, throttling) stops here, never guessed past.
 existing=$(aws sesv2 get-email-identity-policies --profile "$mgmt_profile" --email-identity "$domain" \
-  --query "Policies.\"$policy_name\"" --output text 2>/dev/null || true)
+  --query "Policies.\"$policy_name\"" --output text)
 if [[ "$existing" == *Statement* ]]; then
   aws sesv2 update-email-identity-policy --profile "$mgmt_profile" --email-identity "$domain" \
     --policy-name "$policy_name" --policy "$policy"

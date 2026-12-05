@@ -5,7 +5,7 @@ import { Field } from '@/components/auth/fields.tsx';
 import { MailIcon, PersonIcon } from '@/components/icons.tsx';
 import { PageIntro } from '@/components/page-intro.tsx';
 import { Section } from '@/components/section.tsx';
-import { LoadFailed } from '@/components/setup/parts.tsx';
+import { LoadFailed, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
@@ -28,7 +28,14 @@ export function AdminPage() {
   const invites = useInvites();
   // What the last action did, read out and shown under the form.
   const [said, setSaid] = useState<{ words: string; alert: boolean } | null>(null);
-  const forbidden = invites.error instanceof ApiError && invites.error.kind === 'forbidden';
+  // Only the API's own word: an account being deleted (410) is refused too, for another reason.
+  const forbidden = invites.error instanceof ApiError && invites.error.code === 'not-admin';
+  // The page's live region is always there, so a message (even the same one again) is read out.
+  const { spoken, say } = useSaying();
+  const tell = (words: { words: string; alert: boolean }) => {
+    setSaid(words);
+    say(words.words);
+  };
   return (
     <div className="grid w-full max-w-[880px] content-start gap-8">
       <PageIntro id="admin-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
@@ -36,10 +43,13 @@ export function AdminPage() {
         <p className="m-0 text-[0.9375rem] font-[650]">{text.notAdmin}</p>
       ) : (
         <>
-          <InviteForm onSaid={setSaid} />
+          <InviteForm onSaid={tell} />
+          <p role="status" className="sr-only">
+            {spoken}
+          </p>
           {said && (
             <p
-              role={said.alert ? 'alert' : 'status'}
+              data-alert={said.alert ? '' : undefined}
               className={
                 said.alert
                   ? 'm-0 text-sm font-[650] text-danger-ink'
@@ -63,7 +73,7 @@ export function AdminPage() {
               />
             }
           >
-            {(view) => <InviteList view={view} onSaid={setSaid} />}
+            {(view) => <InviteList view={view} onSaid={tell} />}
           </QueryRegion>
         </>
       )}
@@ -99,8 +109,9 @@ function InviteForm({ onSaid }: { onSaid: Said }) {
       });
       setEmail('');
       setTried(false);
-    } catch {
-      onSaid({ words: text.failed, alert: true });
+    } catch (error) {
+      const full = error instanceof ApiError && error.code === 'list-full';
+      onSaid({ words: full ? text.listFull : text.failed, alert: true });
     } finally {
       setSending(false);
     }

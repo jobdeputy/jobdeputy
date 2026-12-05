@@ -49,8 +49,10 @@ pool="$(aws_ cloudformation describe-stacks --stack-name "$stack" \
 # The pool's own (password) account with this address; a Google sign-in is linked to it, or is the
 # only one (EXTERNAL_PROVIDER) when the person signed up with Google.
 users="$(aws_ cognito-idp list-users --user-pool-id "$pool" --filter "email = \"$email\"" \
-  --query 'Users[].Username' --output text)"
-read -r -a names <<<"$users"
+  --query 'Users[].Username' --output text | tr '\t' '\n' | sed '/^$/d; /^None$/d')"
+names=()
+while IFS= read -r name; do names+=("$name"); done <<<"$users"
+[[ -n "$users" ]] || names=()
 if [[ ${#names[@]} -eq 0 ]]; then
   echo "No account with $email in $stack: sign up first." >&2
   exit 1

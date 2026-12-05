@@ -993,6 +993,17 @@ describe('HTTP API (T04)', () => {
     expect(keys).toEqual(Object.keys(ROUTE_ACTIONS).sort());
   });
 
+  it('takes only the web app’s token on the admin invite routes (#324)', () => {
+    const admin = Object.values(t.findResources('AWS::ApiGatewayV2::Route')).filter((r) =>
+      String(r.Properties.RouteKey).endsWith(' /admin/invites'),
+    );
+    expect(admin).toHaveLength(3);
+    for (const route of admin) {
+      expect(route.Properties.AuthorizationType).toBe('JWT');
+      expect(route.Properties.AuthorizationScopes).toEqual([WEB_SCOPE]);
+    }
+  });
+
   it('requires a Cognito token on every product API route but the MCP server’s (#122)', () => {
     // The dev test site is a separate API (see below). The product API's only open routes are the
     // MCP server's (decision 0023): its 401 must say where to sign in, so its Lambda checks the

@@ -63,7 +63,7 @@ describe('the Admin page (#324)', () => {
     });
     fireEvent.click(screen.getByRole('button', { name: 'Send invite' }));
     const said = await screen.findByText(/Invited no-email@x.org, but the email couldn’t be sent/);
-    expect(said.getAttribute('role')).toBe('alert');
+    expect(said.hasAttribute('data-alert')).toBe(true);
   });
 
   it('removes an invite', async () => {
@@ -82,7 +82,9 @@ describe('the Admin page (#324)', () => {
     const api: ApiClient = {
       ...fake,
       request: async (method, path, body) => {
-        if (path.startsWith('/admin/')) throw new ApiError('forbidden', { status: 403 });
+        if (path.startsWith('/admin/')) {
+          throw new ApiError('forbidden', { status: 403, code: 'not-admin' });
+        }
         return fake.request(method, path, body);
       },
     };
