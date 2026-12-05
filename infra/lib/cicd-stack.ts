@@ -128,12 +128,14 @@ export class CicdStack extends Stack {
       );
     }
     // #169 (decision 0030): the release gate and the watch after a deploy read the stack's own
-    // alarms (CloudFormation names them `<stack>-<logicalId>-<suffix>`). Read only; our stacks
-    // have no composite alarms, which would need `*`.
+    // alarms (CloudFormation names them `<stack>-<logicalId>-<suffix>`), by name prefix. IAM checks
+    // a DescribeAlarms that lists by prefix against `alarm:*`, never the alarm names, so a grant
+    // scoped to `<stack>-*` is always denied (the 2026-12-05 release gate). Read only: alarm
+    // states and settings in this account, no data.
     role.addToPolicy(
       new PolicyStatement({
         actions: ['cloudwatch:DescribeAlarms'],
-        resources: [`arn:aws:cloudwatch:${this.region}:${this.account}:alarm:${tested}-*`],
+        resources: [`arn:aws:cloudwatch:${this.region}:${this.account}:alarm:*`],
       }),
     );
     // #250 (decision 0029), #305: the monitor checks after a deploy read the monitor's password,

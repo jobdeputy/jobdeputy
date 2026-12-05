@@ -229,7 +229,7 @@ describe('CI/CD deploy role', () => {
           {
             Action: 'cloudwatch:DescribeAlarms',
             Effect: 'Allow',
-            Resource: 'arn:aws:cloudwatch:us-east-1:111111111111:alarm:jobdeputy-dev-iad-*',
+            Resource: 'arn:aws:cloudwatch:us-east-1:111111111111:alarm:*',
           },
           {
             Action: 'ssm:GetParameter',

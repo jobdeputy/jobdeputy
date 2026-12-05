@@ -50,7 +50,7 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
    - **By hand:** the **Rollback** workflow, for dev or prod (prod needs the approval too), deploys a named run's good build. There is no default: the newest good build is usually the one running. `scripts/last-good-release.sh <stage> --list` lists the candidates. After its checks pass, a rollback keeps its build as the newest `released-<stage>`, so the next automatic rollback returns to it, not to the build it took off.
    - **Only our builds:** a build counts as good only if its run is this repository's, on `main`, from Deploy dev, Release prod or Rollback. A fork's pull request can upload an artifact named `released-prod`.
    - It works only if every change stays backward compatible for one release: no attribute renamed or removed in the release that stops writing it (`docs/data-model.md`'s change log).
-6. **Rights:** the deploy roles may read their own stack's alarms (`cloudwatch:DescribeAlarms` on `alarm:<stack>-*`), nothing else new.
+6. **Rights:** the deploy roles may read their own stack's alarms (`cloudwatch:DescribeAlarms`), nothing else new. The grant is on `alarm:*` in the stage's own account: IAM checks a list by name prefix against `alarm:*`, so `alarm:<stack>-*` was always denied (corrected 2026-12-05, after the first release gate failed).
    - Dev skips the alarm check with a notice until the maintainer redeploys dev's CI/CD stack (`06-stage-ci.sh dev`), as 0029's monitor check does.
    - Prod never skips.
 
