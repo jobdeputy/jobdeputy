@@ -95,11 +95,12 @@ Decision [0032](../decisions/0032-jobdeputy-com-is-prods-zone.md): the site is j
 ```sh
 infra/bootstrap/10-move-apex-zone.sh            # the new zone, the records copied and checked
 MOVE=1 infra/bootstrap/10-move-apex-zone.sh     # then point the domain's registration at it
+BRIDGE=1 infra/bootstrap/10-move-apex-zone.sh   # and the site's records in the old zone too
 dig +short NS jobdeputy.com @a.gtld-servers.net # the new name servers: the switch is out
 dig +short NS jobdeputy.com @8.8.8.8            # and resolvers follow (minutes to 2 days)
 ```
 
-Mail keeps working throughout: both zones hold the same records. Check it once: send to support@ and see it arrive. **Approve the release that serves jobdeputy.com only after both `dig`s show the new name servers.** Its certificate checks names in the new zone. Two days later, delete the old zone in the management account (Route 53 → `jobdeputy.com`: delete its records except NS and SOA, then the zone).
+Mail keeps working throughout: both zones hold the same records. **Run the bridge before the release that serves jobdeputy.com.** A resolver that still holds the old name servers (up to 2 days) asks the old zone, which otherwise has no record for the site. The first such release, on 2026-12-05, failed its checks from GitHub's runners for exactly that reason and rolled back to app.jobdeputy.com. Check it once: send to support@ and see it arrive. **Approve the release that serves jobdeputy.com only after both `dig`s show the new name servers.** Its certificate checks names in the new zone. Two days later, delete the old zone in the management account (Route 53 → `jobdeputy.com`: delete its records except NS and SOA, then the zone).
 
 ## 7. Connect prod to GitHub Actions (prod account and GitHub)
 
