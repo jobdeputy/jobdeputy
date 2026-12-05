@@ -877,6 +877,7 @@ describe('dev test site', () => {
       'jobs',
       'jobs-schema-org',
       'jobs-second',
+      'list-load',
       'list-simplify',
       'login',
       'redirect-metadata',

@@ -12,7 +12,7 @@ import { Counter } from 'k6/metrics';
 const API = __ENV.API_URL.replace(/\/$/, '');
 const USERS = JSON.parse(open(__ENV.USERS_FILE));
 const RATE = Number(__ENV.RATE);
-const MCP_RATE = Number(__ENV.MCP_RATE);
+const MCP_PER_MINUTE = Number(__ENV.MCP_PER_MINUTE);
 
 // `job` is one of the user's own jobs (its own route: GET /me/jobs/{jobId}).
 const WEB = [
@@ -42,15 +42,15 @@ const scenarios = {
     maxVUs: Math.max(50, 4 * RATE),
   },
 };
-if (MCP_RATE > 0) {
+if (MCP_PER_MINUTE > 0) {
   scenarios.mcp = {
     executor: 'constant-arrival-rate',
     exec: 'mcp',
-    rate: MCP_RATE,
-    timeUnit: '1s',
+    rate: MCP_PER_MINUTE,
+    timeUnit: '1m',
     duration: __ENV.DURATION,
-    preAllocatedVUs: Math.max(10, MCP_RATE),
-    maxVUs: Math.max(50, 4 * MCP_RATE),
+    preAllocatedVUs: 5,
+    maxVUs: 20,
   };
 }
 
@@ -61,12 +61,12 @@ const thresholds = {
   server_errors: ['count==0'],
   dropped_iterations: ['count==0'],
 };
-for (const kind of ['web', ...(MCP_RATE > 0 ? ['mcp'] : [])]) {
+for (const kind of ['web', ...(MCP_PER_MINUTE > 0 ? ['mcp'] : [])]) {
   thresholds[`http_req_failed{kind:${kind}}`] = ['rate<0.01'];
   thresholds[`http_req_duration{kind:${kind}}`] = ['p(95)<1000', 'p(99)<2000'];
   thresholds[`checks{kind:${kind}}`] = ['rate>0.99'];
 }
-for (const name of [...WEB.map(routeName), ...(MCP_RATE > 0 ? TOOLS : [])]) {
+for (const name of [...WEB.map(routeName), ...(MCP_PER_MINUTE > 0 ? TOOLS : [])]) {
   thresholds[`http_req_duration{name:${name}}`] = ['max>=0'];
 }
 
@@ -112,7 +112,7 @@ export function setup() {
       const url = path === 'job' ? `/me/jobs/${user.jobIds[0]}` : path;
       http.get(`${API}${url}`, { headers: auth(user.token), tags: { kind: 'warmup' } });
     }
-    if (MCP_RATE > 0) for (const tool of TOOLS) mcpCall(user, tool, { kind: 'warmup' });
+    if (MCP_PER_MINUTE > 0) for (const tool of TOOLS) mcpCall(user, tool, { kind: 'warmup' });
   }
 }
 

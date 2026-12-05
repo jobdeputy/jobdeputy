@@ -2,7 +2,7 @@ import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { callApi, waitFor } from '../src/stack.js';
 
 /**
- * #168: gives a new load-test user an account like a real one, through the app's own routes:
+ * #168: gives a wiped fixed account an account like a real one, through the app's own routes:
  * a profile and a target role, one list run of the stack's test site (`list-load`: 20 companies,
  * 5 roles each, crawled with no AI, so no model call), APPLIED_PER_USER of its matches moved to
  * Applied, and the `test` assistant allowed every scope (the MCP scenario's grant, as the consent
@@ -78,6 +78,7 @@ export async function seedUser(api: string, testSite: string, token: string): Pr
       platform: 'test',
       scopes: [...AGENT_SCOPES],
     }),
+    200,
     201,
   );
   return { token, jobIds: jobs.map((j) => j.jobId) };

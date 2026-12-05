@@ -4,29 +4,27 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { afterAll, expect, it } from 'vitest';
-import { durationMinutes, LOAD_LIMITS, mcpRateLimit } from '../src/load-limits.js';
-import { createTestUser, stackName, stackOutputs, type TestUser } from '../src/stack.js';
+import { type FixedAccount, fixedAccount } from '../src/fixed-accounts.js';
+import { durationMinutes, LOAD_LIMITS, LOAD_ROLES, mcpPerMinuteLimit } from '../src/load-limits.js';
+import { stackName, stackOutputs } from '../src/stack.js';
 import { type SeededUser, seedUser } from './seed.js';
 
 /**
- * #168: a load test of what seeded accounts do most. Makes JD_LOAD_USERS test users (the
- * integration tests' own kind: confirmed, in the test group, deleted through DELETE /me
- * afterwards) and gives each a realistic account (load/seed.ts: a list run of the test site with
- * no AI, applications, an assistant's grant). Then k6 sends the web and extension reads at
- * JD_LOAD_RATE requests a second and an assistant's MCP reads at JD_LOAD_MCP_RATE, for
- * JD_LOAD_DURATION, and the test passes only if k6's thresholds hold. Dev stacks only. At a dev
+ * #168: a load test of what seeded accounts do most. Signs in JD_LOAD_USERS of the stack's fixed
+ * accounts (at most 3: no new logins, #232), wipes them, and gives each a realistic account
+ * (load/seed.ts: a list run of the test site with no AI, applications, an assistant's grant).
+ * Then k6 sends the web and extension reads at JD_LOAD_RATE requests a second and an assistant's
+ * MCP reads at JD_LOAD_MCP_PER_MINUTE calls a minute, for JD_LOAD_DURATION, and the test passes
+ * only if k6's thresholds hold. The accounts are wiped again afterwards. Dev stacks only. At a dev
  * stage's limit (5 a second) it is a smoke test; on a personal stack deployed with
- * `-c throttle=prod` it measures prod's limits (docs/testing.md).
+ * `-c throttle=prod` it measures prod's limits (docs/runbooks/load-test.md).
  */
 const USERS = Number(process.env.JD_LOAD_USERS ?? 3);
 const RATE = Number(process.env.JD_LOAD_RATE ?? 3);
-const MCP_RATE = Number(process.env.JD_LOAD_MCP_RATE ?? 0);
+const MCP_PER_MINUTE = Number(process.env.JD_LOAD_MCP_PER_MINUTE ?? 0);
 const DURATION = process.env.JD_LOAD_DURATION ?? '60s';
 const SCRIPT = fileURLToPath(new URL('./mix.k6.js', import.meta.url));
-/** Users seeded at once: each runs a list crawl, so a few at a time keep the queues realistic. */
-const SEED_PARALLEL = 5;
-
-const users: TestUser[] = [];
+const users: FixedAccount[] = [];
 let running: ChildProcess | undefined;
 const dir = mkdtempSync(join(tmpdir(), 'jd-load-'));
 
@@ -34,20 +32,22 @@ afterAll(
   async () => {
     // A k6 still running (a timeout, Ctrl-C) stops before its users go.
     running?.kill('SIGINT');
-    // Every user, even when one fails; one at a time, as parallel deletes trip the stage's throttle.
+    // The fixed accounts stay (they are never deleted); their data goes, every one even when one
+    // fails. Signed in again first: the run may have outlasted the first token.
     const errors: unknown[] = [];
     for (const user of users) {
       try {
-        await user.delete();
+        await user.signIn();
+        await user.reset();
       } catch (error) {
         errors.push(error);
       }
     }
     rmSync(dir, { recursive: true, force: true });
     if (errors.length > 0)
-      throw new AggregateError(errors, `${errors.length} test users not deleted`);
+      throw new AggregateError(errors, `${errors.length} fixed accounts not wiped`);
   },
-  60_000 + LOAD_LIMITS.maxUsers * 30_000,
+  60_000 + LOAD_LIMITS.maxUsers * 120_000,
 );
 
 /** Runs k6 without blocking the test runner; keeps only the end of its error output. */
@@ -89,26 +89,22 @@ it('keeps seeded accounts’ reads and an assistant’s calls within their thres
     }
   }
   // Each user's grant allows 20 calls a minute: the MCP rate stays under that, spread over them.
-  const mcpMax = mcpRateLimit(USERS);
-  if (!Number.isInteger(MCP_RATE) || MCP_RATE < 0 || MCP_RATE > mcpMax) {
+  const mcpMax = mcpPerMinuteLimit(USERS);
+  if (!Number.isInteger(MCP_PER_MINUTE) || MCP_PER_MINUTE < 0 || MCP_PER_MINUTE > mcpMax) {
     throw new Error(
-      `JD_LOAD_MCP_RATE must be a whole number from 0 to ${mcpMax} for ${USERS} users.`,
+      `JD_LOAD_MCP_PER_MINUTE must be a whole number from 0 to ${mcpMax} for ${USERS} users.`,
     );
   }
   const outputs = await stackOutputs();
   const api = outputs.ApiUrl;
   const testSite = outputs.TestSiteUrl;
   if (!api || !testSite) throw new Error(`${stackName()} has no ApiUrl or TestSiteUrl output.`);
-  for (let i = 0; i < USERS; i += 1) users.push(await createTestUser(outputs));
-  const seeded: SeededUser[] = [];
+  for (const role of LOAD_ROLES.slice(0, USERS)) users.push(await fixedAccount(outputs, role));
   const seedStart = Date.now();
-  for (let i = 0; i < users.length; i += SEED_PARALLEL) {
-    seeded.push(
-      ...(await Promise.all(
-        users.slice(i, i + SEED_PARALLEL).map((u) => seedUser(api, testSite, u.accessToken)),
-      )),
-    );
-  }
+  await Promise.all(users.map((u) => u.reset()));
+  const seeded: SeededUser[] = await Promise.all(
+    users.map((u) => seedUser(api, testSite, u.accessToken)),
+  );
   const seedSeconds = Math.round((Date.now() - seedStart) / 1000);
 
   const usersFile = join(dir, 'users.json');
@@ -120,7 +116,7 @@ it('keeps seeded accounts’ reads and an assistant’s calls within their thres
     API_URL: api,
     USERS_FILE: usersFile,
     RATE: String(RATE),
-    MCP_RATE: String(MCP_RATE),
+    MCP_PER_MINUTE: String(MCP_PER_MINUTE),
     DURATION,
   });
   // k6 exits 99 when a threshold fails (a summary was written); anything else is its own error.
@@ -145,7 +141,7 @@ it('keeps seeded accounts’ reads and an assistant’s calls within their thres
     JSON.stringify(
       {
         rate: RATE,
-        mcpRate: MCP_RATE,
+        mcpPerMinute: MCP_PER_MINUTE,
         duration: DURATION,
         users: USERS,
         seedSeconds,
@@ -157,7 +153,7 @@ it('keeps seeded accounts’ reads and an assistant’s calls within their thres
           failed: m['http_req_failed{kind:web}']?.value,
           ...stats(m['http_req_duration{kind:web}']),
         },
-        mcp: MCP_RATE
+        mcp: MCP_PER_MINUTE
           ? {
               failed: m['http_req_failed{kind:mcp}']?.value,
               ...stats(m['http_req_duration{kind:mcp}']),

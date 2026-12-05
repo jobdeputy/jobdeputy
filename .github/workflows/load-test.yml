@@ -1,9 +1,9 @@
 name: Load test
 
-# #168: k6 against a dev stack, started by hand (Actions → Load test → Run workflow). It makes a
-# few test users (the integration tests' kind, deleted through DELETE /me afterwards), seeds each
-# with a realistic account (a list run of the stack's test site with no AI, applications, an
-# assistant's grant), sends the web, extension and MCP read routes fixed rates of requests, and
+# #168: k6 against a dev stack, started by hand (Actions → Load test → Run workflow). It signs in
+# up to 3 of the stack's fixed accounts (no new logins, #232), wipes and seeds each with a
+# realistic account (a list run of the stack's test site with no AI, applications, an
+# assistant's grant; wiped again afterwards), sends the web, extension and MCP read routes fixed rates of requests, and
 # fails if k6's thresholds fail (errors, throttling, any 5xx, p95 and p99 latency). At the shared
 # dev stage's limit (5 requests a second) it is a smoke test only; a real load test runs on a
 # personal stack deployed with `-c throttle=prod` (docs/runbooks/load-test.md). No AI calls.
@@ -23,12 +23,12 @@ on:
         description: How long (k6 duration, for example 60s or 5m)
         type: string
         default: 60s
-      mcp_rate:
-        description: MCP tool calls a second (0 for none; at most users × 15 / 60)
+      mcp_per_minute:
+        description: MCP tool calls a minute (0 for none; at most users × 15)
         type: number
         default: 0
       users:
-        description: Test users to spread the requests over
+        description: Fixed accounts to spread the requests over (1 to 3)
         type: number
         default: 3
 
@@ -55,7 +55,7 @@ jobs:
           STACK: ${{ inputs.stack }}
           DURATION: ${{ inputs.duration }}
           RATE: ${{ inputs.rate }}
-          MCP_RATE: ${{ inputs.mcp_rate }}
+          MCP_PER_MINUTE: ${{ inputs.mcp_per_minute }}
           USERS: ${{ inputs.users }}
         run: |
           echo "STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
@@ -63,8 +63,8 @@ jobs:
           [[ "$DURATION" =~ ^([1-9][0-9]{0,3}s|([1-9]|1[0-9]|20)m)$ ]] || { echo "::error::duration like 60s or 5m, at most 20m"; exit 1; }
           [[ "$DURATION" != *s ]] || (( ${DURATION%s} <= 1200 )) || { echo "::error::duration at most 20m (1200s)"; exit 1; }
           [[ "$RATE" =~ ^[1-9][0-9]{0,2}$ ]] && (( RATE <= 200 )) || { echo "::error::rate: a whole number, 1 to 200"; exit 1; }
-          [[ "$USERS" =~ ^[1-9][0-9]?$ ]] && (( USERS <= 20 )) || { echo "::error::users: a whole number, 1 to 20"; exit 1; }
-          [[ "$MCP_RATE" =~ ^[0-9]{1,2}$ ]] && (( MCP_RATE * 60 <= USERS * 15 )) || { echo "::error::mcp_rate: a whole number, at most users × 15 / 60"; exit 1; }
+          [[ "$USERS" =~ ^[1-3]$ ]] || { echo "::error::users: a whole number, 1 to 3 (the fixed accounts)"; exit 1; }
+          [[ "$MCP_PER_MINUTE" =~ ^[0-9]{1,2}$ ]] && (( MCP_PER_MINUTE <= USERS * 15 )) || { echo "::error::mcp_per_minute: a whole number, at most users × 15"; exit 1; }
       - name: Stop if the shared stack is being deployed or tested
         if: inputs.stack == 'jobdeputy-dev-iad'
         env:
@@ -99,7 +99,7 @@ jobs:
           JD_STACK: ${{ inputs.stack }}
           JD_LOAD_RATE: ${{ inputs.rate }}
           JD_LOAD_DURATION: ${{ inputs.duration }}
-          JD_LOAD_MCP_RATE: ${{ inputs.mcp_rate }}
+          JD_LOAD_MCP_PER_MINUTE: ${{ inputs.mcp_per_minute }}
           JD_LOAD_USERS: ${{ inputs.users }}
           AWS_REGION: us-east-1
         run: pnpm --filter @jobdeputy/integration-tests test:load

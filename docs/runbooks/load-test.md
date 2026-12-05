@@ -11,13 +11,15 @@ The shared dev stage allows 5 requests a second, so a load test there only measu
 1. Deploy a load stack of your own:
    `cd infra && pnpm cdk deploy -c stage=dev -c owner=load -c throttle=prod --profile jobdeputy-dev-iad jobdeputy-dev-load-iad`
 2. Run the test with k6 1.8.3 on your `PATH`:
-   `JD_STACK=jobdeputy-dev-load-iad JD_LOAD_USERS=20 JD_LOAD_RATE=45 JD_LOAD_MCP_RATE=5 JD_LOAD_DURATION=10m AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/integration-tests test:load`
-   - It makes and seeds the users first (a few minutes: each runs a list crawl of the test site, with no AI), then runs k6, then deletes the users.
+   `JD_STACK=jobdeputy-dev-load-iad JD_LOAD_USERS=3 JD_LOAD_RATE=45 JD_LOAD_MCP_PER_MINUTE=45 JD_LOAD_DURATION=10m AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/integration-tests test:load`
+   - It signs in the stack's 3 fixed accounts (made once in its pool, never new logins), wipes and seeds them (a few minutes: each runs a list crawl of the test site, with no AI), runs k6, then wipes them again.
    - It prints p50, p95 and p99 per route and per tool, and fails if a threshold is crossed.
 3. Destroy the stack when done, since it holds a user pool and tables:
    `cd infra && pnpm cdk destroy -c stage=dev -c owner=load -c throttle=prod --profile jobdeputy-dev-iad jobdeputy-dev-load-iad`
 
-**Cost:** under $1 a run (no AI calls; API Gateway, Lambda and DynamoDB on demand). Each run makes up to 20 Cognito users in the stack's own pool, which count as monthly users of the dev account (the budget alert is at 2,000).
+**Cost:** under $1 a run (no AI calls; API Gateway, Lambda and DynamoDB on demand). Cognito: the stack's 3 fixed accounts are its only users, so at most 3 monthly users however many runs.
+
+**Limits of the method:** 3 accounts carry all the traffic, so per-account hot spots (one DynamoDB partition per user) are harsher than real traffic, which spreads over many people. The MCP scenario stays under each grant's 20 calls a minute, so 3 accounts give at most 45 calls a minute: it measures the MCP path's latency, not the MCP route's 10 a second limit (which #209 load-tested).
 
 ## Results
 
