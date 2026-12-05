@@ -63,7 +63,7 @@ export interface PipelineInput {
   now: string;
   /** Whether prod is set up (JD_ACCOUNT_PROD_IAD); unset: unknown, read from the runs. */
   prodSetUp?: boolean;
-  /** The soak's length in minutes once prod is set up (JD_SOAK_MINUTES, default 120). */
+  /** The soak's length in minutes once prod is set up (JD_SOAK_MINUTES, default 60). */
   soakMinutes?: number;
 }
 

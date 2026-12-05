@@ -15,7 +15,7 @@ Only the newest release waits; an older one is cancelled when a newer one queues
 | Where | Meaning | Do |
 |---|---|---|
 | *Soak*: "JD_SOAK_MINUTES must be 0 to 240" | The repository variable is wrong | Fix the variable, then **Re-run all jobs** |
-| *Dev still runs the build we are releasing*: "Release superseded" (a notice, not a failure) | Dev moved on during the soak (a newer deploy or a rollback) | Nothing: the newer build's own release follows |
+| *No rollback on dev since this build*: "Release stopped" (a notice, not a failure) | A Rollback ran on dev during the soak | Nothing: the next merge's release follows |
 | *Dev's alarms (release gate)* | A dev alarm is in ALARM after the soak | Follow [alarms.md](alarms.md) for that alarm, fix forward on `main`; that merge's release starts again |
 | *Deploy prod* (the CloudFormation deploy) | CloudFormation has already rolled the stack back | Read the stack's events; fix on `main` |
 | *Checks after the deploy* or *Prod's alarms* + "rolled back to run N's build" | Prod failed a check or an alarm and is back on run N's build | Read the first `FAIL`; fix on `main`. Prod stays on N's build until the next approved release |
