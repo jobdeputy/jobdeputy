@@ -1,3 +1,4 @@
+import { signUpRefusal } from '@jobdeputy/shared/auth';
 import { EXTENSION_SCOPES } from '@jobdeputy/shared/extension';
 import type { Settings } from '../settings.ts';
 import { challengeFor, randomToken } from './pkce.ts';
@@ -47,7 +48,14 @@ export interface AuthDeps {
   now(): number;
 }
 
-export type SignInOutcome = 'signed-in' | 'cancelled' | 'offline' | 'failed';
+/**
+ * #31, #222: a first Google sign-in the pre-sign-up trigger refused, said in the popup's own words
+ * (never the text that came back). `linked`: Google is now joined to the account with its address,
+ * and one more sign-in is needed (made by itself, once).
+ */
+export type SignInRefusal = 'linked' | 'unverified' | 'needs-password' | 'ambiguous';
+
+export type SignInOutcome = 'signed-in' | 'cancelled' | 'offline' | 'failed' | SignInRefusal;
 
 /** #111: a sign-in without a window: done, not possible now (`none`), or managed login unreachable. */
 export type SilentOutcome = 'signed-in' | 'none' | 'offline';
@@ -146,6 +154,17 @@ function launchFailure(error: unknown): SignInOutcome {
   return 'failed';
 }
 
+/**
+ * #222: the refusal a return from managed login carries in `error_description`, if it is one the
+ * popup says. Password sign-up refusals (`reserved`, `useProvider`) are shown on managed login
+ * itself, so one coming back here is a plain failure.
+ */
+export function refusalOf(back: URL): SignInRefusal | undefined {
+  const refusal = signUpRefusal(back.searchParams.get('error_description'));
+  if (refusal === 'linked' || refusal === 'unverified' || refusal === 'ambiguous') return refusal;
+  return refusal === 'needsPassword' ? 'needs-password' : undefined;
+}
+
 export function createAuth(deps: AuthDeps) {
   const { settings, storage } = deps;
   /** The refresh at work, for the refresh token it uses (a newer session never joins it). */
@@ -177,7 +196,15 @@ export function createAuth(deps: AuthDeps) {
     return json;
   }
 
-  async function signInOnce(different: boolean, silent = false): Promise<SignInOutcome> {
+  /**
+   * One trip to managed login. `google` (#222): straight to Google (`identity_provider`), for the
+   * sign-in a first link asks for.
+   */
+  async function signInOnce(
+    different: boolean,
+    silent = false,
+    google = false,
+  ): Promise<SignInOutcome> {
     const verifier = randomToken();
     const state = randomToken();
     const params = new URLSearchParams({
@@ -191,6 +218,7 @@ export function createAuth(deps: AuthDeps) {
       // #111: without a window, managed login answers at once: a code when it knows the person
       // (they signed in on the site, say), else `login_required`.
       ...(silent ? { prompt: 'none' } : {}),
+      ...(google ? { identity_provider: 'Google' } : {}),
     });
     // A different account: /logout ends managed login's remembered sign-in, then shows sign-in
     // with these same parameters, PKCE included (checked on a real stack: a wrong verifier is
@@ -204,7 +232,13 @@ export function createAuth(deps: AuthDeps) {
     }
     const back = new URL(returned ?? deps.redirectUrl);
     const code = back.searchParams.get('code');
-    if (back.searchParams.get('state') !== state || !code) {
+    const returnedState = back.searchParams.get('state');
+    if (returnedState !== state || !code) {
+      // #222: a refusal counts only for this sign-in (its state, or none: the window Chrome
+      // opened for it is the only way back here).
+      const ours = returnedState === state || returnedState === null;
+      const refusal = ours && !code ? refusalOf(back) : undefined;
+      if (refusal) return refusal;
       return back.searchParams.get('error') === 'access_denied' ? 'cancelled' : 'failed';
     }
     try {
@@ -367,7 +401,10 @@ export function createAuth(deps: AuthDeps) {
             // A different account replaces the one it signed in: revoked, not left behind.
             if (signedIn) await revokeAndForget(signedIn);
             await storage.set(PENDING, true);
-            return await signInOnce(different);
+            const outcome = await signInOnce(different);
+            // #31, #222: a first Google sign-in joined the account with its address, and Cognito
+            // asks for one more: straight back to Google, once (a second "linked" is said).
+            return outcome === 'linked' ? await signInOnce(false, false, true) : outcome;
           } finally {
             // Freed first: a failing storage call must never leave "Signing in…" for good.
             signingIn = null;

@@ -1,3 +1,4 @@
+import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import { describe, expect, it, vi } from 'vitest';
 import { challengeFor } from '../src/auth/pkce.ts';
 import {
@@ -205,6 +206,73 @@ describe('sign-in (#54, decision 0020)', () => {
       expect(await auth.signIn(), outcome).toBe(outcome);
       expect(stored.has('session')).toBe(false);
     }
+  });
+
+  /** Managed login's return when the pre-sign-up trigger stops a first Google sign-in (#31). */
+  const refused = (text: string, state: string | null) =>
+    `${REDIRECT}?error_description=${encodeURIComponent(`PreSignUp failed with error ${text}.`)}${
+      state === null ? '' : `&state=${state}`
+    }&error=invalid_request`;
+  const stateOf = (url: string) => new URL(url).searchParams.get('state');
+
+  it('signs in with Google again by itself, once, after a first Google sign-in linked the account (#222)', async () => {
+    const { auth, launch, stored } = setup();
+    launch.mockImplementationOnce(async (url) => refused(SIGN_UP_REFUSALS.linked, stateOf(url)));
+    expect(await auth.signIn()).toBe('signed-in');
+    expect(launch).toHaveBeenCalledTimes(2);
+    const again = new URL(launch.mock.calls[1]?.[0] ?? '');
+    expect(again.pathname).toBe('/oauth2/authorize');
+    expect(again.searchParams.get('identity_provider')).toBe('Google');
+    expect(launch.mock.calls[1]?.[1]).toBe(true);
+    // The first trip went to sign-in as usual, not straight to Google.
+    expect(new URL(launch.mock.calls[0]?.[0] ?? '').searchParams.has('identity_provider')).toBe(
+      false,
+    );
+    expect(stored.has('session')).toBe(true);
+  });
+
+  it('says "linked" when the second trip is linked too, never trying a third (#222)', async () => {
+    const { auth, launch } = setup();
+    launch.mockImplementation(async (url) => refused(SIGN_UP_REFUSALS.linked, stateOf(url)));
+    expect(await auth.signIn()).toBe('linked');
+    expect(launch).toHaveBeenCalledTimes(2);
+  });
+
+  it('goes back to Google from a different-account sign-in too, never through /logout again (#222)', async () => {
+    const { auth, launch } = setup();
+    launch.mockImplementationOnce(async (url) => refused(SIGN_UP_REFUSALS.linked, stateOf(url)));
+    expect(await auth.signIn({ different: true })).toBe('signed-in');
+    expect(new URL(launch.mock.calls[1]?.[0] ?? '').pathname).toBe('/oauth2/authorize');
+  });
+
+  it("says the trigger's other refusals as its own, and keeps nothing (#222)", async () => {
+    const cases: [string, string | null, string][] = [
+      [SIGN_UP_REFUSALS.unverified, 'ours', 'unverified'],
+      [SIGN_UP_REFUSALS.needsPassword, 'ours', 'needs-password'],
+      [SIGN_UP_REFUSALS.ambiguous, null, 'ambiguous'],
+      // Password sign-up refusals are shown on managed login itself.
+      [SIGN_UP_REFUSALS.useProvider, 'ours', 'failed'],
+      [SIGN_UP_REFUSALS.reserved, 'ours', 'failed'],
+      // Another sign-in's return is never taken as this one's.
+      [SIGN_UP_REFUSALS.linked, 'someone-elses', 'failed'],
+      ['Something we never said', 'ours', 'failed'],
+    ];
+    for (const [text, state, outcome] of cases) {
+      const { auth, launch, stored } = setup();
+      launch.mockImplementationOnce(async (url) =>
+        refused(text, state === 'ours' ? stateOf(url) : state),
+      );
+      expect(await auth.signIn(), text).toBe(outcome);
+      expect(launch, text).toHaveBeenCalledTimes(1);
+      expect(stored.has('session')).toBe(false);
+    }
+  });
+
+  it('never goes to Google by itself from a silent sign-in (#222)', async () => {
+    const { auth, launch } = setup();
+    launch.mockImplementationOnce(async (url) => refused(SIGN_UP_REFUSALS.linked, stateOf(url)));
+    expect(await auth.signInSilently()).toBe('none');
+    expect(launch).toHaveBeenCalledTimes(1);
   });
 
   it('says offline or failed when the code exchange does not work', async () => {

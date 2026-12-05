@@ -26,6 +26,14 @@ export const copy = {
       offline: 'Couldn’t reach the sign-in page. Check your connection and try again.',
       failed: 'Sign-in didn’t work. Try again.',
       interrupted: 'Sign-in was interrupted before it finished. Sign in again.',
+      // #31, #222: a first Google sign-in the sign-up check refused (or joined to an account),
+      // as the web app says them.
+      linked: 'Your Google sign-in is now part of your account. Sign in with Google once more.',
+      unverified:
+        'Google hasn’t verified this email address, so it can’t sign in here. Verify it with Google, or use your email and password.',
+      'needs-password':
+        'Your account with this email can’t use Google sign-in yet. Sign in with your email and password.',
+      ambiguous: 'More than one account uses this email. Sign in with your email and password.',
     },
     signedInAs: 'Signed in as {email}',
     signedIn: 'Signed in',

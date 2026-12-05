@@ -33,7 +33,7 @@ sequenceDiagram
 
 ## Continue with Google (#31)
 
-Where a stack has Google on ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)), managed login shows **Continue with Google** to the web app, the extension and Claude (MCP) alike. Only the web app signs in again by itself after a first link; the others say it failed, and the next try works (#222).
+Where a stack has Google on ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)), managed login shows **Continue with Google** to the web app, the extension and Claude (MCP) alike. The web app and the extension sign in again by themselves after a first link ([extension.md](extension.md), #222). Claude (MCP) runs its own sign-in, so it says the first try failed, and the next one works.
 
 ```mermaid
 sequenceDiagram
