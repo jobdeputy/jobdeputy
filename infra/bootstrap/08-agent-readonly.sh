@@ -24,6 +24,7 @@ trust=$(jq -n --arg p "$agent_arn" '{Version: "2012-10-17", Statement: [{
 
 if aws iam get-role --role-name "$role" --profile "$profile" >/dev/null 2>&1; then
   aws iam update-assume-role-policy --role-name "$role" --policy-document "$trust" --profile "$profile"
+  aws iam update-role --role-name "$role" --max-session-duration 14400 --profile "$profile"
 else
   aws iam create-role --role-name "$role" --assume-role-policy-document "$trust" \
     --max-session-duration 14400 --profile "$profile" \
@@ -34,19 +35,26 @@ aws iam attach-role-policy --role-name "$role" --profile "$profile" \
 aws iam put-role-policy --role-name "$role" --policy-name no-user-data \
   --policy-document file://policies/agent-readonly-deny.json --profile "$profile"
 
-# Anything else on the role (an admin or PowerUser policy added by hand) is removed.
-while read -r arn; do
-  [[ -z "$arn" || "$arn" == "arn:aws:iam::aws:policy/ReadOnlyAccess" ]] && continue
+# Anything else on the role (an admin or PowerUser policy added by hand) is removed. The lists are
+# read into variables first: a failed call inside `< <(...)` would go unnoticed under set -e.
+attached=$(aws iam list-attached-role-policies --role-name "$role" --profile "$profile" \
+  --query 'AttachedPolicies[].PolicyArn' --output text)
+for arn in $attached; do
+  [[ "$arn" == "arn:aws:iam::aws:policy/ReadOnlyAccess" ]] && continue
   aws iam detach-role-policy --role-name "$role" --policy-arn "$arn" --profile "$profile"
   echo "Removed $arn"
-done < <(aws iam list-attached-role-policies --role-name "$role" --profile "$profile" \
-  --query 'AttachedPolicies[].PolicyArn' --output text | tr '\t' '\n')
-while read -r name; do
-  [[ -z "$name" || "$name" == "no-user-data" ]] && continue
+done
+inline=$(aws iam list-role-policies --role-name "$role" --profile "$profile" \
+  --query 'PolicyNames[]' --output text)
+for name in $inline; do
+  [[ "$name" == "no-user-data" ]] && continue
   aws iam delete-role-policy --role-name "$role" --policy-name "$name" --profile "$profile"
   echo "Removed inline $name"
-done < <(aws iam list-role-policies --role-name "$role" --profile "$profile" \
-  --query 'PolicyNames[]' --output text | tr '\t' '\n')
+done
+if [[ -n "$(aws iam get-role --role-name "$role" --profile "$profile" \
+  --query 'Role.PermissionsBoundary.PermissionsBoundaryArn' --output text | grep -v '^None$')" ]]; then
+  echo "Note: $role has a permissions boundary (it can only narrow access); left as it is"
+fi
 
 role_arn=$(aws iam get-role --role-name "$role" --profile "$profile" --query Role.Arn --output text)
 echo "Role: $role_arn"

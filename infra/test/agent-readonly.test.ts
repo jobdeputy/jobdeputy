@@ -32,7 +32,7 @@ describe("agents' prod access (08-agent-readonly.sh)", () => {
     expect(statement.Effect).toBe('Deny');
     expect(statement.Resource).toBe('*');
     for (const action of [
-      's3:GetObject',
+      's3:GetObject*',
       'dynamodb:GetItem',
       'dynamodb:Query',
       'dynamodb:Scan',
@@ -44,6 +44,9 @@ describe("agents' prod access (08-agent-readonly.sh)", () => {
       'kms:Decrypt',
       'cognito-idp:ListUsers',
       'cognito-idp:AdminGetUser',
+      // Returns the Google sign-in client secret in plain text (ProviderDetails).
+      'cognito-idp:DescribeIdentityProvider',
+      'cognito-idp:DescribeUserPoolClient',
     ]) {
       expect(statement.Action).toContain(action);
     }

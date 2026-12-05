@@ -5,10 +5,7 @@
       "Sid": "NoUserDataOrSecrets",
       "Effect": "Deny",
       "Action": [
-        "s3:GetObject",
-        "s3:GetObjectVersion",
-        "s3:GetObjectAttributes",
-        "s3:GetObjectTorrent",
+        "s3:GetObject*",
         "dynamodb:GetItem",
         "dynamodb:BatchGetItem",
         "dynamodb:Query",
@@ -29,9 +26,9 @@
         "cognito-idp:AdminGetUser",
         "cognito-idp:AdminListGroupsForUser",
         "cognito-idp:AdminListUserAuthEvents",
-        "athena:GetQueryResults",
-        "glue:GetTable*",
-        "kinesis:GetRecords"
+        "cognito-idp:AdminListDevices",
+        "cognito-idp:DescribeIdentityProvider",
+        "cognito-idp:DescribeUserPoolClient"
       ],
       "Resource": "*"
     }

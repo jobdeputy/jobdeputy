@@ -65,11 +65,11 @@ infra/bootstrap/08-agent-readonly.sh prod
 ```
 
 This creates the role `jobdeputy-prod-agent-readonly`. Agents (Claude sessions) get **only** this role in prod, never admin or PowerUser:
-- AWS `ReadOnlyAccess`, with a deny on reading users' data and secrets: objects, table items, queue messages, SSM parameters, secrets, KMS decrypt, and Cognito user lists.
+- AWS `ReadOnlyAccess`, with a deny on reading users' data and secrets: objects, table items, queue messages, SSM parameters, secrets, KMS decrypt, Cognito user lists, and the identity provider's Google secret.
 - Only the dev account's agent user (`claude-cloud-dev`) can assume it.
 - Re-running the script removes anything else attached to the role.
 
-On the Mac, the script prints the profile to add. It uses the same base key as `jobdeputy-dev` and needs no new key. Cloud sessions can't assume roles through the SigV4 proxy, so they stay without prod access.
+On the Mac, the script prints the profile to add. It uses the same base key as `jobdeputy-dev` and needs no new key. A cloud session holds the same key (through its SigV4 secret), so it may reach this role too. That's still read-only, but it is untested whether the proxy passes the role's credentials through.
 
 ## 5. Sign-in domain off for the first deploy (repository variable)
 
