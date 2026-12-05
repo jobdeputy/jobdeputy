@@ -79,14 +79,25 @@ describe('the public pages (#304)', () => {
 });
 
 describe('the privacy policy (#304)', () => {
-  it('has every section, each reachable from the links at the top', () => {
+  it('lists every section as a numbered question, each with its own anchor', () => {
     render(<PrivacyPage />);
-    const links = within(screen.getByRole('navigation', { name: 'Privacy policy sections' }));
-    for (const section of copy.privacyPage.sections) {
-      expect(screen.getByRole('heading', { level: 2, name: section.title })).toBeTruthy();
-      expect(links.getByRole('link', { name: section.title }).getAttribute('href')).toBe(
-        `#privacy-${section.id}`,
-      );
+    const list = screen.getByRole('list', { name: 'Privacy policy sections' });
+    copy.privacyPage.sections.forEach((section, index) => {
+      const heading = screen.getByRole('heading', { level: 2, name: section.title });
+      const item = heading.closest('li');
+      expect(item?.id).toBe(`privacy-${section.id}`);
+      expect(item?.parentElement).toBe(list);
+      expect(item?.textContent).toContain(`${index + 1}.`);
+    });
+  });
+
+  it('links the support address and the maintainers', () => {
+    render(<PrivacyPage />);
+    const email = screen.getAllByRole('link', { name: copy.support.email });
+    expect(email[0]?.getAttribute('href')).toBe(`mailto:${copy.support.email}`);
+    const maintainers = screen.getAllByRole('link', { name: copy.privacyPage.maintainersLabel });
+    for (const link of maintainers) {
+      expect(link.getAttribute('href')).toBe(copy.privacyPage.maintainersUrl);
     }
   });
 
