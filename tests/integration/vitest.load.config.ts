@@ -4,7 +4,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   test: {
     include: ['load/**/*.test.ts'],
-    testTimeout: 1_800_000,
+    testTimeout: 3_600_000,
     fileParallelism: false,
   },
 });

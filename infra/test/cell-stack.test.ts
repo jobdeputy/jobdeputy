@@ -19,7 +19,12 @@ import { CfnFunction } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup } from 'aws-cdk-lib/aws-logs';
 import { describe, expect, it } from 'vitest';
 import { MAX_RECEIVES as WORKER_MAX_RECEIVES } from '../../apps/worker/src/ping-worker.js';
-import { buildApp, parseAlertEmails, signInDomainFromContext } from '../lib/build-app.js';
+import {
+  buildApp,
+  parseAlertEmails,
+  prodThrottleFromContext,
+  signInDomainFromContext,
+} from '../lib/build-app.js';
 import { MAX_RECEIVES, openRouteThrottle, STAGE_THROTTLE } from '../lib/cell-stack.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
 import { checkGuards } from '../lib/guards.js';
@@ -1150,6 +1155,33 @@ describe('HTTP API (T04)', () => {
       StageName: '$default',
       DefaultRouteSettings: { ThrottlingRateLimit: 5, ThrottlingBurstLimit: 10 },
     });
+  });
+
+  it("gives prod's limits to a personal stack only when asked, for load tests (#168)", () => {
+    const personal = Template.fromStack(
+      buildApp({ stage: 'dev', owner: 'load', env: {}, prodThrottle: true }).node.findChild(
+        'jobdeputy-dev-load-iad',
+      ) as never,
+    );
+    const [stage] = Object.values(personal.findResources('AWS::ApiGatewayV2::Stage')).filter(
+      (r) => r.Properties.StageName === '$default',
+    );
+    expect(stage?.Properties.DefaultRouteSettings).toEqual({
+      ThrottlingRateLimit: STAGE_THROTTLE.prod.rate,
+      ThrottlingBurstLimit: STAGE_THROTTLE.prod.burst,
+    });
+    expect(stage?.Properties.RouteSettings['POST /mcp']).toEqual({
+      ThrottlingRateLimit: 10,
+      ThrottlingBurstLimit: 20,
+    });
+    // Never a shared or PR stack: those keep their stage's limits.
+    expect(() => buildApp({ stage: 'dev', env: {}, prodThrottle: true })).toThrow(/personal/);
+    expect(() => buildApp({ stage: 'dev', owner: 'pr12', env: {}, prodThrottle: true })).toThrow(
+      /personal/,
+    );
+    expect(prodThrottleFromContext(undefined)).toBe(false);
+    expect(prodThrottleFromContext('prod')).toBe(true);
+    expect(() => prodThrottleFromContext('max')).toThrow(/Unknown throttle/);
   });
 
   it('holds each route open without a token to its own limit, made after the route (#209)', () => {

@@ -5,6 +5,7 @@ import { WEB_DIST_DIR } from '../config/web.js';
 import {
   buildApp,
   googleSignInFromContext,
+  prodThrottleFromContext,
   signInDomainFromContext,
   stageFromContext,
 } from '../lib/build-app.js';
@@ -27,6 +28,8 @@ buildApp({
   signInDomain: signInDomainFromContext(app.node.tryGetContext('signInDomain')),
   // #31: `-c googleSignIn=on` for a personal stack's by-hand check (decision 0025).
   googleSignIn: googleSignInFromContext(app.node.tryGetContext('googleSignIn')),
+  // #168: `-c throttle=prod` gives a personal stack prod's API limits, for a load test.
+  prodThrottle: prodThrottleFromContext(app.node.tryGetContext('throttle')),
   ...(owner ? { owner } : {}),
 });
 

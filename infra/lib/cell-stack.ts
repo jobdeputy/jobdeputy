@@ -117,6 +117,8 @@ export interface CellStackProps extends StackProps {
    * stack's sign-in address and `scripts/google-sign-in.sh` has written its settings.
    */
   readonly googleSignIn?: boolean;
+  /** #168: prod's API limits on a personal dev stack (`-c throttle=prod`), for load tests. */
+  readonly prodThrottle?: boolean;
 }
 
 const WORKER_TIMEOUT = Duration.seconds(30);
@@ -199,6 +201,9 @@ export class CellStack extends Stack {
 
     const isProd = props.stage === 'prod';
     const removalPolicy = isProd ? RemovalPolicy.RETAIN : RemovalPolicy.DESTROY;
+    if (props.prodThrottle && (isProd || !props.owner || props.sharedTestPool)) {
+      throw new Error('prodThrottle is only for personal dev stacks (#168).');
+    }
 
     // Free (standard tier). Lets a deploy be verified end to end.
     new StringParameter(this, 'CellInfo', {
@@ -1143,7 +1148,9 @@ export class CellStack extends Stack {
         'The API returned server errors (5xx). See docs/runbooks/alarms.md.',
       );
     }
-    const stageThrottle = STAGE_THROTTLE[isProd ? 'prod' : 'dev'];
+    // #168: a personal stack may take prod's limits (`-c throttle=prod`) to be load-tested.
+    const throttleStage = isProd || props.prodThrottle ? 'prod' : 'dev';
+    const stageThrottle = STAGE_THROTTLE[throttleStage];
     const stage = new HttpStage(this, 'DefaultStage', {
       httpApi,
       stageName: '$default',
@@ -1693,7 +1700,7 @@ export class CellStack extends Stack {
         ...Object.fromEntries(
           openRoutes.map((route) => {
             const key = (route.node.defaultChild as CfnRoute).routeKey;
-            const limit = openRouteThrottle(isProd ? 'prod' : 'dev', key);
+            const limit = openRouteThrottle(throttleStage, key);
             // Raw CloudFormation (the property is free-form JSON), so its own key names.
             return [key, { ThrottlingRateLimit: limit.rate, ThrottlingBurstLimit: limit.burst }];
           }),

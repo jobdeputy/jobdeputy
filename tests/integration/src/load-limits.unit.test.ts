@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { durationMinutes } from './load-limits.js';
+import { durationMinutes, LOAD_LIMITS, LOAD_ROLES, mcpPerMinuteLimit } from './load-limits.js';
 
 describe('load test bounds (#168)', () => {
   it.each([
@@ -13,5 +13,14 @@ describe('load test bounds (#168)', () => {
 
   it.each(['', '0s', '1h', '5', '2.5m', '-1m', '05m', '5m '])('refuses %j', (value) => {
     expect(durationMinutes(value)).toBeUndefined();
+  });
+
+  it('keeps the MCP rate under each grant’s 20 calls a minute', () => {
+    for (const users of [1, 2, 3]) expect(mcpPerMinuteLimit(users) / users).toBeLessThan(20);
+  });
+
+  it('signs in only fixed accounts, never premium, and no more than it has (#232)', () => {
+    expect(LOAD_ROLES).toHaveLength(LOAD_LIMITS.maxUsers);
+    expect(LOAD_ROLES).not.toContain('premium');
   });
 });
