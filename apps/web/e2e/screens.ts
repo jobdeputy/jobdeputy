@@ -357,6 +357,21 @@ export const SCREENS: Screen[] = [
       await page.getByRole('region', { name: 'Claude.' }).waitFor();
     },
   },
+  // #248: turning on auto-apply for Claude: the 10 applications that unlocked it, to read first.
+  {
+    name: 'auto-apply-confirm',
+    path: '/',
+    open: 'Get started free',
+    still: true,
+    steps: async (page) => {
+      await toConsent(page);
+      await page.getByRole('button', { name: 'Allow' }).click();
+      await page.getByRole('link', { name: 'See your connected assistants' }).click();
+      const card = page.getByRole('article', { name: 'Claude' });
+      await card.getByRole('button', { name: 'Turn on auto-apply' }).click();
+      await page.getByRole('alertdialog', { name: 'Let Claude apply for you?' }).waitFor();
+    },
+  },
   // #164: Report a problem, its sheet open over Matches (what is sent with it, shown).
   {
     name: 'report-problem',
@@ -928,7 +943,7 @@ async function toJobsApplyAsk(page: Page) {
 /** #54 PR D3: Auto apply, ready, then pressed: the extension opens the form; the pane asks. */
 async function toMatchesAutoApply(page: Page) {
   await toJobsPreview(page);
-  const auto = page.getByRole('button', { name: /^Auto apply/ });
+  const auto = page.getByRole('button', { name: /^Autofill/ });
   await page.getByText(/fills it in with your saved answers/).waitFor();
   await auto.click();
   await page.getByRole('group', { name: 'Did you apply on the employer site?' }).waitFor();

@@ -167,6 +167,18 @@ export const amplifyAuth: Auth = {
       throw inOurTerms(error);
     }
   },
+  async signInAgain() {
+    // Forgotten here first: Amplify refuses a new sign-in over a session it holds. Managed login
+    // asks for the password (and MFA code) whatever its own session (`prompt=login`).
+    clearStoredSession();
+    clearInflight();
+    const { signInWithRedirect } = await configure();
+    try {
+      await signInWithRedirect({ options: { prompt: 'LOGIN' } });
+    } catch (error) {
+      throw inOurTerms(error);
+    }
+  },
   async signInQuietly(stillWanted = () => true) {
     const { signInWithRedirect } = await configure();
     // Loading Amplify takes a moment: the person may have started a sign-in of their own.

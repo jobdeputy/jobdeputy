@@ -3,6 +3,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useRef, useState } from 'react';
 import { LinkIcon } from '@/components/icons.tsx';
 import { Section } from '@/components/section.tsx';
+import { AutoApplySetting } from '@/components/settings/auto-apply-setting.tsx';
 import { LoadFailed } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -231,6 +232,10 @@ function Agent({ grant, say }: { grant: GrantView; say: (words: string) => void 
             </Button>
           </div>
         </form>
+      )}
+      {/* #248: auto-apply, for a live grant. */}
+      {active && grant.autoApply && (
+        <AutoApplySetting grant={{ ...grant, autoApply: grant.autoApply }} say={say} />
       )}
       {!active && (
         // Expired, but still stored as allowed: it can be disconnected all the same.

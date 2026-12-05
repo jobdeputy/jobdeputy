@@ -3,6 +3,7 @@ export * from './answer-drafts.js';
 export * from './applicant.js';
 export * from './applications.js';
 export * from './auth.js';
+export * from './auto-apply.js';
 export * from './company-rank.js';
 export * from './cover-letter.js';
 export * from './crawl.js';

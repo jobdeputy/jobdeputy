@@ -169,7 +169,7 @@ sequenceDiagram
     Note over M: none, or another job's: 404 packet-not-found, nothing changed
     M->>D: GetItem QUESTIONS, APPLICANT (consistent; only if the packet had their versions)
   end
-  M->>D: TransactWriteItems: job new → applied (+ appliedPacket), audit (packetId, confirmedBy), APPLIED#, versions marked, grant ConditionCheck
+  M->>D: TransactWriteItems: job new → applied (+ appliedPacket), audit (packetId, confirmedBy), APPLIED#, versions marked, GRANT#grantId#AUTO (#248), grant ConditionCheck
   M-->>A: the job, applied (already applied: nothing changed)
 ```
 
@@ -177,6 +177,7 @@ sequenceDiagram
 - **The packet:** read for the caller (their `userId` from the token, never from input); it must exist and be for this job, otherwise 404 `packet-not-found` and nothing changes. Its evidence goes onto the job in the stage change's own transaction, as `appliedPacket` (`packetId`, `issuedAt`, `grantId`, `platform`, the résumé and letter IDs with whether each was ready, the `QUESTIONS` and `APPLICANT` versions, as the packet held them; the same versions now, `questionsVersionAtRecord` and `applicantVersionAtRecord`; `confirmedBy` `person`, the person's submit as their assistant reported it, not verified (auto-apply is not built); `recordedAt`; and the recording grant, `recordedGrantId` and `recordedPlatform`, never refused for differing from the packet's: the person may switch apps). It outlives the packet's 30-day record: what #248's clean streak compares. The audit entry adds `packetId` and `confirmedBy`.
 - **Answers:** a job already applied is not an error ("nothing was changed now", as `set_application_stage`'s retry; with a `packetId`, it also says the packet was not added); any other stage, 409 `not-new`; no grant, 409 `grant-needed`.
 - **Undo:** `set_application_stage` back to new removes `appliedPacket` with `appliedAt`, `appliedResumeId` and `appliedCoverLetterId`.
+- **The clean streak (#248, [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md)):** in the same transaction, the recording grant's progress (`usage` `GRANT#<grantId>#AUTO`, put at the version read) moves. The record is clean when the packet is this grant's own, the résumé and letter applied with are the packet's and were ready, no answer version changed, and it came at least `autoApplyMinGapSeconds` (the admin's crawl limits, default 5 minutes) after the packet: the job joins the streak, unless its job or company is already in it. Anything else by this grant (no packet, another grant's packet, a change) empties the streak. Records in the web app or the extension, and local or shared assistants, write nothing. Undoing an apply (from any client) takes its job out of the streak of the grant that recorded it.
 - **Unchanged:** `set_application_stage` still moves any stage the app allows (its description points an apply to `record_application`); it never carries a packet. Without the usage table (every stack sets `USAGE_TABLE_NAME` on the MCP function), a `packetId` is a fault (500), never a 404. No new IAM right: the jobs `UpdateItem` and the usage `GetItem` were the Lambda's already.
 
 ## A write tool (#122)
@@ -274,3 +275,25 @@ The web app's Connect page (`/settings/connect`) shows a person how to add JobDe
 ## Stored
 
 Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…`, `#DRAFTS#…`, `#PACKETS#…`) and the application packets' records (`usage` `PACKET#…`): the tokens live in Claude, the tools read what the app already stores, `save_skills` writes only a profile's `skills` (with its version) and the `profile.skillAdded` audit entry, `save_answers` only the questions' `entries` (with its version), its day count and the `questions.added` audit entry, `save_drafts` only a queued draft (with `tailoring.agent`, no `aiSource` or `platformRun`), its day count, lock and the `tailoring.agent_draft` audit entry, `save_letter_draft` the same for a letter (with its `draftLetter`) and the `cover_letter.agent_draft` audit entry, `set_application_stage` writes only what the app's own stage change writes (the job, its audit entry with `client` `mcp`, the `APPLIED#` usage item, the versions' `appliedJobIds`), and `find_jobs` only what the app's own search writes (the crawl with `aiSource` `none`, its source, the day's counts, `crawl.requested` with `client` `mcp`). The grants themselves are in `agent-grants` (0027).
+
+## Auto-apply: the clean streak and the unlock (#248)
+
+Decision [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md). An assistant's grant starts **locked**. Ten clean applications in a row (see record_application above), at 10 distinct jobs and companies, the first and the last at least 3 days apart, make it **available**. Only the person turns it **on**, in the web app, on the assistant's card under Assistants: the page lists the 10 applications behind the unlock and needs a sign-in within `REAUTH_WINDOW_SECONDS` (15 minutes); an older one is refused with 403 `reauthentication-required`, and the page signs in again (`prompt=login`) and comes back. Trouble **pauses** it: a scope cut (the web route, on the grant), and with #249 a failure the agent reports or an expired reservation (the `usage` progress's `pausedAt`). The person turns it on again without a new streak, unless a reset came since. A reset (a record that isn't clean, or the person's edit of their answers or a tailored résumé: `usage` `AUTO_APPLY_RESET`) returns it to locked. Claude Code, the shared "other apps" grant and the tests' platform are never eligible.
+
+```mermaid
+sequenceDiagram
+  actor P as Person
+  participant W as Web app
+  participant G as Grants Lambda
+  participant D as DynamoDB
+  P->>W: Turn on auto-apply (the card says available)
+  W->>P: Let Claude apply for you? (the 10 applications)
+  P->>W: Turn on
+  W->>G: PUT /me/grants/claude/auto-apply {on: true, grantId, version}
+  G->>D: GetItem the grant (consistent), usage GRANT#grantId#AUTO and AUTO_APPLY_RESET (consistent)
+  Note over G: not available or paused: 409 auto-apply-locked<br/>signed in over 15 minutes ago: 403 reauthentication-required
+  G->>D: TransactWriteItems: grant SET autoApply (version + 1), audit grant.auto_apply_changed,<br/>ConditionCheck each progress item as read
+  G-->>W: the grant, autoApply on, with the 10
+```
+
+Turning off is the same route with `on: false`: no sign-in needed, no checks. Nothing is automatic yet: #249 adds `application_packet(mode=auto)` and the daily cap, and nothing ships to people before both.

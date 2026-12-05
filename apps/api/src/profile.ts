@@ -2,6 +2,7 @@ import { KMSClient } from '@aws-sdk/client-kms';
 import {
   AccountRepository,
   ApplicantRepository,
+  AutoApplyRepository,
   addAgentAnswers,
   documentClient,
   PreferencesRepository,
@@ -69,6 +70,8 @@ export interface ProfileDeps {
   isBeingDeleted: (userId: string) => Promise<boolean>;
   /** Every change is recorded in the user's audit history, in the same transaction (T06d). */
   audit: UserAudit;
+  /** #248 (0028): the person's edit of their answers resets every assistant's auto-apply streak. */
+  autoApply?: Pick<AutoApplyRepository, 'markPersonEdit'>;
 }
 
 /** Also the MCP server's (#122), which calls this feature's routes in-process. */
@@ -110,6 +113,7 @@ export function defaultDeps(): ProfileDeps {
     profiles: new ProfileRepository(client, USERS_TABLE_NAME),
     applicants: new ApplicantRepository(client, USERS_TABLE_NAME),
     questions: new QuestionsRepository(client, USERS_TABLE_NAME, now),
+    autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME, now),
     addForAgent: ({ userId, at, current, entries, added, audit, agent }) =>
       addAgentAnswers(
         client,
@@ -229,6 +233,8 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
         const input = body(applicantInput);
         if (!input.ok) return input.res;
         const { version, ...fields } = input.data;
+        // #248: before the write, so an edit never lands without resetting the streaks.
+        await deps.autoApply?.markPersonEdit(userId);
         const saved = await deps.applicants.save(
           userId,
           fields,

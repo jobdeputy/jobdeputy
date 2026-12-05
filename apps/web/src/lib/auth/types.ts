@@ -35,6 +35,12 @@ export type Auth = {
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.
    */
   signIn(mode: SignInMode): Promise<void>;
+  /**
+   * #248: leaves for managed login to sign in again for real (`prompt=login`: never the shared
+   * session), for a change that needs a recent sign-in (turning on auto-apply). The session here
+   * is forgotten first; the sign-in comes back as any other.
+   */
+  signInAgain(): Promise<void>;
   /** #31: straight to Google (no managed login page), after a first sign-in linked an account. */
   signInWithGoogle(): Promise<void>;
   /**

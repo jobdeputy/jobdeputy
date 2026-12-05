@@ -579,7 +579,7 @@ describe('applying from the job’s pane (#52 PR C)', () => {
     openJob('Senior Backend Engineer');
     // This site has no extension to hand jobs to (the unit tests' default).
     await preview().findByText('Soon');
-    const auto = preview().getByRole('button', { name: /^Auto apply/ });
+    const auto = preview().getByRole('button', { name: /^Autofill/ });
     expect(auto.getAttribute('aria-disabled')).toBe('true');
     expect(auto.textContent).toContain('Soon');
     const hint = document.getElementById(auto.getAttribute('aria-describedby') ?? '');

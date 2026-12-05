@@ -72,6 +72,19 @@ export function changeScopes(
   });
 }
 
+/**
+ * #248 (decision 0028): turns auto-apply on or off for a live grant, at the grant and version the
+ * page read. On may be refused with `reauthentication-required` (sign in again first) or
+ * `auto-apply-locked`; the answer is the grant, its auto-apply listing the 10 behind the unlock.
+ */
+export function setAutoApply(api: ApiClient, grant: GrantView, on: boolean): Promise<GrantView> {
+  return api.request<GrantView>('PUT', `/me/grants/${grant.platform}/auto-apply`, {
+    on,
+    grantId: grant.grantId,
+    version: grant.version,
+  });
+}
+
 export function disconnect(api: ApiClient, platform: AgentPlatform): Promise<void> {
   return api.request<void>('DELETE', `/me/grants/${platform}`);
 }

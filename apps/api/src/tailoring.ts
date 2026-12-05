@@ -4,6 +4,7 @@ import {
   AccountRepository,
   AiKeyRepository,
   AnswerDraftsRepository,
+  AutoApplyRepository,
   CompanyLimitRepository,
   CrawlSettingsRepository,
   DocumentRepository,
@@ -93,6 +94,8 @@ export interface TailoringDeps {
   now: () => Date;
   isBeingDeleted: (userId: string) => Promise<boolean>;
   audit: UserAudit;
+  /** #248 (0028): the person's edit of a résumé resets every assistant's auto-apply streak. */
+  autoApply?: Pick<AutoApplyRepository, 'markPersonEdit'>;
 }
 
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
@@ -265,6 +268,8 @@ async function edit(
       requestId,
     });
   }
+  // #248: before the write, so an edit never lands without resetting the streaks.
+  await deps.autoApply?.markPersonEdit(userId);
   const newId = deps.newId();
   const name = from.companyName ?? from.companyKey;
   try {
@@ -439,6 +444,7 @@ export function defaultDeps(): TailoringDeps {
     limits,
     runs,
     answers: new AnswerDraftsRepository(client, tables, runs),
+    autoApply: new AutoApplyRepository(client, USAGE_TABLE_NAME),
     documents: new DocumentRepository(client, DOCUMENTS_TABLE_NAME),
     shown: new CompanyLimitRepository(client, USAGE_TABLE_NAME),
     companyJobsLimit: companyJobsLimit({

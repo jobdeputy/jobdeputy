@@ -5,6 +5,7 @@
  * check is `authorize()` in apps/api.
  */
 import { z } from 'zod';
+import type { AutoApplyView } from './auto-apply.js';
 
 /**
  * The scopes, as the consent page lists them (its tick boxes). The approved seven plus
@@ -307,6 +308,8 @@ export interface GrantView {
   /** Active grants: the first day it reads as expired if unused until then ("expires on"). */
   expiresOn?: string;
   revokedAt?: string;
+  /** #248 (0028): auto-apply for this grant (active grants, in `GET /me/grants` and its writes). */
+  autoApply?: AutoApplyView;
 }
 
 /** #238: what the grants routes answer with besides validation. */

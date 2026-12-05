@@ -743,6 +743,51 @@ describe('JobRepository.setStage (#52)', () => {
     ).rejects.toBeInstanceOf(GrantGuardError);
   });
 
+  it('#248: a side item (the streak) goes before the guard; its failed condition reads again', async () => {
+    const guard = grantGuard('Grants', {
+      userId: USER,
+      platform: 'claude',
+      grantId: 'G',
+      version: 1,
+    });
+    const job = { jobId: J, status: 'new', materials: { resumeDocumentId: 'R1' } };
+    let tries = 0;
+    const { c, send } = store([job], () => {
+      if (tries++ > 0) return {};
+      throw Object.assign(new Error('cancelled'), {
+        name: 'TransactionCanceledException',
+        CancellationReasons: [
+          { Code: 'None' },
+          { Code: 'None' },
+          { Code: 'ConditionalCheckFailed' },
+          { Code: 'None' },
+        ],
+      });
+    });
+    const side = vi.fn(async (_before: unknown, after: { appliedResumeId?: string }) => ({
+      Put: { TableName: 'Usage', Item: { resume: after.appliedResumeId } },
+    }));
+    const r = await repo(c).setStage(
+      USER,
+      J,
+      { stage: 'applied', from: 'new' },
+      audit,
+      async () => 9,
+      undefined,
+      guard,
+      undefined,
+      side,
+    );
+    expect(r.kind).toBe('ok');
+    expect(side).toHaveBeenCalledTimes(2);
+    // Built from the job as it will be saved.
+    expect(side.mock.calls[0]?.[1]).toMatchObject({ status: 'applied', appliedResumeId: 'R1' });
+    const txs = send.mock.calls.map((x) => x[0]).filter((x) => x instanceof TransactWriteCommand);
+    const items = (txs[1] as TransactWriteCommand).input.TransactItems;
+    expect(items?.at(-2)?.Put?.TableName).toBe('Usage');
+    expect(items?.at(-1)).toBe(guard);
+  });
+
   it('tries again when something but the stage changed meanwhile (#125: what it was sent with)', async () => {
     let tries = 0;
     const { c, send } = store(

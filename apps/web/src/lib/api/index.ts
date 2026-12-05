@@ -37,7 +37,9 @@ function testBuildApi(auth: Auth): ApiClient | null {
   if (import.meta.env.MODE !== 'e2e') return null;
   let api = testBuildApis.get(auth);
   if (!api) {
-    api = createFakeApi({ user: () => auth.currentUser() });
+    // #248: an assistant allowed here has 10 clean applications behind it, so the screens show
+    // auto-apply ready to turn on.
+    api = createFakeApi({ user: () => auth.currentUser(), autoApplyStreak: 10 });
     testBuildApis.set(auth, api);
   }
   return api;

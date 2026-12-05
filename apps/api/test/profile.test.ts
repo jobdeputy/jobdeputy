@@ -68,6 +68,7 @@ function deps() {
       })),
     },
     now: () => new Date('2026-11-28T12:00:00.000Z'),
+    autoApply: { markPersonEdit: vi.fn(async () => undefined) },
     voluntary: {
       get: vi.fn(async (): Promise<VoluntaryView> => ({ version: 0, ...DECLINED_VOLUNTARY })),
       state: vi.fn(async () => ({ version: 0, fromForm: false })),
@@ -472,6 +473,8 @@ describe('application answers (#53)', () => {
       { version: 1 },
     );
     expect(JSON.parse(res.body)).toMatchObject({ version: 1, noticePeriodDays: 14 });
+    // #248: the person's edit resets every assistant's auto-apply streak, before the write.
+    expect(d.autoApply.markPersonEdit).toHaveBeenCalledWith('user-a');
   });
 
   it('PUT accepts nothing answered (every field optional)', async () => {
@@ -817,6 +820,38 @@ describe('your questions (#119)', () => {
         savedAt: '2026-11-28T12:00:00.000Z',
       },
     ]);
+    // #248: an answer removed is the person's edit: every assistant's streak starts again.
+    expect(d.autoApply.markPersonEdit).toHaveBeenCalledWith(expect.any(String));
+  });
+
+  it('#248: only adding answers is not an edit (no streak reset); changing one is', async () => {
+    const d = deps();
+    d.questions.get.mockResolvedValue(saved([visa], 2));
+    await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 2,
+          entries: [
+            { id: visa.id, question: visa.question, answer: visa.answer },
+            { question: 'Added here', answer: 'Yes' },
+          ],
+        }),
+      ),
+      d,
+    );
+    expect(d.autoApply.markPersonEdit).not.toHaveBeenCalled();
+    await route(
+      event(
+        'PUT /me/questions',
+        json({
+          version: 2,
+          entries: [{ id: visa.id, question: visa.question, answer: 'Changed' }],
+        }),
+      ),
+      d,
+    );
+    expect(d.autoApply.markPersonEdit).toHaveBeenCalledTimes(1);
   });
 
   it('says a save over a version changed meanwhile is a conflict, before anything else', async () => {

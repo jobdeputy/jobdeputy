@@ -6,6 +6,15 @@ import {
   DEFAULT_APPLY_COOLDOWN_DAYS,
 } from '@jobdeputy/shared/applications';
 import {
+  AUTO_APPLY_ERRORS,
+  type AutoApplySetting,
+  autoApplyEligible,
+  autoApplyStatus,
+  autoApplyView,
+  type StreakEntry,
+  setAutoApplyInput,
+} from '@jobdeputy/shared/auto-apply';
+import {
   COVER_LETTER_ERRORS,
   createCoverLetterInput,
   type CoverLetter as LetterContent,
@@ -128,6 +137,8 @@ export function createFakeApi({
   crawlMs = 1500,
   now = Date.now,
   user = async () => 'someone@example.com',
+  autoApplyStreak = 0,
+  reauthRequired = () => false,
 }: {
   delay?: number;
   /** How long each stage of the server's check of an uploaded file takes. */
@@ -138,6 +149,13 @@ export function createFakeApi({
   now?: () => number;
   /** Who is signed in; nobody is refused as the API would (401). */
   user?: () => Promise<string | null>;
+  /**
+   * #248: the clean applications each new eligible grant starts with (8 hours apart, so 10 span
+   * 3 days and unlock auto-apply). The fake has no assistant to record them.
+   */
+  autoApplyStreak?: number;
+  /** #248: whether turning auto-apply on asks for a new sign-in (the API's recent sign-in). */
+  reauthRequired?: () => boolean;
 } = {}): ApiClient {
   const profiles = new Map<string, Record<string, unknown>>();
   // #53: each person's application answers and voluntary answers, by path.
@@ -162,6 +180,40 @@ export function createFakeApi({
   /** #238: each person's grants, by platform, as apps/api/src/grants.ts keeps them. */
   const grants = new Map<string, Map<string, GrantView>>();
   let grantsMade = 0;
+  /** #248: each grant's clean streak and the person's auto-apply setting, by grant ID. */
+  const autoApply = new Map<string, { streak: StreakEntry[]; setting?: AutoApplySetting }>();
+  /** A grant as the API answers it: a live one with its auto-apply. */
+  const withAutoApply = (grant: GrantView): GrantView => {
+    if (grant.status !== 'active') {
+      const { autoApply: _gone, ...rest } = grant;
+      return rest;
+    }
+    const kept = autoApply.get(grant.grantId);
+    return {
+      ...grant,
+      autoApply: autoApplyView(
+        autoApplyStatus({
+          platform: grant.platform,
+          active: true,
+          ...(kept?.setting ? { setting: kept.setting } : {}),
+          progress: { streak: kept?.streak ?? [] },
+        }),
+      ),
+    };
+  };
+  const cleanStreak = (count: number, at: number): StreakEntry[] =>
+    Array.from({ length: count }, (_, i) => {
+      const recordedAt = new Date(at - (count - i) * 8 * 3_600_000);
+      return {
+        jobId: `fake-auto-${i + 1}`,
+        companyKey: `company-${i + 1}`,
+        title: ['Platform Engineer', 'Backend Engineer', 'Site Reliability Engineer'][i % 3] ?? '',
+        companyName: `Company ${i + 1}`,
+        packetId: `fake-packet-${i + 1}`,
+        issuedAt: new Date(recordedAt.getTime() - 15 * 60_000).toISOString(),
+        recordedAt: recordedAt.toISOString(),
+      };
+    });
   // The API lists a grant's scopes sorted.
   const sortScopes = (scopes: readonly AgentScope[]) => [...scopes].sort();
   /** Saves and checks of keys today, per person: the API's daily limit. */
@@ -566,7 +618,10 @@ export function createFakeApi({
       }
       // #238: the person's grants, as apps/api/src/grants.ts answers them (no expiry here).
       if (path === '/me/grants' && method === 'GET') {
-        return { account: FAKE_ACCOUNT_HINT, grants: [...(grants.get(me)?.values() ?? [])] } as T;
+        return {
+          account: FAKE_ACCOUNT_HINT,
+          grants: [...(grants.get(me)?.values() ?? [])].map(withAutoApply),
+        } as T;
       }
       if (path === '/me/grants' && method === 'POST') {
         const checked = connectGrantInput.safeParse(body);
@@ -591,7 +646,58 @@ export function createFakeApi({
           expiresOn: new Date(at.getTime() + 91 * 86_400_000).toISOString().slice(0, 10),
         };
         mine.set(platform, grant);
-        return grant as T;
+        if (autoApplyEligible(platform)) {
+          autoApply.set(grant.grantId, { streak: cleanStreak(autoApplyStreak, now()) });
+        }
+        return withAutoApply(grant) as T;
+      }
+      // #248: auto-apply on or off, as apps/api/src/grants.ts answers it.
+      const autoOf = /^\/me\/grants\/([a-z-]+)\/auto-apply$/.exec(path)?.[1];
+      if (autoOf && method === 'PUT') {
+        const checked = setAutoApplyInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        if (!autoApplyEligible(autoOf)) {
+          throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.autoApplyUnavailable });
+        }
+        const live = grants.get(me)?.get(autoOf);
+        if (live?.status !== 'active') {
+          throw new ApiError('not-found', { status: 404, code: GRANT_ERRORS.notFound });
+        }
+        if (checked.data.grantId !== live.grantId || checked.data.version !== live.version) {
+          throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.changed });
+        }
+        const kept = autoApply.get(live.grantId) ?? { streak: [] };
+        const status = autoApplyStatus({
+          platform: live.platform,
+          active: true,
+          ...(kept.setting ? { setting: kept.setting } : {}),
+          progress: { streak: kept.streak },
+        });
+        const at = new Date(now()).toISOString();
+        if (checked.data.on) {
+          if (status.state === 'on') return withAutoApply(live) as T;
+          if ((status.state !== 'available' && status.state !== 'paused') || !status.unlock) {
+            throw new ApiError('conflict', { status: 409, code: AUTO_APPLY_ERRORS.locked });
+          }
+          if (reauthRequired()) {
+            throw new ApiError('forbidden', { status: 403, code: AUTO_APPLY_ERRORS.reauth });
+          }
+          kept.setting = {
+            state: 'on',
+            enabledAt: at,
+            unlockedAt: kept.setting?.unlockedAt ?? at,
+            cleanStreak: status.unlock,
+            changedAt: at,
+          };
+        } else if (kept.setting?.state === 'on' || kept.setting?.state === 'paused') {
+          kept.setting = { state: 'off', changedAt: at };
+        } else {
+          return withAutoApply(live) as T;
+        }
+        autoApply.set(live.grantId, kept);
+        const next = { ...live, version: live.version + 1 };
+        grants.get(me)?.set(autoOf, next);
+        return withAutoApply(next) as T;
       }
       const grantOf = /^\/me\/grants\/([a-z]+)$/.exec(path)?.[1];
       if (grantOf && (method === 'PATCH' || method === 'DELETE')) {
@@ -616,8 +722,16 @@ export function createFakeApi({
           scopes: sortScopes(checked.data.scopes),
           version: live.version + 1,
         };
+        // #248: a scope cut pauses auto-apply that is on.
+        const kept = autoApply.get(live.grantId);
+        if (
+          kept?.setting?.state === 'on' &&
+          live.scopes.some((scope) => !checked.data.scopes.includes(scope))
+        ) {
+          kept.setting = { ...kept.setting, state: 'paused', pausedReason: 'scopes_cut' };
+        }
         grants.get(me)?.set(grantOf, next);
-        return next as T;
+        return withAutoApply(next) as T;
       }
       // #164: a report of a problem, as apps/api/src/reports.ts takes it (5 a day).
       if (path === '/me/reports' && method === 'POST') {
