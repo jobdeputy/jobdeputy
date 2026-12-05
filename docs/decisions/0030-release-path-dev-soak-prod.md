@@ -33,8 +33,9 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
    - `JD_PROD_SIGN_IN_DOMAIN=off` synthesizes prod for its first deploy (0021, #305).
 2. **Dev** deploys its assembly, then runs the checks after a deploy and the integration tests. Only then does it keep the build as `released-dev` (90 days).
 3. **Release prod** (`release-prod.yml`) is its own workflow, started when Deploy dev passes on `main`, so a release waiting for approval never holds dev's concurrency group.
-   - **Soak:** dev runs the build for `JD_SOAK_MINUTES` (default **120**; 0 to 240).
-   - **Superseded:** if dev moved on during the soak, the release stops without failing, since the soak no longer proved this build. Dev has moved on when a newer Deploy dev started deploying (passed or not) or a Rollback ran (`scripts/release-superseded.sh`).
+   - **Soak:** dev runs the build for `JD_SOAK_MINUTES` (default **60**; 0 to 240). It was 120 until 2026-12-05: dev has almost no traffic, so the second hour proved little.
+   - **A release train (2026-12-05):** one soak at a time (the soak job's concurrency group `release-soak`). A newer build's release waits instead of cancelling the soak in progress, and GitHub keeps only the newest waiting one, which contains the others. Until then a newer deploy stopped the release in progress ("superseded"), so every merge restarted the clock and a busy day could ship nothing. The release in progress still ships when dev moved on to a newer build: that build contains it, so dev staying quiet speaks for both.
+   - **Rolled back:** if a Rollback ran on dev during the soak, the release stops without failing (`scripts/release-rolled-back.sh`).
    - **Gate:** otherwise none of dev's alarms may be in ALARM, however old.
    - **Approval:** the prod environment's required reviewer, the maintainer, approves each release. Prod's group keeps one waiting run, so the newest build waits and older ones are cancelled.
    - **Prod:** deploys only prod's US cell and web stacks from the same Deploy dev run's assembly (`jobdeputy-prod-iad*`, `jobdeputy-prod-web*`; the assembly also holds `bom` and `lhr`, which 0017 leaves undeployed).
@@ -64,7 +65,7 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
 ## Consequences
 
 - Dev now exercises every piece of prod's path except the approval: build once, deploy from an artifact, the checks, the alarm gate (through Release prod with no soak), the kept build and the Rollback workflow (`stage: dev`).
-- Each merge's release waits up to 2 hours of soak, then for approval. A day's merges ship as one release (the newest).
+- A release soaks for an hour, then waits for approval. Merges during a soak ship together in the next release, which soaks right after.
 - **Maintainer steps:**
   - `06-stage-ci.sh dev` redeploys dev's CI/CD stack with the alarm read; then remove the dev skip from Deploy dev and Rollback.
   - When prod's account exists (#305), `06-stage-ci.sh prod` creates prod's CI/CD stack, the approval and the repository variable and secret that switch prod on.

@@ -24,8 +24,9 @@ sequenceDiagram
     Dev->>Dev: smoke, monitor, dev's alarms, integration tests
     Dev->>Art: released-dev (90 days)
     Dev-->>Soak: workflow_run (Deploy dev passed on main)
-    Soak->>Soak: wait JD_SOAK_MINUTES (120; 0 until prod is set up)
-    Soak->>Soak: dev moved on (newer deploy, a rollback)? stop (superseded)
+    Soak->>Soak: one soak at a time (release-soak group; the newest waiting build goes next)
+    Soak->>Soak: wait JD_SOAK_MINUTES (60; 0 until prod is set up)
+    Soak->>Soak: a rollback on dev since? stop
     Soak->>Soak: none of dev's alarms in ALARM (release gate)
     Soak->>Maint: prod environment: approve?
     Maint-->>Prod: approved (newest waiting build only)

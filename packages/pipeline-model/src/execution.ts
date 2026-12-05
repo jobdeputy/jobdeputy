@@ -182,7 +182,7 @@ export function execution(
   const prodJob = job(prod, NAMES.prodJob);
   const prodSetUp =
     options.prodSetUp ?? !(prodJob?.status === 'completed' && prodJob.conclusion === 'skipped');
-  const soakMinutes = prodSetUp ? (options.soakMinutes ?? 120) : 0;
+  const soakMinutes = prodSetUp ? (options.soakMinutes ?? 60) : 0;
   const { title, pr } = splitTitle(commit.message);
 
   const source: Stage = {

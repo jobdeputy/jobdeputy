@@ -4,9 +4,12 @@ name: Release prod
 run-name: "Release prod: ${{ github.event.workflow_run.display_title }} (${{ github.event.workflow_run.head_sha }})"
 
 # #169 (decision 0030): after Deploy dev passes on main, the same build goes to prod:
-#   1. Soak: dev runs the new build for JD_SOAK_MINUTES (default 120), then, unless dev has moved
-#      on to another build, none of dev's alarms may be in ALARM. Until prod is set up the soak is
-#      0 minutes, so the gate itself still runs on every merge.
+#   1. Soak: dev runs the new build for JD_SOAK_MINUTES (default 60), then, unless a rollback ran
+#      on dev since, none of dev's alarms may be in ALARM. Until prod is set up the soak is 0
+#      minutes, so the gate itself still runs on every merge.
+#      A release train (2026-12-05): one soak at a time. A newer build's release waits for the
+#      soak in progress instead of cancelling it, and of the builds waiting only the newest soaks
+#      next (it contains the others). So a busy day still ships every hour or so.
 #   2. Prod: waits for the maintainer's approval (the prod environment's required reviewer), then
 #      deploys prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
 #      prod's alarms for 60 minutes. A failed check after the deploy redeploys the last good build.
@@ -35,6 +38,12 @@ jobs:
     runs-on: ubuntu-24.04
     environment: dev # dev's deploy role, to read dev's alarms
     timeout-minutes: 300 # GitHub stops a job at 6 hours
+    # The train: one soak at a time; GitHub keeps one waiting and cancels an older waiting one.
+    # On the job, not the workflow, so a run whose soak is skipped (a failed Deploy dev) never
+    # takes the waiting place from a real release.
+    concurrency:
+      group: release-soak
+      cancel-in-progress: false
     outputs:
       prod: ${{ steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true' }}
     steps:
@@ -45,7 +54,7 @@ jobs:
         run: echo "configured=$([ -n "$ACCOUNT" ] && echo true || echo false)" >> "$GITHUB_OUTPUT"
       - name: Soak
         env:
-          MINUTES: ${{ steps.prod.outputs.configured == 'true' && (vars.JD_SOAK_MINUTES || '120') || '0' }}
+          MINUTES: ${{ steps.prod.outputs.configured == 'true' && (vars.JD_SOAK_MINUTES || '60') || '0' }}
         run: |
           [[ "$MINUTES" =~ ^[0-9]{1,3}$ ]] && (( MINUTES <= 240 )) ||
             { echo "::error::JD_SOAK_MINUTES must be 0 to 240"; exit 1; }
@@ -54,19 +63,18 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-      - name: Dev still runs the build we are releasing
+      - name: No rollback on dev since this build
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASING: ${{ github.event.workflow_run.id }}
         run: |
-          # Not a failure when dev has moved on: this release just stops, and the newer build's own
-          # release (if it passes) ships instead.
-          why=$(scripts/release-superseded.sh "$RELEASING")
+          # Not a failure: someone rolled dev back, so this build doesn't ship; the next merge's does.
+          why=$(scripts/release-rolled-back.sh "$RELEASING")
           if [ -z "$why" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=Release superseded::$why; this release stops."
+            echo "::notice title=Release stopped::$why; this release stops."
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0

@@ -100,7 +100,7 @@ This step:
 - Creates the GitHub environment **prod**: deploys from `main` only, and **you approve every release**.
 - Sets the repository variable `JD_ACCOUNT_PROD_IAD` and the secret `JD_ALERT_EMAIL_PROD`. **This switches prod on:** from the next Deploy dev, the build makes prod's assembly too, and Release prod runs after the soak.
 
-Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0` skips the 2-hour soak. Delete it afterwards.
+Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0` skips the 1-hour soak. Delete it afterwards.
 
 ## 8. The first deploy (GitHub)
 
