@@ -14,6 +14,11 @@ People should be able to use JobDeputy from their AI assistant (Claude first) as
 
 Cognito, our only sign-in, supports neither of the first two.
 
+- **Amended 2026-12-04 (#245): Cognito now supports both.** Since 2026-11-19, Cognito offers Dynamic Client Registration and Client ID Metadata Documents (CIMD) on its Essentials and Plus feature plans ([feature plans](https://docs.aws.amazon.com/cognito/latest/developerguide/cognito-sign-in-feature-plans.html)). Our pools already run Essentials (`featurePlan: FeaturePlan.ESSENTIALS` in `infra/lib/constructs/auth.ts`), which has the free tier 0005 needs, so using either is no plan change and no new cost under 10,000 monthly users. Plus stays refused by the infra guard.
+  - **Claude:** option 1 below stands. The directory listing (#244) removes the paste, so nothing changes for Claude.
+  - **ChatGPT (#245):** ChatGPT prefers CIMD. It gets its own Cognito client, `chatgpt`, whose CIMD policy admits only ChatGPT's metadata address, so ChatGPT stays one platform in the grants registry (0027) and no client is registered at runtime. Open Dynamic Client Registration is not used: it would add a client per connection, against the pool's 10,000-client quota, and registered clients never expire. Authenticated registration can't serve ChatGPT, since its initial access token comes from a client secret only we hold.
+  - **Still to check before #245 is built:** that Cognito returns `iss` in every authorization response and lists `S256` among its PKCE methods, as ChatGPT checks both. Test against the dev-iad pool.
+
 ## Options considered
 
 1. **One ready-made public Cognito client for MCP (chosen).**
