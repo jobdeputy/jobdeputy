@@ -64,4 +64,16 @@ Cloud sessions clone the repo from GitHub, so they pick up `CLAUDE.md`, `.claude
 - The session works on a task branch and opens a PR using the template. Review it like any other PR.
 - Use `/autofix-pr` on a PR branch to let Claude respond to CI failures and review comments.
 - Put secrets that tests need into the cloud environment's settings, never into the repo. Keep network access at **Trusted** unless a task needs more.
-- Set the cloud environment's setup script to run [`scripts/cloud-setup.sh`](scripts/cloud-setup.sh). It installs pnpm and the dependencies, so sessions can run `pnpm verify`. Cloud sessions never get AWS credentials.
+- Set the cloud environment's setup script to `bash scripts/cloud-setup.sh`. It installs pnpm, the dependencies, and the AWS CLI, so sessions can run `pnpm verify`, `pnpm synth`, and AWS commands.
+- **AWS access is dev-account only.** It comes from an **AWS SigV4** network secret on the environment (Add secret → AWS SigV4), holding the access key of the IAM user `claude-cloud-dev`. The proxy signs each AWS request, so the key never enters the session. That user can work with dev resources but cannot change IAM; it has no access to the prod account. List the `us-east-1` service hosts the session needs (and `sts.amazonaws.com`) as the secret's allowed websites. The environment variables only hold placeholders and defaults:
+
+  ```sh
+  AWS_ACCESS_KEY_ID=placeholder
+  AWS_SECRET_ACCESS_KEY=placeholder
+  AWS_REGION=us-east-1
+  AWS_DEFAULT_REGION=us-east-1
+  AWS_PAGER=
+  AWS_EC2_METADATA_DISABLED=true
+  ```
+
+  Never put a real AWS key in the environment variables: anyone who uses the environment can read them. `cdk deploy` from a cloud session is not supported yet; deploy from a maintainer's machine.

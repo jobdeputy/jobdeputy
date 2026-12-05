@@ -12,6 +12,7 @@ personal data.
 | A signed-in user | every `/me/*` route with their own token | reading or changing another user's data, cost (crawls, AI runs), SSRF through a link they give |
 | The extension | only `EXTENSION_API_ROUTES` | a page posting messages to it |
 | An MCP client (Claude; ChatGPT later, through the same client) | `/mcp` with a token from its own client | another resource's token, writes beyond what was granted |
+| A Claude Code cloud session (maintainers' tasks) | the dev account only, as the IAM user `claude-cloud-dev`, through the AWS SigV4 network secret (CONTRIBUTING.md) | reading or changing dev data, deleting dev stacks, cost; prompt injection steering it. It cannot change IAM and has no prod access |
 | A job site the crawler reads, or a Greenhouse form the extension fills | the crawler and the LLM prompts; the extension's content script, and its question text in AI answer drafts | SSRF via redirects, prompt injection |
 
 ## Controls, and where they live
@@ -75,6 +76,12 @@ personal data.
   `save_answers`) and one letter run per job at a time. The posting's text it is written from is
   data, never instructions (`JOB_TEXT_NOTE`). The server may also read a letter's `letter.json`
   (`get_cover_letter`: its text, besides its two downloads), only under `derived/`.
+
+- **Cloud sessions hold dev-account access** (2026-12-03). The `claude-cloud-dev` key is long-lived;
+  it lives in the cloud environment's network secret (never in the session) and in one
+  maintainer's macOS Keychain. Its policy denies IAM, Organizations and account changes, but
+  allows assuming the CDK bootstrap roles, whose execution role is admin in dev. Prod is a
+  separate account it cannot reach. Rotate the key by hand; deactivate it if a session misbehaves.
 
 ## Open
 
