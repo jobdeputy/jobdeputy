@@ -42,6 +42,7 @@ The same scripts serve every stage and Region. They read the stage's cells, Regi
 | `05-delegate-web-zone.sh [domain]` | Decision 0011: adds the NS record in `jobdeputy.com` (management account) that delegates a stage's web zone to the zone in its workload account. `07` runs it for you. |
 | `06-stage-ci.sh <stage>` | Connects the stage to GitHub Actions. Deploys `jobdeputy-cicd-<stage>-iad` (the OIDC deploy role, plus the PR role for dev), then creates the GitHub environment `<stage>` (deploys from `main` only) with `AWS_DEPLOY_ROLE_ARN`, `JD_ALERT_EMAIL`, and `JD_ACCOUNT_<STAGE>_<CELL>` for every cell. For dev it also fills `pr`. Needs `ALERT_EMAILS=a@x.com,b@y.com`. |
 | `07-stage-web.sh <stage>` | Gives the stage its web address: deploys `jobdeputy-<stage>-web-dns` and delegates it (`05`). |
+| `08-agent-readonly.sh prod` | Agents' only access to prod (#305): the role `jobdeputy-prod-agent-readonly`, with AWS `ReadOnlyAccess` plus a deny on users' data and secrets (`policies/agent-readonly-deny.json`). Only the dev agent user can assume it, and a re-run removes any other policy. Never admin or PowerUser. |
 | `stage-info.ts <stage>` | Prints the stage's cells, Regions, account variables, profiles, and web domain as JSON for the scripts above. |
 
 All of them are safe to re-run.
