@@ -19,11 +19,13 @@ import { Spinner } from '@/components/ui/spinner.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { coverLetterListsKey, useCoverLetters } from '@/lib/api/cover-letters.ts';
 import { draftedByName, draftOffer } from '@/lib/api/drafts.ts';
+import { useGrants } from '@/lib/api/grants.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { companyName, type JobSummary, matchesKey } from '@/lib/api/jobs.ts';
 import { useProfile } from '@/lib/api/profile.ts';
 import {
   addSkill,
+  approveTailoring,
   isTailoring,
   READY_SCORE,
   requestTailoring,
@@ -554,6 +556,7 @@ function ReadyVersion({
           />
         </div>
         <Alert said={downloads.said} />
+        <Approval version={version} />
       </div>
       {score &&
         gaps > 0 &&
@@ -573,6 +576,63 @@ function ReadyVersion({
         ) : (
           <Gaps count={gaps} proven={score.missingProven} />
         ))}
+    </div>
+  );
+}
+
+/**
+ * #249 (decision 0028): approve this résumé for an assistant's automatic applications, or take
+ * the approval back. Shown only once an assistant's auto-apply is unlocked: before, nothing reads
+ * it. Its words say the outcome (a status region).
+ */
+function Approval({ version }: { version: Tailoring }) {
+  const api = useApi();
+  const queryClient = useQueryClient();
+  const grants = useGrants();
+  const [busy, setBusy] = useState(false);
+  const [done, setDone] = useState<string | null>(null);
+  const [failed, setFailed] = useState<Said | null>(null);
+  const unlocked = grants.data?.grants.some(
+    (g) => g.status === 'active' && g.autoApply?.eligible && g.autoApply.state !== 'locked',
+  );
+  // An assistant's draft the person hasn't chosen isn't theirs to approve yet.
+  if (!unlocked || (version.draftedBy && !version.usedAt)) return null;
+  const approved = version.approvedAt !== undefined;
+
+  async function change() {
+    if (busy) return;
+    setBusy(true);
+    setFailed(null);
+    try {
+      await approveTailoring(api, version.documentId, !approved);
+      setDone(approved ? text.unapprovedSaid : text.approvedSaid);
+      await queryClient.invalidateQueries({ queryKey: tailoringsKey(version.companyKey) });
+    } catch {
+      setDone(null);
+      setFailed((was) => ({ words: text.approveFailed, count: (was?.count ?? 0) + 1 }));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <div className="grid gap-1.5">
+      <div className="flex flex-wrap items-center gap-2">
+        {approved && <p className="m-0 text-sm font-[650] text-green-ink">{text.approved}</p>}
+        <Button
+          type="button"
+          variant="outline"
+          pending={busy}
+          pendingLabel={text.approving}
+          onClick={() => void change()}
+        >
+          {approved ? text.unapprove : text.approve}
+        </Button>
+      </div>
+      <p role="status" className="sr-only">
+        {done}
+      </p>
+      <Alert said={failed} />
     </div>
   );
 }

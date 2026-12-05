@@ -404,4 +404,61 @@ describe('auto-apply on an assistant’s card (#248, decision 0028)', () => {
     // The sign-in lands back on this page.
     expect(sessionStorage.getItem('jobdeputy.return-to')).toContain('/settings/connect');
   });
+
+  describe('its rules (#249)', () => {
+    const rules = (section: HTMLElement) =>
+      within(section).getByRole('form', { name: 'What it may apply to' });
+
+    it('are hidden while locked', async () => {
+      const { section } = await openWith({ streak: 3 });
+      expect(within(section()).queryByRole('form')).toBeNull();
+    });
+
+    it('show the defaults once unlocked, and save the person’s', async () => {
+      const { api, section } = await openWith({ streak: 10 });
+      const form = rules(section());
+      const score = within(form).getByRole<HTMLInputElement>('spinbutton', {
+        name: 'Lowest match score',
+      });
+      expect(score.value).toBe('85');
+      expect(
+        within(form).getByRole<HTMLInputElement>('spinbutton', { name: 'Most a day' }).value,
+      ).toBe('5');
+      fireEvent.change(score, { target: { value: '90' } });
+      fireEvent.change(within(form).getByRole('textbox', { name: 'Roles' }), {
+        target: { value: 'Engineer, , Platform ' },
+      });
+      fireEvent.click(within(form).getByRole('button', { name: 'Save rules' }));
+      expect(await screen.findByText('Saved what Claude may apply to.')).toBeTruthy();
+      const saved = (await grantsOf(api)).grants[0]?.autoApply?.rules;
+      expect(saved).toEqual({
+        minScore: 90,
+        dailyCap: 5,
+        roles: ['Engineer', 'Platform'],
+        companies: [],
+        locations: [],
+      });
+    });
+
+    it('refuse a score under 85 or more than 5 a day, saying why', async () => {
+      const { api, section } = await openWith({ streak: 10 });
+      const form = rules(section());
+      fireEvent.change(within(form).getByRole('spinbutton', { name: 'Lowest match score' }), {
+        target: { value: '80' },
+      });
+      fireEvent.change(within(form).getByRole('spinbutton', { name: 'Most a day' }), {
+        target: { value: '6' },
+      });
+      fireEvent.click(within(form).getByRole('button', { name: 'Save rules' }));
+      expect(await within(form).findByText('Enter a whole number from 85 to 100.')).toBeTruthy();
+      expect(within(form).getByText('Enter a whole number from 1 to 5.')).toBeTruthy();
+      expect((await grantsOf(api)).grants[0]?.autoApply?.rules?.minScore).toBe(85);
+    });
+
+    it('ask for a new sign-in when the last one isn’t recent', async () => {
+      const { section } = await openWith({ streak: 10, reauth: () => true });
+      fireEvent.click(within(rules(section())).getByRole('button', { name: 'Save rules' }));
+      expect(await screen.findByText(/For your security, sign in again/)).toBeTruthy();
+    });
+  });
 });

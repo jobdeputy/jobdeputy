@@ -49,6 +49,8 @@ export interface Tailoring {
    * the person can use it. The app offers only a usable one.
    */
   usable?: boolean;
+  /** #249: when the person approved it for an assistant's automatic applications. */
+  approvedAt?: string;
   createdAt: string;
   finishedAt?: string;
 }
@@ -158,6 +160,14 @@ export function editTailoring(api: ApiClient, documentId: string, resume: Struct
   return api.request<{ tailoring: Tailoring }>('POST', `/me/tailorings/${documentId}/edits`, {
     resume,
   });
+}
+
+/**
+ * #249 (decision 0028): `PUT /me/tailorings/{id}/approval`: the person approves a ready résumé of
+ * theirs for an assistant's automatic applications, or takes it back. The version as it is now.
+ */
+export function approveTailoring(api: ApiClient, documentId: string, approved: boolean) {
+  return api.request<Tailoring>('PUT', `/me/tailorings/${documentId}/approval`, { approved });
 }
 
 /** `POST /me/profile/skills` ("I have this"): the profile with the skill added. */

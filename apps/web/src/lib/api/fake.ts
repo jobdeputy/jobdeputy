@@ -11,8 +11,10 @@ import {
   autoApplyEligible,
   autoApplyStatus,
   autoApplyView,
+  rulesOf,
   type StreakEntry,
   setAutoApplyInput,
+  setAutoApplyRulesInput,
 } from '@jobdeputy/shared/auto-apply';
 import {
   COVER_LETTER_ERRORS,
@@ -60,6 +62,7 @@ import {
   editStructuredBody,
   editTailoringBody,
   TAILORING_ERRORS,
+  tailoringApprovalInput,
 } from '@jobdeputy/shared/tailoring';
 import { type ApiClient, ApiError, type UploadForm, type UploadOptions } from './client.ts';
 
@@ -198,6 +201,7 @@ export function createFakeApi({
           ...(kept?.setting ? { setting: kept.setting } : {}),
           progress: { streak: kept?.streak ?? [] },
         }),
+        rulesOf(kept?.setting),
       ),
     };
   };
@@ -408,6 +412,7 @@ export function createFakeApi({
       ...(t.editedFrom ? { editedFrom: t.editedFrom } : {}),
       ...(t.draftedBy ? { draftedBy: t.draftedBy } : {}),
       ...(t.usedAt ? { usedAt: t.usedAt } : {}),
+      ...(t.approvedAt ? { approvedAt: t.approvedAt } : {}),
       // #287: the fake's résumé never changes, so every draft is usable.
       ...(unusedDraft(t) ? { usable: true } : {}),
       createdAt: new Date(t.startedAt).toISOString(),
@@ -651,6 +656,35 @@ export function createFakeApi({
         }
         return withAutoApply(grant) as T;
       }
+      // #249: the person's rules for automatic applications, as apps/api/src/grants.ts saves them.
+      const rulesOfPlatform = /^\/me\/grants\/([a-z-]+)\/auto-apply\/rules$/.exec(path)?.[1];
+      if (rulesOfPlatform && method === 'PUT') {
+        const checked = setAutoApplyRulesInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        if (!autoApplyEligible(rulesOfPlatform)) {
+          throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.autoApplyUnavailable });
+        }
+        const live = grants.get(me)?.get(rulesOfPlatform);
+        if (live?.status !== 'active') {
+          throw new ApiError('not-found', { status: 404, code: GRANT_ERRORS.notFound });
+        }
+        if (checked.data.grantId !== live.grantId || checked.data.version !== live.version) {
+          throw new ApiError('conflict', { status: 409, code: GRANT_ERRORS.changed });
+        }
+        if (reauthRequired()) {
+          throw new ApiError('forbidden', { status: 403, code: AUTO_APPLY_ERRORS.reauth });
+        }
+        const kept = autoApply.get(live.grantId) ?? { streak: [] };
+        kept.setting = {
+          ...(kept.setting ?? { state: 'off' }),
+          rules: checked.data.rules,
+          changedAt: new Date(now()).toISOString(),
+        };
+        autoApply.set(live.grantId, kept);
+        const next = { ...live, version: live.version + 1 };
+        grants.get(me)?.set(rulesOfPlatform, next);
+        return withAutoApply(next) as T;
+      }
       // #248: auto-apply on or off, as apps/api/src/grants.ts answers it.
       const autoOf = /^\/me\/grants\/([a-z-]+)\/auto-apply$/.exec(path)?.[1];
       if (autoOf && method === 'PUT') {
@@ -687,10 +721,16 @@ export function createFakeApi({
             enabledAt: at,
             unlockedAt: kept.setting?.unlockedAt ?? at,
             cleanStreak: status.unlock,
+            // #249: the person's rules stay through off and on.
+            ...(kept.setting?.rules ? { rules: kept.setting.rules } : {}),
             changedAt: at,
           };
         } else if (kept.setting?.state === 'on' || kept.setting?.state === 'paused') {
-          kept.setting = { state: 'off', changedAt: at };
+          kept.setting = {
+            state: 'off',
+            ...(kept.setting.rules ? { rules: kept.setting.rules } : {}),
+            changedAt: at,
+          };
         } else {
           return withAutoApply(live) as T;
         }
@@ -1112,6 +1152,20 @@ export function createFakeApi({
           structuredCopies.set(structuredOf, saved);
           return saved as T;
         }
+      }
+      // #249: the person approves a ready résumé of theirs for automatic applications.
+      const approvalOf = /^\/me\/tailorings\/(\w+)\/approval$/.exec(path)?.[1];
+      if (approvalOf && method === 'PUT') {
+        const checked = tailoringApprovalInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        const found = myTailorings.find((t) => t.documentId === approvalOf);
+        if (!found) throw new ApiError('not-found', { status: 404 });
+        if (tailoringView(found).status !== 'ready' || unusedDraft(found)) {
+          throw new ApiError('conflict', { status: 409, code: AUTO_APPLY_ERRORS.notApprovable });
+        }
+        if (checked.data.approved) found.approvedAt = new Date(now()).toISOString();
+        else delete found.approvedAt;
+        return tailoringView(found) as T;
       }
       // #124: the user's own edit of a ready version: a new version, as the API makes it (its
       // scores the edited-from version's: the fake scores nothing itself).
@@ -1693,6 +1747,8 @@ interface FakeTailoring {
   /** #287: an assistant's draft (its platform), and when the person used it. */
   draftedBy?: string;
   usedAt?: string;
+  /** #249: when the person approved it for automatic applications. */
+  approvedAt?: string;
   /** #287: a draft that ended failed (a "draft-fails" board's). */
   fails?: boolean;
   startedAt: number;
