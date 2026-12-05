@@ -28,6 +28,7 @@ See the latest entry below. Each run's numbers are also on #168.
 ### 2026-12-05: first run at prod's limits
 
 **Setup:**
+
 - **Stack:** `jobdeputy-dev-load-iad`, deployed with `-c throttle=prod` from this branch, then destroyed.
 - **Accounts:** 3 fixed accounts, each seeded in 27 s. Each held a 100-job list run (all on one company, since the test site has one host), 10 matches, 3 applications and the `test` grant.
 
@@ -60,6 +61,7 @@ The maxes above 1 s (up to 1.69 s) are single cold starts during the run. An MCP
 **Above the limit (fails, as meant):** web reads at 70 a second for 2 minutes made 8,431 requests. **26.9% were refused with 429**, the expected share above the stage's 50 a second (20 of 70 is 28.6%, less the burst). There were **0 5xx**, and the latency of the requests served didn't move (p50 91 ms, p95 207 ms, p99 412 ms). Past prod's limit, people get a fast "try again" and the app stays healthy.
 
 **What this says for launch:**
+
 - **The ceiling is the gateway, not the app.** Prod serves 50 signed-in requests a second with p99 under 0.5 s, and the functions and tables showed no strain at that rate (no 5xx, no throttling below the limit). That covers the launch guess about 10 times over (#168: about 10 a second at peak with 200 daily users), as the maintainer asked.
 - **Raising the limit later is a deploy** (`STAGE_THROTTLE` in `infra/lib/cell-stack.ts`), once the alarms show steady growth toward it. Re-run this test at the new limit first.
 - **Not measured here:**
