@@ -1856,26 +1856,26 @@ export const en = {
       'How to use JobDeputy from Claude and other assistants, what the browser extension does, and what each permission lets an assistant do.',
     /** The page title in the browser tab. */
     tabTitle: 'Help',
-    sectionsLabel: 'Help sections',
-    sections: [
-      { id: 'help-claude', label: 'Claude' },
-      { id: 'help-chatgpt', label: 'ChatGPT' },
-      { id: 'help-extension', label: 'Browser extension' },
-      { id: 'help-permissions', label: 'Permissions' },
-      { id: 'help-contact', label: 'Contact' },
-    ],
+    sectionsLabel: 'Help topics',
+    /** The fold under each question's short answer (the same layout as the privacy policy). */
+    readMore: 'Read more',
     claude: {
+      title: 'How do I connect JobDeputy to Claude?',
+      summary:
+        'Add JobDeputy as a custom connector in Claude, or as an MCP server in Claude Code. The steps and the values to paste are below.',
       /** Where the site has no assistant server (or it didn't load): where the values are. */
       signInForValues:
         'Sign in to JobDeputy and open Assistants: it shows the server address and OAuth Client ID to paste into Claude.',
     },
     chatgpt: {
-      title: 'ChatGPT.',
-      line: 'Coming soon. Until then, use JobDeputy from Claude or Claude Code.',
+      title: 'Can I use it from ChatGPT?',
+      summary: 'Not yet: it’s coming soon. Until then, use JobDeputy from Claude or Claude Code.',
     },
     extension: {
-      title: 'Browser extension.',
-      line: 'It fills job applications with your saved answers on the sites below. You review every field and click Submit yourself. It asks for these permissions:',
+      title: 'What does the browser extension do?',
+      summary:
+        'It fills job applications with your saved answers on the job sites it supports. You review every field and click Submit yourself.',
+      permissionsLine: 'It asks for these permissions:',
       permissions: [
         {
           name: 'Sign in (identity)',
@@ -1904,8 +1904,10 @@ export const en = {
       ],
     },
     permissions: {
-      title: 'What an assistant may do.',
-      line: 'The first time an assistant needs something, JobDeputy sends you a link to allow it. You tick what it may do:',
+      title: 'What can a connected assistant do?',
+      summary:
+        'Only what you allow. The first time an assistant needs something, JobDeputy sends you a link, and you tick what it may do.',
+      scopesLine: 'What each permission lets it do:',
       scopes: {
         'profile:read':
           'Read your profile, your saved answers to application questions, your target roles and your search settings. Never your voluntary self-identification answers.',
@@ -1929,8 +1931,8 @@ export const en = {
       ],
     },
     contact: {
-      title: 'Contact.',
-      line: 'Questions, problems or requests about your data: write to us.',
+      title: 'How do I contact you?',
+      line: 'Questions, problems or requests about your data: write to us at ',
       privacyBefore: 'How we handle your data is in our ',
       privacyLink: 'privacy policy',
       privacyAfter: '.',

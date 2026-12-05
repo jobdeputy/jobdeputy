@@ -128,23 +128,32 @@ describe('the help page (#304)', () => {
 
   it('explains every permission an assistant can be given', async () => {
     renderHelp(VALUES);
-    const permissions = await screen.findByRole('region', { name: 'What an assistant may do.' });
+    const heading = await screen.findByRole('heading', { name: copy.helpPage.permissions.title });
+    const permissions = heading.closest('li') as HTMLElement;
     for (const scope of AGENT_SCOPES) {
       expect(within(permissions).getByText(copy.agentScopes[scope])).toBeTruthy();
       expect(within(permissions).getByText(copy.helpPage.permissions.scopes[scope])).toBeTruthy();
     }
   });
 
-  it('links each section from the top, to a part of the page that exists', async () => {
-    const { container } = render(
-      <QueryClientProvider client={new QueryClient()}>
-        <HelpPage read={async () => VALUES} />
-      </QueryClientProvider>,
-    );
+  it('asks its topics as a numbered list, like the privacy policy, with Claude’s steps open', async () => {
+    renderHelp(VALUES);
     await screen.findByLabelText('Server address');
-    for (const section of copy.helpPage.sections) {
-      expect(container.querySelector(`#${section.id}`)).not.toBeNull();
-    }
+    const list = screen.getByRole('list', { name: copy.helpPage.sectionsLabel });
+    const titles = [
+      copy.helpPage.claude.title,
+      copy.helpPage.chatgpt.title,
+      copy.helpPage.extension.title,
+      copy.helpPage.permissions.title,
+      copy.helpPage.contact.title,
+    ];
+    titles.forEach((title, index) => {
+      const item = screen.getByRole('heading', { level: 2, name: title }).closest('li');
+      expect(item?.parentElement).toBe(list);
+      expect(item?.textContent).toContain(`${index + 1}.`);
+    });
+    const claude = screen.getByRole('heading', { name: copy.helpPage.claude.title }).closest('li');
+    expect(claude?.querySelector('details')?.open).toBe(true);
   });
 });
 
