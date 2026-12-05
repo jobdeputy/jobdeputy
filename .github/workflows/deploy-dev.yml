@@ -100,6 +100,7 @@ jobs:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
           aws-region: us-east-1
       - name: Deploy dev cells
+        id: deploy
         uses: ./.github/actions/deploy-assembly
         with:
           assembly: assembly/dev
@@ -110,6 +111,7 @@ jobs:
         with:
           site-url: https://dev.jobdeputy.com
           stack: jobdeputy-dev-iad
+          since: ${{ steps.deploy.outputs.started }}
           skip-on-access-denied: '1'
       - name: Integration tests against dev-iad
         env:

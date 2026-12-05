@@ -1,11 +1,12 @@
 name: Release prod
 
 # #169 (decision 0030): after Deploy dev passes on main, the same build goes to prod:
-#   1. Soak: dev runs the new build for JD_SOAK_MINUTES (default 120), then none of dev's alarms may
-#      be in ALARM. Until prod is set up the soak is 0 minutes, so the gate itself still runs.
+#   1. Soak: dev runs the new build for JD_SOAK_MINUTES (default 120), then, unless dev has moved
+#      on to another build, none of dev's alarms may be in ALARM. Until prod is set up the soak is
+#      0 minutes, so the gate itself still runs on every merge.
 #   2. Prod: waits for the maintainer's approval (the prod environment's required reviewer), then
 #      deploys prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
-#      prod's alarms for 60 minutes. A failure after the deploy redeploys the last good prod build.
+#      prod's alarms for 60 minutes. A failed check after the deploy redeploys the last good build.
 # Its own workflow, not a job in Deploy dev: a release waiting days for approval must never hold
 # dev's concurrency group (the next merge, Nightly and the load test's check wait on it).
 
@@ -18,12 +19,12 @@ on:
 permissions:
   contents: read
   id-token: write # GitHub OIDC -> AWS, no stored keys
-  actions: read # the triggering run's artifacts, and the last good release's
+  actions: read # the triggering run's artifacts, other runs' state, the last good release's
 
 jobs:
   soak:
     name: Soak in dev, then dev's alarms
-    # Only a Deploy dev run that passed, from a push to main (not a hand-started run of a branch).
+    # Only a Deploy dev run of ours that passed on main.
     if: >-
       github.event.workflow_run.conclusion == 'success' &&
       github.event.workflow_run.head_branch == 'main' &&
@@ -45,36 +46,40 @@ jobs:
         run: |
           [[ "$MINUTES" =~ ^[0-9]{1,3}$ ]] && (( MINUTES <= 240 )) ||
             { echo "::error::JD_SOAK_MINUTES must be 0 to 240"; exit 1; }
-          echo "Dev runs $GITHUB_SHA's build for $MINUTES minutes before the gate"
+          echo "Dev runs this build for $MINUTES minutes before the gate"
           sleep $(( MINUTES * 60 ))
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
-      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
-      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
-        with:
-          node-version-file: .nvmrc
-          cache: pnpm
-      - run: pnpm install --frozen-lockfile
-      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
-        with:
-          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
-          aws-region: us-east-1
-      - name: Dev is still the build we are releasing
+      - name: Dev still runs the build we are releasing
         id: current
         env:
           GH_TOKEN: ${{ github.token }}
           RELEASING: ${{ github.event.workflow_run.id }}
         run: |
-          # A newer Deploy dev run means dev now runs a newer build: this soak no longer proves this
-          # one, and that run's own release supersedes it. Not a failure: this release just stops.
-          newer=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/deploy-dev.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
-          if [ "$newer" = "$RELEASING" ]; then
+          # Not a failure when dev has moved on: this release just stops, and the newer build's own
+          # release (if it passes) ships instead.
+          why=$(scripts/release-superseded.sh "$RELEASING")
+          if [ -z "$why" ]; then
             echo "current=true" >> "$GITHUB_OUTPUT"
           else
-            echo "::notice title=Release superseded::Deploy dev run $newer is newer than $RELEASING; its own release ships instead."
+            echo "::notice title=Release superseded::$why; this release stops."
             echo "current=false" >> "$GITHUB_OUTPUT"
           fi
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: steps.current.outputs.current == 'true'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.current.outputs.current == 'true'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - if: steps.current.outputs.current == 'true'
+        run: pnpm install --frozen-lockfile
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: steps.current.outputs.current == 'true'
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
       - name: Dev's alarms (release gate)
         if: steps.current.outputs.current == 'true'
         env:
@@ -91,12 +96,17 @@ jobs:
     runs-on: ubuntu-24.04
     # Required reviewer: the maintainer approves each release (06-stage-ci.sh prod sets it).
     environment: prod
-    timeout-minutes: 120
+    # Deploy (~20 min), checks, a 60-minute watch, and room for a rollback and its checks.
+    timeout-minutes: 200
     # One prod deploy at a time. GitHub keeps one waiting run per group and cancels the older one,
     # so the newest approved build is the one that ships.
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
+    env:
+      SITE_URL: ${{ vars.JD_PROD_SITE_URL || 'https://app.jobdeputy.com' }}
+      # Prod's US cell and the web stacks only: the assembly also holds bom and lhr (decision 0017).
+      STACKS: jobdeputy-prod-iad* jobdeputy-prod-web*
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -113,6 +123,7 @@ jobs:
           path: assembly/prod
           run-id: ${{ github.event.workflow_run.id }}
           github-token: ${{ github.token }}
+      # The deploy role's sessions last an hour at most, so each long part below assumes it again.
       - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
         with:
           role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
@@ -122,13 +133,38 @@ jobs:
         uses: ./.github/actions/deploy-assembly
         with:
           assembly: assembly/prod
-      - name: Checks after the deploy, then 60 minutes of prod's alarms
+          stacks: ${{ env.STACKS }}
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Checks after the deploy
         id: checks
         uses: ./.github/actions/post-deploy-checks
         with:
-          site-url: ${{ vars.JD_PROD_SITE_URL || 'https://app.jobdeputy.com' }}
+          site-url: ${{ env.SITE_URL }}
           stack: jobdeputy-prod-iad
-          watch-minutes: '60'
+          since: ${{ steps.deploy.outputs.started }}
+      - name: Prod's alarms, minutes 0 to 30
+        id: watch1
+        env:
+          JD_STACK: jobdeputy-prod-iad
+          JD_ALARM_WATCH_MINUTES: '30'
+          JD_ALARMS_SINCE: ${{ steps.deploy.outputs.started }}
+          AWS_REGION: us-east-1
+        run: pnpm --filter @jobdeputy/smoke-tests alarms
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
+      - name: Prod's alarms, minutes 30 to 60
+        id: watch2
+        env:
+          JD_STACK: jobdeputy-prod-iad
+          JD_ALARM_WATCH_MINUTES: '30'
+          JD_ALARMS_SINCE: ${{ steps.deploy.outputs.started }}
+          AWS_REGION: us-east-1
+        run: pnpm --filter @jobdeputy/smoke-tests alarms
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: released-prod
@@ -139,9 +175,15 @@ jobs:
 
       # Automatic rollback: only when this build reached prod (a failed deploy is rolled back by
       # CloudFormation itself) and a check or an alarm failed after it, not for a failed upload.
+      - name: Did prod fail after the deploy?
+        id: failed
+        if: >-
+          failure() && (steps.checks.outcome == 'failure' || steps.watch1.outcome == 'failure' ||
+          steps.watch2.outcome == 'failure')
+        run: echo "yes=true" >> "$GITHUB_OUTPUT"
       - name: Find the last good prod build
         id: last-good
-        if: failure() && steps.checks.outcome == 'failure'
+        if: failure() && steps.failed.outputs.yes == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: echo "run=$(scripts/last-good-release.sh prod "$GITHUB_RUN_ID")" >> "$GITHUB_OUTPUT"
@@ -152,24 +194,39 @@ jobs:
           path: assembly/rollback
           run-id: ${{ steps.last-good.outputs.run }}
           github-token: ${{ github.token }}
+      - uses: aws-actions/configure-aws-credentials@e1253824e5c10ff9df46874f81ed3ec929e19cfd # v6.3.0
+        if: failure() && steps.last-good.outputs.run != ''
+        with:
+          role-to-assume: ${{ secrets.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: us-east-1
       - name: Roll back prod to the last good build
+        id: rollback
         if: failure() && steps.last-good.outputs.run != ''
         uses: ./.github/actions/deploy-assembly
         with:
           assembly: assembly/rollback
+          stacks: ${{ env.STACKS }}
       - name: Checks after the rollback
-        if: failure() && steps.last-good.outputs.run != ''
+        id: rollback-checks
+        if: failure() && steps.rollback.outcome == 'success'
         uses: ./.github/actions/post-deploy-checks
         with:
-          site-url: ${{ vars.JD_PROD_SITE_URL || 'https://app.jobdeputy.com' }}
+          site-url: ${{ env.SITE_URL }}
           stack: jobdeputy-prod-iad
+          since: ${{ steps.rollback.outputs.started }}
       - name: Say what happened
-        if: failure() && steps.checks.outcome == 'failure'
+        if: failure() && steps.failed.outputs.yes == 'true'
         env:
           LAST_GOOD: ${{ steps.last-good.outputs.run }}
+          ROLLBACK: ${{ steps.rollback.outcome }}
+          ROLLBACK_CHECKS: ${{ steps.rollback-checks.outcome }}
         run: |
-          if [ -n "$LAST_GOOD" ]; then
-            echo "::error::Prod failed its checks and was rolled back to run $LAST_GOOD's build (docs/runbooks/release.md)."
+          if [ -z "$LAST_GOOD" ]; then
+            echo "::error::Prod failed its checks and there is no earlier good build to roll back to; prod still runs this build (docs/runbooks/release.md)."
+          elif [ "$ROLLBACK" != success ]; then
+            echo "::error::Prod failed its checks, and redeploying run $LAST_GOOD's build failed too; see the rollback step (docs/runbooks/release.md)."
+          elif [ "$ROLLBACK_CHECKS" != success ]; then
+            echo "::error::Prod was rolled back to run $LAST_GOOD's build, but that build fails its checks now too (docs/runbooks/release.md)."
           else
-            echo "::error::Prod failed its checks and there is no earlier good build to roll back to (docs/runbooks/release.md)."
+            echo "::error::Prod was rolled back to run $LAST_GOOD's build after failing its checks (docs/runbooks/release.md)."
           fi

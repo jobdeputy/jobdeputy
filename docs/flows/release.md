@@ -23,13 +23,13 @@ sequenceDiagram
     Dev->>Art: released-dev (90 days)
     Dev-->>Soak: workflow_run (Deploy dev passed on main)
     Soak->>Soak: wait JD_SOAK_MINUTES (120; 0 until prod is set up)
-    Soak->>Soak: newer Deploy dev passed? stop (superseded)
+    Soak->>Soak: dev moved on (newer deploy, a rollback)? stop (superseded)
     Soak->>Soak: none of dev's alarms in ALARM (release gate)
     Soak->>Maint: prod environment: approve?
     Maint-->>Prod: approved (newest waiting build only)
     Art-->>Prod: assembly-prod (from the same Deploy dev run)
-    Prod->>Prod: cdk deploy --app
-    Prod->>Prod: smoke, monitor, 60 min of prod's alarms
+    Prod->>Prod: cdk deploy --app (prod-iad and web stacks only)
+    Prod->>Prod: smoke, monitor, 60 min of prod's alarms (two 30-min halves, role assumed again)
     alt every check passed
         Prod->>Art: released-prod (90 days)
     else a check or an alarm failed after the deploy
@@ -44,8 +44,8 @@ sequenceDiagram
 | What | Where | Kept |
 |---|---|---|
 | A build, per stage | Deploy dev run artifacts `assembly-dev`, `assembly-prod` | 30 days |
-| A stage's good builds | `released-dev` (Deploy dev), `released-prod` (Release prod), each after every check passed; a rollback doesn't keep one | 90 days |
-| Which build is "last good" | `scripts/last-good-release.sh <stage>`: the newest `released-<stage>` from `main` | |
+| A stage's good builds | `released-dev` (Deploy dev), `released-prod` (Release prod), and a rollback's (Rollback), each after every check passed | 90 days |
+| Which build is "last good" | `scripts/last-good-release.sh <stage>`: the newest `released-<stage>` of a release run of this repository on `main` (`--list`: the candidates) | |
 | What switches prod on | repository variable `JD_ACCOUNT_PROD_IAD` and secret `JD_ALERT_EMAIL_PROD` (06-stage-ci.sh prod) | |
 | Knobs | `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default app.jobdeputy.com) | repository variables |
 

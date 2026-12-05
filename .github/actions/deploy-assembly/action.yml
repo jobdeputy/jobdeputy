@@ -7,14 +7,32 @@ inputs:
   assembly:
     description: Directory of the downloaded assembly, relative to the repo root.
     required: true
+  stacks:
+    description: >-
+      The stacks to deploy (CDK patterns, space-separated; their dependencies come too), or
+      --all. Prod names only its US cell and the web stacks (decision 0017): its assembly also
+      holds the bom and lhr cells, which are not deployed.
+    default: --all
+outputs:
+  started:
+    description: When the deploy started (UTC), for the alarm checks after it.
+    value: ${{ steps.start.outputs.started }}
 runs:
   using: composite
   steps:
-    - name: Deploy every stack in the assembly
+    - name: Note the time
+      id: start
+      shell: bash
+      run: echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+    - name: Deploy the assembly's stacks
       shell: bash
       working-directory: infra
       env:
         ASSEMBLY: ${{ inputs.assembly }}
+        STACKS: ${{ inputs.stacks }}
       run: |
         [ -f "../$ASSEMBLY/manifest.json" ] || { echo "::error::no cloud assembly at $ASSEMBLY"; exit 1; }
-        pnpm exec cdk deploy --app "../$ASSEMBLY" --all --require-approval never
+        # Word-split on purpose: one argument per pattern. Patterns are quoted by the caller's YAML.
+        # shellcheck disable=SC2086
+        set -f
+        pnpm exec cdk deploy --app "../$ASSEMBLY" $STACKS --require-approval never

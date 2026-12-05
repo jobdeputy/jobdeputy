@@ -15,9 +15,12 @@ Only the newest release waits; an older one is cancelled when a newer one queues
 | Where | Meaning | Do |
 |---|---|---|
 | *Soak*: "JD_SOAK_MINUTES must be 0 to 240" | The repository variable is wrong | Fix the variable, then **Re-run all jobs** |
+| *Dev still runs the build we are releasing*: "Release superseded" (a notice, not a failure) | Dev moved on during the soak (a newer deploy or a rollback) | Nothing: the newer build's own release follows |
 | *Dev's alarms (release gate)* | A dev alarm is in ALARM after the soak | Follow [alarms.md](alarms.md) for that alarm, fix forward on `main`; that merge's release starts again |
 | *Deploy prod* (the CloudFormation deploy) | CloudFormation has already rolled the stack back | Read the stack's events; fix on `main` |
-| *Checks after the deploy* + "rolled back to run N's build" | Prod failed a check or an alarm and is back on run N's build | Read the first `FAIL`; fix on `main`. Prod stays on N's build until the next approved release |
+| *Checks after the deploy* or *Prod's alarms* + "rolled back to run N's build" | Prod failed a check or an alarm and is back on run N's build | Read the first `FAIL`; fix on `main`. Prod stays on N's build until the next approved release |
+| A `WARN` "already in ALARM before this deploy started" | An alarm was firing before this release; the release didn't fail for it | Follow [alarms.md](alarms.md) for that alarm |
+| "redeploying run N's build failed too" | Prod is on neither build cleanly | Read the rollback step's CloudFormation events; run **Rollback** by hand once the cause is clear |
 | "no earlier good build to roll back to" | The first prod release failed its checks, or every good build is older than 90 days | Prod still runs the new build: fix forward, or run **Rollback** with a run ID you trust |
 | *Checks after the rollback* | Even the last good build fails now | Likely outside the build (AWS, a quota, the budget stop, data): [alarms.md](alarms.md) |
 
@@ -26,9 +29,9 @@ Only the newest release waits; an older one is cancelled when a newer one queues
 Actions → **Rollback** → *Run workflow*:
 
 - **stage:** `prod` (or `dev`). A prod rollback waits for the prod approval too.
-- **run:** leave empty for the newest good build, or give a run ID (from a Deploy dev or Release prod run that kept a `released-<stage>` artifact).
+- **run:** the run whose build to go back to. List the candidates, newest first, with `GH_TOKEN=$(gh auth token) scripts/last-good-release.sh prod --list` (run ID, when, commit). The first line is usually the build running now; pick the one before the change you're undoing.
 
-It deploys that build with no new synth, then runs the smoke and monitor checks and one look at the alarms.
+It refuses a run that holds no good build of this repository. Then it deploys that build with no new synth, runs the smoke and monitor checks and one look at the alarms, and keeps it as the newest good build.
 
 **Only safe across backward-compatible releases:** if the newer release stopped writing an attribute the older code still reads, rolling back breaks it. Check `docs/data-model.md`'s change log between the two builds first.
 

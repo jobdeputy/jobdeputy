@@ -33,14 +33,22 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
    - `JD_PROD_SIGN_IN_DOMAIN=off` synthesizes prod for its first deploy (0021, #305).
 2. **Dev** deploys its assembly, then runs the checks after a deploy and the integration tests. Only then does it keep the build as `released-dev` (90 days).
 3. **Release prod** (`release-prod.yml`) is its own workflow, started when Deploy dev passes on `main`, so a release waiting for approval never holds dev's concurrency group.
-   - **Soak:** dev runs the build for `JD_SOAK_MINUTES` (default **120**; 0 to 240). After the soak, if a newer Deploy dev run has passed, this release stops without failing, since that run's own release supersedes it. Otherwise none of dev's alarms may be in ALARM (the release gate).
+   - **Soak:** dev runs the build for `JD_SOAK_MINUTES` (default **120**; 0 to 240).
+   - **Superseded:** if dev moved on during the soak, the release stops without failing, since the soak no longer proved this build. Dev has moved on when a newer Deploy dev started deploying (passed or not) or a Rollback ran (`scripts/release-superseded.sh`).
+   - **Gate:** otherwise none of dev's alarms may be in ALARM, however old.
    - **Approval:** the prod environment's required reviewer, the maintainer, approves each release. Prod's group keeps one waiting run, so the newest build waits and older ones are cancelled.
-   - **Prod:** deploys prod's assembly from the same Deploy dev run, then runs the smoke checks, the monitor checks (never skipped in prod), and **60 minutes** of watching prod's alarms. Only then is it kept as `released-prod`.
-4. **Checks after a deploy** (`.github/actions/post-deploy-checks`, the same for both stages and for a rollback): smoke (#250), monitor (0029), then the stack's alarms (`pnpm --filter @jobdeputy/smoke-tests alarms`): none of the stack's own alarms (`<stack>-…`) in ALARM, over the watch.
+   - **Prod:** deploys only prod's US cell and web stacks from the same Deploy dev run's assembly (`jobdeputy-prod-iad*`, `jobdeputy-prod-web*`; the assembly also holds `bom` and `lhr`, which 0017 leaves undeployed).
+   - **After the deploy:** the smoke checks, the monitor checks (never skipped in prod), and **60 minutes** of watching prod's alarms. Only then is it kept as `released-prod`.
+   - **Sessions:** the deploy role's sessions last an hour, so the job assumes it again before the checks, before the second half of the watch, and before a rollback.
+4. **Checks after a deploy** (`.github/actions/post-deploy-checks`, the same for both stages and for a rollback): smoke (#250), monitor (0029), then the stack's alarms (`pnpm --filter @jobdeputy/smoke-tests alarms`).
+   - No alarm of the stack's own (`<stack>-…`) may go into ALARM after the deploy started.
+   - One already in ALARM before then is reported as a warning, not failed. Rolling back can't fix it, and failing on it would roll back the fix for it.
+   - During a watch, up to two failed reads in a row (throttling, a blip) are looked at again.
 5. **Rollback:**
    - **Automatic** in prod: if a check or an alarm fails after a successful deploy, the job redeploys the newest `released-prod` from an earlier run, checks it, and fails, saying so.
    - A failed deploy is rolled back by CloudFormation itself, so no rollback runs then.
-   - **By hand:** the **Rollback** workflow, for dev or prod (prod needs the approval too), deploys the newest good build or a named run's.
+   - **By hand:** the **Rollback** workflow, for dev or prod (prod needs the approval too), deploys a named run's good build. There is no default: the newest good build is usually the one running. `scripts/last-good-release.sh <stage> --list` lists the candidates. After its checks pass, a rollback keeps its build as the newest `released-<stage>`, so the next automatic rollback returns to it, not to the build it took off.
+   - **Only our builds:** a build counts as good only if its run is this repository's, on `main`, from Deploy dev, Release prod or Rollback. A fork's pull request can upload an artifact named `released-prod`.
    - It works only if every change stays backward compatible for one release: no attribute renamed or removed in the release that stops writing it (`docs/data-model.md`'s change log).
 6. **Rights:** the deploy roles may read their own stack's alarms (`cloudwatch:DescribeAlarms` on `alarm:<stack>-*`), nothing else new.
    - Dev skips the alarm check with a notice until the maintainer redeploys dev's CI/CD stack (`06-stage-ci.sh dev`), as 0029's monitor check does.
