@@ -65,6 +65,7 @@ infra/bootstrap/08-agent-readonly.sh prod
 ```
 
 This creates the role `jobdeputy-prod-agent-readonly`. Agents (Claude sessions) get **only** this role in prod, never admin or PowerUser:
+
 - AWS `ReadOnlyAccess`, with a deny on reading users' data and secrets: objects, table items, queue messages, SSM parameters, secrets, KMS decrypt, Cognito user lists, and the identity provider's Google secret.
 - Only the dev account's agent user (`claude-cloud-dev`) can assume it.
 - Re-running the script removes anything else attached to the role.
