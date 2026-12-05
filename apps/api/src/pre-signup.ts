@@ -80,7 +80,8 @@ export async function handler(event: PreSignUpTriggerEvent): Promise<PreSignUpTr
  * #321: the invite list is a SecureString the maintainer writes (`scripts/sign-up-invites.sh`):
  * addresses separated by commas, compared in lower case. It's read on every sign-up, so a change
  * applies at once. It fails closed: a list that is missing, empty or can't be read lets no one in.
- * It runs only when an account is created, so taking an address off never locks out its account.
+ * It runs only when an account is created or a first Google sign-in joins one, so taking an address
+ * off never locks out an account's password (only its first Google sign-in).
  */
 async function refuseIfNotInvited(email: string): Promise<void> {
   const name = process.env.SIGN_UP_INVITES_PARAMETER;

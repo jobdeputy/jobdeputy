@@ -317,6 +317,37 @@ describe('invite-only sign-up', () => {
     );
   });
 
+  it('lets an invited Google sign-in go on to join its account', async () => {
+    invites('ada@gmail.com');
+    process.env.GOOGLE_SIGN_IN = 'on';
+    users = [
+      {
+        Username: 'ada-local',
+        UserStatus: 'CONFIRMED',
+        Attributes: [{ Name: 'email_verified', Value: 'true' }],
+      },
+    ];
+    const viaGoogle = {
+      ...event('ada@gmail.com', 'PreSignUp_ExternalProvider'),
+      userPoolId: 'us-east-1_pool',
+      userName: 'google_1',
+      request: { userAttributes: { email: 'ada@gmail.com', email_verified: 'true' } },
+    } as unknown as PreSignUpTriggerEvent;
+    await expect(handler(viaGoogle)).rejects.toThrow(LINKED_MESSAGE);
+    expect(sent.some((command) => command instanceof AdminLinkProviderForUserCommand)).toBe(true);
+  });
+
+  it('still refuses reserved domains first, admin-created too, in prod', async () => {
+    invites('it-1@example.com');
+    await expect(handler(event('it-1@example.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+      'not allowed',
+    );
+    await expect(handler(event('it-1@example.com', 'PreSignUp_AdminCreateUser'))).rejects.toThrow(
+      'not allowed',
+    );
+    expect(reads).toEqual([]);
+  });
+
   it("doesn't gate admin-created users (the monitor, #250)", async () => {
     invites('ada@gmail.com');
     await expect(

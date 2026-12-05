@@ -9,9 +9,11 @@
 # the AWS CLI in a file only you can read (removed at once), so they are never in the shell history,
 # the process list, or the repo (it is public, and addresses are personal data).
 # Writes:
-#   /jobdeputy/<stack>/sign-up-invites  (SecureString, the AWS managed key: free)
-# It applies at once, with no deploy. Taking an address off stops new sign-ups only: an account
-# that already exists keeps working (delete one through docs/runbooks/account-deletion.md).
+#   /jobdeputy/<stack>/sign-up-invites  (SecureString, the AWS managed key: free), in the cell's
+#   own Region (iad us-east-1, bom ap-south-1, lhr eu-west-2)
+# It applies at once, with no deploy. Taking an address off stops new accounts and a first Google
+# sign-in to an existing one; that account's password keeps working (delete an account through
+# docs/runbooks/account-deletion.md).
 set -euo pipefail
 
 if [[ $# -lt 1 ]]; then
@@ -31,8 +33,16 @@ fi
 [[ "$stack" =~ ^jobdeputy-(dev|prod)(-[a-z][a-z0-9-]{1,15})?-[a-z]+$ ]] ||
   { echo "Not a JobDeputy stack id: $stack" >&2; exit 65; }
 
+# Each cell reads its own list, in its own Region.
+case "${stack##*-}" in
+  iad) region=us-east-1 ;;
+  bom) region=ap-south-1 ;;
+  lhr) region=eu-west-2 ;;
+  *) echo "Unknown cell in $stack" >&2; exit 65 ;;
+esac
+
 account="$(aws sts get-caller-identity ${profile[@]+"${profile[@]}"} --query Account --output text)"
-echo "Writing to AWS account $account, us-east-1, for $stack."
+echo "Writing to AWS account $account, $region, for $stack."
 read -r -p "Invited addresses, separated by commas (this replaces the list): " list
 # Lower case, no spaces, no empty entries, and each one a plain address (no quotes or backslashes,
 # so the JSON below needs no escaping).
@@ -49,7 +59,7 @@ trap 'rm -f "$input"' EXIT
 chmod 600 "$input"
 printf '{"Name":"%s","Type":"SecureString","Overwrite":true,"Value":"%s"}' \
   "/jobdeputy/$stack/sign-up-invites" "$list" >"$input"
-aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region us-east-1 \
+aws ssm put-parameter ${profile[@]+"${profile[@]}"} --region "$region" \
   --cli-input-json "file://$input" >/dev/null
 rm -f "$input"
 echo "Stored ${#addresses[@]} invited address(es) for $stack. Sign-up takes them at once."
