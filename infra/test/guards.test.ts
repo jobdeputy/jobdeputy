@@ -173,6 +173,7 @@ describe('CI/CD deploy role', () => {
       subjectPrefix: 'repo:jobdeputy@334723288/jobdeputy@1457183993',
       githubEnvironment: 'dev',
       testedStackName: 'jobdeputy-dev-iad',
+      integrationTests: true,
     });
     const t = Template.fromStack(stack);
     t.hasResourceProperties('AWS::IAM::Role', {
@@ -250,5 +251,41 @@ describe('CI/CD deploy role', () => {
       },
     });
     expect(checkGuards(app)).toEqual([]);
+  });
+
+  it('gives prod’s role only what its checks after a deploy use (#305)', async () => {
+    const { Template } = await import('aws-cdk-lib/assertions');
+    const { CicdStack } = await import('../lib/cicd-stack.js');
+    const stack = new CicdStack(new App(), 'cicd', {
+      env: { region: 'us-east-1', account: '222222222222' },
+      subjectPrefix: 'repo:jobdeputy@334723288/jobdeputy@1457183993',
+      githubEnvironment: 'prod',
+      testedStackName: 'jobdeputy-prod-iad',
+    });
+    const actions = Object.values(Template.fromStack(stack).findResources('AWS::IAM::Policy'))
+      .flatMap((p) => p.Properties.PolicyDocument.Statement)
+      .flatMap((s: { Action: string | string[] }) => [s.Action].flat());
+    // No throwaway users, password resets or deletes: a real pool's people go only through
+    // DELETE /me. No test messages to its queues, no nightly email.
+    for (const forbidden of [
+      'cognito-idp:AdminCreateUser',
+      'cognito-idp:AdminSetUserPassword',
+      'cognito-idp:AdminDeleteUser',
+      'cognito-idp:AdminAddUserToGroup',
+      'sqs:SendMessage',
+      'sqs:ReceiveMessage',
+      'sqs:DeleteMessage',
+      'sns:Publish',
+    ]) {
+      expect(actions).not.toContain(forbidden);
+    }
+    expect(actions).toEqual(
+      expect.arrayContaining([
+        'cloudformation:DescribeStacks',
+        'cognito-idp:AdminInitiateAuth',
+        'cloudwatch:DescribeAlarms',
+        'ssm:GetParameter',
+      ]),
+    );
   });
 });

@@ -99,7 +99,7 @@ Then:
 
 No `kms:Decrypt` is needed: the AWS managed key `aws/ssm` lets the account's principals decrypt through SSM.
 
-For prod (#169), the same statement reaches prod's role through the same code. That role also needs `cognito-idp:AdminInitiateAuth` on the prod pool, and today has it on `userpool/*` through `TEST_USER_ACTIONS`. When #169 narrows that, keep `AdminInitiateAuth` on the prod pool for the monitor.
+For prod (#169), the same statement reaches prod's role through the same code. #305 narrowed prod's role: it keeps `cognito-idp:AdminInitiateAuth` on its pool for the monitor, and drops the rest of `TEST_USER_ACTIONS`.
 
 ## Consequences
 

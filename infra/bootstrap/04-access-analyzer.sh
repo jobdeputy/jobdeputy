@@ -2,8 +2,8 @@
 # IAM Access Analyzer for the whole organization (T14): flags any resource shared
 # publicly or with an account outside the organization (a bucket, a role, a queue).
 # External-access analysis is free. One analyzer per Region; this creates it in
-# every Region that runs workloads now (dev: us-east-1). Add ap-south-1 and
-# eu-west-2 at launch (issue #22). Idempotent.
+# every Region that runs workloads (us-east-1: dev and prod, decision 0017).
+# Idempotent.
 # Usage: ./04-access-analyzer.sh [region ...]
 set -euo pipefail
 export AWS_PROFILE="${AWS_PROFILE:-jobdeputy-mgmt}"

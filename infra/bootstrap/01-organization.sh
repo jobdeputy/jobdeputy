@@ -43,6 +43,12 @@ create_account() { # name email ou -> ID (creates it only if missing)
   id=$(account_id "$1")
   if [[ "$id" == "None" ]]; then
     [[ -n "$2" ]] || { echo "$1 doesn't exist yet: set its email to create it" >&2; exit 1; }
+    # A creation still under way (an earlier run stopped while it waited): wait for that one.
+    if [[ "$(aws organizations list-create-account-status --states IN_PROGRESS \
+      --query "length(CreateAccountStatuses[?AccountName=='$1'])" --output text)" != "0" ]]; then
+      echo "$1 is still being created by an earlier run: wait a few minutes, then run this again" >&2
+      exit 1
+    fi
     local req state reason
     req=$(aws organizations create-account --account-name "$1" --email "$2" \
       --iam-user-access-to-billing DENY --query 'CreateAccountStatus.Id' --output text)
@@ -54,8 +60,14 @@ create_account() { # name email ou -> ID (creates it only if missing)
       [[ "$state" == "FAILED" ]] && { echo "Account creation failed for $1: $reason" >&2; exit 1; }
       sleep 10
     done
+  fi
+  # In its OU, also when a run stopped after the account was made (the guardrails and the budget
+  # stop attach to Workloads, so an account left in Root would have neither).
+  local parent
+  parent=$(aws organizations list-parents --child-id "$id" --query 'Parents[0].Id' --output text)
+  if [[ "$parent" != "$3" ]]; then
     aws organizations move-account --account-id "$id" \
-      --source-parent-id "$root_id" --destination-parent-id "$3"
+      --source-parent-id "$parent" --destination-parent-id "$3"
   fi
   echo "$id"
 }

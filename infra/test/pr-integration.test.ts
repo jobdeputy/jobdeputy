@@ -36,6 +36,7 @@ describe('PR integration role (T11)', () => {
     prEnvironment: 'pr',
     prStackPrefix: 'jobdeputy-dev-pr',
     testDataWrites: true,
+    integrationTests: true,
   });
   const t = Template.fromStack(stack);
 

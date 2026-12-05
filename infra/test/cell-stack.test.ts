@@ -227,12 +227,18 @@ describe('Cognito (T05)', () => {
       LogoutURLs: ['https://app.jobdeputy.com/'],
     });
     // Only the native MCP apps' clients return to this computer (#243, #246: RFC 8252 loopback);
-    // never the web client, nor any other.
-    const local = Object.values(prod.findResources('AWS::Cognito::UserPoolClient'))
+    // never the web client, nor anything else in the template (CORS origins, logout URLs).
+    const clients = prod.findResources('AWS::Cognito::UserPoolClient');
+    const local = Object.values(clients)
       .filter((c) => JSON.stringify(c.Properties.CallbackURLs ?? []).includes('localhost'))
       .map((c) => c.Properties.ClientName)
       .sort();
     expect(local).toEqual(['claude-code', 'mcp-generic']);
+    const rest = { ...prod.toJSON().Resources };
+    for (const [id, c] of Object.entries(clients)) {
+      if (['claude-code', 'mcp-generic'].includes(c.Properties.ClientName)) delete rest[id];
+    }
+    expect(JSON.stringify(rest)).not.toContain('localhost');
   });
 
   it('lets the extension client only sign in through managed login with a code, back to the extension (#54)', () => {

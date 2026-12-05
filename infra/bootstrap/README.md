@@ -17,7 +17,7 @@ One-time organization setup for [T03](https://github.com/jobdeputy/jobdeputy-arc
 | `01-organization.sh` | Creates the `Workloads/Dev` and `Workloads/Prod` OUs, enables centralized root access (member accounts get no root credentials), creates `jobdeputy-dev-iad` and (#305, with `PROD_IAD_EMAIL`) `jobdeputy-prod-iad`, and assigns the admin user to each. An account that exists is kept, and needs no email. |
 | `02-guardrails.sh` | Creates the service control policies. Attaches a Region lock to each workload account and the cost guardrails to `Workloads`. Creates the `jd-budget-stop` policy without attaching it. |
 | `03-budget.sh` | Creates the $20 gross-cost budget with alerts at $5, $10, and $15 actual and $20 forecast. Creates the budget action that attaches `jd-budget-stop` to `Workloads` at $20 actual, and a daily anomaly email for impact of $1 or more. #234: a usage budget of 2,000 Cognito MAU a month (`jobdeputy-cognito-mau`), alerting at 1,000 and 2,000 actual and 2,000 forecast. Safe to run again: it adds only what is missing. |
-| `04-access-analyzer.sh` | Creates an organization-wide IAM Access Analyzer (free) that flags any resource shared publicly or outside the organization. `us-east-1` now; pass `ap-south-1 eu-west-2` at launch. |
+| `04-access-analyzer.sh` | Creates an organization-wide IAM Access Analyzer (free) that flags any resource shared publicly or outside the organization. `us-east-1`, where dev and prod run (decision 0017). |
 | `05-delegate-web-zone.sh` | Decision 0011: adds the NS record in `jobdeputy.com` that delegates a stage's web zone (default `dev.jobdeputy.com`) to the zone in its workload account. Run once after the first deploy of `jobdeputy-dev-web-dns`. Uses `WORKLOAD_PROFILE` (default `jobdeputy-dev-iad`) and `MGMT_PROFILE` (default `jobdeputy-mgmt`). |
 
 ```sh
@@ -35,7 +35,7 @@ Prod has one account, `jobdeputy-prod-iad` ([0017](../../docs/decisions/0017-one
 
 The same scripts serve every stage and Region. They read the stage's cells, Regions, account variables, and web address from the CDK config (`config/stages.ts`, `config/cells.ts`, `config/web.ts`) through `stage-info.ts`, so a new stage or Region needs **config changes, not new scripts**.
 
-**AWS CLI profiles:** one per workload account, named `jobdeputy-<stage>-<cell>` (for example `jobdeputy-dev-iad`, `jobdeputy-prod-bom`), plus `jobdeputy-mgmt`. Sign in to each first with `aws sso login`.
+**AWS CLI profiles:** one per workload account, named `jobdeputy-<stage>-<cell>` (for example `jobdeputy-dev-iad`, `jobdeputy-prod-iad`), plus `jobdeputy-mgmt`. Sign in to each first with `aws sso login`.
 
 | Script | What it does |
 |---|---|

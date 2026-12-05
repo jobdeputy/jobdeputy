@@ -9,8 +9,8 @@
 #   Uses the AWS profile jobdeputy-<stage>-<cell> for each of the stage's cells, and the
 #   GitHub CLI (gh) logged in as a repository admin.
 #
-# The CI/CD stack lives in the stage's US (iad) account. Prod's other cell accounts get
-# their account IDs as secrets here; how CI deploys into them is decided at launch.
+# The CI/CD stack lives in the stage's US (iad) account. Only the cells with an account
+# (STAGES[stage].accounts; prod's is iad alone, decision 0017) are set up.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 

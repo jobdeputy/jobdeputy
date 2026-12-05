@@ -8,6 +8,7 @@ Before you start:
 
 - [ ] The PR for #305 is merged, and the last **Deploy dev** on `main` passed.
 - [ ] Logged in: `aws sso login --profile jobdeputy-mgmt`, and `gh auth status` as a repository admin.
+- [ ] Dev's deploy role has its #169 and #305 reads: `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` re-run after this PR merged ([release.md](release.md), one-time step 1). Without it, once prod is switched on, Release prod stops at the dev alarm gate (AccessDenied) after the soak, and nothing reaches you to approve.
 - [ ] A new email address for the prod account's root user. It must be one no AWS account uses yet; a plus address works (`you+jobdeputy-prod@…`). No one signs in with it: root access is centrally managed.
 
 ## 1. Create the account (management account)
@@ -18,6 +19,8 @@ PROD_IAD_EMAIL=you+jobdeputy-prod@example.com ADMIN_USERNAME=<your Identity Cent
 ```
 
 This creates `jobdeputy-prod-iad` in `Workloads/Prod` and gives you `AdministratorAccess` on it. It keeps `jobdeputy-dev-iad` as it is. Note the account ID it prints.
+
+If it stops part-way (Ctrl-C, a network error), run it again. It keeps the account and moves it into `Workloads/Prod` if it isn't there yet. If the creation is still under way, it says so; wait a few minutes and run it again.
 
 ## 2. Guardrails (management account)
 
@@ -50,6 +53,11 @@ The stage scripts find the account by this name (`jobdeputy-<stage>-<cell>`).
 
 This happens once per account and Region. The deploy role uses the bootstrap's roles and its assets bucket.
 
+Two account limits to check now, in the prod account's console (Service Quotas, `us-east-1`):
+
+- **Lambda concurrent executions.** A new account can start at 10. Prod's MCP routes take requests without a token (the MCP server checks its own tokens), so a flood could use all 10 and every function would return 503 ([security.md](../security.md), #168). Request 1,000; it's free. If it is still 10 at the first release, the checks after the deploy can fail.
+- **CloudFront.** A brand-new account is sometimes refused CloudFront until AWS verifies it ("Your account must be verified before you can add new CloudFront resources"). If the first deploy fails on `jobdeputy-prod-web` with that message, open an AWS Support case (Account and billing, free), then release again.
+
 ## 5. Sign-in domain off for the first deploy (repository variable)
 
 ```sh
@@ -74,7 +82,7 @@ ALERT_EMAILS=you@example.com infra/bootstrap/06-stage-ci.sh prod
 
 This step:
 
-- Deploys `jobdeputy-cicd-prod-iad`, prod's deploy role. It may deploy prod's stacks, read its alarms and read the monitor's password ([0029](../decisions/0029-monitor-account-after-each-deploy.md)).
+- Deploys `jobdeputy-cicd-prod-iad`, prod's deploy role. It may deploy prod's stacks, read its outputs and alarms, read the monitor's password and sign in as the monitor ([0029](../decisions/0029-monitor-account-after-each-deploy.md)). Unlike dev's, it can't create, reset or delete users, or send to the queues: prod runs no integration tests.
 - Creates the GitHub environment **prod**: deploys from `main` only, and **you approve every release**.
 - Sets the repository variable `JD_ACCOUNT_PROD_IAD` and the secret `JD_ALERT_EMAIL_PROD`. **This switches prod on:** from the next Deploy dev, the build makes prod's assembly too, and Release prod runs after the soak.
 
@@ -114,10 +122,11 @@ Check it yourself: open app.jobdeputy.com, sign up with a real address, and sign
 |---|---|---|
 | 1 to 4, 6 | maintainer | management account, then the new prod account (AWS profiles) |
 | 5, 7 to 9 | maintainer | GitHub (repository admin) and the prod account |
-| Code: the prod address, the account script, the deploy role's monitor read (#305), the release path (#169) | agents | pull requests |
+| Code: the prod address, the account script, the deploy roles' rights (#305), the release path (#169) | agents | pull requests |
 
 ## Later (not #305)
 
 - **Google sign-in in prod:** the Google OAuth client for `auth.app.jobdeputy.com`, then `scripts/google-sign-in.sh` for `jobdeputy-prod-iad`, then `googleSignIn: true` in `WEB_SITES.prod` ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)).
 - **Assistants on prod:** every platform connects to prod (#306), then the directory listings (#244, #307).
 - **Prod's budget**, before real users (step 2).
+- **The MCP function's reserved concurrency**, once the quota is raised (#168).
