@@ -1958,14 +1958,15 @@ export const en = {
     operator:
       'operated by Navaneeth Kumar Buddi, 2121 6th Ave, Seattle, WA 98121, United States, together with the project’s maintainers listed {maintainers}',
     sectionsLabel: 'Privacy policy sections',
-    contentsTitle: 'Contents',
+    /** The fold under a section's first paragraph, as on Starlink's policy. */
+    readMore: 'Read more',
     /** The {maintainers} link in a block. */
     maintainersUrl: 'https://github.com/jobdeputy/jobdeputy/graphs/contributors',
     maintainersLabel: 'on GitHub',
     sections: [
       {
         id: 'who',
-        title: 'Who we are',
+        title: 'Who are we?',
         blocks: [
           'JobDeputy ({operator}) runs app.jobdeputy.com, its assistant connector and its browser extension, and decides how your data is used. Write to us at {email}.',
           'JobDeputy is a personal, open-source project, built so anyone can use it. It makes no money: there is nothing to buy, no ads, and we don’t ask for funding or donations. If that changes, we will update this policy first.',
@@ -1973,7 +1974,7 @@ export const en = {
       },
       {
         id: 'collect',
-        title: 'What we collect',
+        title: 'What personal information do we collect?',
         blocks: [
           'JobDeputy helps you find jobs and apply for them. To do that it keeps what you give it, and what it makes for you:',
           {
@@ -1993,7 +1994,7 @@ export const en = {
       },
       {
         id: 'sources',
-        title: 'How we collect it',
+        title: 'How do we collect it?',
         blocks: [
           {
             items: [
@@ -2008,7 +2009,7 @@ export const en = {
       },
       {
         id: 'use',
-        title: 'How and why we use it',
+        title: 'How and why do we use it?',
         blocks: [
           'Only to run JobDeputy for you: to find and rank jobs, tailor your résumé and cover letters, fill applications when you ask, track your applications, keep your account secure, and answer your problem reports. We don’t sell your data, share it for advertising, or use it to train AI models.',
           'We process your data because you asked us to run JobDeputy for you (our contract with you); with your consent, for your own AI key and your voluntary self-identification answers, which you can withdraw at any time; and in our legitimate interest in keeping the service secure.',
@@ -2017,7 +2018,7 @@ export const en = {
       },
       {
         id: 'ai',
-        title: 'AI models',
+        title: 'Which AI models see it?',
         blocks: [
           'By default, JobDeputy’s own AI model runs on Amazon Web Services (AWS) in the same United States Region as your data.',
           'If you add your own key from OpenAI or Anthropic, the text a task needs (for example a job posting, your profile and your résumé) goes to that provider, under its terms and privacy policy, for the tasks you start. We ask for your agreement before a key is first used. You can remove a key at any time.',
@@ -2025,7 +2026,7 @@ export const en = {
       },
       {
         id: 'assistants',
-        title: 'Assistants you connect',
+        title: 'What do the assistants you connect see?',
         blocks: [
           'You can connect an AI assistant, such as Claude, to JobDeputy. It can then read and change only what you allowed when you connected it (listed in Help), and only while it stays connected. What it reads goes to that assistant’s provider, under the provider’s terms and privacy policy.',
           'An assistant never sees your AI keys or AI settings, your activity history or your voluntary self-identification answers. JobDeputy doesn’t receive your conversations with the assistant, only its requests to JobDeputy. You can change what an assistant may do, or disconnect it, at any time under Assistants; one unused for 90 days is disconnected.',
@@ -2033,7 +2034,7 @@ export const en = {
       },
       {
         id: 'extension',
-        title: 'The browser extension',
+        title: 'What does the browser extension do?',
         blocks: [
           'If you install it, the extension reads an application form’s questions on the job sites it supports, and fills them from your JobDeputy data when you ask. It saves something to your account only when you choose to, and reads no other pages, tabs or browsing history. Its sign-in is kept in storage the browser clears when it closes.',
           'When you ask it for answer drafts, it sends the form’s questions and the job posting to JobDeputy, where an AI model (ours, or your own key’s provider) drafts the answers. They are kept with your drafts for 30 days.',
@@ -2041,15 +2042,15 @@ export const en = {
       },
       {
         id: 'sharing',
-        title: 'Who we share it with',
+        title: 'Who do we share it with?',
         blocks: [
           {
             items: [
               'Employers: what you choose to send when you apply. That is under the employer’s own terms and privacy notice.',
               'Amazon Web Services, which hosts JobDeputy, stores your data and sends our account emails.',
               'Google, if you sign in with Google.',
-              'OpenAI or Anthropic, only if you add your own key with them (see AI models).',
-              'Assistants you connect (see Assistants you connect).',
+              'OpenAI or Anthropic, only if you add your own key with them (see “Which AI models see it?”).',
+              'Assistants you connect (see “What do the assistants you connect see?”).',
               'The law: if we are legally required to, and only as much as required.',
             ],
           },
@@ -2058,21 +2059,21 @@ export const en = {
       },
       {
         id: 'where',
-        title: 'Where we store it',
+        title: 'Where do we store it?',
         blocks: [
           'We store your data in the United States, in Amazon Web Services’ us-east-1 Region, whatever country you use JobDeputy from. If you use it from outside the United States, your data is transferred to the United States, where data protection laws may differ from those in your country. We protect it there as this policy describes.',
         ],
       },
       {
         id: 'security',
-        title: 'How we protect it',
+        title: 'How do we protect it?',
         blocks: [
-          'Your data is encrypted when stored and when it travels. Your AI keys and voluntary self-identification answers are encrypted again, with a key only the parts of JobDeputy that need them can use. Every file you upload is scanned for malware. Access is limited to the people who run JobDeputy, and only for the reasons under Who we share it with. No system is perfectly secure, but if a breach affects your data, we will tell you as the law requires.',
+          'Your data is encrypted when stored and when it travels. Your AI keys and voluntary self-identification answers are encrypted again, with a key only the parts of JobDeputy that need them can use. Every file you upload is scanned for malware. Access is limited to the people who run JobDeputy, and only for the reasons under “Who do we share it with?”. No system is perfectly secure, but if a breach affects your data, we will tell you as the law requires.',
         ],
       },
       {
         id: 'keep',
-        title: 'How long we keep it',
+        title: 'How long do we keep it?',
         blocks: [
           {
             items: [
@@ -2087,14 +2088,14 @@ export const en = {
       },
       {
         id: 'delete',
-        title: 'Deleting your account',
+        title: 'How do you delete your account?',
         blocks: [
           'Write to us from your account’s email address and we will delete your account within 30 days of confirming the request is yours. Deleting it signs you out everywhere, disconnects every assistant, and erases your profile, résumés, applications, keys and every other record and file, with a final check within 15 minutes. Copies in our encrypted backups are gone within 35 days, and service logs within 14 days.',
         ],
       },
       {
         id: 'rights',
-        title: 'Your privacy rights',
+        title: 'What are your privacy rights?',
         blocks: [
           'Depending on where you live, the law may give you rights over your personal data. We give the same rights to everyone, in every country. You can ask us to:',
           {
@@ -2111,28 +2112,28 @@ export const en = {
       },
       {
         id: 'children',
-        title: 'Children',
+        title: 'Can children use JobDeputy?',
         blocks: [
           'JobDeputy is for adults looking for work, and isn’t meant for anyone under 18. If you think someone under 18 has given us data, write to us and we will delete it.',
         ],
       },
       {
         id: 'third-parties',
-        title: 'Other websites and services',
+        title: 'What about other websites and services?',
         blocks: [
           'JobDeputy links to, and works with, sites and services we don’t run: employers’ careers pages and application forms, job boards, Google, the AI providers whose keys you add, and the assistants you connect. Their own terms and privacy policies apply to what you share with them there.',
         ],
       },
       {
         id: 'changes',
-        title: 'Changes to this policy',
+        title: 'Will this policy change?',
         blocks: [
           'When this policy changes, we update the date at the top. We won’t use data you already gave us in a new way without asking you first.',
         ],
       },
       {
         id: 'contact',
-        title: 'Contact',
+        title: 'How can you contact us?',
         blocks: [
           'Questions, or a request about your data: write to {email}.',
           'By post: Navaneeth Kumar Buddi, JobDeputy, 2121 6th Ave, Seattle, WA 98121, United States.',

@@ -79,15 +79,15 @@ describe('the public pages (#304)', () => {
 });
 
 describe('the privacy policy (#304)', () => {
-  it('has every section, each reachable from the links at the top', () => {
+  it('lists every section as a numbered question, each with its own anchor', () => {
     render(<PrivacyPage />);
-    const links = within(screen.getByRole('navigation', { name: 'Privacy policy sections' }));
+    const list = screen.getByRole('list', { name: 'Privacy policy sections' });
     copy.privacyPage.sections.forEach((section, index) => {
-      const numbered = `${index + 1}. ${section.title}`;
-      expect(screen.getByRole('heading', { level: 2, name: numbered })).toBeTruthy();
-      expect(links.getByRole('link', { name: numbered }).getAttribute('href')).toBe(
-        `#privacy-${section.id}`,
-      );
+      const heading = screen.getByRole('heading', { level: 2, name: section.title });
+      const item = heading.closest('li');
+      expect(item?.id).toBe(`privacy-${section.id}`);
+      expect(item?.parentElement).toBe(list);
+      expect(item?.textContent).toContain(`${index + 1}.`);
     });
   });
 
