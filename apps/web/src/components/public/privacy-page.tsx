@@ -39,7 +39,7 @@ function withLinks(block: string): ReactNode[] {
   });
 }
 
-type Block = (typeof copy.privacyPage.sections)[number]['blocks'][number];
+type Block = (typeof copy.privacyPage.sections)[number]['details'][number];
 
 /** One paragraph, or one bulleted list. */
 function PolicyBlock({ block }: { block: Block }) {
@@ -60,9 +60,9 @@ const blockKey = (block: Block) => (typeof block === 'string' ? block : block.it
 /**
  * #304: the privacy policy (`/privacy`), what every store listing links to. Its words are a legal
  * text the maintainer approves (copy.privacyPage); this page only lays them out, as Starlink's
- * global policy does: the date it took effect, then the sections as a numbered list of questions,
- * the number in the margin. A section that opens with a paragraph and goes on to a list shows that
- * first paragraph, and folds the rest under "Read more"; short sections show everything.
+ * global policy does: the date it took effect, what the policy covers, an "In short" summary, then
+ * the sections as a numbered list of questions, the number in the margin. Each answers in a line
+ * or two, and folds its details under "Read more".
  */
 export function PrivacyPage() {
   const text = copy.privacyPage;
@@ -72,48 +72,60 @@ export function PrivacyPage() {
       <p className="m-0 text-sm text-muted-foreground italic">
         {fill(text.updated, { date: text.date })}
       </p>
-      <ol aria-label={text.sectionsLabel} className="m-0 grid list-none gap-8 p-0">
-        {text.sections.map((section, index) => {
-          const [first, ...rest] = section.blocks;
-          const fold = typeof first === 'string' && rest.some((block) => typeof block !== 'string');
-          return (
-            <li
-              key={section.id}
-              id={`privacy-${section.id}`}
-              aria-labelledby={`privacy-${section.id}-title`}
-              className="grid scroll-mt-6 grid-cols-[2rem_1fr] gap-x-2 text-[0.9375rem] leading-relaxed sm:grid-cols-[2.5rem_1fr]"
+      <div className="grid max-w-[68ch] gap-3 text-[0.9375rem] leading-relaxed">
+        {text.lead.map((paragraph) => (
+          <p key={paragraph} className="m-0">
+            {withLinks(paragraph)}
+          </p>
+        ))}
+      </div>
+      <section
+        aria-labelledby="privacy-summary-title"
+        className="grid max-w-[68ch] gap-3 rounded-2xl border border-line bg-surface-strong p-5 text-[0.9375rem] leading-relaxed sm:p-6"
+      >
+        <h2 id="privacy-summary-title" className={SECTION_TITLE_CLASS}>
+          {text.summaryTitle}
+        </h2>
+        <ul className="m-0 grid list-disc gap-2 ps-5">
+          {text.summary.map((point) => (
+            <li key={point}>{withLinks(point)}</li>
+          ))}
+        </ul>
+      </section>
+      <ol aria-label={text.sectionsLabel} className="m-0 grid max-w-[72ch] list-none gap-8 p-0">
+        {text.sections.map((section, index) => (
+          <li
+            key={section.id}
+            id={`privacy-${section.id}`}
+            aria-labelledby={`privacy-${section.id}-title`}
+            className="grid scroll-mt-6 grid-cols-[2rem_1fr] gap-x-2 text-[0.9375rem] leading-relaxed sm:grid-cols-[2.5rem_1fr]"
+          >
+            <span
+              aria-hidden="true"
+              className={`${SECTION_TITLE_CLASS} text-muted-foreground tabular-nums`}
             >
-              <span
-                aria-hidden="true"
-                className={`${SECTION_TITLE_CLASS} text-muted-foreground tabular-nums`}
-              >
-                {index + 1}.
-              </span>
-              <div className="grid gap-3">
-                <h2 id={`privacy-${section.id}-title`} className={SECTION_TITLE_CLASS}>
-                  {section.title}
-                </h2>
-                {fold ? (
-                  <>
-                    <PolicyBlock block={first} />
-                    <details className="group grid gap-3">
-                      <summary className="w-fit cursor-pointer font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink">
-                        {text.readMore}
-                      </summary>
-                      <div className="mt-3 grid gap-3">
-                        {rest.map((block) => (
-                          <PolicyBlock key={blockKey(block)} block={block} />
-                        ))}
-                      </div>
-                    </details>
-                  </>
-                ) : (
-                  section.blocks.map((block) => <PolicyBlock key={blockKey(block)} block={block} />)
-                )}
-              </div>
-            </li>
-          );
-        })}
+              {index + 1}.
+            </span>
+            <div className="grid gap-3">
+              <h2 id={`privacy-${section.id}-title`} className={SECTION_TITLE_CLASS}>
+                {section.title}
+              </h2>
+              <p className="m-0">{withLinks(section.summary)}</p>
+              {section.details.length > 0 && (
+                <details>
+                  <summary className="w-fit cursor-pointer font-[650] text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink">
+                    {text.readMore}
+                  </summary>
+                  <div className="mt-3 grid gap-3">
+                    {section.details.map((block) => (
+                      <PolicyBlock key={blockKey(block)} block={block} />
+                    ))}
+                  </div>
+                </details>
+              )}
+            </div>
+          </li>
+        ))}
       </ol>
     </>
   );
