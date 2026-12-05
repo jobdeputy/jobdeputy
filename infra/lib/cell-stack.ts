@@ -165,6 +165,15 @@ export function openRouteThrottle(stage: 'prod' | 'dev', routeKey: string): Thro
   return prod ? { rate: 2, burst: 4 } : { rate: 1, burst: 2 };
 }
 
+/**
+ * #321: the stack's invite list for sign-up (SecureString, addresses separated by commas), written
+ * by `scripts/sign-up-invites.sh`, never by the template: the repo is public and addresses are
+ * personal data.
+ */
+export function signUpInvitesParameter(stackId: string): string {
+  return `/jobdeputy/${stackId}/sign-up-invites`;
+}
+
 /** The SSM parameter that holds a shared cell's web sign-in config (its user pool and client). */
 export function webSignInParameter(stage: StageName, cell: CellId): string {
   return `/jobdeputy/jobdeputy-${stage}-${cell}/web-sign-in`;
@@ -379,6 +388,9 @@ export class CellStack extends Stack {
 
     // #232: a shared test pool has its trigger in its own stack (TestUsersStack).
     const ownPool = auth.ownPool;
+    // #321: invite-only sign-up, prod only (dev and test pools sign up as before).
+    const inviteOnly = props.stage === 'prod';
+    const invitesParameter = signUpInvitesParameter(id);
     if (ownPool) {
       // T13, every stage: reserved test domains (example.com, *.test, …) can never become
       // real accounts. Admin-created test users are allowed only in dev pools.
@@ -390,9 +402,32 @@ export class CellStack extends Stack {
           ALLOW_TEST_USERS: props.stage === 'dev' ? 'true' : 'false',
           // #31: only where the pool has Google does a password sign-up look for a Google account.
           GOOGLE_SIGN_IN: auth.google ? 'on' : 'off',
+          // #321: prod is a closed private beta until the maintainer opens sign-up here.
+          INVITE_ONLY: inviteOnly ? 'on' : 'off',
+          ...(inviteOnly ? { SIGN_UP_INVITES_PARAMETER: invitesParameter } : {}),
         },
       });
       ownPool.addTrigger(UserPoolOperation.PRE_SIGN_UP, preSignUp.fn);
+
+      // #321: the trigger reads the invite list (a SecureString with the AWS managed key, which
+      // needs no KMS right) and nothing else. Its own policy, for the reason PreSignUpLinking gives.
+      if (inviteOnly) {
+        new Policy(this, 'PreSignUpInvites', {
+          roles: [preSignUp.fn.role as IRole],
+          statements: [
+            new PolicyStatement({
+              actions: ['ssm:GetParameter'],
+              resources: [
+                this.formatArn({
+                  service: 'ssm',
+                  resource: 'parameter',
+                  resourceName: invitesParameter.slice(1),
+                }),
+              ],
+            }),
+          ],
+        });
+      }
 
       // #31, only where the pool has Google: the trigger finds an address's accounts, links a
       // Google sign-in to the one it belongs to (reading it back after a retried run), and removes

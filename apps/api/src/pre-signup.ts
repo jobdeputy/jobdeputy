@@ -6,6 +6,7 @@ import {
   ListUsersCommand,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
+import { GetParameterCommand, SSMClient } from '@aws-sdk/client-ssm';
 import { createLogger, isReservedEmailDomain, SIGN_UP_REFUSALS } from '@jobdeputy/shared';
 import type { PreSignUpTriggerEvent } from 'aws-lambda';
 
@@ -18,6 +19,7 @@ export const NEEDS_PASSWORD_MESSAGE = SIGN_UP_REFUSALS.needsPassword;
 export const AMBIGUOUS_MESSAGE = SIGN_UP_REFUSALS.ambiguous;
 export const USE_PROVIDER_MESSAGE = SIGN_UP_REFUSALS.useProvider;
 export const LINKED_MESSAGE = SIGN_UP_REFUSALS.linked;
+export const INVITE_ONLY_MESSAGE = SIGN_UP_REFUSALS.inviteOnly;
 
 /**
  * The providers the pool can have, by the name AdminLinkProviderForUser needs. A provider's user
@@ -31,6 +33,14 @@ let cognito: Cognito | undefined;
 /** For tests: the Cognito client the trigger calls. */
 export function setCognito(client: Cognito | undefined): void {
   cognito = client;
+}
+
+type Ssm = Pick<SSMClient, 'send'>;
+let ssm: Ssm | undefined;
+
+/** For tests: the SSM client the invite check (#321) calls. */
+export function setSsm(client: Ssm | undefined): void {
+  ssm = client;
 }
 
 /**
@@ -53,12 +63,50 @@ export async function handler(event: PreSignUpTriggerEvent): Promise<PreSignUpTr
     });
     throw new Error(REJECTED_MESSAGE);
   }
+  // #321: where sign-up is invite-only (prod's private beta), a new account, by password or
+  // Google, needs an invited address. Admin-created users (the monitor, #250) are the maintainer's.
+  if (process.env.INVITE_ONLY === 'on' && event.triggerSource !== 'PreSignUp_AdminCreateUser') {
+    await refuseIfNotInvited(email);
+  }
   if (event.triggerSource === 'PreSignUp_ExternalProvider') await linkOrAdmit(event, email);
   // Only where the pool has Google (GOOGLE_SIGN_IN): elsewhere no address can sign in through it.
   if (event.triggerSource === 'PreSignUp_SignUp' && process.env.GOOGLE_SIGN_IN === 'on') {
     await refuseIfProviderUser(event, email);
   }
   return event;
+}
+
+/**
+ * #321: the invite list is a SecureString the maintainer writes (`scripts/sign-up-invites.sh`):
+ * addresses separated by commas, compared in lower case. It's read on every sign-up, so a change
+ * applies at once. It fails closed: a list that is missing, empty or can't be read lets no one in.
+ * It runs only when an account is created or a first Google sign-in joins one, so taking an address
+ * off never locks out an account's password (only its first Google sign-in).
+ */
+async function refuseIfNotInvited(email: string): Promise<void> {
+  const name = process.env.SIGN_UP_INVITES_PARAMETER;
+  let invited: string[] = [];
+  if (name) {
+    ssm ??= new SSMClient({});
+    try {
+      const found = await ssm.send(new GetParameterCommand({ Name: name, WithDecryption: true }));
+      invited = (found.Parameter?.Value ?? '')
+        .split(',')
+        .map((address) => address.trim().toLowerCase())
+        .filter((address) => address !== '');
+    } catch (error) {
+      logger.error('Could not read the invite list; refused the sign-up', {
+        error: (error as { name?: string }).name ?? 'unknown',
+      });
+      throw new Error(INVITE_ONLY_MESSAGE);
+    }
+  }
+  if (!invited.includes(email.trim().toLowerCase())) {
+    logger.warn('Refused a sign-up from an address that is not invited', {
+      invites: invited.length,
+    });
+    throw new Error(INVITE_ONLY_MESSAGE);
+  }
 }
 
 /**

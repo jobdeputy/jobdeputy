@@ -34,6 +34,15 @@
       }
     },
     {
+      "includes": ["tools/pipeline-site/src/styles.css"],
+      "linter": {
+        "rules": {
+          "style": { "noDescendingSpecificity": "off" },
+          "complexity": { "noImportantStyles": "off" }
+        }
+      }
+    },
+    {
       "includes": ["apps/web/index.html"],
       "linter": {
         "rules": {

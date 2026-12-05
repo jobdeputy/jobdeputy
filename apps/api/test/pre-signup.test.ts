@@ -5,15 +5,18 @@ import {
   ListUsersCommand,
   type UserType,
 } from '@aws-sdk/client-cognito-identity-provider';
+import type { GetParameterCommand } from '@aws-sdk/client-ssm';
 import { isReservedEmailDomain } from '@jobdeputy/shared';
 import type { PreSignUpTriggerEvent } from 'aws-lambda';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   AMBIGUOUS_MESSAGE,
   handler,
+  INVITE_ONLY_MESSAGE,
   LINKED_MESSAGE,
   NEEDS_PASSWORD_MESSAGE,
   setCognito,
+  setSsm,
   UNVERIFIED_MESSAGE,
   USE_PROVIDER_MESSAGE,
 } from '../src/pre-signup.js';
@@ -43,7 +46,10 @@ beforeEach(() => {
 afterEach(() => {
   delete process.env.ALLOW_TEST_USERS;
   delete process.env.GOOGLE_SIGN_IN;
+  delete process.env.INVITE_ONLY;
+  delete process.env.SIGN_UP_INVITES_PARAMETER;
   setCognito(undefined);
+  setSsm(undefined);
 });
 
 describe('pre-sign-up trigger', () => {
@@ -237,5 +243,123 @@ describe('pre-sign-up trigger, Google (#31)', () => {
       }) as never,
     });
     await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
+  });
+});
+
+// #321: prod's closed private beta: only invited addresses create an account.
+describe('invite-only sign-up', () => {
+  const PARAMETER = '/jobdeputy/jobdeputy-prod-iad/sign-up-invites';
+  let reads: GetParameterCommand[] = [];
+
+  /** The invite list SSM answers with (`undefined`: the parameter is missing). */
+  const invites = (value: string | undefined | Error) => {
+    reads = [];
+    setSsm({
+      send: (async (command: GetParameterCommand) => {
+        reads.push(command);
+        if (value instanceof Error) throw value;
+        if (value === undefined) {
+          throw Object.assign(new Error('missing'), { name: 'ParameterNotFound' });
+        }
+        return { Parameter: { Value: value } };
+      }) as never,
+    });
+  };
+
+  beforeEach(() => {
+    process.env.INVITE_ONLY = 'on';
+    process.env.SIGN_UP_INVITES_PARAMETER = PARAMETER;
+  });
+
+  it('lets an invited address sign up, in any case and with spaces in the list', async () => {
+    invites(' Ada@Gmail.com , grace@company.co.uk,');
+    await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
+    await expect(handler(event('GRACE@company.co.uk', 'PreSignUp_SignUp'))).resolves.toBeDefined();
+    expect(reads[0]?.input).toEqual({ Name: PARAMETER, WithDecryption: true });
+  });
+
+  it('refuses an address that is not invited, by password and by Google', async () => {
+    invites('ada@gmail.com');
+    await expect(handler(event('eve@gmail.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+      INVITE_ONLY_MESSAGE,
+    );
+    const viaGoogle = {
+      ...event('eve@gmail.com', 'PreSignUp_ExternalProvider'),
+      userName: 'google_1',
+      request: { userAttributes: { email: 'eve@gmail.com', email_verified: 'true' } },
+    } as unknown as PreSignUpTriggerEvent;
+    await expect(handler(viaGoogle)).rejects.toThrow(INVITE_ONLY_MESSAGE);
+    // Refused before any account is looked up or linked.
+    expect(sent).toEqual([]);
+  });
+
+  it('never matches a part of an address', async () => {
+    invites('ada@gmail.com');
+    await expect(handler(event('da@gmail.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+      INVITE_ONLY_MESSAGE,
+    );
+    await expect(handler(event('ada@gmail.co', 'PreSignUp_SignUp'))).rejects.toThrow(
+      INVITE_ONLY_MESSAGE,
+    );
+  });
+
+  it('fails closed: a missing, empty or unreadable list lets no one in', async () => {
+    for (const value of [undefined, '', ' , ', new Error('throttled')]) {
+      invites(value);
+      await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+        INVITE_ONLY_MESSAGE,
+      );
+    }
+    delete process.env.SIGN_UP_INVITES_PARAMETER;
+    invites('ada@gmail.com');
+    await expect(handler(event('ada@gmail.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+      INVITE_ONLY_MESSAGE,
+    );
+  });
+
+  it('lets an invited Google sign-in go on to join its account', async () => {
+    invites('ada@gmail.com');
+    process.env.GOOGLE_SIGN_IN = 'on';
+    users = [
+      {
+        Username: 'ada-local',
+        UserStatus: 'CONFIRMED',
+        Attributes: [{ Name: 'email_verified', Value: 'true' }],
+      },
+    ];
+    const viaGoogle = {
+      ...event('ada@gmail.com', 'PreSignUp_ExternalProvider'),
+      userPoolId: 'us-east-1_pool',
+      userName: 'google_1',
+      request: { userAttributes: { email: 'ada@gmail.com', email_verified: 'true' } },
+    } as unknown as PreSignUpTriggerEvent;
+    await expect(handler(viaGoogle)).rejects.toThrow(LINKED_MESSAGE);
+    expect(sent.some((command) => command instanceof AdminLinkProviderForUserCommand)).toBe(true);
+  });
+
+  it('still refuses reserved domains first, admin-created too, in prod', async () => {
+    invites('it-1@example.com');
+    await expect(handler(event('it-1@example.com', 'PreSignUp_SignUp'))).rejects.toThrow(
+      'not allowed',
+    );
+    await expect(handler(event('it-1@example.com', 'PreSignUp_AdminCreateUser'))).rejects.toThrow(
+      'not allowed',
+    );
+    expect(reads).toEqual([]);
+  });
+
+  it("doesn't gate admin-created users (the monitor, #250)", async () => {
+    invites('ada@gmail.com');
+    await expect(
+      handler(event('monitor@jobdeputy.com', 'PreSignUp_AdminCreateUser')),
+    ).resolves.toBeDefined();
+    expect(reads).toEqual([]);
+  });
+
+  it('is off unless INVITE_ONLY is on (dev and test pools)', async () => {
+    process.env.INVITE_ONLY = 'off';
+    invites('ada@gmail.com');
+    await expect(handler(event('eve@gmail.com', 'PreSignUp_SignUp'))).resolves.toBeDefined();
+    expect(reads).toEqual([]);
   });
 });

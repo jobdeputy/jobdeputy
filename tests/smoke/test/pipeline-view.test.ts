@@ -268,13 +268,22 @@ describe('render', () => {
     expect(body).toContain('Fix \\| the \\[link\\](http://x) for @​someone \\<b\\>');
   });
 
-  it('stays under the issue body limit', () => {
-    const commits = Array.from({ length: 2000 }, (_, i) => ({
-      sha: i.toString(16).padStart(40, '0'),
+  it('stays under the issue body limit, keeping the newest rows', () => {
+    // 300 commits with runs: at a few hundred characters of links a row, so they can't all fit.
+    const shas = Array.from({ length: 300 }, (_, i) =>
+      `${String(i).padStart(4, '0')}abc`.padEnd(40, '0'),
+    );
+    const commits = shas.map((sha) => ({
+      sha,
       message: 'x'.repeat(200),
-      html_url: `https://github.com/${REPO}/commit/${'0'.repeat(40)}`,
+      html_url: `https://github.com/${REPO}/commit/${sha}`,
     }));
-    expect(render(input({ commits })).length).toBeLessThanOrEqual(BODY_LIMIT);
+    const devRuns = shas.map((sha, i) => devOk(i + 1, sha));
+    const body = render(input({ commits, devRuns }));
+    expect(body.length).toBeLessThanOrEqual(BODY_LIMIT);
+    expect(body).toContain(shas[0]?.slice(0, 7));
+    expect(body).not.toContain(`[\`${shas[299]?.slice(0, 7)}\`]`);
+    expect(body).toContain('_Updated ');
   });
 
   it('splits a squash title from its PR number', () => {

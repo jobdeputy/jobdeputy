@@ -45,4 +45,7 @@ jobs:
       - name: Rewrite the issue
         env:
           GITHUB_TOKEN: ${{ github.token }}
+          # For the diagram: whether prod is switched on, and the soak's length (release-prod.yml).
+          JD_PROD_SET_UP: ${{ vars.JD_ACCOUNT_PROD_IAD != '' }}
+          JD_SOAK_MINUTES: ${{ vars.JD_SOAK_MINUTES || '120' }}
         run: pnpm --filter @jobdeputy/smoke-tests pipeline-view

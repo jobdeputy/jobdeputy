@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="color-scheme" content="light dark" />
+    <meta name="description" content="JobDeputy's release pipeline, live: every change from merge to prod." />
+    <title>Release pipeline · JobDeputy</title>
+    <link rel="icon" href="./jobdeputy-mark.svg" type="image/svg+xml" />
+  </head>
+  <body>
+    <a class="skip-link" href="#app">Skip to the pipeline</a>
+    <header class="top">
+      <a class="brand" href="https://github.com/jobdeputy/jobdeputy" target="_blank" rel="noopener">
+        <img src="./jobdeputy-mark.svg" alt="" width="40" height="29" />
+        <span class="brand-name">JobDeputy</span>
+        <span class="brand-page">Release pipeline</span>
+      </a>
+      <div class="pulse">
+        <span class="live-dot" aria-hidden="true"></span>
+        <span class="live-word">Live</span>
+        <span id="status-text" class="status-text">loading from GitHub…</span>
+        <button id="refresh" type="button" class="refresh">Refresh</button>
+      </div>
+    </header>
+    <p id="notice" class="notice" role="alert" hidden></p>
+    <main id="app" tabindex="-1"></main>
+    <footer class="foot">
+      <ul class="legend" aria-label="Legend">
+        <li><span class="sw l-ok"></span>Succeeded</li>
+        <li><span class="sw l-running"></span>In progress</li>
+        <li><span class="sw l-queued"></span>Queued (waiting its turn)</li>
+        <li><span class="sw l-waiting"></span>Waiting for approval</li>
+        <li><span class="sw l-fail"></span>Failed</li>
+        <li><span class="sw l-rolled"></span>Rolled back</li>
+        <li><span class="sw l-none"></span>Not started or skipped</li>
+      </ul>
+      <p>
+        Read from GitHub's API in your browser, no sign-in. GitHub allows 60 requests an hour per
+        visitor, so the page checks about once a minute and keeps its timers ticking in between.
+        Every merge to main is built once, deployed to dev and tested, soaked, approved by the
+        maintainer, then the same build goes to prod, watched for 60 minutes and rolled back on
+        failure (<a href="https://github.com/jobdeputy/jobdeputy/blob/main/docs/decisions/0030-release-path-dev-soak-prod.md" target="_blank" rel="noopener">decision 0030</a>).
+        Also as a <a href="https://github.com/jobdeputy/jobdeputy/issues?q=is%3Aissue+is%3Aopen+label%3Apipeline" target="_blank" rel="noopener">pinned issue</a>.
+      </p>
+    </footer>
+    <script type="module" src="./src/main.ts"></script>
+  </body>
+</html>

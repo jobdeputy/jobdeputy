@@ -1,0 +1,237 @@
+{
+  "AWSTemplateFormatVersion": "2010-09-09",
+  "Description": "#318 (decision 0031): alert@ and support@jobdeputy.com, received by SES and forwarded to the inboxes in SSM; replies as support@ through SES SMTP. Deployed by infra/bootstrap/08-mail.sh in the management account, us-east-1.",
+  "Parameters": {
+    "ForwardToParameter": {
+      "Type": "String",
+      "Default": "/jobdeputy/mail/forward-to",
+      "Description": "SSM parameter (String, comma-separated) with the inboxes. Set by 08-mail.sh from FORWARD_TO; never in the repository."
+    }
+  },
+  "Resources": {
+    "MailBucket": {
+      "Type": "AWS::S3::Bucket",
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "PublicAccessBlockConfiguration": {
+          "BlockPublicAcls": true,
+          "BlockPublicPolicy": true,
+          "IgnorePublicAcls": true,
+          "RestrictPublicBuckets": true
+        },
+        "OwnershipControls": { "Rules": [{ "ObjectOwnership": "BucketOwnerEnforced" }] },
+        "BucketEncryption": {
+          "ServerSideEncryptionConfiguration": [
+            { "ServerSideEncryptionByDefault": { "SSEAlgorithm": "AES256" } }
+          ]
+        },
+        "LifecycleConfiguration": {
+          "Rules": [{ "Id": "expire-mail", "Status": "Enabled", "ExpirationInDays": 7 }]
+        }
+      }
+    },
+    "MailBucketPolicy": {
+      "Type": "AWS::S3::BucketPolicy",
+      "Properties": {
+        "Bucket": { "Ref": "MailBucket" },
+        "PolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Sid": "SesWritesIncoming",
+              "Effect": "Allow",
+              "Principal": { "Service": "ses.amazonaws.com" },
+              "Action": "s3:PutObject",
+              "Resource": { "Fn::Sub": "${MailBucket.Arn}/incoming/*" },
+              "Condition": {
+                "StringEquals": { "aws:SourceAccount": { "Ref": "AWS::AccountId" } },
+                "ArnLike": {
+                  "aws:SourceArn": {
+                    "Fn::Sub": "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/jobdeputy-mail:receipt-rule/forward"
+                  }
+                }
+              }
+            },
+            {
+              "Sid": "TlsOnly",
+              "Effect": "Deny",
+              "Principal": "*",
+              "Action": "s3:*",
+              "Resource": [
+                { "Fn::GetAtt": ["MailBucket", "Arn"] },
+                { "Fn::Sub": "${MailBucket.Arn}/*" }
+              ],
+              "Condition": { "Bool": { "aws:SecureTransport": "false" } }
+            }
+          ]
+        }
+      }
+    },
+    "ForwarderLogs": {
+      "Type": "AWS::Logs::LogGroup",
+      "DeletionPolicy": "Delete",
+      "Properties": {
+        "LogGroupName": "/aws/lambda/jobdeputy-mail-forwarder",
+        "RetentionInDays": 30
+      }
+    },
+    "ForwarderRole": {
+      "Type": "AWS::IAM::Role",
+      "Properties": {
+        "AssumeRolePolicyDocument": {
+          "Version": "2012-10-17",
+          "Statement": [
+            {
+              "Effect": "Allow",
+              "Principal": { "Service": "lambda.amazonaws.com" },
+              "Action": "sts:AssumeRole"
+            }
+          ]
+        },
+        "Policies": [
+          {
+            "PolicyName": "forward",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "s3:GetObject",
+                  "Resource": { "Fn::Sub": "${MailBucket.Arn}/incoming/*" }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "ssm:GetParameter",
+                  "Resource": {
+                    "Fn::Sub": "arn:aws:ssm:${AWS::Region}:${AWS::AccountId}:parameter${ForwardToParameter}"
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": "ses:SendRawEmail",
+                  "Resource": "*",
+                  "Condition": {
+                    "StringEquals": {
+                      "ses:FromAddress": ["alert@jobdeputy.com", "support@jobdeputy.com"]
+                    }
+                  }
+                },
+                {
+                  "Effect": "Allow",
+                  "Action": ["logs:CreateLogStream", "logs:PutLogEvents"],
+                  "Resource": { "Fn::Sub": "${ForwarderLogs.Arn}" }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    },
+    "Forwarder": {
+      "Type": "AWS::Lambda::Function",
+      "DependsOn": "ForwarderLogs",
+      "Properties": {
+        "FunctionName": "jobdeputy-mail-forwarder",
+        "Description": "#318: forwards alert@ and support@jobdeputy.com to the inboxes in SSM",
+        "Runtime": "nodejs22.x",
+        "Architectures": ["arm64"],
+        "Handler": "index.handler",
+        "MemorySize": 256,
+        "Timeout": 30,
+        "Role": { "Fn::GetAtt": ["ForwarderRole", "Arn"] },
+        "Code": { "ZipFile": "__FORWARDER__" },
+        "Environment": {
+          "Variables": {
+            "BUCKET": { "Ref": "MailBucket" },
+            "PARAM": { "Ref": "ForwardToParameter" },
+            "ADDRESSES": "alert@jobdeputy.com,support@jobdeputy.com"
+          }
+        }
+      }
+    },
+    "ForwarderInvoke": {
+      "Type": "AWS::Lambda::Permission",
+      "Properties": {
+        "FunctionName": { "Ref": "Forwarder" },
+        "Action": "lambda:InvokeFunction",
+        "Principal": "ses.amazonaws.com",
+        "SourceAccount": { "Ref": "AWS::AccountId" },
+        "SourceArn": {
+          "Fn::Sub": "arn:aws:ses:${AWS::Region}:${AWS::AccountId}:receipt-rule-set/jobdeputy-mail:receipt-rule/forward"
+        }
+      }
+    },
+    "Domain": {
+      "Type": "AWS::SES::EmailIdentity",
+      "Properties": {
+        "EmailIdentity": "jobdeputy.com",
+        "DkimSigningAttributes": { "NextSigningKeyLength": "RSA_2048_BIT" },
+        "MailFromAttributes": {
+          "MailFromDomain": "bounce.jobdeputy.com",
+          "BehaviorOnMxFailure": "USE_DEFAULT_VALUE"
+        }
+      }
+    },
+    "RuleSet": {
+      "Type": "AWS::SES::ReceiptRuleSet",
+      "Properties": { "RuleSetName": "jobdeputy-mail" }
+    },
+    "Rule": {
+      "Type": "AWS::SES::ReceiptRule",
+      "DependsOn": ["MailBucketPolicy", "ForwarderInvoke"],
+      "Properties": {
+        "RuleSetName": { "Ref": "RuleSet" },
+        "Rule": {
+          "Name": "forward",
+          "Enabled": true,
+          "ScanEnabled": true,
+          "TlsPolicy": "Optional",
+          "Recipients": ["alert@jobdeputy.com", "support@jobdeputy.com"],
+          "Actions": [
+            {
+              "S3Action": { "BucketName": { "Ref": "MailBucket" }, "ObjectKeyPrefix": "incoming/" }
+            },
+            {
+              "LambdaAction": {
+                "FunctionArn": { "Fn::GetAtt": ["Forwarder", "Arn"] },
+                "InvocationType": "Event"
+              }
+            }
+          ]
+        }
+      }
+    },
+    "SmtpUser": {
+      "Type": "AWS::IAM::User",
+      "Properties": {
+        "UserName": "jobdeputy-ses-smtp",
+        "Policies": [
+          {
+            "PolicyName": "send-as-support",
+            "PolicyDocument": {
+              "Version": "2012-10-17",
+              "Statement": [
+                {
+                  "Effect": "Allow",
+                  "Action": "ses:SendRawEmail",
+                  "Resource": "*",
+                  "Condition": { "StringEquals": { "ses:FromAddress": "support@jobdeputy.com" } }
+                }
+              ]
+            }
+          }
+        ]
+      }
+    }
+  },
+  "Outputs": {
+    "Bucket": { "Value": { "Ref": "MailBucket" } },
+    "Dkim1Name": { "Value": { "Fn::GetAtt": ["Domain", "DkimDNSTokenName1"] } },
+    "Dkim1Value": { "Value": { "Fn::GetAtt": ["Domain", "DkimDNSTokenValue1"] } },
+    "Dkim2Name": { "Value": { "Fn::GetAtt": ["Domain", "DkimDNSTokenName2"] } },
+    "Dkim2Value": { "Value": { "Fn::GetAtt": ["Domain", "DkimDNSTokenValue2"] } },
+    "Dkim3Name": { "Value": { "Fn::GetAtt": ["Domain", "DkimDNSTokenName3"] } },
+    "Dkim3Value": { "Value": { "Fn::GetAtt": ["Domain", "DkimDNSTokenValue3"] } },
+    "SmtpUserName": { "Value": { "Ref": "SmtpUser" } }
+  }
+}

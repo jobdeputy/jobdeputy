@@ -5,6 +5,7 @@
  * label the first time, and pins it (a failed pin is a warning, not a failure). JD_PIPELINE_DRY=1
  * prints the body and writes nothing.
  */
+import { type Artifact, type KnownRun, liveRelease } from '@jobdeputy/pipeline-model';
 import {
   type Commit,
   MARKER,
@@ -77,48 +78,16 @@ async function withJobs(list: Run[], shown: (run: Run) => boolean): Promise<void
   );
 }
 
-interface Artifact {
-  expired: boolean;
-  created_at: string;
-  workflow_run: {
-    id: number;
-    head_branch: string;
-    head_sha: string;
-    repository_id: number;
-    head_repository_id: number;
-  };
-}
-
 /** The newest good build of a stage among our own release runs (as last-good-release.sh). */
 async function current(
   stage: 'dev' | 'prod',
-  known: Map<number, { run: Run; workflow: string }>,
+  known: Map<number, KnownRun>,
   devRuns: Run[],
 ): Promise<Release | undefined> {
   const data = await gh<{ artifacts: Artifact[] }>(
     `/repos/${repo}/actions/artifacts?name=released-${stage}&per_page=50`,
   );
-  const newest = data.artifacts
-    .filter((a) => !a.expired && a.workflow_run.head_branch === 'main')
-    .filter((a) => a.workflow_run.head_repository_id === a.workflow_run.repository_id)
-    .filter((a) => known.has(a.workflow_run.id))
-    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  if (!newest) return undefined;
-  const { run, workflow } = known.get(newest.workflow_run.id) as { run: Run; workflow: string };
-  // A rollback's commit is main's tip, not the build it redeployed: say "see the run".
-  const sha =
-    workflow === 'Deploy dev'
-      ? run.head_sha
-      : workflow === 'Release prod'
-        ? releasedSha(run, devRuns)
-        : undefined;
-  return {
-    runUrl: run.html_url,
-    runNumber: run.run_number,
-    workflow,
-    ...(sha ? { sha } : {}),
-    at: newest.created_at,
-  };
+  return liveRelease(data.artifacts, known, devRuns);
 }
 
 const [commitsJson, devRuns, prodRuns, rollbacks] = await Promise.all([
@@ -161,6 +130,11 @@ const input: PipelineInput = {
   rollbacks,
   current: { ...(dev ? { dev } : {}), ...(prod ? { prod } : {}) },
   now: new Date().toISOString(),
+  // From the workflow (repository variables): unset when run by hand, then read from the runs.
+  ...(process.env.JD_PROD_SET_UP ? { prodSetUp: process.env.JD_PROD_SET_UP === 'true' } : {}),
+  ...(/^\d{1,3}$/.test(process.env.JD_SOAK_MINUTES ?? '')
+    ? { soakMinutes: Number(process.env.JD_SOAK_MINUTES) }
+    : {}),
 };
 const body = render(input);
 // JD_PIPELINE_DRY=1: print the body, write nothing (to try it locally).
