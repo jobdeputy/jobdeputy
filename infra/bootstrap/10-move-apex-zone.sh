@@ -75,8 +75,9 @@ fi
 ns=$(aws route53 get-hosted-zone --profile "$prod" --id "$new" \
   --query 'DelegationSet.NameServers' --output json)
 first=$(jq -r '.[0]' <<< "$ns")
-mx_old=$(jq -r --arg n "$domain." '.[] | select(.Name == $n and .Type == "MX") | .ResourceRecords[].Value' <<< "$want" | sort)
-mx_new=$(dig +short MX "$domain" "@$first" | sort)
+# dig ends names with a dot; Route 53's values may not.
+mx_old=$(jq -r --arg n "$domain." '.[] | select(.Name == $n and .Type == "MX") | .ResourceRecords[].Value' <<< "$want" | sed 's/\.$//' | sort)
+mx_new=$(dig +short MX "$domain" "@$first" | sed 's/\.$//' | sort)
 if [ "$mx_old" != "$mx_new" ]; then
   echo "$first answers MX \"$mx_new\", not \"$mx_old\". Wait a minute and re-run." >&2
   exit 1
