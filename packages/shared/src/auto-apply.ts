@@ -7,6 +7,8 @@
  */
 import { z } from 'zod';
 import { AGENT_PLATFORMS, isAgentPlatform } from './grants.js';
+import { MATCH_THRESHOLD } from './match-score.js';
+import { questionKey } from './questions.js';
 
 /** Clean applications in a row that unlock auto-apply. */
 export const AUTO_APPLY_STREAK = 10;
@@ -54,8 +56,20 @@ export const AUTO_APPLY_RESET_REASONS = [
 ] as const;
 export type AutoApplyResetReason = (typeof AUTO_APPLY_RESET_REASONS)[number];
 
-/** Why auto-apply paused (#249 adds the failures an assistant reports and late reservations). */
-export const AUTO_APPLY_PAUSE_REASONS = ['scopes_cut', 'agent_failure', 'auto_undone'] as const;
+/**
+ * Why auto-apply paused: a scope cut, a failure the assistant reported (#249,
+ * report_auto_apply_failure), an automatic application undone, and (#249) a reservation not
+ * recorded within its hour, a record after it, or an autoApplyId used for another job, packet or
+ * assistant.
+ */
+export const AUTO_APPLY_PAUSE_REASONS = [
+  'scopes_cut',
+  'agent_failure',
+  'auto_undone',
+  'reservation_expired',
+  'late_record',
+  'auto_mismatch',
+] as const;
 export type AutoApplyPauseReason = (typeof AUTO_APPLY_PAUSE_REASONS)[number];
 
 /** One clean application in the streak, as kept (what turning on lists). */
@@ -166,6 +180,182 @@ export function unlockSet(streak: readonly StreakEntry[]): StreakEntry[] | undef
   return [first, ...newest];
 }
 
+/**
+ * #249 (0028): the person's rules for automatic applications, on the grant's setting. The score
+ * may only go up from 85 and the day's cap only down from 5; an empty list allows any.
+ */
+export const AUTO_APPLY_MIN_SCORE = 85;
+export const AUTO_APPLY_DAILY_CAP = 5;
+export const AUTO_APPLY_LIST_MAX = 20;
+/** A reservation not recorded within this long frees its slot and pauses auto-apply. */
+export const AUTO_APPLY_RESERVATION_SECONDS = 60 * 60;
+
+export interface AutoApplyRules {
+  minScore: number;
+  dailyCap: number;
+  roles: string[];
+  companies: string[];
+  locations: string[];
+}
+
+export const DEFAULT_AUTO_APPLY_RULES: AutoApplyRules = {
+  minScore: AUTO_APPLY_MIN_SCORE,
+  dailyCap: AUTO_APPLY_DAILY_CAP,
+  roles: [],
+  companies: [],
+  locations: [],
+};
+
+const ruleEntry = z.string().trim().min(1).max(100);
+const ruleList = z
+  .array(ruleEntry)
+  .max(AUTO_APPLY_LIST_MAX)
+  .transform((list) => [...new Map(list.map((e) => [e.toLowerCase(), e])).values()]);
+
+export const autoApplyRules = z.strictObject({
+  minScore: z.number().int().min(AUTO_APPLY_MIN_SCORE).max(100),
+  dailyCap: z.number().int().min(1).max(AUTO_APPLY_DAILY_CAP),
+  roles: ruleList,
+  companies: ruleList,
+  locations: ruleList,
+});
+
+/** `PUT /me/grants/{platform}/auto-apply/rules`: the rules, for the grant at the version seen. */
+export const setAutoApplyRulesInput = z.strictObject({
+  grantId: z.string().min(1).max(64),
+  version: z.number().int().min(1),
+  rules: autoApplyRules,
+});
+
+/** The rules in force: the stored ones, never below the floor or above the cap whatever is kept. */
+export function rulesOf(setting: { rules?: Partial<AutoApplyRules> } | undefined): AutoApplyRules {
+  const r = setting?.rules ?? {};
+  return {
+    minScore: Math.min(100, Math.max(AUTO_APPLY_MIN_SCORE, r.minScore ?? AUTO_APPLY_MIN_SCORE)),
+    dailyCap: Math.max(1, Math.min(AUTO_APPLY_DAILY_CAP, r.dailyCap ?? AUTO_APPLY_DAILY_CAP)),
+    roles: r.roles ?? [],
+    companies: r.companies ?? [],
+    locations: r.locations ?? [],
+  };
+}
+
+/**
+ * #249 (0028): job sites JobDeputy has checked allow automated submits, by host (a subdomain of
+ * one counts). Starts empty: every automatic packet is refused with `site_not_supported` until a
+ * site is checked and added here, one at a time.
+ */
+export const AUTO_SUBMIT_SITES: readonly string[] = [];
+
+/** Whether the apply link is on a site in `sites` (its host or a subdomain of it). */
+export function autoSubmitSite(url: string | undefined, sites: readonly string[]): boolean {
+  if (!url) return false;
+  let host: string;
+  try {
+    const parsed = new URL(url);
+    if (parsed.protocol !== 'https:') return false;
+    host = parsed.hostname.toLowerCase();
+  } catch {
+    return false;
+  }
+  return sites.some((site) => host === site || host.endsWith(`.${site}`));
+}
+
+/** Why an automatic packet was refused (`confirm_required`): every check that failed. */
+export const AUTO_APPLY_REFUSALS = [
+  /** Auto-apply isn't on for this assistant (locked, available, paused, or not eligible). */
+  'not_on',
+  /** The grant lacks applications:write, documents:read or profile:read. */
+  'scopes_missing',
+  /** No rating of the assistant's own, or below the person's minimum. */
+  'score_low',
+  /** No ATS match yet, or below 80%. */
+  'ats_low',
+  'role_not_allowed',
+  'company_not_allowed',
+  'location_not_allowed',
+  /** A question the assistant listed has no saved answer. */
+  'question_unanswered',
+  /** The apply link isn't on a site that allows automated submits. */
+  'site_not_supported',
+  /** No tailored résumé that is ready and that the person marked approved. */
+  'resume_not_approved',
+  /** 0013's company cooldown. */
+  'cooling_down',
+  /** The day's automatic applications are used up. */
+  'daily_cap',
+] as const;
+export type AutoApplyRefusal = (typeof AUTO_APPLY_REFUSALS)[number];
+
+/** The scopes an automatic packet needs (0028). */
+export const AUTO_APPLY_SCOPES = ['applications:write', 'documents:read', 'profile:read'] as const;
+
+const has = (text: string, part: string) => text.toLowerCase().includes(part.toLowerCase());
+
+/**
+ * #249 (0028): every check an automatic packet must pass, as pure rules: the reasons that failed
+ * (none: it may go). The day's cap is checked here against the count read and again, atomically,
+ * by the reservation's own condition.
+ */
+export function autoApplyRefusals(input: {
+  state: AutoApplyState;
+  scopes: ReadonlySet<string>;
+  rules: AutoApplyRules;
+  job: {
+    title: string;
+    companyKey: string;
+    companyName?: string;
+    locations: { text: string }[];
+    applyUrl?: string;
+    jobUrl: string;
+    agentScore?: number;
+    atsScore?: number | null;
+  };
+  /** The questions the assistant says the form asks; the person's saved questions. */
+  questions: readonly string[];
+  saved: readonly string[];
+  sites: readonly string[];
+  resume: { ready: boolean; approved: boolean } | undefined;
+  coolingDown: boolean;
+  usedToday: number;
+}): AutoApplyRefusal[] {
+  const { rules, job } = input;
+  const out: AutoApplyRefusal[] = [];
+  if (input.state !== 'on') out.push('not_on');
+  if (AUTO_APPLY_SCOPES.some((s) => !input.scopes.has(s))) out.push('scopes_missing');
+  if (job.agentScore === undefined || job.agentScore < rules.minScore) out.push('score_low');
+  if (job.atsScore === undefined || job.atsScore === null || job.atsScore < MATCH_THRESHOLD) {
+    out.push('ats_low');
+  }
+  if (rules.roles.length && !rules.roles.some((r) => has(job.title, r))) {
+    out.push('role_not_allowed');
+  }
+  if (
+    rules.companies.length &&
+    !rules.companies.some(
+      (c) =>
+        c.toLowerCase() === job.companyKey.toLowerCase() ||
+        c.toLowerCase() === (job.companyName ?? '').toLowerCase(),
+    )
+  ) {
+    out.push('company_not_allowed');
+  }
+  if (
+    rules.locations.length &&
+    !rules.locations.some((l) => job.locations.some((loc) => has(loc.text, l)))
+  ) {
+    out.push('location_not_allowed');
+  }
+  const savedKeys = new Set(input.saved.map(questionKey).filter(Boolean));
+  if (input.questions.some((q) => !savedKeys.has(questionKey(q)))) {
+    out.push('question_unanswered');
+  }
+  if (!autoSubmitSite(job.applyUrl ?? job.jobUrl, input.sites)) out.push('site_not_supported');
+  if (!input.resume?.ready || !input.resume.approved) out.push('resume_not_approved');
+  if (input.coolingDown) out.push('cooling_down');
+  if (input.usedToday >= rules.dailyCap) out.push('daily_cap');
+  return out;
+}
+
 /** The person's setting on the grant (`autoApply`), written by the web routes only. */
 export interface AutoApplySetting {
   /** `off`: never turned on, or turned off by the person. */
@@ -177,6 +367,8 @@ export interface AutoApplySetting {
   cleanStreak?: StreakEntry[];
   pausedAt?: string;
   pausedReason?: AutoApplyPauseReason;
+  /** #249: the person's rules for automatic applications (defaults when absent). */
+  rules?: AutoApplyRules;
   changedAt: string;
 }
 
@@ -222,6 +414,11 @@ export function autoApplyStatus(input: {
   setting?: AutoApplySetting;
   progress?: AutoApplyProgress;
   personReset?: PersonReset;
+  /**
+   * #249: when the oldest reservation still `reserved` ran out (its hour), if one did: it reads
+   * as paused at once, before the next agent call marks it.
+   */
+  expiredAt?: string;
 }): AutoApplyStatus {
   const eligible = autoApplyEligible(input.platform);
   if (!eligible || !input.active) return { state: 'locked', eligible, streak: [] };
@@ -248,6 +445,15 @@ export function autoApplyStatus(input: {
         state: 'paused',
         enabledAt,
         ...(setting.pausedReason ? { pausedReason: setting.pausedReason } : {}),
+      };
+    }
+    if (input.expiredAt && input.expiredAt > enabledAt) {
+      return {
+        ...base,
+        ...listed,
+        state: 'paused',
+        enabledAt,
+        pausedReason: 'reservation_expired',
       };
     }
     if (progress?.pausedAt && progress.pausedAt > enabledAt) {
@@ -288,9 +494,11 @@ export interface AutoApplyView {
   /** The newest reset, when the streak was reset (its reason said). */
   resetReason?: AutoApplyResetReason;
   enabledAt?: string;
+  /** #249: the person's rules for automatic applications (the defaults when none saved). */
+  rules: AutoApplyRules;
 }
 
-export function autoApplyView(status: AutoApplyStatus): AutoApplyView {
+export function autoApplyView(status: AutoApplyStatus, rules?: AutoApplyRules): AutoApplyView {
   return {
     state: status.state,
     eligible: status.eligible,
@@ -306,6 +514,7 @@ export function autoApplyView(status: AutoApplyStatus): AutoApplyView {
     ...(status.pausedReason ? { pausedReason: status.pausedReason } : {}),
     ...(status.reset && status.state === 'locked' ? { resetReason: status.reset.reason } : {}),
     ...(status.enabledAt ? { enabledAt: status.enabledAt } : {}),
+    rules: rules ?? DEFAULT_AUTO_APPLY_RULES,
   };
 }
 
@@ -322,4 +531,6 @@ export const AUTO_APPLY_ERRORS = {
   locked: 'auto-apply-locked',
   /** Turning on needs a recent real sign-in (`REAUTH_WINDOW_SECONDS`). */
   reauth: 'reauthentication-required',
+  /** #249: an approval mark on something that isn't a ready tailored résumé. */
+  notApprovable: 'not-approvable',
 } as const;

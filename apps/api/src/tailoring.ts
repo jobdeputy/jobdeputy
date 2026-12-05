@@ -39,11 +39,13 @@ import {
   TAILORING_EDITS_PER_MONTH,
   TAILORING_ERRORS,
   TAILORING_STALE_MS,
+  tailoringApprovalInput,
   tailoringId,
   tailoringKeys,
   tailoringsQuery,
   validationProblem,
 } from '@jobdeputy/shared';
+import { AUTO_APPLY_ERRORS } from '@jobdeputy/shared/auto-apply';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { refuseWritesWhileDeleting } from './account-guard.js';
@@ -74,7 +76,7 @@ export const TAILORING_JOBS = 3;
 export interface TailoringDeps {
   runs: Pick<
     TailoringRepository,
-    'request' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed' | 'useDraft'
+    'request' | 'list' | 'listLetters' | 'get' | 'platformRunsUsed' | 'useDraft' | 'setApproval'
   >;
   /** #160: answer-drafting runs. */
   answers: Pick<AnswerDraftsRepository, 'request'>;
@@ -101,6 +103,46 @@ export interface TailoringDeps {
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
 
 /** A version as the app sees it: no storage keys. A run past its time shows as stopped. */
+/**
+ * #249 (0028): the person marks one of their ready tailored résumés approved for automatic
+ * applications, or takes the mark back (web only). An assistant's draft they haven't chosen, a
+ * version not ready, or a cover letter can't be: 409.
+ */
+async function approve(
+  userId: string,
+  documentId: string,
+  approved: boolean,
+  deps: TailoringDeps,
+  requestId: string,
+): Promise<HttpResponse> {
+  const v = await deps.runs.get(userId, documentId);
+  if (v?.kind !== 'resume') return problem(404, 'Not found', { requestId });
+  const name = v.companyName ?? v.companyKey;
+  const done = await deps.runs.setApproval(
+    userId,
+    documentId,
+    approved,
+    deps.audit(
+      approved ? 'tailoring.approved' : 'tailoring.unapproved',
+      { type: 'document', id: documentId },
+      approved
+        ? `Résumé for ${name} approved for automatic applications`
+        : `Résumé for ${name} no longer approved for automatic applications`,
+      { approved },
+    ),
+  );
+  if (!done) {
+    return problem(409, 'Not approvable', {
+      detail: 'Only a ready tailored résumé of yours can be approved.',
+      code: AUTO_APPLY_ERRORS.notApprovable,
+      requestId,
+    });
+  }
+  const saved = await deps.runs.get(userId, documentId);
+  if (!saved) return problem(404, 'Not found', { requestId });
+  return json(200, tailoringView(saved, deps.now()));
+}
+
 export function tailoringView(v: GeneratedDocument, now: Date) {
   const stale =
     (v.status === 'queued' || v.status === 'processing') && isTailoringStale(v.createdAt, now);
@@ -129,6 +171,8 @@ export function tailoringView(v: GeneratedDocument, now: Date) {
     ...(v.tailoring.agent ? { draftedBy: v.tailoring.agent.platform } : {}),
     // #287: the person chose it in the app: theirs now (in the app's list, the jobs' résumé).
     ...(v.tailoring.agent?.usedAt ? { usedAt: v.tailoring.agent.usedAt } : {}),
+    // #249: the person approved it for automatic applications.
+    ...(v.approvedAt ? { approvedAt: v.approvedAt } : {}),
     createdAt: v.createdAt,
     ...(v.tailoring.finishedAt ? { finishedAt: v.tailoring.finishedAt } : {}),
   };
@@ -376,6 +420,15 @@ export async function route(event: Event, base: TailoringDeps): Promise<HttpResp
       const body = parseJsonBody(event.body, event.isBase64Encoded);
       if (body === undefined) return problem(400, 'Body must be valid JSON', { requestId });
       return edit(userId, id.data, body, deps, requestId);
+    }
+    case 'PUT /me/tailorings/{documentId}/approval': {
+      const id = tailoringId.safeParse(event.pathParameters?.documentId);
+      if (!id.success) return validationProblem(id.error, requestId);
+      const body = tailoringApprovalInput.safeParse(
+        parseJsonBody(event.body, event.isBase64Encoded),
+      );
+      if (!body.success) return validationProblem(body.error, requestId);
+      return approve(userId, id.data, body.data.approved, deps, requestId);
     }
     case 'GET /me/tailorings/{documentId}': {
       const id = tailoringId.safeParse(event.pathParameters?.documentId);

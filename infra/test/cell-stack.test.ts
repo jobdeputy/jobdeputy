@@ -924,6 +924,7 @@ describe('HTTP API (T04)', () => {
       'PATCH /me/grants/{platform}',
       'POST /me/grants',
       'PUT /me/grants/{platform}/auto-apply',
+      'PUT /me/grants/{platform}/auto-apply/rules',
     ]);
     for (const r of routes) expect(r.Properties.AuthorizationScopes).toEqual([WEB_SCOPE]);
 
@@ -1052,12 +1053,14 @@ describe('HTTP API (T04)', () => {
       'PUT /me/documents/{documentId}',
       'PUT /me/documents/{documentId}/structured',
       'PUT /me/grants/{platform}/auto-apply',
+      'PUT /me/grants/{platform}/auto-apply/rules',
       'PUT /me/jobs/{jobId}/sent',
       'PUT /me/jobs/{jobId}/stage',
       'PUT /me/preferences/search',
       'PUT /me/profile',
       'PUT /me/questions',
       'PUT /me/roles/{roleId}',
+      'PUT /me/tailorings/{documentId}/approval',
       'PUT /me/voluntary',
     ]);
     for (const route of Object.values(routes)) {

@@ -1,14 +1,23 @@
 import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
-import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  GetCommand,
+  PutCommand,
+  QueryCommand,
+  TransactWriteCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
 import type { StreakEntry } from '@jobdeputy/shared/auto-apply';
 import { describe, expect, it, vi } from 'vitest';
 import {
   AUTO_APPLY_RESET_SK,
   AutoApplyChangedError,
   AutoApplyRepository,
+  type AutoApplyReservation,
   addClean,
   autoApplySk,
+  autoDaySk,
   removeFromStreak,
+  reservationSk,
   resetProgress,
 } from '../src/index.js';
 
@@ -177,5 +186,128 @@ describe('auto-apply progress (#248, usage items)', () => {
       'attribute_not_exists(#userId)',
       'attribute_not_exists(#userId)',
     ]);
+  });
+
+  describe('reservations (#249)', () => {
+    const reservation = (over: Partial<AutoApplyReservation> = {}): AutoApplyReservation => ({
+      userId: USER,
+      sk: reservationSk('G1', 'A1'),
+      type: 'auto_apply_reservation',
+      autoApplyId: 'A1',
+      grantId: 'G1',
+      platform: 'claude',
+      jobId: 'J1',
+      packetId: 'P1',
+      reservedAt: '2026-12-04T08:30:00.000Z',
+      expiresAt: '2026-12-04T09:30:00.000Z',
+      state: 'reserved',
+      ttl: 1,
+      ...over,
+    });
+
+    /** A repo whose Query answers `listed`, recording transactions. */
+    function withReservations(
+      listed: AutoApplyReservation[],
+      onTransact: (cmd: TransactWriteCommand) => unknown = () => ({}),
+    ) {
+      return setup({}, (cmd) => {
+        if (cmd instanceof QueryCommand) {
+          expect(cmd.input.ConsistentRead).toBe(true);
+          expect(cmd.input.ExpressionAttributeValues?.[':prefix']).toBe('GRANT#G1#AUTO#RES#');
+          return { Items: listed };
+        }
+        if (cmd instanceof TransactWriteCommand) return onTransact(cmd);
+        return {};
+      });
+    }
+
+    it('a reservation and its slot: a new item for 1 hour, and the day count within the cap', () => {
+      const { repo } = setup();
+      const { items, reservation: r } = repo.reserveItems({
+        userId: USER,
+        grant: GRANT,
+        autoApplyId: 'A1',
+        jobId: 'J1',
+        packetId: 'P1',
+        dailyCap: 3,
+        at: NOW,
+      });
+      expect(r).toMatchObject({
+        sk: 'GRANT#G1#AUTO#RES#A1',
+        state: 'reserved',
+        reservedAt: NOW.toISOString(),
+        expiresAt: '2026-12-04T11:00:00.000Z',
+      });
+      expect(items[0].Put?.ConditionExpression).toBe('attribute_not_exists(userId)');
+      const count = items[1].Update;
+      expect(count?.Key).toEqual({ userId: USER, sk: autoDaySk('G1', '2026-12-04') });
+      expect(count?.ExpressionAttributeValues?.[':room']).toBe(2);
+      expect(count?.ExpressionAttributeValues?.[':n']).toBe(1);
+      namesComplete(count ?? {});
+    });
+
+    it('a record commits one still reserved or one that ran out, never one used or failed', () => {
+      const { repo } = setup();
+      const item = repo.commitItem(USER, 'G1', 'A1', NOW).Update;
+      expect(item?.Key).toEqual({ userId: USER, sk: 'GRANT#G1#AUTO#RES#A1' });
+      expect(item?.ConditionExpression).toBe('#type = :type AND #state IN (:reserved, :expired)');
+      namesComplete(item ?? {});
+    });
+
+    it('lists reservations, and one past its hour still reserved reads as expired', async () => {
+      const { repo } = withReservations([
+        reservation(),
+        reservation({ autoApplyId: 'A2', expiresAt: '2026-12-04T10:30:00.000Z' }),
+        reservation({ autoApplyId: 'A3', state: 'committed' }),
+      ]);
+      const read = await repo.read(USER, 'G1', { reservations: true });
+      expect(read.expiredAt).toBe('2026-12-04T09:30:00.000Z');
+      // Without asking for them: no Query at all.
+      const plain = setup();
+      await plain.repo.read(USER, 'G1');
+      expect(plain.send.mock.calls.some(([c]) => c instanceof QueryCommand)).toBe(false);
+    });
+
+    it('releasing gives the slot back on the same day, never below 0; a no longer reserved one changes nothing', async () => {
+      const sent: TransactWriteCommand[] = [];
+      const { repo } = withReservations([], (cmd) => {
+        sent.push(cmd);
+        return {};
+      });
+      expect(await repo.release(reservation(), 'failed')).toBe(true);
+      const [mark, count] = sent[0]?.input.TransactItems ?? [];
+      expect(mark?.Update?.ConditionExpression).toBe('#state = :reserved');
+      expect(mark?.Update?.ExpressionAttributeValues?.[':to']).toBe('failed');
+      expect(count?.Update?.ExpressionAttributeValues?.[':n']).toBe(-1);
+      expect(count?.Update?.ConditionExpression).toContain('#reserved > :zero');
+      namesComplete(count?.Update ?? {});
+      // Reserved yesterday: today's count is not touched.
+      await repo.release(reservation({ reservedAt: '2026-12-03T23:30:00.000Z' }), 'expired');
+      expect(sent[1]?.input.TransactItems).toHaveLength(1);
+
+      const gone = withReservations([], () => {
+        throw Object.assign(new Error('x'), {
+          name: 'TransactionCanceledException',
+          CancellationReasons: [{ Code: 'ConditionalCheckFailed' }],
+        });
+      });
+      expect(await gone.repo.release(reservation(), 'failed')).toBe(false);
+    });
+
+    it('the sweep marks reservations past their hour and pauses, unless turned on since', async () => {
+      const listed = [
+        reservation(),
+        reservation({ autoApplyId: 'A2', expiresAt: '2026-12-04T10:30:00.000Z' }),
+      ];
+      const sweep = withReservations(listed);
+      expect(await sweep.repo.sweepExpired(USER, GRANT, '2026-12-04T09:00:00.000Z')).toBe(1);
+      const paused = sweep.writes().find((c) => c instanceof PutCommand);
+      expect(paused?.input.Item).toMatchObject({ pausedReason: 'reservation_expired' });
+
+      // Turned on again after it ran out: marked (its slot freed), but no pause.
+      const since = withReservations(listed);
+      expect(await since.repo.sweepExpired(USER, GRANT, '2026-12-04T09:45:00.000Z')).toBe(1);
+      expect(since.writes().some((c) => c instanceof PutCommand)).toBe(false);
+    });
   });
 });

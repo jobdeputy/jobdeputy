@@ -78,6 +78,11 @@ function deps(over: Partial<McpDeps> = {}) {
     })),
     readPacket: vi.fn(async () => undefined),
     answerVersions: vi.fn(async () => ({ questionsVersion: 6, applicantVersion: 3 })),
+    autoApply: {
+      reservation: vi.fn(async () => undefined),
+      release: vi.fn(async () => true),
+      pause: vi.fn(async () => undefined),
+    },
     saveAnswers: vi.fn(async () =>
       ok({ version: 2, entries: [], skipped: [], full: [], invalid: [] }),
     ),
@@ -177,6 +182,7 @@ describe('the MCP server (#122)', () => {
       'list_resumes',
       'list_tailorings',
       'record_application',
+      'report_auto_apply_failure',
       'save_answers',
       'save_drafts',
       'save_letter_draft',
@@ -211,6 +217,7 @@ describe('the MCP server (#122)', () => {
       'application_packet',
       'find_jobs',
       'record_application',
+      'report_auto_apply_failure',
       'save_answers',
       'save_drafts',
       'save_letter_draft',
@@ -1459,6 +1466,153 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     });
   });
 
+  describe('automatic applications (#249, decision 0028)', () => {
+    const PACKET = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2P';
+    const AUTO = '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2A';
+    const issued = {
+      userId: 'user-1',
+      sk: `PACKET#${PACKET}`,
+      type: 'agent_packet' as const,
+      packetId: PACKET,
+      jobId: JOB,
+      grantId: 'G1',
+      platform: 'claude',
+      issuedAt: '2026-12-03T09:00:00.000Z',
+      ttl: 1,
+    };
+    const reservation = (over: Record<string, unknown> = {}) =>
+      ({
+        userId: 'user-1',
+        sk: `GRANT#G1#AUTO#RES#${AUTO}`,
+        type: 'auto_apply_reservation',
+        autoApplyId: AUTO,
+        grantId: 'G1',
+        platform: 'claude',
+        jobId: JOB,
+        packetId: PACKET,
+        reservedAt: new Date(0).toISOString(),
+        // The test clock is at 1 second: in time.
+        expiresAt: new Date(3_600_000).toISOString(),
+        state: 'reserved',
+        ttl: 1,
+        ...over,
+      }) as never;
+    const setup = () => {
+      const d = gated(allowed).d;
+      d.jobs = vi.fn(async () => ok({ jobId: JOB, status: 'new' }));
+      d.readPacket = vi.fn(async () => issued);
+      return d;
+    };
+    const record = (d: McpDeps, args: Record<string, unknown>) =>
+      rpc(d, 'tools/call', { name: 'record_application', arguments: args });
+
+    it('records an automatic application with its reservation, as auto', async () => {
+      const d = setup();
+      vi.mocked(d.autoApply?.reservation as never as () => unknown).mockResolvedValueOnce(
+        reservation(),
+      );
+      vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
+      const { body } = await record(d, { jobId: JOB, packetId: PACKET, autoApplyId: AUTO });
+      expect(body.result.isError).toBeUndefined();
+      expect(d.autoApply?.reservation).toHaveBeenCalledWith('user-1', 'G1', AUTO);
+      expect(vi.mocked(d.setStage).mock.calls[0]?.[5]).toMatchObject({
+        confirmedBy: 'auto',
+        autoApplyId: AUTO,
+      });
+      expect(d.autoApply?.pause).not.toHaveBeenCalled();
+    });
+
+    it('a late record is still recorded, then auto-apply pauses', async () => {
+      const d = setup();
+      vi.mocked(d.autoApply?.reservation as never as () => unknown).mockResolvedValueOnce(
+        reservation({ state: 'expired' }),
+      );
+      vi.mocked(d.setStage).mockResolvedValueOnce(ok({ jobId: JOB, status: 'applied' }));
+      const { body } = await record(d, { jobId: JOB, packetId: PACKET, autoApplyId: AUTO });
+      expect(body.result.isError).toBeUndefined();
+      expect(JSON.parse(body.result.content[0].text).autoApplyPaused).toMatch(/paused/);
+      expect(d.autoApply?.pause).toHaveBeenCalledWith(
+        expect.objectContaining({ grantId: 'G1' }),
+        'user-1',
+        'late_record',
+      );
+    });
+
+    it.each([
+      ['unknown', undefined],
+      ['another job’s', reservation({ jobId: 'b'.repeat(32) })],
+      ['another packet’s', reservation({ packetId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2X' })],
+      ['already used', reservation({ state: 'committed' })],
+      ['reported failed', reservation({ state: 'failed' })],
+    ])('an autoApplyId %s is refused, nothing recorded, and auto-apply pauses', async (_, r) => {
+      const d = setup();
+      vi.mocked(d.autoApply?.reservation as never as () => unknown).mockResolvedValueOnce(r);
+      const { body } = await record(d, { jobId: JOB, packetId: PACKET, autoApplyId: AUTO });
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text).code).toBe('auto-apply-mismatch');
+      expect(d.setStage).not.toHaveBeenCalled();
+      expect(d.autoApply?.pause).toHaveBeenCalledWith(expect.anything(), 'user-1', 'auto_mismatch');
+    });
+
+    it('an autoApplyId needs its packetId', async () => {
+      const d = setup();
+      const { body } = await record(d, { jobId: JOB, autoApplyId: AUTO });
+      expect(body.result.isError).toBe(true);
+      expect(JSON.parse(body.result.content[0].text).code).toBe('packet-needed');
+      expect(d.setStage).not.toHaveBeenCalled();
+    });
+
+    it('report_auto_apply_failure frees the slot and pauses; only an open one of yours', async () => {
+      const d = setup();
+      const store = d.autoApply as NonNullable<McpDeps['autoApply']>;
+      vi.mocked(store.reservation as never as () => unknown).mockResolvedValueOnce(reservation());
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'report_auto_apply_failure',
+        arguments: { autoApplyId: AUTO },
+      });
+      expect(body.result.isError).toBeUndefined();
+      expect(store.release).toHaveBeenCalledWith(
+        expect.objectContaining({ autoApplyId: AUTO }),
+        'failed',
+      );
+      expect(store.pause).toHaveBeenCalledWith(expect.anything(), 'user-1', 'agent_failure');
+
+      vi.mocked(store.reservation as never as () => unknown).mockResolvedValueOnce(
+        reservation({ state: 'committed' }),
+      );
+      const again = await rpc(d, 'tools/call', {
+        name: 'report_auto_apply_failure',
+        arguments: { autoApplyId: AUTO },
+      });
+      expect(again.body.result.isError).toBe(true);
+      expect(JSON.parse(again.body.result.content[0].text).code).toBe('auto-apply-not-open');
+      expect(store.release).toHaveBeenCalledTimes(1);
+    });
+
+    it('application_packet mode auto passes the grant and the questions; a refusal is confirm_required', async () => {
+      const d = setup();
+      d.applicationPacket = vi.fn(async () =>
+        problem(409, 'Ask the person', {
+          code: 'confirm_required',
+          reasons: ['site_not_supported'],
+          requestId: 'req-1',
+        }),
+      );
+      const { body } = await rpc(d, 'tools/call', {
+        name: 'application_packet',
+        arguments: { jobId: JOB, mode: 'auto', questions: ['Why us?'] },
+      });
+      expect(vi.mocked(d.applicationPacket).mock.calls[0]?.[5]).toEqual({
+        questions: ['Why us?'],
+        grant: allowed.grant,
+      });
+      expect(body.result.isError).toBe(true);
+      expect(body.result.structuredContent).toEqual({
+        error: { code: 'confirm_required', reasons: ['site_not_supported'] },
+      });
+    });
+  });
+
   describe('application_packet (#273)', () => {
     const scoped = (version: number, scopes: string[]) =>
       ({
@@ -2230,6 +2384,7 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
     save_skills: { skills: ['Go'] },
     application_packet: { jobId: JOB },
     record_application: { jobId: JOB },
+    report_auto_apply_failure: { autoApplyId: '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2A' },
   };
 
   it.each(Object.keys(MCP_TOOL_ACTIONS))(
@@ -2261,6 +2416,9 @@ describe('agent grants on every tool (#237, decision 0027)', () => {
         d.saveLetterDraft,
         d.readPacket,
         d.answerVersions,
+        d.autoApply?.reservation,
+        d.autoApply?.release,
+        d.autoApply?.pause,
       ]) {
         expect(dep).not.toHaveBeenCalled();
       }

@@ -75,7 +75,7 @@ export interface JobsDeps {
    * #248 (0028): auto-apply's progress (`usage` `GRANT#<grantId>#AUTO`), moved in a stage
    * change's own transaction: an assistant's record, or an undone apply.
    */
-  autoApply?: Pick<AutoApplyRepository, 'changeItem'>;
+  autoApply?: Pick<AutoApplyRepository, 'changeItem' | 'commitItem'>;
 }
 
 /** Arguments left out from the last one given (a call without them stays as it was). */

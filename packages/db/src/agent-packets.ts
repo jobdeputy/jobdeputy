@@ -1,6 +1,11 @@
-import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import {
+  type DynamoDBDocumentClient,
+  GetCommand,
+  type TransactWriteCommandInput,
+} from '@aws-sdk/lib-dynamodb';
 import { agentDayCount, agentDayLimitError } from './agent-day-count.js';
 import { type AuditWrite, auditPut } from './audit-repository.js';
+import { AutoApplyCapError } from './auto-apply-repository.js';
 import { cancelledAt } from './client.js';
 import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import type { AppliedPacket } from './job-repository.js';
@@ -60,7 +65,14 @@ export interface IssueAgentPacket {
   perDay: number;
   audit: AuditWrite;
   guard: GrantGuardItem;
+  /**
+   * #249: an automatic packet's reservation and its slot of the day's cap (`reserveItems`), in
+   * the same transaction; the slot's failed condition is AutoApplyCapError.
+   */
+  reserve?: [TransactItem, TransactItem];
 }
+
+type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
 /**
  * One transaction: the packet's record (only a new one), the grant's day count (`packets`), the
@@ -108,6 +120,7 @@ export async function issueAgentPacket(
         },
         agentDayCount(tables.usage, userId, input.grantId, 'packets', 1, input.perDay, at),
         auditPut(input.audit, userId, at),
+        ...(input.reserve ?? []),
       ],
       input.guard,
       (all) => transactWrite(client, { TransactItems: all }),
@@ -115,6 +128,7 @@ export async function issueAgentPacket(
   } catch (error) {
     // Only the count's condition is the limit; any other cancellation is rethrown as it is.
     if (cancelledAt(error, 1)) throw agentDayLimitError('packets', at);
+    if (input.reserve && cancelledAt(error, 4)) throw new AutoApplyCapError('auto-apply day cap');
     throw error;
   }
   return packet;
@@ -150,6 +164,8 @@ export function appliedPacketEvidence(
     recording: { grantId: string; platform: string };
     /** The `QUESTIONS` and `APPLICANT` versions when recorded. */
     answersNow?: { questionsVersion: number; applicantVersion: number };
+    /** #249: an automatic application, recorded with its reservation. */
+    autoApplyId?: string;
   },
 ): AppliedPacket {
   const now = options.answersNow;
@@ -175,7 +191,8 @@ export function appliedPacketEvidence(
     ...(packet.applicantVersion !== undefined && now
       ? { applicantVersionAtRecord: now.applicantVersion }
       : {}),
-    confirmedBy: 'person',
+    confirmedBy: options.autoApplyId ? 'auto' : 'person',
+    ...(options.autoApplyId ? { autoApplyId: options.autoApplyId } : {}),
     recordedAt: recordedAt.toISOString(),
     recordedGrantId: options.recording.grantId,
     recordedPlatform: options.recording.platform,

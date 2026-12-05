@@ -28,7 +28,9 @@ import {
   autoApplyEligible,
   autoApplyStatus,
   autoApplyView,
+  rulesOf,
   setAutoApplyInput,
+  setAutoApplyRulesInput,
 } from '@jobdeputy/shared/auto-apply';
 import {
   AGENT_PLATFORMS,
@@ -107,6 +109,7 @@ function autoApplyOf(grant: Grant, active: boolean, read: AutoApplyRead | undefi
     ...(grant.autoApply ? { setting: grant.autoApply } : {}),
     ...(read?.progress ? { progress: read.progress } : {}),
     ...(read?.personReset ? { personReset: read.personReset } : {}),
+    ...(read?.expiredAt ? { expiredAt: read.expiredAt } : {}),
   });
 }
 
@@ -137,7 +140,9 @@ export function grantView(grant: Grant, now: Date, read?: AutoApplyRead): GrantV
     lastUsedOn: grant.lastUsedOn,
     ...(expiresOn ? { expiresOn } : {}),
     ...(grant.revokedAt ? { revokedAt: grant.revokedAt } : {}),
-    ...(status === 'active' ? { autoApply: autoApplyView(autoApplyOf(grant, true, read)) } : {}),
+    ...(status === 'active'
+      ? { autoApply: autoApplyView(autoApplyOf(grant, true, read), rulesOf(grant.autoApply)) }
+      : {}),
   };
 }
 
@@ -148,7 +153,7 @@ async function progressOf(
   now: Date,
 ): Promise<AutoApplyRead | undefined> {
   if (grantState(grant, now) !== 'active' || !autoApplyEligible(grant.platform)) return undefined;
-  return deps.autoApply.read(grant.userId, grant.grantId);
+  return deps.autoApply.read(grant.userId, grant.grantId, { reservations: true });
 }
 
 type Event = APIGatewayProxyEventV2WithJWTAuthorizer;
@@ -305,6 +310,10 @@ export async function route(event: Event, deps: GrantsDeps): Promise<HttpRespons
     return setAutoApply(event, deps, userId, platform, caller.authTime);
   }
 
+  if (key === 'PUT /me/grants/{platform}/auto-apply/rules') {
+    return setAutoApplyRules(event, deps, userId, platform, caller.authTime);
+  }
+
   return problem(404, 'Not found', { requestId });
 }
 
@@ -338,7 +347,7 @@ async function setAutoApply(
   if (grant.grantId !== body.data.grantId || grant.version !== body.data.version) {
     return changedMeanwhile(requestId);
   }
-  const read = await deps.autoApply.read(userId, grant.grantId);
+  const read = await deps.autoApply.read(userId, grant.grantId, { reservations: true });
   const status = autoApplyOf(grant, true, read);
   const changedAt = now.toISOString();
   let setting: AutoApplySetting;
@@ -373,6 +382,8 @@ async function setAutoApply(
       enabledAt: changedAt,
       unlockedAt: grant.autoApply?.unlockedAt ?? changedAt,
       cleanStreak: status.unlock,
+      // #249: the person's rules stay through off and on.
+      ...(grant.autoApply?.rules ? { rules: grant.autoApply.rules } : {}),
       changedAt,
     };
   }
@@ -403,6 +414,81 @@ async function setAutoApply(
     if (error instanceof GrantChangedError || error instanceof AutoApplyMovedError) {
       return changedMeanwhile(requestId);
     }
+    throw error;
+  }
+  const saved = await deps.repo.get(userId, platform, { consistent: true });
+  if (!saved) return notFound(requestId);
+  return json(200, grantView(saved, deps.now(), await progressOf(deps, saved, deps.now())));
+}
+
+/**
+ * #249 (decision 0028): the person's rules for one assistant's automatic applications (score at
+ * least 85, at most 5 a day, the allowed roles, companies and locations), web only, at the grant
+ * and version they saw. A recent real sign-in, as turning it on needs. Whatever the state: the
+ * rules apply whenever it is on.
+ */
+async function setAutoApplyRules(
+  event: Event,
+  deps: GrantsDeps,
+  userId: string,
+  platform: AgentPlatform,
+  authTime: number | undefined,
+): Promise<HttpResponse> {
+  const requestId = event.requestContext.requestId;
+  const body = setAutoApplyRulesInput.safeParse(parseJsonBody(event.body, event.isBase64Encoded));
+  if (!body.success) return validationProblem(body.error, requestId);
+  const name = AGENT_PLATFORMS[platform].name;
+  if (!autoApplyEligible(platform)) {
+    return problem(409, 'Not for this assistant', {
+      detail: `${name} can’t apply for you: it signs in on this computer, or is shared by many apps.`,
+      code: GRANT_ERRORS.autoApplyUnavailable,
+      requestId,
+    });
+  }
+  const now = deps.now();
+  const grant = await deps.repo.get(userId, platform, { consistent: true });
+  if (!grant || grantState(grant, now) !== 'active') return notFound(requestId);
+  if (grant.grantId !== body.data.grantId || grant.version !== body.data.version) {
+    return changedMeanwhile(requestId);
+  }
+  const signedInSecondsAgo =
+    authTime === undefined ? Number.POSITIVE_INFINITY : now.getTime() / 1000 - authTime;
+  if (signedInSecondsAgo > REAUTH_WINDOW_SECONDS) {
+    return problem(403, 'Sign in again', {
+      detail: 'For your security, sign in again to change what an assistant may apply to.',
+      code: AUTO_APPLY_ERRORS.reauth,
+      requestId,
+    });
+  }
+  const changedAt = now.toISOString();
+  const setting: AutoApplySetting = {
+    ...(grant.autoApply ?? { state: 'off' }),
+    rules: body.data.rules,
+    changedAt,
+  };
+  try {
+    await deps.repo.setAutoApply(
+      userId,
+      platform,
+      { grantId: grant.grantId, expectedVersion: grant.version, setting },
+      deps.audit(
+        'grant.auto_apply_changed',
+        { type: 'grant', id: platform },
+        `Changed what ${name} may apply to automatically`,
+        {
+          platform,
+          grantId: grant.grantId,
+          state: setting.state,
+          minScore: body.data.rules.minScore,
+          dailyCap: body.data.rules.dailyCap,
+          roles: body.data.rules.roles.length,
+          companies: body.data.rules.companies.length,
+          locations: body.data.rules.locations.length,
+        },
+      ),
+    );
+  } catch (error) {
+    if (error instanceof GrantChangedError) return changedMeanwhile(requestId);
     throw error;
   }
   const saved = await deps.repo.get(userId, platform, { consistent: true });

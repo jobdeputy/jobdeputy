@@ -3,9 +3,15 @@ import {
   type Applicant,
   type ApplicantRepository,
   type AuditWrite,
+  AutoApplyCapError,
+  type AutoApplyRepository,
   appliedVersions,
+  type CompanyApplicationsRepository,
+  type CooldownRule,
   type GeneratedDocument,
+  type Grant,
   type IssueAgentPacket,
+  type Job,
   type JobRepository,
   type QuestionsRepository,
   type TailoringRepository,
@@ -19,6 +25,15 @@ import {
   problem,
   tailoringKeys,
 } from '@jobdeputy/shared';
+import { cooldownUntil } from '@jobdeputy/shared/applications';
+import {
+  type AutoApplyPauseReason,
+  type AutoApplyRefusal,
+  autoApplyEligible,
+  autoApplyRefusals,
+  autoApplyStatus,
+  rulesOf,
+} from '@jobdeputy/shared/auto-apply';
 import {
   AGENT_PACKETS_PER_DAY,
   AGENT_PLATFORMS,
@@ -52,7 +67,33 @@ export interface PacketDeps {
   site?: string;
   newId: () => string;
   now: () => Date;
+  /** #249: what an automatic packet also reads and reserves (none: auto mode is refused). */
+  auto?: AutoPacketDeps;
 }
+
+/** #249 (0028): an automatic packet's own reads and its reservation. */
+export interface AutoPacketDeps {
+  autoApply: Pick<AutoApplyRepository, 'read' | 'sweepExpired' | 'usedToday' | 'reserveItems'>;
+  companyApplied: Pick<CompanyApplicationsRepository, 'get'>;
+  /** 0013's company cooldown (the admin's limits). */
+  cooldown: () => Promise<CooldownRule>;
+  /** The sites that allow automated submits (`AUTO_SUBMIT_SITES`; tests pass their own). */
+  sites: readonly string[];
+  /** A pause's audit entry (an expired reservation found). */
+  pauseAudit: (agent: AgentWrite, reason: AutoApplyPauseReason) => AuditWrite;
+}
+
+/** #249: an automatic packet asked for: the questions the form asks, and the grant as allowed. */
+export interface AutoMode {
+  questions: string[];
+  grant: Grant;
+}
+
+/** What the assistant is told with an automatic packet (0028: it submits; JobDeputy never does). */
+export const AUTO_PACKET_INSTRUCTIONS =
+  'Auto-apply is on for you: you may submit this application at the apply link without asking the person, using exactly these materials and the saved answers. ' +
+  'Once it is submitted, call record_application with this jobId, packetId and autoApplyId within the hour. ' +
+  'If submitting fails, call report_auto_apply_failure with the autoApplyId: auto-apply then pauses until the person turns it on again.';
 
 /** What the assistant is told to do with it (0013: the person submits, never JobDeputy). */
 export const PACKET_INSTRUCTIONS =
@@ -123,6 +164,8 @@ export async function applicationPacket(
   agent: AgentWrite,
   /** The grant's scopes. */
   scopes: ReadonlySet<string>,
+  /** #249: an automatic packet (every 0028 check, a reservation), else a manual one. */
+  auto?: AutoMode,
 ): Promise<HttpResponse> {
   // Issuing one writes (its record, the count, the audit): refused while the account is deleted.
   const blocked = await refuseWritesWhileDeleting(
@@ -141,6 +184,8 @@ export async function applicationPacket(
       requestId,
     });
   }
+  const checked = auto ? await autoChecks(userId, job, deps, agent, scopes, auto) : undefined;
+  if (checked && 'refusals' in checked) return confirmRequired(checked.refusals, requestId);
   const withDocuments = scopes.has(PART_SCOPES.documents);
   const withAnswers = scopes.has(PART_SCOPES.answers);
   const { resume: resumeId, letter: letterId } = withDocuments ? appliedVersions(job) : {};
@@ -160,6 +205,23 @@ export async function applicationPacket(
   const packetId = deps.newId();
   const company = job.companyName ?? job.companyKey;
   const platform = isAgentPlatform(agent.platform) ? agent.platform : 'generic';
+  const at = deps.now();
+  const reserved =
+    checked && deps.auto
+      ? deps.auto.autoApply.reserveItems({
+          userId,
+          grant: { grantId: agent.grantId, platform: agent.platform },
+          autoApplyId: deps.newId(),
+          jobId,
+          packetId,
+          dailyCap: checked.dailyCap,
+          at,
+        })
+      : undefined;
+  // The approved résumé checked is the one issued: one pruned since the check isn't sent.
+  if (checked && resumeDoc?.documentId !== checked.resumeId) {
+    return confirmRequired(['resume_not_approved'], requestId);
+  }
   const issued = {
     ...(resumeDoc
       ? { resumeDocumentId: resumeDoc.documentId, resumeReady: isReady(resumeDoc) }
@@ -171,30 +233,37 @@ export async function applicationPacket(
       ? { questionsVersion: questions?.version ?? 0, applicantVersion: applicant?.version ?? 0 }
       : {}),
   };
-  await deps.issue({
-    userId,
-    grantId: agent.grantId,
-    platform: agent.platform,
-    packetId,
-    jobId,
-    at: deps.now(),
-    ...issued,
-    perDay: platformShare(AGENT_PACKETS_PER_DAY, platform),
-    audit: agentPacketAudit(
-      deps.auditTable,
-      agent,
-      {
-        jobId,
-        packetId,
-        ...(resumeDoc ? { resumeDocumentId: resumeDoc.documentId } : {}),
-        ...(letterDoc ? { coverLetterDocumentId: letterDoc.documentId } : {}),
-        answers: withAnswers,
-      },
-      company,
-      deps.newId(),
-    ),
-    guard: agent.guard,
-  });
+  try {
+    await deps.issue({
+      userId,
+      grantId: agent.grantId,
+      platform: agent.platform,
+      packetId,
+      jobId,
+      at,
+      ...(reserved ? { reserve: reserved.items } : {}),
+      ...issued,
+      perDay: platformShare(AGENT_PACKETS_PER_DAY, platform),
+      audit: agentPacketAudit(
+        deps.auditTable,
+        agent,
+        {
+          jobId,
+          packetId,
+          ...(resumeDoc ? { resumeDocumentId: resumeDoc.documentId } : {}),
+          ...(letterDoc ? { coverLetterDocumentId: letterDoc.documentId } : {}),
+          answers: withAnswers,
+        },
+        company,
+        deps.newId(),
+      ),
+      guard: agent.guard,
+    });
+  } catch (error) {
+    // Taken meanwhile by another automatic packet: the day's cap, as the check would say.
+    if (error instanceof AutoApplyCapError) return confirmRequired(['daily_cap'], requestId);
+    throw error;
+  }
   const missingScopes = Object.values(PART_SCOPES).filter((scope) => !scopes.has(scope));
   const consent = missingScopes.length
     ? consentUrl(deps.site, platform, missingScopes, userId)
@@ -237,8 +306,98 @@ export async function applicationPacket(
             )}. Tell the person; they can allow it${consent ? ` at ${consent}` : ' in the JobDeputy app'}.`,
         }
       : {}),
-    instructions: PACKET_INSTRUCTIONS,
+    ...(reserved
+      ? {
+          autoApplyId: reserved.reservation.autoApplyId,
+          expiresAt: reserved.reservation.expiresAt,
+          instructions: AUTO_PACKET_INSTRUCTIONS,
+        }
+      : { instructions: PACKET_INSTRUCTIONS }),
   });
+}
+
+/** #249: the tool error an automatic packet that failed a check answers with (no packet issued). */
+function confirmRequired(reasons: AutoApplyRefusal[], requestId: string): HttpResponse {
+  return problem(409, 'Ask the person', {
+    detail:
+      'This application can’t go automatically. Ask the person, and use application_packet without mode for them to review and submit it.',
+    code: 'confirm_required',
+    reasons,
+    requestId,
+  });
+}
+
+/**
+ * #249 (0028): every check an automatic packet must pass, read for this job: expired reservations
+ * swept first (their slots freed, auto-apply paused), then the state, scopes, scores, the
+ * person's lists, the form's questions against the saved answers, the site, the approved résumé,
+ * the company cooldown and the day's cap. The reasons that failed, or what the reservation needs.
+ */
+async function autoChecks(
+  userId: string,
+  job: Job,
+  deps: PacketDeps,
+  agent: AgentWrite,
+  scopes: ReadonlySet<string>,
+  auto: AutoMode,
+): Promise<{ refusals: AutoApplyRefusal[] } | { dailyCap: number; resumeId: string | undefined }> {
+  const grant = auto.grant;
+  if (!deps.auto || !autoApplyEligible(agent.platform)) return { refusals: ['not_on'] };
+  const own = { grantId: agent.grantId, platform: agent.platform };
+  await deps.auto.autoApply.sweepExpired(
+    userId,
+    own,
+    grant.autoApply?.enabledAt,
+    deps.auto.pauseAudit(agent, 'reservation_expired'),
+  );
+  const rule = await deps.auto.cooldown();
+  const resumeId = appliedVersions(job).resume;
+  const [read, used, applied, questions, resume] = await Promise.all([
+    deps.auto.autoApply.read(userId, agent.grantId, { reservations: true }),
+    deps.auto.autoApply.usedToday(userId, agent.grantId),
+    deps.auto.companyApplied.get(userId, job.companyKey),
+    deps.questions.get(userId),
+    resumeId ? deps.versions.get(userId, resumeId) : undefined,
+  ]);
+  const status = autoApplyStatus({
+    platform: agent.platform,
+    active: true,
+    ...(grant.autoApply ? { setting: grant.autoApply } : {}),
+    ...(read.progress ? { progress: read.progress } : {}),
+    ...(read.personReset ? { personReset: read.personReset } : {}),
+    ...(read.expiredAt ? { expiredAt: read.expiredAt } : {}),
+  });
+  const rules = rulesOf(grant.autoApply);
+  const now = deps.now();
+  const refusals = autoApplyRefusals({
+    state: status.state,
+    scopes,
+    rules,
+    job: {
+      title: job.title,
+      companyKey: job.companyKey,
+      ...(job.companyName ? { companyName: job.companyName } : {}),
+      locations: job.locations,
+      ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
+      jobUrl: job.jobUrl,
+      ...(job.agentRating ? { agentScore: job.agentRating.score } : {}),
+      // The ATS match of the résumé the job applies with, only while it is that one's.
+      ...(job.match && job.match.resumeDocumentId === resumeId
+        ? { atsScore: job.match.score }
+        : {}),
+    },
+    questions: auto.questions,
+    saved: (questions?.entries ?? []).map((q) => q.question),
+    sites: deps.auto.sites,
+    resume:
+      resume?.kind === 'resume'
+        ? { ready: isReady(resume), approved: resume.approvedAt !== undefined }
+        : undefined,
+    coolingDown:
+      cooldownUntil(Object.values(applied.applied), now, rule.limit, rule.days) !== undefined,
+    usedToday: used,
+  });
+  return refusals.length ? { refusals } : { dailyCap: rules.dailyCap, resumeId };
 }
 
 /** Its files exist: it has downloads. */

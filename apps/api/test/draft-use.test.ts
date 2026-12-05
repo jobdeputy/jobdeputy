@@ -112,6 +112,7 @@ function setup(stored: GeneratedDocument | null = draft(), over: Partial<Tailori
     useDraft: vi.fn(async (_: Parameters<TailoringDeps['runs']['useDraft']>[0]) =>
       NOW.toISOString(),
     ),
+    setApproval: vi.fn(async (..._: Parameters<TailoringDeps['runs']['setApproval']>) => true),
   };
   const deps: TailoringDeps = {
     runs,

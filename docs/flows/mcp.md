@@ -128,7 +128,7 @@ sequenceDiagram
 
 ## Application packets (#273)
 
-`application_packet` (scope `applications:write`, manual mode) gives an assistant what applying to one of the person's jobs needs, for a job still at New (any other stage answers 409 `not-new`; another person's job, 404). It never applies: the person reviews the filled form and clicks Submit themselves ([0013](../decisions/0013-apply-flow-rules.md)), then the assistant records it with `record_application` and the `packetId` (below). `mode=auto` is not built (it waits on #247).
+`application_packet` (scope `applications:write`, manual mode) gives an assistant what applying to one of the person's jobs needs, for a job still at New (any other stage answers 409 `not-new`; another person's job, 404). It never applies: the person reviews the filled form and clicks Submit themselves ([0013](../decisions/0013-apply-flow-rules.md)), then the assistant records it with `record_application` and the `packetId` (below). `mode: auto` (#249) is the one exception: see [Automatic applications](#automatic-applications-249) below.
 
 ```mermaid
 sequenceDiagram
@@ -174,12 +174,49 @@ sequenceDiagram
 ```
 
 - **Order:** the job's stage is read first, so a job no longer new answers as it is whatever packet was named; then the packet. The stage change's own condition still decides (a job changed meanwhile answers the same way).
-- **The packet:** read for the caller (their `userId` from the token, never from input); it must exist and be for this job, otherwise 404 `packet-not-found` and nothing changes. Its evidence goes onto the job in the stage change's own transaction, as `appliedPacket` (`packetId`, `issuedAt`, `grantId`, `platform`, the résumé and letter IDs with whether each was ready, the `QUESTIONS` and `APPLICANT` versions, as the packet held them; the same versions now, `questionsVersionAtRecord` and `applicantVersionAtRecord`; `confirmedBy` `person`, the person's submit as their assistant reported it, not verified (auto-apply is not built); `recordedAt`; and the recording grant, `recordedGrantId` and `recordedPlatform`, never refused for differing from the packet's: the person may switch apps). It outlives the packet's 30-day record: what #248's clean streak compares. The audit entry adds `packetId` and `confirmedBy`.
+- **The packet:** read for the caller (their `userId` from the token, never from input); it must exist and be for this job, otherwise 404 `packet-not-found` and nothing changes. Its evidence goes onto the job in the stage change's own transaction, as `appliedPacket` (`packetId`, `issuedAt`, `grantId`, `platform`, the résumé and letter IDs with whether each was ready, the `QUESTIONS` and `APPLICANT` versions, as the packet held them; the same versions now, `questionsVersionAtRecord` and `applicantVersionAtRecord`; `confirmedBy` `person`, the person's submit as their assistant reported it, not verified (`auto` with an `autoApplyId`, #249); `recordedAt`; and the recording grant, `recordedGrantId` and `recordedPlatform`, never refused for differing from the packet's: the person may switch apps). It outlives the packet's 30-day record: what #248's clean streak compares. The audit entry adds `packetId` and `confirmedBy`.
 - **Answers:** a job already applied is not an error ("nothing was changed now", as `set_application_stage`'s retry; with a `packetId`, it also says the packet was not added); any other stage, 409 `not-new`; no grant, 409 `grant-needed`.
 - **Undo:** `set_application_stage` back to new removes `appliedPacket` with `appliedAt`, `appliedResumeId` and `appliedCoverLetterId`.
 - **The clean streak (#248, [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md)):** in the same transaction, the recording grant's progress (`usage` `GRANT#<grantId>#AUTO`, put at the version read) moves. The record is clean when the packet is this grant's own, the résumé and letter applied with are the packet's and were ready, no answer version changed, and it came at least `autoApplyMinGapSeconds` (the admin's crawl limits, default 5 minutes) after the packet: the job joins the streak, unless its job or company is already in it. Anything else by this grant (no packet, another grant's packet, a change) empties the streak. Records in the web app or the extension, and local or shared assistants, write nothing. Undoing an apply (from any client) takes its job out of the streak of the grant that recorded it.
+- **An automatic application (#249):** with `autoApplyId` (and its `packetId`), see below.
 - **Unchanged:** `set_application_stage` still moves any stage the app allows (its description points an apply to `record_application`); it never carries a packet. Without the usage table (every stack sets `USAGE_TABLE_NAME` on the MCP function), a `packetId` is a fault (500), never a 404. No new IAM right: the jobs `UpdateItem` and the usage `GetItem` were the Lambda's already.
 
+
+## Automatic applications (#249)
+
+Decision [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md). Only while the person has turned auto-apply **on** for this assistant (below): `application_packet` with `mode: auto` and `questions` (every question the form asks) asks to submit without the person. JobDeputy never submits; the assistant does, in its own browser or tools.
+
+```mermaid
+sequenceDiagram
+  participant A as Assistant
+  participant M as MCP Lambda
+  participant D as DynamoDB
+  A->>M: application_packet {jobId, mode: auto, questions}
+  M->>D: authorize (the grant, with its autoApply), count the call
+  M->>D: Query usage GRANT#grantId#AUTO#RES# (sweep: past its hour → expired, slot back, pause)
+  M->>D: GetItem job, its résumé version, QUESTIONS, APPLICANT#companyKey, progress, the day's count
+  Note over M: any check failed: confirm_required {reasons}, nothing issued
+  M->>D: TransactWriteItems: PACKET#, packets count, audit agent.packet, RES#autoApplyId, ADD reserved (≤ cap), grant ConditionCheck
+  M-->>A: packet + autoApplyId, expiresAt (1 hour), instructions
+  A->>A: submits on the employer's site
+  alt submitted
+    A->>M: record_application {jobId, packetId, autoApplyId}
+    M->>D: GetItem RES#autoApplyId (this job, packet and grant? not used or failed?)
+    M->>D: TransactWriteItems: job new → applied (appliedPacket confirmedBy auto), …, RES# committed, grant ConditionCheck
+    Note over M: past its hour: recorded, then paused (late_record)
+  else failed
+    A->>M: report_auto_apply_failure {autoApplyId}
+    M->>D: RES# failed + slot back; progress paused (agent_failure) + audit
+  end
+```
+
+- **The checks** (`autoApplyRefusals`, every one that fails is named): on (not locked, available or paused; a reservation past its hour since turning on reads as paused); `applications:write`, `documents:read` and `profile:read`; the assistant's own rating (`save_ratings`) at least the person's `minScore` (85 or more) **and** the ATS match of the résumé applying at least 80% (`ats_low` when there is none); the person's roles (in the title), companies (key or name) and locations (in a job location), each only when set; each listed question matched to a saved answer by `questionKey`; the apply link on a site in `AUTO_SUBMIT_SITES` (empty until a site is checked: every automatic packet is refused with `site_not_supported` today); the job's tailored résumé ready and marked approved by the person; 0013's company cooldown; and the day's count below the person's cap (5 or fewer). The cap is checked again by the reservation's own condition: a slot taken meanwhile answers `confirm_required` `daily_cap`.
+- **The refusal** is a tool error with `structuredContent.error` `{code: confirm_required, reasons}`: nothing is issued or counted. The assistant asks the person and uses the manual packet.
+- **One reservation per application:** `usage` `GRANT#<grantId>#AUTO#RES#<autoApplyId>`, bound to the job, packet and grant, 1 hour, single use, and one slot of the day's count `GRANT#<grantId>#AUTO#DAY#<date>`.
+- **`record_application` with `autoApplyId`** needs the `packetId` too (400 `packet-needed`). The reservation must be the caller grant's, for this job and packet, and not committed or failed: otherwise 409 `auto-apply-mismatch`, nothing recorded, and auto-apply pauses (`auto_mismatch`). In time, the job is recorded with `confirmedBy: auto` and the reservation committed in the stage change's own transaction (it never counts toward a streak). Past its hour (or already swept as expired), it is still recorded, then auto-apply pauses (`late_record`) and the answer says so.
+- **`report_auto_apply_failure`** (scope `applications:write`): a reservation still open is marked failed, its slot given back, and auto-apply pauses (`agent_failure`); anything else, 409 `auto-apply-not-open`.
+- **Pauses** caused by an agent call are written on the progress (`GRANT#<grantId>#AUTO`, `pausedAt`, `pausedReason`) with a `grant.auto_apply_paused` audit entry, in one transaction. Undoing an automatic application in the app pauses it too (`auto_undone`, #248's stage side item). Only the person turns it on again.
+- **No new IAM right:** the MCP function already had `usage` `Query`, `GetItem`, `PutItem` and `UpdateItem`. The grants function gains `usage` `Query` (to read the reservations).
 ## A write tool (#122)
 
 `set_application_stage` moves one of the person's jobs to another stage, after they confirm it in their assistant (the tool isn't read-only, so the assistant asks). It never applies to a job.
@@ -278,7 +315,7 @@ Nothing new but the agent grants' own day counts (`usage` `GRANT#…#RATINGS#…
 
 ## Auto-apply: the clean streak and the unlock (#248)
 
-Decision [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md). An assistant's grant starts **locked**. Ten clean applications in a row (see record_application above), at 10 distinct jobs and companies, the first and the last at least 3 days apart, make it **available**. Only the person turns it **on**, in the web app, on the assistant's card under Assistants: the page lists the 10 applications behind the unlock and needs a sign-in within `REAUTH_WINDOW_SECONDS` (15 minutes); an older one is refused with 403 `reauthentication-required`, and the page signs in again (`prompt=login`) and comes back. Trouble **pauses** it: a scope cut (the web route, on the grant), and with #249 a failure the agent reports or an expired reservation (the `usage` progress's `pausedAt`). The person turns it on again without a new streak, unless a reset came since. A reset (a record that isn't clean, or the person's edit of their answers or a tailored résumé: `usage` `AUTO_APPLY_RESET`) returns it to locked. Claude Code, the shared "other apps" grant and the tests' platform are never eligible.
+Decision [0028](../decisions/0028-auto-apply-for-one-trusted-agent.md). An assistant's grant starts **locked**. Ten clean applications in a row (see record_application above), at 10 distinct jobs and companies, the first and the last at least 3 days apart, make it **available**. Only the person turns it **on**, in the web app, on the assistant's card under Assistants: the page lists the 10 applications behind the unlock and needs a sign-in within `REAUTH_WINDOW_SECONDS` (15 minutes); an older one is refused with 403 `reauthentication-required`, and the page signs in again (`prompt=login`) and comes back. Trouble **pauses** it: a scope cut (the web route, on the grant), and (#249) a failure the agent reports, an expired reservation, a late or mismatched record, or an automatic application undone (the `usage` progress's `pausedAt`). The person turns it on again without a new streak, unless a reset came since. A reset (a record that isn't clean, or the person's edit of their answers or a tailored résumé: `usage` `AUTO_APPLY_RESET`) returns it to locked. Claude Code, the shared "other apps" grant and the tests' platform are never eligible.
 
 ```mermaid
 sequenceDiagram
@@ -296,4 +333,4 @@ sequenceDiagram
   G-->>W: the grant, autoApply on, with the 10
 ```
 
-Turning off is the same route with `on: false`: no sign-in needed, no checks. Nothing is automatic yet: #249 adds `application_packet(mode=auto)` and the daily cap, and nothing ships to people before both.
+Turning off is the same route with `on: false`: no sign-in needed, no checks. The person's rules for automatic applications (#249: `minScore` 85–100, `dailyCap` 1–5, allowed roles, companies and locations) are set with `PUT /me/grants/{platform}/auto-apply/rules` at the grant and version seen, with the same recent sign-in, and kept through off and on. They also mark a tailored résumé approved for automatic applications (`PUT /me/tailorings/{documentId}/approval`; an edit makes a new, unapproved version). See [Automatic applications](#automatic-applications-249).

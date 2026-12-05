@@ -1005,7 +1005,13 @@ export class CellStack extends Stack {
     usersTable.grant(grantsApi.fn, 'dynamodb:GetItem');
     // #248 (0028): auto-apply's progress (`GRANT#<grantId>#AUTO`, `AUTO_APPLY_RESET`), read with
     // the grants and checked unchanged in the transaction that turns it on. Never written here.
-    usageTable.grant(grantsApi.fn, 'dynamodb:GetItem', 'dynamodb:ConditionCheckItem');
+    // #249: its reservations listed (Query), so one that ran out reads as paused.
+    usageTable.grant(
+      grantsApi.fn,
+      'dynamodb:GetItem',
+      'dynamodb:Query',
+      'dynamodb:ConditionCheckItem',
+    );
 
     const jobsApi = new AppFunction(this, 'JobsApi', {
       entry: 'apps/api/src/jobs.ts',
@@ -1315,6 +1321,12 @@ export class CellStack extends Stack {
       methods: [HttpMethod.PUT],
       integration: grantsIntegration,
     });
+    // #249: the person's rules for automatic applications.
+    httpApi.addRoutes({
+      path: '/me/grants/{platform}/auto-apply/rules',
+      methods: [HttpMethod.PUT],
+      integration: grantsIntegration,
+    });
 
     httpApi.addRoutes({
       path: '/me/audit',
@@ -1376,6 +1388,12 @@ export class CellStack extends Stack {
     httpApi.addRoutes({
       path: '/me/tailorings/{documentId}/edits',
       methods: [HttpMethod.POST],
+      integration: tailoringIntegration,
+    });
+    // #249: the person approves a tailored résumé for automatic applications.
+    httpApi.addRoutes({
+      path: '/me/tailorings/{documentId}/approval',
+      methods: [HttpMethod.PUT],
       integration: tailoringIntegration,
     });
     // #51 PR D: cover letters, in the tailoring function.

@@ -140,6 +140,7 @@ export const MCP_TOOL_ACTIONS: Record<string, GrantAction> = {
   set_application_stage: { scope: 'applications:write' },
   record_application: { scope: 'applications:write' },
   application_packet: { scope: 'applications:write' },
+  report_auto_apply_failure: { scope: 'applications:write' },
   save_answers: { scope: 'drafts:write' },
   save_drafts: { scope: 'drafts:write' },
   save_letter_draft: { scope: 'drafts:write' },
@@ -202,6 +203,7 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'POST /me/tailorings': PERSON,
   'GET /me/tailorings/{documentId}': read('documents:read'),
   'POST /me/tailorings/{documentId}/edits': PERSON,
+  'PUT /me/tailorings/{documentId}/approval': PERSON,
   'GET /me/cover-letters': read('documents:read'),
   'POST /me/cover-letters': PERSON,
   'GET /me/cover-letters/{documentId}': read('documents:read'),
@@ -227,6 +229,7 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'PATCH /me/grants/{platform}': PERSON,
   'DELETE /me/grants/{platform}': PERSON,
   'PUT /me/grants/{platform}/auto-apply': PERSON,
+  'PUT /me/grants/{platform}/auto-apply/rules': PERSON,
 };
 
 /** Why an agent's call was refused: an MCP tool error, never a 401 (which restarts sign-in). */
@@ -268,7 +271,14 @@ export function platformShare(count: number, platform: AgentPlatform): number {
  * seconds). An agent's own limits per grant are grant refusals: `rate_limited` and
  * `limit_reached` (#241).
  */
-export type McpToolError = GrantRefusal | { code: 'limited'; retryAfter: number; reason: string };
+export type McpToolError =
+  | GrantRefusal
+  | { code: 'limited'; retryAfter: number; reason: string }
+  /**
+   * #249 (0028): an automatic packet that failed a check: every reason (`AUTO_APPLY_REFUSALS`).
+   * Nothing was issued; the assistant asks the person and uses a manual packet.
+   */
+  | { code: 'confirm_required'; reasons: string[] };
 
 /** Where the person approves an agent: the consent page (#238), stateless. */
 export const CONSENT_PATH = '/connect';

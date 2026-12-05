@@ -850,3 +850,31 @@ describe('TailoringRepository.useDraft (#287)', () => {
     expect(isUnusedDraft({ tailoring: { calls: 0, attempts: 0 } })).toBe(false);
   });
 });
+
+describe('TailoringRepository.setApproval (#249)', () => {
+  it('marks a ready résumé of the person’s approved, with its audit, in one transaction', async () => {
+    const { repo, send } = setup();
+    expect(await repo.setApproval(USER, DOC, true, AUDIT)).toBe(true);
+    const items = send.mock.calls[0]?.[0].input.TransactItems;
+    expect(items).toHaveLength(2);
+    expect(items[0].Update.UpdateExpression).toBe('SET approvedAt = :now, updatedAt = :now');
+    // Only a ready résumé, not being pruned, and not an assistant's draft the person hasn't used.
+    expect(items[0].Update.ConditionExpression).toBe(
+      '#origin = :generated AND #kind = :resume AND #status = :ready AND attribute_not_exists(pruningAt) AND (attribute_not_exists(tailoring.#agent) OR attribute_exists(tailoring.#agent.usedAt))',
+    );
+    expect(items[0].Update.ExpressionAttributeNames['#agent']).toBe('agent');
+    expect(items[1].Put.TableName).toBe('audit');
+  });
+
+  it('takes the mark back; anything else (not ready, a letter, an unused draft) changes nothing', async () => {
+    const back = setup();
+    await back.repo.setApproval(USER, DOC, false, AUDIT);
+    expect(back.send.mock.calls[0]?.[0].input.TransactItems[0].Update.UpdateExpression).toBe(
+      'SET updatedAt = :now REMOVE approvedAt',
+    );
+    const { repo } = setup(() => {
+      throw cancelled('ConditionalCheckFailed', 'None');
+    });
+    expect(await repo.setApproval(USER, DOC, true, AUDIT)).toBe(false);
+  });
+});

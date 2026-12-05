@@ -1,6 +1,7 @@
 import type { DynamoDBDocumentClient, TransactWriteCommandInput } from '@aws-sdk/lib-dynamodb';
-import { GetCommand, PutCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, PutCommand, QueryCommand, UpdateCommand } from '@aws-sdk/lib-dynamodb';
 import {
+  AUTO_APPLY_RESERVATION_SECONDS,
   type AutoApplyPauseReason,
   type AutoApplyProgress,
   type AutoApplyResetReason,
@@ -8,6 +9,10 @@ import {
   type PersonReset,
   type StreakEntry,
 } from '@jobdeputy/shared/auto-apply';
+
+import { type AuditWrite, auditPut } from './audit-repository.js';
+import { cancelledAt } from './client.js';
+import { transactWrite } from './transact.js';
 
 type TransactItem = NonNullable<TransactWriteCommandInput['TransactItems']>[number];
 
@@ -42,10 +47,83 @@ export interface PersonResetRecord extends PersonReset {
 export interface AutoApplyRead {
   progress?: AutoApplyRecord;
   personReset?: PersonResetRecord;
+  /**
+   * #249 (read with `reservations`): when the oldest reservation still `reserved` ran out its
+   * hour, if one did: auto-apply reads as paused from then.
+   */
+  expiredAt?: string;
 }
 
 export const autoApplySk = (grantId: string) => `GRANT#${grantId}#AUTO`;
 export const AUTO_APPLY_RESET_SK = 'AUTO_APPLY_RESET';
+
+/** #249: a grant's reservations share this prefix (one Query lists them). */
+export const reservationPrefix = (grantId: string) => `GRANT#${grantId}#AUTO#RES#`;
+export const reservationSk = (grantId: string, autoApplyId: string) =>
+  `${reservationPrefix(grantId)}${autoApplyId}`;
+/** #249: the grant's automatic applications in a UTC day (`reserved`, within the person's cap). */
+export const autoDaySk = (grantId: string, day: string) => `GRANT#${grantId}#AUTO#DAY#${day}`;
+
+/** Reservations are kept a week: long past their hour, for a late record to find. */
+const RESERVATION_KEEP_DAYS = 7;
+
+/**
+ * #249 (0028): one automatic application's slot, bound to one job, packet and grant. `reserved`
+ * until `record_application` commits it, the assistant reports a failure (`failed`), or its hour
+ * runs out unrecorded (`expired`, marked by the next automatic packet's sweep). Single use.
+ */
+export interface AutoApplyReservation {
+  userId: string;
+  sk: string;
+  type: 'auto_apply_reservation';
+  autoApplyId: string;
+  grantId: string;
+  platform: string;
+  jobId: string;
+  packetId: string;
+  reservedAt: string;
+  expiresAt: string;
+  state: 'reserved' | 'committed' | 'failed' | 'expired';
+  recordedAt?: string;
+  ttl: number;
+}
+
+/** The day's cap is used up (the reservation's count condition failed). */
+export class AutoApplyCapError extends Error {
+  override name = 'AutoApplyCapError';
+}
+
+const utcDate = (at: Date | string) => new Date(at).toISOString().slice(0, 10);
+
+/** The day count's update: `n` (1 or -1); a +1 only within `cap`, a -1 never below 0. */
+function dayCount(
+  table: string,
+  userId: string,
+  grantId: string,
+  day: string,
+  n: 1 | -1,
+  cap: number,
+  at: Date,
+): TransactItem {
+  return {
+    Update: {
+      TableName: table,
+      Key: { userId, sk: autoDaySk(grantId, day) },
+      UpdateExpression: 'ADD #reserved :n SET #type = :type, #ttl = if_not_exists(#ttl, :ttl)',
+      ConditionExpression:
+        n > 0
+          ? 'attribute_not_exists(#reserved) OR #reserved <= :room'
+          : 'attribute_exists(#reserved) AND #reserved > :zero',
+      ExpressionAttributeNames: { '#reserved': 'reserved', '#type': 'type', '#ttl': 'ttl' },
+      ExpressionAttributeValues: {
+        ':n': n,
+        ...(n > 0 ? { ':room': cap - 1 } : { ':zero': 0 }),
+        ':type': 'auto_apply_day',
+        ':ttl': Math.floor(at.getTime() / 1000) + 7 * 24 * 3600,
+      },
+    },
+  };
+}
 
 const KEEP_DAYS = 180;
 const WRITE_TRIES = 3;
@@ -93,14 +171,25 @@ export class AutoApplyRepository {
   ) {}
 
   /** The grant's progress and the person's last resetting edit, both read consistently. */
-  async read(userId: string, grantId: string): Promise<AutoApplyRead> {
-    const [progress, personReset] = await Promise.all([
+  async read(
+    userId: string,
+    grantId: string,
+    options: { reservations?: boolean } = {},
+  ): Promise<AutoApplyRead> {
+    const [progress, personReset, reservations] = await Promise.all([
       this.getItem<AutoApplyRecord>(userId, autoApplySk(grantId)),
       this.personReset(userId),
+      options.reservations ? this.reservations(userId, grantId) : [],
     ]);
+    const now = this.now().toISOString();
+    const expiredAt = reservations
+      .filter((r) => r.state === 'reserved' && r.expiresAt <= now)
+      .map((r) => r.expiresAt)
+      .sort()[0];
     return {
       ...(progress?.type === 'auto_apply' ? { progress } : {}),
       ...(personReset ? { personReset } : {}),
+      ...(expiredAt ? { expiredAt } : {}),
     };
   }
 
@@ -163,20 +252,29 @@ export class AutoApplyRepository {
     userId: string,
     grant: { grantId: string; platform: string },
     reason: AutoApplyPauseReason,
+    /** #249: its `grant.auto_apply_paused` entry, in the same transaction. */
+    audit?: AuditWrite,
   ): Promise<void> {
     for (let tries = 1; ; tries++) {
       const { progress } = await this.read(userId, grant.grantId);
+      const at = this.now();
       const next = {
         ...(progress ?? { streak: [] }),
-        pausedAt: this.now().toISOString(),
+        pausedAt: at.toISOString(),
         pausedReason: reason,
       };
       const item = this.putItem(userId, grant, next, progress?.version);
       try {
-        await this.client.send(new PutCommand(item.Put as NonNullable<TransactItem['Put']>));
+        if (audit) {
+          await transactWrite(this.client, { TransactItems: [item, auditPut(audit, userId, at)] });
+        } else {
+          await this.client.send(new PutCommand(item.Put));
+        }
         return;
       } catch (error) {
-        const failed = error instanceof Error && error.name === 'ConditionalCheckFailedException';
+        const failed = audit
+          ? cancelledAt(error, 0)
+          : error instanceof Error && error.name === 'ConditionalCheckFailedException';
         if (!failed) throw error;
         if (tries >= WRITE_TRIES) throw new AutoApplyChangedError('auto-apply progress');
       }
@@ -222,6 +320,185 @@ export class AutoApplyRepository {
         },
       },
     ];
+  }
+
+  /** #249: the grant's reservations (a week's at most: a handful), read consistently. */
+  async reservations(userId: string, grantId: string): Promise<AutoApplyReservation[]> {
+    const res = await this.client.send(
+      new QueryCommand({
+        TableName: this.table,
+        KeyConditionExpression: 'userId = :userId AND begins_with(sk, :prefix)',
+        ExpressionAttributeValues: { ':userId': userId, ':prefix': reservationPrefix(grantId) },
+        ConsistentRead: true,
+      }),
+    );
+    return ((res.Items ?? []) as AutoApplyReservation[]).filter(
+      (r) => r.type === 'auto_apply_reservation',
+    );
+  }
+
+  /** #249: one reservation, or undefined (unknown, another person's, or past its week). */
+  async reservation(
+    userId: string,
+    grantId: string,
+    autoApplyId: string,
+  ): Promise<AutoApplyReservation | undefined> {
+    const item = await this.getItem<AutoApplyReservation>(
+      userId,
+      reservationSk(grantId, autoApplyId),
+    );
+    return item?.type === 'auto_apply_reservation' ? item : undefined;
+  }
+
+  /** #249: the grant's automatic applications counted today (UTC). */
+  async usedToday(userId: string, grantId: string): Promise<number> {
+    const item = await this.getItem<{ reserved?: number }>(
+      userId,
+      autoDaySk(grantId, utcDate(this.now())),
+    );
+    return item?.reserved ?? 0;
+  }
+
+  /**
+   * #249: a new reservation and its slot of the day's cap, as items for the packet's own
+   * transaction (in this order: the count's failed condition is the cap, AutoApplyCapError).
+   */
+  reserveItems(input: {
+    userId: string;
+    grant: { grantId: string; platform: string };
+    autoApplyId: string;
+    jobId: string;
+    packetId: string;
+    dailyCap: number;
+    at: Date;
+  }): { items: [TransactItem, TransactItem]; reservation: AutoApplyReservation } {
+    const { userId, grant, at } = input;
+    const reservation: AutoApplyReservation = {
+      userId,
+      sk: reservationSk(grant.grantId, input.autoApplyId),
+      type: 'auto_apply_reservation',
+      autoApplyId: input.autoApplyId,
+      grantId: grant.grantId,
+      platform: grant.platform,
+      jobId: input.jobId,
+      packetId: input.packetId,
+      reservedAt: at.toISOString(),
+      expiresAt: new Date(at.getTime() + AUTO_APPLY_RESERVATION_SECONDS * 1000).toISOString(),
+      state: 'reserved',
+      ttl: Math.floor(at.getTime() / 1000) + RESERVATION_KEEP_DAYS * 24 * 3600,
+    };
+    return {
+      reservation,
+      items: [
+        {
+          Put: {
+            TableName: this.table,
+            Item: reservation,
+            ConditionExpression: 'attribute_not_exists(userId)',
+          },
+        },
+        dayCount(this.table, userId, grant.grantId, utcDate(at), 1, input.dailyCap, at),
+      ],
+    };
+  }
+
+  /**
+   * #249: record_application's commit of a reservation, for the stage change's own transaction:
+   * only one still reserved, or one that ran out (a late record is still recorded). Its failed
+   * condition (used or failed meanwhile) reads everything again.
+   */
+  commitItem(userId: string, grantId: string, autoApplyId: string, at: Date): TransactItem {
+    return {
+      Update: {
+        TableName: this.table,
+        Key: { userId, sk: reservationSk(grantId, autoApplyId) },
+        UpdateExpression: 'SET #state = :committed, recordedAt = :now',
+        ConditionExpression: '#type = :type AND #state IN (:reserved, :expired)',
+        ExpressionAttributeNames: { '#state': 'state', '#type': 'type' },
+        ExpressionAttributeValues: {
+          ':committed': 'committed',
+          ':now': at.toISOString(),
+          ':type': 'auto_apply_reservation',
+          ':reserved': 'reserved',
+          ':expired': 'expired',
+        },
+      },
+    };
+  }
+
+  /**
+   * #249: a reservation still reserved ends without an application (`expired`: its hour ran out;
+   * `failed`: the assistant reported a failure), its slot given back when it is still its UTC
+   * day. Returns false when it was no longer reserved (nothing changed).
+   */
+  async release(reservation: AutoApplyReservation, to: 'expired' | 'failed'): Promise<boolean> {
+    const at = this.now();
+    const sameDay = utcDate(reservation.reservedAt) === utcDate(at);
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Update: {
+              TableName: this.table,
+              Key: { userId: reservation.userId, sk: reservation.sk },
+              UpdateExpression: 'SET #state = :to, endedAt = :now',
+              ConditionExpression: '#state = :reserved',
+              ExpressionAttributeNames: { '#state': 'state' },
+              ExpressionAttributeValues: {
+                ':to': to,
+                ':now': at.toISOString(),
+                ':reserved': 'reserved',
+              },
+            },
+          },
+          ...(sameDay
+            ? [
+                dayCount(
+                  this.table,
+                  reservation.userId,
+                  reservation.grantId,
+                  utcDate(reservation.reservedAt),
+                  -1,
+                  0,
+                  at,
+                ),
+              ]
+            : []),
+        ],
+      });
+      return true;
+    } catch (error) {
+      if (cancelledAt(error, 0)) return false;
+      throw error;
+    }
+  }
+
+  /**
+   * #249: reservations whose hour ran out unrecorded are marked expired (slots freed), and
+   * auto-apply pauses (`reservation_expired`), unless every one ran out before the person last
+   * turned it on (`enabledAt`: they turned it on again since). Lazy: run before each automatic
+   * packet. Returns how many it marked.
+   */
+  async sweepExpired(
+    userId: string,
+    grant: { grantId: string; platform: string },
+    enabledAt: string | undefined,
+    /** The pause's audit entry, if it pauses. */
+    audit?: AuditWrite,
+  ): Promise<number> {
+    const now = this.now().toISOString();
+    const due = (await this.reservations(userId, grant.grantId)).filter(
+      (r) => r.state === 'reserved' && r.expiresAt <= now,
+    );
+    let marked = 0;
+    let pause = false;
+    for (const r of due) {
+      if (!(await this.release(r, 'expired'))) continue;
+      marked++;
+      if (enabledAt === undefined || r.expiresAt > enabledAt) pause = true;
+    }
+    if (pause) await this.pause(userId, grant, 'reservation_expired', audit);
+    return marked;
   }
 
   private putItem(

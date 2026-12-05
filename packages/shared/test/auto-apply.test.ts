@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest';
 import {
   AUTO_APPLY_STREAK_KEPT,
+  AUTO_SUBMIT_SITES,
   addToStreak,
   autoApplyEligible,
+  autoApplyRefusals,
+  autoApplyRules,
   autoApplyStatus,
   autoApplyView,
+  autoSubmitSite,
+  DEFAULT_AUTO_APPLY_RULES,
   judgeRecord,
   type RecordEvidence,
+  rulesOf,
   type StreakEntry,
   unlockSet,
 } from '../src/auto-apply.js';
@@ -252,6 +258,127 @@ describe('the state', () => {
       needed: 10,
       waitingForDays: true,
       applications: [],
+      rules: DEFAULT_AUTO_APPLY_RULES,
     });
+  });
+
+  it('a reservation that ran out its hour reads as paused, unless turned on since (#249)', () => {
+    const setting = {
+      state: 'on' as const,
+      enabledAt: '2026-12-04T10:00:00.000Z',
+      changedAt: '2026-12-04T10:00:00.000Z',
+    };
+    const base = { platform: 'claude', active: true, setting, progress: { streak: [] } };
+    expect(autoApplyStatus({ ...base, expiredAt: '2026-12-04T11:00:00.000Z' })).toMatchObject({
+      state: 'paused',
+      pausedReason: 'reservation_expired',
+    });
+    expect(autoApplyStatus({ ...base, expiredAt: '2026-12-04T09:00:00.000Z' }).state).toBe('on');
+  });
+});
+
+describe('the rules for automatic applications (#249)', () => {
+  const job = {
+    title: 'Senior Platform Engineer',
+    companyKey: 'acme',
+    companyName: 'Acme Corp',
+    locations: [{ text: 'Remote, US' }],
+    applyUrl: 'https://boards.example-ats.com/acme/1',
+    jobUrl: 'https://acme.example/jobs/1',
+    agentScore: 90,
+    atsScore: 85,
+  };
+  const ok = {
+    state: 'on' as const,
+    scopes: new Set(['applications:write', 'documents:read', 'profile:read']),
+    rules: DEFAULT_AUTO_APPLY_RULES,
+    job,
+    questions: ['Why do you want to work here?'],
+    saved: ['why do you want to work here'],
+    sites: ['example-ats.com'],
+    resume: { ready: true, approved: true },
+    coolingDown: false,
+    usedToday: 0,
+  };
+
+  it('passes when every check passes', () => {
+    expect(autoApplyRefusals(ok)).toEqual([]);
+  });
+
+  it('names every check that failed', () => {
+    expect(
+      autoApplyRefusals({
+        ...ok,
+        state: 'available',
+        scopes: new Set(['applications:write']),
+        job: { ...job, agentScore: 84, atsScore: 79, applyUrl: 'https://other.example/1' },
+        questions: ['What is your favourite colour?'],
+        resume: { ready: true, approved: false },
+        coolingDown: true,
+        usedToday: 5,
+      }),
+    ).toEqual([
+      'not_on',
+      'scopes_missing',
+      'score_low',
+      'ats_low',
+      'question_unanswered',
+      'site_not_supported',
+      'resume_not_approved',
+      'cooling_down',
+      'daily_cap',
+    ]);
+  });
+
+  it('needs both scores: no rating or no ATS match fails', () => {
+    const { agentScore: _a, atsScore: _b, ...unscored } = job;
+    expect(autoApplyRefusals({ ...ok, job: { ...unscored, atsScore: null } })).toEqual([
+      'score_low',
+      'ats_low',
+    ]);
+  });
+
+  it('applies the person’s lists, case-insensitively; an empty list allows any', () => {
+    const rules = { ...DEFAULT_AUTO_APPLY_RULES, roles: ['platform'], companies: ['ACME CORP'] };
+    expect(autoApplyRefusals({ ...ok, rules: { ...rules, locations: ['remote'] } })).toEqual([]);
+    expect(
+      autoApplyRefusals({
+        ...ok,
+        rules: { ...rules, roles: ['designer'], companies: ['Globex'], locations: ['London'] },
+      }),
+    ).toEqual(['role_not_allowed', 'company_not_allowed', 'location_not_allowed']);
+  });
+
+  it('a raised score and a lowered cap apply; stored values never go past the floor or the cap', () => {
+    expect(autoApplyRefusals({ ...ok, rules: { ...ok.rules, minScore: 95 } })).toEqual([
+      'score_low',
+    ]);
+    expect(autoApplyRefusals({ ...ok, rules: { ...ok.rules, dailyCap: 2 }, usedToday: 2 })).toEqual(
+      ['daily_cap'],
+    );
+    expect(rulesOf({ rules: { minScore: 10, dailyCap: 50 } })).toMatchObject({
+      minScore: 85,
+      dailyCap: 5,
+    });
+    expect(rulesOf(undefined)).toEqual(DEFAULT_AUTO_APPLY_RULES);
+  });
+
+  it('the input refuses a score below 85 or a cap above 5', () => {
+    const rules = { ...DEFAULT_AUTO_APPLY_RULES };
+    expect(autoApplyRules.safeParse(rules).success).toBe(true);
+    expect(autoApplyRules.safeParse({ ...rules, minScore: 84 }).success).toBe(false);
+    expect(autoApplyRules.safeParse({ ...rules, dailyCap: 6 }).success).toBe(false);
+    expect(autoApplyRules.safeParse({ ...rules, dailyCap: 0 }).success).toBe(false);
+    expect(autoApplyRules.parse({ ...rules, roles: ['Data', 'data '] }).roles).toEqual(['data']);
+  });
+
+  it('a site counts by its host or a subdomain, over https only; none starts listed', () => {
+    expect(AUTO_SUBMIT_SITES).toEqual([]);
+    expect(autoSubmitSite('https://example-ats.com/x', ['example-ats.com'])).toBe(true);
+    expect(autoSubmitSite('https://jobs.example-ats.com/x', ['example-ats.com'])).toBe(true);
+    expect(autoSubmitSite('https://notexample-ats.com/x', ['example-ats.com'])).toBe(false);
+    expect(autoSubmitSite('http://example-ats.com/x', ['example-ats.com'])).toBe(false);
+    expect(autoSubmitSite('not a url', ['example-ats.com'])).toBe(false);
+    expect(autoSubmitSite(undefined, ['example-ats.com'])).toBe(false);
   });
 });
