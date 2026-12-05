@@ -16,6 +16,11 @@ if [ -z "$domain" ]; then
   echo "Stage $stage has no web address. Add it to WEB_SITES in infra/config/web.ts first." >&2
   exit 1
 fi
+if [ "$domain" = jobdeputy.com ]; then
+  # Decision 0032: the apex can't be delegated; its whole zone moves to the stage instead.
+  echo "$domain is the domain itself: run ./10-move-apex-zone.sh instead." >&2
+  exit 1
+fi
 profile=$(jq -r '.cells[] | select(.cell == "iad") | .profile' <<< "$info")
 var=$(jq -r '.cells[] | select(.cell == "iad") | .accountVar' <<< "$info")
 account=$(aws sts get-caller-identity --profile "$profile" --query Account --output text)

@@ -22,7 +22,7 @@ Anthropic's own pages (checked 2026-12-04): [Submit a connector](https://claude.
 
 Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **Submit new**, then **MCP connector**.
 
-1. **Connection:** the prod MCP URL, one URL for everyone: prod's API address plus `/mcp`. The first prod deploy prints it (the `jobdeputy-prod-iad` stack's `ApiUrl` output), and `https://app.jobdeputy.com/config.json` gives it too.
+1. **Connection:** the prod MCP URL, one URL for everyone: prod's API address plus `/mcp`. The first prod deploy prints it (the `jobdeputy-prod-iad` stack's `ApiUrl` output), and `https://jobdeputy.com/config.json` gives it too.
 2. **Tools:** synced from the server; nothing to type. Fix any flagged tool on the server first.
 3. **Listing:**
    - **Name:** JobDeputy
@@ -36,7 +36,7 @@ Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **
      > You need a JobDeputy account. Sign in when Claude asks, then approve the permissions on JobDeputy's own page.
 
    - **Categories:** Productivity; Career (or the nearest offered).
-   - **Documentation URL, privacy policy URL, support contact:** `https://app.jobdeputy.com/help`, `https://app.jobdeputy.com/privacy`, and `support@jobdeputy.com`.
+   - **Documentation URL, privacy policy URL, support contact:** `https://jobdeputy.com/help`, `https://jobdeputy.com/privacy`, and `support@jobdeputy.com`.
    - **Icon:** `jobdeputy-512.png` (or the size the form asks for).
    - **Slug:** `jobdeputy`. It's permanent once published.
 4. **Use cases:**
@@ -45,7 +45,7 @@ Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **
    - Record and follow up on applications.
 
    **What users need:** a JobDeputy account. **Data:** reads and writes.
-5. **Company:** JobDeputy has no company: it's a personal open-source project. Enter the maintainer as the developer (the name the privacy policy gives), `https://app.jobdeputy.com` as the website, and `support@jobdeputy.com` as the contact. No postal address (the maintainer's call, 2026-12-05). Only the maintainer enters these.
+5. **Company:** JobDeputy has no company: it's a personal open-source project. Enter the maintainer as the developer (the name the privacy policy gives), `https://jobdeputy.com` as the website, and `support@jobdeputy.com` as the contact. No postal address (the maintainer's call, 2026-12-05). Only the maintainer enters these.
 6. **Authentication:**
    - **Authentication requirement:** required.
    - **Method:** OAuth.

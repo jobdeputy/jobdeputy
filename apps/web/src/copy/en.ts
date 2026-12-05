@@ -2004,7 +2004,7 @@ export const en = {
     maintainersLabel: 'on GitHub',
     /** The paragraphs before the summary: what the policy covers, and how to read it. */
     lead: [
-      'This policy explains what personal information JobDeputy collects, how we use it, who we share it with, and the choices and rights you have. It covers app.jobdeputy.com, our MCP server (the connector that lets AI assistants such as Claude work with your JobDeputy data) and our browser extension (together, the “Services”).',
+      'This policy explains what personal information JobDeputy collects, how we use it, who we share it with, and the choices and rights you have. It covers jobdeputy.com, our MCP server (the connector that lets AI assistants such as Claude work with your JobDeputy data) and our browser extension (together, the “Services”).',
       'Where this policy says “including”, it means “including but not limited to”: a list of examples is not a complete list.',
     ],
     summaryTitle: 'In short',

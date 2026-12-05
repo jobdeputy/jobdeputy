@@ -6,7 +6,7 @@
 
 ## Context
 
-Prod (`jobdeputy-prod-iad`, the web app at app.jobdeputy.com) is approved to be created and deployed once this release path works end to end in dev (maintainer, 2026-12-05). Today Deploy dev synthesizes and deploys dev from `main`; nothing deploys prod.
+Prod (`jobdeputy-prod-iad`, the web app at jobdeputy.com since [0032](0032-jobdeputy-com-is-prods-zone.md); app.jobdeputy.com at first) is approved to be created and deployed once this release path works end to end in dev (maintainer, 2026-12-05). Today Deploy dev synthesizes and deploys dev from `main`; nothing deploys prod.
 
 The research on #169 (2026-11-29) set out the choices. Prod's own checks are already decided: the smoke checks (#250, layer 1) and the monitor account (0029). Prod has no account yet (#305 creates it), so everything has to be testable in dev first.
 

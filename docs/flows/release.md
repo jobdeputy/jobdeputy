@@ -50,7 +50,7 @@ sequenceDiagram
 | A stage's good builds | `released-dev` (Deploy dev), `released-prod` (Release prod), and a rollback's (Rollback), each after every check passed | 90 days |
 | Which build is "last good" | `scripts/last-good-release.sh <stage>`: the newest `released-<stage>` of a release run of this repository on `main` (`--list`: the candidates) | |
 | What switches prod on | repository variable `JD_ACCOUNT_PROD_IAD` and secret `JD_ALERT_EMAIL_PROD` (06-stage-ci.sh prod) | |
-| Knobs | `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default app.jobdeputy.com) | repository variables |
+| Knobs | `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default jobdeputy.com) | repository variables |
 
 ## Concurrency
 

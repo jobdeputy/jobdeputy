@@ -7,7 +7,7 @@ import {
 } from 'aws-cdk-lib';
 import { CELLS, type CellId } from '../config/cells.js';
 import { accountEnvVar, isStageName, STAGES, type StageName } from '../config/stages.js';
-import { signInDomainName, WEB_SITES } from '../config/web.js';
+import { signInDomainName, siteZoneStack, WEB_SITES, type WebSite } from '../config/web.js';
 import { CellStack } from './cell-stack.js';
 import { KeysStack } from './keys-stack.js';
 import { TestUsersStack } from './test-users-stack.js';
@@ -84,7 +84,7 @@ export function buildApp(options: BuildAppOptions): App {
   const app = options.app ?? new App(options.appProps);
   // The site's zone comes first: its cell serves managed login on an address in it (#111).
   const site = owner ? undefined : WEB_SITES[stage];
-  const dns = site ? webDnsStack(app, stage, env, site.domain) : undefined;
+  const dns = site ? webDnsStack(app, stage, env, site.domain, siteZoneStack(site)) : undefined;
   const cellStacks: Partial<Record<CellId, CellStack>> = {};
   for (const cell of STAGES[stage].cells) {
     const account = env[accountEnvVar(stage, cell)];
@@ -147,7 +147,7 @@ export function buildApp(options: BuildAppOptions): App {
     cellStacks[cell] = cellStack;
   }
   if (site && dns) {
-    addWebStack(app, stage, env, site.domain, dns, options.webContentDir, cellStacks[SITE_CELL]);
+    addWebStack(app, stage, env, site, dns, options.webContentDir, cellStacks[SITE_CELL]);
   }
   return app;
 }
@@ -158,8 +158,9 @@ function webDnsStack(
   stage: StageName,
   env: Record<string, string | undefined>,
   domain: string,
+  suffix: string,
 ): WebDnsStack {
-  return new WebDnsStack(app, `jobdeputy-${stage}-web-dns`, {
+  return new WebDnsStack(app, `jobdeputy-${stage}-${suffix}`, {
     domain,
     env: siteStackEnv(stage, env),
   });
@@ -179,7 +180,7 @@ function addWebStack(
   app: App,
   stage: StageName,
   env: Record<string, string | undefined>,
-  domain: string,
+  site: WebSite,
   dns: WebDnsStack,
   contentDir: string | undefined,
   siteCell: CellStack | undefined,
@@ -192,9 +193,20 @@ function addWebStack(
   if (!siteCell) {
     throw new Error(`The ${stage} site signs people in to the ${SITE_CELL} cell, which it lacks.`);
   }
+  // Decision 0032: addresses that redirect to the site, each in the site's zone or its own.
+  const redirects = (site.redirectFrom ?? []).map((r) => ({
+    domain: r.domain,
+    zone: r.zoneStack ? webDnsStack(app, stage, env, r.domain, r.zoneStack).zone : dns.zone,
+    // The records in prod's first zone (app.jobdeputy.com, stack web-dns) keep the ids they had
+    // when it was the site's own (SiteA, SiteAaaa): a new id would add a second record of the same
+    // name before the old one is removed, which Route 53 refuses.
+    ...(r.zoneStack === 'web-dns' ? { recordId: 'Site' } : {}),
+  }));
   new WebStack(app, `jobdeputy-${stage}-web`, {
-    domain,
+    domain: site.domain,
     zone: dns.zone,
+    ...(siteZoneStack(site) !== 'web-dns' ? { recordId: 'Apex' } : {}),
+    ...(redirects.length > 0 ? { redirects } : {}),
     env: siteStackEnv(stage, env),
     ...(contentDir !== undefined ? { contentDir } : {}),
     signIn: siteCell,

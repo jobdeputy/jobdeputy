@@ -115,7 +115,7 @@ jobs:
       group: deploy-prod
       cancel-in-progress: false
     env:
-      SITE_URL: ${{ vars.JD_PROD_SITE_URL || 'https://app.jobdeputy.com' }}
+      SITE_URL: ${{ vars.JD_PROD_SITE_URL || 'https://jobdeputy.com' }}
       # Prod's US cell and the web stacks only: the assembly also holds bom and lhr (decision 0017).
       STACKS: jobdeputy-prod-iad* jobdeputy-prod-web*
     steps:
