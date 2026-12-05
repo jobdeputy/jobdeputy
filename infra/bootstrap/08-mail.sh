@@ -44,8 +44,6 @@ if [ -n "${FORWARD_TO:-}" ]; then
       exit 1
     fi
   done
-  aws ssm put-parameter --name "$param" --type String --value "$inboxes" --overwrite >/dev/null
-  echo "Inboxes saved in $param (${#list[@]})"
 else
   inboxes=$(aws ssm get-parameter --name "$param" --query Parameter.Value --output text 2>/dev/null || true)
   if [ -z "$inboxes" ]; then
@@ -81,6 +79,12 @@ active=$(aws ses describe-active-receipt-rule-set --query Metadata.Name --output
 if [ -n "$active" ] && [ "$active" != "None" ] && [ "$active" != "$rule_set" ]; then
   echo "Receipt rule set $active is already active here. Move its rules first." >&2
   exit 1
+fi
+
+# Every check passed: from here on, things change.
+if [ -n "${FORWARD_TO:-}" ]; then
+  aws ssm put-parameter --name "$param" --type String --value "$inboxes" --overwrite >/dev/null
+  echo "Inboxes saved in $param (${#list[@]})"
 fi
 
 # The template with the forwarder inlined (CloudFormation's ZipFile, at most 4,096 characters).
