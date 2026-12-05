@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { WEB_SCOPE } from '../src/extension.js';
-import { callerFromEvent, groupsFromClaim, scopesFromClaim } from '../src/index.js';
+import {
+  callerFromEvent,
+  groupsFromClaim,
+  MONITOR_GROUP,
+  MONITOR_ROUTES,
+  monitorAllows,
+  PREMIUM_GROUP,
+  scopesFromClaim,
+} from '../src/index.js';
 
 const withClaims = (claims?: Record<string, unknown>) => ({
   requestContext: { authorizer: { jwt: { ...(claims ? { claims } : {}) } } },
@@ -106,5 +114,84 @@ describe('signUpRefusal (#31)', () => {
   it('keeps every refusal to characters no redirect escapes', async () => {
     const { SIGN_UP_REFUSALS } = await import('../src/auth.js');
     for (const text of Object.values(SIGN_UP_REFUSALS)) expect(text).toMatch(/^[A-Za-z0-9 .,-]+$/);
+  });
+});
+
+describe('the monitor account (#250, decision 0029)', () => {
+  const MONITOR_CLIENT = 'monitor-client';
+  const monitorClaims = {
+    sub: 'm-1',
+    username: 'm-1',
+    client_id: MONITOR_CLIENT,
+    'cognito:groups': `[${MONITOR_GROUP}]`,
+  };
+  const event = (routeKey: string, claims: Record<string, unknown>) => ({
+    routeKey,
+    ...withClaims(claims),
+  });
+
+  it.each(MONITOR_ROUTES)('lets the monitor read its own data: %s', (route) => {
+    expect(callerFromEvent(event(route, monitorClaims), MONITOR_CLIENT)?.userId).toBe('m-1');
+  });
+
+  it.each([
+    'DELETE /me',
+    'PUT /me/profile',
+    'POST /me/crawls',
+    'GET /me/documents',
+    'GET /me/audit',
+    'POST /mcp',
+  ])('refuses the monitor anywhere else: %s', (route) => {
+    expect(callerFromEvent(event(route, monitorClaims), MONITOR_CLIENT)).toBeUndefined();
+  });
+
+  it('refuses the monitor with no route at all', () => {
+    expect(callerFromEvent(withClaims(monitorClaims), MONITOR_CLIENT)).toBeUndefined();
+  });
+
+  it("refuses the monitor's client for any other account, even on the monitor's routes", () => {
+    const someone = { sub: 'u-1', username: 'u-1', client_id: MONITOR_CLIENT };
+    for (const route of MONITOR_ROUTES) {
+      expect(callerFromEvent(event(route, someone), MONITOR_CLIENT)).toBeUndefined();
+    }
+    // A premium member or a test user is no monitor either.
+    const premium = { ...someone, 'cognito:groups': `[${PREMIUM_GROUP} integration-tests]` };
+    expect(callerFromEvent(event('GET /me', premium), MONITOR_CLIENT)).toBeUndefined();
+  });
+
+  it('refuses the monitor through any other client (the web app, an assistant)', () => {
+    const web = { ...monitorClaims, client_id: 'web-client' };
+    expect(callerFromEvent(event('GET /me', web), MONITOR_CLIENT)).toBeUndefined();
+    const noClient = { sub: 'm-1', username: 'm-1', 'cognito:groups': MONITOR_GROUP };
+    expect(callerFromEvent(event('GET /me', noClient), MONITOR_CLIENT)).toBeUndefined();
+  });
+
+  it('refuses the monitor group where the stack has no monitor client', () => {
+    for (const none of [undefined, '']) {
+      expect(callerFromEvent(event('GET /me', monitorClaims), none)).toBeUndefined();
+    }
+  });
+
+  it('leaves everyone else as they were', () => {
+    const person = { sub: 'u-1', username: 'u-1', client_id: 'web-client' };
+    expect(callerFromEvent(event('DELETE /me', person), MONITOR_CLIENT)?.userId).toBe('u-1');
+    expect(callerFromEvent(event('PUT /me/profile', person), undefined)?.userId).toBe('u-1');
+    expect(monitorAllows(person, undefined, MONITOR_CLIENT)).toBe(true);
+  });
+
+  it('reads the monitor client from MONITOR_CLIENT_ID by default', () => {
+    const before = process.env.MONITOR_CLIENT_ID;
+    process.env.MONITOR_CLIENT_ID = MONITOR_CLIENT;
+    try {
+      expect(callerFromEvent(event('GET /me', monitorClaims))?.userId).toBe('m-1');
+      expect(callerFromEvent(event('PUT /me/profile', monitorClaims))).toBeUndefined();
+    } finally {
+      if (before === undefined) delete process.env.MONITOR_CLIENT_ID;
+      else process.env.MONITOR_CLIENT_ID = before;
+    }
+  });
+
+  it('only reads: every route on the list is a GET', () => {
+    for (const route of MONITOR_ROUTES) expect(route).toMatch(/^GET \//);
   });
 });

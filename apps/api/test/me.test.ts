@@ -130,4 +130,39 @@ describe('DELETE /me', () => {
       202,
     );
   });
+
+  it.each([
+    ['through its own client', 'monitor-client'],
+    ['through any other client', 'web-client'],
+  ])('refuses the monitor account %s, changing nothing (#250)', async (_, clientId) => {
+    vi.stubEnv('MONITOR_CLIENT_ID', 'monitor-client');
+    try {
+      const d = deps('monitor@jobdeputy.com');
+      const monitor = { ...claims(), client_id: clientId, 'cognito:groups': '[monitor]' };
+      for (const body of [confirm, undefined]) {
+        const res = await route(event('DELETE /me', monitor, body), d);
+        expect(res.statusCode).toBe(403);
+        expect(JSON.parse(res.body).code).toBe('monitor-account');
+      }
+      expect(d.account.requestDeletion).not.toHaveBeenCalled();
+      expect(d.emailOf).not.toHaveBeenCalled();
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+describe('the monitor account (#250)', () => {
+  it("reads its own GET /me through its client, and nobody else's token from that client", async () => {
+    vi.stubEnv('MONITOR_CLIENT_ID', 'monitor-client');
+    try {
+      const monitor = { ...claims(), client_id: 'monitor-client', 'cognito:groups': '[monitor]' };
+      const d = deps('monitor@jobdeputy.com');
+      expect((await route(event('GET /me', monitor), d)).statusCode).toBe(200);
+      const someone = { ...claims(), client_id: 'monitor-client' };
+      expect((await route(event('GET /me', someone), deps())).statusCode).toBe(401);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
 });

@@ -9,6 +9,7 @@ Five layers, each with one job. A case is tested at the **lowest layer that can 
 | **Browser** | `apps/web/e2e/` | Every PR that changes the web app (workflow **Web**, jobs **Browser tests (1/16)** to **(16/16)**: the suite in sixteen parts side by side), no AWS | The built web app in real Chromium, Firefox, and WebKit on seven devices (desktop, tablet, phones down to 320px): what users see and can do, layout fits the screen, accessibility (axe, WCAG 2.2 AA), keyboard use. | Every screen on every device. Logic stays in unit tests. |
 | **Integration** | `tests/integration/` | Against a deployed stack (see below) | Only what needs real AWS: wiring between services, IAM permissions, event flow, retries and dead-lettering end to end, and the deployed contract. | **Balanced: few, meaningful, and never flaky.** |
 | **Smoke** | `tests/smoke/` | After every dev deploy (Deploy dev), and by hand against any site | A deployed stage as a visitor sees it: page and security headers, config, API, MCP metadata, managed login ([below](#smoke-checks-250)). GETs only, no credentials. | Fast (seconds); a broken deploy fails before the integration tests. |
+| **Monitor** | `tests/smoke/` (`monitor`) | After every dev deploy (Deploy dev); prod's pipeline (#169) | The monitor account signs in and reads its own data ([below](#monitor-checks-250-layer-2)). Reads only, the deploy role's credentials. | Seconds; the only signed-in check prod gets. |
 
 ## What belongs in integration tests
 
@@ -37,7 +38,28 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 6. **MCP metadata** (when the config has `mcp`): the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp` on the API) gives 200 JSON whose `resource` is the MCP server's URL.
 7. **Managed login** (when the config has `authDomain`): the web client's authorize request (code flow, back to `<site>/auth/callback`) gives 200, or a redirect to the login page on the same host that then gives 200; never a 400 or Cognito's error page. Loading it signs no one in, so it counts no monthly user.
 
-Run it: `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke`. **Deploy dev** runs it after every deploy, before the integration tests. Only the dev site exists (`WEB_SITES` in `infra/config/web.ts`); the checks are ready for the prod pipeline (#169) to run after each prod deploy. Each check is unit-tested against a fake `fetch` (`tests/smoke/test/`, part of `pnpm verify`). Layer 2 (a monitor account that signs in and reads its own data) is still open on #250: it needs the monitor account and a decision record for its client, secret and IAM.
+Run it: `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke`. **Deploy dev** runs it after every deploy, before the integration tests. Only the dev site exists (`WEB_SITES` in `infra/config/web.ts`); the checks are ready for the prod pipeline (#169) to run after each prod deploy. Each check is unit-tested against a fake `fetch` (`tests/smoke/test/`, part of `pnpm verify`).
+
+## Monitor checks (#250, layer 2)
+
+The monitor account signs in and reads its own data on a deployed stack ([0029](decisions/0029-monitor-account-after-each-deploy.md)). Each shared stack (every prod cell, and `jobdeputy-dev-iad`; never a PR or personal stack) makes the account at deploy time:
+
+- Its address is `monitor@jobdeputy.com`, and it is in the `monitor` group.
+- Its random password is in an SSM SecureString.
+- It has its own app client, which signs in only through the admin flow. That flow needs AWS credentials (the stage's deploy role), so the password alone signs in nowhere.
+- The API takes its tokens only for the monitor, and only on its five read routes.
+
+`pnpm --filter @jobdeputy/smoke-tests monitor` with `JD_STACK` (and AWS credentials) runs, one line each; any failure exits 1, and a missing `JD_STACK` exits 2:
+
+1. **Stack outputs:** `ApiUrl`, `UserPoolId`, `MonitorClientId`, `MonitorPasswordParameter` (a stack without them has no monitor).
+2. **The password,** read from the SecureString (decrypted, never printed).
+3. **Sign-in** through the monitor's client (`ADMIN_USER_PASSWORD_AUTH`); the token must be the monitor's (its client and group).
+4. **The reads:** `GET /me` (its own `userId`, `monitor@jobdeputy.com`, a home cell), `/me/profile`, `/me/jobs`, `/me/crawl-settings` and `/me/ai-settings`, each 200 with the fields the app reads.
+5. **The refusals:** `DELETE /me` gives 403 `monitor-account`, sent without its confirmation, so even a broken guard deletes nothing. `GET /me/documents`, off its list, gives 401.
+
+No AI, no crawl (layer 3, after launch), no write. **Deploy dev** runs it after the smoke checks, before the integration tests; a failure fails the job. Until the maintainer lets the deploy role read the password (0029, "Maintainer steps"), the step sets `JD_MONITOR_SKIP_ON_ACCESS_DENIED=1`: an access-denied read or sign-in then skips the run with a notice on the workflow's summary instead of failing. Any other error still fails.
+
+**Prod:** #169's pipeline runs the same command after each prod deploy, with `JD_STACK=jobdeputy-prod-iad` and the prod deploy role, never with the skip; a failure blocks or rolls back the release. Each check is unit-tested against a fake AWS and a fake API (`tests/smoke/test/monitor.test.ts`). If it fails, see the [monitor runbook](runbooks/monitor.md).
 
 ## Rules against flaky tests
 
@@ -93,6 +115,7 @@ Every new Cognito login counts as a monthly active user, and the free tier is 10
 | `pnpm --filter @jobdeputy/web test:e2e` | Browser tests on all seven devices (builds the app first). Once per machine: `pnpm --filter @jobdeputy/web exec playwright install chromium firefox webkit`. One device: add `--project=iphone`. Screenshots land in `apps/web/screenshots/` (git-ignored); CI posts on the PR only the screens that differ from `main`'s (compared by `e2e/compare-screenshots.ts`, within a small tolerance for anti-aliasing; every screen when there is nothing to compare with). The visual baselines (`e2e/visual.spec.ts`) are checked on Linux only: after an approved look change, run the **Update screenshot baselines** workflow (Actions tab) on the PR's own branch; it pushes the new PNGs to a `chore/screenshot-baselines-…` branch and links, in the run's summary, a pull request into that PR's branch. Merge that first, then the PR. (The very first baselines are made the same way on `main`.) |
 | `JD_OWNER=<you> JD_FULL=1 AWS_PROFILE=jobdeputy-dev-iad pnpm test:integration` | Integration tests against your personal stack; `JD_FULL=1` adds the queue-level tests |
 | `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke` | Smoke checks against a deployed site (#250) |
+| `JD_STACK=jobdeputy-dev-iad AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/smoke-tests monitor` | Monitor checks against a shared stack (#250, layer 2); needs a role that may read the password and sign in |
 
 Infrastructure tests give each test file a temp folder of its own (`infra/test/setup-temp.ts`), where CDK synthesizes every `App` without an `outdir` (a new `cdk.out*` folder each). It is removed when the file finishes; one a stopped run left behind is removed by a later run after 6 hours (#194). The `cdk.out*` folders that runs before #194 left directly in the temp folder are not touched: remove them once by hand.
 

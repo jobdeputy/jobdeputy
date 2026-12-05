@@ -32,6 +32,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0026](0026-shared-test-user-pool-for-pr-stacks.md) | One shared test user pool for PR stacks, and one PR Integration run at a time | Accepted |
 | [0027](0027-agent-grants-in-a-table-of-their-own.md) | Agent grants in a table of their own; their counters in `usage` | Accepted |
 | [0028](0028-auto-apply-for-one-trusted-agent.md) | Auto-apply: a trusted agent may submit without a per-application yes, once the person turns it on | Accepted |
+| [0029](0029-monitor-account-after-each-deploy.md) | A monitor account, made by each shared stack, signs in through its own admin client and reads its own data after each deploy | Accepted |
 
 ## Template
 

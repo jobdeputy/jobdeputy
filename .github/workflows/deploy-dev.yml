@@ -46,6 +46,17 @@ jobs:
         env:
           JD_SITE_URL: https://dev.jobdeputy.com
         run: pnpm --filter @jobdeputy/smoke-tests smoke
+      # #250 (layer 2, decision 0029): the monitor account signs in through its own client (the
+      # deploy role's admin sign-in, its password from SSM) and reads its own data: no AI, no
+      # crawl, no write. A failure fails the job. Until the deploy role may read the password
+      # (decision 0029, "Maintainer steps"), it skips with a notice instead; drop
+      # JD_MONITOR_SKIP_ON_ACCESS_DENIED once that is granted. Prod never sets it.
+      - name: Monitor checks against dev-iad
+        env:
+          JD_STACK: jobdeputy-dev-iad
+          AWS_REGION: us-east-1
+          JD_MONITOR_SKIP_ON_ACCESS_DENIED: '1'
+        run: pnpm --filter @jobdeputy/smoke-tests monitor
       - name: Integration tests against dev-iad
         env:
           JD_STACK: jobdeputy-dev-iad

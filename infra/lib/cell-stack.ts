@@ -4,6 +4,7 @@ import {
   DEFAULT_CRAWL_LIMITS,
   DERIVED_PREFIX,
   LOCAL_WEB_ORIGIN,
+  MONITOR_CLIENT_ID_ENV,
   SCANNED_PREFIX,
   TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
@@ -247,6 +248,9 @@ export class CellStack extends Stack {
       removalPolicy,
       deletionProtection: isProd,
       testsClient: props.stage === 'dev',
+      // #250 (decision 0029): the monitor account and its client on shared stacks only (prod,
+      // and dev-iad, which Deploy dev checks after every merge); never on PR or personal stacks.
+      monitor: !props.owner,
       ...(props.googleSignIn ? { google: googleSignInParameters(id) } : {}),
       ...(props.sharedTestPool
         ? {
@@ -1102,9 +1106,21 @@ export class CellStack extends Stack {
           auth.webClient,
           ...(auth.extension ? [auth.extension.client] : []),
           ...(auth.testsClient ? [auth.testsClient] : []),
+          // #250 (decision 0029): the monitor's admin sign-in. The functions below hold its
+          // tokens to the monitor account and its read routes (`callerFromEvent`).
+          ...(auth.monitor ? [auth.monitor.client] : []),
         ],
       }),
     });
+    // #250 (decision 0029): every function behind this API is told the monitor's client, so
+    // `callerFromEvent` refuses that client's tokens for anyone but the monitor (an infra test
+    // checks that none is left out).
+    const behindApi = (id: string, fn: AppFunction['fn']) => {
+      if (auth.monitor) {
+        fn.addEnvironment(MONITOR_CLIENT_ID_ENV, auth.monitor.client.userPoolClientId);
+      }
+      return new HttpLambdaIntegration(id, fn);
+    };
     // #54 (decision 0020): the extension's tokens reach only the routes it uses. Every other
     // route with a token asks for the scope a direct sign-in gives (the web app's and the tests'),
     // which managed login never gives the extension. An aspect, so routes added anywhere count.
@@ -1193,7 +1209,7 @@ export class CellStack extends Stack {
       });
     }
     if (ping) {
-      const integration = new HttpLambdaIntegration('PingIntegration', ping.api.fn);
+      const integration = behindApi('PingIntegration', ping.api.fn);
       httpApi.addRoutes({ path: '/ping-jobs', methods: [HttpMethod.POST], integration });
       httpApi.addRoutes({ path: '/ping-jobs/{id}', methods: [HttpMethod.GET], integration });
     }
@@ -1201,20 +1217,20 @@ export class CellStack extends Stack {
       httpApi.addRoutes({
         path: TEST_RESET_PATH,
         methods: [HttpMethod.POST],
-        integration: new HttpLambdaIntegration('TestResetIntegration', testReset.fn),
+        integration: behindApi('TestResetIntegration', testReset.fn),
       });
     }
     httpApi.addRoutes({
       path: '/me',
       methods: [HttpMethod.GET, HttpMethod.DELETE],
-      integration: new HttpLambdaIntegration('MeIntegration', me.fn),
+      integration: behindApi('MeIntegration', me.fn),
     });
     httpApi.addRoutes({
       path: '/me/reports',
       methods: [HttpMethod.POST],
-      integration: new HttpLambdaIntegration('ReportsIntegration', reports.fn),
+      integration: behindApi('ReportsIntegration', reports.fn),
     });
-    const profileIntegration = new HttpLambdaIntegration('ProfileIntegration', profile.fn);
+    const profileIntegration = behindApi('ProfileIntegration', profile.fn);
     const profileRoutes: [string, HttpMethod[]][] = [
       ['/me/profile', [HttpMethod.GET, HttpMethod.PUT]],
       ['/me/profile/skills', [HttpMethod.POST]],
@@ -1230,7 +1246,7 @@ export class CellStack extends Stack {
     for (const [path, methods] of profileRoutes) {
       httpApi.addRoutes({ path, methods, integration: profileIntegration });
     }
-    const documentsIntegration = new HttpLambdaIntegration('DocumentsIntegration', documentsApi.fn);
+    const documentsIntegration = behindApi('DocumentsIntegration', documentsApi.fn);
     httpApi.addRoutes({
       path: '/me/documents',
       methods: [HttpMethod.GET, HttpMethod.POST],
@@ -1254,7 +1270,7 @@ export class CellStack extends Stack {
       integration: documentsIntegration,
     });
 
-    const crawlsIntegration = new HttpLambdaIntegration('CrawlsIntegration', crawlsApi.fn);
+    const crawlsIntegration = behindApi('CrawlsIntegration', crawlsApi.fn);
     httpApi.addRoutes({
       path: '/me/crawls',
       methods: [HttpMethod.GET, HttpMethod.POST],
@@ -1271,7 +1287,7 @@ export class CellStack extends Stack {
       integration: crawlsIntegration,
     });
 
-    const aiIntegration = new HttpLambdaIntegration('AiIntegration', aiKeys.api.fn);
+    const aiIntegration = behindApi('AiIntegration', aiKeys.api.fn);
     const aiRoutes: [string, HttpMethod[]][] = [
       ['/me/ai-keys', [HttpMethod.GET]],
       ['/me/ai-keys/{provider}', [HttpMethod.PUT, HttpMethod.DELETE]],
@@ -1283,7 +1299,7 @@ export class CellStack extends Stack {
       httpApi.addRoutes({ path, methods, integration: aiIntegration });
     }
 
-    const grantsIntegration = new HttpLambdaIntegration('GrantsIntegration', grantsApi.fn);
+    const grantsIntegration = behindApi('GrantsIntegration', grantsApi.fn);
     httpApi.addRoutes({
       path: '/me/grants',
       methods: [HttpMethod.GET, HttpMethod.POST],
@@ -1303,10 +1319,10 @@ export class CellStack extends Stack {
     httpApi.addRoutes({
       path: '/me/audit',
       methods: [HttpMethod.GET],
-      integration: new HttpLambdaIntegration('AuditIntegration', auditApi.fn),
+      integration: behindApi('AuditIntegration', auditApi.fn),
     });
 
-    const jobsIntegration = new HttpLambdaIntegration('JobsIntegration', jobsApi.fn);
+    const jobsIntegration = behindApi('JobsIntegration', jobsApi.fn);
     httpApi.addRoutes({
       path: '/me/companies',
       methods: [HttpMethod.GET],
@@ -1345,10 +1361,7 @@ export class CellStack extends Stack {
       integration: jobsIntegration,
     });
 
-    const tailoringIntegration = new HttpLambdaIntegration(
-      'TailoringIntegration',
-      tailoring.api.fn,
-    );
+    const tailoringIntegration = behindApi('TailoringIntegration', tailoring.api.fn);
     httpApi.addRoutes({
       path: '/me/tailorings',
       methods: [HttpMethod.GET, HttpMethod.POST],
@@ -1631,7 +1644,7 @@ export class CellStack extends Stack {
           sort: 'hour desc',
         }),
       });
-      const mcpIntegration = new HttpLambdaIntegration('McpIntegration', mcpApi.fn);
+      const mcpIntegration = behindApi('McpIntegration', mcpApi.fn);
       const open = new HttpNoneAuthorizer();
       const openRoutes = [
         ...httpApi.addRoutes({
@@ -1727,6 +1740,12 @@ export class CellStack extends Stack {
     }
     if (auth.testsClient) {
       new CfnOutput(this, 'TestsClientId', { value: auth.testsClient.userPoolClientId });
+    }
+    // #250: what the monitor checks read (tests/smoke `monitor`): its client, and the name (never
+    // the value) of the SecureString holding its password.
+    if (auth.monitor) {
+      new CfnOutput(this, 'MonitorClientId', { value: auth.monitor.client.userPoolClientId });
+      new CfnOutput(this, 'MonitorPasswordParameter', { value: auth.monitor.passwordParameter });
     }
     if (ping) {
       new CfnOutput(this, 'PingTableName', { value: ping.table.tableName });

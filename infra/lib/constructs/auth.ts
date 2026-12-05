@@ -1,4 +1,6 @@
 import {
+  MONITOR_EMAIL,
+  MONITOR_GROUP,
   PREMIUM_GROUP,
   TEST_USERS_GROUP,
   WEB_SCOPES,
@@ -77,6 +79,28 @@ export function googleSignInParameters(stackId: string) {
 
 export type GoogleSignInParameters = ReturnType<typeof googleSignInParameters>;
 
+/**
+ * #250 (decision 0029): where a stack keeps its monitor's password, under this prefix. The deploy
+ * role may read only these (the maintainer's statement in decision 0029).
+ */
+export function monitorParameterPrefix(stackId: string): string {
+  return `/jobdeputy/${stackId}/monitor/`;
+}
+
+/**
+ * The monitor's SecureString, named by its pool: a replaced pool gets a new account and password,
+ * and removing the old one's never touches the new one's.
+ */
+export function monitorPasswordParameter(stackId: string, userPoolId: string): string {
+  return `${monitorParameterPrefix(stackId)}${userPoolId}/password`;
+}
+
+/**
+ * #250: change it (in a PR) to give the monitor a fresh password on the next deploy, and make its
+ * account again if it was removed (runbook monitor.md).
+ */
+export const MONITOR_REVISION = '1';
+
 export interface AuthProps {
   readonly namePrefix: string;
   readonly removalPolicy: RemovalPolicy;
@@ -97,6 +121,12 @@ export interface AuthProps {
   readonly signInDomain?: SignInDomain;
   /** Adds an app client for integration tests (admin sign-in, IAM only). Dev only. */
   readonly testsClient: boolean;
+  /**
+   * #250 (decision 0029): the monitor account the deploy checks sign in as, made by this stack,
+   * with its own admin-sign-in client and its password in an SSM SecureString. Shared stacks
+   * only (prod, and dev-iad); never with a shared pool.
+   */
+  readonly monitor?: boolean;
   /**
    * #31: Google on managed login, from these SSM parameters. Only where the Google OAuth client
    * lists this stack's sign-in address (decision 0025), so never on PR stacks.
@@ -151,13 +181,25 @@ export class Auth extends Construct {
   readonly genericMcpClient?: UserPoolClient;
   /** #31: the pool's Google provider (a custom resource), when the stack has one. */
   readonly google?: CustomResource;
+  /** #250 (decision 0029): the monitor account, its client, and its password's SecureString. */
+  readonly monitor?: {
+    client: UserPoolClient;
+    /** The parameter's name (its pool's ID in it), never its value. */
+    passwordParameter: string;
+    account: CustomResource;
+  };
 
   constructor(scope: Construct, id: string, props: AuthProps) {
     super(scope, id);
 
     const shared = props.sharedPool;
-    if (shared && (props.google || props.signInDomain || props.deletionProtection)) {
-      throw new Error('A shared pool takes no Google, sign-in domain or deletion protection.');
+    if (
+      shared &&
+      (props.google || props.signInDomain || props.deletionProtection || props.monitor)
+    ) {
+      throw new Error(
+        'A shared pool takes no Google, sign-in domain, deletion protection or monitor.',
+      );
     }
     this.userPool = shared
       ? UserPool.fromUserPoolId(this, 'UserPool', shared.userPoolId)
@@ -405,6 +447,87 @@ export class Auth extends Construct {
         ...tokenValidity,
       });
     }
+
+    if (props.monitor) this.monitor = this.monitorAccount(props);
+  }
+
+  /**
+   * #250 (decision 0029): the monitor account. Its client signs in only through the admin flow,
+   * which needs AWS credentials allowed `cognito-idp:AdminInitiateAuth` on this pool (the stage's
+   * deploy role): its password alone signs in nowhere. No OAuth, so managed login never shows it;
+   * its tokens last minutes. The API holds them to the monitor and its read routes
+   * (`callerFromEvent`). A deploy-time Lambda makes the login, puts it in the monitor group, and
+   * keeps a random password in an SSM SecureString.
+   */
+  private monitorAccount(props: AuthProps): NonNullable<Auth['monitor']> {
+    const stack = Stack.of(this);
+    const group = new CfnUserPoolGroup(this, 'MonitorGroup', {
+      userPoolId: this.userPool.userPoolId,
+      groupName: MONITOR_GROUP,
+      description:
+        'The deploy checks monitor account only (#250), added by the deploy. Never add anyone.',
+    });
+    const client = this.userPool.addClient('MonitorClient', {
+      userPoolClientName: 'monitor',
+      authFlows: { adminUserPassword: true },
+      generateSecret: false,
+      preventUserExistenceErrors: true,
+      enableTokenRevocation: true,
+      disableOAuth: true,
+      // Cognito's shortest: the checks take seconds, and nothing refreshes.
+      accessTokenValidity: Duration.minutes(5),
+      idTokenValidity: Duration.minutes(5),
+      refreshTokenValidity: Duration.minutes(60),
+    });
+    const passwordParameter = monitorPasswordParameter(props.namePrefix, this.userPool.userPoolId);
+    const fn = new AppFunction(this, 'MonitorAccountFn', {
+      entry: 'apps/api/src/monitor-account-provider.ts',
+      timeout: Duration.seconds(30),
+      removalPolicy: props.removalPolicy,
+    });
+    fn.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: [
+          'cognito-idp:AdminCreateUser',
+          'cognito-idp:AdminListGroupsForUser',
+          'cognito-idp:AdminAddUserToGroup',
+          'cognito-idp:AdminSetUserPassword',
+        ],
+        resources: [this.userPool.userPoolArn],
+      }),
+    );
+    fn.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter', 'ssm:PutParameter', 'ssm:DeleteParameter'],
+        resources: [
+          stack.formatArn({
+            service: 'ssm',
+            resource: 'parameter',
+            resourceName: `${monitorParameterPrefix(props.namePrefix).slice(1)}*`,
+          }),
+        ],
+      }),
+    );
+    const provider = new Provider(this, 'MonitorAccountProvider', {
+      onEventHandler: fn.fn,
+      logGroup: new LogGroup(this, 'MonitorAccountProviderLogs', {
+        retention: RetentionDays.TWO_WEEKS,
+        removalPolicy: props.removalPolicy,
+      }),
+    });
+    const account = new CustomResource(this, 'MonitorAccount', {
+      serviceToken: provider.serviceToken,
+      resourceType: 'Custom::MonitorAccount',
+      properties: {
+        UserPoolId: this.userPool.userPoolId,
+        Email: MONITOR_EMAIL,
+        PasswordParameter: passwordParameter,
+        Revision: MONITOR_REVISION,
+      },
+    });
+    // The group first: the account is put in it as it is made.
+    account.node.addDependency(group);
+    return { client, passwordParameter, account };
   }
 
   /** One Cognito user pool per cell (0004, T05); the settings can't change after creation. */
