@@ -1,0 +1,38 @@
+name: Deploy a built cloud assembly
+description: >-
+  #169 (decision 0030): deploys a cloud assembly synthesized once in Deploy dev's build job
+  (cdk.out), with no new synth and no re-bundling, so every stage runs the build dev tested.
+  The caller checks out the repo, installs, and assumes the stage's deploy role first.
+inputs:
+  assembly:
+    description: Directory of the downloaded assembly, relative to the repo root.
+    required: true
+  stacks:
+    description: >-
+      The stacks to deploy (CDK patterns, space-separated; their dependencies come too), or
+      --all. Prod names only its US cell and the web stacks (decision 0017): its assembly also
+      holds the bom and lhr cells, which are not deployed.
+    default: --all
+outputs:
+  started:
+    description: When the deploy started (UTC), for the alarm checks after it.
+    value: ${{ steps.start.outputs.started }}
+runs:
+  using: composite
+  steps:
+    - name: Note the time
+      id: start
+      shell: bash
+      run: echo "started=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_OUTPUT"
+    - name: Deploy the assembly's stacks
+      shell: bash
+      working-directory: infra
+      env:
+        ASSEMBLY: ${{ inputs.assembly }}
+        STACKS: ${{ inputs.stacks }}
+      run: |
+        [ -f "../$ASSEMBLY/manifest.json" ] || { echo "::error::no cloud assembly at $ASSEMBLY"; exit 1; }
+        # Word-split on purpose: one argument per pattern. Patterns are quoted by the caller's YAML.
+        # shellcheck disable=SC2086
+        set -f
+        pnpm exec cdk deploy --app "../$ASSEMBLY" $STACKS --require-approval never

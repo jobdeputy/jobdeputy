@@ -1,0 +1,45 @@
+name: Checks after a deploy
+description: >-
+  #169 (decision 0030): the smoke checks (#250), the monitor account (decision 0029), then one
+  look at the stack's alarms. Any failure fails the step. The caller has assumed the stage's
+  deploy role. A longer watch is the caller's (each part inside the role's one-hour session).
+inputs:
+  site-url:
+    description: The stage's site, for the smoke checks.
+    required: true
+  stack:
+    description: The stage's US stack, for example jobdeputy-dev-iad.
+    required: true
+  since:
+    description: >-
+      When the deploy started (UTC). An alarm already in ALARM before then is reported, not
+      failed: rolling back can't fix it.
+    required: true
+  skip-on-access-denied:
+    description: >-
+      '1' only in dev, until the maintainer's steps in 0029 and 0030 are done: a role that may
+      not read the monitor's password or the alarms yet skips those checks with a notice.
+    default: '0'
+runs:
+  using: composite
+  steps:
+    - name: Smoke checks
+      shell: bash
+      env:
+        JD_SITE_URL: ${{ inputs.site-url }}
+      run: pnpm --filter @jobdeputy/smoke-tests smoke
+    - name: Monitor checks
+      shell: bash
+      env:
+        JD_STACK: ${{ inputs.stack }}
+        AWS_REGION: us-east-1
+        JD_MONITOR_SKIP_ON_ACCESS_DENIED: ${{ inputs.skip-on-access-denied == '1' && '1' || '' }}
+      run: pnpm --filter @jobdeputy/smoke-tests monitor
+    - name: The stack's alarms
+      shell: bash
+      env:
+        JD_STACK: ${{ inputs.stack }}
+        JD_ALARMS_SINCE: ${{ inputs.since }}
+        AWS_REGION: us-east-1
+        JD_ALARMS_SKIP_ON_ACCESS_DENIED: ${{ inputs.skip-on-access-denied == '1' && '1' || '' }}
+      run: pnpm --filter @jobdeputy/smoke-tests alarms

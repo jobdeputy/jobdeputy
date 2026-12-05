@@ -66,6 +66,23 @@ while read -r var id; do
   if [ -n "$var" ]; then set_secret "$stage" "$var" "$id"; fi
 done <<< "$accounts"
 
+if [ "$stage" = prod ]; then
+  # #169 (decision 0030): every prod release waits for the maintainer (whoever runs this) to
+  # approve it, after Release prod's soak in dev. The build job synthesizes prod once beside dev,
+  # outside the prod environment, so prod's account and alert list are also repository-level
+  # (an account ID is not a secret; the alert list is kept as one).
+  reviewer=$(gh api user --jq .id)
+  gh api -X PUT "repos/$repo/environments/prod" --silent --input - <<JSON
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true},
+ "reviewers": [{"type": "User", "id": $reviewer}], "prevent_self_review": false}
+JSON
+  echo "  prod: approval by GitHub user $reviewer"
+  gh variable set JD_ACCOUNT_PROD_IAD -R "$repo" --body "$iad_account"
+  echo "  repository variable: JD_ACCOUNT_PROD_IAD"
+  printf '%s' "$ALERT_EMAILS" | gh secret set JD_ALERT_EMAIL_PROD -R "$repo"
+  echo "  repository secret: JD_ALERT_EMAIL_PROD"
+fi
+
 pr_role=$(output PrRoleArn)
 if [ "$pr_role" != "None" ]; then
   echo "GitHub environment 'pr' (PR integration stacks, dev only)"

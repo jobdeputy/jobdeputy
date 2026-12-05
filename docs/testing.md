@@ -8,8 +8,8 @@ Five layers, each with one job. A case is tested at the **lowest layer that can 
 | **Infrastructure** | `infra/test/` | Every PR, no AWS | The synthesized CloudFormation: Region and cost guards, auth on every route, queue and retry settings, filters, alarms. | Every setting a decision record depends on. |
 | **Browser** | `apps/web/e2e/` | Every PR that changes the web app (workflow **Web**, jobs **Browser tests (1/16)** to **(16/16)**: the suite in sixteen parts side by side), no AWS | The built web app in real Chromium, Firefox, and WebKit on seven devices (desktop, tablet, phones down to 320px): what users see and can do, layout fits the screen, accessibility (axe, WCAG 2.2 AA), keyboard use. | Every screen on every device. Logic stays in unit tests. |
 | **Integration** | `tests/integration/` | Against a deployed stack (see below) | Only what needs real AWS: wiring between services, IAM permissions, event flow, retries and dead-lettering end to end, and the deployed contract. | **Balanced: few, meaningful, and never flaky.** |
-| **Smoke** | `tests/smoke/` | After every dev deploy (Deploy dev), and by hand against any site | A deployed stage as a visitor sees it: page and security headers, config, API, MCP metadata, managed login ([below](#smoke-checks-250)). GETs only, no credentials. | Fast (seconds); a broken deploy fails before the integration tests. |
-| **Monitor** | `tests/smoke/` (`monitor`) | After every dev deploy (Deploy dev); prod's pipeline (#169) | The monitor account signs in and reads its own data ([below](#monitor-checks-250-layer-2)). Reads only, the deploy role's credentials. | Seconds; the only signed-in check prod gets. |
+| **Smoke** | `tests/smoke/` | After every deploy (Deploy dev, Release prod, Rollback), and by hand against any site | A deployed stage as a visitor sees it: page and security headers, config, API, MCP metadata, managed login ([below](#smoke-checks-250)). GETs only, no credentials. | Fast (seconds); a broken deploy fails before the integration tests. |
+| **Monitor** | `tests/smoke/` (`monitor`) | After every deploy (Deploy dev, Release prod, Rollback) | The monitor account signs in and reads its own data ([below](#monitor-checks-250-layer-2)). Reads only, the deploy role's credentials. | Seconds; the only signed-in check prod gets. |
 
 ## What belongs in integration tests
 
@@ -38,7 +38,7 @@ Crawl tests fetch only the stack's own **dev-only test site** (`GET /test-site/{
 6. **MCP metadata** (when the config has `mcp`): the protected-resource metadata (`/.well-known/oauth-protected-resource/mcp` on the API) gives 200 JSON whose `resource` is the MCP server's URL.
 7. **Managed login** (when the config has `authDomain`): the web client's authorize request (code flow, back to `<site>/auth/callback`) gives 200, or a redirect to the login page on the same host that then gives 200; never a 400 or Cognito's error page. Loading it signs no one in, so it counts no monthly user.
 
-Run it: `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke`. **Deploy dev** runs it after every deploy, before the integration tests. Only the dev site exists (`WEB_SITES` in `infra/config/web.ts`); the checks are ready for the prod pipeline (#169) to run after each prod deploy. Each check is unit-tested against a fake `fetch` (`tests/smoke/test/`, part of `pnpm verify`).
+Run it: `JD_SITE_URL=https://dev.jobdeputy.com pnpm --filter @jobdeputy/smoke-tests smoke`. **Deploy dev** runs it after every deploy, before the integration tests. Release prod runs it after each prod deploy, and Rollback after each rollback (#169, [flows/release.md](flows/release.md)). Each check is unit-tested against a fake `fetch` (`tests/smoke/test/`, part of `pnpm verify`).
 
 ## Monitor checks (#250, layer 2)
 

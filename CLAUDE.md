@@ -14,7 +14,7 @@ JobDeputy discovers jobs from any URL a user gives, keeps the relevant ones, and
 |---|---|
 | Which file does what (read first, instead of searching) | [docs/code-map.md](docs/code-map.md) |
 | Tasks: goal, research, decision, done criteria, and status | [GitHub issues](https://github.com/jobdeputy/jobdeputy/issues), one per task |
-| How a feature flows end to end (sequence diagrams, where data is stored) | [docs/flows/](docs/flows/crawl.md): crawl (T06, T07), relevance (T08), tailoring (#51), applications (#52), extension sign-in (#54), web sign-in (#111), MCP server (#122), reports (#164) |
+| How a feature flows end to end (sequence diagrams, where data is stored) | [docs/flows/](docs/flows/crawl.md): crawl (T06, T07), relevance (T08), tailoring (#51), applications (#52), extension sign-in (#54), web sign-in (#111), MCP server (#122), reports (#164), release to prod (#169) |
 | Tables, attributes, and S3 paths | [docs/data-model.md](docs/data-model.md) |
 | What to test where, and rules against flaky tests | [docs/testing.md](docs/testing.md) |
 | UI colours, fonts, and motion tokens | `apps/web/src/styles/tokens.css` |
@@ -81,7 +81,7 @@ Node 22 and pnpm (through corepack). Run from the repo root unless noted.
 | `cd infra && pnpm cdk destroy -c stage=dev -c owner=<you> --profile jobdeputy-dev-iad` | Remove your personal dev stack |
 | `JD_OWNER=<you> JD_FULL=1 AWS_PROFILE=jobdeputy-dev-iad pnpm test:integration` | Integration tests against your personal stack (`JD_FULL=1` adds the queue-level tests) |
 
-- The shared `dev-iad` stack deploys automatically from `main`. Never deploy it by hand.
+- The shared `dev-iad` stack deploys automatically from `main`. Never deploy it by hand. The same build then goes to prod after a soak and the maintainer's approval (**Release prod**); roll back with the **Rollback** workflow ([0030](docs/decisions/0030-release-path-dev-soak-prod.md)).
 - Every PR runs the full integration suite on its own temporary stack (`jobdeputy-dev-pr<N>-iad`, required check **Integration**), except the account-deletion test, which runs nightly (#232). A PR cannot merge unless it passes. See [docs/testing.md](docs/testing.md).
 - Guard tests in `infra/test/` enforce decisions 0004 and 0005 (Region isolation and cost). Never weaken them to make a build pass.
 - One-time AWS organization setup lives in `infra/bootstrap/` (maintainers only).

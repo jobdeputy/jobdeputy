@@ -256,9 +256,11 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | File | Role |
 |---|---|
 | `checks.ts` | #250 (layer 1): the smoke checks against a deployed stage from its site's address alone (page and security headers, http→https, `/config.json`, a script asset, `GET /me` gives 401, MCP metadata, managed login's authorize page); GETs only, no credentials; `fetch` is injectable |
-| `run.ts` | runs them against `JD_SITE_URL`, one line per check, non-zero exit on any failure (`pnpm --filter @jobdeputy/smoke-tests smoke`; Deploy dev runs it after the deploy) |
+| `run.ts` | runs them against `JD_SITE_URL`, one line per check, non-zero exit on any failure (`pnpm --filter @jobdeputy/smoke-tests smoke`; every deploy runs it, through `.github/actions/post-deploy-checks`) |
 | `monitor.ts` | #250 (layer 2, decision 0029): `runMonitorChecks`, the monitor account against a deployed stack: its outputs, its password (SSM), its sign-in through its own client (the token must be the monitor's), the reads `MONITOR_READS` (exactly `MONITOR_ROUTES`) with their shapes, and the refusals (`DELETE /me` 403 `monitor-account`, a route off its list 401); `skipOnAccessDenied`; AWS and `fetch` injectable |
-| `monitor-run.ts` | runs them against `JD_STACK` with the SDK's clients (`pnpm --filter @jobdeputy/smoke-tests monitor`; Deploy dev runs it after the smoke checks, with `JD_MONITOR_SKIP_ON_ACCESS_DENIED=1` until the maintainer's step) |
+| `monitor-run.ts` | runs them against `JD_STACK` with the SDK's clients (`pnpm --filter @jobdeputy/smoke-tests monitor`; every deploy runs it after the smoke checks, dev with `JD_MONITOR_SKIP_ON_ACCESS_DENIED=1` until the maintainer's step) |
+| `alarms.ts` | #169 (decision 0030): `checkAlarms`, none of a stack's own alarms (`<stack>-…`) in ALARM: one look (the release gate) or one a minute for `minutes` (at most 45, the watch after a deploy), stopping at the first; with `since`, an alarm already in ALARM before the deploy is reported, not failed; a few failed reads in a row ridden out mid-watch; `skipOnAccessDenied` before the first look only; AWS and the clock injectable |
+| `alarms-run.ts` | runs it against `JD_STACK` for `JD_ALARM_WATCH_MINUTES` (0 to 45; unset: one look), `JD_ALARMS_SINCE` (the deploy's start) with CloudWatch (`pnpm --filter @jobdeputy/smoke-tests alarms`; `JD_ALARMS_SKIP_ON_ACCESS_DENIED=1` in dev only, until the maintainer's step) |
 
 ## tests/integration/src and scripts
 
@@ -274,6 +276,10 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `scripts/google-sign-in.sh` | #31 (decision 0025): stores a stack's Google sign-in client ID, secret (SecureString, asked for without showing it) and revision in SSM |
 | `scripts/delete-pr-stack.sh` | deletes a PR stack, retrying AWS internal delete failures (#61) |
 | `scripts/resume-async.sh` | restarts a stack's stopped Pipes and disabled SQS mappings after the budget block is lifted (#253) |
+| `scripts/last-good-release.sh` | #169 (decision 0030): the run holding a stage's newest good build (its `released-<stage>` artifact, not expired, made by Deploy dev, Release prod or Rollback in this repository on `main`), optionally leaving one run out; `--check <run>`, `--list`; Release prod's automatic rollback and Rollback use it |
+| `scripts/release-superseded.sh` | #169: whether dev moved on from a release's build during its soak (a newer Deploy dev started deploying, or a Rollback ran); Release prod stops then |
+| `.github/workflows/deploy-dev.yml`, `release-prod.yml`, `rollback.yml` | #169 (decision 0030, [docs/release.md](release.md)): build once (dev and prod assemblies) and deploy dev; soak, dev's alarms, approval, prod with 60 minutes of watching and automatic rollback; a stage's last good build redeployed by hand |
+| `.github/actions/deploy-assembly`, `.github/actions/post-deploy-checks` | #169: deploy a built assembly (`cdk deploy --app`, no new synth); the smoke, monitor and alarm checks after it |
 | `scripts/integration-lock.sh` | the PR Integration lock: one PR run at a time, since PR stacks share the test user pool (#232, decision 0026) |
 | `scripts/playwright-deps.sh` | CI: playwright's system libraries (apt) for the browser tests, with apt's own network timeouts and up to 3 tries of 8 minutes, a stalled try's apt killed so the next gets the dpkg lock |
 | `scripts/check-extension-manifest.mjs` | #54: the built extension's manifest asks only for what `src/manifest.ts` gives for the same build settings, and carries the dev `key` only outside a store build (Extension workflows) |
