@@ -1963,11 +1963,12 @@ export const en = {
         title: 'Who we are',
         blocks: [
           'JobDeputy ({operator}) runs app.jobdeputy.com, its assistant connector and its browser extension, and decides how your data is used. Write to us at {email}.',
+          'JobDeputy is a personal, open-source project, built so anyone can use it. It makes no money: there is nothing to buy, no ads, and we don’t ask for funding or donations. If that changes, we will update this policy first.',
         ],
       },
       {
         id: 'collect',
-        title: 'What we keep',
+        title: 'What we collect',
         blocks: [
           'JobDeputy helps you find jobs and apply for them. To do that it keeps what you give it, and what it makes for you:',
           {
@@ -1983,12 +1984,26 @@ export const en = {
               'Problem reports you send: what you write, the page, the app version, your browser, and recent error codes. Never your answers, résumés or email address.',
             ],
           },
-          'We use no advertising or analytics tools, and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in. Like any website, our hosting sees your IP address and browser when you visit; we use them only to deliver the service and keep it secure, and they can appear in service logs.',
+        ],
+      },
+      {
+        id: 'sources',
+        title: 'How we collect it',
+        blocks: [
+          {
+            items: [
+              'From you: what you type, upload or choose in JobDeputy, its browser extension, or an assistant you connect.',
+              'From Google, if you sign in with Google: your email address and an ID for your Google account.',
+              'From the careers pages and job boards you point us to: the public job listings there. Nothing about you is sent to them.',
+              'Automatically, when you use JobDeputy: your IP address and browser, which our hosting sees on every visit. We use them only to deliver the service and keep it secure, and they can appear in service logs.',
+            ],
+          },
+          'We use no advertising or analytics tools and set no tracking cookies. The site keeps your sign-in in your browser’s storage so you stay signed in.',
         ],
       },
       {
         id: 'use',
-        title: 'How we use it',
+        title: 'How and why we use it',
         blocks: [
           'Only to run JobDeputy for you: to find and rank jobs, tailor your résumé and cover letters, fill applications when you ask, track your applications, keep your account secure, and answer your problem reports. We don’t sell your data, share it for advertising, or use it to train AI models.',
           'We process your data because you asked us to run JobDeputy for you (our contract with you); with your consent, for your own AI key and your voluntary self-identification answers, which you can withdraw at any time; and in our legitimate interest in keeping the service secure.',
@@ -2021,7 +2036,7 @@ export const en = {
       },
       {
         id: 'sharing',
-        title: 'Who else sees it',
+        title: 'Who we share it with',
         blocks: [
           {
             items: [
@@ -2038,9 +2053,16 @@ export const en = {
       },
       {
         id: 'where',
-        title: 'Where it is kept, and how',
+        title: 'Where we store it',
         blocks: [
-          'Your data is stored in the United States (AWS’s us-east-1 Region), whichever country you live in, including the United Kingdom and India: using JobDeputy from there means your data is transferred to the United States. It is encrypted when stored and when it travels. Your AI keys and self-identification answers are encrypted again with a key only the parts of JobDeputy that need them can use. Every file you upload is scanned for malware.',
+          'We store your data in the United States, in Amazon Web Services’ us-east-1 Region, whatever country you use JobDeputy from. If you use it from outside the United States, your data is transferred to the United States, where data protection laws may differ from those in your country. We protect it there as this policy describes.',
+        ],
+      },
+      {
+        id: 'security',
+        title: 'How we protect it',
+        blocks: [
+          'Your data is encrypted when stored and when it travels. Your AI keys and voluntary self-identification answers are encrypted again, with a key only the parts of JobDeputy that need them can use. Every file you upload is scanned for malware. Access is limited to the people who run JobDeputy, and only for the reasons under Who we share it with. No system is perfectly secure, but if a breach affects your data, we will tell you as the law requires.',
         ],
       },
       {
@@ -2067,9 +2089,9 @@ export const en = {
       },
       {
         id: 'rights',
-        title: 'Your rights',
+        title: 'Your privacy rights',
         blocks: [
-          'Wherever you live, you can ask us to:',
+          'Depending on where you live, the law may give you rights over your personal data. We give the same rights to everyone, in every country. You can ask us to:',
           {
             items: [
               'show you, or give you a copy of, the data we keep about you;',
@@ -2078,7 +2100,8 @@ export const en = {
               'stop using it for a purpose, or withdraw a consent you gave.',
             ],
           },
-          'Write to {email}; we answer within 30 days. You can also complain to your data protection authority: in the United Kingdom, the Information Commissioner’s Office; in India, the Data Protection Board of India. Our contact for grievances in India is the same address.',
+          'To use any of these rights, write to {email}. To protect your account, we may ask you to confirm the request comes from you, usually by writing from your account’s email address. We answer within 30 days, sooner where the law requires, and never treat you differently for asking.',
+          'If you’re unhappy with our answer, you can complain to the data protection authority where you live. Where the law asks for a grievance officer or a local contact, it is the same address.',
         ],
       },
       {
@@ -2086,6 +2109,13 @@ export const en = {
         title: 'Children',
         blocks: [
           'JobDeputy is for adults looking for work, and isn’t meant for anyone under 18. If you think someone under 18 has given us data, write to us and we will delete it.',
+        ],
+      },
+      {
+        id: 'third-parties',
+        title: 'Other websites and services',
+        blocks: [
+          'JobDeputy links to, and works with, sites and services we don’t run: employers’ careers pages and application forms, job boards, Google, the AI providers whose keys you add, and the assistants you connect. Their own terms and privacy policies apply to what you share with them there.',
         ],
       },
       {
