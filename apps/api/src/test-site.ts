@@ -112,7 +112,97 @@ function list(host: string): HttpResponse {
   };
 }
 
+/**
+ * #168: the load test's realistic account: a list of LOAD_COMPANIES companies (the default list
+ * size), each with LOAD_ROLES roles on its own careers page (`load-<n>`), all on this site.
+ * Crawled with no AI (aiSource none), so seeding a test user costs no model call.
+ */
+export const LOAD_COMPANIES = 20;
+export const LOAD_ROLES = 5;
+const LOAD_TITLES = [
+  'Backend Engineer',
+  'Frontend Engineer',
+  'Platform Engineer',
+  'Data Engineer',
+  'Site Reliability Engineer',
+];
+const LOAD_CITIES: [string, string][] = [
+  ['New York', 'NY'],
+  ['Austin', 'TX'],
+  ['Seattle', 'WA'],
+  ['Chicago', 'IL'],
+  ['Denver', 'CO'],
+];
+
+function loadCompany(n: number): string {
+  return `Load Test Co ${n}`;
+}
+
+function loadList(host: string): HttpResponse {
+  const rows = Array.from({ length: LOAD_COMPANIES }, (_, i) => i + 1).flatMap((n) =>
+    LOAD_TITLES.slice(0, LOAD_ROLES).map((title, r) => {
+      const [city, region] = LOAD_CITIES[(n + r) % LOAD_CITIES.length] as [string, string];
+      return {
+        company_name: loadCompany(n),
+        title,
+        locations: [`${city}, ${region}`],
+        url: `https://${host}/test-site/load-${n}`,
+        active: true,
+        is_visible: true,
+        date_posted: 1795000000,
+      };
+    }),
+  );
+  return {
+    statusCode: 200,
+    headers: { 'content-type': 'application/json', 'cache-control': 'no-store' },
+    body: JSON.stringify(rows),
+  };
+}
+
+function loadCareers(n: number): HttpResponse {
+  const company = loadCompany(n);
+  const postings = JSON.stringify(
+    LOAD_TITLES.slice(0, LOAD_ROLES).map((title, r) => {
+      const [city, region] = LOAD_CITIES[(n + r) % LOAD_CITIES.length] as [string, string];
+      const slug = title.toLowerCase().replaceAll(' ', '-');
+      return {
+        '@context': 'https://schema.org',
+        '@type': 'JobPosting',
+        title,
+        description: `<p>${title} at ${company}. Synthetic posting for JobDeputy's load test.</p><ul><li>TypeScript</li><li>AWS</li><li>DynamoDB</li><li>React</li></ul><p>${'You will design, build and run services used by many people. '.repeat(20)}</p>`,
+        datePosted: '2026-11-20',
+        employmentType: 'FULL_TIME',
+        hiringOrganization: { '@type': 'Organization', name: company },
+        jobLocation: {
+          '@type': 'Place',
+          address: {
+            '@type': 'PostalAddress',
+            addressLocality: city,
+            addressRegion: region,
+            addressCountry: 'US',
+          },
+        },
+        url: `/test-site/load-${n}/${slug}`,
+      };
+    }),
+  ).replaceAll('</', '<\\/');
+  return html(
+    200,
+    `<!doctype html><html lang="en"><head><title>Careers at ${company}</title><script type="application/ld+json">${postings}</script></head><body><h1>Open roles</h1><p>Synthetic test page for JobDeputy's load test.</p></body></html>`,
+  );
+}
+
+/** `load-<n>`, n from 1 to LOAD_COMPANIES: that company's careers page; anything else is not one. */
+function loadPage(name: string): HttpResponse | undefined {
+  const match = /^load-([1-9][0-9]?)$/.exec(name);
+  const n = match ? Number(match[1]) : 0;
+  return n >= 1 && n <= LOAD_COMPANIES ? loadCareers(n) : undefined;
+}
+
 export const PAGES: Record<string, (event: APIGatewayProxyEventV2) => HttpResponse> = {
+  /** #168: the load test's list (a `list-*` page, so a list on dev stacks). */
+  'list-load': (event) => loadList(event.requestContext.domainName),
   /** #50: a list of roles (`list-*` pages are lists on dev stacks). */
   'list-simplify': (event) => list(event.requestContext.domainName),
   /** #50: the second company in that list. */
@@ -160,6 +250,8 @@ export const PAGES: Record<string, (event: APIGatewayProxyEventV2) => HttpRespon
 export async function handler(event: APIGatewayProxyEventV2): Promise<HttpResponse> {
   if (process.env.STAGE !== 'dev') return html(404, 'Not found');
   const name = event.pathParameters?.page ?? '';
+  const load = loadPage(name);
+  if (load) return load;
   // Own keys only: `constructor` and friends are not pages.
   return Object.hasOwn(PAGES, name)
     ? (PAGES[name] as (event: APIGatewayProxyEventV2) => HttpResponse)(event)

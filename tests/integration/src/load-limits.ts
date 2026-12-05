@@ -7,3 +7,8 @@ export function durationMinutes(value: string): number | undefined {
   if (!match) return undefined;
   return match[2] === 'm' ? Number(match[1]) : Number(match[1]) / 60;
 }
+
+/** #168: each grant allows 20 calls a minute; the MCP scenario stays at 15 per user a minute. */
+export function mcpRateLimit(users: number): number {
+  return Math.floor((users * 15) / 60);
+}

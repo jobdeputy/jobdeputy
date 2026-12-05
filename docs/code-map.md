@@ -140,7 +140,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `cognito.ts`, `pre-signup.ts` | email lookup; sign-up trigger (blocks reserved test domains; #31: a first Google sign-in needs a Google-verified address and is linked to the confirmed account with it, then asked once more; a password sign-up for an address that signs in with Google is refused) |
 | `google-sign-in-provider.ts` | #31 (decision 0025): the deploy-time custom resource that makes the pool's Google provider, its client secret read from an SSM SecureString |
 | `monitor-account-provider.ts` | #250 (decision 0029): the deploy-time custom resource that makes the monitor account (verified, no email, in the `monitor` group; refuses a login with its address outside the group) and keeps a random password in an SSM SecureString; a new `Revision` resets it; delete removes the password, never the login |
-| `test-site.ts` | dev-only pages the integration tests crawl (#50: `list-simplify`, a list linking to them) |
+| `test-site.ts` | dev-only pages the integration tests crawl (#50: `list-simplify`, a list linking to them; #168: `list-load` and its 20 `load-<n>` careers pages, the load test's accounts) |
 | `ping-jobs.ts` | dev-only T04 async test |
 | `test-reset.ts` | dev-only `POST /test/reset`: wipes a fixed integration-test account's own data (#232); never built in prod |
 
@@ -241,7 +241,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 
 | File | Role |
 |---|---|
-| `bin/app.ts`, `lib/build-app.ts`, `config/` | which stacks exist per stage, cell, and owner |
+| `bin/app.ts`, `lib/build-app.ts`, `config/` | which stacks exist per stage, cell, and owner; `-c throttle=prod` gives a personal stack prod's API limits for a load test (#168) |
 | `lib/cell-stack.ts` | everything in one Region cell: tables, Lambdas, grants, routes, pipelines, alarms |
 | `test/setup-temp.ts`, `test/global-setup-temp.ts`, `test/temp-prefix.ts` | #194: each infra test file's own temp folder (CDK's `cdk.out*`), removed when it ends; once per run, the ones a stopped run left |
 | `lib/keys-stack.ts` | the cell's KMS key for own AI keys, in its own stack (kept on delete); its ARN in SSM |
@@ -270,7 +270,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `fixed-accounts.ts`, `global-setup.ts`, `fixed-setup.ts` | the four fixed test accounts (#232): made once per pool, signed in with a fresh password, wiped through `POST /test/reset` before every file (`account('main')`, `resetAll()`) |
 | `no-new-logins.unit.test.ts` | #234: fails if an integration test file makes a Cognito login; the allowed exceptions are listed in it |
 | `*.test.ts` | one file per deployed feature |
-| `load-limits.ts`; `../load/reads.test.ts`, `../load/reads.k6.js` | #168: the load test's bounds; the runner (makes and deletes test users, runs k6, reads its summary) and the k6 read scenario (`pnpm test:load`, the **Load test** workflow) |
+| `load-limits.ts`; `../load/load.test.ts`, `../load/seed.ts`, `../load/mix.k6.js` | #168: the load test's bounds (users, rates, MCP rate under each grant's limit); the runner (makes, seeds and deletes test users, runs k6, reads its summary per route), the seeding through the app's routes (a list run of the test site's `list-load` with no AI, applications, a grant) and the k6 web, extension and MCP scenarios (`pnpm test:load`, the **Load test** workflow) |
 | `scripts/request-account-deletion.sh` | the only way to delete an account by hand |
 | `scripts/cleanup-log-groups.sh`, `scripts/cloud-setup.sh` | orphaned log groups; cloud dev environment |
 | `scripts/google-sign-in.sh` | #31 (decision 0025): stores a stack's Google sign-in client ID, secret (SecureString, asked for without showing it) and revision in SSM |

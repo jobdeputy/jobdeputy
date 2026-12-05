@@ -15,7 +15,7 @@ const ALLOWED: Record<string, readonly string[]> = {
   // The nightly deletion test deletes its account, so it can't use a fixed one (one a night).
   'src/account-deletion.test.ts': ['createTestUser'],
   // The load test, run by hand, with its own cap on users.
-  'load/reads.test.ts': ['createTestUser'],
+  'load/load.test.ts': ['createTestUser'],
   // Checks that a public sign-up with a reserved test domain is refused: no login is made.
   'src/auth.test.ts': ['SignUpCommand'],
 };

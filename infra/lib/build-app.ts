@@ -44,6 +44,11 @@ export interface BuildAppOptions {
    * shared stacks take it from their site (WEB_SITES). PR stacks never have it.
    */
   readonly googleSignIn?: boolean;
+  /**
+   * #168: prod's API limits on a personal dev stack (`-c throttle=prod`), so a load test measures
+   * the app rather than dev's 5 requests a second. Personal stacks only; never a PR or shared one.
+   */
+  readonly prodThrottle?: boolean;
 }
 
 const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
@@ -65,6 +70,9 @@ export function buildApp(options: BuildAppOptions): App {
     throw new Error(
       'googleSignIn is only for personal stacks: shared ones take it from WEB_SITES.',
     );
+  }
+  if (options.prodThrottle && (owner === undefined || PR_OWNER.test(owner))) {
+    throw new Error('throttle=prod is only for personal stacks (set an owner; not a PR stack).');
   }
   if (owner !== undefined) {
     if (stage !== 'dev') throw new Error('Personal stacks are only allowed in the dev stage.');
@@ -105,6 +113,7 @@ export function buildApp(options: BuildAppOptions): App {
       ...(owner ? { owner } : {}),
       // #232 (decision 0026): PR stacks sign their tests in to the shared test pool.
       ...(owner && PR_OWNER.test(owner) ? { sharedTestPool: true } : {}),
+      ...(options.prodThrottle ? { prodThrottle: true } : {}),
       alertEmails: parseAlertEmails(env.JD_ALERT_EMAIL),
       ...(cell === SITE_CELL &&
       (owner ? options.googleSignIn === true : site?.googleSignIn === true)
@@ -202,6 +211,13 @@ export function signInDomainFromContext(value: unknown): boolean {
   if (value === undefined || value === 'on') return true;
   if (value === 'off') return false;
   throw new Error(`Unknown signInDomain "${String(value)}". Use on or off.`);
+}
+
+/** #168: `-c throttle=prod` (personal stacks only); the stage's own limits when not given. */
+export function prodThrottleFromContext(value: unknown): boolean {
+  if (value === undefined || value === 'stage') return false;
+  if (value === 'prod') return true;
+  throw new Error(`Unknown throttle "${String(value)}". Use prod or stage.`);
 }
 
 /** #31: `-c googleSignIn=on` (personal stacks only); off when not given. */

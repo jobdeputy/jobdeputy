@@ -1,11 +1,12 @@
 name: Load test
 
 # #168: k6 against a dev stack, started by hand (Actions → Load test → Run workflow). It makes a
-# few test users (the integration tests' kind, deleted through DELETE /me afterwards), sends the
-# read routes a fixed rate of requests, and fails if k6's thresholds fail (errors, throttling,
-# p95 latency). At the shared dev stage's limit (5 requests a second) it is a smoke test only;
-# a real load test needs a stack with prod's limits and a raised Lambda concurrency (#168).
-# Reads only: no crawls, no AI calls, so it costs next to nothing.
+# few test users (the integration tests' kind, deleted through DELETE /me afterwards), seeds each
+# with a realistic account (a list run of the stack's test site with no AI, applications, an
+# assistant's grant), sends the web, extension and MCP read routes fixed rates of requests, and
+# fails if k6's thresholds fail (errors, throttling, any 5xx, p95 and p99 latency). At the shared
+# dev stage's limit (5 requests a second) it is a smoke test only; a real load test runs on a
+# personal stack deployed with `-c throttle=prod` (docs/runbooks/load-test.md). No AI calls.
 
 on:
   workflow_dispatch:
@@ -22,6 +23,10 @@ on:
         description: How long (k6 duration, for example 60s or 5m)
         type: string
         default: 60s
+      mcp_rate:
+        description: MCP tool calls a second (0 for none; at most users × 15 / 60)
+        type: number
+        default: 0
       users:
         description: Test users to spread the requests over
         type: number
@@ -37,7 +42,7 @@ jobs:
     name: Load test (reads)
     runs-on: ubuntu-24.04
     environment: dev
-    timeout-minutes: 45
+    timeout-minutes: 75
     # Its own group, never deploy-dev: GitHub keeps one waiting run per group, so joining it would
     # cancel a waiting deploy. Instead the first step stops if a deploy or Nightly is under way.
     concurrency:
@@ -50,6 +55,7 @@ jobs:
           STACK: ${{ inputs.stack }}
           DURATION: ${{ inputs.duration }}
           RATE: ${{ inputs.rate }}
+          MCP_RATE: ${{ inputs.mcp_rate }}
           USERS: ${{ inputs.users }}
         run: |
           echo "STARTED=$(date -u +%Y-%m-%dT%H:%M:%SZ)" >> "$GITHUB_ENV"
@@ -58,6 +64,7 @@ jobs:
           [[ "$DURATION" != *s ]] || (( ${DURATION%s} <= 1200 )) || { echo "::error::duration at most 20m (1200s)"; exit 1; }
           [[ "$RATE" =~ ^[1-9][0-9]{0,2}$ ]] && (( RATE <= 200 )) || { echo "::error::rate: a whole number, 1 to 200"; exit 1; }
           [[ "$USERS" =~ ^[1-9][0-9]?$ ]] && (( USERS <= 20 )) || { echo "::error::users: a whole number, 1 to 20"; exit 1; }
+          [[ "$MCP_RATE" =~ ^[0-9]{1,2}$ ]] && (( MCP_RATE * 60 <= USERS * 15 )) || { echo "::error::mcp_rate: a whole number, at most users × 15 / 60"; exit 1; }
       - name: Stop if the shared stack is being deployed or tested
         if: inputs.stack == 'jobdeputy-dev-iad'
         env:
@@ -92,6 +99,7 @@ jobs:
           JD_STACK: ${{ inputs.stack }}
           JD_LOAD_RATE: ${{ inputs.rate }}
           JD_LOAD_DURATION: ${{ inputs.duration }}
+          JD_LOAD_MCP_RATE: ${{ inputs.mcp_rate }}
           JD_LOAD_USERS: ${{ inputs.users }}
           AWS_REGION: us-east-1
         run: pnpm --filter @jobdeputy/integration-tests test:load
