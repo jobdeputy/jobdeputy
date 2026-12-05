@@ -1,0 +1,55 @@
+# Release: one build, dev, soak, approval, prod (#169)
+
+Decision [0030](../decisions/0030-release-path-dev-soak-prod.md). What runs from a merge to `main` until prod runs the same build, and how it is rolled back. Recovering by hand: [runbooks/release.md](../runbooks/release.md).
+
+```mermaid
+sequenceDiagram
+    autonumber
+    participant Main as main (merge)
+    participant Build as Deploy dev: build
+    participant Dev as Deploy dev: deploy
+    participant Soak as Release prod: soak
+    participant Maint as Maintainer
+    participant Prod as Release prod: prod
+    participant Art as Run artifacts
+
+    Main->>Build: push
+    Build->>Build: unit tests, web build, cdk synth dev (+ prod once set up)
+    Build->>Art: assembly-dev, assembly-prod (30 days)
+    Build->>Dev: needs
+    Art-->>Dev: assembly-dev
+    Dev->>Dev: cdk deploy --app (no new synth)
+    Dev->>Dev: smoke, monitor, dev's alarms, integration tests
+    Dev->>Art: released-dev (90 days)
+    Dev-->>Soak: workflow_run (Deploy dev passed on main)
+    Soak->>Soak: wait JD_SOAK_MINUTES (120; 0 until prod is set up)
+    Soak->>Soak: newer Deploy dev passed? stop (superseded)
+    Soak->>Soak: none of dev's alarms in ALARM (release gate)
+    Soak->>Maint: prod environment: approve?
+    Maint-->>Prod: approved (newest waiting build only)
+    Art-->>Prod: assembly-prod (from the same Deploy dev run)
+    Prod->>Prod: cdk deploy --app
+    Prod->>Prod: smoke, monitor, 60 min of prod's alarms
+    alt every check passed
+        Prod->>Art: released-prod (90 days)
+    else a check or an alarm failed after the deploy
+        Art-->>Prod: newest released-prod of an earlier run
+        Prod->>Prod: cdk deploy --app (rollback), smoke and monitor
+        Prod-->>Maint: job fails, naming the build it rolled back to
+    end
+```
+
+## Where things are kept
+
+| What | Where | Kept |
+|---|---|---|
+| A build, per stage | Deploy dev run artifacts `assembly-dev`, `assembly-prod` | 30 days |
+| A stage's good builds | `released-dev` (Deploy dev), `released-prod` (Release prod), each after every check passed; a rollback doesn't keep one | 90 days |
+| Which build is "last good" | `scripts/last-good-release.sh <stage>`: the newest `released-<stage>` from `main` | |
+| What switches prod on | repository variable `JD_ACCOUNT_PROD_IAD` and secret `JD_ALERT_EMAIL_PROD` (06-stage-ci.sh prod) | |
+| Knobs | `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default app.jobdeputy.com) | repository variables |
+
+## Concurrency
+
+- **`deploy-dev`:** Deploy dev, Nightly, and a dev rollback. The soak isn't in it: it only reads dev's alarms.
+- **`deploy-prod`:** Release prod's prod job and a prod rollback. GitHub keeps one waiting run per group, so a newer release replaces an older one still waiting for approval.

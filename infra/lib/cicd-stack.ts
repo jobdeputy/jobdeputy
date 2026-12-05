@@ -108,6 +108,15 @@ export class CicdStack extends Stack {
         resources: [`arn:aws:sns:${this.region}:${this.account}:${tested}-alarms`],
       }),
     );
+    // #169 (decision 0030): the release gate and the watch after a deploy read the stack's own
+    // alarms (CloudFormation names them `<stack>-<logicalId>-<suffix>`). Read only; our stacks
+    // have no composite alarms, which would need `*`.
+    role.addToPolicy(
+      new PolicyStatement({
+        actions: ['cloudwatch:DescribeAlarms'],
+        resources: [`arn:aws:cloudwatch:${this.region}:${this.account}:alarm:${tested}-*`],
+      }),
+    );
     // Duplicate-delivery test: send to the stack's work queues.
     role.addToPolicy(
       new PolicyStatement({

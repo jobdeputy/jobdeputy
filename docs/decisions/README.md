@@ -33,6 +33,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0027](0027-agent-grants-in-a-table-of-their-own.md) | Agent grants in a table of their own; their counters in `usage` | Accepted |
 | [0028](0028-auto-apply-for-one-trusted-agent.md) | Auto-apply: a trusted agent may submit without a per-application yes, once the person turns it on | Accepted |
 | [0029](0029-monitor-account-after-each-deploy.md) | A monitor account, made by each shared stack, signs in through its own admin client and reads its own data after each deploy | Accepted |
+| [0030](0030-release-path-dev-soak-prod.md) | Release path: one build deployed to dev, a 2-hour soak and dev's alarms, the maintainer's approval, prod with 60 minutes of watching, and rollback to the last good build | Accepted |
 
 ## Template
 

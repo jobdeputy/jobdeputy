@@ -63,7 +63,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          for workflow in deploy-dev.yml nightly.yml; do
+          for workflow in deploy-dev.yml rollback.yml nightly.yml; do
             for status in queued in_progress waiting pending; do
               busy=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --status "$status" --json databaseId --jq length)
               if [ "$busy" != "0" ]; then
@@ -101,7 +101,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           # The check before the run can't stop a deploy or Nightly that starts during it.
-          for workflow in deploy-dev.yml nightly.yml; do
+          for workflow in deploy-dev.yml rollback.yml nightly.yml; do
             overlap=$(gh run list -R "$GITHUB_REPOSITORY" --workflow "$workflow" --created ">=$STARTED" --json databaseId --jq length)
             if [ "$overlap" != "0" ]; then
               echo "::warning::$workflow started during this load test; its result may be skewed. Run it again."

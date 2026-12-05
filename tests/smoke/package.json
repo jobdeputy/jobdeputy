@@ -6,10 +6,12 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "smoke": "tsx src/run.ts",
-    "monitor": "tsx src/monitor-run.ts"
+    "monitor": "tsx src/monitor-run.ts",
+    "alarms": "tsx src/alarms-run.ts"
   },
   "devDependencies": {
     "@aws-sdk/client-cloudformation": "3.1141.0",
+    "@aws-sdk/client-cloudwatch": "3.1141.0",
     "@aws-sdk/client-cognito-identity-provider": "3.1141.0",
     "@aws-sdk/client-ssm": "3.1141.0",
     "@jobdeputy/shared": "workspace:*",

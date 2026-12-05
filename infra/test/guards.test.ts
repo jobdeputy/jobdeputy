@@ -223,6 +223,11 @@ describe('CI/CD deploy role', () => {
             Resource: 'arn:aws:sns:us-east-1:111111111111:jobdeputy-dev-iad-alarms',
           },
           {
+            Action: 'cloudwatch:DescribeAlarms',
+            Effect: 'Allow',
+            Resource: 'arn:aws:cloudwatch:us-east-1:111111111111:alarm:jobdeputy-dev-iad-*',
+          },
+          {
             Action: 'sqs:SendMessage',
             Effect: 'Allow',
             Resource: 'arn:aws:sqs:us-east-1:111111111111:jobdeputy-dev-iad-*',

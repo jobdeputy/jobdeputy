@@ -1,0 +1,66 @@
+# 0030: Release path: one build, dev, a soak, approval, prod, and rollback to the last good build
+
+- **Status:** Accepted
+- **Date:** 2026-12-05
+- **Task:** #169
+
+## Context
+
+Prod (`jobdeputy-prod-iad`, the web app at app.jobdeputy.com) is approved to be created and deployed once this release path works end to end in dev (maintainer, 2026-12-05). Today Deploy dev synthesizes and deploys dev from `main`; nothing deploys prod.
+
+The research on #169 (2026-11-29) set out the choices. Prod's own checks are already decided: the smoke checks (#250, layer 1) and the monitor account (0029). Prod has no account yet (#305 creates it), so everything has to be testable in dev first.
+
+## Options considered
+
+- **What prod runs**
+  - **Build once and deploy that build (chosen).** One synth makes both stages' cloud assemblies, and each stage deploys its own with `cdk deploy --app`, so prod gets exactly the bundles and web files dev tested.
+  - Synthesize again in the prod job. Simpler, but bundles are rebuilt from the same commit and could differ (a dependency's install script, a tool's version).
+- **Soak**
+  - **A job that waits in dev, then a gate on dev's alarms (chosen).** It runs in the dev environment, sleeps for the soak and then reads dev's alarms with dev's deploy role. Actions minutes are free for this public repository.
+  - The prod environment's wait timer. It costs no runner time, but it runs before the prod job, where only prod's role is available, so nothing could check dev's alarms after the wait.
+- **Canaries**
+  - CloudWatch Synthetics. About $5 a month per canary at a 10-minute rate, money while idle, against 0005.
+  - **Our own checks (chosen):** the smoke and monitor checks after every deploy, now; a scheduled check between deploys (an EventBridge Scheduler rule and a small Lambda) is a follow-up, before public launch.
+- **Rollback**
+  - **Redeploy the last good build (chosen):** the `released-<stage>` artifact kept by the last deploy that passed every check, deployed with the same action. It covers infra and code alike and takes as long as a deploy.
+  - Lambda aliases with CodeDeploy traffic shifting. Faster for code alone, but every function and integration moves to an alias. Revisit if redeploying proves too slow.
+
+## Decision
+
+1. **One build.** Deploy dev's build job runs the unit tests, builds the web app and synthesizes dev's assembly and, once prod is set up, prod's, from one checkout. Both are run artifacts (30 days). No stage synthesizes again.
+   - Prod's synth inputs are repository-level: the variable `JD_ACCOUNT_PROD_IAD` and the secret `JD_ALERT_EMAIL_PROD` (06-stage-ci.sh prod sets both). The build job can't read the prod environment's secrets without passing its approval. An account ID is not a secret.
+   - Until `JD_ACCOUNT_PROD_IAD` is set, nothing about prod runs.
+   - `JD_PROD_SIGN_IN_DOMAIN=off` synthesizes prod for its first deploy (0021, #305).
+2. **Dev** deploys its assembly, then runs the checks after a deploy and the integration tests. Only then does it keep the build as `released-dev` (90 days).
+3. **Release prod** (`release-prod.yml`) is its own workflow, started when Deploy dev passes on `main`, so a release waiting for approval never holds dev's concurrency group.
+   - **Soak:** dev runs the build for `JD_SOAK_MINUTES` (default **120**; 0 to 240). After the soak, if a newer Deploy dev run has passed, this release stops without failing, since that run's own release supersedes it. Otherwise none of dev's alarms may be in ALARM (the release gate).
+   - **Approval:** the prod environment's required reviewer, the maintainer, approves each release. Prod's group keeps one waiting run, so the newest build waits and older ones are cancelled.
+   - **Prod:** deploys prod's assembly from the same Deploy dev run, then runs the smoke checks, the monitor checks (never skipped in prod), and **60 minutes** of watching prod's alarms. Only then is it kept as `released-prod`.
+4. **Checks after a deploy** (`.github/actions/post-deploy-checks`, the same for both stages and for a rollback): smoke (#250), monitor (0029), then the stack's alarms (`pnpm --filter @jobdeputy/smoke-tests alarms`): none of the stack's own alarms (`<stack>-…`) in ALARM, over the watch.
+5. **Rollback:**
+   - **Automatic** in prod: if a check or an alarm fails after a successful deploy, the job redeploys the newest `released-prod` from an earlier run, checks it, and fails, saying so.
+   - A failed deploy is rolled back by CloudFormation itself, so no rollback runs then.
+   - **By hand:** the **Rollback** workflow, for dev or prod (prod needs the approval too), deploys the newest good build or a named run's.
+   - It works only if every change stays backward compatible for one release: no attribute renamed or removed in the release that stops writing it (`docs/data-model.md`'s change log).
+6. **Rights:** the deploy roles may read their own stack's alarms (`cloudwatch:DescribeAlarms` on `alarm:<stack>-*`), nothing else new.
+   - Dev skips the alarm check with a notice until the maintainer redeploys dev's CI/CD stack (`06-stage-ci.sh dev`), as 0029's monitor check does.
+   - Prod never skips.
+
+## Why
+
+- Building once makes the soak meaningful: what soaked in dev is what ships.
+- A soak job in dev is the only way to look at dev's alarms after the wait. It costs no money (a public repository's runners are free), and a wait timer would have saved only runner time.
+- The checks we already run after a deploy are the canary, at no cost. Synthetics would be the one thing in the stack that costs money while idle.
+- Redeploying an artifact reuses the deploy path that runs every day, so the rollback is never the first time that code runs.
+
+## Consequences
+
+- Dev now exercises every piece of prod's path except the approval: build once, deploy from an artifact, the checks, the alarm gate (through Release prod with no soak), the kept build and the Rollback workflow (`stage: dev`).
+- Each merge's release waits up to 2 hours of soak, then for approval. A day's merges ship as one release (the newest).
+- **Maintainer steps:**
+  - `06-stage-ci.sh dev` redeploys dev's CI/CD stack with the alarm read; then remove the dev skip from Deploy dev and Rollback.
+  - When prod's account exists (#305), `06-stage-ci.sh prod` creates prod's CI/CD stack, the approval and the repository variable and secret that switch prod on.
+- **Later:**
+  - A scheduled check between deploys (before public launch).
+  - Raise the soak to 24 hours once real traffic makes it prove something.
+  - Revisit traffic shifting if a redeploy rollback is too slow.
