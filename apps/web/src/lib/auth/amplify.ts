@@ -1,3 +1,4 @@
+import { ADMIN_GROUP } from '@jobdeputy/shared/admin';
 import {
   groupsFromClaim,
   PREMIUM_GROUP,
@@ -140,21 +141,10 @@ export const amplifyAuth: Auth = {
     }
   },
   async tier() {
-    if (!hasStoredSession()) return 'free';
-    try {
-      const session = await within(configure().then(({ fetchAuthSession }) => fetchAuthSession()));
-      const groups = groupsFromClaim(session.tokens?.accessToken.payload['cognito:groups']);
-      return groups.includes(PREMIUM_GROUP) ? 'premium' : 'free';
-    } catch (error) {
-      // A session gone for good is nobody's tier; anything else may read on another try (the
-      // badge asks again, never caching a free tier it didn't read).
-      const name = (error as { name?: string } | null)?.name ?? '';
-      if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession())
-        return 'free';
-      // No sign-in set up here: no premium either (never asked again for nothing).
-      if (error instanceof AuthError && error.kind === 'not-set-up') return 'free';
-      throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
-    }
+    return (await groups()).includes(PREMIUM_GROUP) ? 'premium' : 'free';
+  },
+  async isAdmin() {
+    return (await groups()).includes(ADMIN_GROUP);
   },
   async signInWithGoogle() {
     // The refused attempt left Amplify's in-flight marks (it never finished it): set up with
@@ -250,6 +240,24 @@ let finishing: Promise<FinishedSignIn> | undefined;
 
 /** How long finishing waits for Amplify's code exchange before checking the session itself. */
 export const FINISH_LIMIT_MS = 30_000;
+
+/**
+ * The signed-in person's Cognito groups, from their access token (#153's tier, #324's admin): none
+ * when nobody is signed in, the session is gone for good, or sign-in isn't set up here. Fails
+ * `offline` when it may read on another try (never caching "no group" it didn't read).
+ */
+async function groups(): Promise<string[]> {
+  if (!hasStoredSession()) return [];
+  try {
+    const session = await within(configure().then(({ fetchAuthSession }) => fetchAuthSession()));
+    return groupsFromClaim(session.tokens?.accessToken.payload['cognito:groups']);
+  } catch (error) {
+    const name = (error as { name?: string } | null)?.name ?? '';
+    if (SESSION_ENDED.some((ended) => name.startsWith(ended)) || !hasStoredSession()) return [];
+    if (error instanceof AuthError && error.kind === 'not-set-up') return [];
+    throw error instanceof AuthError ? error : new AuthError('offline', { cause: error });
+  }
+}
 
 /**
  * Finishes the sign-in managed login came back with. Amplify's OAuth listener exchanges the code as

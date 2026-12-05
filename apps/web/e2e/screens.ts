@@ -416,6 +416,8 @@ export const SCREENS: Screen[] = [
   },
   // #197: the AI model page (the free model chosen, no key yet), then Add key's form open.
   { name: 'ai-model', path: '/', open: 'Get started free', still: true, steps: toAiModel },
+  // #324: the Admin page (admins only): the private beta's invites, one just sent.
+  { name: 'admin', path: '/', open: 'Get started free', still: true, steps: toAdmin },
   {
     name: 'ai-model-add-key',
     path: '/',
@@ -687,6 +689,20 @@ async function toConsent(page: Page, account = FAKE_ACCOUNT_HINT) {
     .getByRole('heading', { level: 1 })
     .filter({ hasText: /Claude|different account/ })
     .waitFor();
+}
+
+async function toAdmin(page: Page) {
+  // The test build's fake reads admin from its storage (sessionStorage).
+  await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.admin', '1'));
+  await toJobs(page);
+  await page
+    .getByRole('navigation', { name: 'Primary' })
+    .getByRole('link', { name: 'Admin' })
+    .click();
+  await page.getByRole('heading', { level: 1, name: 'Private beta invites' }).waitFor();
+  await page.getByLabel('Email address').fill('grace@company.org');
+  await page.getByRole('button', { name: 'Send invite' }).click();
+  await page.getByText('Invited grace@company.org. The email is on its way.').waitFor();
 }
 
 async function toAiModel(page: Page) {

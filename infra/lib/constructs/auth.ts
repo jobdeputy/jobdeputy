@@ -6,6 +6,7 @@ import {
   WEB_SCOPES,
   WEB_SIGN_IN_CALLBACK_PATH,
 } from '@jobdeputy/shared';
+import { ADMIN_GROUP } from '@jobdeputy/shared/admin';
 import { EXTENSION_SCOPES, extensionRedirectUrl } from '@jobdeputy/shared/extension';
 import {
   CLAUDE_CODE_CALLBACK_URLS,
@@ -425,6 +426,13 @@ export class Auth extends Construct {
         userPoolId: this.userPool.userPoolId,
         groupName: PREMIUM_GROUP,
         description: 'Premium tier: higher usage limits. Added by an admin only.',
+      });
+      // #324: who may manage the private beta's invites. The maintainer adds someone by hand
+      // (scripts/make-admin.sh); the app never does.
+      new CfnUserPoolGroup(this, 'AdminGroup', {
+        userPoolId: this.userPool.userPoolId,
+        groupName: ADMIN_GROUP,
+        description: 'Admins: manage the private beta invites. Added by the maintainer only.',
       });
     }
 

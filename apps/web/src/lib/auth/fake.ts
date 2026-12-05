@@ -13,6 +13,8 @@ const SESSION_KEY = 'jobdeputy.fake-auth.user';
 const PENDING_KEY = 'jobdeputy.fake-auth.pending';
 /** #153: the test build's switch for the premium tier (screenshots, e2e); gone at sign-out. */
 const PREMIUM_KEY = 'jobdeputy.fake-auth.premium';
+/** #324: the test build's switch for the admin group (screenshots, e2e); gone at sign-out. */
+const ADMIN_KEY = 'jobdeputy.fake-auth.admin';
 
 /**
  * The test build's authentication (`--mode e2e`), so browser tests can sign in without Cognito.
@@ -27,6 +29,7 @@ export function createFakeAuth({
   go = (url: string) => window.location.assign(url),
   signedInAs,
   premium = false,
+  admin = false,
 }: {
   delay?: number;
   /** The test build passes sessionStorage; unit tests keep each fake's own. */
@@ -37,11 +40,14 @@ export function createFakeAuth({
   signedInAs?: string;
   /** #153: the person is in the `premium` group. */
   premium?: boolean;
+  /** #324: the person is in the `admin` group. */
+  admin?: boolean;
 } = {}): Auth {
   if (signedInAs) storage.setItem(SESSION_KEY, signedInAs);
   const settle = () => new Promise((resolve) => setTimeout(resolve, delay));
   // #153: the `premium` option, for this fake's first account only (gone at sign-out).
   let premiumHere = premium;
+  let adminHere = admin;
   const read = (key: string) => {
     try {
       return storage.getItem(key);
@@ -61,6 +67,10 @@ export function createFakeAuth({
     async tier() {
       // The test build turns it on with PREMIUM_KEY = '1' in its storage.
       return (premiumHere || read(PREMIUM_KEY) === '1') && read(SESSION_KEY) ? 'premium' : 'free';
+    },
+    async isAdmin() {
+      // The test build turns it on with ADMIN_KEY = '1' in its storage.
+      return Boolean((adminHere || read(ADMIN_KEY) === '1') && read(SESSION_KEY));
     },
     async signIn(mode) {
       await settle();
@@ -106,6 +116,8 @@ export function createFakeAuth({
       storage.removeItem(SESSION_KEY);
       storage.removeItem(PREMIUM_KEY);
       premiumHere = false;
+      storage.removeItem(ADMIN_KEY);
+      adminHere = false;
       go('/');
     },
   };

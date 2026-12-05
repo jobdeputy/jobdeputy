@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     ".": "./src/index.ts",
+    "./admin": "./src/admin.ts",
     "./ai": "./src/ai.ts",
     "./answer-drafts": "./src/answer-drafts.ts",
     "./applicant": "./src/applicant.ts",

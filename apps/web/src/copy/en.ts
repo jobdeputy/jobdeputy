@@ -336,6 +336,8 @@ export const en = {
     ai: 'AI model',
     /** #122: Settings → Connect an assistant. */
     connect: 'Assistants',
+    /** #324: admins only. */
+    admin: 'Admin',
     /** The browser tab's title on a page: "Profile · JobDeputy". */
     pageTitle: '{page} · JobDeputy',
   },
@@ -1134,6 +1136,42 @@ export const en = {
       'We couldn’t tell whether your report was sent. It may have been: send it again only if it matters, as it may arrive twice.',
   },
   /** #122: the Connect page: how to use JobDeputy from an AI assistant (MCP). */
+  /** #324: the Admin page (admins only): the private beta's invites. */
+  adminPage: {
+    eyebrow: 'Admin',
+    title: 'Private beta invites',
+    intro:
+      'Only invited email addresses can create an account while JobDeputy is in private beta. Invite someone and they get an email from admin@jobdeputy.com with the link.',
+    inviteTitle: 'Invite someone',
+    inviteLine: 'They can sign up with this address, or with Google if it’s a Google address.',
+    email: 'Email address',
+    emailHint: 'The address they’ll sign up with.',
+    invite: 'Send invite',
+    inviting: 'Inviting…',
+    /** {email}: who was invited. */
+    invited: 'Invited {email}. The email is on its way.',
+    /** {email}: invited, but the email couldn't be sent. */
+    invitedNoEmail:
+      'Invited {email}, but the email couldn’t be sent. Send them the link yourself: {site}',
+    listTitle: 'Invited',
+    /** {count}: how many addresses are invited. */
+    listLine:
+      '{count} invited. Removing someone stops new sign-ups; an account they already made keeps working.',
+    empty: 'No one is invited yet, so no one can sign up. Invite yourself first.',
+    remove: 'Remove',
+    /** {email}: whose invite the button removes. */
+    removeLabel: 'Remove the invite for {email}',
+    removing: 'Removing…',
+    /** {email}: whose invite was removed. */
+    removed: 'Removed the invite for {email}.',
+    notAdmin: 'Only admins can see this page.',
+    /** The stored list is at its size limit. */
+    listFull: 'The invite list is full. Remove someone first.',
+    failed: 'That didn’t work. Try again.',
+    loading: 'Loading the invites',
+    loadFailed: 'The invites didn’t load.',
+    retry: 'Try again',
+  },
   connectPage: {
     eyebrow: 'Settings',
     title: 'Use JobDeputy from your assistant.',

@@ -1,3 +1,4 @@
+import { ADMIN_INVITES_PATH, inviteInput } from '@jobdeputy/shared/admin';
 import { KEY_CHECKS_PER_DAY, saveAiKeyInput, updateAiSettingsInput } from '@jobdeputy/shared/ai';
 import { applicantInput, DECLINED_VOLUNTARY, voluntaryInput } from '@jobdeputy/shared/applicant';
 import {
@@ -161,6 +162,8 @@ export function createFakeApi({
   reauthRequired?: () => boolean;
 } = {}): ApiClient {
   const profiles = new Map<string, Record<string, unknown>>();
+  /** #324: the private beta's invited addresses (one list, as the stack keeps one). */
+  let invites: string[] = ['you@example.org'];
   // #53: each person's application answers and voluntary answers, by path.
   const answers = new Map<string, Record<string, unknown>>();
   const roles = new Map<string, Record<string, unknown>[]>();
@@ -620,6 +623,22 @@ export function createFakeApi({
           }
           return undefined as T;
         }
+      }
+      // #324: the private beta's invites, as apps/api/src/admin-invites.ts answers them (the
+      // fake auth decides who sees the page; the fake API lets anyone in). An address with
+      // "no-email" in it comes back invited but not emailed.
+      if (path === ADMIN_INVITES_PATH && method === 'GET') return { invites: [...invites] } as T;
+      if (path === ADMIN_INVITES_PATH && method === 'POST') {
+        const checked = inviteInput.safeParse(body);
+        if (!checked.success) throw refused(checked.error.issues);
+        const { email } = checked.data;
+        if (!invites.includes(email)) invites.push(email);
+        return { email, emailSent: !email.includes('no-email'), invites: [...invites] } as T;
+      }
+      if (path.startsWith(`${ADMIN_INVITES_PATH}?`) && method === 'DELETE') {
+        const email = new URLSearchParams(path.split('?')[1]).get('email') ?? '';
+        invites = invites.filter((invited) => invited !== email);
+        return { invites: [...invites] } as T;
       }
       // #238: the person's grants, as apps/api/src/grants.ts answers them (no expiry here).
       if (path === '/me/grants' && method === 'GET') {

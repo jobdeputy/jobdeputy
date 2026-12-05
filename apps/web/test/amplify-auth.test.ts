@@ -342,6 +342,24 @@ describe('amplifyAuth', () => {
     await expect(auth.tier()).resolves.toBe('free');
   });
 
+  it('reads admin from the access token’s groups (#324)', async () => {
+    const auth = await load();
+    await expect(auth.isAdmin()).resolves.toBe(false);
+    localStorage.setItem('CognitoIdentityServiceProvider.client.LastAuthUser', 'abc');
+    const groups = (claim: unknown) => ({
+      tokens: { accessToken: { payload: { 'cognito:groups': claim } } },
+    });
+    amplify.fetchAuthSession.mockResolvedValue(groups(['premium', 'admin']));
+    await expect(auth.isAdmin()).resolves.toBe(true);
+    await expect(auth.tier()).resolves.toBe('premium');
+    amplify.fetchAuthSession.mockResolvedValue(groups(['premium']));
+    await expect(auth.isAdmin()).resolves.toBe(false);
+    amplify.fetchAuthSession.mockRejectedValue(
+      Object.assign(new Error('x'), { name: 'NetworkError' }),
+    );
+    await expect(auth.isAdmin()).rejects.toMatchObject({ kind: 'offline' });
+  });
+
   it('signs out through Amplify (which goes on to managed login’s /logout), or says it could not', async () => {
     const auth = await load();
     amplify.signOut.mockResolvedValue(undefined);

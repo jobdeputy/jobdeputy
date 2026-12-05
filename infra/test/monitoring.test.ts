@@ -151,11 +151,40 @@ describe('monitoring (T13)', () => {
         LambdaConfig: { PreSignUp: Match.anyValue() },
       });
       expect(env(prod), cell).toEqual(['false']);
-      // #74: the premium group, and #250's monitor group; the integration-tests group never
-      // reaches prod.
-      prod.resourceCountIs('AWS::Cognito::UserPoolGroup', 2);
+      // #74: the premium group, #250's monitor group and #324's admin group; the
+      // integration-tests group never reaches prod.
+      prod.resourceCountIs('AWS::Cognito::UserPoolGroup', 3);
+      prod.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'admin' });
       prod.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'premium' });
       prod.hasResourceProperties('AWS::Cognito::UserPoolGroup', { GroupName: 'monitor' });
+    }
+  });
+
+  it("lets the admin invites function touch only the invite list, the sender's ARN, and admin@ (#324)", () => {
+    for (const [stage, id] of [
+      ['dev', 'jobdeputy-dev-iad'],
+      ['prod', 'jobdeputy-prod-iad'],
+    ] as const) {
+      const t = stack(stage, id);
+      const fn = Object.entries(t.findResources('AWS::Lambda::Function')).find(
+        ([, f]) => f.Properties.Environment?.Variables?.INVITE_SENDER_PARAMETER,
+      );
+      if (!fn) throw new Error(`no invite function in ${stage}`);
+      const role = (fn[1].Properties.Role as { 'Fn::GetAtt': string[] })['Fn::GetAtt'][0];
+      const statements = Object.values(t.findResources('AWS::IAM::Policy'))
+        .filter((p) => (p.Properties.Roles as { Ref: string }[]).some((r) => r.Ref === role))
+        .flatMap((p) => p.Properties.PolicyDocument.Statement as Record<string, unknown>[]);
+      const text = JSON.stringify(statements);
+      expect(text).toContain(`parameter/jobdeputy/${id}/sign-up-invites`);
+      expect(text).toContain('parameter/jobdeputy/mail/invite-sender-identity-arn');
+      const actions = statements.flatMap((s) => [s.Action].flat() as string[]).sort();
+      expect(actions).toEqual(
+        ['ses:SendEmail', 'ssm:GetParameter', 'ssm:GetParameter', 'ssm:PutParameter'].sort(),
+      );
+      const ses = statements.find((s) => s.Action === 'ses:SendEmail');
+      expect(ses?.Condition).toEqual({
+        StringEquals: { 'ses:FromAddress': 'admin@jobdeputy.com' },
+      });
     }
   });
 
@@ -167,7 +196,6 @@ describe('monitoring (T13)', () => {
     const dev = stack('dev', 'jobdeputy-dev-iad');
     expect(vars(dev)).toEqual([expect.objectContaining({ INVITE_ONLY: 'off' })]);
     expect(vars(dev)[0]).not.toHaveProperty('SIGN_UP_INVITES_PARAMETER');
-    expect(JSON.stringify(dev.toJSON())).not.toContain('sign-up-invites');
     for (const cell of ['iad', 'bom', 'lhr']) {
       const prod = stack('prod', `jobdeputy-prod-${cell}`);
       expect(vars(prod), cell).toEqual([

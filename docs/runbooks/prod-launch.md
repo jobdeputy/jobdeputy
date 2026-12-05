@@ -118,13 +118,16 @@ Check it yourself: put your address on the invite list first (step 10: prod refu
 
 ## 10. Invite list: prod is a closed private beta (#321)
 
-Prod's sign-up is invite-only until the maintainer opens it. With no list, **no one** can create an account. Set yours (and up to 2 contributors') before you sign up:
+Prod's sign-up is invite-only until the maintainer opens it. With no list, **no one** can create an account. Invite yourself first, then make yourself an admin, then invite others from the app:
 
 ```sh
-scripts/sign-up-invites.sh jobdeputy-prod-iad --profile jobdeputy-prod-iad
+scripts/sign-up-invites.sh jobdeputy-prod-iad --profile jobdeputy-prod-iad   # your address
+# sign up at app.jobdeputy.com, then:
+scripts/make-admin.sh jobdeputy-prod-iad you@example.com --profile jobdeputy-prod-iad
+APP_PROFILES="jobdeputy-prod-iad" infra/bootstrap/09-invite-sender.sh        # invites by email (#324)
 ```
 
-It asks for the addresses and replaces the whole list. It applies at once, with no deploy. Each cell has its own list, in its own Region (only `iad` exists today). Taking an address off stops new accounts, and that person's first Google sign-in to an account they already have (their password still works). To open sign-up to everyone, a reviewed PR sets `inviteOnly` to false in `infra/lib/cell-stack.ts`; until then, no directory listing (#244, #307) and no announcement.
+Sign out and in again: the **Admin** page lists the invites and sends new ones from `admin@jobdeputy.com`. The prod account's SES needs production access before an invite reaches an address it hasn't verified (its SES console → Request production access). `sign-up-invites.sh` replaces the whole list. An invite covers the admin's own cell only (each cell keeps its own list; only `iad` exists), and only `iad` can email invites (the SES identity is in us-east-1). The list holds about 150 addresses (a standard parameter's 4 KB); past that the page says it's full. It applies at once, with no deploy. Each cell has its own list, in its own Region (only `iad` exists today). Taking an address off stops new accounts, and that person's first Google sign-in to an account they already have (their password still works). To open sign-up to everyone, a reviewed PR sets `inviteOnly` to false in `infra/lib/cell-stack.ts`; until then, no directory listing (#244, #307) and no announcement.
 
 ## Who runs what
 
