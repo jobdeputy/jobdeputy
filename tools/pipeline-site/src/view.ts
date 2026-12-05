@@ -14,7 +14,6 @@ import {
   runLook,
   runsFor,
   type Stage,
-  type State,
   splitTitle,
 } from '@jobdeputy/pipeline-model';
 import type { SiteCommit, Snapshot } from './poller.js';
@@ -49,6 +48,7 @@ export function safeUrl(url: string | undefined): string | undefined {
 export const WORDS: Record<Look, string> = {
   ok: 'Succeeded',
   running: 'In progress',
+  queued: 'Queued',
   waiting: 'Waiting for approval',
   fail: 'Failed',
   cancelled: 'Cancelled',
@@ -60,6 +60,7 @@ export const WORDS: Record<Look, string> = {
 const ICONS: Record<Look, string> = {
   ok: '<path d="M5 10.5l3.2 3.2L15 7" />',
   running: '<circle cx="10" cy="10" r="6" class="spin" />',
+  queued: '<circle cx="10" cy="10" r="6.5" stroke-dasharray="2 2.6" />',
   waiting: '<circle cx="10" cy="10" r="6.5" /><path d="M10 6.5V10l2.5 1.6" />',
   fail: '<path d="M6.5 6.5l7 7M13.5 6.5l-7 7" />',
   cancelled: '<rect x="6.5" y="6.5" width="7" height="7" rx="1" />',
@@ -111,7 +112,7 @@ function timeOf(
     const until = Date.parse(item.endsAt);
     return `<span class="time countdown" data-until="${until}">${clock(until - now)} left</span>`;
   }
-  if (item.look === 'running' || item.look === 'waiting') {
+  if (item.look === 'running' || item.look === 'waiting' || item.look === 'queued') {
     return `<span class="time" data-since="${from}">${clock(now - from)}</span>`;
   }
   const end = item.completedAt ? Date.parse(item.completedAt) : now;
@@ -155,8 +156,8 @@ function stageCard(s: Stage, ex: Execution, now: number, extra = ''): string {
   </li>`;
 }
 
-const arrow = (lit: boolean) =>
-  `<li class="arrow${lit ? ' lit' : ''}" aria-hidden="true"><span></span></li>`;
+const arrow = (lit: boolean, down = false) =>
+  `<li class="arrow${down ? ' down' : ''}${lit ? ' lit' : ''}" aria-hidden="true"><span></span></li>`;
 
 function pipeline(ex: Execution, now: number): string {
   const [source, build, dev, soak, approval, prod] = ex.stages as [
@@ -174,11 +175,13 @@ function pipeline(ex: Execution, now: number): string {
   const reached = (s: Stage) => s.look !== 'none' && s.look !== 'skip';
   const testLook: Look = [dev.look, soak.look].includes('running')
     ? 'running'
-    : dev.look === 'fail' || soak.look === 'fail'
-      ? 'fail'
-      : dev.look === 'ok' && soak.look === 'ok'
-        ? 'ok'
-        : 'none';
+    : [dev.look, soak.look].includes('queued')
+      ? 'queued'
+      : dev.look === 'fail' || soak.look === 'fail'
+        ? 'fail'
+        : dev.look === 'ok' && soak.look === 'ok'
+          ? 'ok'
+          : 'none';
   return `<ol class="pipeline" aria-label="Stages">
     ${stageCard(source, ex, now)}
     ${arrow(reached(build))}
@@ -188,7 +191,7 @@ function pipeline(ex: Execution, now: number): string {
       <div class="group-head"><h3>Test</h3><span>dev, then the soak</span></div>
       <ol class="group-stages">
         ${stageCard(dev, ex, now)}
-        ${arrow(reached(soak))}
+        ${arrow(reached(soak), true)}
         ${stageCard(soak, ex, now)}
       </ol>
     </li>
@@ -259,9 +262,13 @@ function stripItem(
   opts: ViewOptions,
 ): string {
   const { dev, prod } = runsFor(c.sha, snap);
-  const looks = runLook(dev, prod);
+  const looks = runLook(
+    dev,
+    prod,
+    opts.prodSetUp !== undefined ? { prodSetUp: opts.prodSetUp } : {},
+  );
   const { title } = splitTitle(c.message);
-  const pip = (name: string, state: State) =>
+  const pip = (name: string, state: Look) =>
     `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span>${name}</span></span>`;
   const current = c.sha === shown;
   return `<li><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${c.sha.slice(0, 7)} ${title}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
@@ -285,6 +292,9 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
       })
     : undefined;
   const prodNotSetUp = opts.prodSetUp === false || (ex ? !ex.prodSetUp : false);
+  // Whether prod is set up: the workflow's config.json, else what the shown release's jobs say.
+  const prodSetUp = opts.prodSetUp ?? (ex?.prod?.jobs.length ? ex.prodSetUp : undefined);
+  const stripOpts: ViewOptions = { ...opts, ...(prodSetUp !== undefined ? { prodSetUp } : {}) };
   const recent = snap.commits.filter((c) => {
     const r = runsFor(c.sha, snap);
     return r.dev || r.prod;
@@ -306,7 +316,7 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
     <h2 id="history-title">Recent executions</h2>
     <ol class="strip">${recent
       .slice(0, 10)
-      .map((c) => stripItem(c, snap, sha, opts))
+      .map((c) => stripItem(c, snap, sha, stripOpts))
       .join('')}</ol>
   </section>`;
 }

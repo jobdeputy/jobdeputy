@@ -21,7 +21,23 @@ import {
 } from './model.js';
 
 /** A state, plus "rolled": prod was rolled back to the last good build. */
-export type Look = 'ok' | 'running' | 'waiting' | 'fail' | 'cancelled' | 'skip' | 'none' | 'rolled';
+/**
+ * A state, plus "queued" (a job or run waiting for its turn: concurrency or a free runner, never
+ * a person) and "rolled" (prod was rolled back to the last good build). "waiting" means only one
+ * thing: a release waiting for the maintainer's approval on the prod environment.
+ */
+export type Look =
+  | 'ok'
+  | 'running'
+  | 'queued'
+  | 'waiting'
+  | 'fail'
+  | 'cancelled'
+  | 'skip'
+  | 'none'
+  | 'rolled';
+
+const QUEUED = new Set(['queued', 'pending', 'waiting', 'requested']);
 
 export interface Action {
   id: string;
@@ -111,7 +127,13 @@ function stepsAction(
 }
 
 function jobStage(id: StageId, name: string, job: Job | undefined, actions: Action[]): Stage {
-  const look: Look = job ? fromConclusion(job.status, job.conclusion) : 'none';
+  // Only the prod job waits for a person (the approval stage shows that); any other job that
+  // hasn't started is waiting for its turn.
+  const look: Look = !job
+    ? 'none'
+    : QUEUED.has(job.status)
+      ? 'queued'
+      : fromConclusion(job.status, job.conclusion);
   const stage: Stage = { id, name, look, actions };
   if (look !== 'none') timed(stage, job?.started_at, job?.completed_at);
   if (job?.html_url) stage.url = job.html_url;
@@ -192,11 +214,9 @@ export function execution(
 
   // A run waiting for its turn (concurrency) has no jobs yet: say it is queued, not "not started".
   const queued = (run: Run | undefined, first: Job | undefined) =>
-    !!run && !first && run.status !== 'completed' && run.status !== 'waiting';
-  if (queued(dev, build)) {
-    buildStage.look = 'running';
-    buildStage.note = 'queued';
-  }
+    !!run && !first && run.status !== null && QUEUED.has(run.status);
+  if (queued(dev, build)) buildStage.look = 'queued';
+  (buildStage.actions[0] as Action).look = buildStage.look;
 
   const devStage = jobStage('dev', 'Dev', devJob, [
     stepsAction('dev-deploy', 'Deploy', devJob, NAMES.devDeploy),
@@ -215,10 +235,7 @@ export function execution(
     wait,
     stepsAction('soak-gate', 'Dev alarm gate', soakJob, [NAMES.soakGate]),
   ]);
-  if (queued(prod, soakJob)) {
-    soakStage.look = 'running';
-    soakStage.note = 'queued';
-  }
+  if (queued(prod, soakJob)) soakStage.look = 'queued';
 
   // The approval: the prod job waits for it before any step, so a started step means approved.
   const approved = (prodJob?.steps ?? []).some((s) => stepState(s) !== 'none');
@@ -290,7 +307,9 @@ export function execution(
   }
 
   const stages = [source, buildStage, devStage, soakStage, approvalStage, prodStage];
-  const busy = stages.find((s) => s.look === 'running' || s.look === 'waiting');
+  const busy = stages.find(
+    (s) => s.look === 'running' || s.look === 'waiting' || s.look === 'queued',
+  );
   const failed = stages.find(
     (s) => s.look === 'fail' || s.look === 'cancelled' || s.look === 'rolled',
   );
@@ -320,10 +339,37 @@ export function execution(
   };
 }
 
-/** A commit's state from its runs alone (no jobs), for a list of recent executions. */
-export function runLook(dev: Run | undefined, prod: Run | undefined): { dev: State; prod: State } {
-  return {
-    dev: dev ? fromConclusion(dev.status, dev.conclusion) : 'none',
-    prod: prod ? fromConclusion(prod.status, prod.conclusion) : 'none',
-  };
+/**
+ * A commit's state from its runs alone, for a list of recent executions. Dev: the Deploy dev run.
+ * Prod: the prod job when its jobs are known, else the release run, but never "ok" when prod is
+ * not set up (the release then succeeds with its prod job skipped).
+ */
+export function runLook(
+  dev: Run | undefined,
+  prod: Run | undefined,
+  options: { prodSetUp?: boolean } = {},
+): { dev: Look; prod: Look } {
+  const fromRun = (run: Run | undefined): Look =>
+    !run
+      ? 'none'
+      : run.status && QUEUED.has(run.status) && run.status !== 'waiting'
+        ? 'queued'
+        : fromConclusion(run.status, run.conclusion);
+  let devLook = fromRun(dev);
+  if (devLook === 'waiting') devLook = 'queued'; // dev never waits for a person
+  let prodLook: Look;
+  const prodJob = prod?.jobs.find((j) => j.name === NAMES.prodJob);
+  if (options.prodSetUp === false) prodLook = 'skip';
+  else if (prodJob) {
+    prodLook =
+      QUEUED.has(prodJob.status) && prodJob.status !== 'waiting'
+        ? 'queued'
+        : fromConclusion(prodJob.status, prodJob.conclusion);
+    if (prodJob.steps?.some((st) => st.name === NAMES.prodRollback && st.conclusion === 'success'))
+      prodLook = 'rolled';
+  } else if (prod && prod.status === 'completed' && options.prodSetUp !== true) {
+    // Finished, but whether prod itself ran is unknown without its jobs: don't claim it did.
+    prodLook = prod.conclusion === 'success' ? 'skip' : fromRun(prod);
+  } else prodLook = fromRun(prod);
+  return { dev: devLook, prod: prodLook };
 }

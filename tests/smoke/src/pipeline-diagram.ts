@@ -33,6 +33,7 @@ const CLASSES: Record<Colour, string> = {
 const MARK: Record<Look, string> = {
   ok: '✅',
   running: '🟡',
+  queued: '🕒 queued',
   waiting: '⏳',
   fail: '❌',
   cancelled: '⏹',
@@ -44,6 +45,7 @@ const MARK: Record<Look, string> = {
 function colour(look: Look): Colour {
   if (look === 'cancelled') return 'fail';
   if (look === 'skip') return 'none';
+  if (look === 'queued') return 'running';
   return look;
 }
 

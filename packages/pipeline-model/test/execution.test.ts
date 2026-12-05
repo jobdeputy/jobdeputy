@@ -118,8 +118,22 @@ describe('execution', () => {
   it('says a run waiting its turn is queued', () => {
     const queued = run({ id: 2, head_sha: A, status: 'pending', conclusion: null, jobs: [] });
     const ex = execution(commit, queued, undefined);
-    expect(byId(ex.stages, 'build')).toMatchObject({ look: 'running', note: 'queued' });
-    expect(ex.at).toBe('build');
+    expect(byId(ex.stages, 'build').look).toBe('queued');
+    expect(ex).toMatchObject({ at: 'build', look: 'queued' });
+
+    // A dev job held back by concurrency reports "waiting": that is queued, never an approval.
+    const held = run({
+      id: 3,
+      head_sha: A,
+      status: 'waiting',
+      conclusion: null,
+      jobs: [job(NAMES.build, 'waiting', null)],
+    });
+    const ex2 = execution(commit, held, undefined, { prodSetUp: true });
+    expect(byId(ex2.stages, 'build').look).toBe('queued');
+    expect(byId(ex2.stages, 'build').actions[0]?.look).toBe('queued');
+    expect(ex2.stages.some((s) => s.look === 'waiting')).toBe(false);
+    expect(runLook(held, undefined).dev).toBe('queued');
   });
 
   it('counts the soak and the prod watch down', () => {
@@ -220,6 +234,17 @@ describe('focus, runs and what is live', () => {
     expect(focusCommit(input)?.commit.sha).toBe(A);
     expect(runsFor(A, input).dev?.id).toBe(1);
     expect(runLook(devOk, undefined)).toEqual({ dev: 'ok', prod: 'none' });
+    // A finished release never shows prod as passed unless prod really ran.
+    const released = run({ id: 20, head_sha: B, jobs: [] });
+    expect(runLook(devOk, released).prod).toBe('skip');
+    expect(runLook(devOk, released, { prodSetUp: false }).prod).toBe('skip');
+    expect(runLook(devOk, released, { prodSetUp: true }).prod).toBe('ok');
+    const skipped = run({
+      id: 21,
+      head_sha: B,
+      jobs: [job(NAMES.prodJob, 'completed', 'skipped')],
+    });
+    expect(runLook(devOk, skipped).prod).toBe('skip');
   });
 
   it('picks the newest good build among our own runs on main', () => {

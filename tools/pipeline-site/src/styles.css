@@ -120,9 +120,6 @@ a:hover {
 
 /* Header */
 .top {
-  position: sticky;
-  top: 0;
-  z-index: 5;
   display: flex;
   flex-wrap: wrap;
   gap: 10px 20px;
@@ -352,6 +349,15 @@ h2 {
   --state-soft: var(--orange-soft);
   --state-ink: var(--orange-ink);
 }
+.l-queued {
+  --state: var(--quiet);
+  --state-soft: var(--paper-deep);
+  --state-ink: var(--ink-soft);
+}
+.stage.l-queued {
+  border-style: dashed;
+  border-top-style: solid;
+}
 .l-waiting {
   --state: var(--blue);
   --state-soft: var(--blue-soft);
@@ -405,21 +411,25 @@ h2 {
   margin: 0;
   padding: 0;
   display: flex;
-  align-items: stretch;
+}
+/* One row of stages, each card as tall as its own actions (not stretched to the tallest). */
+.pipeline {
+  align-items: flex-start;
 }
 .pipeline > .stage {
   flex: 1 1 0;
-  min-width: 176px;
-}
-.pipeline > .stage:nth-child(1),
-.pipeline > .stage:nth-child(3) {
-  flex-grow: 0.8;
+  min-width: 170px;
 }
 .pipeline > .group {
-  flex: 3.2 1 0;
+  flex: 1.25 1 0;
+  min-width: 220px;
 }
 .pipeline > .stage:last-child {
-  flex-grow: 1.4;
+  flex-grow: 1.15;
+}
+.pipeline > .arrow {
+  align-self: flex-start;
+  margin-top: 64px;
 }
 
 .stage {
@@ -616,10 +626,10 @@ h2 {
   font-size: 13px;
 }
 .group-stages {
-  flex: 1;
+  flex-direction: column;
 }
 .group-stages > .stage {
-  flex: 1 1 0;
+  flex: none;
   min-width: 0;
 }
 
@@ -653,6 +663,34 @@ h2 {
 }
 .arrow.lit span::after {
   border-left-color: var(--green);
+}
+
+.arrow.down {
+  flex: 0 0 22px;
+  height: 22px;
+}
+.arrow.down span {
+  width: 2px;
+  height: 100%;
+  background: repeating-linear-gradient(180deg, var(--line-strong) 0 6px, transparent 6px 10px);
+}
+.arrow.down span::after {
+  right: auto;
+  top: auto;
+  bottom: -1px;
+  left: -4px;
+  border: 5px solid transparent;
+  border-top: 7px solid var(--line-strong);
+  border-bottom: 0;
+}
+.arrow.down.lit span {
+  background: repeating-linear-gradient(180deg, var(--green) 0 6px, transparent 6px 10px);
+  background-size: 2px 20px;
+  animation-name: flow-down;
+}
+.arrow.down.lit span::after {
+  border-top-color: var(--green);
+  border-left-color: transparent;
 }
 
 /* Recent executions */
@@ -763,9 +801,12 @@ h2 {
 }
 
 /* Narrower screens: the stages stack, arrows point down. */
-@media (max-width: 1180px) {
+@media (max-width: 1000px) {
   .pipeline {
     flex-direction: column;
+  }
+  .pipeline {
+    align-items: stretch;
   }
   .pipeline > .stage,
   .pipeline > .group {
@@ -773,6 +814,8 @@ h2 {
   }
   .pipeline > .arrow {
     flex: 0 0 26px;
+    margin-top: 0;
+    align-self: center;
   }
   .pipeline > .arrow span {
     width: 2px;
@@ -802,40 +845,15 @@ h2 {
   }
 }
 @media (max-width: 640px) {
-  .group-stages {
-    flex-direction: column;
-  }
-  .group-stages > .arrow {
-    flex: 0 0 22px;
-  }
-  .group-stages > .arrow span {
-    width: 2px;
-    height: 100%;
-    background: repeating-linear-gradient(180deg, var(--line-strong) 0 6px, transparent 6px 10px);
-  }
-  .group-stages > .arrow span::after {
-    right: auto;
-    top: auto;
-    bottom: -1px;
-    left: -4px;
-    border: 5px solid transparent;
-    border-top: 7px solid var(--line-strong);
-    border-bottom: 0;
-  }
-  .group-stages > .arrow.lit span {
-    background: repeating-linear-gradient(180deg, var(--green) 0 6px, transparent 6px 10px);
-    background-size: 2px 20px;
-    animation-name: flow-down;
-  }
-  .group-stages > .arrow.lit span::after {
-    border-top-color: var(--green);
-    border-left-color: transparent;
-  }
   .brand-page {
     display: none;
   }
   .env-arrow {
     display: none;
+  }
+  .whats-live {
+    flex-direction: column;
+    align-items: stretch;
   }
   .env {
     flex: 1 1 100%;

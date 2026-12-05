@@ -108,5 +108,7 @@ describe('GitHubClient', () => {
     expect(await delay(59, 3_600)).toBe(3_600_000 / 55); // about one a minute
     expect(await delay(600, 3_600)).toBe(10_000); // plenty left: the floor
     expect(await delay(3, 300)).toBe(301_000); // reserve reached: wait for the reset
+    expect(await delay(9, 600)).toBe(3 * 60_000); // under 10 left: at most one every 3 minutes
+    expect(await delay(8, 60)).toBe(61_000); // ... or until the reset, if that's sooner
   });
 });

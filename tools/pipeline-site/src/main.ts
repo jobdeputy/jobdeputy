@@ -10,6 +10,8 @@ import { ago, clock, render } from './view.js';
 
 interface Config {
   repo?: string;
+  /** Only for a local check through a proxy on localhost; the deployed page never sets it. */
+  apiBase?: string;
   prodSetUp?: boolean;
   soakMinutes?: number;
 }
@@ -40,7 +42,15 @@ try {
 } catch {
   store = undefined;
 }
-const client = new GitHubClient({ fetch: window.fetch.bind(window), ...(store ? { store } : {}) });
+const apiBase =
+  config.apiBase && /^http:\/\/(localhost|127\.0\.0\.1):\d+$/.test(config.apiBase)
+    ? config.apiBase
+    : undefined;
+const client = new GitHubClient({
+  fetch: window.fetch.bind(window),
+  ...(store ? { store } : {}),
+  ...(apiBase ? { base: apiBase } : {}),
+});
 const poller = new Poller(client, repo);
 const fromHash = () => (/^#[0-9a-f]{40}$/.test(location.hash) ? location.hash.slice(1) : undefined);
 poller.selected = fromHash();

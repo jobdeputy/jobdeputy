@@ -137,14 +137,18 @@ export class GitHubClient {
   /**
    * How long to wait before the next request: what is left of the allowance (less a few kept
    * back for a reload or a click) spread over the time to the reset, never sooner than `min`.
+   * Under `low` left, at most one request every `lowGap`, so a page left open (or several tabs on
+   * one address) never runs the allowance out.
    */
-  nextDelay(min = 10_000, reserve = 4): number {
+  nextDelay(min = 10_000, reserve = 4, low = 10, lowGap = 3 * 60_000): number {
     const b = this.budgetNow;
     if (!b) return min;
     const now = this.now();
     const toReset = Math.max(b.resetAt - now, 0);
     const spare = b.remaining - reserve;
     if (spare <= 0) return Math.max(toReset + 1_000, min);
-    return Math.min(Math.max(toReset / spare, min), 10 * 60_000);
+    let delay = Math.max(toReset / spare, min);
+    if (b.remaining < low) delay = Math.max(delay, Math.min(lowGap, toReset + 1_000));
+    return Math.min(delay, 10 * 60_000);
   }
 }
