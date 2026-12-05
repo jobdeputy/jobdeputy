@@ -1,5 +1,5 @@
 import type { FillInField } from '@jobdeputy/shared/fill-ins';
-import { type MouseEvent, useEffect, useId, useState } from 'react';
+import { type MouseEvent, useEffect, useId, useLayoutEffect, useState } from 'react';
 import { copy, fill } from '../copy.ts';
 import type { NewAnswersState, SaveAnswersResult } from '../new-answers.ts';
 import { quiet, secondary } from './styles.ts';
@@ -109,8 +109,10 @@ export function NewAnswersSection({
   const showing = !hidden && found !== null && found.state !== 'none';
   // Only answers to save hold the panel open (a failed read doesn't keep Not now from closing it).
   const offering = showing && found?.state === 'ready';
+  // Said as it is drawn (a layout effect, in the same commit): a Not now clicked the moment
+  // "Save N answers" shows must already hide only Mark as applied, never the whole panel (#144).
   // biome-ignore lint/correctness/useExhaustiveDependencies: said only when it changes.
-  useEffect(() => onShown?.(offering), [offering]);
+  useLayoutEffect(() => onShown?.(offering), [offering]);
   if (!showing || !found) return null;
   if (found.state !== 'ready' && muted) return null;
   if (found.state !== 'ready') {
