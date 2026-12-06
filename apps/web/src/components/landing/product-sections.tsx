@@ -10,7 +10,10 @@ const TAGS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
 /** Why it exists, in one paragraph. */
 export function Intro() {
   return (
-    <section aria-label={copy.landing.intro.label} className="bg-paper px-[21px] py-16 sm:px-6 sm:py-24">
+    <section
+      aria-label={copy.landing.intro.label}
+      className="bg-paper px-[21px] py-16 sm:px-6 sm:py-24"
+    >
       <p className="mx-auto max-w-[900px] text-center font-display text-[clamp(1.375rem,3.4vw,2rem)] leading-[1.35] tracking-[-0.02em] text-balance">
         {copy.landing.intro.text}
       </p>
@@ -22,7 +25,10 @@ export function Intro() {
 export function MatchesDemo() {
   const { matches } = copy.landing;
   return (
-    <section aria-labelledby="matches-demo-title" className="bg-paper px-[21px] pb-16 sm:px-6 sm:pb-24">
+    <section
+      aria-labelledby="matches-demo-title"
+      className="bg-paper px-[21px] pb-16 sm:px-6 sm:pb-24"
+    >
       <div className="mx-auto max-w-[1100px] overflow-hidden rounded-3xl border border-line-soft bg-surface-strong shadow-[0_20px_60px_rgba(55,48,36,0.08)]">
         <div className="flex flex-wrap items-end justify-between gap-4 border-b border-line-soft px-6 py-5 sm:px-8">
           <div>
@@ -35,7 +41,10 @@ export function MatchesDemo() {
             {matches.tabs.map((tab, index) => (
               <span
                 key={tab}
-                className={cn('rounded-full px-3 py-1', index === 1 ? 'bg-white shadow-sm' : 'text-muted-foreground')}
+                className={cn(
+                  'rounded-full px-3 py-1',
+                  index === 1 ? 'bg-white shadow-sm' : 'text-muted-foreground',
+                )}
               >
                 {tab}
               </span>
@@ -62,7 +71,9 @@ export function MatchesDemo() {
                   <td className="px-6 py-4 text-muted-foreground sm:px-8">{row.company}</td>
                   <td className="px-6 py-4 text-muted-foreground sm:px-8">{row.where}</td>
                   <td className="px-6 py-4 sm:px-8">
-                    <span className={cn('rounded-full px-2.5 py-1 text-xs font-bold', TAGS[index % 3])}>
+                    <span
+                      className={cn('rounded-full px-2.5 py-1 text-xs font-bold', TAGS[index % 3])}
+                    >
                       {row.fit}
                     </span>
                   </td>
@@ -81,14 +92,27 @@ export function MatchesDemo() {
 export function HowItWorks() {
   const { howItWorks } = copy.landing;
   return (
-    <section aria-labelledby="how-it-works-title" className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28">
-      <SectionHeading id="how-it-works-title" eyebrow={howItWorks.eyebrow} title={howItWorks.title} />
+    <section
+      aria-labelledby="how-it-works-title"
+      className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28"
+    >
+      <SectionHeading
+        id="how-it-works-title"
+        eyebrow={howItWorks.eyebrow}
+        title={howItWorks.title}
+      />
       <ol className="mx-auto mt-12 grid max-w-[1280px] gap-6 lg:grid-cols-3">
         {howItWorks.steps.map((step, index) => (
-          <li key={step.title} className="flex flex-col gap-4 rounded-3xl bg-white p-8 shadow-[0_10px_30px_rgba(55,48,36,0.06)]">
+          <li
+            key={step.title}
+            className="flex flex-col gap-4 rounded-3xl bg-white p-8 shadow-[0_10px_30px_rgba(55,48,36,0.06)]"
+          >
             <span
               aria-hidden="true"
-              className={cn('grid size-10 place-items-center rounded-full font-bold', TAGS[index % 3])}
+              className={cn(
+                'grid size-10 place-items-center rounded-full font-bold',
+                TAGS[index % 3],
+              )}
             >
               {index + 1}
             </span>
@@ -132,10 +156,17 @@ export function Features() {
       <ul className="mx-auto mt-12 grid max-w-[1280px] gap-6 sm:grid-cols-2 lg:grid-cols-3">
         {features.cards.map((card, index) => (
           <li key={card.title} className="flex flex-col gap-3.5 rounded-3xl bg-white p-8">
-            <span className={cn('self-start rounded-full px-2.5 py-1 text-xs font-bold', TAGS[index % 3])}>
+            <span
+              className={cn(
+                'self-start rounded-full px-2.5 py-1 text-xs font-bold',
+                TAGS[index % 3],
+              )}
+            >
               {card.tag}
             </span>
-            <h3 className="font-display text-[1.625rem] leading-tight tracking-[-0.02em]">{card.title}</h3>
+            <h3 className="font-display text-[1.625rem] leading-tight tracking-[-0.02em]">
+              {card.title}
+            </h3>
             <p className="text-[0.9375rem] leading-normal text-muted-foreground">{card.body}</p>
           </li>
         ))}

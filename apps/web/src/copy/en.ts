@@ -84,19 +84,31 @@ export const en = {
           title: 'It finds',
           line: 'Give it a link. It reads the whole careers page.',
           body: 'Paste any company’s careers page. Your deputy reads every opening in the background and keeps the three that fit you best, ranked by job fit.',
-          points: ['Any careers URL you choose', 'Top 3 roles per company', 'Runs while you do something else'],
+          points: [
+            'Any careers URL you choose',
+            'Top 3 roles per company',
+            'Runs while you do something else',
+          ],
         },
         {
           title: 'It tailors',
           line: 'One tailored résumé per company, with an ATS match score.',
           body: 'Your deputy rewrites your résumé for the role it fits best at each company, and shows how well it now matches what the company’s screening software looks for.',
-          points: ['Edit or approve every change', 'Cover letter when you want one', 'Starts from your own résumé'],
+          points: [
+            'Edit or approve every change',
+            'Cover letter when you want one',
+            'Starts from your own résumé',
+          ],
         },
         {
           title: 'It applies',
           line: 'The form gets filled. You click Submit.',
           body: 'The JobDeputy browser extension fills the application with your saved answers and tailored résumé. You review every field, and nothing is sent until you press Submit yourself.',
-          points: ['Greenhouse, Lever and Ashby forms', 'Never answers legal or consent questions', 'Every application tracked'],
+          points: [
+            'Greenhouse, Lever and Ashby forms',
+            'Never answers legal or consent questions',
+            'Every application tracked',
+          ],
         },
       ],
     },
@@ -206,23 +218,28 @@ export const en = {
       items: [
         {
           question: 'Does it apply without asking me?',
-          answer: 'No. Your deputy finds roles and prepares a tailored résumé, but you approve each application, and the browser extension leaves the Submit click to you.',
+          answer:
+            'No. Your deputy finds roles and prepares a tailored résumé, but you approve each application, and the browser extension leaves the Submit click to you.',
         },
         {
           question: 'How does it choose which jobs to show me?',
-          answer: 'It reads the careers pages you give it and scores every opening against your roles, résumé and rules, then keeps the three best per company.',
+          answer:
+            'It reads the careers pages you give it and scores every opening against your roles, résumé and rules, then keeps the three best per company.',
         },
         {
           question: 'Will my résumé sound generic?',
-          answer: 'It starts from your own résumé and only rewrites for what the role asks for. You can edit every line before you use it, and see the ATS match score change.',
+          answer:
+            'It starts from your own résumé and only rewrites for what the role asks for. You can edit every line before you use it, and see the ATS match score change.',
         },
         {
           question: 'What does it cost?',
-          answer: 'It’s free to start. AI work runs on your own AI key, so you pay your provider directly for what you use.',
+          answer:
+            'It’s free to start. AI work runs on your own AI key, so you pay your provider directly for what you use.',
         },
         {
           question: 'Is my data safe?',
-          answer: 'Your data is kept in the United States and encrypted. Assistants you connect only get the permissions you tick, and you can delete your account at any time.',
+          answer:
+            'Your data is kept in the United States and encrypted. Assistants you connect only get the permissions you tick, and you can delete your account at any time.',
         },
       ],
     },

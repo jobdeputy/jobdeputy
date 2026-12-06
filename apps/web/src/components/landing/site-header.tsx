@@ -28,7 +28,10 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
       </a>
       {/* From laptops up: links to the page's sections (phones keep the bar to the brand and
           sign-in). Plain anchors: the address stays `/`, so the app's router is not involved. */}
-      <nav aria-label={copy.landing.nav.label} className="mx-auto hidden items-center gap-1 lg:flex">
+      <nav
+        aria-label={copy.landing.nav.label}
+        className="mx-auto hidden items-center gap-1 lg:flex"
+      >
         {SECTIONS.map((id) => (
           <a
             key={id}
@@ -57,7 +60,8 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
  * Modified clicks (new tab, new window) keep the browser's default.
  */
 function backToTop(event: React.MouseEvent<HTMLAnchorElement>) {
-  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
+    return;
   event.preventDefault();
   const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
   window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });

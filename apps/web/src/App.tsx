@@ -15,7 +15,12 @@ import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
-import { Features, HowItWorks, Intro, MatchesDemo } from '@/components/landing/product-sections.tsx';
+import {
+  Features,
+  HowItWorks,
+  Intro,
+  MatchesDemo,
+} from '@/components/landing/product-sections.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
 import { ClosingCta, Cloud, Faq, Rules } from '@/components/landing/trust-sections.tsx';

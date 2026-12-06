@@ -1,6 +1,6 @@
 import { copy } from '@/copy/index.ts';
 import { COMPANY_LOGOS, INTEGRATION_LOGOS } from './brand-logos.ts';
-import { LogoMarquee, LogoMark } from './logo-marquee.tsx';
+import { LogoMark, LogoMarquee } from './logo-marquee.tsx';
 import { SectionHeading } from './section-heading.tsx';
 
 /**
@@ -53,7 +53,10 @@ export function IntegrationsStrip() {
 /** Under the matches demo: companies whose roles people apply to, logo and name in brand colour. */
 export function CompaniesStrip() {
   return (
-    <section aria-label={copy.landing.companies.label} className="bg-paper-deep px-[21px] py-3 sm:px-6">
+    <section
+      aria-label={copy.landing.companies.label}
+      className="bg-paper-deep px-[21px] py-3 sm:px-6"
+    >
       <LogoMarquee
         label={copy.landing.companies.label}
         className="[--marquee-duration:30s]"

@@ -32,14 +32,19 @@ describe('App (landing sections)', () => {
 
   it('lists each strip once for assistive technology, with a hidden copy for the loop', async () => {
     await renderApp();
-    for (const label of ['Apps that work with JobDeputy', 'Companies whose roles you can apply to']) {
+    for (const label of [
+      'Apps that work with JobDeputy',
+      'Companies whose roles you can apply to',
+    ]) {
       const list = screen.getByRole('list', { name: label });
       const copyOfIt = list.nextElementSibling;
       expect(copyOfIt?.getAttribute('aria-hidden')).toBe('true');
       expect(copyOfIt?.children.length).toBe(list.children.length);
     }
     expect(
-      within(screen.getByRole('list', { name: 'Apps that work with JobDeputy' })).getByText('Claude Code'),
+      within(screen.getByRole('list', { name: 'Apps that work with JobDeputy' })).getByText(
+        'Claude Code',
+      ),
     ).toBeTruthy();
   });
 
@@ -51,7 +56,8 @@ describe('App (landing sections)', () => {
   it('shows the sections under the hero in order', async () => {
     await renderApp();
     const titles = within(screen.getByRole('main'))
-      .getAllByRole('heading', { level: 2 }).map((heading) => heading.textContent);
+      .getAllByRole('heading', { level: 2 })
+      .map((heading) => heading.textContent);
     expect(titles).toEqual([
       'Your deputy works inside the tools you already use.',
       'The best jobs at each company.',

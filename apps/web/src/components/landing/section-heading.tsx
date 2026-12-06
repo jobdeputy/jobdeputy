@@ -19,7 +19,12 @@ export function SectionHeading({
 }) {
   const dark = tone === 'dark';
   return (
-    <div className={cn('mx-auto flex max-w-[760px] flex-col items-center gap-3.5 text-center', className)}>
+    <div
+      className={cn(
+        'mx-auto flex max-w-[760px] flex-col items-center gap-3.5 text-center',
+        className,
+      )}
+    >
       <p
         className={cn(
           'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
