@@ -1,3 +1,4 @@
+import { fill } from '@jobdeputy/shared/text';
 import { useEffect, useRef, useState } from 'react';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
@@ -7,12 +8,55 @@ import { LogoMark } from './logo-marquee.tsx';
 /** The conversation's beats, in milliseconds from the start of a loop. */
 const TYPE_MS = 1500;
 const CHIP_AT = 1800;
-const STEP_AT = 2300;
-const STEP_GAP = 900;
-const STEP_WORK = 700;
+const PLAN_AT = 2100;
+const STEP_AT = 2900;
+const STEP_GAP = 1000;
+const STEP_WORK = 800;
 const REPLY_AT = STEP_AT + STEP_GAP * 3;
-const NOTE_AT = REPLY_AT + 400;
+const NOTE_AT = REPLY_AT + 500;
 const LOOP_MS = NOTE_AT + 4000;
+
+/**
+ * The JobDeputy tools each screen's agent calls, one per step, and how long each took (shown once
+ * it is done): data, not words, so kept here; in the order of ASSISTANT_THEMES and its chats.
+ */
+const TOOLS: readonly (readonly (readonly [tool: string, seconds: string])[])[] = [
+  [
+    ['search_jobs', '1.4s'],
+    ['rank_matches', '0.8s'],
+    ['tailor_resume', '2.1s'],
+  ],
+  [
+    ['list_saved_jobs', '0.5s'],
+    ['score_fit', '1.2s'],
+    ['pin_matches', '0.3s'],
+  ],
+  [
+    ['read_job', '0.6s'],
+    ['match_achievements', '1.1s'],
+    ['draft_letter', '2.4s'],
+  ],
+  [
+    ['list_applications', '0.4s'],
+    ['check_replies', '0.9s'],
+    ['draft_follow_up', '1.6s'],
+  ],
+  [
+    ['open_form', '0.7s'],
+    ['fill_fields', '1.8s'],
+    ['flag_questions', '0.2s'],
+  ],
+  [
+    ['list_applications', '0.4s'],
+    ['update_stages', '0.7s'],
+    ['set_reminders', '0.3s'],
+  ],
+  [
+    ['crawl', '12s'],
+    ['score_fit', '27s'],
+    ['save_matches', '2s'],
+  ],
+];
 const TICK_MS = 50;
 
 /**
@@ -77,6 +121,7 @@ export function ChatDemo() {
               key={theme.name}
               theme={theme}
               chat={demo.chats[index] ?? demo.chats[0]}
+              index={index}
               t={index === active ? t : LAST}
             />
           ))}
@@ -91,10 +136,21 @@ type Theme = (typeof ASSISTANT_THEMES)[number];
 /** One AI app's chat screen, in that app's look, played to time `t`. */
 type Chat = (typeof copy.landing.integrations.demo.chats)[number];
 
-function ChatScreen({ theme, chat, t }: { theme: Theme; chat: Chat | undefined; t: number }) {
+function ChatScreen({
+  theme,
+  chat,
+  index,
+  t,
+}: {
+  theme: Theme;
+  chat: Chat | undefined;
+  index: number;
+  t: number;
+}) {
   const { demo } = copy.landing.integrations;
   if (!chat) return null;
   const cli = theme.cli === true;
+  const tools = TOOLS[index] ?? [];
   const typed = chat.ask.slice(0, Math.ceil((Math.min(t, TYPE_MS) / TYPE_MS) * chat.ask.length));
   return (
     <div
@@ -113,9 +169,14 @@ function ChatScreen({ theme, chat, t }: { theme: Theme; chat: Chat | undefined; 
         <span className="flex items-center gap-2 text-xs font-semibold">
           {theme.logo && <LogoMark logo={theme.logo} className="size-4" />}
           {theme.name}
+          {'model' in theme && theme.model && (
+            <span className="font-normal" style={{ color: theme.muted }}>
+              · {theme.model}
+            </span>
+          )}
         </span>
       </div>
-      <div className="flex min-h-[248px] flex-col gap-2 p-3.5 text-left text-[0.8125rem] sm:p-4">
+      <div className="flex min-h-[248px] flex-col gap-1.5 p-3.5 text-left text-[0.8125rem] sm:p-4">
         <p
           className={
             cli
@@ -141,37 +202,65 @@ function ChatScreen({ theme, chat, t }: { theme: Theme; chat: Chat | undefined; 
             {demo.tool}
           </span>
         )}
-        <ul className="grid gap-2">
+        {/* The agent plans, then calls a tool per step: each a card, running, then done. */}
+        {t >= PLAN_AT && (
+          <p className="chat-in flex items-center gap-2 text-xs" style={{ color: theme.muted }}>
+            <span className={cn('size-1.5 rounded-full bg-current', t < STEP_AT && 'chat-think')} />
+            {fill(demo.planning, { count: String(chat.steps.length) })}
+          </p>
+        )}
+        <ul className="grid gap-1.5">
           {chat.steps.map((step, index) => {
             const start = STEP_AT + index * STEP_GAP;
             if (t < start) return null;
             const done = t >= start + STEP_WORK;
+            const [tool, took] = tools[index] ?? ['jobdeputy', ''];
             return (
-              <li key={step} className={cn('chat-in flex items-center gap-2.5', cli && 'text-xs')}>
-                <span
-                  className={cn(
-                    'grid size-6 shrink-0 place-items-center rounded-full',
-                    done ? 'bg-green-soft text-green-ink' : 'opacity-60',
+              <li
+                key={step}
+                className="chat-in relative overflow-hidden rounded-xl border px-3 py-1.5"
+                style={{ borderColor: theme.line, backgroundColor: theme.reply }}
+              >
+                <p className="flex items-center gap-2 text-xs">
+                  <span
+                    className={cn(
+                      'grid size-4 shrink-0 place-items-center rounded-full',
+                      done ? 'bg-green-soft text-green-ink' : 'opacity-60',
+                    )}
+                  >
+                    {done ? (
+                      <svg
+                        aria-hidden="true"
+                        viewBox="0 0 16 16"
+                        className="size-2.5"
+                        fill="none"
+                        stroke="currentColor"
+                        strokeWidth="2.8"
+                        strokeLinecap="round"
+                        strokeLinejoin="round"
+                      >
+                        <path d="M3.5 8.5l3 3 6-7" />
+                      </svg>
+                    ) : (
+                      <span className="size-3 animate-spinner rounded-full border-2 border-current/24 border-t-current" />
+                    )}
+                  </span>
+                  <span className="font-mono font-semibold" style={{ color: theme.replyText }}>
+                    {tool}
+                  </span>
+                  {done && (
+                    <span className="ms-auto font-mono" style={{ color: theme.muted }}>
+                      {took}
+                    </span>
                   )}
-                >
-                  {done ? (
-                    <svg
-                      aria-hidden="true"
-                      viewBox="0 0 16 16"
-                      className="size-3.5"
-                      fill="none"
-                      stroke="currentColor"
-                      strokeWidth="2.4"
-                      strokeLinecap="round"
-                      strokeLinejoin="round"
-                    >
-                      <path d="M3.5 8.5l3 3 6-7" />
-                    </svg>
-                  ) : (
-                    <span className="size-4 animate-spinner rounded-full border-2 border-current/24 border-t-current" />
-                  )}
-                </span>
-                {step}
+                </p>
+                <p className={cn('mt-0.5 ps-6', cli ? 'text-xs' : 'text-[0.8125rem]')}>{step}</p>
+                {/* While it runs, a bar sweeps along the card's foot. */}
+                {!done && (
+                  <span className="absolute inset-x-0 bottom-0 h-0.5 overflow-hidden">
+                    <span className="chat-run block h-full w-2/5 bg-green" />
+                  </span>
+                )}
               </li>
             );
           })}
@@ -180,17 +269,37 @@ function ChatScreen({ theme, chat, t }: { theme: Theme; chat: Chat | undefined; 
           <p
             className={cn(
               'chat-in max-w-[85%] self-start',
-              cli ? 'text-xs font-semibold' : 'rounded-2xl rounded-bl-md px-4 py-2.5',
+              cli ? 'text-xs font-semibold' : 'rounded-2xl rounded-bl-md px-4 py-2',
             )}
             style={{ backgroundColor: theme.reply, color: theme.replyText }}
           >
             {chat.reply}
           </p>
         )}
+        {/* It stops and asks: nothing is sent until the person says so. */}
         {t >= NOTE_AT && (
-          <p className="chat-in text-xs" style={{ color: theme.muted }}>
-            {demo.note}
-          </p>
+          <div
+            className="chat-in flex items-center gap-3 rounded-xl border px-3 py-1.5"
+            style={{ borderColor: theme.line }}
+          >
+            <span className="grid min-w-0 flex-1">
+              <span className="text-xs font-semibold" style={{ color: theme.replyText }}>
+                {demo.approval}
+              </span>
+              <span className="text-[0.6875rem]" style={{ color: theme.muted }}>
+                {demo.approvalLine}
+              </span>
+            </span>
+            <span
+              className="rounded-full border px-3 py-1 text-xs font-semibold"
+              style={{ borderColor: theme.line, color: theme.replyText }}
+            >
+              {demo.review}
+            </span>
+            <span className="rounded-full bg-green px-3 py-1 text-xs font-semibold text-ink">
+              {demo.approve}
+            </span>
+          </div>
         )}
       </div>
     </div>

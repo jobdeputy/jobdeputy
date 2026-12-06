@@ -89,7 +89,11 @@ export const en = {
       /** A made-up chat (chat-demo.tsx): someone asks their AI, JobDeputy does the work. */
       demo: {
         tool: 'Using JobDeputy',
-        note: 'Nothing is sent until you approve.',
+        planning: 'Planning {count} steps',
+        approval: 'Waiting for your OK',
+        approvalLine: 'Nothing is sent until you approve.',
+        review: 'Review',
+        approve: 'Approve',
         /** One conversation per screen, in the order of ASSISTANT_THEMES (brand-logos.ts). */
         chats: [
           {
@@ -136,6 +140,15 @@ export const en = {
               'Left 2 questions for you to answer',
             ],
             reply: 'Check it, then click Submit yourself.',
+          },
+          {
+            ask: 'Where do all my applications stand this week?',
+            steps: [
+              'Checked your 12 applications',
+              '3 moved to Shortlisted',
+              'Set 2 follow-up reminders',
+            ],
+            reply: 'Your tracker is up to date.',
           },
           {
             ask: 'jobdeputy crawl https://careers.example.com',

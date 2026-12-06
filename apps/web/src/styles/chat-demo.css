@@ -26,3 +26,38 @@
     opacity: 0;
   }
 }
+
+/* A tool call at work: a bar sweeping under it, and the planning dot breathing. */
+.chat-run {
+  animation: chat-run 1s ease-in-out infinite;
+}
+
+.chat-think {
+  animation: chat-think 1.2s ease-in-out infinite;
+}
+
+@keyframes chat-run {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 250% 0;
+  }
+}
+
+@keyframes chat-think {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-run,
+  .chat-think {
+    animation: none;
+  }
+}
