@@ -112,15 +112,23 @@ export function CompaniesStrip() {
       </p>
       <LogoMarquee
         label={companies.label}
-        className="max-w-[1100px] bg-white py-2.5 [--marquee-duration:30s]"
+        className="max-w-[1100px] bg-white py-2.5 [--marquee-duration:40s]"
         items={COMPANY_LOGOS.map((logo) => ({
           key: logo.name,
+          // Each company as a bubble: its logo and name, and a role it hires for under them.
           content: (
-            <span className="flex items-center gap-2">
-              <LogoMark logo={logo} className="size-[18px]" />
-              <span className="text-[0.9375rem] font-semibold tracking-[-0.015em] whitespace-nowrap">
-                {logo.name}
+            <span className="grid justify-items-center gap-1 rounded-2xl border border-line-soft bg-paper px-4 py-2">
+              <span className="flex items-center gap-2">
+                <LogoMark logo={logo} className="size-[18px]" />
+                <span className="text-[0.9375rem] font-semibold tracking-[-0.015em] whitespace-nowrap">
+                  {logo.name}
+                </span>
               </span>
+              {companies.roles[logo.name] && (
+                <span className="rounded-full bg-green-soft px-2.5 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-ink">
+                  {companies.roles[logo.name]}
+                </span>
+              )}
             </span>
           ),
         }))}

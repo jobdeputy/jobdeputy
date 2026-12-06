@@ -355,6 +355,18 @@ export const en = {
     },
     companies: {
       title: 'Get hired by top companies',
+      /** A role each company in the strip hires for, by the company's name in brand-logos.ts. */
+      roles: {
+        Google: 'Software Engineer',
+        Microsoft: 'Cloud Engineer',
+        Amazon: 'SDE II',
+        Apple: 'iOS Engineer',
+        Meta: 'Production Engineer',
+        Netflix: 'Senior UI Engineer',
+        Stripe: 'Backend Engineer',
+        Airbnb: 'Data Scientist',
+        Spotify: 'Machine Learning Engineer',
+      } as Record<string, string>,
       label: 'Companies whose roles you can apply to',
     },
     journey: {
