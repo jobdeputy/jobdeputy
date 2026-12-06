@@ -13,7 +13,7 @@ const STEP_GAP = 500;
 const STEP_WORK = 380;
 const RESULT_AT = STEP_AT + STEP_GAP * 3;
 const OK_AT = RESULT_AT + 1000;
-const SCREEN_MS = OK_AT + 2500;
+const SCREEN_MS = OK_AT + 1500;
 /** How long a finished screen takes to fly off the page while the next one rises. */
 const SWAP_MS = 900;
 /**
