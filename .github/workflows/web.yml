@@ -37,8 +37,51 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The browser tests start only once lint and format pass: a lint failure is cheap to find and
+  # fix, and sixteen browser parts are not spent on code that cannot merge anyway. This job also
+  # says whether the PR brings new approved-look screenshots (apps/web/e2e/__screenshots__/).
+  lint:
+    name: Lint and format first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # lists the PR's files, to see if it brings screenshots
+    outputs:
+      visual: ${{ steps.visual.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+      - name: Lint and format (Biome)
+        run: pnpm check
+      # The visual checks (visual.spec.ts, "looks as approved") run on main, and on a PR only when
+      # it brings screenshots of its own; otherwise they are skipped there.
+      - name: Does the PR bring screenshots?
+        id: visual
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename' | grep -q '^apps/web/e2e/__screenshots__/'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No screenshots in this PR: the looks-as-approved checks are skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   browser-tests:
     name: Browser tests (${{ matrix.shard }}/16)
+    needs: lint
     runs-on: ubuntu-24.04
     # The whole suite on one runner reached 23 to 30+ minutes (#43: cut off at the 30-minute limit
     # about 90% through, every test passing), so it runs in parts side by side (Playwright's
@@ -110,7 +153,13 @@ jobs:
           UI_BASELINE_DIR: ${{ github.workspace }}/apps/web/screenshots-main
           UI_BASELINE_KEY: ${{ steps.baseline.outputs.cache-matched-key }}
           UI_COMPARE_ID: ${{ matrix.shard }}
-        run: pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16
+          VISUAL: ${{ needs.lint.outputs.visual }}
+        run: |
+          if [ "$VISUAL" = "true" ]; then
+            pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16
+          else
+            pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16 --grep-invert "looks as approved"
+          fi
       - name: Disk space after the suite
         if: always()
         run: df -h /
