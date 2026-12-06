@@ -15,15 +15,12 @@ import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
-import {
-  Features,
-  HowItWorks,
-  Intro,
-  MatchesDemo,
-} from '@/components/landing/product-sections.tsx';
+import { Intro } from '@/components/landing/intro.tsx';
+import { Journey } from '@/components/landing/journey.tsx';
+import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
-import { ClosingCta, Faq, Rules } from '@/components/landing/trust-sections.tsx';
+import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { PrivacyPage } from '@/components/public/privacy-page.tsx';
@@ -403,11 +400,9 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           <div className="grid grid-cols-[minmax(0,1fr)]">
             <IntegrationsStrip />
             <Intro />
-            <MatchesDemo />
             <CompaniesStrip />
-            <HowItWorks />
-            <Features />
-            <Rules />
+            <MatchesDemo />
+            <Journey />
             <Faq />
             <ClosingCta auth={auth} />
           </div>

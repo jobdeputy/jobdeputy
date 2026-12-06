@@ -289,7 +289,7 @@ function Status({ text, dark }: { text: string; dark: boolean }) {
       <text
         x={x + 25}
         y="32.5"
-        className={cn('font-sans text-[11.5px] font-bold', dark ? 'fill-ink' : 'fill-white')}
+        className={cn('font-text text-[11.5px] font-bold', dark ? 'fill-ink' : 'fill-white')}
       >
         {text}
       </text>
@@ -332,10 +332,10 @@ function Finds() {
                   r="6"
                   className={keep ? 'fill-green-soft' : 'fill-paper-deep'}
                 />
-                <text x="30" y="18" className="fill-ink font-sans text-[10.5px] font-bold">
+                <text x="30" y="18" className="fill-ink font-text text-[10.5px] font-bold">
                   {card.title}
                 </text>
-                <text x="30" y="32" className="fill-muted-foreground font-sans text-[9px]">
+                <text x="30" y="32" className="fill-muted-foreground font-text text-[9px]">
                   {card.where}
                 </text>
                 <g className="stamp">
@@ -355,7 +355,7 @@ function Finds() {
                     y="25"
                     textAnchor="middle"
                     className={cn(
-                      'font-sans text-[9.5px] font-extrabold',
+                      'font-text text-[9.5px] font-extrabold',
                       keep ? 'fill-green-ink' : 'fill-danger-ink',
                     )}
                   >
@@ -382,7 +382,7 @@ function Finds() {
           x="498"
           y="99"
           letterSpacing="1"
-          className="fill-green-ink font-sans text-[9.5px] font-[750]"
+          className="fill-green-ink font-text text-[9.5px] font-[750]"
         >
           {finds.trayLabel}
         </text>
@@ -429,7 +429,7 @@ function Tailors({ score }: { score: number }) {
               className="fill-white stroke-line"
             />
           </g>
-          <text x="54" y="98" className="fill-ink font-sans text-[11.5px] font-[750]">
+          <text x="54" y="98" className="fill-ink font-text text-[11.5px] font-[750]">
             {tailors.resume}
           </text>
           <path
@@ -516,7 +516,7 @@ function Tailors({ score }: { score: number }) {
           y="66"
           textAnchor="middle"
           letterSpacing="1"
-          className="fill-muted-foreground font-sans text-[10px] font-[750]"
+          className="fill-muted-foreground font-text text-[10px] font-[750]"
         >
           {tailors.match}
         </text>
@@ -551,7 +551,7 @@ function Keyword(props: { className: string; x: number; y: number; width: number
       <text
         x={props.x + 9}
         y={props.y + 15}
-        className="fill-green-ink font-sans text-[10px] font-bold"
+        className="fill-green-ink font-text text-[10px] font-bold"
       >
         {props.text}
       </text>
@@ -587,7 +587,7 @@ function Applies() {
         y="152"
         textAnchor="middle"
         letterSpacing="1"
-        className="fill-muted-foreground font-sans text-[9.5px] font-[750]"
+        className="fill-muted-foreground font-text text-[9.5px] font-[750]"
       >
         {applies.site}
       </text>
@@ -625,7 +625,7 @@ function Applies() {
             className="fill-white stroke-line"
           />
         </g>
-        <text x="512" y="144" className="fill-ink font-sans text-[10.5px] font-[750]">
+        <text x="512" y="144" className="fill-ink font-text text-[10.5px] font-[750]">
           {applies.application}
         </text>
         <path
@@ -650,7 +650,7 @@ function Applies() {
           <rect x="474" y="268" width="146" height="38" rx="19" className="fill-ink" />
         </g>
         <text
-          className="todo fill-white font-sans text-[12.5px] font-bold"
+          className="todo fill-white font-text text-[12.5px] font-bold"
           x="547"
           y="292"
           textAnchor="middle"
@@ -658,7 +658,7 @@ function Applies() {
           {applies.approve}
         </text>
         <text
-          className="done fill-green-soft font-sans text-[12.5px] font-bold"
+          className="done fill-green-soft font-text text-[12.5px] font-bold"
           x="547"
           y="292"
           textAnchor="middle"
@@ -715,7 +715,7 @@ function MatchCard({ index }: { index: number }) {
     <g>
       <rect width="160" height="38" rx="10" className="fill-white stroke-line" />
       <circle cx="16" cy="19" r="6" className={DROPS[index]} />
-      <text x="30" y="23.5" className="fill-ink font-sans text-[10.5px] font-bold">
+      <text x="30" y="23.5" className="fill-ink font-text text-[10.5px] font-bold">
         {title}
       </text>
       <rect
@@ -731,7 +731,7 @@ function MatchCard({ index }: { index: number }) {
         y="22.5"
         textAnchor="middle"
         className={cn(
-          'font-sans text-[9.5px] font-extrabold',
+          'font-text text-[9.5px] font-extrabold',
           strong ? 'fill-green-ink' : 'fill-muted-foreground',
         )}
       >
@@ -772,7 +772,7 @@ function Morning() {
           x="448"
           y="120"
           letterSpacing="1"
-          className="fill-green-ink font-sans text-[9.5px] font-[750]"
+          className="fill-green-ink font-text text-[9.5px] font-[750]"
         >
           {keepsGoing.label}
         </text>

@@ -1,61 +1,6 @@
 import { copy } from '@/copy/index.ts';
-import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 import { SectionHeading } from './section-heading.tsx';
-
-const TAGS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
-
-/** What the person decides: their rules, as chips, and the three promises the deputy keeps. */
-export function Rules() {
-  const { rules } = copy.landing;
-  return (
-    <section aria-labelledby="rules-title" className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28">
-      <SectionHeading
-        id="rules-title"
-        eyebrow={rules.eyebrow}
-        title={rules.title}
-        body={rules.body}
-      />
-      <ul
-        aria-label={rules.chipsLabel}
-        className="mx-auto mt-10 flex max-w-[1120px] flex-wrap justify-center gap-2.5"
-      >
-        {rules.chips.map((chip) => (
-          <li
-            key={chip.label}
-            className={cn(
-              'rounded-full px-4 py-2.5 text-[0.9375rem] font-bold',
-              chip.state === 'on'
-                ? 'bg-green-soft text-ink-soft'
-                : 'border border-line bg-white text-ink-soft',
-            )}
-          >
-            <span aria-hidden="true">{chip.state === 'on' ? '✓ ' : '+ '}</span>
-            {chip.label}
-          </li>
-        ))}
-      </ul>
-      <ul className="mx-auto mt-12 grid max-w-[1280px] gap-6 lg:grid-cols-3">
-        {rules.cards.map((card, index) => (
-          <li key={card.title} className="flex flex-col gap-3.5 rounded-3xl bg-white p-8">
-            <span
-              className={cn(
-                'self-start rounded-full px-2.5 py-1 text-xs font-bold',
-                TAGS[index % 3],
-              )}
-            >
-              {card.tag}
-            </span>
-            <h3 className="font-display text-[1.75rem] leading-tight tracking-[-0.02em]">
-              {card.title}
-            </h3>
-            <p className="text-[0.9375rem] leading-normal text-ink/65">{card.body}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** Common questions, each opening its answer in place (native disclosure, keyboard included). */
 export function Faq() {
@@ -64,7 +9,7 @@ export function Faq() {
     <section
       id="faq"
       aria-labelledby="faq-title"
-      className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28"
+      className="bg-paper px-[21px] py-12 sm:py-16 sm:px-6"
     >
       <SectionHeading id="faq-title" eyebrow={faq.eyebrow} title={faq.title} />
       <div className="mx-auto mt-10 flex max-w-[860px] flex-col gap-3">
@@ -96,7 +41,7 @@ export function ClosingCta({ auth }: { auth: AuthControl }) {
   return (
     <section
       aria-labelledby="closing-title"
-      className="bg-paper-deep px-[21px] py-16 text-center sm:px-6 sm:py-28"
+      className="bg-paper-deep px-[21px] py-12 text-center sm:px-6 sm:py-16"
     >
       <h2
         id="closing-title"
