@@ -65,9 +65,7 @@ export function CompaniesStrip() {
           content: (
             <span className="flex items-center gap-2.5">
               <LogoMark logo={logo} className="size-[26px]" />
-              <span
-                className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap text-ink"
-              >
+              <span className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap text-ink">
                 {logo.name}
               </span>
             </span>

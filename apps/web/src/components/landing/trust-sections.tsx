@@ -95,7 +95,9 @@ export function Cloud() {
             >
               {country.code}
             </span>
-            <span className="min-w-0 text-xl font-semibold wrap-break-word text-paper">{country.name}</span>
+            <span className="min-w-0 text-xl font-semibold wrap-break-word text-paper">
+              {country.name}
+            </span>
           </li>
         ))}
       </ul>
@@ -137,9 +139,7 @@ export function Faq() {
                 +
               </span>
             </summary>
-            <p className="mt-3 text-[0.9375rem] leading-normal text-ink/65">
-              {item.answer}
-            </p>
+            <p className="mt-3 text-[0.9375rem] leading-normal text-ink/65">{item.answer}</p>
           </details>
         ))}
       </div>
