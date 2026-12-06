@@ -1,10 +1,22 @@
-import { cleanup, screen, within } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { renderApp } from './render-app.tsx';
 
 afterEach(cleanup);
 
 describe('App (landing sections)', () => {
+  it('takes the brand link back to the top of the start page without a reload', async () => {
+    await renderApp();
+    window.history.replaceState(null, '', '/#security');
+    const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
+    const brand = screen.getByRole('banner').querySelector('a[href="/"]') as HTMLAnchorElement;
+    const notCancelled = fireEvent.click(brand);
+    expect(notCancelled).toBe(false);
+    expect(scrollTo).toHaveBeenCalledWith(expect.objectContaining({ top: 0 }));
+    expect(window.location.hash).toBe('');
+    scrollTo.mockRestore();
+  });
+
   it('links the header to the Features, Integrations and Security sections', async () => {
     await renderApp();
     const nav = screen.getByRole('navigation', { name: 'Sections' });

@@ -21,6 +21,7 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
     >
       <a
         href="/"
+        onClick={backToTop}
         className="group inline-flex min-h-11 min-w-0 items-center gap-2 rounded-[15px] py-0.5 pe-2.5 transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
       >
         <BrandMark />
@@ -48,6 +49,19 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
       </div>
     </header>
   );
+}
+
+/**
+ * The brand returns to the start of the landing page without a reload: it scrolls to the top
+ * (instantly when reduced motion is preferred) and drops any `#section` from the address.
+ * Modified clicks (new tab, new window) keep the browser's default.
+ */
+function backToTop(event: React.MouseEvent<HTMLAnchorElement>) {
+  if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  const reduce = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+  window.scrollTo({ top: 0, behavior: reduce ? 'auto' : 'smooth' });
+  if (window.location.hash) window.history.pushState(null, '', '/');
 }
 
 /**
