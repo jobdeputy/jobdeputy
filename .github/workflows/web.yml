@@ -90,10 +90,114 @@ jobs:
             echo "No screenshots in this PR: the looks-as-approved checks are skipped." >> "$GITHUB_STEP_SUMMARY"
           fi
 
+  # On a PR, the tests that failed on its previous run go first, alone (#354): a fix that did not
+  # work shows in minutes instead of after the whole suite, and the sixteen parts are not spent.
+  # When they pass, the full suite still runs (a fix can break what passed before), so this only
+  # brings bad news sooner; it never replaces the suite. Nothing failed last time: it passes at once.
+  last-failed:
+    name: Last run's failures first
+    needs: lint
+    if: needs.lint.outputs.web == 'true' && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      # Reads the PR's previous Web run and its "last-run" lists.
+      actions: read
+    steps:
+      - name: The previous run's failed tests
+        id: previous
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BRANCH: ${{ github.head_ref }}
+          THIS_RUN: ${{ github.run_id }}
+        run: |
+          # The newest finished Web run of this PR before this one (cancelled runs say nothing).
+          run=$(gh run list -R "$REPO" --workflow web.yml --branch "$BRANCH" --event pull_request \
+            --status completed --limit 20 --json databaseId,conclusion \
+            | jq -r --argjson me "$THIS_RUN" \
+              '[.[] | select(.databaseId != $me and .conclusion != "cancelled")][0] // empty | "\(.databaseId) \(.conclusion)"')
+          echo "Previous run: ${run:-none}"
+          if [ -z "$run" ] || [ "${run#* }" != "failure" ]; then
+            echo "count=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          mkdir -p "$RUNNER_TEMP/last-runs"
+          gh run download "${run%% *}" -R "$REPO" -p 'last-run-*' -D "$RUNNER_TEMP/last-runs" || true
+          # Each part's list, merged into the one file Playwright's --last-failed reads.
+          find "$RUNNER_TEMP/last-runs" -name '.last-run.json' -exec cat {} + \
+            | jq -s '{status: "failed", failedTests: ([.[].failedTests[]?] | unique)}' \
+            > "$RUNNER_TEMP/last-run.json"
+          count=$(jq '.failedTests | length' "$RUNNER_TEMP/last-run.json")
+          echo "Failed last time: $count"
+          echo "count=$count" >> "$GITHUB_OUTPUT"
+      - if: steps.previous.outputs.count != '0'
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+        if: steps.previous.outputs.count != '0'
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        if: steps.previous.outputs.count != '0'
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+        if: steps.previous.outputs.count != '0'
+      - name: Playwright version
+        if: steps.previous.outputs.count != '0'
+        id: playwright
+        run: echo "version=$(pnpm --filter @jobdeputy/web exec playwright --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+      - name: Cache the browsers
+        if: steps.previous.outputs.count != '0'
+        id: browsers
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-${{ runner.os }}-${{ steps.playwright.outputs.version }}
+      - name: Install the browsers and their system libraries
+        if: steps.previous.outputs.count != '0' && steps.browsers.outputs.cache-hit != 'true'
+        # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        run: scripts/playwright-deps.sh @jobdeputy/web install --with-deps chromium firefox webkit
+      - name: Install the browsers' system libraries
+        if: steps.previous.outputs.count != '0' && steps.browsers.outputs.cache-hit == 'true'
+        # A stalled Ubuntu mirror: apt's own timeouts and up to 3 tries (the script says how).
+        run: scripts/playwright-deps.sh @jobdeputy/web install-deps chromium firefox webkit
+      - name: Those tests again, on their devices
+        if: steps.previous.outputs.count != '0'
+        env:
+          VISUAL: ${{ needs.lint.outputs.visual }}
+        run: |
+          mkdir -p apps/web/test-results
+          cp "$RUNNER_TEMP/last-run.json" apps/web/test-results/.last-run.json
+          if [ "$VISUAL" = "true" ]; then
+            pnpm --filter @jobdeputy/web test:e2e --last-failed
+          else
+            pnpm --filter @jobdeputy/web test:e2e --last-failed --grep-invert "looks as approved"
+          fi
+      # When these fail, the sixteen parts are skipped: this list is then what the next push reruns.
+      - name: Keep the failed tests for the PR's next run
+        if: always() && steps.previous.outputs.count != '0'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: last-run-quick
+          path: apps/web/test-results/.last-run.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
+      - name: Keep the report and traces of a failed run
+        if: failure()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: playwright-report-last-failed
+          path: apps/web/playwright-report
+          retention-days: 7
+
   browser-tests:
     name: Browser tests (${{ matrix.shard }}/16)
-    needs: lint
-    if: needs.lint.outputs.web == 'true'
+    needs: [lint, last-failed]
+    # After the quick job passes (or on main, where it does not run); not after it fails.
+    if: >-
+      !cancelled() && needs.lint.result == 'success' && needs.lint.outputs.web == 'true' &&
+      needs.last-failed.result != 'failure'
     runs-on: ubuntu-24.04
     # The whole suite on one runner reached 23 to 30+ minutes (#43: cut off at the 30-minute limit
     # about 90% through, every test passing), so it runs in parts side by side (Playwright's
@@ -172,6 +276,15 @@ jobs:
           else
             pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16 --grep-invert "looks as approved"
           fi
+      - name: Keep this part's failed tests for the PR's next run
+        if: always() && github.event_name == 'pull_request'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: last-run-${{ matrix.shard }}
+          path: apps/web/test-results/.last-run.json
+          include-hidden-files: true
+          if-no-files-found: ignore
+          retention-days: 7
       - name: Disk space after the suite
         if: always()
         run: df -h /
@@ -258,7 +371,7 @@ jobs:
   # not be, for a fork or Dependabot). Merging waits for it, so no look change merges unseen.
   gate:
     name: Web checks passed
-    needs: [lint, browser-tests, screenshots]
+    needs: [lint, last-failed, browser-tests, screenshots]
     if: always() && github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
     timeout-minutes: 2
@@ -267,6 +380,7 @@ jobs:
         env:
           LINT: ${{ needs.lint.result }}
           WEB: ${{ needs.lint.outputs.web }}
+          QUICK: ${{ needs.last-failed.result }}
           TESTS: ${{ needs.browser-tests.result }}
           SHOTS: ${{ needs.screenshots.result }}
           SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
@@ -274,6 +388,7 @@ jobs:
           echo "lint=$LINT web=$WEB tests=$TESTS screenshots=$SHOTS"
           [ "$LINT" = "success" ] || { echo "Lint and format did not pass."; exit 1; }
           [ "$WEB" = "true" ] || { echo "The web app is unchanged."; exit 0; }
+          [ "$QUICK" != "failure" ] || { echo "Last run's failed tests still fail (the full suite was skipped)."; exit 1; }
           [ "$TESTS" = "success" ] || { echo "The browser tests did not pass."; exit 1; }
           if [ "$SAME_REPO" = "true" ] && [ "$SHOTS" != "success" ]; then
             echo "The screenshots were not posted."; exit 1
