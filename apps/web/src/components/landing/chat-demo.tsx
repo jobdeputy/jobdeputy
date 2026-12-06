@@ -6,14 +6,14 @@ import { ASSISTANT_THEMES } from './brand-logos.ts';
 import { LogoMark } from './logo-marquee.tsx';
 
 /** The conversation's beats, in milliseconds from the start of a screen. */
-const TYPE_MS = 1400;
-const PLAN_AT = 1700;
-const STEP_AT = 2200;
-const STEP_GAP = 650;
-const STEP_WORK = 500;
+const TYPE_MS = 1100;
+const PLAN_AT = 1300;
+const STEP_AT = 1700;
+const STEP_GAP = 500;
+const STEP_WORK = 380;
 const RESULT_AT = STEP_AT + STEP_GAP * 3;
-const OK_AT = RESULT_AT + 1300;
-const SCREEN_MS = OK_AT + 3500;
+const OK_AT = RESULT_AT + 1000;
+const SCREEN_MS = OK_AT + 2500;
 /** How long a finished screen takes to fly off the page while the next one rises. */
 const SWAP_MS = 900;
 /**
