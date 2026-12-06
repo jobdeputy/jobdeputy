@@ -1,0 +1,527 @@
+/*
+ * The landing hero's film (hero-film.tsx): the deputy in four chapters (it finds, it tailors, it
+ * applies, it keeps going). Keyframes and the SVG's pose rules live here because they move SVG
+ * parts by their own transform origins, which utilities cannot name. The current chapter is the
+ * SVG's data-ch; the chapter's props remount on each chapter, so their keyframes start over.
+ */
+.hero-film {
+  --film-settle: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --film-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+
+.hero-film .night {
+  opacity: 0;
+  transition: opacity 0.9s var(--film-settle);
+}
+.hero-film[data-ch="4"] .night {
+  opacity: 1;
+}
+.hero-film .day-halo {
+  transition: opacity 0.9s;
+}
+.hero-film[data-ch="4"] .day-halo {
+  opacity: 0;
+}
+.hero-film .chap {
+  opacity: 0;
+  transition: opacity 0.45s ease;
+}
+.hero-film[data-ch="1"] .c1,
+.hero-film[data-ch="2"] .c2,
+.hero-film[data-ch="3"] .c3,
+.hero-film[data-ch="4"] .c4 {
+  opacity: 1;
+}
+
+/* The panda: breathing, blinking, and a pose per chapter (panda.tsx's parts and origins). */
+.hero-film .p-body {
+  transform-box: view-box;
+  transform-origin: 210px 391px;
+  animation: film-breathe 3.2s ease-in-out infinite;
+}
+.hero-film .p-head {
+  transform-box: view-box;
+  transform-origin: 210px 158px;
+  transition: transform 0.618s var(--film-settle);
+}
+.hero-film .p-arm,
+.hero-film .gesture {
+  transform-box: view-box;
+  transform-origin: 257.3px 261.16px;
+}
+.hero-film .p-arm {
+  transition: transform 0.618s var(--film-settle);
+}
+.hero-film .pupil {
+  transition: transform 0.38s var(--film-settle);
+}
+.hero-film .p-eye {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: film-blink 5.2s infinite;
+}
+.hero-film .prop {
+  opacity: 0;
+  transition: opacity 0.18s ease 0.38s;
+}
+.hero-film[data-ch="1"] .p-head {
+  transform: translate(-5px, -1px) rotate(-7deg);
+}
+.hero-film[data-ch="1"] .p-arm {
+  transform: rotate(-80.5deg);
+}
+.hero-film[data-ch="1"] .pupil {
+  transform: translate(-5px, 2px);
+}
+.hero-film[data-ch="1"] .prop-magnifier,
+.hero-film[data-ch="2"] .prop-pencil,
+.hero-film[data-ch="3"] .prop-approval,
+.hero-film[data-ch="4"] .prop-hourglass {
+  opacity: 1;
+}
+.hero-film[data-ch="2"] .p-head {
+  transform: translate(-4px, 4px) rotate(-8deg);
+}
+.hero-film[data-ch="2"] .p-arm {
+  transform: rotate(-48.5deg);
+}
+.hero-film[data-ch="2"] .pupil {
+  transform: translate(-5px, 3px);
+}
+.hero-film[data-ch="3"] .p-head {
+  transform: translate(2px, -2px) rotate(5deg);
+}
+.hero-film[data-ch="3"] .p-arm {
+  transform: rotate(22deg);
+}
+.hero-film[data-ch="3"] .pupil {
+  transform: translate(4px, -1px);
+}
+.hero-film[data-ch="4"] .p-head {
+  transform: translate(0, -3px) rotate(1deg);
+}
+.hero-film[data-ch="4"] .p-arm {
+  transform: rotate(-34deg);
+}
+.hero-film[data-ch="4"] .pupil {
+  transform: translate(0, -3px);
+}
+.hero-film[data-ch="1"] .gesture {
+  animation: film-sweep 2s ease-in-out 0.7s infinite;
+}
+.hero-film[data-ch="2"] .gesture {
+  animation: film-write 0.7s ease-in-out 0.7s infinite alternate;
+}
+.hero-film[data-ch="3"] .gesture {
+  animation: film-lift 6s var(--film-settle) 0.2s 1;
+}
+.hero-film[data-ch="4"] .glass {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: film-flip 3s var(--film-settle) 0.6s infinite;
+}
+
+/* 1 · it finds: cards ride the conveyor; the one that fits flies to the tray. */
+.hero-film .card {
+  opacity: 0;
+  animation: film-conveyor 2.6s var(--film-settle) both;
+}
+.hero-film .card.k2 {
+  animation-delay: 1.7s;
+}
+.hero-film .card.k3 {
+  animation-delay: 3.4s;
+}
+.hero-film .card.keep {
+  animation-name: film-keep;
+}
+.hero-film .mark {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: film-markpop 2.6s var(--film-spring) both;
+}
+.hero-film .card.k2 .mark {
+  animation-delay: 1.7s;
+}
+.hero-film .card.k3 .mark {
+  animation-delay: 3.4s;
+}
+.hero-film .tray {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: film-traypop 0.5s var(--film-spring) 2.3s both;
+}
+
+/* 2 · it tailors: lines write in, keywords pop, the match ring fills. */
+.hero-film .ln {
+  stroke-dasharray: 150;
+  stroke-dashoffset: 150;
+  animation: film-draw 1.1s var(--film-settle) both;
+}
+.hero-film .ln.l2 {
+  animation-delay: 0.45s;
+}
+.hero-film .ln.l3 {
+  animation-delay: 0.9s;
+}
+.hero-film .ln.l4 {
+  animation-delay: 1.35s;
+}
+.hero-film .ln.l5 {
+  animation-delay: 1.8s;
+}
+.hero-film .chip {
+  transform-box: fill-box;
+  transform-origin: left center;
+  opacity: 0;
+  animation: film-chip 0.5s var(--film-spring) both;
+}
+.hero-film .chip.k1 {
+  animation-delay: 2.4s;
+}
+.hero-film .chip.k2 {
+  animation-delay: 2.9s;
+}
+.hero-film .chip.k3 {
+  animation-delay: 3.4s;
+}
+.hero-film .ring {
+  stroke-dasharray: 264;
+  stroke-dashoffset: 100;
+  animation: film-ring 2.6s var(--film-settle) 2.2s both;
+}
+
+/* 3 · it applies: the cursor clicks Submit, the application flies to the portal. */
+.hero-film .cursor {
+  opacity: 0;
+  animation: film-cursor 1.6s var(--film-settle) 0.3s both;
+}
+.hero-film .btn {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: film-press 0.3s ease 1.55s both;
+}
+.hero-film .done {
+  opacity: 0;
+  animation: film-show 0.1s 1.65s both;
+}
+.hero-film .todo {
+  animation: film-hide 0.1s 1.65s both;
+}
+.hero-film .env {
+  offset-path: path("M450 150 C 380 20, 200 20, 98 140");
+  offset-rotate: 0deg;
+  opacity: 0;
+  animation: film-fly 2.2s var(--film-settle) 1.9s both;
+}
+.hero-film .pcheck {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: film-pop 0.5s var(--film-spring) 4s both;
+}
+.hero-film .burst circle {
+  opacity: 0;
+  animation: film-burst 0.9s ease-out 4.05s both;
+}
+
+/* 4 · it keeps going: night, stars, new matches dropping in, and z's. */
+.hero-film .star {
+  animation: film-twinkle 2.6s ease-in-out infinite;
+}
+.hero-film .star:nth-child(2n) {
+  animation-delay: -1.1s;
+}
+.hero-film .star:nth-child(3n) {
+  animation-delay: -0.6s;
+}
+.hero-film .drop {
+  opacity: 0;
+  animation: film-drop 1.9s var(--film-settle) infinite;
+}
+.hero-film .drop.d2 {
+  animation-delay: 0.63s;
+}
+.hero-film .drop.d3 {
+  animation-delay: 1.26s;
+}
+.hero-film .z {
+  opacity: 0;
+  animation: film-z 2.4s ease-out infinite;
+}
+.hero-film .z.z2 {
+  animation-delay: 0.8s;
+}
+.hero-film .z.z3 {
+  animation-delay: 1.6s;
+}
+
+/* Paused by its button, or still under reduced motion (the chapter buttons still move it on). */
+.hero-film[data-paused] *,
+.hero-film[data-paused] {
+  animation-play-state: paused !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .hero-film *,
+  .hero-film {
+    animation: none !important;
+    transition: none !important;
+  }
+  .hero-film .card.keep,
+  .hero-film .chip,
+  .hero-film .done {
+    opacity: 1;
+  }
+  .hero-film .todo {
+    opacity: 0;
+  }
+}
+
+@keyframes film-breathe {
+  0%,
+  100% {
+    transform: translateY(0) scale(1);
+  }
+  50% {
+    transform: translateY(-2px) scale(1.012, 1.006);
+  }
+}
+@keyframes film-blink {
+  0%,
+  92%,
+  100% {
+    transform: scaleY(1);
+  }
+  95% {
+    transform: scaleY(0.1);
+  }
+}
+@keyframes film-sweep {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  50% {
+    transform: rotate(-11deg);
+  }
+}
+@keyframes film-write {
+  from {
+    transform: rotate(2deg);
+  }
+  to {
+    transform: rotate(-4deg);
+  }
+}
+@keyframes film-lift {
+  0%,
+  100% {
+    transform: rotate(0);
+  }
+  20% {
+    transform: rotate(-14deg);
+  }
+  30% {
+    transform: rotate(6deg);
+  }
+  40% {
+    transform: rotate(0);
+  }
+}
+@keyframes film-flip {
+  0%,
+  75% {
+    transform: rotate(0);
+  }
+  100% {
+    transform: rotate(180deg);
+  }
+}
+@keyframes film-conveyor {
+  0% {
+    transform: translate(-150px, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  45%,
+  60% {
+    transform: translate(60px, 0);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(60px, 60px);
+    opacity: 0;
+  }
+}
+@keyframes film-keep {
+  0% {
+    transform: translate(-150px, 0);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  45%,
+  60% {
+    transform: translate(60px, 0) scale(1);
+    opacity: 1;
+  }
+  92% {
+    transform: translate(400px, -205px) scale(0.55);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(400px, -205px) scale(0.55);
+    opacity: 0;
+  }
+}
+@keyframes film-markpop {
+  0%,
+  40% {
+    transform: scale(0);
+  }
+  50%,
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes film-traypop {
+  50% {
+    transform: scale(1.12);
+  }
+}
+@keyframes film-draw {
+  to {
+    stroke-dashoffset: 0;
+  }
+}
+@keyframes film-chip {
+  from {
+    transform: scale(0.4);
+    opacity: 0;
+  }
+  to {
+    transform: scale(1);
+    opacity: 1;
+  }
+}
+@keyframes film-ring {
+  to {
+    stroke-dashoffset: 34;
+  }
+}
+@keyframes film-cursor {
+  0% {
+    transform: translate(70px, 50px);
+    opacity: 0;
+  }
+  25% {
+    opacity: 1;
+  }
+  70% {
+    transform: translate(0, 0);
+  }
+  80% {
+    transform: translate(0, 0) scale(0.85);
+  }
+  90% {
+    transform: translate(0, 0) scale(1);
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+  }
+}
+@keyframes film-press {
+  50% {
+    transform: scale(0.94);
+  }
+}
+@keyframes film-show {
+  to {
+    opacity: 1;
+  }
+}
+@keyframes film-hide {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes film-fly {
+  0% {
+    offset-distance: 0%;
+    opacity: 0;
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    offset-distance: 100%;
+    opacity: 1;
+  }
+  100% {
+    offset-distance: 100%;
+    opacity: 0;
+  }
+}
+@keyframes film-pop {
+  from {
+    transform: scale(0);
+  }
+  to {
+    transform: scale(1);
+  }
+}
+@keyframes film-burst {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  25% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(var(--dx), var(--dy));
+  }
+}
+@keyframes film-twinkle {
+  0%,
+  100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+@keyframes film-drop {
+  0% {
+    transform: translate(0, -70px);
+    opacity: 0;
+  }
+  15% {
+    opacity: 1;
+  }
+  70% {
+    transform: translate(0, 60px);
+    opacity: 1;
+  }
+  100% {
+    transform: translate(0, 80px) scale(0.6);
+    opacity: 0;
+  }
+}
+@keyframes film-z {
+  0% {
+    transform: translate(0, 0);
+    opacity: 0;
+  }
+  20% {
+    opacity: 0.9;
+  }
+  100% {
+    transform: translate(22px, -50px);
+    opacity: 0;
+  }
+}

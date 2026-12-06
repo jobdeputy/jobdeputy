@@ -8,7 +8,7 @@ import type { Page } from '@playwright/test';
 export interface Screen {
   name: string;
   path: string;
-  /** Pause the story on its first step (chosen in the strip). */
+  /** Show the film's first chapter (chosen from its buttons). */
   firstStep?: boolean;
   /** Open the drawer from the first visible button with this name. */
   open?: string;
@@ -43,9 +43,9 @@ const SCREEN_TIME = new Date('2026-11-25T15:00:00.000Z');
 const CLOCK_STEP = 100;
 
 export const SCREENS: Screen[] = [
-  // The landing page, its story paused on the first step (chosen in the strip), so every device
-  // and run shows the same frame.
-  { name: 'home', path: '/', firstStep: true },
+  // The landing page, its film on the first chapter (chosen from its buttons) and held still
+  // (reduced motion), so every device and run shows the same frame.
+  { name: 'home', path: '/', firstStep: true, still: true },
   // #304: the public pages, the same signed in or not.
   { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
@@ -556,7 +556,7 @@ export async function showScreen(page: Page, screen: Screen) {
       .getByRole('button')
       .first()
       .click();
-    // Off the step again, so it is not caught hovered.
+    // Off the button again, so it is not caught hovered.
     await page.mouse.move(0, 0);
   }
   if (screen.open) {

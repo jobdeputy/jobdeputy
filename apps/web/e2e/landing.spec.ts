@@ -34,14 +34,14 @@ test.describe('landing page', () => {
     await openHome(page);
   });
 
-  test('shows the promise, the two ways in, and the three steps', async ({ page }) => {
+  test("shows the promise, the two ways in, and the film's chapters", async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
     await expect(page.getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
     await expect(visibleButton(page, 'Get started free')).toBeVisible();
     await expect(visibleButton(page, 'Sign in')).toBeVisible();
-    const steps = page.getByRole('list', { name: 'How your deputy works' }).getByRole('button');
-    await expect(steps).toHaveText([/Set it up/, /It finds/, /It applies/]);
-    // The story plays on its own, so whichever step it is on: exactly one is current.
+    const steps = chapters(page);
+    await expect(steps).toHaveText([/Finds/, /Tailors/, /Applies/, /Keeps going/]);
+    // The film plays on its own, so whichever chapter it is on: exactly one is current.
     await expect(steps.and(page.locator('[aria-current="step"]'))).toHaveCount(1);
   });
 
@@ -128,169 +128,65 @@ test.describe('landing page', () => {
   });
 });
 
-/** The current step's bar: how long it takes to fill (ms), and whether it is filling now. */
-function stepBar(page: Page) {
-  return page.locator('[data-bar]').evaluate((bar) => {
-    const fill = bar.getAnimations()[0];
-    return [fill?.effect?.getTiming().duration, fill?.playState];
-  });
-}
-
-/** How far the current step's bar has got, in ms. */
-function barTime(page: Page) {
-  return page
-    .locator('[data-bar]')
-    .evaluate((bar) => Number(bar.getAnimations()[0]?.currentTime ?? -1));
-}
-
-/** Whether the deputy is breathing: an endless animation on his body. */
-function breathing(page: Page) {
-  return page
-    .locator('.story-stage svg g.origin-\\[210px_391px\\]')
-    .evaluate((body) =>
-      body
-        .getAnimations()
-        .some((animation) => animation.effect?.getTiming().iterations === Infinity),
-    );
-}
-
-/** The strip's step buttons, in order. */
-function stripSteps(page: Page) {
+/** The film's chapter buttons, in order. */
+function chapters(page: Page) {
   return page.getByRole('list', { name: 'How your deputy works' }).getByRole('button');
 }
 
-test.describe('the story', () => {
-  // Real time, waiting on facts: the story's steps are 4 s, so a step changes well inside the
-  // 15 s these waits allow, and nothing depends on how fast the page loaded.
+/** The film's current chapter, 1 to 4 (its SVG's data-ch). */
+function chapterShown(page: Page) {
+  return page.locator('svg.hero-film').getAttribute('data-ch');
+}
+
+test.describe('the film', () => {
+  // Real time, waiting on facts: each chapter is about 6 s, so the next one comes on well inside
+  // the 15 s these waits allow.
   test.beforeEach(async ({ page }) => {
     await openHome(page);
   });
 
-  test('plays each step once by itself, then offers Replay', async ({ page }) => {
-    // Wherever it has got to, it moves on to the last step and stops there.
-    await expect(stripSteps(page).nth(1)).toHaveAttribute('aria-current', 'step', {
-      timeout: 15_000,
-    });
-    await expect(stripSteps(page).nth(2)).toHaveAttribute('aria-current', 'step', {
-      timeout: 15_000,
-    });
-    // The last step plays its 4.1 s out first.
-    await expect(page.getByRole('button', { name: 'Replay story' })).toBeVisible({
+  test('plays its chapters by itself', async ({ page }) => {
+    await expect(chapters(page).nth(1)).toHaveAttribute('aria-current', 'step', {
       timeout: 15_000,
     });
   });
 
-  test('steps back and forth by its arrows', async ({ page }) => {
-    // Choosing a step pauses the story there, wherever it had got to.
-    await stripSteps(page).nth(0).click();
-    await expect(page.getByRole('button', { name: 'Play story' })).toBeVisible();
-    // The first step has no step before it; the button stays focusable.
-    await expect(page.getByRole('button', { name: 'Previous step' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await page.getByRole('button', { name: 'Next step: It finds' }).click();
-    await expect(stripSteps(page).nth(1)).toHaveAttribute('aria-current', 'step');
-    await expect(page.getByRole('status').filter({ hasText: 'Step 2 of 3' })).toHaveText(
-      'Step 2 of 3: It finds',
-    );
-    await expect(page.getByRole('button', { name: 'Previous step: Set it up' })).toBeVisible();
+  test('shows a chapter chosen from its buttons, and passes axe there', async ({ page }) => {
+    await chapters(page).nth(3).click();
+    await expect(chapters(page).nth(3)).toHaveAttribute('aria-current', 'step');
+    expect(await chapterShown(page)).toBe('4');
     await expectNoAccessibilityViolations(page);
   });
-});
 
-test.describe('the story, step by step', () => {
-  // The story's clock is the current step's bar (a CSS animation), so these wait on facts in
-  // real time rather than on the page's clock, which does not drive CSS.
-  test.beforeEach(async ({ page }) => {
+  test('holds on Pause, and plays on from there on Play', async ({ page }) => {
+    // The film keeps time with timers, so the page's clock drives it.
+    await page.clock.install();
     await openHome(page);
-  });
-
-  test("shows each step's props, with its flourish", async ({ page }) => {
-    await stripSteps(page).nth(1).click();
-    const pulse = page.locator('.animate-search-sweep');
-    await expect(pulse).toHaveCSS('animation-name', 'search-sweep');
-    await expect(page.locator('[data-shown]')).toHaveCount(1);
-    await stripSteps(page).nth(2).click();
-    await expect(page.locator('.animate-send-application')).toHaveCSS(
-      'animation-name',
-      'send-application',
-    );
-  });
-
-  test('holds a step chosen in the strip', async ({ page }) => {
-    // The middle step: its bar shows full, with nothing filling it, so the story stays.
-    await stripSteps(page).nth(1).click();
-    await expect(stripSteps(page).nth(1)).toHaveAttribute('data-progress', 'full');
-    expect((await stepBar(page))[1]).toBe('paused');
-    await stripSteps(page).nth(2).click();
-    // The last step: no step after it, and its state passes axe too.
-    await expect(page.getByRole('button', { name: 'Next step' })).toHaveAttribute(
-      'aria-disabled',
-      'true',
-    );
-    await expectNoAccessibilityViolations(page);
-  });
-
-  test('pauses on Pause story, and plays on from there on Play story', async ({ page }) => {
-    await stripSteps(page).nth(0).click();
-    await page.getByRole('button', { name: 'Play story' }).click();
-    await expect.poll(() => breathing(page)).toBe(true);
-    // Well into the step, so a bar that started over could not pass for one that went on.
-    await expect.poll(() => barTime(page)).toBeGreaterThan(1500);
-    await page.getByRole('button', { name: 'Pause story' }).click();
-    // Paused, the deputy stops breathing (easing back to his pose)…
-    await expect.poll(() => breathing(page)).toBe(false);
-    // …the step's bar stops part-way (it fills over the step's 4.1 s)…
-    await expect(stripSteps(page).nth(0)).toHaveAttribute('data-progress', 'held');
-    expect(await stepBar(page)).toEqual([4100, 'paused']);
-    const stopped = await barTime(page);
-    // Marked, to tell after Play whether it is the same fill going on or a new one.
-    await page.locator('[data-bar]').evaluate((bar) => {
-      const fill = bar.getAnimations()[0];
-      if (fill) fill.id = 'paused-fill';
-    });
-    // …and, paused by its button, the step's flourish holds where it is.
-    await expect(page.locator('.story-stage')).toHaveAttribute('data-held', 'true');
-    await expect(page.locator('.animate-tailor-paw')).toHaveCSS('animation-play-state', 'paused');
-    await page.getByRole('button', { name: 'Play story' }).click();
-    // Its bar goes on from where it stopped (not from empty), fills the rest of the way, and the
-    // next step comes on.
-    expect(await page.locator('[data-bar]').evaluate((bar) => bar.getAnimations()[0]?.id)).toBe(
-      'paused-fill',
-    );
-    // Read once the resumed fill is running again: WebKit on Linux can read some 100 ms behind
-    // while the resume is pending. A fill that started over reads near 0; this one went on from
-    // past 1.5 s, so 1 s leaves room for that lag on either side.
-    expect(
-      await page.locator('[data-bar]').evaluate(async (bar) => {
-        const fill = bar.getAnimations()[0];
-        await fill?.ready;
-        return Number(fill?.currentTime ?? -1);
-      }),
-    ).toBeGreaterThan(1000);
-    await expect.poll(() => barTime(page)).toBeGreaterThan(stopped);
-    await expect(stripSteps(page).nth(1)).toHaveAttribute('aria-current', 'step', {
-      timeout: 15_000,
-    });
+    await chapters(page).nth(0).click();
+    await page.getByRole('button', { name: 'Pause' }).click();
+    await expect(page.locator('svg.hero-film')).toHaveAttribute('data-paused', '');
+    // Longer than a chapter: paused, it has not moved on.
+    await page.clock.fastForward(20_000);
+    expect(await chapterShown(page)).toBe('1');
+    await page.getByRole('button', { name: 'Play' }).click();
+    await page.clock.fastForward(7_000);
+    await expect(chapters(page).nth(1)).toHaveAttribute('aria-current', 'step');
   });
 });
 
 test.describe('with reduced motion', () => {
   test.use({ reducedMotion: 'reduce' });
 
-  test('the story never plays by itself; its button advances a step', async ({ page }) => {
+  test('the film never plays by itself; its chapter buttons move it', async ({ page }) => {
     await page.clock.install();
     await openHome(page);
-    // Well past every step's time: under reduced motion nothing has moved.
-    await page.clock.fastForward(20_000);
-    await expect(stripSteps(page).nth(0)).toHaveAttribute('aria-current', 'step');
-    await page.getByRole('button', { name: 'Advance story' }).click();
-    await expect(stripSteps(page).nth(1)).toHaveAttribute('aria-current', 'step');
-    // The step's flourish holds still too, and the deputy does not breathe (the story never
-    // plays itself here; the panda's own reduced-motion guard is unit-tested).
-    await expect(page.locator('.animate-search-sweep')).toHaveCSS('animation-name', 'none');
-    expect(await breathing(page)).toBe(false);
+    // Well past every chapter's time: under reduced motion nothing has moved.
+    await page.clock.fastForward(30_000);
+    await expect(chapters(page).nth(0)).toHaveAttribute('aria-current', 'step');
+    await expect(page.getByRole('button', { name: 'Pause' })).toBeHidden();
+    await chapters(page).nth(1).click();
+    await expect(chapters(page).nth(1)).toHaveAttribute('aria-current', 'step');
+    await expect(page.locator('svg.hero-film .p-body')).toHaveCSS('animation-name', 'none');
   });
 
   test('the drawer appears without sliding', async ({ page }) => {
