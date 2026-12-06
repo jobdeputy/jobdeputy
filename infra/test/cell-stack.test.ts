@@ -1333,7 +1333,7 @@ describe('the API at api.<site> (#359)', () => {
         DomainName: { Ref: Match.stringLikeRegexp('^ApiDomain') },
         Stage: '$default',
       });
-      for (const type of ['A', 'AAAA']) {
+      for (const type of ['A']) {
         t.hasResourceProperties('AWS::Route53::RecordSet', {
           Name: `${name}.`,
           Type: type,
@@ -1362,7 +1362,19 @@ describe('the API at api.<site> (#359)', () => {
       );
       t.resourceCountIs('AWS::ApiGatewayV2::DomainName', 0);
       t.resourceCountIs('AWS::ApiGatewayV2::ApiMapping', 0);
-      expect(JSON.stringify(t.findOutputs('ApiUrl'))).toMatch(/HttpApi.{0,20}ApiEndpoint/);
+      expect(JSON.stringify(t.findOutputs('ApiUrl'))).toContain('execute-api');
+      t.resourcePropertiesCountIs('AWS::Route53::RecordSet', { Type: 'AAAA' }, 0);
+      // The MCP server's URL: the execute-api stage URL (ending in "/") and then exactly "mcp".
+      const servers = t.findResources('AWS::Cognito::UserPoolResourceServer');
+      const identifier = Object.values(servers)[0]?.Properties.Identifier;
+      const parts: unknown[] = identifier?.['Fn::Join']?.[1] ?? [];
+      expect(parts[0]).toBe('https://');
+      expect(parts.at(-1)).toMatch(/\/mcp$/);
+      expect(String(parts.at(-1))).not.toMatch(/\/\/mcp$|\/mcp\/$/);
+      const [mcp] = Object.values(t.findResources('AWS::Lambda::Function')).filter(
+        (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS,
+      );
+      expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
     }
   });
 });

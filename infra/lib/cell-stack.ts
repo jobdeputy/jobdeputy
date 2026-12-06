@@ -69,7 +69,7 @@ import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { FilterPattern, MetricFilter, QueryDefinition, QueryString } from 'aws-cdk-lib/aws-logs';
 
-import { AaaaRecord, ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
+import { ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
 import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
@@ -1265,8 +1265,10 @@ export class CellStack extends Stack {
     });
     // #359: on a shared stack with a site, the API answers at api.<site>, a regional custom
     // domain (free, as its ACM certificate), mapped to the one stage. The execute-api address
-    // still answers, but nothing hands it out.
+    // still answers, but nothing hands it out. Personal and PR stacks keep the execute-api
+    // address, from the same expressions as before (so their resource server isn't replaced).
     let apiEndpoint = httpApi.apiEndpoint;
+    let apiUrl = stage.url;
     if (props.apiDomain) {
       const zone = HostedZone.fromHostedZoneAttributes(this, 'ApiZone', {
         zoneName: props.apiDomain.zoneName,
@@ -1287,12 +1289,13 @@ export class CellStack extends Stack {
       const target = RecordTarget.fromAlias(
         new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId),
       );
+      // IPv4 only: a regional API Gateway domain serves no IPv6 unless made dual-stack, so an
+      // AAAA record would point at nothing.
       new ARecord(this, 'ApiRecord', { zone, recordName: props.apiDomain.name, target });
-      new AaaaRecord(this, 'ApiAaaa', { zone, recordName: props.apiDomain.name, target });
       apiEndpoint = `https://${props.apiDomain.name}`;
+      // With a trailing slash (paths are joined onto it).
+      apiUrl = `${apiEndpoint}/`;
     }
-    // The API's one address, with a trailing slash (paths are joined onto it).
-    const apiUrl = `${apiEndpoint}/`;
     // #122: the MCP server's URL: its resource server's identifier, what its metadata advertises,
     // and what the web app's Connect page shows, from one value so they never differ (Cognito
     // matches `resource` exactly). #359: under api.<site> where the stack has one, so a directory
