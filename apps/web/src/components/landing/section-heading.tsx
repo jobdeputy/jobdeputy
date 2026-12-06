@@ -52,16 +52,16 @@ export function SectionHeading({
           </Fragment>
         ))}
       </h2>
-      body && (
-      <p
-        className={cn(
-          'max-w-[680px] text-base leading-normal text-pretty sm:text-lg',
-          dark ? 'text-on-ink-muted' : 'text-ink/65',
-        )}
-      >
-        {body}
-      </p>
-      )
+      {body && (
+        <p
+          className={cn(
+            'max-w-[680px] text-base leading-normal text-pretty sm:text-lg',
+            dark ? 'text-on-ink-muted' : 'text-ink/65',
+          )}
+        >
+          {body}
+        </p>
+      )}
     </div>
   );
 }
