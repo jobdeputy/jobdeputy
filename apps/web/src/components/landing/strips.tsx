@@ -48,7 +48,16 @@ function integrationItem(logo: (typeof INTEGRATION_LOGOS)[number]) {
     content: (
       <span className="flex items-center gap-2.5">
         <LogoMark logo={logo} className="size-[26px]" />
-        <span className="text-xl font-semibold tracking-[-0.015em] whitespace-nowrap">
+        <span
+          className={cn(
+            'text-xl whitespace-nowrap',
+            logo.look === 'serif'
+              ? 'font-display font-medium tracking-[-0.02em]'
+              : logo.look === 'rounded'
+                ? 'font-medium tracking-[-0.03em]'
+                : 'font-semibold tracking-[-0.015em]',
+          )}
+        >
           {logo.name}
         </span>
         {logo.tag && logo.tag !== 'soon' && (
