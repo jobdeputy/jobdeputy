@@ -183,8 +183,9 @@ export function Intro() {
         {/* The corner read-outs: tabs open, and the clock going past midnight. */}
         <div
           className={cn(
-            'absolute top-3 left-3 z-30 flex gap-2 text-xs font-semibold transition-opacity duration-700 sm:top-4 sm:right-[31%] sm:left-auto',
-            t >= AT.deputy ? 'opacity-0' : 'opacity-100',
+            'absolute top-3 left-3 z-30 flex gap-2 text-xs font-semibold transition-[opacity,visibility] duration-700 sm:top-4 sm:right-[31%] sm:left-auto',
+            // Hidden, not only clear, once faded: see-through text still counts for contrast checks.
+            t >= AT.deputy ? 'invisible opacity-0' : 'opacity-100',
           )}
         >
           <span className="rounded-full bg-white px-3 py-1.5 text-danger-ink shadow-sm">
@@ -468,8 +469,10 @@ export function Intro() {
         <div
           data-shine={shine}
           className={cn(
-            'absolute top-3 right-3 z-30 flex items-center gap-2 transition-[opacity,translate] duration-700 ease-(--ease-settle) sm:top-6 sm:right-6 sm:flex-col sm:items-end',
-            t >= AT.deputy ? 'translate-x-0 opacity-100' : 'translate-x-[120%] opacity-0',
+            'absolute top-3 right-3 z-30 flex items-center gap-2 transition-[opacity,translate,visibility] duration-700 ease-(--ease-settle) sm:top-6 sm:right-6 sm:flex-col sm:items-end',
+            t >= AT.deputy
+              ? 'visible translate-x-0 opacity-100'
+              : 'invisible translate-x-[120%] opacity-0',
           )}
         >
           <span className="flex items-center gap-1.5 rounded-full bg-ink px-3 py-1.5 text-xs font-semibold text-paper">
@@ -488,8 +491,10 @@ export function Intro() {
         </div>
         <ol
           className={cn(
-            'absolute inset-x-3 bottom-3 z-30 grid min-h-[96px] content-start gap-1 rounded-2xl bg-white p-3 font-text tabular-nums text-[0.6875rem] leading-snug text-ink shadow-sm transition-[opacity,translate] delay-150 duration-700 ease-(--ease-settle) sm:top-[288px] sm:right-6 sm:bottom-auto sm:left-auto sm:w-[220px]',
-            t >= AT.deputy ? 'translate-x-0 opacity-100' : 'translate-x-[120%] opacity-0',
+            'absolute inset-x-3 bottom-3 z-30 grid min-h-[96px] content-start gap-1 rounded-2xl bg-white p-3 font-text tabular-nums text-[0.6875rem] leading-snug text-ink shadow-sm transition-[opacity,translate,visibility] delay-150 duration-700 ease-(--ease-settle) sm:top-[288px] sm:right-6 sm:bottom-auto sm:left-auto sm:w-[220px]',
+            t >= AT.deputy
+              ? 'visible translate-x-0 opacity-100'
+              : 'invisible translate-x-[120%] opacity-0',
           )}
         >
           {intro.feed.map((line, index) =>
