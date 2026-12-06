@@ -212,3 +212,73 @@
     animation: none;
   }
 }
+
+/* Scene 1's top card and scene 6's last card rise into place. */
+@keyframes j-rise {
+  0% {
+    translate: 0 10px;
+    opacity: 0;
+  }
+  25%,
+  100% {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
+[data-play] .j-rise {
+  animation: j-rise 4s var(--ease-settle) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-play] .j-rise {
+    animation: none;
+  }
+}
+
+/* The deputy riding the timeline: a waddle while the page scrolls (journey.tsx). */
+@keyframes journey-walk {
+  0%,
+  100% {
+    rotate: -7deg;
+    translate: 0 0;
+  }
+  25% {
+    translate: 0 -3px;
+  }
+  50% {
+    rotate: 7deg;
+    translate: 0 0;
+  }
+  75% {
+    translate: 0 -3px;
+  }
+}
+
+@keyframes journey-step-shadow {
+  0%,
+  50%,
+  100% {
+    scale: 1 1;
+  }
+  25%,
+  75% {
+    scale: 0.75 1;
+  }
+}
+
+.journey-walk {
+  transform-origin: 50% 90%;
+  animation: journey-walk 0.5s ease-in-out infinite;
+}
+
+.journey-step-shadow {
+  animation: journey-step-shadow 0.5s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-walk,
+  .journey-step-shadow {
+    animation: none;
+  }
+}

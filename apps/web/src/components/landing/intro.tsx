@@ -174,7 +174,11 @@ export function Intro() {
 
       <div
         aria-hidden="true"
-        className="relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft bg-paper-deep sm:mt-10 sm:h-[440px]"
+        className={cn(
+          'relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft transition-colors duration-1000 sm:mt-10 sm:h-[440px]',
+          // The mess on a warm orange wash; once it is handled, the stage turns calm green.
+          calm ? 'bg-green-soft/50' : 'bg-orange-soft/40',
+        )}
       >
         {/* The corner read-outs: tabs open, and the clock going past midnight. */}
         <div
@@ -450,7 +454,7 @@ export function Intro() {
           {/* Then the line it all leads to, big. */}
           <p
             className={cn(
-              'relative w-full rounded-2xl bg-green-soft px-6 py-4 text-center font-display text-2xl leading-tight text-ink shadow-sm sm:text-3xl',
+              'relative w-full rounded-2xl border border-green-line bg-green-soft px-6 py-4 text-center font-display text-2xl leading-tight text-green-ink shadow-sm sm:text-3xl',
               t >= AT.ready ? 'intro-pop' : 'invisible',
             )}
           >
@@ -541,9 +545,10 @@ function Piece({
   return (
     <div
       className={cn(
-        'absolute top-(--py) left-(--x) transition-[left,top,rotate,scale,opacity] duration-700 ease-(--ease-settle) sm:top-(--y)',
+        'absolute top-(--py) left-(--x) transition-[left,top,rotate,scale,opacity,visibility] duration-700 ease-(--ease-settle) sm:top-(--y)',
         spot.py === undefined && 'hidden sm:block',
-        on ? 'visible' : 'invisible',
+        // Hidden once handled, after it has faded (so nothing invisible is left to read).
+        on && !gone ? 'visible' : 'invisible',
         className,
       )}
       style={style}
@@ -571,8 +576,8 @@ function Result({
   return (
     <div
       className={cn(
-        'absolute z-10 transition-[opacity,scale] duration-500 ease-(--ease-spring)',
-        on && !gone ? 'scale-100 opacity-100' : 'scale-75 opacity-0',
+        'absolute z-10 transition-[opacity,scale,visibility] duration-500 ease-(--ease-spring)',
+        on && !gone ? 'visible scale-100 opacity-100' : 'invisible scale-75 opacity-0',
         className,
       )}
     >

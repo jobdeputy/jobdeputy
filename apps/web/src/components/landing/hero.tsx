@@ -67,7 +67,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
         aria-hidden="true"
         className={cn(
           FIELD,
-          'top-[-20%] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft sm:right-[-6%] sm:w-[min(42vw,610px)]',
+          'top-[-20%] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft/60 sm:right-[-6%] sm:w-[min(42vw,610px)]',
           fieldLook(lit, 'orange'),
         )}
       />
@@ -83,7 +83,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
         aria-hidden="true"
         className={cn(
           FIELD,
-          'right-[-5%] bottom-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft sm:right-[10%] sm:bottom-[2%] sm:w-[min(23vw,340px)]',
+          'right-[-5%] bottom-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft/45 sm:right-[10%] sm:bottom-[2%] sm:w-[min(23vw,340px)]',
           fieldLook(lit, 'green'),
         )}
       />
