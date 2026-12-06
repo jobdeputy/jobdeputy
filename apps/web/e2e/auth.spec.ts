@@ -272,6 +272,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
 });
 
 test('says what happens next, and passes axe', async ({ page }) => {
+  // The hero's film held still behind the drawer: mid-fade colours (night turns the hero ink over
+  // a second) would fail axe's contrast check by when it happened to run (#346).
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await openDrawer(page, 'Sign in');
   const drawer = page.getByRole('dialog');
   await expect(drawer.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();

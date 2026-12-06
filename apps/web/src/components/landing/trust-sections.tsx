@@ -1,8 +1,6 @@
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
-import { AWS_LOGO } from './brand-logos.ts';
-import { LogoMark } from './logo-marquee.tsx';
 import { SectionHeading } from './section-heading.tsx';
 
 const TAGS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
@@ -59,70 +57,15 @@ export function Rules() {
   );
 }
 
-/** Built on AWS: where the service runs, who it serves, and how it keeps data safe. */
-export function Cloud() {
-  const { cloud } = copy.landing;
-  return (
-    <section
-      id="security"
-      aria-labelledby="security-title"
-      className="bg-ink px-[21px] py-16 sm:px-6 sm:py-28"
-    >
-      <SectionHeading
-        id="security-title"
-        tone="dark"
-        eyebrow={
-          <>
-            <LogoMark logo={AWS_LOGO} className="h-6 w-[30px]" />
-            {cloud.eyebrow}
-          </>
-        }
-        title={cloud.title}
-        body={cloud.body}
-      />
-      <ul
-        aria-label={cloud.countriesLabel}
-        className="mx-auto mt-12 grid max-w-[1280px] gap-6 sm:grid-cols-3"
-      >
-        {cloud.countries.map((country) => (
-          <li
-            key={country.name}
-            className="flex min-w-0 flex-wrap items-center gap-4 rounded-[20px] bg-ink-soft px-6 py-5"
-          >
-            <span
-              aria-hidden="true"
-              className="grid size-12 shrink-0 place-items-center rounded-full bg-orange/15 text-sm font-bold text-orange-soft"
-            >
-              {country.code}
-            </span>
-            <span className="min-w-0 text-xl font-semibold wrap-break-word text-paper">
-              {country.name}
-            </span>
-          </li>
-        ))}
-      </ul>
-      <ul className="mx-auto mt-6 grid max-w-[1280px] gap-6 lg:grid-cols-3">
-        {cloud.cards.map((card) => (
-          <li key={card.title} className="flex flex-col gap-3.5 rounded-3xl bg-ink-soft p-8">
-            <span className="self-start rounded-full bg-orange/15 px-2.5 py-1 text-xs font-bold text-orange-soft">
-              {card.tag}
-            </span>
-            <h3 className="font-display text-[1.625rem] leading-tight tracking-[-0.02em] text-paper">
-              {card.title}
-            </h3>
-            <p className="text-[0.9375rem] leading-normal text-on-ink-muted">{card.body}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
-
 /** Common questions, each opening its answer in place (native disclosure, keyboard included). */
 export function Faq() {
   const { faq } = copy.landing;
   return (
-    <section aria-labelledby="faq-title" className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28">
+    <section
+      id="faq"
+      aria-labelledby="faq-title"
+      className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28"
+    >
       <SectionHeading id="faq-title" eyebrow={faq.eyebrow} title={faq.title} />
       <div className="mx-auto mt-10 flex max-w-[860px] flex-col gap-3">
         {faq.items.map((item) => (

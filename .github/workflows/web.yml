@@ -1,20 +1,12 @@
 name: Web
 
 # #14: browser tests for the web app on seven devices (decision 0012), and screenshot proof
-# posted on every PR that changes it. Runs only when the web app or its dependencies change.
+# posted on every PR that changes it. On a PR it always starts, so its gate (Web checks passed, a
+# required check) always reports; the browser tests and screenshots run only when the web app or
+# its dependencies change. On main it runs only then.
 
 on:
   pull_request:
-    paths:
-      - apps/web/**
-      - packages/shared/**
-      - pnpm-lock.yaml
-      - pnpm-workspace.yaml
-      - package.json
-      - .nvmrc
-      - tsconfig.base.json
-      - .github/workflows/web.yml
-      - scripts/publish-ui-screenshots.sh
   push:
     branches: [main]
     paths:
@@ -37,8 +29,71 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # The browser tests start only once lint and format pass: a lint failure is cheap to find and
+  # fix, and sixteen browser parts are not spent on code that cannot merge anyway. This job also
+  # says whether the PR brings new approved-look screenshots (apps/web/e2e/__screenshots__/).
+  lint:
+    name: Lint and format first
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # lists the PR's files, to see if it brings screenshots
+    outputs:
+      visual: ${{ steps.visual.outputs.run }}
+      web: ${{ steps.web.outputs.changed }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
+      - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
+        with:
+          node-version-file: .nvmrc
+          cache: pnpm
+      # Whether this change touches the web app or what it is built from (the paths main's push
+      # filter names): if not, the browser tests and screenshots are skipped and the gate passes.
+      - name: Does the change touch the web app?
+        id: web
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          pattern='^(apps/web/|packages/shared/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|\.nvmrc$|tsconfig\.base\.json$|\.github/workflows/web\.yml$|scripts/publish-ui-screenshots\.sh$)'
+          if gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename' | grep -qE "$pattern"; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "changed=false" >> "$GITHUB_OUTPUT"
+            echo "The web app is unchanged: no browser tests or screenshots needed." >> "$GITHUB_STEP_SUMMARY"
+          fi
+      - run: pnpm install --frozen-lockfile
+      - name: Lint and format (Biome)
+        run: pnpm check
+      # The visual checks (visual.spec.ts, "looks as approved") run on main, and on a PR only when
+      # it brings screenshots of its own; otherwise they are skipped there.
+      - name: Does the PR bring screenshots?
+        id: visual
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          if [ "$EVENT" != "pull_request" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename' | grep -q '^apps/web/e2e/__screenshots__/'; then
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            echo "No screenshots in this PR: the looks-as-approved checks are skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
+
   browser-tests:
     name: Browser tests (${{ matrix.shard }}/16)
+    needs: lint
+    if: needs.lint.outputs.web == 'true'
     runs-on: ubuntu-24.04
     # The whole suite on one runner reached 23 to 30+ minutes (#43: cut off at the 30-minute limit
     # about 90% through, every test passing), so it runs in parts side by side (Playwright's
@@ -110,7 +165,13 @@ jobs:
           UI_BASELINE_DIR: ${{ github.workspace }}/apps/web/screenshots-main
           UI_BASELINE_KEY: ${{ steps.baseline.outputs.cache-matched-key }}
           UI_COMPARE_ID: ${{ matrix.shard }}
-        run: pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16
+          VISUAL: ${{ needs.lint.outputs.visual }}
+        run: |
+          if [ "$VISUAL" = "true" ]; then
+            pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16
+          else
+            pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16 --grep-invert "looks as approved"
+          fi
       - name: Disk space after the suite
         if: always()
         run: df -h /
@@ -191,3 +252,29 @@ jobs:
         run: |
           UI_BASE_SHA="$(git cat-file -p HEAD | awk '/^parent /{print $2; exit}')" \
             scripts/publish-ui-screenshots.sh "${{ github.event.pull_request.number }}" "${{ github.event.pull_request.head.sha }}" screenshots
+
+  # The one required check for the web app: it always reports. It passes when lint passed and,
+  # if the web app changed, every browser part passed and the screenshots were posted (or could
+  # not be, for a fork or Dependabot). Merging waits for it, so no look change merges unseen.
+  gate:
+    name: Web checks passed
+    needs: [lint, browser-tests, screenshots]
+    if: always() && github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 2
+    steps:
+      - name: Check the results
+        env:
+          LINT: ${{ needs.lint.result }}
+          WEB: ${{ needs.lint.outputs.web }}
+          TESTS: ${{ needs.browser-tests.result }}
+          SHOTS: ${{ needs.screenshots.result }}
+          SAME_REPO: ${{ github.event.pull_request.head.repo.full_name == github.repository && github.actor != 'dependabot[bot]' }}
+        run: |
+          echo "lint=$LINT web=$WEB tests=$TESTS screenshots=$SHOTS"
+          [ "$LINT" = "success" ] || { echo "Lint and format did not pass."; exit 1; }
+          [ "$WEB" = "true" ] || { echo "The web app is unchanged."; exit 0; }
+          [ "$TESTS" = "success" ] || { echo "The browser tests did not pass."; exit 1; }
+          if [ "$SAME_REPO" = "true" ] && [ "$SHOTS" != "success" ]; then
+            echo "The screenshots were not posted."; exit 1
+          fi

@@ -1,5 +1,6 @@
 import { copy } from '@/copy/index.ts';
 import { COMPANY_LOGOS, INTEGRATION_LOGOS } from './brand-logos.ts';
+import { ChatDemo } from './chat-demo.tsx';
 import { LogoMark, LogoMarquee } from './logo-marquee.tsx';
 import { SectionHeading } from './section-heading.tsx';
 
@@ -13,40 +14,63 @@ export function IntegrationsStrip() {
     <section
       id="integrations"
       aria-labelledby="integrations-title"
-      className="bg-paper-deep px-[21px] pt-14 pb-10 sm:px-6"
+      className="bg-paper-deep px-[21px] pt-10 pb-8 sm:px-6"
     >
       <SectionHeading
         id="integrations-title"
         eyebrow={integrations.eyebrow}
         title={integrations.title}
         body={integrations.body}
-        className="mb-8"
+        className="mb-6"
       />
+      <ChatDemo />
       <LogoMarquee
         label={integrations.label}
         className="[--marquee-duration:48s]"
-        items={INTEGRATION_LOGOS.map((logo) => ({
-          key: logo.name,
-          content: (
-            <span className="flex items-center gap-2.5">
-              <LogoMark logo={logo} className="size-[26px]" />
-              <span className="text-xl font-semibold tracking-[-0.015em] whitespace-nowrap">
-                {logo.name}
-              </span>
-              <span
-                className={
-                  logo.tag === 'soon'
-                    ? 'rounded-full bg-orange-soft px-2.5 py-1 text-xs font-medium whitespace-nowrap text-danger-ink'
-                    : 'rounded-full bg-paper-deep px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink/65'
-                }
-              >
-                {integrations.tags[logo.tag]}
-              </span>
-            </span>
-          ),
-        }))}
+        items={[
+          { key: 'now', content: <GroupLabel>{integrations.now}</GroupLabel> },
+          ...INTEGRATION_LOGOS.filter((logo) => logo.tag !== 'soon').map(integrationItem),
+          { key: 'soon', content: <GroupLabel soon>{integrations.tags.soon}</GroupLabel> },
+          ...INTEGRATION_LOGOS.filter((logo) => logo.tag === 'soon').map(integrationItem),
+        ]}
       />
     </section>
+  );
+}
+
+/** One app in the integrations strip: its logo, its name and, for the working ones, how it works. */
+function integrationItem(logo: (typeof INTEGRATION_LOGOS)[number]) {
+  const { tags } = copy.landing.integrations;
+  return {
+    key: logo.name,
+    content: (
+      <span className="flex items-center gap-2.5">
+        <LogoMark logo={logo} className="size-[26px]" />
+        <span className="text-xl font-semibold tracking-[-0.015em] whitespace-nowrap">
+          {logo.name}
+        </span>
+        {logo.tag && logo.tag !== 'soon' && (
+          <span className="rounded-full bg-paper-deep px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink/65">
+            {tags[logo.tag]}
+          </span>
+        )}
+      </span>
+    ),
+  };
+}
+
+/** The label that starts each group in the integrations strip: available now, or coming soon. */
+function GroupLabel({ soon = false, children }: { soon?: boolean; children: string }) {
+  return (
+    <span
+      className={
+        soon
+          ? 'rounded-full bg-orange-soft px-3.5 py-1.5 text-sm font-bold whitespace-nowrap text-danger-ink'
+          : 'rounded-full bg-green-soft px-3.5 py-1.5 text-sm font-bold whitespace-nowrap text-ink'
+      }
+    >
+      {children}
+    </span>
   );
 }
 

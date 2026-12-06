@@ -1,54 +1,56 @@
+import { fill } from '@jobdeputy/shared/text';
 import { type CSSProperties, useEffect, useRef, useState } from 'react';
 import { copy } from '@/copy/index.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** How long each chapter plays, in seconds (finds, tailors, applies, keeps going). */
-const CHAPTER_SECONDS = [6.2, 6.4, 6.2, 6.2] as const;
+const CHAPTER_SECONDS = [5.2, 5.3, 5.3, 4, 4] as const;
 const CHAPTERS = CHAPTER_SECONDS.length;
+/** The night chapter (works 24/7), when the hero turns ink. */
+export const NIGHT = 4;
 
 /**
  * The landing hero's film (the v3 design): the deputy finds roles, tailors a résumé, applies once
- * you approve, and keeps searching at night, then starts over. One SVG, posed and animated by
- * `styles/hero-film.css`; this component only keeps time. A pause button stops it (WCAG 2.2.2);
- * the chapter buttons jump to a chapter. Under reduced motion it never plays by itself: each
- * chapter is a still picture the buttons step through.
+ * you approve, and keeps searching at night. One SVG, posed and animated by `styles/hero-film.css`;
+ * this component only keeps time. It plays its four chapters in a loop (no pause control), and
+ * tells the hero each chapter so its colours can follow; the chapter buttons under it jump to a
+ * chapter. Its left and right edges fade, so cards slide in and out softly. Under reduced motion
+ * it does not play: each chapter is a still picture the buttons step through.
  */
-export function HeroFilm({ className }: { className?: string }) {
+export function HeroFilm({
+  className,
+  onChapter,
+}: {
+  className?: string;
+  /** Told each chapter (1 to 4) as it starts, so the hero can colour itself to match. */
+  onChapter?: (chapter: number) => void;
+}) {
   const { film } = copy.landing;
   const reduced = useReducedMotion();
   const [chapter, setChapter] = useState(1);
-  const [paused, setPaused] = useState(false);
-  const playing = !paused && !reduced;
-  const score = useCount(chapter === 2 && playing, 62, 87, 2200, 2600);
-  const morning = useCount(chapter === 4 && playing, 3, 9, 600, 4200);
-  /** What is left of the current chapter's time, in ms (a pause keeps it). */
-  const left = useRef(seconds(1) * 1000);
+  const playing = !reduced;
+  const score = useCount(chapter === 2 && playing, 62, 97, 2800, 2200);
+  const told = useRef(onChapter);
+  told.current = onChapter;
 
-  // A new chapter starts with its whole time; declared before the timer, so it runs first.
   useEffect(() => {
-    left.current = seconds(chapter) * 1000;
+    told.current?.(chapter);
   }, [chapter]);
 
-  // Moves on when the chapter's time is up.
-  // biome-ignore lint/correctness/useExhaustiveDependencies: a new chapter must restart the timer with its own time.
+  // Moves on when the chapter's time is up; after the last chapter, starts over.
   useEffect(() => {
-    if (!playing) return;
-    const started = performance.now();
+    if (reduced) return;
     const timer = window.setTimeout(
-      () => setChapter((current) => (current % CHAPTERS) + 1),
-      left.current,
+      () => setChapter((chapter % CHAPTERS) + 1),
+      seconds(chapter) * 1000,
     );
-    return () => {
-      window.clearTimeout(timer);
-      left.current = Math.max(0, left.current - (performance.now() - started));
-    };
-  }, [playing, chapter]);
+    return () => window.clearTimeout(timer);
+  }, [reduced, chapter]);
 
-  const night = chapter === 4;
   return (
-    <figure className={cn('relative m-0 flex flex-col items-center gap-3', className)}>
-      <div className="aspect-video w-[min(100%,1120px,calc((100dvh-var(--header-offset,var(--header-height))-26rem)*16/9))] min-w-[min(100%,400px)] overflow-hidden rounded-[28px] shadow-[0_21px_55px_rgba(55,48,36,0.1)]">
+    <figure className={cn('relative m-0 flex flex-col items-center', className)}>
+      <div className="aspect-video w-[min(100%,920px,calc((100dvh-var(--header-offset,var(--header-height))-var(--hero-text,10rem)-9.75rem)*16/9))] min-w-[min(100%,320px)]">
         <svg
           viewBox="0 0 640 360"
           role="img"
@@ -58,75 +60,111 @@ export function HeroFilm({ className }: { className?: string }) {
           data-paused={playing ? undefined : ''}
         >
           <Defs />
-          <rect width="640" height="360" className="fill-paper" />
-          <Glow x={420} y={70} rx={150} ry={100} className="fill-orange-soft" opacity={0.85} />
-          <Glow x={180} y={250} rx={150} ry={100} className="fill-blue-soft" opacity={0.75} />
-          <Glow x={440} y={300} rx={120} ry={80} className="fill-green-soft" opacity={0.7} />
+          {/* No backdrop of its own by day: the film plays on the hero's own colours, and its edges
+              sit on the hero's colour, so it reads as part of the hero rather than a box in it. */}
           <Night />
-          <ellipse
-            cx="333"
-            cy="190"
-            rx="175"
-            ry="165"
-            fill="url(#film-halo)"
-            className="day-halo"
-          />
           {/* Remounted per chapter, so its keyframes start over. */}
           <g key={chapter}>
             {chapter === 1 && <Finds />}
             {chapter === 2 && <Tailors score={score} />}
             {chapter === 3 && <Applies />}
-            {chapter === 4 && <KeepsGoing count={morning} />}
+            {chapter === 4 && <KeepsGoing />}
+            {chapter === 5 && <Morning />}
           </g>
           <FilmPanda />
           {film.chapters.map((item, index) => (
             <g key={item.name} className={`chap c${index + 1}`}>
-              <Speech text={item.speech} dark={index === 3} />
-              <Status text={item.status} dark={index === 3} />
+              <Speech text={item.speech} dark={index === NIGHT - 1} />
+              <Status text={item.status} dark={index === NIGHT - 1} />
             </g>
           ))}
-          <text
-            x="22"
-            y="340"
-            className={cn('font-sans text-[13px] font-bold', night ? 'fill-paper' : 'fill-ink')}
-            letterSpacing="-0.4"
-          >
-            {copy.shell.wordmark.join('')}
-          </text>
         </svg>
       </div>
-      <figcaption className="flex flex-wrap items-center justify-center gap-2">
-        <button
-          type="button"
-          onClick={() => setPaused((value) => !value)}
-          hidden={reduced}
-          className="min-h-10 rounded-full border border-line-strong bg-white px-4 text-sm font-bold focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
-        >
-          {paused ? film.play : film.pause}
-        </button>
-        <ol aria-label={film.chaptersLabel} className="flex flex-wrap justify-center gap-1">
-          {film.chapters.map((item, index) => (
+      {/* The chapters, as a story bar: the current one is ink and semibold, with a green bar
+          under it filling over its time (empty under reduced motion, where the film holds).
+          Choosing one shows that chapter, and the film plays on from there. */}
+      <ol
+        aria-label={film.chaptersLabel}
+        className="mt-1 flex flex-wrap justify-center gap-x-6 gap-y-2"
+      >
+        {film.chapters.map((item, index) => {
+          const current = chapter === index + 1;
+          const night = chapter === NIGHT;
+          return (
             <li key={item.name}>
               <button
                 type="button"
-                aria-current={chapter === index + 1 ? 'step' : undefined}
+                aria-current={current ? 'step' : undefined}
                 onClick={() => setChapter(index + 1)}
-                className="flex min-h-10 items-center gap-2 rounded-full px-3 text-sm font-bold text-muted-foreground transition-colors aria-[current=step]:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
+                className={cn(
+                  'grid min-h-10 content-center gap-1.5 rounded-md text-[0.9375rem] transition-colors duration-500 focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
+                  current ? 'font-semibold' : 'font-medium',
+                  night
+                    ? current
+                      ? 'text-paper'
+                      : 'text-on-ink-muted'
+                    : current
+                      ? 'text-ink'
+                      : 'text-muted-foreground',
+                )}
               >
+                <span className="flex items-center gap-1.5">
+                  <ChapterIcon index={index} />
+                  {item.name}
+                </span>
                 <span
                   aria-hidden="true"
                   className={cn(
-                    'h-1.5 rounded-full transition-[width,background-color]',
-                    chapter === index + 1 ? 'w-5 bg-green' : 'w-2 bg-line-strong',
+                    'h-0.5 overflow-hidden rounded-full',
+                    night ? 'bg-white/15' : 'bg-line',
                   )}
-                />
-                {item.name}
+                >
+                  {current && playing ? (
+                    <span
+                      key={chapter}
+                      className="block h-full origin-left animate-[film-progress_linear_forwards] bg-green"
+                      style={{ animationDuration: `${seconds(chapter)}s` }}
+                    />
+                  ) : null}
+                </span>
               </button>
             </li>
-          ))}
-        </ol>
-      </figcaption>
+          );
+        })}
+      </ol>
     </figure>
+  );
+}
+
+/** A small line icon for each chapter: search, pencil, bolt, moon, sun (16px, the text's colour). */
+function ChapterIcon({ index }: { index: number }) {
+  return (
+    <svg
+      viewBox="0 0 24 24"
+      aria-hidden="true"
+      className="size-4 shrink-0"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="2"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {index === 0 && (
+        <>
+          <circle cx="11" cy="11" r="6.5" />
+          <path d="m20 20-4.2-4.2" />
+        </>
+      )}
+      {index === 1 && <path d="M4 20h4L19 9l-4-4L4 16v4zM13.5 6.5l4 4" />}
+      {index === 2 && <path d="M13 3 5 13.5h6L10 21l8-10.5h-6L13 3z" />}
+      {index === 3 && <path d="M20 14.5A8 8 0 1 1 9.5 4a6.5 6.5 0 0 0 10.5 10.5z" />}
+      {index === 4 && (
+        <>
+          <circle cx="12" cy="12" r="4" />
+          <path d="M12 2v2M12 20v2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M2 12h2M20 12h2M4.9 19.1l1.4-1.4M17.7 6.3l1.4-1.4" />
+        </>
+      )}
+    </svg>
   );
 }
 
@@ -169,37 +207,16 @@ function Defs() {
       <clipPath id="film-eye-r">
         <ellipse cx="253" cy="162" rx="13.6" ry="14.4" />
       </clipPath>
+      <mask id="film-moon">
+        <rect width="640" height="360" fill="#fff" />
+        <circle cx="410" cy="53" r="20" fill="#000" />
+      </mask>
       <radialGradient id="film-felt" cx="0.38" cy="0.3" r="0.62">
         <stop offset="0" stopColor="#2d2b27" />
         <stop offset="0.55" stopColor="#2d2b27" stopOpacity="0.45" />
         <stop offset="1" stopColor="#2d2b27" stopOpacity="0" />
       </radialGradient>
-      <radialGradient id="film-halo" cx="0.5" cy="0.5" r="0.5">
-        <stop offset="0" stopColor="#fff" stopOpacity="0.95" />
-        <stop offset="1" stopColor="#fff" stopOpacity="0" />
-      </radialGradient>
     </defs>
-  );
-}
-
-function Glow(props: {
-  x: number;
-  y: number;
-  rx: number;
-  ry: number;
-  className: string;
-  opacity: number;
-}) {
-  return (
-    <ellipse
-      cx={props.x}
-      cy={props.y}
-      rx={props.rx}
-      ry={props.ry}
-      className={props.className}
-      opacity={props.opacity}
-      filter="url(#film-blur)"
-    />
   );
 }
 
@@ -218,16 +235,13 @@ const STARS = [
 function Night() {
   return (
     <g className="night">
-      <rect width="640" height="360" className="fill-ink" />
-      <Glow x={520} y={70} rx={120} ry={90} className="fill-blue" opacity={0.35} />
-      <Glow x={140} y={300} rx={140} ry={80} className="fill-green" opacity={0.25} />
+      {/* No sky of its own: the hero turns ink for this chapter, so only the stars and moon. */}
       <g>
         {STARS.map(([x, y]) => (
           <circle key={`${x}-${y}`} className="star fill-paper" cx={x} cy={y} r="1.8" />
         ))}
       </g>
-      <circle cx="548" cy="78" r="30" className="fill-paper" />
-      <circle cx="562" cy="68" r="27" className="fill-ink" />
+      <circle cx="400" cy="60" r="22" mask="url(#film-moon)" className="fill-paper" />
     </g>
   );
 }
@@ -283,140 +297,214 @@ function Status({ text, dark }: { text: string; dark: boolean }) {
   );
 }
 
-function JobCard({ title, keep, className }: { title: string; keep: boolean; className: string }) {
-  return (
-    <g className={cn('card', className)}>
-      <g filter="url(#film-shadow)">
-        <rect width="118" height="70" rx="13" className="fill-white stroke-line" />
-      </g>
-      <circle cx="18" cy="20" r="7" className={keep ? 'fill-green-soft' : 'fill-paper-deep'} />
-      <text x="32" y="24.5" className="fill-ink font-sans text-[10.5px] font-bold">
-        {title}
-      </text>
-      <path
-        d="M13 42H96M13 53H72"
-        className="stroke-quiet"
-        strokeWidth="4.5"
-        strokeLinecap="round"
-        strokeOpacity="0.55"
-      />
-      <g className="mark">
-        <circle
-          cx="112"
-          cy="6"
-          r="13"
-          strokeWidth="3"
-          className={keep ? 'fill-green stroke-white' : 'fill-paper-deep stroke-white'}
-        />
-        {keep ? (
-          <path
-            d="M105.5 6L110 10.5L118.5 1.5"
-            className="stroke-white"
-            strokeWidth="3"
-            fill="none"
-            strokeLinecap="round"
-            strokeLinejoin="round"
-          />
-        ) : (
-          <path
-            d="M106.5 .5L117.5 11.5M117.5 .5L106.5 11.5"
-            className="stroke-quiet"
-            strokeWidth="3"
-            strokeLinecap="round"
-          />
-        )}
-      </g>
-    </g>
-  );
-}
+/** Which of the four job cards fit (the rest are skipped), in the order they are checked. */
+const KEEPS = [true, false, true, true] as const;
 
+/** The fit of each overnight match, beside its title (copy.landing.film.keepsGoing.jobs). */
+const FITS = [94, 89, 78] as const;
+
+/** 1 · Finds jobs: four job cards are stamped FITS or SKIP and swiped away; fits fly to the tray. */
 function Finds() {
   const { finds } = copy.landing.film;
   return (
     <g>
-      <rect x="24" y="300" width="300" height="8" rx="4" className="fill-line-soft" />
-      <g transform="translate(40 222)">
-        <JobCard className="k1" title={finds.cards[0]} keep={false} />
-        <JobCard className="k2 keep" title={finds.cards[1]} keep />
-        <JobCard className="k3" title={finds.cards[2]} keep={false} />
-      </g>
+      {finds.cards.map((card, index) => {
+        const keep = KEEPS[index] ?? false;
+        return (
+          <g key={card.title} transform={`translate(40 ${104 + index * 50})`}>
+            <g
+              className="sw"
+              style={
+                {
+                  '--in': `${index * 0.15}s`,
+                  '--t': `${0.7 + index * 0.65}s`,
+                  '--fy': `${-24 - index * 50}px`,
+                } as CSSProperties
+              }
+            >
+              <g className={keep ? 'go keep' : 'go skip'}>
+                <g filter="url(#film-shadow)">
+                  <rect width="168" height="42" rx="11" className="fill-white stroke-line" />
+                </g>
+                <circle
+                  cx="16"
+                  cy="21"
+                  r="6"
+                  className={keep ? 'fill-green-soft' : 'fill-paper-deep'}
+                />
+                <text x="30" y="18" className="fill-ink font-sans text-[10.5px] font-bold">
+                  {card.title}
+                </text>
+                <text x="30" y="32" className="fill-muted-foreground font-sans text-[9px]">
+                  {card.where}
+                </text>
+                <g className="stamp">
+                  <rect
+                    x="112"
+                    y="11"
+                    width="48"
+                    height="20"
+                    rx="6"
+                    strokeWidth="2"
+                    className={
+                      keep ? 'fill-green-soft stroke-green' : 'fill-orange-soft stroke-orange'
+                    }
+                  />
+                  <text
+                    x="136"
+                    y="25"
+                    textAnchor="middle"
+                    className={cn(
+                      'font-sans text-[9.5px] font-extrabold',
+                      keep ? 'fill-green-ink' : 'fill-danger-ink',
+                    )}
+                  >
+                    {keep ? finds.fits : finds.skip}
+                  </text>
+                </g>
+              </g>
+            </g>
+          </g>
+        );
+      })}
       <g className="tray">
         <g filter="url(#film-shadow)">
           <rect
             x="482"
             y="76"
             width="134"
-            height="58"
+            height="72"
             rx="15"
-            className="fill-white stroke-green-line"
+            className="fill-white stroke-green/50"
           />
         </g>
         <text
           x="498"
           y="99"
           letterSpacing="1"
-          className="fill-green-ink font-sans text-[9.5px] font-bold"
+          className="fill-green-ink font-sans text-[9.5px] font-[750]"
         >
           {finds.trayLabel}
         </text>
-        <text x="498" y="122" className="fill-ink font-display text-[19px]">
+        <text x="498" y="124" className="fill-ink font-display text-[19px]">
           {finds.tray}
         </text>
+        {[1, 2, 3].map((n) => (
+          <g key={n}>
+            <circle cx={491 + n * 12} cy="137" r="4" className="fill-paper-deep" />
+            <circle cx={491 + n * 12} cy="137" r="4" className={`tc tc${n} fill-green`} />
+          </g>
+        ))}
       </g>
     </g>
   );
 }
 
-const LINES = [
-  ['l1', 'M54 120H190', 'stroke-ink-soft', 5.5, 1],
-  ['l2', 'M54 140H180', 'stroke-quiet', 4.5, 0.6],
-  ['l3', 'M54 157H188', 'stroke-quiet', 4.5, 0.6],
-  ['l4', 'M54 174H164', 'stroke-quiet', 4.5, 0.6],
-  ['l5', 'M54 191H176', 'stroke-quiet', 4.5, 0.6],
-] as const;
-const CHIPS = [
-  ['k1', 54, 214, 66],
-  ['k2', 126, 214, 70],
-  ['k3', 54, 242, 96],
+/** The tape measure's ticks: one every 10 units, every fifth one longer. */
+const TICKS = Array.from({ length: 19 }, (_, index) => index);
+
+const SPARKS = [
+  [-50, -40],
+  [50, -36],
+  [0, -58],
+  [46, 30],
 ] as const;
 
+/** 2 · Tailors résumé: a tape measures it, scissors trim a line, keywords pop in, the score fills. */
 function Tailors({ score }: { score: number }) {
   const { tailors } = copy.landing.film;
+  const [k1, k2, k3] = tailors.keywords;
   return (
     <g>
-      <g transform="rotate(-3 120 190)">
-        <g filter="url(#film-shadow)">
-          <rect x="36" y="70" width="176" height="232" rx="16" className="fill-white stroke-line" />
-        </g>
-        <text x="54" y="98" className="fill-ink font-sans text-[11.5px] font-bold">
-          {tailors.resume}
-        </text>
-        {LINES.map(([name, d, stroke, width, opacity]) => (
-          <path
-            key={name}
-            className={cn('ln', name, stroke)}
-            d={d}
-            strokeWidth={width}
-            strokeLinecap="round"
-            strokeOpacity={opacity}
-          />
-        ))}
-        {CHIPS.map(([name, x, y, width], index) => (
-          <g key={name} className={cn('chip', name)}>
-            <rect x={x} y={y} width={width} height="22" rx="11" className="fill-green-soft" />
-            <text x={x + 9} y={y + 15} className="fill-green-ink font-sans text-[10px] font-bold">
-              {tailors.keywords[index]}
-            </text>
+      {/* The résumé, its tape and the scissors, moved left so they clear the panda's bamboo. */}
+      <g transform="translate(-30 0)">
+        <g transform="rotate(-3 120 190)">
+          <g filter="url(#film-shadow)">
+            <rect
+              x="36"
+              y="70"
+              width="176"
+              height="232"
+              rx="16"
+              className="fill-white stroke-line"
+            />
           </g>
-        ))}
+          <text x="54" y="98" className="fill-ink font-sans text-[11.5px] font-[750]">
+            {tailors.resume}
+          </text>
+          <path
+            d="M54 120H190"
+            className="stroke-ink-soft"
+            strokeWidth="5.5"
+            strokeLinecap="round"
+          />
+          <path
+            d="M54 140H180M54 157H188M54 174H164"
+            className="stroke-quiet"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeOpacity="0.6"
+          />
+          <g className="trim">
+            <path
+              d="M54 191H200"
+              className="stroke-orange"
+              strokeWidth="4.5"
+              strokeLinecap="round"
+              strokeOpacity="0.7"
+            />
+          </g>
+          <Keyword className="k1" x={54} y={214} width={66} text={k1} />
+          <Keyword className="k2" x={126} y={214} width={70} text={k2} />
+          <Keyword className="k3" x={54} y={242} width={96} text={k3} />
+        </g>
+        <g className="tape">
+          <rect
+            x="30"
+            y="56"
+            width="192"
+            height="14"
+            rx="3"
+            strokeWidth="1.5"
+            className="fill-orange-soft stroke-orange"
+          />
+          {TICKS.map((index) => (
+            <path
+              key={index}
+              d={`M${36 + index * 10} 56v${index % 5 ? 5 : 8}`}
+              className="stroke-danger-ink"
+              strokeWidth="1.2"
+            />
+          ))}
+        </g>
+        <g transform="translate(212 92)">
+          <g className="scis">
+            <g className="blade">
+              <path
+                d="M0 0L-26 -6"
+                className="stroke-ink-soft"
+                strokeWidth="4"
+                strokeLinecap="round"
+              />
+              <circle cx="6" cy="2" r="6" fill="none" className="stroke-orange" strokeWidth="3.5" />
+            </g>
+            <path
+              d="M0 0L-26 6"
+              className="stroke-ink-soft"
+              strokeWidth="4"
+              strokeLinecap="round"
+            />
+            <circle cx="6" cy="10" r="6" fill="none" className="stroke-orange" strokeWidth="3.5" />
+          </g>
+        </g>
       </g>
       <g transform="translate(548 170)">
         <circle r="44" className="fill-white" filter="url(#film-shadow)" />
         <circle r="38" fill="none" className="stroke-paper-deep" strokeWidth="8" />
         <circle
+          className="ring stroke-green"
           r="42"
           fill="none"
-          className="ring stroke-green"
           strokeWidth="8"
           strokeLinecap="round"
           transform="rotate(-90) scale(.905)"
@@ -428,11 +516,45 @@ function Tailors({ score }: { score: number }) {
           y="66"
           textAnchor="middle"
           letterSpacing="1"
-          className="fill-muted-foreground font-sans text-[10px] font-bold"
+          className="fill-muted-foreground font-sans text-[10px] font-[750]"
         >
           {tailors.match}
         </text>
+        <g className="spark">
+          {SPARKS.map(([x, y]) => (
+            <path
+              key={`${x}-${y}`}
+              d={`M${x} ${y - 6}V${y + 6}M${x - 6} ${y}H${x + 6}`}
+              className="stroke-orange"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
       </g>
+    </g>
+  );
+}
+
+/** A keyword the tailoring adds to the résumé, popping in. */
+function Keyword(props: { className: string; x: number; y: number; width: number; text: string }) {
+  return (
+    <g className={cn('chip', props.className)}>
+      <rect
+        x={props.x}
+        y={props.y}
+        width={props.width}
+        height="22"
+        rx="11"
+        className="fill-green-soft"
+      />
+      <text
+        x={props.x + 9}
+        y={props.y + 15}
+        className="fill-green-ink font-sans text-[10px] font-bold"
+      >
+        {props.text}
+      </text>
     </g>
   );
 }
@@ -445,33 +567,34 @@ const BURST = [
   [0, -52, 'fill-orange'],
 ] as const;
 
+/** 3 · Quick apply: you click Approve, the application folds into a plane and lands at the company. */
 function Applies() {
   const { applies } = copy.landing.film;
   return (
     <g>
       <path
-        d="M450 150 C 380 20, 200 20, 98 140"
+        className="trail stroke-blue"
+        d="M300 225 C 250 120, 160 70, 92 150"
         fill="none"
-        stroke="rgba(82,111,229,.38)"
         strokeWidth="2.5"
-        strokeDasharray="6 7"
       />
       <g filter="url(#film-shadow)">
         <rect x="40" y="110" width="104" height="132" rx="20" className="fill-white stroke-line" />
       </g>
+      <path d="M58 130h68v-8l-34-14-34 14z" className="fill-paper-deep" />
       <text
         x="92"
-        y="136"
+        y="152"
         textAnchor="middle"
         letterSpacing="1"
-        className="fill-muted-foreground font-sans text-[9.5px] font-bold"
+        className="fill-muted-foreground font-sans text-[9.5px] font-[750]"
       >
-        {applies.portal}
+        {applies.site}
       </text>
       <g className="pcheck">
-        <circle cx="92" cy="182" r="25" className="fill-green" />
+        <circle cx="92" cy="192" r="25" className="fill-green" />
         <path
-          d="M81 182L89 190L104 174"
+          d="M81 192L89 200L104 184"
           className="stroke-white"
           strokeWidth="5"
           fill="none"
@@ -484,18 +607,43 @@ function Applies() {
           <circle
             key={`${dx}-${dy}`}
             cx="92"
-            cy="182"
+            cy="192"
             r="4.5"
             className={fill}
             style={{ '--dx': `${dx}px`, '--dy': `${dy}px` } as CSSProperties}
           />
         ))}
       </g>
-      <g className="env">
-        <g transform="translate(-28 -19)">
-          <rect width="56" height="38" rx="8" className="fill-white stroke-green" strokeWidth="2" />
-          <path d="M3 4l25 17 25-17" fill="none" className="stroke-green" strokeWidth="2" />
+      <g className="sheet">
+        <g filter="url(#film-shadow)">
+          <rect
+            x="496"
+            y="120"
+            width="120"
+            height="132"
+            rx="12"
+            className="fill-white stroke-line"
+          />
         </g>
+        <text x="512" y="144" className="fill-ink font-sans text-[10.5px] font-[750]">
+          {applies.application}
+        </text>
+        <path
+          d="M512 162H598M512 178H582M512 194H592"
+          className="stroke-quiet"
+          strokeWidth="4"
+          strokeLinecap="round"
+          strokeOpacity="0.55"
+        />
+      </g>
+      <g className="plane">
+        <path
+          d="M-22 -10L22 0L-22 10L-14 0Z"
+          className="fill-white stroke-blue"
+          strokeWidth="2"
+          strokeLinejoin="round"
+        />
+        <path d="M-14 0L22 0" className="stroke-blue" strokeWidth="1.5" />
       </g>
       <g className="btn">
         <g filter="url(#film-shadow)">
@@ -507,7 +655,7 @@ function Applies() {
           y="292"
           textAnchor="middle"
         >
-          {applies.submit}
+          {applies.approve}
         </text>
         <text
           className="done fill-green-soft font-sans text-[12.5px] font-bold"
@@ -515,7 +663,7 @@ function Applies() {
           y="292"
           textAnchor="middle"
         >
-          {applies.applied}
+          {applies.approved}
         </text>
       </g>
       <g className="cursor">
@@ -530,55 +678,108 @@ function Applies() {
   );
 }
 
-const DROPS = [
-  ['d1', 'stroke-green-soft'],
-  ['d2', 'stroke-blue-soft'],
-  ['d3', 'stroke-orange-soft'],
-] as const;
+const DROPS = ['fill-green-soft', 'fill-blue-soft', 'fill-orange-soft'] as const;
 
-function KeepsGoing({ count }: { count: number }) {
-  const { keepsGoing } = copy.landing.film;
+/** 4 · Works 24/7: through the night (the hero is ink), new matches drop in and z's rise. */
+function KeepsGoing() {
   return (
     <g>
-      {DROPS.map(([name, stroke]) => (
-        <g key={name} transform="translate(58 140)">
-          <g className={cn('drop', name)}>
-            <rect width="84" height="52" rx="12" className="fill-ink-soft stroke-white/14" />
-            <path
-              d="M12 21H68M12 33H48"
-              className={stroke}
-              strokeWidth="4"
-              strokeLinecap="round"
-              strokeOpacity="0.75"
-            />
+      {DROPS.map((dot, index) => (
+        <g key={dot} transform={`translate(${18 + index * 6} ${128 + index * 44})`}>
+          <g className={`drop d${index + 1}`}>
+            <MatchCard index={index} />
           </g>
         </g>
       ))}
-      <g filter="url(#film-shadow)">
-        <rect x="36" y="262" width="184" height="62" rx="16" className="fill-paper" />
-      </g>
+      <text className="z fill-paper font-display text-[17px] font-bold" x="430" y="96">
+        z
+      </text>
+      <text className="z z2 fill-paper font-display text-[13px] font-bold" x="430" y="96">
+        z
+      </text>
+      <text className="z z3 fill-paper font-display text-[10px] font-bold" x="430" y="96">
+        z
+      </text>
+    </g>
+  );
+}
+
+/** A match found overnight: its title and its fit, green when it is a strong fit (above 85%). */
+function MatchCard({ index }: { index: number }) {
+  const { keepsGoing } = copy.landing.film;
+  const title = keepsGoing.jobs[index];
+  const fit = FITS[index] ?? 0;
+  if (!title) return null;
+  const strong = fit > 85;
+  return (
+    <g>
+      <rect width="160" height="38" rx="10" className="fill-white stroke-line" />
+      <circle cx="16" cy="19" r="6" className={DROPS[index]} />
+      <text x="30" y="23.5" className="fill-ink font-sans text-[10.5px] font-bold">
+        {title}
+      </text>
+      <rect
+        x="108"
+        y="9"
+        width="46"
+        height="20"
+        rx="10"
+        className={strong ? 'fill-green-soft' : 'fill-paper-deep'}
+      />
       <text
-        x="54"
-        y="284"
-        letterSpacing="1"
-        className="fill-green-ink font-sans text-[9.5px] font-bold"
+        x="131"
+        y="22.5"
+        textAnchor="middle"
+        className={cn(
+          'font-sans text-[9.5px] font-extrabold',
+          strong ? 'fill-green-ink' : 'fill-muted-foreground',
+        )}
       >
-        {keepsGoing.label}
+        {fill(keepsGoing.fit, { percent: String(fit) })}
       </text>
-      <text x="54" y="310" className="fill-ink font-display text-[18px]">
-        {count} {keepsGoing.matches}
-      </text>
-      {(['z', 'z z2', 'z z3'] as const).map((name, index) => (
+    </g>
+  );
+}
+
+/** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
+function Morning() {
+  const { keepsGoing } = copy.landing.film;
+  return (
+    <g>
+      <g className="sun">
+        <circle cx="560" cy="300" r="46" className="fill-orange-soft" />
+        <circle cx="560" cy="300" r="30" className="fill-orange" opacity="0.85" />
+      </g>
+      <g className="ready">
+        {DROPS.map((dot, index) => (
+          <g key={dot} transform={`translate(${18 + index * 6} ${128 + index * 44})`}>
+            <MatchCard index={index} />
+          </g>
+        ))}
+      </g>
+      <g className="morning">
+        <g filter="url(#film-shadow)">
+          <rect
+            x="430"
+            y="96"
+            width="190"
+            height="70"
+            rx="16"
+            className="fill-paper stroke-green/50"
+          />
+        </g>
         <text
-          key={name}
-          className={cn(name, 'fill-paper font-display font-bold')}
-          x="430"
-          y="96"
-          fontSize={[17, 13, 10][index]}
+          x="448"
+          y="120"
+          letterSpacing="1"
+          className="fill-green-ink font-sans text-[9.5px] font-[750]"
         >
-          z
+          {keepsGoing.label}
         </text>
-      ))}
+        <text x="448" y="148" className="fill-ink font-display text-[19px]">
+          {keepsGoing.matches}
+        </text>
+      </g>
     </g>
   );
 }
@@ -667,8 +868,30 @@ function Props() {
           <path d="M42 -43L46 -45L44 -41Z" className="fill-ink" />
         </g>
       </g>
+      {/* 5 · good morning: a steaming mug of coffee, raised to you. */}
+      <g className="prop prop-coffee">
+        <g transform="rotate(42) translate(6 14) scale(1.15)">
+          <g className="steam" fill="none" strokeWidth="3.5" strokeLinecap="round">
+            <path className="stroke-quiet" d="M4 -58q-6 -8 0 -16t0 -16" />
+            <path className="stroke-quiet" d="M16 -60q-6 -8 0 -16t0 -16" />
+            <path className="stroke-quiet" d="M28 -58q-6 -8 0 -16t0 -16" />
+          </g>
+          <path
+            d="M36 -40h6a10 10 0 0 1 0 20h-6"
+            fill="none"
+            className="stroke-orange"
+            strokeWidth="6"
+          />
+          <rect x="-6" y="-50" width="44" height="46" rx="9" className="fill-orange" />
+          <rect x="-6" y="-50" width="44" height="9" rx="4.5" className="fill-ink-soft" />
+          <path
+            d="M16 -18.5c-6-4-9-7-9-10.5a4.5 4.5 0 0 1 9-1.5a4.5 4.5 0 0 1 9 1.5c0 3.5-3 6.5-9 10.5z"
+            className="fill-paper"
+          />
+        </g>
+      </g>
       <g className="prop prop-approval">
-        <g transform="rotate(-26) scale(1.2)">
+        <g transform="translate(10 34) rotate(18) scale(1.05)">
           <rect
             x="-12"
             y="-110"

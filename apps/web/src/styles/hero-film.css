@@ -1,6 +1,6 @@
 /*
- * The landing hero's film (hero-film.tsx): the deputy in four chapters (it finds, it tailors, it
- * applies, it keeps going). Keyframes and the SVG's pose rules live here because they move SVG
+ * The landing hero's film (hero-film.tsx): the deputy in five chapters (finds jobs, tailors the
+ * résumé, quick apply, works through the night, good morning). Keyframes and the SVG's pose rules live here because they move SVG
  * parts by their own transform origins, which utilities cannot name. The current chapter is the
  * SVG's data-ch; the chapter's props remount on each chapter, so their keyframes start over.
  */
@@ -29,7 +29,8 @@
 .hero-film[data-ch="1"] .c1,
 .hero-film[data-ch="2"] .c2,
 .hero-film[data-ch="3"] .c3,
-.hero-film[data-ch="4"] .c4 {
+.hero-film[data-ch="4"] .c4,
+.hero-film[data-ch="5"] .c5 {
   opacity: 1;
 }
 
@@ -62,7 +63,7 @@
 }
 .hero-film .prop {
   opacity: 0;
-  transition: opacity 0.18s ease 0.38s;
+  transition: opacity 0.12s ease;
 }
 .hero-film[data-ch="1"] .p-head {
   transform: translate(-5px, -1px) rotate(-7deg);
@@ -76,14 +77,17 @@
 .hero-film[data-ch="1"] .prop-magnifier,
 .hero-film[data-ch="2"] .prop-pencil,
 .hero-film[data-ch="3"] .prop-approval,
-.hero-film[data-ch="4"] .prop-hourglass {
+.hero-film[data-ch="4"] .prop-hourglass,
+.hero-film[data-ch="5"] .prop-coffee {
   opacity: 1;
+  /* In once the arm has moved; out at once, so no prop lingers into the next chapter. */
+  transition: opacity 0.18s ease 0.38s;
 }
 .hero-film[data-ch="2"] .p-head {
   transform: translate(-4px, 4px) rotate(-8deg);
 }
 .hero-film[data-ch="2"] .p-arm {
-  transform: rotate(-48.5deg);
+  transform: rotate(-24deg);
 }
 .hero-film[data-ch="2"] .pupil {
   transform: translate(-5px, 3px);
@@ -92,7 +96,7 @@
   transform: translate(2px, -2px) rotate(5deg);
 }
 .hero-film[data-ch="3"] .p-arm {
-  transform: rotate(22deg);
+  transform: rotate(-22deg);
 }
 .hero-film[data-ch="3"] .pupil {
   transform: translate(4px, -1px);
@@ -106,6 +110,30 @@
 .hero-film[data-ch="4"] .pupil {
   transform: translate(0, -3px);
 }
+.hero-film[data-ch="5"] .p-head {
+  transform: translate(2px, -3px) rotate(6deg);
+}
+.hero-film[data-ch="5"] .p-arm {
+  transform: rotate(-42deg);
+}
+.hero-film[data-ch="5"] .pupil {
+  transform: translate(3px, -2px);
+}
+.hero-film[data-ch="5"] .gesture {
+  animation: film-sip 2.4s ease-in-out 0.8s infinite alternate;
+}
+.hero-film .steam path {
+  opacity: 0;
+}
+.hero-film[data-ch="5"] .steam path {
+  animation: film-steam 1.8s ease-out 0.5s infinite;
+}
+.hero-film[data-ch="5"] .steam path:nth-child(2) {
+  animation-delay: 1.1s;
+}
+.hero-film[data-ch="5"] .steam path:nth-child(3) {
+  animation-delay: 0.8s;
+}
 .hero-film[data-ch="1"] .gesture {
   animation: film-sweep 2s ease-in-out 0.7s infinite;
 }
@@ -118,113 +146,181 @@
 .hero-film[data-ch="4"] .glass {
   transform-box: fill-box;
   transform-origin: center;
-  animation: film-flip 3s var(--film-settle) 0.6s infinite;
+  animation: film-flip 2s var(--film-settle) 0.4s 1 both;
 }
 
-/* 1 · it finds: cards ride the conveyor; the one that fits flies to the tray. */
-.hero-film .card {
+/* 1 · finds jobs: all four cards come in together; each is checked in turn on the left, and
+   each fit flies straight to the tray on the right as it is stamped, filling it to the top 3. */
+.hero-film .sw {
   opacity: 0;
-  animation: film-conveyor 2.6s var(--film-settle) both;
 }
-.hero-film .card.k2 {
-  animation-delay: 1.7s;
+.hero-film[data-ch="1"] .sw {
+  animation: film-card-in 0.4s var(--film-settle) var(--in) both;
 }
-.hero-film .card.k3 {
-  animation-delay: 3.4s;
-}
-.hero-film .card.keep {
-  animation-name: film-keep;
-}
-.hero-film .mark {
+.hero-film .go {
   transform-box: fill-box;
   transform-origin: center;
-  animation: film-markpop 2.6s var(--film-spring) both;
 }
-.hero-film .card.k2 .mark {
-  animation-delay: 1.7s;
+.hero-film[data-ch="1"] .go.keep {
+  animation: film-fit 0.8s cubic-bezier(0.5, 0, 0.3, 1) calc(var(--t) + 0.35s) both;
 }
-.hero-film .card.k3 .mark {
-  animation-delay: 3.4s;
+.hero-film[data-ch="1"] .go.skip {
+  animation: film-skip 0.6s ease-in calc(var(--t) + 0.35s) both;
+}
+.hero-film .stamp {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.hero-film[data-ch="1"] .stamp {
+  animation: film-stamp-in 0.3s var(--film-spring) var(--t) both;
 }
 .hero-film .tray {
   transform-box: fill-box;
   transform-origin: center;
-  animation: film-traypop 0.5s var(--film-spring) 2.3s both;
+}
+.hero-film[data-ch="1"] .tray {
+  animation:
+    film-traypop 0.35s var(--film-spring) 1.85s,
+    film-traypop 0.35s var(--film-spring) 3.15s,
+    film-traypop 0.35s var(--film-spring) 3.8s;
+}
+.hero-film .tc {
+  opacity: 0;
+}
+.hero-film[data-ch="1"] .tc1 {
+  animation: film-show 0.2s 1.85s both;
+}
+.hero-film[data-ch="1"] .tc2 {
+  animation: film-show 0.2s 3.15s both;
+}
+.hero-film[data-ch="1"] .tc3 {
+  animation: film-show 0.2s 3.8s both;
 }
 
-/* 2 · it tailors: lines write in, keywords pop, the match ring fills. */
-.hero-film .ln {
-  stroke-dasharray: 150;
-  stroke-dashoffset: 150;
-  animation: film-draw 1.1s var(--film-settle) both;
+/* 2 · tailors résumé: the tape measures, scissors trim a line, keywords pop, the score fills. */
+.hero-film .tape {
+  transform-box: fill-box;
+  transform-origin: left center;
+  transform: scaleX(0);
 }
-.hero-film .ln.l2 {
-  animation-delay: 0.45s;
+.hero-film[data-ch="2"] .tape {
+  animation: film-tape 1s var(--film-settle) 0.3s both;
 }
-.hero-film .ln.l3 {
-  animation-delay: 0.9s;
+.hero-film .scis {
+  opacity: 0;
 }
-.hero-film .ln.l4 {
-  animation-delay: 1.35s;
+.hero-film[data-ch="2"] .scis {
+  animation: film-cut 1.4s ease-in-out 1.2s both;
 }
-.hero-film .ln.l5 {
-  animation-delay: 1.8s;
+.hero-film .blade {
+  transform-box: fill-box;
+  transform-origin: 20% 50%;
+}
+.hero-film[data-ch="2"] .blade {
+  animation: film-snip 0.25s ease-in-out 1.2s 6 alternate;
+}
+.hero-film .trim {
+  transform-box: fill-box;
+  transform-origin: center top;
+}
+.hero-film[data-ch="2"] .trim {
+  animation: film-trimfall 0.7s ease-in 2.6s both;
 }
 .hero-film .chip {
   transform-box: fill-box;
   transform-origin: left center;
+  transform: scale(0.4);
   opacity: 0;
+}
+.hero-film[data-ch="2"] .chip {
   animation: film-chip 0.5s var(--film-spring) both;
 }
-.hero-film .chip.k1 {
-  animation-delay: 2.4s;
+.hero-film[data-ch="2"] .chip.k1 {
+  animation-delay: 2.8s;
 }
-.hero-film .chip.k2 {
-  animation-delay: 2.9s;
+.hero-film[data-ch="2"] .chip.k2 {
+  animation-delay: 3.1s;
 }
-.hero-film .chip.k3 {
+.hero-film[data-ch="2"] .chip.k3 {
   animation-delay: 3.4s;
 }
 .hero-film .ring {
   stroke-dasharray: 264;
   stroke-dashoffset: 100;
-  animation: film-ring 2.6s var(--film-settle) 2.2s both;
+}
+.hero-film[data-ch="2"] .ring {
+  animation: film-ring 2.2s var(--film-settle) 2.8s both;
+}
+.hero-film .spark {
+  opacity: 0;
+}
+.hero-film[data-ch="2"] .spark {
+  animation: film-spark 0.7s ease-out 4.4s both;
 }
 
-/* 3 · it applies: the cursor clicks Submit, the application flies to the portal. */
+/* 3 · quick apply: you approve, the application folds into a plane and lands at the company. */
 .hero-film .cursor {
   opacity: 0;
+}
+.hero-film[data-ch="3"] .cursor {
   animation: film-cursor 1.6s var(--film-settle) 0.3s both;
 }
 .hero-film .btn {
   transform-box: fill-box;
   transform-origin: center;
+}
+.hero-film[data-ch="3"] .btn {
   animation: film-press 0.3s ease 1.55s both;
 }
 .hero-film .done {
   opacity: 0;
+}
+.hero-film[data-ch="3"] .done {
   animation: film-show 0.1s 1.65s both;
 }
-.hero-film .todo {
+.hero-film[data-ch="3"] .todo {
   animation: film-hide 0.1s 1.65s both;
 }
-.hero-film .env {
-  offset-path: path("M450 150 C 380 20, 200 20, 98 140");
-  offset-rotate: 0deg;
+.hero-film .sheet {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.hero-film[data-ch="3"] .sheet {
+  animation: film-fold 0.6s var(--film-settle) 1.9s both;
+}
+.hero-film .plane {
+  offset-path: path("M300 225 C 250 120, 160 70, 92 150");
+  offset-rotate: auto;
   opacity: 0;
-  animation: film-fly 2.2s var(--film-settle) 1.9s both;
+}
+.hero-film[data-ch="3"] .plane {
+  animation: film-fly 1.8s var(--film-settle) 2.2s both;
+}
+.hero-film .trail {
+  stroke-dasharray: 6 7;
+  stroke-dashoffset: 300;
+  opacity: 0;
+}
+.hero-film[data-ch="3"] .trail {
+  animation: film-trail 1.8s linear 2.2s both;
 }
 .hero-film .pcheck {
   transform-box: fill-box;
   transform-origin: center;
+  transform: scale(0);
+}
+.hero-film[data-ch="3"] .pcheck {
   animation: film-pop 0.5s var(--film-spring) 4s both;
 }
 .hero-film .burst circle {
   opacity: 0;
+}
+.hero-film[data-ch="3"] .burst circle {
   animation: film-burst 0.9s ease-out 4.05s both;
 }
 
-/* 4 · it keeps going: night, stars, new matches dropping in, and z's. */
+/* 4 · works 24/7: night (the hero is ink): new matches drop in while z's rise. */
 .hero-film .star {
   animation: film-twinkle 2.6s ease-in-out infinite;
 }
@@ -236,23 +332,53 @@
 }
 .hero-film .drop {
   opacity: 0;
-  animation: film-drop 1.9s var(--film-settle) infinite;
 }
-.hero-film .drop.d2 {
-  animation-delay: 0.63s;
+.hero-film[data-ch="4"] .drop {
+  animation: film-drop 1.2s var(--film-settle) both;
 }
-.hero-film .drop.d3 {
-  animation-delay: 1.26s;
+.hero-film[data-ch="4"] .drop.d1 {
+  animation-delay: 0.6s;
+}
+.hero-film[data-ch="4"] .drop.d2 {
+  animation-delay: 1.3s;
+}
+.hero-film[data-ch="4"] .drop.d3 {
+  animation-delay: 2s;
 }
 .hero-film .z {
   opacity: 0;
-  animation: film-z 2.4s ease-out infinite;
 }
-.hero-film .z.z2 {
-  animation-delay: 0.8s;
+.hero-film[data-ch="4"] .z {
+  animation: film-z 2.2s ease-out 0.6s 2;
 }
-.hero-film .z.z3 {
-  animation-delay: 1.6s;
+.hero-film[data-ch="4"] .z2 {
+  animation-delay: 1.3s;
+}
+.hero-film[data-ch="4"] .z3 {
+  animation-delay: 2s;
+}
+
+/* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
+.hero-film .sun {
+  transform: translate(0, 120px);
+  opacity: 0;
+}
+.hero-film[data-ch="5"] .sun {
+  animation: film-sun 1.8s var(--film-settle) 0.1s both;
+}
+.hero-film .morning {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.hero-film[data-ch="5"] .morning {
+  animation: film-morning 0.7s var(--film-spring) 1s both;
+}
+.hero-film .ready {
+  opacity: 0;
+}
+.hero-film[data-ch="5"] .ready {
+  animation: film-show 0.4s 0.3s both;
 }
 
 /* Paused by its button, or still under reduced motion (the chapter buttons still move it on). */
@@ -266,10 +392,18 @@
     animation: none !important;
     transition: none !important;
   }
-  .hero-film .card.keep,
   .hero-film .chip,
-  .hero-film .done {
+  .hero-film .done,
+  .hero-film .sun,
+  .hero-film .drop,
+  .hero-film .morning,
+  .hero-film .ready,
+  .hero-film .tc {
     opacity: 1;
+  }
+  .hero-film .tape,
+  .hero-film .pcheck {
+    transform: none;
   }
   .hero-film .todo {
     opacity: 0;
@@ -336,54 +470,72 @@
     transform: rotate(180deg);
   }
 }
-@keyframes film-conveyor {
-  0% {
-    transform: translate(-150px, 0);
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  45%,
-  60% {
-    transform: translate(60px, 0);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(60px, 60px);
-    opacity: 0;
-  }
-}
-@keyframes film-keep {
-  0% {
-    transform: translate(-150px, 0);
-    opacity: 0;
-  }
-  15% {
-    opacity: 1;
-  }
-  45%,
-  60% {
-    transform: translate(60px, 0) scale(1);
-    opacity: 1;
-  }
-  92% {
-    transform: translate(400px, -205px) scale(0.55);
-    opacity: 1;
-  }
-  100% {
-    transform: translate(400px, -205px) scale(0.55);
-    opacity: 0;
-  }
-}
-@keyframes film-markpop {
+@keyframes film-twinkle {
   0%,
-  40% {
-    transform: scale(0);
-  }
-  50%,
   100% {
+    opacity: 0.25;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+/* The chapter row's progress bar (hero-film.tsx): fills over the chapter's time. */
+@keyframes film-progress {
+  from {
+    transform: scaleX(0);
+  }
+  to {
+    transform: scaleX(1);
+  }
+}
+
+@keyframes film-swipe-left {
+  0% {
+    transform: translate(0, 30px);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(0, 0) rotate(0);
+  }
+  100% {
+    transform: translate(-170px, 10px) rotate(-22deg);
+    opacity: 0;
+  }
+}
+@keyframes film-swipe-keep {
+  0% {
+    transform: translate(0, 30px);
+    opacity: 0;
+  }
+  18% {
+    transform: translate(0, 0);
+    opacity: 1;
+  }
+  55% {
+    transform: translate(0, 0) rotate(0);
+  }
+  100% {
+    transform: translate(380px, -150px) rotate(14deg) scale(0.5);
+    opacity: 0;
+  }
+}
+@keyframes film-stamp {
+  0%,
+  35% {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+  48%,
+  80% {
+    opacity: 1;
     transform: scale(1);
+  }
+  100% {
+    opacity: 0;
   }
 }
 @keyframes film-traypop {
@@ -391,16 +543,50 @@
     transform: scale(1.12);
   }
 }
-@keyframes film-draw {
+@keyframes film-show {
   to {
-    stroke-dashoffset: 0;
+    opacity: 1;
+  }
+}
+@keyframes film-hide {
+  to {
+    opacity: 0;
+  }
+}
+@keyframes film-tape {
+  to {
+    transform: scaleX(1);
+  }
+}
+@keyframes film-cut {
+  0% {
+    opacity: 0;
+    transform: translate(0, 0);
+  }
+  10% {
+    opacity: 1;
+  }
+  90% {
+    opacity: 1;
+    transform: translate(0, 150px);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, 150px);
+  }
+}
+@keyframes film-snip {
+  to {
+    transform: rotate(-18deg);
+  }
+}
+@keyframes film-trimfall {
+  to {
+    transform: translate(14px, 40px) rotate(18deg);
+    opacity: 0;
   }
 }
 @keyframes film-chip {
-  from {
-    transform: scale(0.4);
-    opacity: 0;
-  }
   to {
     transform: scale(1);
     opacity: 1;
@@ -408,7 +594,20 @@
 }
 @keyframes film-ring {
   to {
-    stroke-dashoffset: 34;
+    stroke-dashoffset: 8;
+  }
+}
+@keyframes film-spark {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+  40% {
+    opacity: 1;
+  }
+  100% {
+    opacity: 0;
+    transform: scale(1.4);
   }
 }
 @keyframes film-cursor {
@@ -438,13 +637,9 @@
     transform: scale(0.94);
   }
 }
-@keyframes film-show {
+@keyframes film-fold {
   to {
-    opacity: 1;
-  }
-}
-@keyframes film-hide {
-  to {
+    transform: scale(0.2, 0.4);
     opacity: 0;
   }
 }
@@ -465,10 +660,16 @@
     opacity: 0;
   }
 }
-@keyframes film-pop {
-  from {
-    transform: scale(0);
+@keyframes film-trail {
+  0% {
+    opacity: 0.6;
   }
+  100% {
+    stroke-dashoffset: 0;
+    opacity: 0.6;
+  }
+}
+@keyframes film-pop {
   to {
     transform: scale(1);
   }
@@ -486,30 +687,23 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
-@keyframes film-twinkle {
-  0%,
-  100% {
-    opacity: 0.25;
-  }
-  50% {
+@keyframes film-sun {
+  to {
+    transform: translate(0, 0);
     opacity: 1;
   }
 }
 @keyframes film-drop {
   0% {
-    transform: translate(0, -70px);
+    transform: translate(0, -60px);
     opacity: 0;
   }
-  15% {
-    opacity: 1;
-  }
-  70% {
-    transform: translate(0, 60px);
+  30% {
     opacity: 1;
   }
   100% {
-    transform: translate(0, 80px) scale(0.6);
-    opacity: 0;
+    transform: translate(0, 0);
+    opacity: 1;
   }
 }
 @keyframes film-z {
@@ -523,5 +717,68 @@
   100% {
     transform: translate(22px, -50px);
     opacity: 0;
+  }
+}
+@keyframes film-morning {
+  from {
+    opacity: 0;
+    transform: scale(0.7);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes film-card-in {
+  from {
+    opacity: 0;
+    transform: translate(-24px, 0);
+  }
+  to {
+    opacity: 1;
+    transform: translate(0, 0);
+  }
+}
+@keyframes film-stamp-in {
+  from {
+    opacity: 0;
+    transform: scale(1.8);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+@keyframes film-fit {
+  to {
+    transform: translate(450px, var(--fy)) scale(0.4);
+    opacity: 0;
+  }
+}
+@keyframes film-skip {
+  to {
+    transform: translate(-60px, 0) rotate(-8deg);
+    opacity: 0;
+  }
+}
+@keyframes film-steam {
+  0% {
+    opacity: 0;
+    transform: translate(0, 6px);
+  }
+  35% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0;
+    transform: translate(0, -12px);
+  }
+}
+@keyframes film-sip {
+  from {
+    transform: rotate(0);
+  }
+  to {
+    transform: rotate(-9deg);
   }
 }

@@ -1,0 +1,28 @@
+/* The integrations section's chat demo (chat-demo.tsx): each new line fades up; the caret blinks. */
+.chat-in {
+  animation: chat-in 0.35s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+.chat-caret {
+  animation: chat-caret 0.8s steps(1) infinite;
+}
+@media (prefers-reduced-motion: reduce) {
+  .chat-in,
+  .chat-caret {
+    animation: none;
+  }
+}
+@keyframes chat-in {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes chat-caret {
+  50% {
+    opacity: 0;
+  }
+}
