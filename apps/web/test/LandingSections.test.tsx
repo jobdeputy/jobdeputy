@@ -59,7 +59,7 @@ describe('App (landing sections)', () => {
       .map((heading) => heading.textContent);
     expect(titles).toEqual([
       'Applying to 100 jobs manually? Those days are over.',
-      'Job hunting is a second job.',
+      '47 tabs open. 5 résumé versions. Which one did you send?',
       'Applied today. Shortlisted tomorrow.',
       'From search to interview, handled.',
       'Questions, answered.',

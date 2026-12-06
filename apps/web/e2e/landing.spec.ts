@@ -187,7 +187,7 @@ test.describe('with reduced motion', () => {
     await openHome(page);
     // Still and finished under reduced motion: the intro's calm end, the shortlist, every step.
     for (const name of [
-      'Hand it to your deputy.',
+      '47 tabs open. 5 résumé versions. Which one did you send?',
       'Applied today. Shortlisted tomorrow.',
       'From search to interview, handled.',
     ]) {

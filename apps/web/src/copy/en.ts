@@ -193,8 +193,8 @@ export const en = {
     },
     /** "From chaos to handled" (intro.tsx): the mess of job hunting, then the deputy handling it. */
     intro: {
-      title: 'Job hunting is a second job.',
-      titleCalm: 'Hand it to your deputy.',
+      title: '47 tabs open. 5 résumé versions. Which one did you send?',
+      line: 'JobDeputy handles all of it, so you don’t have to.',
       summary:
         'Without help, job hunting means dozens of tabs, résumé versions and forms. JobDeputy reads the pages, keeps the 3 roles that fit, tailors your résumé and fills the form, then waits for your approval.',
       tabsOpen: 'Tabs open:',

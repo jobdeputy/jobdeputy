@@ -168,8 +168,11 @@ export function Intro() {
         id="intro-title"
         className="mx-auto max-w-[900px] text-center font-display text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] tracking-[-0.03em] text-balance"
       >
-        {calm ? intro.titleCalm : intro.title}
+        {intro.title}
       </h2>
+      <p className="mx-auto mt-3 max-w-[680px] text-center text-base leading-normal text-ink/65 sm:text-lg">
+        {intro.line}
+      </p>
       <p className="sr-only">{intro.summary}</p>
 
       <div
