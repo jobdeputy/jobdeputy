@@ -18,6 +18,9 @@ import { callApi, callMcp, region, stackName, stackOutputs, waitFor } from './st
 let api: string;
 let carol: FixedAccount;
 let other: FixedAccount;
+/** When the test above last saw its first grant allowed: another warm container may keep that
+ * allow cached for up to 60 seconds (by design: reads stop within a minute of a revoke). */
+let lastOldGrantAllow = 0;
 
 beforeAll(async () => {
   const outputs = await stackOutputs();
@@ -158,6 +161,7 @@ describe('agent grants (#238, deployed, enforced)', () => {
     const applied = await move('applied', 'new');
     expect(applied.isError, applied.content?.[0]?.text).toBeFalsy();
 
+    lastOldGrantAllow = Date.now();
     const revoked = await callApi(api, 'DELETE', 'me/grants/test', carol.accessToken);
     expect(revoked.status, JSON.stringify(revoked.body)).toBe(204);
     // Writes at once: the write's guard names the grant's version, which the revoke bumped.
@@ -199,9 +203,16 @@ describe('agent grants (#238, deployed, enforced)', () => {
   }, 120_000);
 
   it('an agent that loops is held to 20 calls a minute, then told when to try again (#241)', async () => {
-    // The grant made just above (jobs:read), counted afresh. 85 calls span at most two UTC
-    // minutes (the API's throttle paces them at 2 a second), so at most 40 pass on this grant,
-    // and 80 even if another warm container still counts some against the revoked one.
+    // The grant made just above (jobs:read), counted afresh. A warm container that cached the
+    // revoked grant's allow keeps answering as that grant for up to 60 seconds and counts the
+    // call against it, whose minute already holds the test above's calls: the loop was then
+    // refused after 16 or 18 (dev, 2026-12-06). So start once every such cache has expired, at
+    // the top of a UTC minute, which this grant has used nothing of.
+    const cachesGone = lastOldGrantAllow + 61_000;
+    const freshMinute = Math.ceil(Math.max(cachesGone, Date.now()) / 60_000) * 60_000;
+    await new Promise((resolve) => setTimeout(resolve, Math.max(0, freshMinute - Date.now())));
+    // 85 calls span at most two UTC minutes (the API's throttle paces them at 2 a second), so
+    // at most 40 pass.
     let limited: ToolResult | undefined;
     let passed = 0;
     for (let i = 0; i < 85 && !limited; i += 1) {
@@ -214,9 +225,9 @@ describe('agent grants (#238, deployed, enforced)', () => {
     expect(error?.code, why(limited as ToolResult)).toBe('rate_limited');
     expect(error?.retryAfter).toBeGreaterThanOrEqual(1);
     expect(error?.retryAfter).toBeLessThanOrEqual(60);
-    // At least the minute's 20, less the reconnect check above if it fell in the same minute.
-    expect(passed).toBeGreaterThanOrEqual(19);
-  }, 120_000);
+    // At least the minute's 20: nothing else counted against this grant in it.
+    expect(passed).toBeGreaterThanOrEqual(20);
+  }, 240_000);
 });
 
 /** A job of the person's own to move (written as the crawl would, as mcp.test.ts does). */
