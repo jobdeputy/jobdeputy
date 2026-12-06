@@ -10,10 +10,13 @@ import {
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
-/** The poses the deputy can hold: the landing story's three chapters, and pending work (#17). */
-export type PandaPose = 'setup' | 'search' | 'apply' | 'pending';
+/**
+ * The poses the deputy can hold: the landing story's three chapters, pending work (#17), and the
+ * landing intro's magic (#346: the wand raised over the work he has just done).
+ */
+export type PandaPose = 'setup' | 'search' | 'apply' | 'pending' | 'magic';
 
-type Prop = 'pencil' | 'magnifier' | 'approval' | 'hourglass';
+type Prop = 'pencil' | 'magnifier' | 'approval' | 'hourglass' | 'wand';
 
 /**
  * Each pose, from the prototype's `data-scene` / `data-deputy-state` rules (round 7): the head's
@@ -62,6 +65,14 @@ const POSES: Record<
     propTurn: -26,
     propScale: 1.2,
     look: [4, -1],
+  },
+  magic: {
+    head: 'translate(-3px, -2px) rotate(-5deg)',
+    arm: 8,
+    prop: 'wand',
+    propTurn: -14,
+    propScale: 1.5,
+    look: [5, -3],
   },
   pending: {
     body: 'translate(0px, -7px) rotate(1deg)',
@@ -512,6 +523,57 @@ export function HourglassShape(props: SVGProps<SVGGElement>) {
   );
 }
 
+/**
+ * The deputy's magic wand, for the landing intro, drawn around its grip point (0, 0) like the
+ * pencil: an ink stick with a paper tip and an orange star. The star twinkles, and its sparkles
+ * (`wand-burst`) burst out when the intro says so (styles/intro.css).
+ */
+export function WandShape(props: SVGProps<SVGGElement>) {
+  return (
+    <g {...props}>
+      {/* wand-wave: he points it at the work each time it shines (styles/intro.css). */}
+      <g className="wand-wave">
+        <path
+          className="stroke-ink-soft"
+          d="M-8 9L40 -39"
+          fill="none"
+          strokeWidth="8"
+          strokeLinecap="round"
+        />
+        <path
+          className="stroke-paper"
+          d="M33 -32L40 -39"
+          fill="none"
+          strokeWidth="8"
+          strokeLinecap="round"
+        />
+        <g transform="translate(50 -49)">
+          <path
+            className="wand-star fill-orange stroke-ink-soft"
+            d="M0 -17L5 -5L17 -4L8 4L11 16L0 9L-11 16L-8 4L-17 -4L-5 -5Z"
+            strokeWidth="2"
+            strokeLinejoin="round"
+          />
+        </g>
+        <g transform="translate(50 -49)">
+          <g className="wand-burst">
+            <path
+              className="fill-orange"
+              d="M0 -38L3 -31L10 -28L3 -25L0 -18L-3 -25L-10 -28L-3 -31Z"
+            />
+            <path className="fill-green" d="M30 -14L32 -9L37 -7L32 -5L30 0L28 -5L23 -7L28 -9Z" />
+            <path
+              className="fill-blue"
+              d="M-30 -10L-28 -5L-23 -3L-28 -1L-30 4L-32 -1L-37 -3L-32 -5Z"
+            />
+            <path className="fill-orange" d="M24 20L26 24L30 26L26 28L24 32L22 28L18 26L22 24Z" />
+          </g>
+        </g>
+      </g>
+    </g>
+  );
+}
+
 /** The deputy's magnifier, for "It finds", drawn around its grip point (0, 0) like the pencil. */
 export function MagnifierShape(props: SVGProps<SVGGElement>) {
   return (
@@ -593,4 +655,5 @@ const PROPS: { name: Prop; Shape: (props: SVGProps<SVGGElement>) => ReactNode }[
   { name: 'magnifier', Shape: MagnifierShape },
   { name: 'approval', Shape: ApprovalShape },
   { name: 'hourglass', Shape: HourglassShape },
+  { name: 'wand', Shape: WandShape },
 ];

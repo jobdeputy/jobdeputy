@@ -1,0 +1,214 @@
+/* The journey's little scenes (components/landing/journey.tsx). Each loops while its step is
+   reached ([data-play]); otherwise, and under reduced motion, it stands in its finished state. */
+@keyframes j-swipe {
+  0%,
+  30% {
+    translate: 0 0;
+    opacity: 1;
+  }
+  50%,
+  90% {
+    translate: -140% 0;
+    opacity: 0;
+  }
+  100% {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
+@keyframes j-fly {
+  0%,
+  35% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 1;
+  }
+  60%,
+  90% {
+    translate: 170% 0;
+    scale: 0.5;
+    opacity: 0;
+  }
+  100% {
+    translate: 0 0;
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes j-bump {
+  0%,
+  55%,
+  75%,
+  100% {
+    scale: 1;
+  }
+  62% {
+    scale: 1.12;
+  }
+}
+
+@keyframes j-ring {
+  0%,
+  15% {
+    stroke-dashoffset: 38;
+  }
+  65%,
+  100% {
+    stroke-dashoffset: 13;
+  }
+}
+
+@keyframes j-tape {
+  0% {
+    scale: 0 1;
+  }
+  40%,
+  100% {
+    scale: 1 1;
+  }
+}
+
+@keyframes j-write {
+  0% {
+    scale: 0 1;
+  }
+  20%,
+  100% {
+    scale: 1 1;
+  }
+}
+
+@keyframes j-pop {
+  0%,
+  30% {
+    scale: 0.4;
+    opacity: 0;
+  }
+  40% {
+    scale: 1.15;
+    opacity: 1;
+  }
+  48%,
+  100% {
+    scale: 1;
+    opacity: 1;
+  }
+}
+
+@keyframes j-press {
+  0%,
+  42%,
+  52%,
+  100% {
+    scale: 1;
+  }
+  47% {
+    scale: 0.88;
+  }
+}
+
+@keyframes j-drop {
+  0% {
+    translate: 0 -30px;
+    opacity: 0;
+  }
+  20%,
+  100% {
+    translate: 0 0;
+    opacity: 1;
+  }
+}
+
+@keyframes j-bell {
+  0%,
+  20%,
+  50%,
+  100% {
+    rotate: 0deg;
+  }
+  27% {
+    rotate: 16deg;
+  }
+  34% {
+    rotate: -14deg;
+  }
+  41% {
+    rotate: 8deg;
+  }
+}
+
+@keyframes j-move {
+  0%,
+  15% {
+    left: 0%;
+  }
+  35%,
+  50% {
+    left: 50%;
+  }
+  70%,
+  100% {
+    left: 100%;
+  }
+}
+
+.j-tape,
+.j-write {
+  transform-origin: left center;
+}
+
+[data-play] .j-swipe {
+  animation: j-swipe 4s var(--ease-settle) infinite;
+}
+[data-play] .j-fly {
+  animation: j-fly 4s var(--ease-settle) infinite;
+}
+[data-play] .j-bump {
+  animation: j-bump 4s var(--ease-settle) infinite;
+}
+[data-play] .j-ring {
+  animation: j-ring 4s var(--ease-settle) infinite;
+}
+[data-play] .j-tape {
+  animation: j-tape 4s var(--ease-settle) infinite;
+}
+[data-play] .j-write {
+  animation: j-write 4s var(--ease-settle) infinite both;
+}
+[data-play] .j-pop {
+  animation: j-pop 4s var(--ease-spring) infinite both;
+}
+[data-play] .j-press {
+  animation: j-press 4s ease-in-out infinite;
+  animation-delay: 1.1s;
+}
+[data-play] .j-drop {
+  animation: j-drop 4s var(--ease-settle) infinite;
+}
+[data-play] .j-bell {
+  animation: j-bell 4s ease-in-out infinite;
+}
+[data-play] .j-move {
+  animation: j-move 4s var(--ease-settle) infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  [data-play]
+    :is(
+      .j-swipe,
+      .j-fly,
+      .j-bump,
+      .j-ring,
+      .j-tape,
+      .j-write,
+      .j-pop,
+      .j-press,
+      .j-drop,
+      .j-bell,
+      .j-move
+    ) {
+    animation: none;
+  }
+}

@@ -14,7 +14,7 @@ export function IntegrationsStrip() {
     <section
       id="integrations"
       aria-labelledby="integrations-title"
-      className="bg-paper-deep px-[21px] pt-10 pb-8 sm:px-6"
+      className="bg-paper-deep px-[21px] py-12 sm:px-6 sm:pt-14 sm:pb-16"
     >
       <SectionHeading
         id="integrations-title"

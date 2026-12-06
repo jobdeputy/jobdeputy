@@ -59,10 +59,9 @@ describe('App (landing sections)', () => {
       .map((heading) => heading.textContent);
     expect(titles).toEqual([
       'Your deputy works inside the tools you already use.',
-      'The best jobs at each company.',
-      'Everything between “found it” and “applied”, handled.',
-      'Everything your deputy does for you.',
-      'Your deputy, your rules.',
+      'Job hunting is a second job.',
+      'Applied today. Shortlisted tomorrow.',
+      'From search to interview, handled.',
       'Questions, answered.',
       'Your next job, with a deputy.',
     ]);
