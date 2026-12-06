@@ -162,7 +162,7 @@ export function Intro() {
     <section
       ref={ref}
       aria-labelledby="intro-title"
-      className="isolate bg-paper px-4 pt-8 pb-12 sm:px-6 sm:pt-6 sm:pb-16"
+      className="isolate bg-paper px-4 pt-8 pb-6 sm:px-6 sm:pt-6 sm:pb-6"
     >
       <h2
         id="intro-title"

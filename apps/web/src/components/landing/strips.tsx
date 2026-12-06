@@ -106,7 +106,7 @@ export function CompaniesStrip() {
     <section aria-labelledby="companies-title" className="bg-paper px-[21px] py-6 sm:px-6">
       <p
         id="companies-title"
-        className="mb-3 text-center text-xs font-bold tracking-[0.08em] text-ink uppercase sm:text-[0.8125rem]"
+        className="mb-3 text-center font-display text-xl tracking-[-0.02em] text-ink sm:text-2xl"
       >
         {companies.title}
       </p>
