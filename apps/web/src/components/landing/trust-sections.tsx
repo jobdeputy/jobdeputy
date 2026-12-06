@@ -1,61 +1,6 @@
 import { copy } from '@/copy/index.ts';
-import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 import { SectionHeading } from './section-heading.tsx';
-
-const TAGS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
-
-/** What the person decides: their rules, as chips, and the three promises the deputy keeps. */
-export function Rules() {
-  const { rules } = copy.landing;
-  return (
-    <section aria-labelledby="rules-title" className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28">
-      <SectionHeading
-        id="rules-title"
-        eyebrow={rules.eyebrow}
-        title={rules.title}
-        body={rules.body}
-      />
-      <ul
-        aria-label={rules.chipsLabel}
-        className="mx-auto mt-10 flex max-w-[1120px] flex-wrap justify-center gap-2.5"
-      >
-        {rules.chips.map((chip) => (
-          <li
-            key={chip.label}
-            className={cn(
-              'rounded-full px-4 py-2.5 text-[0.9375rem] font-bold',
-              chip.state === 'on'
-                ? 'bg-green-soft text-ink-soft'
-                : 'border border-line bg-white text-ink-soft',
-            )}
-          >
-            <span aria-hidden="true">{chip.state === 'on' ? '✓ ' : '+ '}</span>
-            {chip.label}
-          </li>
-        ))}
-      </ul>
-      <ul className="mx-auto mt-12 grid max-w-[1280px] gap-6 lg:grid-cols-3">
-        {rules.cards.map((card, index) => (
-          <li key={card.title} className="flex flex-col gap-3.5 rounded-3xl bg-white p-8">
-            <span
-              className={cn(
-                'self-start rounded-full px-2.5 py-1 text-xs font-bold',
-                TAGS[index % 3],
-              )}
-            >
-              {card.tag}
-            </span>
-            <h3 className="font-display text-[1.75rem] leading-tight tracking-[-0.02em]">
-              {card.title}
-            </h3>
-            <p className="text-[0.9375rem] leading-normal text-ink/65">{card.body}</p>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
-}
 
 /** Common questions, each opening its answer in place (native disclosure, keyboard included). */
 export function Faq() {
@@ -64,20 +9,20 @@ export function Faq() {
     <section
       id="faq"
       aria-labelledby="faq-title"
-      className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28"
+      className="bg-paper px-[21px] py-12 sm:py-16 sm:px-6"
     >
       <SectionHeading id="faq-title" eyebrow={faq.eyebrow} title={faq.title} />
       <div className="mx-auto mt-10 flex max-w-[860px] flex-col gap-3">
         {faq.items.map((item) => (
           <details
             key={item.question}
-            className="group rounded-2xl border border-line-soft bg-white px-6 py-5"
+            className="group rounded-2xl border border-line-soft bg-white px-6 py-5 open:border-l-4 open:border-l-green open:bg-green-soft/30"
           >
             <summary className="flex cursor-pointer list-none items-center justify-between gap-4 text-lg font-semibold focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring focus-visible:outline-solid [&::-webkit-details-marker]:hidden">
               {item.question}
               <span
                 aria-hidden="true"
-                className="text-2xl leading-none text-ink/65 group-open:rotate-45 motion-safe:transition-transform"
+                className="text-2xl leading-none text-green group-open:rotate-45 motion-safe:transition-transform"
               >
                 +
               </span>
@@ -96,21 +41,36 @@ export function ClosingCta({ auth }: { auth: AuthControl }) {
   return (
     <section
       aria-labelledby="closing-title"
-      className="bg-paper-deep px-[21px] py-16 text-center sm:px-6 sm:py-28"
+      className="bg-paper-deep px-6 py-12 text-center sm:py-16"
     >
-      <h2
-        id="closing-title"
-        className="font-display text-[clamp(2rem,5.5vw,3.25rem)] leading-[1.05] tracking-[-0.04em] text-balance"
-      >
-        {closing.title}
-      </h2>
-      <p className="mx-auto mt-4 max-w-[560px] text-lg text-ink/65">{closing.body}</p>
-      <div className="mt-8 flex justify-center">
-        <AuthButton control={auth} mode="sign-up" size="lg">
-          {getStarted}
-        </AuthButton>
+      {/* The hero's three colours, mixed: soft green, blue and orange shapes on white. */}
+      <div className="relative isolate mx-auto max-w-[1100px] overflow-hidden rounded-3xl border border-line-soft bg-white px-6 py-12 shadow-[0_20px_60px_rgba(55,48,36,0.08)] sm:px-10 sm:py-16">
+        <div
+          aria-hidden="true"
+          className="absolute -top-1/3 -left-[30%] -z-10 aspect-[1.3] w-[95%] sm:-left-[12%] sm:w-[55%] -rotate-12 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-green-soft"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute -right-[30%] -bottom-1/4 -z-10 aspect-[1.3] w-[90%] sm:-right-[10%] sm:-bottom-1/3 sm:w-[50%] rotate-8 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft"
+        />
+        <div
+          aria-hidden="true"
+          className="absolute top-1/2 left-1/2 -z-10 aspect-[1.6] w-[80%] -translate-x-1/2 sm:w-[45%] -translate-y-1/2 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-blue-soft/70"
+        />
+        <h2
+          id="closing-title"
+          className="font-display text-[clamp(2rem,5.5vw,3.25rem)] leading-[1.05] tracking-[-0.04em] text-balance text-ink"
+        >
+          {closing.title}
+        </h2>
+        <p className="mx-auto mt-4 max-w-[560px] text-lg text-ink/80">{closing.body}</p>
+        <div className="mt-8 flex justify-center">
+          <AuthButton control={auth} mode="sign-up" size="lg">
+            {getStarted}
+          </AuthButton>
+        </div>
+        <p className="mt-4 text-sm text-ink/80">{closing.note}</p>
       </div>
-      <p className="mt-4 text-sm text-ink/65">{closing.note}</p>
     </section>
   );
 }

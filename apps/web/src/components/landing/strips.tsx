@@ -1,4 +1,5 @@
 import { copy } from '@/copy/index.ts';
+import { cn } from '@/lib/utils.ts';
 import { COMPANY_LOGOS, INTEGRATION_LOGOS } from './brand-logos.ts';
 import { ChatDemo } from './chat-demo.tsx';
 import { LogoMark, LogoMarquee } from './logo-marquee.tsx';
@@ -14,19 +15,20 @@ export function IntegrationsStrip() {
     <section
       id="integrations"
       aria-labelledby="integrations-title"
-      className="bg-paper-deep px-[21px] pt-10 pb-8 sm:px-6"
+      className="bg-blue-soft px-[21px] py-12 sm:px-6 sm:pt-14 sm:pb-16"
     >
       <SectionHeading
         id="integrations-title"
         eyebrow={integrations.eyebrow}
         title={integrations.title}
         body={integrations.body}
+        tone="tint"
         className="mb-6"
       />
       <ChatDemo />
       <LogoMarquee
         label={integrations.label}
-        className="[--marquee-duration:48s]"
+        className="bg-white [--marquee-duration:48s]"
         items={[
           { key: 'now', content: <GroupLabel>{integrations.now}</GroupLabel> },
           ...INTEGRATION_LOGOS.filter((logo) => logo.tag !== 'soon').map(integrationItem),
@@ -50,7 +52,12 @@ function integrationItem(logo: (typeof INTEGRATION_LOGOS)[number]) {
           {logo.name}
         </span>
         {logo.tag && logo.tag !== 'soon' && (
-          <span className="rounded-full bg-paper-deep px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink/65">
+          <span
+            className={cn(
+              'rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
+              TAG_COLOURS[logo.tag],
+            )}
+          >
             {tags[logo.tag]}
           </span>
         )}
@@ -58,6 +65,15 @@ function integrationItem(logo: (typeof INTEGRATION_LOGOS)[number]) {
     ),
   };
 }
+
+/** Each tag coloured by what it means: chat green, where it runs blue, what it does for you orange. */
+const TAG_COLOURS = {
+  connector: 'bg-green-soft text-ink',
+  mcpServer: 'bg-blue-soft text-ink',
+  remote: 'bg-blue-soft text-ink',
+  extension: 'bg-orange-soft text-danger-ink',
+  forms: 'bg-orange-soft text-danger-ink',
+} as const;
 
 /** The label that starts each group in the integrations strip: available now, or coming soon. */
 function GroupLabel({ soon = false, children }: { soon?: boolean; children: string }) {
@@ -77,19 +93,16 @@ function GroupLabel({ soon = false, children }: { soon?: boolean; children: stri
 /** Under the matches demo: companies whose roles people apply to, logo and name in brand colour. */
 export function CompaniesStrip() {
   return (
-    <section
-      aria-label={copy.landing.companies.label}
-      className="bg-paper-deep px-[21px] py-3 sm:px-6"
-    >
+    <section aria-label={copy.landing.companies.label} className="bg-ink px-[21px] py-3 sm:px-6">
       <LogoMarquee
         label={copy.landing.companies.label}
-        className="[--marquee-duration:30s]"
+        className="border-white/10 bg-ink-soft [--marquee-duration:30s]"
         items={COMPANY_LOGOS.map((logo) => ({
           key: logo.name,
           content: (
             <span className="flex items-center gap-2.5">
-              <LogoMark logo={logo} className="size-[26px]" />
-              <span className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap text-ink">
+              <LogoMark logo={logo} onDark className="size-[26px]" />
+              <span className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap text-paper">
                 {logo.name}
               </span>
             </span>

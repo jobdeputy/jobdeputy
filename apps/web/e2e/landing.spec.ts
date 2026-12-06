@@ -183,6 +183,24 @@ test.describe('with reduced motion', () => {
     await expect(page.locator('svg.hero-film .p-body')).toHaveCSS('animation-name', 'none');
   });
 
+  test('the sections under the hero show finished, fit, and pass axe', async ({ page }) => {
+    await openHome(page);
+    // Still and finished under reduced motion: the intro's calm end, the shortlist, every step.
+    for (const name of [
+      'Hand it to your deputy.',
+      'Applied today. Shortlisted tomorrow.',
+      'From search to interview, handled.',
+    ]) {
+      await page.getByRole('heading', { level: 2, name }).scrollIntoViewIfNeeded();
+    }
+    await expect(page.getByText('You’re ready for the interview.')).toBeVisible();
+    await expect(
+      page.getByRole('heading', { level: 3, name: 'Shortlisted? Get ready.' }),
+    ).toBeVisible();
+    await expectNoHorizontalScroll(page);
+    await expectNoAccessibilityViolations(page);
+  });
+
   test('the drawer appears without sliding', async ({ page }) => {
     await openHome(page);
     await visibleButton(page, 'Sign in').click();

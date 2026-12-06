@@ -3,7 +3,16 @@ import { cn } from '@/lib/utils.ts';
 import type { BrandLogo } from './brand-logos.ts';
 
 /** A brand's logo on a 24×24 box, in its own colour; decorative (its name is beside it). */
-export function LogoMark({ logo, className }: { logo: BrandLogo; className?: string }) {
+export function LogoMark({
+  logo,
+  className,
+  onDark = false,
+}: {
+  logo: BrandLogo;
+  className?: string;
+  /** On a dark band: a logo whose brand colour is near-black is drawn in paper instead. */
+  onDark?: boolean;
+}) {
   return (
     <svg
       viewBox="0 0 24 24"
@@ -11,9 +20,18 @@ export function LogoMark({ logo, className }: { logo: BrandLogo; className?: str
       focusable="false"
       className={cn('size-6 shrink-0', className)}
     >
-      <path fill={logo.color} d={logo.path} />
+      <path
+        fill={onDark && nearBlack(logo.color) ? 'var(--color-paper)' : logo.color}
+        d={logo.path}
+      />
     </svg>
   );
+}
+
+/** Whether a brand colour (#rrggbb) is too dark to see on the ink band. */
+function nearBlack(color: string): boolean {
+  const [r, g, b] = [1, 3, 5].map((at) => Number.parseInt(color.slice(at, at + 2), 16));
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0) < 60;
 }
 
 /**

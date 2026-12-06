@@ -5,6 +5,8 @@
 @import "./story-stage.css";
 @import "./hero-film.css";
 @import "./chat-demo.css";
+@import "./intro.css";
+@import "./journey.css";
 
 @layer base {
   :root {
