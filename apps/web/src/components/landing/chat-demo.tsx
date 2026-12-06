@@ -16,6 +16,17 @@ const OK_AT = RESULT_AT + 1300;
 const SCREEN_MS = OK_AT + 3500;
 /** How long a finished screen takes to fly off the page while the next one rises. */
 const SWAP_MS = 900;
+/**
+ * How each change of screen plays, in turn: [the old screen's motion, the new one's]. Some fly the
+ * old screen off the page; others lay the new one over it while the old sinks back.
+ */
+const SWAPS: readonly (readonly [leave: string, enter: string])[] = [
+  ['chat-leave', 'chat-enter'], // flies off to the left; the next rises
+  ['chat-sink', 'chat-cover'], // the next slides in over it from the right
+  ['chat-flip-out', 'chat-flip-in'], // turns away like a card; the next turns in
+  ['chat-sink', 'chat-drop'], // the next drops onto it from above
+  ['chat-toss', 'chat-zoom'], // tossed off to the right; the next grows into place
+];
 const TICK_MS = 50;
 
 /**
@@ -106,6 +117,7 @@ export function ChatDemo() {
   const active = still ? 0 : round % count;
   /** The screen before, still flying off the page for a moment after this one starts. */
   const leaving = !still && round > 0 && t < SWAP_MS ? (active - 1 + count) % count : undefined;
+  const [leave, enter] = SWAPS[(round - 1 + SWAPS.length) % SWAPS.length] ?? ['', ''];
 
   return (
     <div ref={ref} className="mx-auto mb-6 w-full max-w-[600px]">
@@ -113,13 +125,13 @@ export function ChatDemo() {
       {/* The screens share one spot; the stage is as tall as the screen in it. */}
       <div aria-hidden="true" className="grid">
         {leaving !== undefined && (
-          <ChatScreen key={`out-${round}`} index={leaving} t={SCREEN_MS} motion="chat-leave" />
+          <ChatScreen key={`out-${round}`} index={leaving} t={SCREEN_MS} motion={leave} />
         )}
         <ChatScreen
           key={`in-${round}`}
           index={active}
           t={t}
-          motion={!still && round > 0 ? 'chat-enter' : undefined}
+          motion={!still && round > 0 ? enter : undefined}
         />
       </div>
     </div>
