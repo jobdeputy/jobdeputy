@@ -35,7 +35,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
     <section
       ref={section}
       aria-labelledby="hero-title"
-      className="relative isolate flex flex-col items-center justify-start gap-3 overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
+      className="relative isolate flex flex-col items-center justify-center gap-3 lg:justify-start overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
     >
       {/* Night (the film's last chapter): the whole hero turns ink, over the colour fields. */}
       <div
