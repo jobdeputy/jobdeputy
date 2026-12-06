@@ -353,7 +353,10 @@ export const en = {
         ],
       },
     },
-    companies: { label: 'Companies whose roles you can apply to' },
+    companies: {
+      title: 'Get hired by top companies',
+      label: 'Companies whose roles you can apply to',
+    },
     journey: {
       eyebrow: 'How your deputy works',
       title: 'From search to interview, handled.',

@@ -99,19 +99,26 @@ function GroupLabel({ soon = false, children }: { soon?: boolean; children: stri
   );
 }
 
-/** Under the matches demo: companies whose roles people apply to, logo and name in brand colour. */
+/** Under the intro: companies whose roles people apply to, sized like the AI apps strip. */
 export function CompaniesStrip() {
+  const { companies } = copy.landing;
   return (
-    <section aria-label={copy.landing.companies.label} className="bg-ink px-[21px] py-3 sm:px-6">
+    <section aria-labelledby="companies-title" className="bg-paper px-[21px] py-6 sm:px-6">
+      <p
+        id="companies-title"
+        className="mb-3 text-center text-xs font-bold tracking-[0.08em] text-ink uppercase sm:text-[0.8125rem]"
+      >
+        {companies.title}
+      </p>
       <LogoMarquee
-        label={copy.landing.companies.label}
-        className="border-white/10 bg-ink-soft [--marquee-duration:30s]"
+        label={companies.label}
+        className="max-w-[1100px] bg-white py-2.5 [--marquee-duration:30s]"
         items={COMPANY_LOGOS.map((logo) => ({
           key: logo.name,
           content: (
-            <span className="flex items-center gap-2.5">
-              <LogoMark logo={logo} onDark className="size-[26px]" />
-              <span className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap text-paper">
+            <span className="flex items-center gap-2">
+              <LogoMark logo={logo} className="size-[18px]" />
+              <span className="text-[0.9375rem] font-semibold tracking-[-0.015em] whitespace-nowrap">
                 {logo.name}
               </span>
             </span>
