@@ -125,7 +125,7 @@ export function CompaniesStrip() {
                 </span>
               </span>
               {companies.roles[logo.name] && (
-                <span className="rounded-full bg-green-soft px-2.5 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-ink">
+                <span className="rounded-full bg-blue-soft px-2.5 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap text-ink">
                   {companies.roles[logo.name]}
                 </span>
               )}
