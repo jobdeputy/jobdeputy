@@ -87,7 +87,7 @@ export function Cloud() {
         {cloud.countries.map((country) => (
           <li
             key={country.name}
-            className="flex min-w-0 items-center gap-4 rounded-[20px] bg-ink-soft px-6 py-5"
+            className="flex min-w-0 flex-wrap items-center gap-4 rounded-[20px] bg-ink-soft px-6 py-5"
           >
             <span
               aria-hidden="true"

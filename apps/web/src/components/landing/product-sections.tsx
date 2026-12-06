@@ -52,10 +52,9 @@ export function MatchesDemo() {
           </p>
         </div>
         {/* Scrolls sideways on phones: focusable and named, so a keyboard can scroll it too. */}
-        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region needs keyboard access (WCAG 2.1.1). */}
-        <div
-          role="region"
+        <section
           aria-labelledby="matches-demo-title"
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region needs keyboard access (WCAG 2.1.1).
           tabIndex={0}
           className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
         >
@@ -89,7 +88,7 @@ export function MatchesDemo() {
               ))}
             </tbody>
           </table>
-        </div>
+        </section>
       </div>
     </section>
   );
