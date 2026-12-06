@@ -216,15 +216,15 @@ describe('Cognito (T05)', () => {
       CallbackURLs: [`${LOCAL_WEB_ORIGIN}${WEB_SIGN_IN_CALLBACK_PATH}`],
       LogoutURLs: [`${LOCAL_WEB_ORIGIN}/`],
     });
-    // #305: prod's site, app.jobdeputy.com, and only it: never localhost.
+    // #305, decision 0032: prod's site, jobdeputy.com, and only it: never localhost.
     const prod = Template.fromStack(
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
     prod.hasResourceProperties('AWS::Cognito::UserPoolClient', {
       ClientName: 'web',
       AllowedOAuthFlowsUserPoolClient: true,
-      CallbackURLs: [`https://app.jobdeputy.com${WEB_SIGN_IN_CALLBACK_PATH}`],
-      LogoutURLs: ['https://app.jobdeputy.com/'],
+      CallbackURLs: [`https://jobdeputy.com${WEB_SIGN_IN_CALLBACK_PATH}`],
+      LogoutURLs: ['https://jobdeputy.com/'],
     });
     // Only the native MCP apps' clients return to this computer (#243, #246: RFC 8252 loopback);
     // never the web client, nor anything else in the template (CORS origins, logout URLs).

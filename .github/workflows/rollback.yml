@@ -39,7 +39,7 @@ jobs:
       # Prod's US cell and the web stacks only (decision 0017); dev deploys everything it has.
       STACKS: ${{ inputs.stage == 'prod' && 'jobdeputy-prod-iad* jobdeputy-prod-web*' || '--all' }}
       SITE_URL: >-
-        ${{ inputs.stage == 'prod' && (vars.JD_PROD_SITE_URL || 'https://app.jobdeputy.com')
+        ${{ inputs.stage == 'prod' && (vars.JD_PROD_SITE_URL || 'https://jobdeputy.com')
         || 'https://dev.jobdeputy.com' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

@@ -15,7 +15,12 @@ import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
+import { Intro } from '@/components/landing/intro.tsx';
+import { Journey } from '@/components/landing/journey.tsx';
+import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
+import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
+import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { PrivacyPage } from '@/components/public/privacy-page.tsx';
@@ -383,14 +388,30 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           minmax(0,1fr) columns keep wide content from widening the page. */}
       <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr]">
         <SiteHeader auth={auth} />
-        <main ref={main} tabIndex={-1} className="grid grid-cols-[minmax(0,1fr)] outline-none">
+        {/* The hero's row is at least the screen under the header, so it still fills the first
+            screen; the sections follow in a wrapper of their own (the hero stays main's only
+            section). */}
+        <main
+          ref={main}
+          tabIndex={-1}
+          className="grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(calc(100dvh-var(--header-offset,var(--header-height))-0.75rem),auto)_auto] outline-none"
+        >
           <Hero auth={auth} />
+          <div className="grid grid-cols-[minmax(0,1fr)]">
+            <IntegrationsStrip />
+            <Intro />
+            <CompaniesStrip />
+            <MatchesDemo />
+            <Journey />
+            <Faq />
+            <ClosingCta auth={auth} />
+          </div>
         </main>
       </div>
       {/* #304: under the first screen, so the hero still fills it. Outside the wrapper on
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
-      <SiteFooter newTab />
+      <SiteFooter newTab sections />
       <AuthDrawer
         mode={authMode}
         open={authOpen}

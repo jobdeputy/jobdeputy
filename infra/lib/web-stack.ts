@@ -11,6 +11,10 @@ import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatem
 import {
   AllowedMethods,
   Distribution,
+  Function as EdgeFunction,
+  FunctionCode,
+  FunctionEventType,
+  FunctionRuntime,
   HeadersFrameOption,
   HeadersReferrerPolicy,
   HttpVersion,
@@ -35,6 +39,13 @@ export interface WebStackProps extends StackProps {
   /** The site's address; also the zone's name (the site sits at the zone apex). */
   readonly domain: string;
   readonly zone: IHostedZone;
+  /** The id prefix of the site's own records (default `Site`: `SiteA`, `SiteAaaa`). */
+  readonly recordId?: string;
+  /**
+   * Decision 0032: addresses that answer with a 301 to `domain`, on the same distribution and
+   * certificate. A domain that is its zone's name sits at the zone apex.
+   */
+  readonly redirects?: readonly WebRedirectTarget[];
   /**
    * The built web app to upload. Left out in unit tests, which check the
    * infrastructure only; bin/app.ts always passes it (and fails if it is missing).
@@ -47,6 +58,44 @@ export interface WebStackProps extends StackProps {
    * out, the site has no sign-in.
    */
   readonly signIn?: CellStack;
+}
+
+export interface WebRedirectTarget {
+  readonly domain: string;
+  readonly zone: IHostedZone;
+  /** The id prefix of its records; default from its first label (`www` gives `WwwA`). */
+  readonly recordId?: string;
+}
+
+/**
+ * Decision 0032: a CloudFront Function (viewer request) that sends any other host to `domain`
+ * with a 301, keeping the path and query. The site's own host passes through untouched.
+ */
+export function redirectFunctionCode(domain: string): string {
+  return `function handler(event) {
+  var request = event.request;
+  var host = request.headers.host ? request.headers.host.value : '';
+  if (host === ${JSON.stringify(domain)}) return request;
+  var parts = [];
+  var query = request.querystring;
+  for (var key in query) {
+    var item = query[key];
+    if (item.multiValue) {
+      for (var i = 0; i < item.multiValue.length; i++) parts.push(key + '=' + item.multiValue[i].value);
+    } else {
+      parts.push(item.value === '' ? key : key + '=' + item.value);
+    }
+  }
+  return {
+    statusCode: 301,
+    statusDescription: 'Moved Permanently',
+    headers: {
+      location: { value: ${JSON.stringify(`https://${domain}`)} + request.uri + (parts.length ? '?' + parts.join('&') : '') },
+      'cache-control': { value: 'max-age=3600' }
+    }
+  };
+}
+`;
 }
 
 /** Cognito's sign-in endpoint in a Region. */
@@ -116,10 +165,29 @@ export class WebStack extends Stack {
     const siteBucket = this.bucket as unknown as IBucket;
 
     // CloudFront certificates must be in us-east-1 (decision 0004).
+    const redirects = props.redirects ?? [];
     const certificate = new Certificate(this, 'Certificate', {
       domainName: props.domain,
-      validation: CertificateValidation.fromDns(props.zone),
+      ...(redirects.length > 0
+        ? {
+            subjectAlternativeNames: redirects.map((r) => r.domain),
+            validation: CertificateValidation.fromDnsMultiZone(
+              Object.fromEntries([
+                [props.domain, props.zone],
+                ...redirects.map((r) => [r.domain, r.zone] as const),
+              ]),
+            ),
+          }
+        : { validation: CertificateValidation.fromDns(props.zone) }),
     });
+    const redirectFunction =
+      redirects.length > 0
+        ? new EdgeFunction(this, 'Redirect', {
+            comment: `301 to ${props.domain} (decision 0032)`,
+            runtime: FunctionRuntime.JS_2_0,
+            code: FunctionCode.fromInline(redirectFunctionCode(props.domain)),
+          })
+        : undefined;
 
     const headers = new ResponseHeadersPolicy(this, 'SecurityHeaders', {
       securityHeadersBehavior: {
@@ -162,7 +230,7 @@ export class WebStack extends Stack {
 
     this.distribution = new Distribution(this, 'Cdn', {
       comment: `JobDeputy web app (${props.domain})`,
-      domainNames: [props.domain],
+      domainNames: [props.domain, ...redirects.map((r) => r.domain)],
       certificate,
       defaultRootObject: 'index.html',
       defaultBehavior: {
@@ -171,6 +239,13 @@ export class WebStack extends Stack {
         allowedMethods: AllowedMethods.ALLOW_GET_HEAD,
         responseHeadersPolicy: headers,
         compress: true,
+        ...(redirectFunction
+          ? {
+              functionAssociations: [
+                { function: redirectFunction, eventType: FunctionEventType.VIEWER_REQUEST },
+              ],
+            }
+          : {}),
       },
       // A single-page app: an unknown path is a client-side route, so serve index.html.
       // The bucket is private, so a missing object answers 403, not 404.
@@ -187,8 +262,21 @@ export class WebStack extends Stack {
     });
 
     const target = RecordTarget.fromAlias(new CloudFrontTarget(this.distribution));
-    new ARecord(this, 'SiteA', { zone: props.zone, target });
-    new AaaaRecord(this, 'SiteAaaa', { zone: props.zone, target });
+    const site = props.recordId ?? 'Site';
+    new ARecord(this, `${site}A`, { zone: props.zone, target });
+    new AaaaRecord(this, `${site}Aaaa`, { zone: props.zone, target });
+    for (const r of redirects) {
+      const label = r.domain.split('.')[0] ?? 'Redirect';
+      const id = r.recordId ?? label.charAt(0).toUpperCase() + label.slice(1);
+      // At its zone's apex when the zone is its own, else a name in the site's zone.
+      const recordName = r.zone === props.zone ? r.domain : undefined;
+      new ARecord(this, `${id}A`, { zone: r.zone, target, ...(recordName ? { recordName } : {}) });
+      new AaaaRecord(this, `${id}Aaaa`, {
+        zone: r.zone,
+        target,
+        ...(recordName ? { recordName } : {}),
+      });
+    }
 
     if (props.contentDir) {
       new BucketDeployment(this, 'Content', {

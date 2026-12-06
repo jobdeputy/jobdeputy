@@ -1,6 +1,6 @@
 # Runbook: prod's account and first deploy (#305)
 
-How `jobdeputy-prod-iad` is created and first deployed, serving the web app at **app.jobdeputy.com**. Prod has one account, in `us-east-1`, for every country ([0017](../decisions/0017-one-prod-region-for-all-countries.md)). It ships through the release path ([0030](../decisions/0030-release-path-dev-soak-prod.md), [flows/release.md](../flows/release.md)).
+How `jobdeputy-prod-iad` is created and first deployed, serving the web app at **jobdeputy.com** (app.jobdeputy.com, its first address, and www redirect to it: [0032](../decisions/0032-jobdeputy-com-is-prods-zone.md)). Prod has one account, in `us-east-1`, for every country ([0017](../decisions/0017-one-prod-region-for-all-countries.md)). It ships through the release path ([0030](../decisions/0030-release-path-dev-soak-prod.md), [flows/release.md](../flows/release.md)).
 
 **Only the maintainer runs these steps.** They need the management account, the new account's admin and a repository admin's `gh`. Agents never run them. Run them in this order, from the repository root, on an up-to-date `main`. Steps 1 and 2 use the `jobdeputy-mgmt` profile by default.
 
@@ -78,7 +78,7 @@ On the Mac, the script prints the profile to add. It uses the same base key as `
 gh variable set JD_PROD_SIGN_IN_DOMAIN -R jobdeputy/jobdeputy --body off
 ```
 
-Cognito refuses managed login's own address (`auth.app.jobdeputy.com`) until `app.jobdeputy.com` resolves, which needs prod's first deploy ([0021](../decisions/0021-one-sign-in-through-managed-login.md)). Deploy dev passes the variable to prod's synth. Set it **before step 7**, which switches prod on.
+Cognito refuses managed login's own address (`auth.jobdeputy.com`) until `jobdeputy.com` resolves, which needs the release that serves it (step 6b) ([0021](../decisions/0021-one-sign-in-through-managed-login.md)). Deploy dev passes the variable to prod's synth. Set it **before step 7**, which switches prod on.
 
 ## 6. The web address (prod account and management account)
 
@@ -86,7 +86,21 @@ Cognito refuses managed login's own address (`auth.app.jobdeputy.com`) until `ap
 infra/bootstrap/07-stage-web.sh prod
 ```
 
-This deploys the `app.jobdeputy.com` zone (`jobdeputy-prod-web-dns`) into the prod account and delegates it from `jobdeputy.com` (`05-delegate-web-zone.sh`). It must come before the first deploy: the site's certificate validates only once the delegation exists.
+This deploys the `app.jobdeputy.com` zone (`jobdeputy-prod-web-dns`) into the prod account and delegates it from `jobdeputy.com` (`05-delegate-web-zone.sh`). It must come before the first deploy: the site's certificate validates only once the delegation exists. (Done 2026-12-05. Since decision 0032 the site is jobdeputy.com and app.jobdeputy.com redirects to it; `07` now refuses `prod`, whose site zone moves instead: step 6b.)
+
+## 6b. Move the jobdeputy.com zone into prod (management account and prod account)
+
+Decision [0032](../decisions/0032-jobdeputy-com-is-prods-zone.md): the site is jobdeputy.com, so its zone moves into the prod account.
+
+```sh
+infra/bootstrap/10-move-apex-zone.sh            # the new zone, the records copied and checked
+MOVE=1 infra/bootstrap/10-move-apex-zone.sh     # then point the domain's registration at it
+BRIDGE=1 infra/bootstrap/10-move-apex-zone.sh   # and the site's records in the old zone too
+dig +short NS jobdeputy.com @a.gtld-servers.net # the new name servers: the switch is out
+dig +short NS jobdeputy.com @8.8.8.8            # and resolvers follow (minutes to 2 days)
+```
+
+Mail keeps working throughout: both zones hold the same records. **Run the bridge before the release that serves jobdeputy.com.** A resolver that still holds the old name servers (up to 2 days) asks the old zone, which otherwise has no record for the site. The first such release, on 2026-12-05, failed its checks from GitHub's runners for exactly that reason and rolled back to app.jobdeputy.com. Check it once: send to support@ and see it arrive. **Approve the release that serves jobdeputy.com only after both `dig`s show the new name servers.** Its certificate checks names in the new zone. Two days later, delete the old zone in the management account (Route 53 → `jobdeputy.com`: delete its records except NS and SOA, then the zone).
 
 ## 7. Connect prod to GitHub Actions (prod account and GitHub)
 
@@ -114,7 +128,7 @@ Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0`
 
 **Done when:**
 
-- `https://app.jobdeputy.com` serves the app;
+- `https://jobdeputy.com` serves the app, and `https://app.jobdeputy.com` redirects to it (after step 6b's release);
 - the smoke checks pass;
 - the monitor step says it signed in;
 - the run kept a `released-prod` artifact.
@@ -126,9 +140,9 @@ gh variable delete JD_PROD_SIGN_IN_DOMAIN -R jobdeputy/jobdeputy
 gh variable delete JD_SOAK_MINUTES -R jobdeputy/jobdeputy   # if you set it in step 7
 ```
 
-Then run **Deploy dev** again and approve its release. Prod's sign-in page moves to `auth.app.jobdeputy.com`, shared by the web app and the extension.
+Then run **Deploy dev** again and approve its release. Prod's sign-in page moves to `auth.jobdeputy.com`, shared by the web app and the extension.
 
-Check it yourself: put your address on the invite list first (step 10: prod refuses every sign-up until then), then open app.jobdeputy.com, sign up with that address, and sign in. That is one Cognito monthly user, inside the free tier.
+Check it yourself: put your address on the invite list first (step 10: prod refuses every sign-up until then), then open jobdeputy.com, sign up with that address, and sign in. That is one Cognito monthly user, inside the free tier.
 
 ## 10. Invite list: prod is a closed private beta (#321)
 
@@ -136,7 +150,7 @@ Prod's sign-up is invite-only until the maintainer opens it. With no list, **no 
 
 ```sh
 scripts/sign-up-invites.sh jobdeputy-prod-iad --profile jobdeputy-prod-iad   # your address
-# sign up at app.jobdeputy.com, then:
+# sign up at jobdeputy.com, then:
 scripts/make-admin.sh jobdeputy-prod-iad you@example.com --profile jobdeputy-prod-iad
 APP_PROFILES="jobdeputy-prod-iad" infra/bootstrap/09-invite-sender.sh        # invites by email (#324)
 ```
@@ -147,13 +161,13 @@ Sign out and in again: the **Admin** page lists the invites and sends new ones f
 
 | Step | Who | Where |
 |---|---|---|
-| 1 to 4 (with `08`), 6 | maintainer | management account, then the new prod account (AWS profiles) |
+| 1 to 4 (with `08`), 6, 6b | maintainer | management account, then the new prod account (AWS profiles) |
 | 5, 7 to 10 | maintainer | GitHub (repository admin) and the prod account |
 | Code: the prod address, the account script, the deploy roles' rights (#305), the release path (#169) | agents | pull requests |
 
 ## Later (not #305)
 
-- **Google sign-in in prod:** the Google OAuth client for `auth.app.jobdeputy.com`, then `scripts/google-sign-in.sh` for `jobdeputy-prod-iad`, then `googleSignIn: true` in `WEB_SITES.prod` ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)).
+- **Google sign-in in prod:** the Google OAuth client for `auth.jobdeputy.com`, then `scripts/google-sign-in.sh` for `jobdeputy-prod-iad`, then `googleSignIn: true` in `WEB_SITES.prod` ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)).
 - **Assistants on prod:** every platform connects to prod (#306), then the directory listings (#244, #307).
 - **Prod's budget**, before real users (step 2).
 - **The MCP function's reserved concurrency**, once the quota is raised (#168).

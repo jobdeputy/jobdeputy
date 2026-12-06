@@ -14,7 +14,18 @@ export async function expectNoAccessibilityViolations(page: Page) {
   const results = await new AxeBuilder({ page })
     .withTags(['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'])
     .analyze();
-  expect(results.violations.map((v) => `${v.id}: ${v.help}`)).toEqual([]);
+  // Each violation with the elements it found and axe's reason (colours and ratio for contrast),
+  // so a CI log says what to fix without reproducing it.
+  expect(
+    results.violations.map((v) => `${v.id}: ${v.help}`),
+    results.violations
+      .flatMap((v) =>
+        v.nodes.map(
+          (n) => `${v.id} ${n.target.join(' ')}: ${n.any[0]?.message ?? n.failureSummary}`,
+        ),
+      )
+      .join('\n'),
+  ).toEqual([]);
 }
 
 /**

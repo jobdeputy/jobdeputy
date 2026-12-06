@@ -12,12 +12,436 @@ export const en = {
     tagline: 'Your job search partner',
   },
   landing: {
-    eyebrow: 'Agentic job applications',
     /** The page title, in the two lines it breaks into. */
     titleLines: ['You set it up.', 'Your deputy applies.'],
-    body: 'AI already helps you at your job. Now let it find your next job.',
+    body: 'AI already helps you at your job. Now let it find your dream job.',
     getStarted: 'Get started free',
     signIn: 'Sign in',
+    /**
+     * The hero's film (hero-film.tsx): four chapters, each with its button name, what the deputy
+     * says, and his status; then the words drawn inside it (decorative: the label says it all).
+     */
+    film: {
+      label:
+        'The JobDeputy panda sorts jobs, tailors a résumé, applies once you approve, and keeps searching while you sleep.',
+      chaptersLabel: 'How your deputy works',
+      chapters: [
+        { name: 'Finds jobs', speech: 'Only the ones that fit.', status: 'Finding jobs' },
+        { name: 'Tailors résumé', speech: 'Cut to fit the job.', status: 'Tailoring' },
+        { name: 'Quick apply', speech: 'You approve. I send it.', status: 'Applying' },
+        { name: 'Works 24/7', speech: 'Working while you sleep.', status: 'On duty 24/7' },
+        {
+          name: 'Good morning',
+          speech: 'Morning! Your matches are ready.',
+          status: 'Ready for you',
+        },
+      ],
+      finds: {
+        cards: [
+          { title: 'Backend Eng.', where: 'Hybrid · NY' },
+          { title: 'Sales Lead', where: 'Remote' },
+          { title: 'Platform Eng.', where: 'Remote, US' },
+          { title: 'Data Engineer', where: 'Remote' },
+        ],
+        fits: 'FITS ✓',
+        skip: 'SKIP ✕',
+        trayLabel: 'KEPT FOR YOU',
+        tray: 'Top 3 roles',
+      },
+      tailors: {
+        resume: 'Résumé',
+        keywords: ['+ Go, gRPC', '+ Postgres', '+ Led 6 engineers'],
+        match: 'ATS MATCH',
+      },
+      applies: {
+        site: 'JOB SITE',
+        application: 'Application',
+        approve: 'Approve & send',
+        approved: '✓ You approved',
+      },
+      keepsGoing: {
+        label: 'GOOD MORNING ☀',
+        matches: '5 new matches',
+        jobs: ['Frontend Eng.', 'ML Engineer', 'DevOps Lead'],
+        fit: '{percent}% fit',
+      },
+    },
+    /** The header's links to the page's sections (from laptops up). */
+    nav: {
+      label: 'Sections',
+      features: 'Features',
+      integrations: 'Integrations',
+    },
+    /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
+    integrations: {
+      eyebrow: 'Use it from your AI',
+      title: 'Your deputy works inside the tools you already use.',
+      body: 'Ask your AI. Your deputy does the work, and checks with you first.',
+      label: 'Apps that work with JobDeputy',
+      now: 'Available now',
+      tags: {
+        connector: 'Chat',
+        mcpServer: 'Terminal',
+        soon: 'Coming soon',
+        remote: 'Any AI app',
+        extension: 'Fills forms',
+        forms: 'Applies for you',
+      },
+      /** A made-up chat (chat-demo.tsx): someone asks their AI, JobDeputy does the work. */
+      demo: {
+        tool: 'Using JobDeputy',
+        note: 'Nothing is sent until you approve.',
+        /** One conversation per screen, in the order of ASSISTANT_THEMES (brand-logos.ts). */
+        chats: [
+          {
+            ask: 'Find me backend jobs in London and tailor my résumé.',
+            steps: [
+              'Searching 3 job sites',
+              'Found 12 roles, kept the best 3',
+              'Tailored your résumé · 87% match',
+            ],
+            reply: 'Done. 3 roles are ready for your review.',
+          },
+          {
+            ask: 'Which of my saved jobs fit me best this week?',
+            steps: [
+              'Reading your 24 saved jobs',
+              'Scored each one against your profile',
+              'Top pick: Platform Engineer · 92% fit',
+            ],
+            reply: 'Your top 3 are pinned in Matches.',
+          },
+          {
+            ask: 'Write a cover letter for the data engineer role.',
+            steps: [
+              'Read the job description',
+              'Matched 6 of your achievements',
+              'Drafted a one-page letter',
+            ],
+            reply: 'Your letter is ready to edit.',
+          },
+          {
+            ask: 'Which of my applications need a follow-up?',
+            steps: [
+              'Checked your 9 applications',
+              '2 have had no reply in 10 days',
+              'Drafted 2 short follow-ups',
+            ],
+            reply: 'Both follow-ups are ready for you to send.',
+          },
+          {
+            ask: 'Fill in this application for me.',
+            steps: [
+              'Opened the application form',
+              'Filled 18 of 20 fields from your profile',
+              'Left 2 questions for you to answer',
+            ],
+            reply: 'Check it, then click Submit yourself.',
+          },
+          {
+            ask: 'jobdeputy crawl https://careers.example.com',
+            steps: [
+              'Crawl queued · job 7f3a',
+              'Read 48 jobs, 5 fit your profile',
+              'Saved 5 roles to Matches',
+            ],
+            reply: '✓ Done in 41s',
+          },
+        ],
+        summary:
+          'Example: you ask your AI to find backend jobs in London; JobDeputy searches, keeps the best 3 and tailors your résumé, then waits for your approval.',
+      },
+    },
+    /** "From chaos to handled" (intro.tsx): the mess of job hunting, then the deputy handling it. */
+    intro: {
+      title: 'Job hunting is a second job.',
+      titleCalm: 'Hand it to your deputy.',
+      summary:
+        'Without help, job hunting means dozens of tabs, résumé versions and forms. JobDeputy reads the pages, keeps the 3 roles that fit, tailors your résumé and fills the form, then waits for your approval.',
+      tabsOpen: 'Tabs open:',
+      tabCounts: ['23', '31', '47'],
+      clock: ['23:58', '00:00', '00:12'],
+      /** Job searches open in browser tabs (the browser each is in is set in intro.tsx). */
+      tabs: [
+        { title: 'LinkedIn Jobs · Backend developer', url: 'linkedin.com/jobs/search' },
+        { title: 'Naukri · Software developer jobs', url: 'naukri.com/developer-jobs' },
+        { title: 'backend jobs near me - Google', url: 'google.com/search?q=jobs' },
+        { title: 'LinkedIn · Easy Apply', url: 'linkedin.com/jobs/view' },
+        { title: 'Naukri · Apply to job', url: 'naukri.com/job-listings' },
+        { title: 'remote jobs - Google Search', url: 'google.com/search?q=remote' },
+        { title: 'LinkedIn · Saved jobs', url: 'linkedin.com/my-items' },
+      ],
+      form: {
+        fields: ['Email', 'Work history'],
+        required: 'Required',
+        fixed: 'Filled from your answers',
+      },
+      files: ['resume_v3_FINAL.pdf', 'resume_v4_final_REAL.pdf', 'resume_new_edit.docx'],
+      notes: ['follow up Tue?', 'which version did I send?'],
+      /** The rest of the clutter (desktop): inbox, calendar, spreadsheet, sign-up wall, and more. */
+      extra: {
+        mail: {
+          label: 'Inbox',
+          unread: '12',
+          subjects: ['Re: Your application', 'Complete your profile', 'New jobs for you (25)'],
+        },
+        calendar: { day: 'Thu', date: '14', title: 'Interview at 3?' },
+        sheet: 'job_tracker.xlsx',
+        login: { title: 'Create an account to apply', button: 'Sign up' },
+        expired: 'Session expired. Start again.',
+        letter: 'cover_letter_v2.docx',
+      },
+      status: 'On it',
+      statusDone: 'Done',
+      handled: {
+        tabs: '48 openings read → 3 that fit',
+        resume: 'Résumé · tailored · 87% match',
+        tracker: ['Applied', 'Shortlisted', 'Follow-up Tue'],
+      },
+      feedTimes: ['00:01', '00:03', '00:05', '00:06'],
+      feed: [
+        'Read 48 careers pages',
+        'Kept 3 roles that fit',
+        'Tailored your résumé · 87% match',
+        'Filled the form · waiting for your OK',
+      ],
+      ready: 'You’re ready for the interview.',
+    },
+    /** A still picture of the Matches page (product-sections.tsx); the jobs are made up. */
+    matches: {
+      title: 'Applied today. Shortlisted tomorrow.',
+      line: 'Your deputy applies, tracks every reply, and lines up the companies that want you.',
+      summary:
+        'The app in turn: your applications, how well each job fits you, the replies in your Gmail, then the top companies that shortlisted you.',
+      tabs: ['Applications', 'Job fit', 'Email', 'Shortlisted'],
+      applications: {
+        title: 'Applications',
+        line: 'Every role your deputy applied to, with your OK.',
+        rows: [
+          {
+            title: 'Software Engineer, Backend',
+            company: 'Google',
+            when: 'Applied today',
+            status: 'Sent',
+          },
+          {
+            title: 'Senior Software Engineer',
+            company: 'Microsoft',
+            when: 'Applied Mon',
+            status: 'Viewed',
+          },
+          {
+            title: 'Production Engineer',
+            company: 'Meta',
+            when: 'Applied last week',
+            status: 'In review',
+          },
+        ],
+      },
+      fit: {
+        title: 'Job fit',
+        line: 'The 3 roles that fit you best at each company.',
+        rows: [
+          {
+            title: 'Software Engineer, Backend',
+            company: 'Google',
+            where: 'London · Hybrid',
+            fit: 'Strong fit',
+            match: '91%',
+          },
+          {
+            title: 'SDE II, Payments',
+            company: 'Amazon',
+            where: 'Remote',
+            fit: 'Good fit',
+            match: '84%',
+          },
+          {
+            title: 'iOS Engineer',
+            company: 'Apple',
+            where: 'Cupertino · On-site',
+            fit: 'Stretch',
+            match: '72%',
+          },
+        ],
+      },
+      email: {
+        search: 'Search mail',
+        folders: ['Inbox', 'Starred', 'Sent', 'Drafts'],
+        unread: '5',
+        rows: [
+          {
+            from: 'Apple Recruiting',
+            subject: 'Interview invitation',
+            snippet: 'We’d love to schedule a call this week…',
+            time: '9:41 AM',
+          },
+          {
+            from: 'Meta Careers',
+            subject: 'Next steps for Production Engineer',
+            snippet: 'Thanks for applying. Our team would like…',
+            time: '8:15 AM',
+          },
+          {
+            from: 'Amazon Jobs',
+            subject: 'Your application is moving forward',
+            snippet: 'Good news! The hiring team has reviewed…',
+            time: 'Yesterday',
+          },
+          {
+            from: 'Google Careers',
+            subject: 'Phone screen: pick a time',
+            snippet: 'Please choose a slot that works for you…',
+            time: 'Yesterday',
+          },
+          {
+            from: 'Microsoft Talent',
+            subject: 'You’ve been shortlisted',
+            snippet: 'Congratulations, you’re on our shortlist…',
+            time: 'Mon',
+          },
+        ],
+      },
+      shortlisted: {
+        title: 'Shortlisted at top companies',
+        line: '5 companies want to talk to you.',
+        rows: [
+          { company: 'Apple', role: 'iOS Engineer', next: 'Interview Thu' },
+          { company: 'Meta', role: 'Production Engineer', next: 'Interview Mon' },
+          { company: 'Amazon', role: 'SDE II, Payments', next: 'Call Fri' },
+          { company: 'Google', role: 'Software Engineer, Backend', next: 'Phone screen' },
+          { company: 'Microsoft', role: 'Senior Software Engineer', next: 'Shortlisted' },
+        ],
+      },
+    },
+    companies: { label: 'Companies whose roles you can apply to' },
+    journey: {
+      eyebrow: 'How your deputy works',
+      title: 'From search to interview, handled.',
+      body: 'It does the searching, the rewriting and the chasing. You make the calls.',
+      ownKey: 'Bring your own AI key:',
+      steps: [
+        {
+          name: 'Finds jobs',
+          label: 'Search',
+          title: 'Reads every careers page for you.',
+          line: 'Paste a link, or let it search. It keeps the 3 roles that fit you best at each company.',
+          chips: ['Any careers page', 'Fit score for every role', 'Top 3 per company'],
+        },
+        {
+          name: 'Tailors your résumé',
+          label: 'Résumé',
+          title: 'An ATS-friendly résumé for every role.',
+          line: 'Rewritten from your own résumé to match what each company’s screening software looks for.',
+          chips: ['ATS match score', 'Edit or approve every change', 'PDF and Word'],
+        },
+        {
+          name: 'Writes your cover letter',
+          label: 'Drafts',
+          title: 'A cover letter and answers in your voice.',
+          line: 'Drafts for cover letters and application questions, from the answers you’ve saved.',
+          chips: [
+            'Cover letter per role',
+            'Application questions',
+            'Never answers legal or consent questions',
+          ],
+        },
+        {
+          name: 'Fills in applications',
+          label: 'Autofill',
+          title: 'The form gets filled. You click Submit.',
+          line: 'The browser extension fills each application with your details and tailored résumé.',
+          chips: [
+            'Greenhouse, Lever and Ashby',
+            'You review every field',
+            'Nothing sent without your click',
+          ],
+        },
+        {
+          name: 'Watches your inbox and follows up',
+          label: 'Follow-ups',
+          soon: 'Coming soon',
+          title: 'Never miss a reply.',
+          line: 'It spots replies from companies, reminds you to follow up, and drafts the follow-up for you to send.',
+          chips: ['Replies spotted', 'Follow-up reminders', 'Drafts, never sends on its own'],
+        },
+        {
+          name: 'Tracks you to the interview',
+          label: 'Interviews',
+          soon: 'Prep coming soon',
+          title: 'Shortlisted? Get ready.',
+          line: 'See every application’s stage at a glance, get told when you’re shortlisted, and prepare with questions for that role.',
+          chips: ['Application tracker', 'Shortlist updates', 'Interview prep for the role'],
+        },
+      ],
+      /** The words inside the steps' little scenes (decorative). */
+      scenes: {
+        jobs: ['Backend Engineer', 'Data Engineer', 'Product Designer'],
+        top3: 'Top 3',
+        counter: '48 read → 3 kept',
+        keywords: ['+ Go', '+ Postgres'],
+        match: '87%',
+        matchLabel: 'match',
+        dear: 'Dear Acme team,',
+        signed: '— Your name',
+        fields: ['Name', 'Email', 'Résumé', 'LinkedIn'],
+        submit: 'Submit',
+        emails: [
+          { from: 'Stripe', subject: 'Reply from Stripe' },
+          { from: 'Acme', subject: 'Thanks for applying' },
+          { from: 'Globex', subject: 'Your application' },
+        ],
+        followUp: 'Follow up Tue',
+        stages: ['Applied', 'Shortlisted', 'Interview'],
+        board: ['Data Engineer', 'Backend Engineer', 'Platform Engineer'],
+      },
+    },
+    faq: {
+      eyebrow: 'FAQ',
+      title: 'Questions, answered.',
+      items: [
+        {
+          question: 'Will it apply to jobs without me knowing?',
+          answer:
+            'No. It finds roles and prepares everything, but nothing is sent until you review it and click Submit yourself.',
+        },
+        {
+          question: 'Can recruiters tell my résumé was tailored by AI?',
+          answer:
+            'Your deputy starts from your own résumé and only reshapes it for what the role asks for, so it still reads like you. You can edit or reject every change before you use it.',
+        },
+        {
+          question: 'Which job sites and application forms does it work with?',
+          answer:
+            'It reads any company careers page you give it. The browser extension fills in applications on Greenhouse, Lever and Ashby, and leaves the final click to you.',
+        },
+        {
+          question: 'Do I need to pay for an AI subscription?',
+          answer:
+            'JobDeputy is free to start. The AI work runs on your own key from OpenAI, Anthropic or Amazon Bedrock, so you pay your provider only for what you use.',
+        },
+        {
+          question: 'Will it answer questions like visa status or salary for me?',
+          answer:
+            'It drafts answers from the ones you’ve saved, but it never answers legal or consent questions for you. Those always stay with you.',
+        },
+        {
+          question: 'Can I use it from ChatGPT or Claude?',
+          answer:
+            'Yes with Claude and Claude Code today, and any app that supports MCP. ChatGPT and Gemini are coming soon.',
+        },
+        {
+          question: 'Who can see my résumé and personal details?',
+          answer:
+            'Only you. Your data is kept in the United States and encrypted, your AI key is never shared, and you can delete your account and everything in it at any time.',
+        },
+      ],
+    },
+    closing: {
+      title: 'Your next job, with a deputy.',
+      body: 'Set it up in a few minutes: your roles, your résumé, your rules.',
+      note: 'Free to start. You always click Submit.',
+    },
     stage: {
       setupCardTitle: 'Your setup',
       setupRows: ['Roles', 'Résumé', 'Rules'],
@@ -1869,11 +2293,37 @@ export const en = {
   /** #304: the footer under every page (the round 7 prototype's `.site-footer`). */
   footer: {
     brand: 'JobDeputy',
-    line: 'Your job search partner. Your data is kept in the United States, encrypted.',
+    /** Under the footer's logo, above the support address. */
+    writeToUs: 'Write to us',
     label: 'Help and privacy',
+    /** The landing's footer column linking to its sections. */
+    product: {
+      title: 'Product',
+      label: 'Product',
+      links: [
+        { id: 'features', name: 'Features' },
+        { id: 'how-it-works', name: 'How it works' },
+        { id: 'integrations', name: 'Integrations' },
+        { id: 'faq', name: 'FAQ' },
+      ],
+    },
+    /** The landing's footer column of products on the way: plain text, not links. */
+    soon: {
+      title: 'Coming soon',
+      label: 'Coming soon',
+      items: ['ATS score', 'Résumé maker', 'Cover letter maker'],
+    },
     help: 'Help',
-    privacy: 'Privacy',
+    privacy: 'Privacy policy',
     contact: 'Contact',
+    /** The bottom bar's left side: the year is filled in when the page is shown. */
+    copyright: '© {year} JobDeputy. All rights reserved.',
+    /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
+    social: {
+      label: 'Social media',
+      linkedin: 'JobDeputy on LinkedIn',
+      instagram: 'JobDeputy on Instagram',
+    },
     /** Read after Contact's name (a mailto: link). */
     contactHint: '(email)',
     /** Read after Help's and Privacy's names from inside the app. */
@@ -2004,7 +2454,7 @@ export const en = {
     maintainersLabel: 'on GitHub',
     /** The paragraphs before the summary: what the policy covers, and how to read it. */
     lead: [
-      'This policy explains what personal information JobDeputy collects, how we use it, who we share it with, and the choices and rights you have. It covers app.jobdeputy.com, our MCP server (the connector that lets AI assistants such as Claude work with your JobDeputy data) and our browser extension (together, the “Services”).',
+      'This policy explains what personal information JobDeputy collects, how we use it, who we share it with, and the choices and rights you have. It covers jobdeputy.com, our MCP server (the connector that lets AI assistants such as Claude work with your JobDeputy data) and our browser extension (together, the “Services”).',
       'Where this policy says “including”, it means “including but not limited to”: a list of examples is not a complete list.',
     ],
     summaryTitle: 'In short',

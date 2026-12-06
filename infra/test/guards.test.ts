@@ -28,9 +28,11 @@ describe('Region cells (decision 0004)', () => {
     const stacks = Object.fromEntries(
       app.synth().stacks.map((s) => [s.stackName, s.environment.region]),
     );
-    // #305: the web app at app.jobdeputy.com and its zone, in us-east-1 as dev's (0011).
+    // #305: the web app at jobdeputy.com and its zone, and app.jobdeputy.com's zone (it redirects;
+    // decision 0032), in us-east-1 as dev's (0011).
     expect(stacks).toEqual({
       'jobdeputy-prod-web-dns': 'us-east-1',
+      'jobdeputy-prod-web-apex-dns': 'us-east-1',
       'jobdeputy-prod-web': 'us-east-1',
       'jobdeputy-prod-iad': 'us-east-1',
       'jobdeputy-prod-iad-keys': 'us-east-1',

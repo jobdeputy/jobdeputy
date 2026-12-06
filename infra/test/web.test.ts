@@ -9,7 +9,7 @@ import { buildApp } from '../lib/build-app.js';
 import { CellStack, webConnectParameter, webSignInParameter } from '../lib/cell-stack.js';
 import { checkGuards } from '../lib/guards.js';
 import { WebDnsStack } from '../lib/web-dns-stack.js';
-import { WebStack, webCsp } from '../lib/web-stack.js';
+import { redirectFunctionCode, WebStack, webCsp } from '../lib/web-stack.js';
 
 function stack(name: string, webContentDir?: string): Template {
   const app = buildApp({ stage: 'dev', env: {}, ...(webContentDir ? { webContentDir } : {}) });
@@ -20,15 +20,74 @@ describe('web app hosting (decision 0011)', () => {
   const web = stack('jobdeputy-dev-web');
   const dns = stack('jobdeputy-dev-web-dns');
 
-  it('serves dev at dev.jobdeputy.com and prod at app.jobdeputy.com (#305)', () => {
+  it('serves dev at dev.jobdeputy.com and prod at jobdeputy.com (#305, decision 0032)', () => {
     expect(WEB_SITES.dev?.domain).toBe('dev.jobdeputy.com');
-    // jobdeputy.com itself stays free for a landing page.
-    expect(WEB_SITES.prod?.domain).toBe('app.jobdeputy.com');
+    expect(WEB_SITES.prod?.domain).toBe('jobdeputy.com');
     const prod = buildApp({ stage: 'prod', env: {} }).node.children.map((c) => c.node.id);
     expect(prod.filter((id) => id.includes('web')).sort()).toEqual([
       'jobdeputy-prod-web',
+      'jobdeputy-prod-web-apex-dns',
       'jobdeputy-prod-web-dns',
     ]);
+  });
+
+  it('redirects app.jobdeputy.com and www to jobdeputy.com, on one certificate (decision 0032)', () => {
+    const app = buildApp({ stage: 'prod', env: {} });
+    const zone = (id: string) =>
+      Template.fromStack(app.node.findChild(id) as never).findResources('AWS::Route53::HostedZone');
+    // app.jobdeputy.com keeps its own zone (its first stack); jobdeputy.com has a new one.
+    expect(Object.values(zone('jobdeputy-prod-web-dns'))[0]?.Properties.Name).toBe(
+      'app.jobdeputy.com.',
+    );
+    expect(Object.values(zone('jobdeputy-prod-web-apex-dns'))[0]?.Properties.Name).toBe(
+      'jobdeputy.com.',
+    );
+    const prodWeb = Template.fromStack(app.node.findChild('jobdeputy-prod-web') as never);
+    prodWeb.hasResourceProperties('AWS::CertificateManager::Certificate', {
+      DomainName: 'jobdeputy.com',
+      SubjectAlternativeNames: ['app.jobdeputy.com', 'www.jobdeputy.com'],
+    });
+    prodWeb.hasResourceProperties('AWS::CloudFront::Distribution', {
+      DistributionConfig: Match.objectLike({
+        Aliases: ['jobdeputy.com', 'app.jobdeputy.com', 'www.jobdeputy.com'],
+        DefaultCacheBehavior: Match.objectLike({
+          FunctionAssociations: [Match.objectLike({ EventType: 'viewer-request' })],
+        }),
+      }),
+    });
+    // The app.jobdeputy.com records keep their ids (SiteA, SiteAaaa), so the deploy never makes a
+    // second record of the same name; jobdeputy.com's and www's are new.
+    const records = Object.keys(prodWeb.findResources('AWS::Route53::RecordSet'));
+    for (const id of ['SiteA', 'SiteAaaa', 'ApexA', 'ApexAaaa', 'WwwA', 'WwwAaaa']) {
+      expect(records.some((r) => new RegExp(`^${id}[0-9A-F]{8}$`).test(r))).toBe(true);
+    }
+    expect(Object.keys(prodWeb.findResources('AWS::CloudFront::Function'))).toHaveLength(1);
+    // Dev has no redirect: no function.
+    expect(Object.keys(web.findResources('AWS::CloudFront::Function'))).toHaveLength(0);
+  });
+
+  it('the redirect keeps the path and query, and lets the site itself through', () => {
+    // biome-ignore lint/security/noGlobalEval: the function's own source, run as CloudFront would.
+    const handler = new Function(`${redirectFunctionCode('jobdeputy.com')}; return handler;`)() as (
+      e: unknown,
+    ) => { statusCode?: number; headers?: { location?: { value: string } } };
+    const request = (host: string, uri: string, querystring = {}) => ({
+      request: { uri, querystring, headers: { host: { value: host } } },
+    });
+    expect(handler(request('jobdeputy.com', '/help')).statusCode).toBeUndefined();
+    const moved = handler(
+      request('app.jobdeputy.com', '/auth/callback', {
+        code: { value: 'x1' },
+        state: { value: 'y', multiValue: [{ value: 'y' }, { value: 'z' }] },
+      }),
+    );
+    expect(moved.statusCode).toBe(301);
+    expect(moved.headers?.location?.value).toBe(
+      'https://jobdeputy.com/auth/callback?code=x1&state=y&state=z',
+    );
+    expect(handler(request('www.jobdeputy.com', '/')).headers?.location?.value).toBe(
+      'https://jobdeputy.com/',
+    );
   });
 
   it('leaves managed login’s own address out of prod’s first deploy (#305, decision 0021)', () => {
@@ -40,8 +99,8 @@ describe('web app hosting (decision 0011)', () => {
           ) as never,
         ).toJSON(),
       );
-    expect(cell(true)).toContain('auth.app.jobdeputy.com');
-    expect(cell(false)).not.toContain('auth.app.jobdeputy.com');
+    expect(cell(true)).toContain('auth.jobdeputy.com');
+    expect(cell(false)).not.toContain('auth.jobdeputy.com');
   });
 
   it('keeps the delegated zone when its stack is deleted', () => {
