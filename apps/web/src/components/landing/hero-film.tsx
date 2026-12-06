@@ -682,7 +682,6 @@ const DROPS = ['fill-green-soft', 'fill-blue-soft', 'fill-orange-soft'] as const
 
 /** 4 · Works 24/7: through the night (the hero is ink), new matches drop in and z's rise. */
 function KeepsGoing() {
-  const { keepsGoing } = copy.landing.film;
   return (
     <g>
       {DROPS.map((dot, index) => (

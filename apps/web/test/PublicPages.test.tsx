@@ -183,7 +183,9 @@ describe('the footer (#304)', () => {
     render(<SiteFooter />);
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help');
-    expect(footer.getByRole('link', { name: 'Privacy policy' }).getAttribute('href')).toBe('/privacy');
+    expect(footer.getByRole('link', { name: 'Privacy policy' }).getAttribute('href')).toBe(
+      '/privacy',
+    );
     expect(footer.getByRole('link', { name: 'Contact (email)' }).getAttribute('href')).toBe(
       `mailto:${copy.support.email}`,
     );
