@@ -108,7 +108,7 @@ export function ChatDemo() {
   const leaving = !still && round > 0 && t < SWAP_MS ? (active - 1 + count) % count : undefined;
 
   return (
-    <div ref={ref} className="mx-auto mb-6 w-full max-w-[500px]">
+    <div ref={ref} className="mx-auto mb-6 w-full max-w-[600px]">
       <p className="sr-only">{demo.summary}</p>
       {/* The screens share one spot; the stage is as tall as the screen in it. */}
       <div aria-hidden="true" className="grid">
@@ -171,12 +171,10 @@ function ChatScreen({
           )}
         </span>
       </div>
-      <div className="flex min-h-[352px] flex-col gap-1.5 p-3 text-left text-[0.8125rem] sm:p-4">
+      <div className="flex min-h-[334px] flex-col gap-1.5 p-3 text-left text-[0.8125rem] sm:p-4">
         <p
           className={
-            cli
-              ? 'self-start text-xs'
-              : 'max-w-[85%] self-end rounded-2xl rounded-br-md px-4 py-2.5'
+            cli ? 'self-start text-xs' : 'max-w-[85%] self-end rounded-2xl rounded-br-md px-4 py-2'
           }
           style={{ backgroundColor: theme.bubble, color: theme.bubbleText }}
         >
@@ -205,7 +203,7 @@ function ChatScreen({
         )}
 
         {/* One line per tool call: running, then done with what it did and how long it took. */}
-        <ul className="grid gap-1 font-mono text-[0.6875rem]">
+        <ul className="grid gap-0.5 font-mono text-[0.6875rem]">
           {chat.steps.map((step, i) => {
             const start = STEP_AT + i * STEP_GAP;
             if (t < start) return null;
@@ -251,7 +249,7 @@ function ChatScreen({
               color: theme.replyText,
             }}
           >
-            <p className="mb-1.5 text-xs font-semibold">{chat.result.title}</p>
+            <p className="mb-1 text-xs font-semibold">{chat.result.title}</p>
             <Result index={index} rows={chat.result.rows} t={t - RESULT_AT} muted={theme.muted} />
           </div>
         )}
@@ -259,7 +257,7 @@ function ChatScreen({
         {/* It stops and asks: nothing is sent until the person says so. */}
         {t >= OK_AT && (
           <div
-            className="chat-in mt-auto flex items-center gap-3 rounded-xl border px-3 py-2"
+            className="chat-in mt-auto flex items-center gap-3 rounded-xl border px-3 py-1.5"
             style={{ borderColor: theme.line }}
           >
             <span className="grid min-w-0 flex-1">
@@ -344,7 +342,7 @@ function Result({
     // Claude: a document, its lines arriving one by one.
     case 2:
       return (
-        <div className="grid gap-1.5 rounded-lg bg-white p-3 font-display text-[0.8125rem] text-ink shadow-sm">
+        <div className="grid gap-1 rounded-lg bg-white px-3 py-2 font-display text-[0.8125rem] text-ink shadow-sm">
           {rows.map(([line], i) =>
             shown(i) ? (
               <p key={line} className="chat-in">
