@@ -434,7 +434,7 @@ export function Intro() {
 
         {/* The end, on the cleared stage: the tracker's three tabs come one by one (two on top,
             the third centred under them), then the line it all leads to; the wand shines for each. */}
-        <div className="absolute inset-x-4 top-[14%] z-20 mx-auto grid max-w-[420px] justify-items-center gap-5 sm:top-[24%] sm:right-[32%]">
+        <div className="absolute inset-x-4 top-[27%] z-20 mx-auto grid max-w-[420px] justify-items-center gap-3 sm:top-[24%] sm:gap-5 sm:right-[32%]">
           <span className="grid w-max grid-cols-2 justify-items-center gap-3 text-base font-semibold whitespace-nowrap text-ink sm:text-lg">
             {intro.handled.tracker.map((stage, index) => (
               <span
@@ -454,7 +454,7 @@ export function Intro() {
           {/* Then the line it all leads to, big. */}
           <p
             className={cn(
-              'relative w-full rounded-2xl border border-green-line bg-green-soft px-6 py-4 text-center font-display text-2xl leading-tight text-green-ink shadow-sm sm:text-3xl',
+              'relative w-full rounded-2xl border border-green-line bg-green-soft px-4 py-3 text-center font-display text-xl leading-tight text-green-ink shadow-sm sm:px-6 sm:py-4 sm:text-3xl',
               t >= AT.ready ? 'intro-pop' : 'invisible',
             )}
           >

@@ -47,15 +47,15 @@ export function ClosingCta({ auth }: { auth: AuthControl }) {
       <div className="relative isolate mx-auto max-w-[1100px] overflow-hidden rounded-3xl border border-line-soft bg-white px-6 py-12 shadow-[0_20px_60px_rgba(55,48,36,0.08)] sm:px-10 sm:py-16">
         <div
           aria-hidden="true"
-          className="absolute -top-1/3 -left-[12%] -z-10 aspect-[1.3] w-[55%] -rotate-12 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-green-soft"
+          className="absolute -top-1/3 -left-[30%] -z-10 aspect-[1.3] w-[95%] sm:-left-[12%] sm:w-[55%] -rotate-12 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-green-soft"
         />
         <div
           aria-hidden="true"
-          className="absolute -right-[10%] -bottom-1/3 -z-10 aspect-[1.3] w-[50%] rotate-8 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft"
+          className="absolute -right-[30%] -bottom-1/4 -z-10 aspect-[1.3] w-[90%] sm:-right-[10%] sm:-bottom-1/3 sm:w-[50%] rotate-8 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft"
         />
         <div
           aria-hidden="true"
-          className="absolute top-1/2 left-1/2 -z-10 aspect-[1.6] w-[45%] -translate-x-1/2 -translate-y-1/2 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-blue-soft/70"
+          className="absolute top-1/2 left-1/2 -z-10 aspect-[1.6] w-[80%] -translate-x-1/2 sm:w-[45%] -translate-y-1/2 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-blue-soft/70"
         />
         <h2
           id="closing-title"
