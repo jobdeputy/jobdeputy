@@ -705,19 +705,75 @@ h2 {
 
 /* Recent executions */
 .history {
-  margin-top: 22px;
+  margin: 4px 0 18px;
 }
-.history h2 .muted {
-  font-weight: 400;
-  letter-spacing: 0;
-  text-transform: none;
+.picker-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
 }
+.picker-bar h2 {
+  margin: 0;
+}
+.change-filter {
+  flex: 1 1 260px;
+  max-width: 420px;
+  font: inherit;
+  font-size: 14px;
+  color: inherit;
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+}
+.change-filter:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: 1px;
+}
+.filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.filter {
+  font: inherit;
+  font-size: 13px;
+  color: inherit;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1.5px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+.filter:hover {
+  border-color: var(--line-strong);
+}
+.filter.on {
+  background: var(--ink);
+  border-color: var(--ink);
+  color: var(--surface);
+}
+.filter .n {
+  font-size: 11px;
+  opacity: 0.7;
+}
+/* About four rows tall: the list scrolls inside, never the page. */
 .history-list {
   list-style: none;
   margin: 10px 0 0;
-  padding: 0;
+  padding: 2px;
   display: grid;
   gap: 6px;
+  max-height: 232px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.history-list .empty-state {
+  padding: 10px 4px;
 }
 .exec-item {
   width: 100%;

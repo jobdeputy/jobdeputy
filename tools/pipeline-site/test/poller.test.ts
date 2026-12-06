@@ -272,6 +272,21 @@ describe('the page', () => {
     expect(html).toContain('data-since=');
   });
 
+  it("lists only the changes the picker's words and state match", async () => {
+    const { poller } = setup();
+    await poller.load();
+    const base = { repo: REPO, selected: undefined, prodSetUp: false, now: NOW };
+    const rows = (html: string) => html.match(/class="exec-item[ "]/g)?.length ?? 0;
+    expect(rows(render(poller.snapshot(), base))).toBe(2);
+    const byPr = render(poller.snapshot(), { ...base, filter: { query: '#11', state: 'all' } });
+    expect(rows(byPr)).toBe(1);
+    expect(byPr).toContain('value="#11"');
+    const none = render(poller.snapshot(), { ...base, filter: { query: 'nothing', state: 'all' } });
+    expect(none).toContain('No change matches.');
+    const failed = render(poller.snapshot(), { ...base, filter: { query: '', state: 'failed' } });
+    expect(failed).toContain('data-filter="failed" aria-pressed="true"');
+  });
+
   it('says "Loading…" until GitHub answers, and "No runs yet" only when it really has none', () => {
     const empty = { commits: [], devRuns: [], prodRuns: [], rollbacks: [], live: {} };
     const base = { repo: REPO, selected: undefined, now: NOW };
