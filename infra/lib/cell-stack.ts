@@ -36,9 +36,11 @@ import {
   Token,
 } from 'aws-cdk-lib';
 import {
+  ApiMapping,
   CfnRoute,
   type CfnStage,
   CorsHttpMethod,
+  DomainName,
   HttpApi,
   HttpMethod,
   HttpNoneAuthorizer,
@@ -46,6 +48,7 @@ import {
 } from 'aws-cdk-lib/aws-apigatewayv2';
 import { HttpUserPoolAuthorizer } from 'aws-cdk-lib/aws-apigatewayv2-authorizers';
 import { HttpLambdaIntegration } from 'aws-cdk-lib/aws-apigatewayv2-integrations';
+import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import {
   Alarm,
   ComparisonOperator,
@@ -66,7 +69,8 @@ import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { type IRole, Policy, PolicyStatement } from 'aws-cdk-lib/aws-iam';
 import { FilterPattern, MetricFilter, QueryDefinition, QueryString } from 'aws-cdk-lib/aws-logs';
 
-import { HostedZone } from 'aws-cdk-lib/aws-route53';
+import { ARecord, HostedZone, RecordTarget } from 'aws-cdk-lib/aws-route53';
+import { ApiGatewayv2DomainProperties } from 'aws-cdk-lib/aws-route53-targets';
 import { Topic } from 'aws-cdk-lib/aws-sns';
 import { EmailSubscription } from 'aws-cdk-lib/aws-sns-subscriptions';
 import { StringParameter } from 'aws-cdk-lib/aws-ssm';
@@ -108,6 +112,18 @@ export interface CellStackProps extends StackProps {
     /** For example auth.dev.jobdeputy.com. */
     readonly name: string;
     /** The site's zone (its web DNS stack), and the SSM parameter holding its ID. */
+    readonly zoneName: string;
+    readonly zoneIdParameter: string;
+  };
+  /**
+   * #359: the API's own address in the site's zone (api.<site>), for the cell the site signs
+   * people in to. Its URL is the API's one address: the web app's, the extension's, the tests'
+   * and the MCP server's (what a directory listing names). Left out, the API is reached at its
+   * execute-api address.
+   */
+  readonly apiDomain?: {
+    /** For example api.dev.jobdeputy.com. */
+    readonly name: string;
     readonly zoneName: string;
     readonly zoneIdParameter: string;
   };
@@ -1247,10 +1263,44 @@ export class CellStack extends Stack {
       autoDeploy: true,
       throttle: { rateLimit: stageThrottle.rate, burstLimit: stageThrottle.burst },
     });
+    // #359: on a shared stack with a site, the API answers at api.<site>, a regional custom
+    // domain (free, as its ACM certificate), mapped to the one stage. The execute-api address
+    // still answers, but nothing hands it out. Personal and PR stacks keep the execute-api
+    // address, from the same expressions as before (so their resource server isn't replaced).
+    let apiEndpoint = httpApi.apiEndpoint;
+    let apiUrl = stage.url;
+    if (props.apiDomain) {
+      const zone = HostedZone.fromHostedZoneAttributes(this, 'ApiZone', {
+        zoneName: props.apiDomain.zoneName,
+        hostedZoneId: StringParameter.valueForStringParameter(
+          this,
+          props.apiDomain.zoneIdParameter,
+        ),
+      });
+      const certificate = new Certificate(this, 'ApiCertificate', {
+        domainName: props.apiDomain.name,
+        validation: CertificateValidation.fromDns(zone),
+      });
+      const domain = new DomainName(this, 'ApiDomain', {
+        domainName: props.apiDomain.name,
+        certificate,
+      });
+      new ApiMapping(this, 'ApiDomainMapping', { api: httpApi, domainName: domain, stage });
+      const target = RecordTarget.fromAlias(
+        new ApiGatewayv2DomainProperties(domain.regionalDomainName, domain.regionalHostedZoneId),
+      );
+      // IPv4 only: a regional API Gateway domain serves no IPv6 unless made dual-stack, so an
+      // AAAA record would point at nothing.
+      new ARecord(this, 'ApiRecord', { zone, recordName: props.apiDomain.name, target });
+      apiEndpoint = `https://${props.apiDomain.name}`;
+      // With a trailing slash (paths are joined onto it).
+      apiUrl = `${apiEndpoint}/`;
+    }
     // #122: the MCP server's URL: its resource server's identifier, what its metadata advertises,
     // and what the web app's Connect page shows, from one value so they never differ (Cognito
-    // matches `resource` exactly).
-    const mcpUrl = `${stage.url}${MCP_PATH.slice(1)}`;
+    // matches `resource` exactly). #359: under api.<site> where the stack has one, so a directory
+    // listing names an address that outlives the API.
+    const mcpUrl = `${apiUrl}${MCP_PATH.slice(1)}`;
 
     // What the web app needs from this cell, read by the web stack at deploy time (#14, #33):
     // its /config.json (sign-in IDs and the API's address) and the origins its CSP lets it call
@@ -1269,7 +1319,7 @@ export class CellStack extends Stack {
           userPoolId: auth.userPool.userPoolId,
           userPoolClientId: auth.webClient.userPoolClientId,
           // No trailing slash: the app adds paths that start with one.
-          apiUrl: httpApi.apiEndpoint,
+          apiUrl: apiEndpoint,
           // #111: managed login's host, where the web app signs in (auth.<site>): a bare host
           // name, as Amplify's oauth.domain takes. Only where the web client may sign in there:
           // without it the app says sign-in isn't available, never sends anyone to a dead end.
@@ -1305,7 +1355,7 @@ export class CellStack extends Stack {
           'The origins the web app calls in this cell, for its CSP (read by the web stack).',
         // #111: managed login's token and revoke endpoints too (the web app calls them).
         stringValue: [
-          httpApi.apiEndpoint,
+          apiEndpoint,
           documentsOrigin,
           ...(auth.signInUrl ? [auth.signInUrl] : []),
         ].join(' '),
@@ -1835,7 +1885,7 @@ export class CellStack extends Stack {
 
     // With a trailing slash (the integration tests join paths onto it); the web app's apiUrl is
     // the endpoint without one (its paths start with a slash).
-    new CfnOutput(this, 'ApiUrl', { value: stage.url });
+    new CfnOutput(this, 'ApiUrl', { value: apiUrl });
     new CfnOutput(this, 'UserPoolId', { value: auth.userPool.userPoolId });
     new CfnOutput(this, 'DocumentsBucketName', { value: documents.bucket.bucketName });
     // #54 PR C: the extension's host for downloads; PR C2 writes it into its build

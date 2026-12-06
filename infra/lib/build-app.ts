@@ -7,7 +7,13 @@ import {
 } from 'aws-cdk-lib';
 import { CELLS, type CellId } from '../config/cells.js';
 import { accountEnvVar, isStageName, STAGES, type StageName } from '../config/stages.js';
-import { signInDomainName, siteZoneStack, WEB_SITES, type WebSite } from '../config/web.js';
+import {
+  apiDomainName,
+  signInDomainName,
+  siteZoneStack,
+  WEB_SITES,
+  type WebSite,
+} from '../config/web.js';
 import { CellStack } from './cell-stack.js';
 import { KeysStack } from './keys-stack.js';
 import { TestUsersStack } from './test-users-stack.js';
@@ -124,6 +130,12 @@ export function buildApp(options: BuildAppOptions): App {
       ...(site && dns && cell === SITE_CELL
         ? {
             siteOrigin: `https://${site.domain}`,
+            // #359: the API at api.<site>, in the site's zone.
+            apiDomain: {
+              name: apiDomainName(site),
+              zoneName: site.domain,
+              zoneIdParameter: webZoneIdParameter(site.domain),
+            },
             ...(site.signInDomain && options.signInDomain !== false
               ? {
                   signInDomain: {

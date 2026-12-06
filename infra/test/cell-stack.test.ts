@@ -407,7 +407,12 @@ describe('Cognito (T05)', () => {
       ) as never,
     );
     first.resourceCountIs('AWS::Cognito::UserPoolDomain', 1);
-    first.resourceCountIs('AWS::CertificateManager::Certificate', 0);
+    // #359: the only certificate is the API's (api.<site> needs no parent record first).
+    expect(
+      Object.values(first.findResources('AWS::CertificateManager::Certificate')).map(
+        (c) => c.Properties.DomainName,
+      ),
+    ).toEqual(['api.dev.jobdeputy.com']);
     expect(first.findOutputs('SignInDomain')).toEqual({});
     expect(signInDomainFromContext(undefined)).toBe(true);
     expect(signInDomainFromContext('on')).toBe(true);
@@ -538,11 +543,8 @@ describe('least privilege (T04)', () => {
     });
     expect(Object.keys(servers)).toHaveLength(1);
     const identifier = Object.values(servers)[0]?.Properties.Identifier;
-    // The stage URL (ending in "/") and then exactly "mcp".
-    const parts: unknown[] = identifier?.['Fn::Join']?.[1] ?? [];
-    expect(parts[0]).toBe('https://');
-    expect(parts.at(-1)).toMatch(/\/mcp$/);
-    expect(String(parts.at(-1))).not.toMatch(/\/\/mcp$|\/mcp\/$/);
+    // #359: the API's own address (api.<site>) and then exactly "/mcp".
+    expect(identifier).toBe('https://api.dev.jobdeputy.com/mcp');
     // The server advertises exactly that identifier (one value, never two that could differ).
     const [mcp] = Object.values(t.findResources('AWS::Lambda::Function')).filter(
       (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS,
@@ -1298,5 +1300,81 @@ describe('new guards', () => {
     const messages = checkGuards(app).map((v) => v.message);
     expect(messages.some((m) => m.includes('reserved concurrency'))).toBe(true);
     expect(messages.some((m) => m.includes('log retention'))).toBe(true);
+  });
+});
+
+describe('the API at api.<site> (#359)', () => {
+  const shared = (stage: 'dev' | 'prod', id: string) =>
+    Template.fromStack(buildApp({ stage, env: {} }).node.findChild(id) as never);
+
+  it.each([
+    [
+      'dev',
+      'jobdeputy-dev-iad',
+      'api.dev.jobdeputy.com',
+      '/jobdeputy/web-zone/dev.jobdeputy.com/id',
+    ],
+    ['prod', 'jobdeputy-prod-iad', 'api.jobdeputy.com', '/jobdeputy/web-zone/jobdeputy.com/id'],
+  ] as const)(
+    '%s: a custom domain, its mapping and records in the site zone',
+    (stage, id, name, zone) => {
+      const t = shared(stage, id);
+      t.hasResourceProperties('AWS::CertificateManager::Certificate', {
+        DomainName: name,
+        ValidationMethod: 'DNS',
+      });
+      t.resourceCountIs('AWS::ApiGatewayV2::DomainName', 1);
+      t.hasResourceProperties('AWS::ApiGatewayV2::DomainName', {
+        DomainName: name,
+        DomainNameConfigurations: [Match.objectLike({ EndpointType: 'REGIONAL' })],
+      });
+      t.hasResourceProperties('AWS::ApiGatewayV2::ApiMapping', {
+        ApiId: { Ref: Match.stringLikeRegexp('^HttpApi') },
+        DomainName: { Ref: Match.stringLikeRegexp('^ApiDomain') },
+        Stage: '$default',
+      });
+      for (const type of ['A']) {
+        t.hasResourceProperties('AWS::Route53::RecordSet', {
+          Name: `${name}.`,
+          Type: type,
+          AliasTarget: Match.objectLike({
+            DNSName: { 'Fn::GetAtt': [Match.stringLikeRegexp('^ApiDomain'), 'RegionalDomainName'] },
+          }),
+        });
+      }
+      // The zone's ID from the site's zone stack, through SSM.
+      expect(JSON.stringify(t.toJSON().Parameters)).toContain(zone);
+      // Every address handed out is the custom one.
+      expect(t.findOutputs('ApiUrl').ApiUrl?.Value).toBe(`https://${name}/`);
+      const params = Object.values(t.findResources('AWS::SSM::Parameter'));
+      const connect = params.find((p) => String(p.Properties.Name).endsWith('/web-connect-src'));
+      expect(JSON.stringify(connect?.Properties.Value)).toContain(`https://${name}`);
+      expect(JSON.stringify(connect?.Properties.Value)).not.toContain('ApiEndpoint');
+    },
+  );
+
+  it('leaves personal and PR stacks on the execute-api address', () => {
+    for (const owner of ['nava', 'pr123']) {
+      const t = Template.fromStack(
+        buildApp({ stage: 'dev', env: {}, owner }).node.findChild(
+          `jobdeputy-dev-${owner}-iad`,
+        ) as never,
+      );
+      t.resourceCountIs('AWS::ApiGatewayV2::DomainName', 0);
+      t.resourceCountIs('AWS::ApiGatewayV2::ApiMapping', 0);
+      expect(JSON.stringify(t.findOutputs('ApiUrl'))).toContain('execute-api');
+      t.resourcePropertiesCountIs('AWS::Route53::RecordSet', { Type: 'AAAA' }, 0);
+      // The MCP server's URL: the execute-api stage URL (ending in "/") and then exactly "mcp".
+      const servers = t.findResources('AWS::Cognito::UserPoolResourceServer');
+      const identifier = Object.values(servers)[0]?.Properties.Identifier;
+      const parts: unknown[] = identifier?.['Fn::Join']?.[1] ?? [];
+      expect(parts[0]).toBe('https://');
+      expect(parts.at(-1)).toMatch(/\/mcp$/);
+      expect(String(parts.at(-1))).not.toMatch(/\/\/mcp$|\/mcp\/$/);
+      const [mcp] = Object.values(t.findResources('AWS::Lambda::Function')).filter(
+        (f) => f.Properties.Environment?.Variables?.MCP_CLIENT_IDS,
+      );
+      expect(mcp?.Properties.Environment.Variables.MCP_RESOURCE).toEqual(identifier);
+    }
   });
 });

@@ -63,7 +63,8 @@ describe("the site's config (#111)", () => {
     const value = JSON.stringify(config?.Properties.Value);
     // This API's own /mcp (the server's one URL, as its resource server names it), and the MCP
     // client's ID, never the web client's.
-    expect(value).toMatch(/mcp.{0,20}url.{0,20}https:\/\/.{0,40}HttpApi.{0,120}\/mcp/);
+    // #359: at api.<site>.
+    expect(value).toContain('https://api.dev.jobdeputy.com/mcp');
     expect(value).toMatch(/clientId.{0,20}AuthUserPoolMcpClient/);
     // #243: Claude Code's own, for its command.
     expect(value).toMatch(/claudeCodeClientId.{0,20}AuthUserPoolClaudeCodeClient/);

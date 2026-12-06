@@ -260,7 +260,8 @@ describe('web app hosting (decision 0011)', () => {
     const value = JSON.stringify(written?.Properties.Value);
     expect(value).toMatch(/userPoolId.*Ref.*AuthUserPool/);
     expect(value).toMatch(/userPoolClientId.*Ref.*AuthUserPoolWebClient/);
-    expect(value).toMatch(/apiUrl.*HttpApi.*ApiEndpoint/);
+    // #359: the API's own address (api.<site>).
+    expect(value).toMatch(/apiUrl.{0,10}https:\/\/api\.dev\.jobdeputy\.com\\"/);
     // #111: managed login on the site's own sign-in domain.
     // A bare host name (Amplify's oauth.domain): the third part of https://auth.<site>.
     expect(value).toMatch(
@@ -274,7 +275,7 @@ describe('web app hosting (decision 0011)', () => {
       )?.Properties.Value,
     );
     expect(origins).toMatch(
-      /HttpApi.*ApiEndpoint.*https:\/\/.*DocumentsBucket.*RegionalDomainName.*https:\/\/.*AuthUserPoolSignInDomain/,
+      /https:\/\/api\.dev\.jobdeputy\.com .*https:\/\/.*DocumentsBucket.*RegionalDomainName.*https:\/\/.*AuthUserPoolSignInDomain/,
     );
     // …and the site reads it at deploy time, after the cell: no stack export, so the pool and
     // client can still be replaced.
