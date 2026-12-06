@@ -58,7 +58,7 @@ describe('App (landing sections)', () => {
       .getAllByRole('heading', { level: 2 })
       .map((heading) => heading.textContent);
     expect(titles).toEqual([
-      'Your deputy works inside the tools you already use.',
+      'Applying to 100 jobs manually? Those days are over.',
       'Job hunting is a second job.',
       'Applied today. Shortlisted tomorrow.',
       'From search to interview, handled.',

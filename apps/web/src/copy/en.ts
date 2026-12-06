@@ -75,7 +75,8 @@ export const en = {
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
       eyebrow: 'Use it from your AI',
-      title: 'Your deputy works inside the tools you already use.',
+      title: 'Applying to 100 jobs manually? Those days are over.',
+      body: 'Use your Deputy with any AI. It does it in minutes.',
       label: 'Apps that work with JobDeputy',
       now: 'Available now',
       tags: {

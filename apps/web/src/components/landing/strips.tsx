@@ -15,14 +15,15 @@ export function IntegrationsStrip() {
     <section
       id="integrations"
       aria-labelledby="integrations-title"
-      className="bg-blue-soft px-[21px] py-12 sm:px-6 sm:pt-14 sm:pb-16"
+      className="bg-blue-soft px-[21px] py-12 sm:px-6 sm:pt-10 sm:pb-12"
     >
       <SectionHeading
         id="integrations-title"
         eyebrow={integrations.eyebrow}
         title={integrations.title}
+        body={integrations.body}
         tone="tint"
-        className="mb-6"
+        className="mb-4"
       />
       <ChatDemo />
       <LogoMarquee
