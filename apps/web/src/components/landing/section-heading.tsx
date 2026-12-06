@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { cn } from '@/lib/utils.ts';
 
 /** A landing section's eyebrow, title (an h2) and line, centred. `tone="dark"` on the ink section. */
@@ -44,18 +44,24 @@ export function SectionHeading({
           dark ? 'text-paper' : 'text-ink',
         )}
       >
-        {title}
+        {/* A line break in the title starts a new line; the space keeps its spoken name whole. */}
+        {title.split('\n').map((line, index) => (
+          <Fragment key={line}>
+            {index > 0 && ' '}
+            <span className="block">{line}</span>
+          </Fragment>
+        ))}
       </h2>
-      {body && (
-        <p
-          className={cn(
-            'max-w-[680px] text-base leading-normal text-pretty sm:text-lg',
-            dark ? 'text-on-ink-muted' : 'text-ink/65',
-          )}
-        >
-          {body}
-        </p>
-      )}
+      body && (
+      <p
+        className={cn(
+          'max-w-[680px] text-base leading-normal text-pretty sm:text-lg',
+          dark ? 'text-on-ink-muted' : 'text-ink/65',
+        )}
+      >
+        {body}
+      </p>
+      )
     </div>
   );
 }
