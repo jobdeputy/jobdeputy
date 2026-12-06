@@ -7,7 +7,8 @@ import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 const SECTIONS = ['features', 'integrations', 'security'] as const;
 
 /**
- * The sticky top bar: the brand on the left, sign-in and sign-up on the right. Phones keep only
+ * The floating top bar (rounded and frosted: content scrolling under it shows through, blurred),
+ * 0.75rem from the top and sides: the brand on the left, the section links in the middle, sign-in and sign-up on the right. Phones keep only
  * "Sign in" here; the hero right below offers "Get started free". At least --header-height tall,
  * it grows and wraps to a second row when enlarged text no longer fits on one.
  */
@@ -17,7 +18,7 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
   return (
     <header
       ref={header}
-      className="sticky top-0 z-20 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line-soft bg-header-surface px-[17px] backdrop-blur-[20px] backdrop-saturate-180 py-1.5 sm:px-[clamp(21px,4vw,55px)]"
+      className="sticky top-3 z-20 mx-3 mt-3 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[36px] border border-line-soft bg-header-surface px-[17px] py-1.5 shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6"
     >
       <a
         href="/"

@@ -18,6 +18,35 @@ export const en = {
     body: 'AI already helps you at your job. Now let it find your next job.',
     getStarted: 'Get started free',
     signIn: 'Sign in',
+    /**
+     * The hero's film (hero-film.tsx): four chapters, each with its button name, what the deputy
+     * says, and his status; then the words drawn inside it (decorative: the label says it all).
+     */
+    film: {
+      label:
+        'The JobDeputy panda sorts jobs, tailors a résumé, applies once you approve, and keeps searching while you sleep.',
+      chaptersLabel: 'How your deputy works',
+      pause: 'Pause',
+      play: 'Play',
+      chapters: [
+        { name: 'Finds', speech: 'Only the ones that fit.', status: 'Finding roles' },
+        { name: 'Tailors', speech: 'One version per company.', status: 'Tailoring' },
+        { name: 'Applies', speech: 'I apply once you approve.', status: 'Applying' },
+        { name: 'Keeps going', speech: 'Still reading. Sleep well.', status: 'Searching 3 sites' },
+      ],
+      finds: {
+        cards: ['Sales Lead', 'Backend Eng.', 'Data Intern'],
+        trayLabel: 'KEPT FOR YOU',
+        tray: 'Top 3 roles',
+      },
+      tailors: {
+        resume: 'Résumé · Acme',
+        keywords: ['+ Go, gRPC', '+ Postgres', '+ Led 6 engineers'],
+        match: 'ATS MATCH',
+      },
+      applies: { portal: 'GREENHOUSE', submit: 'Submit (your click)', applied: '✓ Applied' },
+      keepsGoing: { label: 'IN THE MORNING', matches: 'new matches' },
+    },
     /** The header's links to the page's sections (from laptops up). */
     nav: {
       label: 'Sections',
