@@ -38,7 +38,13 @@ for (const screen of SCREENS.filter((s) => COMPARED.includes(s.name))) {
       window.scrollTo({ top: 0, behavior: 'instant' });
     });
     await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
-    await expect(page).toHaveScreenshot(baseline, { fullPage: true });
+    // The sticky header held where it starts: Linux Chromium's full-page capture drew it about
+    // 440px down, over the hero, though the page was at the top (#346). In flow it sits exactly
+    // where it does at the top of the page, so the picture is the same, every time.
+    await expect(page).toHaveScreenshot(baseline, {
+      fullPage: true,
+      style: 'header { position: relative !important; }',
+    });
   });
 }
 
