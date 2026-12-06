@@ -64,6 +64,15 @@ let loadFailed = false;
 function draw(): void {
   const active = document.activeElement as HTMLElement | null;
   const keep = active?.dataset.sha ?? (active?.dataset.follow !== undefined ? 'follow' : undefined);
+  // The pipeline above the list changes height with the change shown and as its steps load:
+  // keep the row in use (focused, else the one shown) where it is on screen, so the list
+  // doesn't jump under the pointer.
+  const anchorSha = active?.dataset.sha ?? poller.selected;
+  const anchorEl = anchorSha
+    ? app.querySelector<HTMLElement>(`.history-list [data-sha="${CSS.escape(anchorSha)}"]`)
+    : null;
+  const anchorTop = anchorEl?.getBoundingClientRect().top;
+  const onScreen = anchorTop !== undefined && anchorTop >= 0 && anchorTop < window.innerHeight;
   app.innerHTML = render(poller.snapshot(), {
     repo,
     selected: poller.selected,
@@ -78,7 +87,13 @@ function draw(): void {
       keep === 'follow'
         ? app.querySelector<HTMLElement>('[data-follow]')
         : app.querySelector<HTMLElement>(`[data-sha="${keep}"]`);
-    el?.focus();
+    el?.focus({ preventScroll: true });
+  }
+  if (onScreen && anchorSha) {
+    const row = app.querySelector<HTMLElement>(
+      `.history-list [data-sha="${CSS.escape(anchorSha)}"]`,
+    );
+    if (row) window.scrollBy(0, row.getBoundingClientRect().top - (anchorTop as number));
   }
 }
 

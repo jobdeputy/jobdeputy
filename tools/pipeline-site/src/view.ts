@@ -305,10 +305,11 @@ function liveEnv(
   return `<div class="env${notSetUp || !r ? ' empty' : ''}${waiting ? ' loading' : ''}"><span class="env-name">${name}</span>${body}</div>`;
 }
 
-function stripItem(
+function historyRow(
   c: SiteCommit,
   snap: Snapshot,
   shown: string | undefined,
+  newest: boolean,
   opts: ViewOptions,
 ): string {
   const { dev, prod } = runsFor(c.sha, snap);
@@ -317,15 +318,25 @@ function stripItem(
     prod,
     opts.prodSetUp !== undefined ? { prodSetUp: opts.prodSetUp } : {},
   );
-  const { title } = splitTitle(c.message);
+  const { title, pr } = splitTitle(c.message);
   const pip = (name: string, state: Look) =>
     `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span>${name}</span></span>`;
   const current = c.sha === shown;
-  return `<li><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${c.sha.slice(0, 7)} ${title}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
-    <span class="sha">${esc(c.sha.slice(0, 7))}</span>
-    <span class="exec-item-title">${esc(title)}</span>
+  const avatar = safeUrl(c.avatar)
+    ? `<img class="avatar" src="${esc(`${safeUrl(c.avatar)}&s=40`)}" alt="" width="20" height="20" loading="lazy">`
+    : '<span class="avatar blank" aria-hidden="true"></span>';
+  const tags = [
+    newest ? '<span class="tag">Newest</span>' : '',
+    current ? '<span class="tag on">Showing</span>' : '',
+  ].join('');
+  return `<li><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${title}${pr ? ` (#${pr})` : ''}, ${c.sha.slice(0, 7)}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
+    ${avatar}
+    <span class="exec-item-main">
+      <span class="exec-item-title" title="${esc(title)}">${esc(title)}</span>
+      <span class="exec-item-meta">${pr ? `<span class="pr">#${esc(String(pr))}</span>` : ''}<span class="sha">${esc(c.sha.slice(0, 7))}</span>${c.author ? `<span>${esc(c.author)}</span>` : ''}${tags}</span>
+    </span>
     <span class="pips">${pip('Dev', looks.dev)}${pip('Prod', looks.prod)}</span>
-    ${c.date ? `<time data-ago="${Date.parse(c.date)}">${ago(c.date, opts.now)}</time>` : ''}
+    ${c.date ? `<time data-ago="${Date.parse(c.date)}">${ago(c.date, opts.now)}</time>` : '<time></time>'}
   </button></li>`;
 }
 
@@ -371,13 +382,13 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
     }
   </section>
   <section class="history" aria-labelledby="history-title">
-    <h2 id="history-title">Recent executions</h2>
-    <ol class="strip">${
+    <h2 id="history-title">Recent changes <span class="muted">· pick one to see its pipeline</span></h2>
+    <ol class="history-list">${
       recent.length === 0 && phase !== 'ready'
         ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(4)
         : recent
-            .slice(0, 10)
-            .map((c) => stripItem(c, snap, sha, stripOpts))
+            .slice(0, 15)
+            .map((c, i) => historyRow(c, snap, sha, i === 0, stripOpts))
             .join('')
     }</ol>
   </section>`;

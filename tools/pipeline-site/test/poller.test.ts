@@ -223,6 +223,23 @@ describe('Poller', () => {
     expect(poller.needs()).toContainEqual({ kind: 'commits' });
   });
 
+  it('shows a new merge from its run at once, then asks for the commit list next', async () => {
+    const { state, poller } = setup();
+    await poller.load();
+    const C = 'c'.repeat(40);
+    state.runs['deploy-dev'] = [
+      apiRun(3, C, 'queued', {
+        head_commit: { message: 'Brand new (#13)', timestamp: '2026-12-05T10:00:00Z' },
+        actor: { login: 'someone', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' },
+      }),
+      ...(state.runs['deploy-dev'] ?? []),
+    ];
+    await poller.fetch({ kind: 'runs', workflow: 'dev' });
+    const newest = poller.snapshot().commits[0];
+    expect(newest).toMatchObject({ sha: C, message: 'Brand new (#13)', author: 'someone' });
+    expect(poller.next()).toEqual({ kind: 'commits' });
+  });
+
   it('stops when the allowance is used up', async () => {
     const { gh, poller } = setup();
     await poller.load();
@@ -246,6 +263,9 @@ describe('the page', () => {
     expect(html).toContain('aria-label="Build: In progress"');
     expect(html).toContain('aria-current="step"');
     expect(html.match(/<button type="button" class="exec-item/g)).toHaveLength(2);
+    // The list: newest first and tagged, the shown one marked, titles without the PR number.
+    expect(html).toContain('<span class="tag">Newest</span><span class="tag on">Showing</span>');
+    expect(html).toContain('<span class="pr">#12</span>');
     expect(html).toContain(
       '<span class="env-name">Prod</span><span class="muted">not set up yet</span>',
     );
