@@ -161,6 +161,10 @@ test.describe('the film', () => {
     await chapters(page).nth(3).click();
     await expect(chapters(page).nth(3)).toHaveAttribute('aria-current', 'step');
     expect(await chapterShown(page)).toBe('4');
+    // Hold the film on the chosen chapter (reduced motion stops it playing on), so a slow machine
+    // can't reach the next chapter and catch the colours switching back mid-check.
+    await page.emulateMedia({ reducedMotion: 'reduce' });
+    expect(await chapterShown(page)).toBe('4');
     // Night turns the hero ink over a second: axe runs once the words have finished turning light,
     // not on the colours halfway through the fade.
     await expect(page.locator('#hero-title')).toHaveCSS('color', 'rgb(250, 248, 243)');
@@ -187,7 +191,7 @@ test.describe('with reduced motion', () => {
     await openHome(page);
     // Still and finished under reduced motion: the intro's calm end, the shortlist, every step.
     for (const name of [
-      'Hand it to your deputy.',
+      '47 tabs open. 5 résumé versions. Which one did you send?',
       'Applied today. Shortlisted tomorrow.',
       'From search to interview, handled.',
     ]) {

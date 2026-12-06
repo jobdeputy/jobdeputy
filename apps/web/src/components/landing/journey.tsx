@@ -1,5 +1,4 @@
 import { type CSSProperties, type ReactNode, useEffect, useRef, useState } from 'react';
-import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { AI_PROVIDER_LOGOS } from './brand-logos.ts';
@@ -15,58 +14,37 @@ const TINTS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
  */
 const DOTS = ['bg-green text-ink', 'bg-blue text-white', 'bg-orange text-ink'] as const;
 
-/** What the deputy holds at each step: magnifier, pencil, pencil, approval, hourglass, wand. */
-const STEP_POSES: readonly PandaPose[] = ['search', 'setup', 'setup', 'apply', 'pending', 'magic'];
-
 /** Each scene's soft panel, matching its step's colour. */
 const SCENE_TINTS = ['bg-green-soft/50', 'bg-blue-soft/60', 'bg-orange-soft/50'] as const;
 
 /**
- * The whole job, from search to interview: six steps on a timeline (down the centre, steps
- * alternating sides; on phones down the left). A green dot travels down the line as the page
- * scrolls, and each step slides in, its little scene playing, once the dot reaches it. Under
- * reduced motion every step shows at once, each scene in its finished state. The scenes are
- * decorative; each step's words are real text.
+ * The whole job, from search to interview: six blocks, three a row on desktops (two on tablets,
+ * one on phones), each a step's little scene above its words. Each block slides in, its scene
+ * playing, as the page scrolls to it. Under reduced motion every block shows at once, each scene
+ * in its finished state. The scenes are decorative; each step's words are real text.
  */
 export function Journey() {
   const { journey } = copy.landing;
-  const line = useRef<HTMLOListElement>(null);
-  const [progress, setProgress] = useState(0);
+  const grid = useRef<HTMLOListElement>(null);
   const [reached, setReached] = useState(0);
   const [still, setStill] = useState(false);
-  /** Whether he is walking (the page scrolled a moment ago), and which way he faces. */
-  const [walking, setWalking] = useState(false);
-  const [up, setUp] = useState(false);
-  const lastFraction = useRef(0);
-  const stopWalking = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   useEffect(() => {
-    const list = line.current;
+    const list = grid.current;
     if (!list) return;
     if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
       setStill(true);
-      setProgress(1);
       setReached(journey.steps.length);
       return;
     }
     let frame = 0;
     const measure = () => {
       frame = 0;
-      const box = list.getBoundingClientRect();
-      const middle = innerHeight * 0.55;
-      const fraction = Math.min(1, Math.max(0, (middle - box.top) / box.height));
-      setProgress(fraction);
-      // Walking while the page moves; facing up when it scrolls back; settling once it stops.
-      if (Math.abs(fraction - lastFraction.current) > 0.0005) {
-        setUp(fraction < lastFraction.current);
-        setWalking(true);
-        clearTimeout(stopWalking.current);
-        stopWalking.current = setTimeout(() => setWalking(false), 260);
-      }
-      lastFraction.current = fraction;
-      // A step is reached once the middle of the screen passes its top; it stays reached.
-      const steps = [...list.children].filter((child) => child.tagName === 'LI');
-      const passed = steps.filter((step) => step.getBoundingClientRect().top < middle).length;
+      // A block is reached once the lower part of the screen passes its top; it stays reached.
+      const middle = innerHeight * 0.8;
+      const passed = [...list.children].filter(
+        (block) => block.getBoundingClientRect().top < middle,
+      ).length;
       setReached((current) => Math.max(current, passed));
     };
     const onScroll = () => {
@@ -76,7 +54,6 @@ export function Journey() {
     addEventListener('scroll', onScroll, { passive: true });
     addEventListener('resize', onScroll);
     return () => {
-      clearTimeout(stopWalking.current);
       removeEventListener('scroll', onScroll);
       removeEventListener('resize', onScroll);
       cancelAnimationFrame(frame);
@@ -98,87 +75,37 @@ export function Journey() {
         body={journey.body}
       />
 
+      {/* Six blocks: three a row on desktops, two on tablets, one on phones. */}
       <ol
-        ref={line}
-        className="relative mx-auto mt-12 grid max-w-[1200px] gap-10 sm:mt-16 lg:gap-12"
+        ref={grid}
+        className="mx-auto mt-12 grid max-w-[1200px] gap-6 sm:mt-16 md:grid-cols-2 lg:grid-cols-3"
       >
-        {/* The line (centre from lg, left on smaller screens), and the dot travelling down it. */}
-        <span
-          aria-hidden="true"
-          className="absolute top-0 bottom-0 left-[15px] w-0.5 rounded-full bg-line lg:left-1/2 lg:-translate-x-1/2"
-        />
-        <span
-          aria-hidden="true"
-          className="absolute top-0 left-[15px] w-0.5 rounded-full bg-green lg:left-1/2 lg:-translate-x-1/2"
-          style={{ height: `${progress * 100}%` }}
-        />
-        {/* The deputy rides down the line as the page scrolls, holding the tool for his step. */}
-        <span
-          aria-hidden="true"
-          className={cn(
-            'pointer-events-none absolute left-[16px] z-10 -translate-x-1/2 -translate-y-1/2 lg:left-1/2',
-            // He catches up with a short, soft delay rather than sticking to the scrollbar.
-            !still && 'transition-[top] duration-500 ease-(--ease-settle)',
-          )}
-          style={{ top: `${progress * 100}%` }}
-        >
-          <span className="relative grid place-items-center rounded-full bg-paper-deep p-0.5">
-            <span className={cn('block', walking && 'journey-walk', up && '-scale-x-100')}>
-              <Panda
-                pose={STEP_POSES[Math.max(0, reached - 1)] ?? 'search'}
-                alive={!still && !walking}
-                className="size-8 lg:size-12"
-              />
-            </span>
-            {/* His shadow, squashing as he steps. */}
-            <span
-              className={cn(
-                'absolute -bottom-0.5 h-1 w-3/5 rounded-full bg-ink/15 blur-[1px]',
-                walking && 'journey-step-shadow',
-              )}
-            />
-          </span>
-        </span>
-
         {journey.steps.map((step, index) => {
           const on = index < reached;
-          const left = index % 2 === 0;
           return (
             <li
               key={step.name}
               data-on={on || undefined}
-              className="relative grid grid-cols-[32px_minmax(0,1fr)] gap-x-4 gap-y-3 lg:grid-cols-[minmax(0,1fr)_56px_minmax(0,1fr)] lg:gap-x-6"
+              className={cn(
+                'flex flex-col overflow-hidden rounded-3xl border border-line-soft bg-white shadow-[0_12px_40px_rgba(55,48,36,0.08)]',
+                !still && 'transition-[opacity,translate] duration-700 ease-(--ease-settle)',
+                // Each block in a row a little after the one before it.
+                !still && ['delay-0', 'delay-100', 'delay-200'][index % 3],
+                on ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0',
+              )}
             >
-              {/* The numbered dot on the line. */}
-              <span
-                aria-hidden="true"
-                className={cn(
-                  'relative z-[5] row-span-2 grid size-8 place-items-center self-start rounded-full border-2 border-white text-[1.1875rem] leading-none font-bold shadow-sm lg:col-start-2 lg:row-span-1 lg:mx-auto lg:self-center',
-                  DOTS[index % 3],
-                )}
-              >
-                {index + 1}
-              </span>
-
-              <Scene
-                index={index}
-                on={on}
-                still={still}
-                className={cn(
-                  'col-start-2 lg:row-start-1',
-                  left ? 'lg:col-start-3' : 'lg:col-start-1',
-                )}
-              />
-
-              <div
-                className={cn(
-                  'col-start-2 flex flex-col gap-2.5 rounded-3xl border border-line-soft bg-white p-5 shadow-[0_12px_40px_rgba(55,48,36,0.08)] sm:p-6 lg:row-start-1',
-                  left ? 'lg:col-start-1' : 'lg:col-start-3',
-                  !still && 'transition-[opacity,translate] duration-700 ease-(--ease-settle)',
-                  on ? 'translate-y-0 opacity-100' : 'translate-y-6 opacity-0',
-                )}
-              >
+              <Scene index={index} on={on} still={still} className="rounded-none" />
+              <div className="flex flex-1 flex-col gap-2.5 p-5 sm:p-6">
                 <p className="flex flex-wrap items-center gap-2 text-xs font-bold">
+                  <span
+                    aria-hidden="true"
+                    className={cn(
+                      'grid size-7 place-items-center rounded-full text-[1.1875rem] leading-none font-bold',
+                      DOTS[index % 3],
+                    )}
+                  >
+                    {index + 1}
+                  </span>
                   <span className={cn('rounded-full px-2.5 py-1 text-ink', TINTS[index % 3])}>
                     {step.label}
                   </span>
@@ -193,7 +120,7 @@ export function Journey() {
                   {step.title}
                 </h3>
                 <p className="text-[0.9375rem] leading-normal text-ink/70">{step.line}</p>
-                <ul className="flex flex-wrap gap-1.5">
+                <ul className="mt-auto flex flex-wrap gap-1.5 pt-1">
                   {step.chips.map((chip) => (
                     <li
                       key={chip}
@@ -249,10 +176,8 @@ function Scene({
       aria-hidden="true"
       data-play={(on && !still) || undefined}
       className={cn(
-        'journey-scene relative grid h-[180px] place-items-center overflow-hidden rounded-3xl lg:h-auto lg:min-h-[220px]',
+        'journey-scene relative grid h-[200px] place-items-center overflow-hidden rounded-3xl',
         SCENE_TINTS[index % 3],
-        !still && 'transition-opacity duration-700',
-        on ? 'opacity-100' : 'opacity-0',
         className,
       )}
     >

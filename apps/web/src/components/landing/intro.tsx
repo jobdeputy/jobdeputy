@@ -4,8 +4,8 @@ import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
- * "From chaos to handled": why JobDeputy exists, played once when the section scrolls into view
- * (about 10 s), then held. The mess of job hunting piles up (tabs, half-filled forms, résumé
+ * "From chaos to handled": why JobDeputy exists, played on a loop while the section is on screen
+ * (about 11 s, then the end holds 4 s before it starts again). The mess of job hunting piles up (tabs, half-filled forms, résumé
  * versions, sticky notes); the deputy steps in and handles it one group at a time, logging each
  * action; the stage ends calm, on the tracker's tabs and "You're ready for the interview." Under
  * reduced motion it shows the calm end with the whole log. The stage is decorative: screen readers get one sentence.
@@ -32,6 +32,8 @@ const MESS_GAP = 130;
 /** The gap between the tracker's tabs popping up. */
 const TRACKER_GAP_MS = 500;
 const TICK_MS = 100;
+/** How long the end holds before the story starts again from the mess. */
+const HOLD_MS = 4000;
 /** When each activity line is logged, and when each form's error turns green. */
 const FEED_AT = [3500, 4000, 5000, 6200] as const;
 const FORM_FIXED_AT = [5700, 6000] as const;
@@ -115,11 +117,8 @@ export function Intro() {
       return;
     }
     const observer = new IntersectionObserver(
-      ([entry]) => {
-        if (!entry?.isIntersecting) return;
-        observer.disconnect();
-        setPlaying(true);
-      },
+      // Plays while on screen, paused (where it was) while scrolled away.
+      ([entry]) => setPlaying(Boolean(entry?.isIntersecting)),
       { threshold: 0.4 },
     );
     observer.observe(node);
@@ -129,7 +128,8 @@ export function Intro() {
   useEffect(() => {
     if (!playing) return;
     const timer = window.setInterval(() => {
-      setT((now) => Math.min(now + TICK_MS, AT.end));
+      // Holds the end a moment, then starts again from the mess.
+      setT((now) => (now >= AT.end + HOLD_MS ? 0 : now + TICK_MS));
     }, TICK_MS);
     return () => window.clearInterval(timer);
   }, [playing]);
@@ -162,22 +162,24 @@ export function Intro() {
     <section
       ref={ref}
       aria-labelledby="intro-title"
-      className="isolate bg-paper px-4 py-12 sm:py-16 sm:px-6"
+      className="isolate bg-paper px-4 pt-8 pb-6 sm:px-6 sm:pt-6 sm:pb-6"
     >
       <h2
         id="intro-title"
         className="mx-auto max-w-[900px] text-center font-display text-[clamp(1.75rem,4vw,2.5rem)] leading-[1.1] tracking-[-0.03em] text-balance"
       >
-        {calm ? intro.titleCalm : intro.title}
+        {intro.title}
       </h2>
+      <p className="mx-auto mt-3 max-w-[680px] text-center text-base leading-normal text-ink/65 sm:text-lg">
+        {intro.line}
+      </p>
       <p className="sr-only">{intro.summary}</p>
 
       <div
         aria-hidden="true"
         className={cn(
-          'relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft transition-colors duration-1000 sm:mt-10 sm:h-[440px]',
-          // The mess on a warm orange wash; once it is handled, the stage turns calm green.
-          calm ? 'bg-green-soft/50' : 'bg-orange-soft/40',
+          // The whole story on one warm orange wash, from the mess to the end.
+          'relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft bg-orange-soft/40 sm:mt-10 sm:h-[440px]',
         )}
       >
         {/* The corner read-outs: tabs open, and the clock going past midnight. Gone (not faded)
@@ -497,7 +499,7 @@ export function Intro() {
           {intro.feed.map((line, index) =>
             t >= (FEED_AT[index] ?? AT.end) ? (
               <li key={line} className="intro-in flex gap-2">
-                <span className="shrink-0 text-ink/70">{intro.feedTimes[index]}</span>
+                <span className="shrink-0 text-ink/80">{intro.feedTimes[index]}</span>
                 {line}
               </li>
             ) : null,

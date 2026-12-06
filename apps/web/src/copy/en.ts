@@ -74,9 +74,8 @@ export const en = {
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
-      eyebrow: 'Use it from your AI',
-      title: 'Your deputy works inside the tools you already use.',
-      body: 'Ask your AI. Your deputy does the work, and checks with you first.',
+      title: 'Applying to 100 jobs manually?\nThose days are over.',
+      body: 'Use your Deputy with any AI. It does it in minutes.',
       label: 'Apps that work with JobDeputy',
       now: 'Available now',
       tags: {
@@ -90,62 +89,102 @@ export const en = {
       /** A made-up chat (chat-demo.tsx): someone asks their AI, JobDeputy does the work. */
       demo: {
         tool: 'Using JobDeputy',
-        note: 'Nothing is sent until you approve.',
+        planning: 'Planning {count} steps',
+        approvalLine: 'Nothing is sent until you approve.',
+        review: 'Review',
+        approve: 'Approve',
         /** One conversation per screen, in the order of ASSISTANT_THEMES (brand-logos.ts). */
         chats: [
           {
             ask: 'Find me backend jobs in London and tailor my résumé.',
-            steps: [
-              'Searching 3 job sites',
-              'Found 12 roles, kept the best 3',
-              'Tailored your résumé · 87% match',
-            ],
-            reply: 'Done. 3 roles are ready for your review.',
+            steps: ['Searched 3 job sites', 'Kept the best 3 of 12', 'Tailored your résumé'],
+            reply: '3 roles are ready, each with a tailored résumé.',
+            result: {
+              title: 'Top 3 for you',
+              rows: [
+                ['Backend Engineer', 'Northwind · London', '92%'],
+                ['Platform Engineer', 'Globex · Hybrid', '87%'],
+                ['Senior API Engineer', 'Acme · Remote', '81%'],
+              ],
+            },
           },
           {
             ask: 'Which of my saved jobs fit me best this week?',
-            steps: [
-              'Reading your 24 saved jobs',
-              'Scored each one against your profile',
-              'Top pick: Platform Engineer · 92% fit',
-            ],
+            steps: ['Read your 24 saved jobs', 'Scored each one', 'Pinned the top 3'],
             reply: 'Your top 3 are pinned in Matches.',
+            result: {
+              title: 'Fit this week',
+              rows: [
+                ['Platform Engineer', '92'],
+                ['Site Reliability Engineer', '84'],
+                ['Data Engineer', '71'],
+              ],
+            },
           },
           {
             ask: 'Write a cover letter for the data engineer role.',
-            steps: [
-              'Read the job description',
-              'Matched 6 of your achievements',
-              'Drafted a one-page letter',
-            ],
+            steps: ['Read the job description', 'Matched 6 achievements', 'Drafted one page'],
             reply: 'Your letter is ready to edit.',
+            result: {
+              title: 'Cover letter · Data Engineer',
+              rows: [
+                ['Dear hiring team,'],
+                ['For three years I have built the data pipelines that…'],
+                ['…which is why your platform team stood out to me.'],
+              ],
+            },
           },
           {
             ask: 'Which of my applications need a follow-up?',
-            steps: [
-              'Checked your 9 applications',
-              '2 have had no reply in 10 days',
-              'Drafted 2 short follow-ups',
-            ],
+            steps: ['Checked 9 applications', '2 silent for 10 days', 'Drafted 2 follow-ups'],
             reply: 'Both follow-ups are ready for you to send.',
+            result: {
+              title: 'Drafts',
+              rows: [
+                ['To: Globex Recruiting', 'Following up on my application'],
+                ['To: Acme Talent', 'Checking in on the Data Engineer role'],
+              ],
+            },
           },
           {
             ask: 'Fill in this application for me.',
-            steps: [
-              'Opened the application form',
-              'Filled 18 of 20 fields from your profile',
-              'Left 2 questions for you to answer',
-            ],
+            steps: ['Opened the form', 'Filled 18 of 20 fields', 'Flagged 2 for you'],
             reply: 'Check it, then click Submit yourself.',
+            result: {
+              title: 'Application form',
+              rows: [
+                ['Full name', 'Filled'],
+                ['Résumé', 'Filled'],
+                ['Work authorization', 'You answer'],
+                ['Salary expectation', 'You answer'],
+              ],
+            },
+          },
+          {
+            ask: 'Where do all my applications stand this week?',
+            steps: ['Checked 12 applications', 'Moved 3 to Shortlisted', 'Set 2 reminders'],
+            reply: 'Your tracker is up to date.',
+            result: {
+              title: 'Your tracker',
+              rows: [
+                ['Applied', '7'],
+                ['Shortlisted', '3'],
+                ['Interview', '2'],
+              ],
+            },
           },
           {
             ask: 'jobdeputy crawl https://careers.example.com',
-            steps: [
-              'Crawl queued · job 7f3a',
-              'Read 48 jobs, 5 fit your profile',
-              'Saved 5 roles to Matches',
-            ],
-            reply: '✓ Done in 41s',
+            steps: ['Crawl queued · job 7f3a', 'Read 48 jobs, 5 fit', 'Saved 5 roles'],
+            reply: '✓ Done in 41s. 5 roles saved to Matches.',
+            result: {
+              title: 'crawl careers.example.com',
+              rows: [
+                ['pages', '48/48'],
+                ['fit', '5 of 48'],
+                ['saved', '5 → Matches'],
+              ],
+            },
           },
         ],
         summary:
@@ -154,8 +193,8 @@ export const en = {
     },
     /** "From chaos to handled" (intro.tsx): the mess of job hunting, then the deputy handling it. */
     intro: {
-      title: 'Job hunting is a second job.',
-      titleCalm: 'Hand it to your deputy.',
+      title: '47 tabs open. 5 résumé versions. Which one did you send?',
+      line: 'JobDeputy handles all of it, so you don’t have to.',
       summary:
         'Without help, job hunting means dozens of tabs, résumé versions and forms. JobDeputy reads the pages, keeps the 3 roles that fit, tailors your résumé and fills the form, then waits for your approval.',
       tabsOpen: 'Tabs open:',
@@ -314,7 +353,22 @@ export const en = {
         ],
       },
     },
-    companies: { label: 'Companies whose roles you can apply to' },
+    companies: {
+      title: 'Get hired by top companies',
+      /** A role each company in the strip hires for, by the company's name in brand-logos.ts. */
+      roles: {
+        Google: 'Software Engineer',
+        Microsoft: 'Cloud Engineer',
+        Amazon: 'SDE II',
+        Apple: 'iOS Engineer',
+        Meta: 'Production Engineer',
+        Netflix: 'Senior UI Engineer',
+        Stripe: 'Backend Engineer',
+        Airbnb: 'Data Scientist',
+        Spotify: 'Machine Learning Engineer',
+      } as Record<string, string>,
+      label: 'Companies whose roles you can apply to',
+    },
     journey: {
       eyebrow: 'How your deputy works',
       title: 'From search to interview, handled.',

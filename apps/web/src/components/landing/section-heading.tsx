@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { Fragment, type ReactNode } from 'react';
 import { cn } from '@/lib/utils.ts';
 
 /** A landing section's eyebrow, title (an h2) and line, centred. `tone="dark"` on the ink section. */
@@ -6,13 +6,17 @@ export function SectionHeading({
   id,
   eyebrow,
   title,
+  accent = false,
   body,
   tone = 'light',
   className,
 }: {
   id: string;
-  eyebrow: ReactNode;
+  /** The small line above the title; leave it out for none. */
+  eyebrow?: ReactNode;
   title: string;
+  /** Paint the title's last line in the brand's green-to-orange (the deep shades, for AA). */
+  accent?: boolean;
   body?: string;
   /** light: on paper; dark: on ink; tint: on a coloured section (green text would fall under AA). */
   tone?: 'light' | 'dark' | 'tint';
@@ -26,14 +30,16 @@ export function SectionHeading({
         className,
       )}
     >
-      <p
-        className={cn(
-          'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
-          dark ? 'text-orange' : tone === 'tint' ? 'text-ink' : 'text-green-ink',
-        )}
-      >
-        {eyebrow}
-      </p>
+      {eyebrow && (
+        <p
+          className={cn(
+            'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
+            dark ? 'text-orange' : tone === 'tint' ? 'text-ink' : 'text-green-ink',
+          )}
+        >
+          {eyebrow}
+        </p>
+      )}
       <h2
         id={id}
         className={cn(
@@ -41,7 +47,21 @@ export function SectionHeading({
           dark ? 'text-paper' : 'text-ink',
         )}
       >
-        {title}
+        {/* A line break in the title starts a new line; the space keeps its spoken name whole. */}
+        {title.split('\n').map((line, index, lines) => (
+          <Fragment key={line}>
+            {index > 0 && ' '}
+            <span className="block">
+              {accent && index === lines.length - 1 ? (
+                <span className="bg-linear-to-r from-green-ink from-35% to-[color-mix(in_oklab,var(--color-orange),var(--color-ink)_35%)] to-65% bg-clip-text text-transparent">
+                  {line}
+                </span>
+              ) : (
+                line
+              )}
+            </span>
+          </Fragment>
+        ))}
       </h2>
       {body && (
         <p

@@ -35,7 +35,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
     <section
       ref={section}
       aria-labelledby="hero-title"
-      className="relative isolate flex flex-col items-center justify-start gap-3 overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
+      className="relative isolate flex flex-col items-center justify-center gap-3 lg:justify-start overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
     >
       {/* Night (the film's last chapter): the whole hero turns ink, over the colour fields. */}
       <div
@@ -67,7 +67,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
         aria-hidden="true"
         className={cn(
           FIELD,
-          'top-[-20%] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft/60 sm:right-[-6%] sm:w-[min(42vw,610px)]',
+          'top-[-20%] right-[-40%] aspect-[1.28] w-[110vw] -rotate-11 rounded-[48%_52%_59%_41%/43%_38%_62%_57%] bg-orange-soft sm:right-[-6%] sm:w-[min(42vw,610px)]',
           fieldLook(lit, 'orange'),
         )}
       />
@@ -76,14 +76,15 @@ export function Hero({ auth }: { auth: AuthControl }) {
         className={cn(
           FIELD,
           'bottom-[-30%] left-[-50%] aspect-[1.42] w-[130vw] rotate-8 rounded-[48%_52%_41%_59%/60%_38%_62%_40%] bg-blue-soft sm:left-[-12%] sm:w-[min(52vw,760px)]',
-          fieldLook(lit, 'blue', 'opacity-70'),
+          // Blue stays light: the chapter labels sit over it, and deeper blue fails their contrast.
+          fieldLook(lit, 'blue', 'opacity-70', 'opacity-25'),
         )}
       />
       <div
         aria-hidden="true"
         className={cn(
           FIELD,
-          'right-[-5%] bottom-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft/45 sm:right-[10%] sm:bottom-[2%] sm:w-[min(23vw,340px)]',
+          'right-[-5%] bottom-[-5%] aspect-square w-[60vw] -rotate-8 rounded-[51%_49%_58%_42%/44%_59%_41%_56%] bg-green-soft sm:right-[10%] sm:bottom-[2%] sm:w-[min(23vw,340px)]',
           fieldLook(lit, 'green'),
         )}
       />
@@ -153,9 +154,9 @@ const FIELD =
   'absolute -z-10 blur-[1px] transition-[opacity,scale] duration-1000 motion-reduce:transition-none';
 
 /** A field's look: lit (`full`, and a little larger), or dimmed while another is lit. */
-function fieldLook(lit: Lit, colour: Lit, full = 'opacity-100'): string {
+function fieldLook(lit: Lit, colour: Lit, full = 'opacity-100', dim = 'opacity-45'): string {
   if (lit === colour) return `${full} scale-110`;
-  return lit === 'night' ? 'opacity-20' : 'opacity-25';
+  return lit === 'night' ? 'opacity-20' : dim;
 }
 
 /** The night sky's stars: left and top (% of the hero), radius (px), twinkle offset (s). */

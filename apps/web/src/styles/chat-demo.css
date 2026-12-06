@@ -26,3 +26,139 @@
     opacity: 0;
   }
 }
+
+/* The planning dot breathing while the agent works out its steps. */
+.chat-think {
+  animation: chat-think 1.2s ease-in-out infinite;
+}
+
+@keyframes chat-think {
+  0%,
+  100% {
+    opacity: 0.35;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* A finished screen flies off the page to the left; the next rises into its place. */
+.chat-leave {
+  animation: chat-leave 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) both;
+}
+
+.chat-enter {
+  animation: chat-enter 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s both;
+}
+
+@keyframes chat-leave {
+  to {
+    translate: -120vw 0;
+    rotate: -6deg;
+    opacity: 0;
+  }
+}
+
+@keyframes chat-enter {
+  from {
+    translate: 0 48px;
+    scale: 0.94;
+    opacity: 0;
+  }
+}
+
+/* The other ways screens change: one laid over the last, a card turn, a drop, a toss. */
+.chat-sink {
+  animation: chat-sink 0.9s ease-in both;
+}
+
+.chat-cover {
+  animation: chat-cover 0.75s cubic-bezier(0.2, 0.8, 0.2, 1) both;
+}
+
+.chat-flip-out {
+  animation: chat-flip-out 0.45s ease-in both;
+}
+
+.chat-flip-in {
+  animation: chat-flip-in 0.5s cubic-bezier(0.2, 0.8, 0.2, 1) 0.4s both;
+}
+
+.chat-drop {
+  animation: chat-drop 0.7s cubic-bezier(0.34, 1.4, 0.64, 1) both;
+}
+
+.chat-toss {
+  animation: chat-toss 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) both;
+}
+
+.chat-zoom {
+  animation: chat-zoom 0.6s cubic-bezier(0.2, 0.8, 0.2, 1) 0.3s both;
+}
+
+@keyframes chat-sink {
+  to {
+    scale: 0.9;
+    opacity: 0;
+    filter: blur(2px);
+  }
+}
+
+@keyframes chat-cover {
+  from {
+    translate: 110% 0;
+    rotate: 3deg;
+  }
+}
+
+@keyframes chat-flip-out {
+  to {
+    transform: perspective(1200px) rotateY(90deg);
+    opacity: 0.4;
+  }
+}
+
+@keyframes chat-flip-in {
+  from {
+    transform: perspective(1200px) rotateY(-90deg);
+    opacity: 0.4;
+  }
+}
+
+@keyframes chat-drop {
+  from {
+    translate: 0 -60px;
+    scale: 1.04;
+    opacity: 0;
+  }
+}
+
+@keyframes chat-toss {
+  to {
+    translate: 120vw -40px;
+    rotate: 8deg;
+    opacity: 0;
+  }
+}
+
+@keyframes chat-zoom {
+  from {
+    scale: 0.7;
+    opacity: 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .chat-leave,
+  .chat-enter,
+  .chat-sink,
+  .chat-cover,
+  .chat-flip-out,
+  .chat-flip-in,
+  .chat-drop,
+  .chat-toss,
+  .chat-zoom,
+  .chat-think {
+    animation: none;
+  }
+}
