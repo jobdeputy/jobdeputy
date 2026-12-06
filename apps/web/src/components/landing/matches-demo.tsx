@@ -10,6 +10,16 @@ const HOLD_MS = 4200;
 /** The pill colours, in turn: green, blue, orange (the hero's three). */
 const TAGS = ['bg-green-soft', 'bg-blue-soft', 'bg-orange-soft'] as const;
 
+/**
+ * The application statuses, solid: sent green, viewed blue, in review orange. Ink text, since white
+ * fails AA on all three; on solid blue neither passes, so viewed takes the soft blue.
+ */
+const STATUS_COLOURS = [
+  'bg-green text-ink',
+  'bg-blue-soft text-ink',
+  'bg-orange text-ink',
+] as const;
+
 /** The app's screens, one after another: applications, job fit, email, then shortlisted. */
 const SCREENS = 4;
 const SHORTLISTED = SCREENS - 1;
@@ -57,7 +67,7 @@ export function MatchesDemo() {
     if (index === step) return 'translate-x-0 opacity-100';
     // Under the shortlist, the email screen stays, set back a little.
     if (step === SHORTLISTED && index === SHORTLISTED - 1)
-      return 'translate-x-0 scale-95 opacity-60';
+      return 'translate-x-0 scale-95 opacity-100';
     return index < step ? '-translate-x-[110vw] opacity-0' : 'translate-x-[110vw] opacity-0';
   };
   /** Starting again, the screens jump back to the right without sweeping across the page. */
@@ -69,7 +79,7 @@ export function MatchesDemo() {
   return (
     <section
       aria-labelledby="matches-demo-title"
-      className="isolate overflow-x-clip bg-paper px-[21px] py-12 sm:py-16 sm:px-6"
+      className="isolate overflow-x-clip bg-green-soft/60 px-[21px] py-12 sm:py-16 sm:px-6"
     >
       <h2
         id="matches-demo-title"
@@ -95,7 +105,14 @@ export function MatchesDemo() {
         >
           {matches.applications.rows.map((row, index) => (
             <Row key={row.title} title={row.title} meta={`${row.company} · ${row.when}`}>
-              <Pill tone={index}>{row.status}</Pill>
+              <span
+                className={cn(
+                  'rounded-full px-2.5 py-1 text-xs font-bold',
+                  STATUS_COLOURS[index % STATUS_COLOURS.length],
+                )}
+              >
+                {row.status}
+              </span>
             </Row>
           ))}
         </Screen>
@@ -185,7 +202,7 @@ function Screen({
   return (
     <div
       className={cn(
-        'absolute inset-0 overflow-hidden rounded-3xl border border-line-soft bg-surface-strong shadow-[0_20px_60px_rgba(55,48,36,0.08)]',
+        'absolute inset-0 overflow-hidden rounded-3xl border border-line-soft bg-white shadow-[0_20px_60px_rgba(55,48,36,0.08)]',
         className,
       )}
     >

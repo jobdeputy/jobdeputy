@@ -1,6 +1,7 @@
-import { useLayoutEffect, useRef } from 'react';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { copy } from '@/copy/index.ts';
+import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 
 /** The sections the header links to, by their element IDs (the landing's section files). */
@@ -15,10 +16,16 @@ const SECTIONS = ['features', 'integrations'] as const;
 export function SiteHeader({ auth }: { auth: AuthControl }) {
   const header = useRef<HTMLElement>(null);
   useHeaderOffset(header);
+  const scrolled = useScrolled();
+  const inView = useSectionInView();
   return (
     <header
       ref={header}
-      className="sticky top-3 z-20 mx-3 mt-3 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[36px] border border-line-soft bg-header-surface px-[17px] py-1.5 shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6"
+      className={cn(
+        'sticky top-3 z-20 mx-3 mt-3 flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 rounded-[36px] border bg-header-surface px-[17px] py-1.5 shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 transition-colors duration-300 sm:mx-6 sm:px-6',
+        // Once the page scrolls, a faint green edge.
+        scrolled ? 'border-green-line' : 'border-line-soft',
+      )}
     >
       <a
         href="/"
@@ -37,7 +44,11 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
           <a
             key={id}
             href={`#${id}`}
-            className="inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold text-ink-soft transition-colors duration-180 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
+            aria-current={inView === id ? 'location' : undefined}
+            className={cn(
+              'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
+              inView === id ? 'text-green-ink' : 'text-ink-soft hover:text-ink',
+            )}
           >
             {copy.landing.nav[id]}
           </a>
@@ -95,4 +106,42 @@ function useHeaderOffset(header: React.RefObject<HTMLElement | null>) {
       root.style.removeProperty('--header-offset');
     };
   }, [header]);
+}
+
+/** Whether the page has scrolled away from the top. */
+function useScrolled(): boolean {
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const update = () => setScrolled(scrollY > 8);
+    update();
+    addEventListener('scroll', update, { passive: true });
+    return () => removeEventListener('scroll', update);
+  }, []);
+  return scrolled;
+}
+
+/** Which of the header's sections is in the middle of the screen, if any. */
+function useSectionInView(): (typeof SECTIONS)[number] | undefined {
+  const [inView, setInView] = useState<(typeof SECTIONS)[number]>();
+  useEffect(() => {
+    if (typeof IntersectionObserver === 'undefined') return;
+    const shown = new Set<string>();
+    const observer = new IntersectionObserver(
+      (entries) => {
+        for (const entry of entries) {
+          if (entry.isIntersecting) shown.add(entry.target.id);
+          else shown.delete(entry.target.id);
+        }
+        setInView(SECTIONS.find((id) => shown.has(id)));
+      },
+      // A band across the middle of the screen.
+      { rootMargin: '-45% 0px -50% 0px' },
+    );
+    for (const id of SECTIONS) {
+      const section = document.getElementById(id);
+      if (section) observer.observe(section);
+    }
+    return () => observer.disconnect();
+  }, []);
+  return inView;
 }

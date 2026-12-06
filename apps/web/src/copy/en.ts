@@ -376,14 +376,24 @@ export const en = {
       ],
       /** The words inside the steps' little scenes (decorative). */
       scenes: {
-        jobs: ['Backend role', 'Data engineer', 'Designer'],
+        jobs: ['Backend Engineer', 'Data Engineer', 'Product Designer'],
         top3: 'Top 3',
+        counter: '48 read → 3 kept',
+        keywords: ['+ Go', '+ Postgres'],
         match: '87%',
-        signed: '— You',
+        matchLabel: 'match',
+        dear: 'Dear Acme team,',
+        signed: '— Your name',
+        fields: ['Name', 'Email', 'Résumé', 'LinkedIn'],
         submit: 'Submit',
-        applied: '✓ Applied',
+        emails: [
+          { from: 'Stripe', subject: 'Reply from Stripe' },
+          { from: 'Acme', subject: 'Thanks for applying' },
+          { from: 'Globex', subject: 'Your application' },
+        ],
         followUp: 'Follow up Tue',
         stages: ['Applied', 'Shortlisted', 'Interview'],
+        board: ['Data Engineer', 'Backend Engineer', 'Platform Engineer'],
       },
     },
     faq: {
@@ -391,29 +401,39 @@ export const en = {
       title: 'Questions, answered.',
       items: [
         {
-          question: 'Does it apply without asking me?',
+          question: 'Will it apply to jobs without me knowing?',
           answer:
-            'No. Your deputy finds roles and prepares a tailored résumé, but you approve each application, and the browser extension leaves the Submit click to you.',
+            'No. It finds roles and prepares everything, but nothing is sent until you review it and click Submit yourself.',
         },
         {
-          question: 'How does it choose which jobs to show me?',
+          question: 'Can recruiters tell my résumé was tailored by AI?',
           answer:
-            'It reads the careers pages you give it and scores every opening against your roles, résumé and rules, then keeps the three best per company.',
+            'Your deputy starts from your own résumé and only reshapes it for what the role asks for, so it still reads like you. You can edit or reject every change before you use it.',
         },
         {
-          question: 'Will my résumé sound generic?',
+          question: 'Which job sites and application forms does it work with?',
           answer:
-            'It starts from your own résumé and only rewrites for what the role asks for. You can edit every line before you use it, and see the ATS match score change.',
+            'It reads any company careers page you give it. The browser extension fills in applications on Greenhouse, Lever and Ashby, and leaves the final click to you.',
         },
         {
-          question: 'What does it cost?',
+          question: 'Do I need to pay for an AI subscription?',
           answer:
-            'It’s free to start. AI work runs on your own AI key, so you pay your provider directly for what you use.',
+            'JobDeputy is free to start. The AI work runs on your own key from OpenAI, Anthropic or Amazon Bedrock, so you pay your provider only for what you use.',
         },
         {
-          question: 'Is my data safe?',
+          question: 'Will it answer questions like visa status or salary for me?',
           answer:
-            'Your data is kept in the United States and encrypted. Assistants you connect only get the permissions you tick, and you can delete your account at any time.',
+            'It drafts answers from the ones you’ve saved, but it never answers legal or consent questions for you. Those always stay with you.',
+        },
+        {
+          question: 'Can I use it from ChatGPT or Claude?',
+          answer:
+            'Yes with Claude and Claude Code today, and any app that supports MCP. ChatGPT and Gemini are coming soon.',
+        },
+        {
+          question: 'Who can see my résumé and personal details?',
+          answer:
+            'Only you. Your data is kept in the United States and encrypted, your AI key is never shared, and you can delete your account and everything in it at any time.',
         },
       ],
     },

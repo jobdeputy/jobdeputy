@@ -104,7 +104,7 @@ export function HeroFilm({
                       ? 'text-paper'
                       : 'text-on-ink-muted'
                     : current
-                      ? 'text-ink'
+                      ? 'text-green-ink'
                       : 'text-muted-foreground',
                 )}
               >

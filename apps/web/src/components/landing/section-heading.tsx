@@ -14,7 +14,8 @@ export function SectionHeading({
   eyebrow: ReactNode;
   title: string;
   body?: string;
-  tone?: 'light' | 'dark';
+  /** light: on paper; dark: on ink; tint: on a coloured section (green text would fall under AA). */
+  tone?: 'light' | 'dark' | 'tint';
   className?: string;
 }) {
   const dark = tone === 'dark';
@@ -28,7 +29,7 @@ export function SectionHeading({
       <p
         className={cn(
           'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
-          dark ? 'text-orange' : 'text-green-ink',
+          dark ? 'text-orange' : tone === 'tint' ? 'text-ink' : 'text-green-ink',
         )}
       >
         {eyebrow}
