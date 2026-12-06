@@ -3,6 +3,9 @@ import { BrandMark } from '@/components/brand-mark.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 
+/** The sections the header links to, by their element IDs (the landing's section files). */
+const SECTIONS = ['features', 'integrations', 'security'] as const;
+
 /**
  * The sticky top bar: the brand on the left, sign-in and sign-up on the right. Phones keep only
  * "Sign in" here; the hero right below offers "Get started free". At least --header-height tall,
@@ -22,6 +25,19 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
       >
         <BrandMark />
       </a>
+      {/* From laptops up: links to the page's sections (phones keep the bar to the brand and
+          sign-in). Plain anchors: the address stays `/`, so the app's router is not involved. */}
+      <nav aria-label={copy.landing.nav.label} className="mx-auto hidden items-center gap-1 lg:flex">
+        {SECTIONS.map((id) => (
+          <a
+            key={id}
+            href={`#${id}`}
+            className="inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold text-ink-soft transition-colors duration-180 hover:bg-surface hover:text-ink focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
+          >
+            {copy.landing.nav[id]}
+          </a>
+        ))}
+      </nav>
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
         <AuthButton control={auth} mode="sign-in" variant="outline">
           {copy.landing.signIn}

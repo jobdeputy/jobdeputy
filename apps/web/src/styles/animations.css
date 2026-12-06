@@ -20,6 +20,18 @@
   --animate-tailor-paw: tailor-paw 1.2s ease-in-out 640ms 1;
   /* While the story plays the deputy blinks (180ms; panda.tsx, which also breathes him). */
   --animate-panda-blink: panda-blink 180ms linear 1;
+  /* The landing strips (strips.tsx): the track holds its items twice and moves right by half its
+     width, so the loop has no seam. Each strip sets --marquee-duration. */
+  --animate-marquee: marquee var(--marquee-duration, 40s) linear infinite;
+
+  @keyframes marquee {
+    from {
+      transform: translateX(-50%);
+    }
+    to {
+      transform: translateX(0);
+    }
+  }
 
   @keyframes panda-blink {
     0%,

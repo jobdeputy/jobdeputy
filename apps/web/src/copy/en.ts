@@ -18,6 +18,219 @@ export const en = {
     body: 'AI already helps you at your job. Now let it find your next job.',
     getStarted: 'Get started free',
     signIn: 'Sign in',
+    /** The header's links to the page's sections (from laptops up). */
+    nav: {
+      label: 'Sections',
+      features: 'Features',
+      integrations: 'Integrations',
+      security: 'Security',
+    },
+    /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
+    integrations: {
+      eyebrow: 'Use it from your AI',
+      title: 'Your deputy works inside the tools you already use.',
+      body: 'Connect JobDeputy to Claude or another MCP app to find jobs, tailor your résumé and track your applications. The browser extension fills in applications for you. It asks before each change.',
+      label: 'Apps that work with JobDeputy',
+      tags: {
+        connector: 'Connector',
+        mcpServer: 'MCP server',
+        soon: 'Coming soon',
+        mcp: 'MCP',
+        remote: 'Remote server',
+        extension: 'Autofill',
+        forms: 'Fills in forms',
+      },
+    },
+    intro: {
+      label: 'Why JobDeputy',
+      text: 'Job hunting is a second job. Reading every careers page, rewriting your résumé for each role, filling the same form again. JobDeputy does the reading and the rewriting, and leaves the decisions to you.',
+    },
+    /** A still picture of the Matches page (product-sections.tsx); the jobs are made up. */
+    matches: {
+      title: 'The best jobs at each company.',
+      line: 'The 3 roles that fit you best at each company your deputy has read.',
+      tabs: ['Search', 'Matches', 'Applications'],
+      columns: ['Job', 'Company', 'Where', 'Job fit', 'Résumé match'],
+      rows: [
+        {
+          title: 'Senior Backend Engineer',
+          company: 'Acme',
+          where: 'New York · Hybrid',
+          fit: 'Strong fit',
+          match: '87%',
+        },
+        {
+          title: 'Platform Engineer, DevEx',
+          company: 'Acme',
+          where: 'Remote, US',
+          fit: 'Good fit',
+          match: '81%',
+        },
+        {
+          title: 'Staff Software Engineer, Payments',
+          company: 'Acme',
+          where: 'San Francisco · On-site',
+          fit: 'Stretch',
+          match: '—',
+        },
+      ],
+    },
+    companies: { label: 'Companies whose roles you can apply to' },
+    howItWorks: {
+      eyebrow: 'How it works',
+      title: 'Everything between “found it” and “applied”, handled.',
+      steps: [
+        {
+          title: 'It finds',
+          line: 'Give it a link. It reads the whole careers page.',
+          body: 'Paste any company’s careers page. Your deputy reads every opening in the background and keeps the three that fit you best, ranked by job fit.',
+          points: ['Any careers URL you choose', 'Top 3 roles per company', 'Runs while you do something else'],
+        },
+        {
+          title: 'It tailors',
+          line: 'One tailored résumé per company, with an ATS match score.',
+          body: 'Your deputy rewrites your résumé for the role it fits best at each company, and shows how well it now matches what the company’s screening software looks for.',
+          points: ['Edit or approve every change', 'Cover letter when you want one', 'Starts from your own résumé'],
+        },
+        {
+          title: 'It applies',
+          line: 'The form gets filled. You click Submit.',
+          body: 'The JobDeputy browser extension fills the application with your saved answers and tailored résumé. You review every field, and nothing is sent until you press Submit yourself.',
+          points: ['Greenhouse, Lever and Ashby forms', 'Never answers legal or consent questions', 'Every application tracked'],
+        },
+      ],
+    },
+    /** What the app does, from the repo's features; the header's "Features" link lands here. */
+    features: {
+      eyebrow: 'Features',
+      title: 'Everything your deputy does for you.',
+      body: 'From the first careers page to the last follow-up: it reads, matches, drafts and fills in. You review and decide.',
+      cards: [
+        {
+          tag: 'Search',
+          title: 'Find jobs on any careers page',
+          body: 'Paste a company’s careers link. Your deputy reads every listing and keeps the ones that fit your rules.',
+        },
+        {
+          tag: 'Matches',
+          title: 'A fit score for every job',
+          body: 'Each role gets a job-fit rating and a résumé match, so the best ones rise to the top.',
+        },
+        {
+          tag: 'Résumés',
+          title: 'A tailored résumé per role',
+          body: 'Your deputy rewrites your résumé for each job. You review the changes before it’s used.',
+        },
+        {
+          tag: 'Drafts',
+          title: 'Cover letters and answers',
+          body: 'Drafts for cover letters and application questions, from your own saved answers.',
+        },
+        {
+          tag: 'Extension',
+          title: 'Autofill application forms',
+          body: 'The browser extension fills in the form with your saved answers. You click Submit.',
+        },
+        {
+          tag: 'Applications',
+          title: 'Track every application',
+          body: 'Move each job from matched to applied to interview, all in one place.',
+        },
+      ],
+      ownKey: 'Bring your own AI key:',
+    },
+    rules: {
+      eyebrow: 'Your rules',
+      title: 'Your deputy, your rules.',
+      body: 'You decide what it looks for, where it looks, and what it may do. It never acts beyond that.',
+      chipsLabel: 'Example rules',
+      chips: [
+        { label: 'Senior Backend Engineer', state: 'on' },
+        { label: 'Platform Engineer', state: 'on' },
+        { label: 'New York', state: 'on' },
+        { label: 'Remote, US', state: 'on' },
+        { label: 'Hybrid', state: 'off' },
+        { label: 'Full-time', state: 'on' },
+        { label: 'Strong fit only', state: 'off' },
+      ],
+      cards: [
+        {
+          tag: 'Approval required',
+          title: 'You approve every application',
+          body: 'Your deputy prepares; you decide. Nothing is submitted without your click, and it never answers legal, consent or background questions for you.',
+        },
+        {
+          tag: 'Your own key',
+          title: 'Your own AI key',
+          body: 'Bring your own AI provider key. You choose the model, and you see what it uses each month.',
+        },
+        {
+          tag: 'US · encrypted',
+          title: 'Your data stays yours',
+          body: 'Kept in the United States and encrypted. Connected assistants only get what you tick, and you can delete your account any time.',
+        },
+      ],
+    },
+    /** Built on AWS; the header's "Security" link lands here. One prod Region (decision 0017). */
+    cloud: {
+      eyebrow: 'Security & cloud',
+      title: 'Built on AWS.',
+      body: 'JobDeputy runs on Amazon Web Services, the same cloud trusted by banks and governments. Your account and data are kept in the United States and encrypted.',
+      countriesLabel: 'Where job seekers use JobDeputy',
+      countries: [
+        { code: 'US', name: 'United States' },
+        { code: 'IN', name: 'India' },
+        { code: 'UK', name: 'United Kingdom' },
+      ],
+      cards: [
+        {
+          tag: 'Encrypted',
+          title: 'Your AI keys, encrypted',
+          body: 'Your own AI key is encrypted. Only the parts of the app that need it can read it, and it is never logged.',
+        },
+        {
+          tag: 'Sign-in',
+          title: 'Secure sign-in',
+          body: 'Email or Google sign-in, with optional one-time-code MFA. Every request is checked against your own sign-in.',
+        },
+        {
+          tag: 'Scoped access',
+          title: 'Assistants get only what you allow',
+          body: 'Claude and other MCP apps get only the permissions you tick. Some actions only you can take, never an assistant.',
+        },
+      ],
+    },
+    faq: {
+      eyebrow: 'FAQ',
+      title: 'Questions, answered.',
+      items: [
+        {
+          question: 'Does it apply without asking me?',
+          answer: 'No. Your deputy finds roles and prepares a tailored résumé, but you approve each application, and the browser extension leaves the Submit click to you.',
+        },
+        {
+          question: 'How does it choose which jobs to show me?',
+          answer: 'It reads the careers pages you give it and scores every opening against your roles, résumé and rules, then keeps the three best per company.',
+        },
+        {
+          question: 'Will my résumé sound generic?',
+          answer: 'It starts from your own résumé and only rewrites for what the role asks for. You can edit every line before you use it, and see the ATS match score change.',
+        },
+        {
+          question: 'What does it cost?',
+          answer: 'It’s free to start. AI work runs on your own AI key, so you pay your provider directly for what you use.',
+        },
+        {
+          question: 'Is my data safe?',
+          answer: 'Your data is kept in the United States and encrypted. Assistants you connect only get the permissions you tick, and you can delete your account at any time.',
+        },
+      ],
+    },
+    closing: {
+      title: 'Your next job, with a deputy.',
+      body: 'Set it up in a few minutes: your roles, your résumé, your rules.',
+      note: 'Free to start. You always click Submit.',
+    },
     stage: {
       setupCardTitle: 'Your setup',
       setupRows: ['Roles', 'Résumé', 'Rules'],

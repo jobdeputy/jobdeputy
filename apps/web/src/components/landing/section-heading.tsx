@@ -1,0 +1,52 @@
+import type { ReactNode } from 'react';
+import { cn } from '@/lib/utils.ts';
+
+/** A landing section's eyebrow, title (an h2) and line, centred. `tone="dark"` on the ink section. */
+export function SectionHeading({
+  id,
+  eyebrow,
+  title,
+  body,
+  tone = 'light',
+  className,
+}: {
+  id: string;
+  eyebrow: ReactNode;
+  title: string;
+  body?: string;
+  tone?: 'light' | 'dark';
+  className?: string;
+}) {
+  const dark = tone === 'dark';
+  return (
+    <div className={cn('mx-auto flex max-w-[760px] flex-col items-center gap-3.5 text-center', className)}>
+      <p
+        className={cn(
+          'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
+          dark ? 'text-orange' : 'text-green-ink',
+        )}
+      >
+        {eyebrow}
+      </p>
+      <h2
+        id={id}
+        className={cn(
+          'font-display text-[clamp(1.875rem,5vw,2.5rem)] leading-[1.1] tracking-[-0.03em] text-balance',
+          dark ? 'text-paper' : 'text-ink',
+        )}
+      >
+        {title}
+      </h2>
+      {body && (
+        <p
+          className={cn(
+            'max-w-[680px] text-base leading-normal text-pretty sm:text-lg',
+            dark ? 'text-on-ink-muted' : 'text-muted-foreground',
+          )}
+        >
+          {body}
+        </p>
+      )}
+    </div>
+  );
+}
