@@ -50,6 +50,8 @@ export interface Action {
   url?: string;
   /** A short note shown under the name ("only on failure", "none until prod is set up"). */
   note?: string;
+  /** Who did it (the approval's reviewer): their GitHub login, picture and profile. */
+  by?: { login: string; avatar?: string; url?: string };
 }
 
 export type StageId = 'source' | 'build' | 'dev' | 'soak' | 'approval' | 'prod';
@@ -250,6 +252,11 @@ export function execution(
             ? 'skip'
             : 'fail'
           : 'none';
+  // Who reviewed it, once the run's reviews are read: the newest review of the prod environment.
+  const review = [...(prod?.approvals ?? [])]
+    .reverse()
+    .find((a) => a.user?.login && a.environments.some((e) => e.name === 'prod'));
+  const reviewer = review?.user?.login;
   const approvalAction: Action = {
     id: 'approve',
     name: 'Maintainer approves',
@@ -257,10 +264,21 @@ export function execution(
     ...(prod ? { url: prod.html_url } : {}),
     ...(!prodSetUp
       ? { note: 'prod not set up yet' }
-      : approvalLook === 'fail'
-        ? { note: 'rejected or cancelled' }
-        : {}),
+      : approvalLook === 'ok' && reviewer && review?.state === 'approved'
+        ? { note: `approved by @${reviewer}` }
+        : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
+          ? { note: `rejected by @${reviewer}` }
+          : approvalLook === 'fail'
+            ? { note: 'rejected or cancelled' }
+            : {}),
   };
+  if (reviewer && approvalAction.note?.includes(`@${reviewer}`)) {
+    approvalAction.by = {
+      login: reviewer,
+      ...(review?.user?.avatar_url ? { avatar: review.user.avatar_url } : {}),
+      ...(review?.user?.html_url ? { url: review.user.html_url } : {}),
+    };
+  }
   if (approvalLook === 'waiting' && soakJob?.completed_at)
     approvalAction.startedAt = soakJob.completed_at;
   const approvalStage: Stage = {

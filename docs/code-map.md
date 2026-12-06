@@ -279,7 +279,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | File | Role |
 |---|---|
 | `src/github.ts` | the browser's GitHub client, no token: ETag requests (a 304 is served from the copy kept in localStorage), the rate-limit budget from the `X-RateLimit-*` headers, `nextDelay` (what's left of the hour spread to its reset, at least 10 s apart), `RateLimited` |
-| `src/poller.ts` | which request to send: everything once on load, then one a tick, alternating the shown commit's jobs (while its runs are going or changed), commits after a new merge and what's live after a run ends, with the three workflows' run lists in turn |
+| `src/poller.ts` | which request to send: everything once on load, then one a tick, alternating the shown commit's jobs (while its runs are going or changed) and, once, who reviewed its release (`/approvals`: the approval shows "approved by @…"), commits after a new merge and what's live after a run ends, with the three workflows' run lists in turn |
 | `src/view.ts` | the page from a snapshot (pure): what's live, the shown commit's stage cards with each action's state, time, countdown and link, "Approve in GitHub" while it waits, recent executions; escapes all text and links only to GitHub |
 | `src/main.ts`, `src/styles.css`, `index.html` | wiring (polling, timers ticking every second, selection by `#<sha>`, the rate-limit notice) and the look (the brand tokens, light and dark, phone layout, reduced motion) |
 

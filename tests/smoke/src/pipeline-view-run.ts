@@ -5,7 +5,12 @@
  * label the first time, and pins it (a failed pin is a warning, not a failure). JD_PIPELINE_DRY=1
  * prints the body and writes nothing.
  */
-import { type Artifact, type KnownRun, liveRelease } from '@jobdeputy/pipeline-model';
+import {
+  type Approval,
+  type Artifact,
+  type KnownRun,
+  liveRelease,
+} from '@jobdeputy/pipeline-model';
 import {
   type Commit,
   MARKER,
@@ -78,6 +83,15 @@ async function withJobs(list: Run[], shown: (run: Run) => boolean): Promise<void
   );
 }
 
+/** Who reviewed each shown Release prod run's deployment (one request each, so few). */
+async function withApprovals(list: Run[], shown: (run: Run) => boolean): Promise<void> {
+  await Promise.all(
+    list.filter(shown).map(async (run) => {
+      run.approvals = await gh<Approval[]>(`/repos/${repo}/actions/runs/${run.id}/approvals`);
+    }),
+  );
+}
+
 /** The newest good build of a stage among our own release runs (as last-good-release.sh). */
 async function current(
   stage: 'dev' | 'prod',
@@ -108,6 +122,7 @@ const recentRollbacks = new Set(rollbacks.slice(0, 5));
 await Promise.all([
   withJobs(devRuns, (r) => shas.has(r.head_sha)),
   withJobs(prodRuns, (r) => shas.has(releasedSha(r, devRuns) ?? '')),
+  withApprovals(prodRuns, (r) => shas.has(releasedSha(r, devRuns) ?? '')),
   withJobs(rollbacks, (r) => recentRollbacks.has(r)),
 ]);
 const known = new Map<number, { run: Run; workflow: string }>();
