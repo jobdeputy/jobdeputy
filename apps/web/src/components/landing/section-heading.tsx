@@ -46,7 +46,7 @@ export function SectionHeading({
         <p
           className={cn(
             'max-w-[680px] text-base leading-normal text-pretty sm:text-lg',
-            dark ? 'text-on-ink-muted' : 'text-muted-foreground',
+            dark ? 'text-on-ink-muted' : 'text-ink/65',
           )}
         >
           {body}

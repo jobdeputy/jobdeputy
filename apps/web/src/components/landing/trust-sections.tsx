@@ -28,7 +28,7 @@ export function Rules() {
             className={cn(
               'rounded-full px-4 py-2.5 text-[0.9375rem] font-bold',
               chip.state === 'on'
-                ? 'bg-green-soft text-green-ink'
+                ? 'bg-green-soft text-ink-soft'
                 : 'border border-line bg-white text-ink-soft',
             )}
           >
@@ -51,7 +51,7 @@ export function Rules() {
             <h3 className="font-display text-[1.75rem] leading-tight tracking-[-0.02em]">
               {card.title}
             </h3>
-            <p className="text-[0.9375rem] leading-normal text-muted-foreground">{card.body}</p>
+            <p className="text-[0.9375rem] leading-normal text-ink/65">{card.body}</p>
           </li>
         ))}
       </ul>
@@ -87,22 +87,22 @@ export function Cloud() {
         {cloud.countries.map((country) => (
           <li
             key={country.name}
-            className="flex items-center gap-4 rounded-[20px] bg-ink-soft px-6 py-5"
+            className="flex min-w-0 items-center gap-4 rounded-[20px] bg-ink-soft px-6 py-5"
           >
             <span
               aria-hidden="true"
-              className="grid size-12 shrink-0 place-items-center rounded-full bg-orange/15 text-sm font-bold text-orange"
+              className="grid size-12 shrink-0 place-items-center rounded-full bg-orange/15 text-sm font-bold text-orange-soft"
             >
               {country.code}
             </span>
-            <span className="text-xl font-semibold text-paper">{country.name}</span>
+            <span className="min-w-0 text-xl font-semibold wrap-break-word text-paper">{country.name}</span>
           </li>
         ))}
       </ul>
       <ul className="mx-auto mt-6 grid max-w-[1280px] gap-6 lg:grid-cols-3">
         {cloud.cards.map((card) => (
           <li key={card.title} className="flex flex-col gap-3.5 rounded-3xl bg-ink-soft p-8">
-            <span className="self-start rounded-full bg-orange/15 px-2.5 py-1 text-xs font-bold text-orange">
+            <span className="self-start rounded-full bg-orange/15 px-2.5 py-1 text-xs font-bold text-orange-soft">
               {card.tag}
             </span>
             <h3 className="font-display text-[1.625rem] leading-tight tracking-[-0.02em] text-paper">
@@ -132,12 +132,12 @@ export function Faq() {
               {item.question}
               <span
                 aria-hidden="true"
-                className="text-2xl leading-none text-muted-foreground group-open:rotate-45 motion-safe:transition-transform"
+                className="text-2xl leading-none text-ink/65 group-open:rotate-45 motion-safe:transition-transform"
               >
                 +
               </span>
             </summary>
-            <p className="mt-3 text-[0.9375rem] leading-normal text-muted-foreground">
+            <p className="mt-3 text-[0.9375rem] leading-normal text-ink/65">
               {item.answer}
             </p>
           </details>
@@ -161,13 +161,13 @@ export function ClosingCta({ auth }: { auth: AuthControl }) {
       >
         {closing.title}
       </h2>
-      <p className="mx-auto mt-4 max-w-[560px] text-lg text-muted-foreground">{closing.body}</p>
+      <p className="mx-auto mt-4 max-w-[560px] text-lg text-ink/65">{closing.body}</p>
       <div className="mt-8 flex justify-center">
         <AuthButton control={auth} mode="sign-up" size="lg">
           {getStarted}
         </AuthButton>
       </div>
-      <p className="mt-4 text-sm text-muted-foreground">{closing.note}</p>
+      <p className="mt-4 text-sm text-ink/65">{closing.note}</p>
     </section>
   );
 }

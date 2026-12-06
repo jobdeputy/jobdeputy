@@ -37,7 +37,7 @@ export function IntegrationsStrip() {
                 className={
                   logo.tag === 'soon'
                     ? 'rounded-full bg-orange-soft px-2.5 py-1 text-xs font-medium whitespace-nowrap text-danger-ink'
-                    : 'rounded-full bg-paper-deep px-2.5 py-1 text-xs font-medium whitespace-nowrap text-muted-foreground'
+                    : 'rounded-full bg-paper-deep px-2.5 py-1 text-xs font-medium whitespace-nowrap text-ink/65'
                 }
               >
                 {integrations.tags[logo.tag]}
@@ -66,8 +66,7 @@ export function CompaniesStrip() {
             <span className="flex items-center gap-2.5">
               <LogoMark logo={logo} className="size-[26px]" />
               <span
-                className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap"
-                style={{ color: logo.color }}
+                className="text-[1.375rem] font-semibold tracking-[-0.02em] whitespace-nowrap text-ink"
               >
                 {logo.name}
               </span>

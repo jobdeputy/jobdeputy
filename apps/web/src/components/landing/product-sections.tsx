@@ -35,7 +35,7 @@ export function MatchesDemo() {
             <h2 id="matches-demo-title" className="font-display text-2xl tracking-[-0.02em]">
               {matches.title}
             </h2>
-            <p className="mt-1 text-sm text-muted-foreground">{matches.line}</p>
+            <p className="mt-1 text-sm text-ink/65">{matches.line}</p>
           </div>
           <p className="flex gap-1 rounded-full bg-paper-deep p-1 text-sm font-semibold">
             {matches.tabs.map((tab, index) => (
@@ -43,7 +43,7 @@ export function MatchesDemo() {
                 key={tab}
                 className={cn(
                   'rounded-full px-3 py-1',
-                  index === 1 ? 'bg-white shadow-sm' : 'text-muted-foreground',
+                  index === 1 ? 'bg-white shadow-sm' : 'text-ink/65',
                 )}
               >
                 {tab}
@@ -51,9 +51,16 @@ export function MatchesDemo() {
             ))}
           </p>
         </div>
-        <div className="overflow-x-auto">
+        {/* Scrolls sideways on phones: focusable and named, so a keyboard can scroll it too. */}
+        {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a scrollable region needs keyboard access (WCAG 2.1.1). */}
+        <div
+          role="region"
+          aria-labelledby="matches-demo-title"
+          tabIndex={0}
+          className="overflow-x-auto focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-ring focus-visible:outline-solid"
+        >
           <table className="w-full min-w-[640px] text-left text-sm">
-            <thead className="bg-paper-deep text-xs font-bold tracking-[0.06em] text-muted-foreground uppercase">
+            <thead className="bg-paper-deep text-xs font-bold tracking-[0.06em] text-ink/65 uppercase">
               <tr>
                 {matches.columns.map((column) => (
                   <th key={column} scope="col" className="px-6 py-3 font-bold sm:px-8">
@@ -68,8 +75,8 @@ export function MatchesDemo() {
                   <th scope="row" className="px-6 py-4 font-semibold sm:px-8">
                     {row.title}
                   </th>
-                  <td className="px-6 py-4 text-muted-foreground sm:px-8">{row.company}</td>
-                  <td className="px-6 py-4 text-muted-foreground sm:px-8">{row.where}</td>
+                  <td className="px-6 py-4 text-ink/65 sm:px-8">{row.company}</td>
+                  <td className="px-6 py-4 text-ink/65 sm:px-8">{row.where}</td>
                   <td className="px-6 py-4 sm:px-8">
                     <span
                       className={cn('rounded-full px-2.5 py-1 text-xs font-bold', TAGS[index % 3])}
@@ -118,9 +125,9 @@ export function HowItWorks() {
             </span>
             <h3 className="font-display text-[1.625rem] leading-tight tracking-[-0.02em]">
               {step.title}
-              <span className="block text-lg text-muted-foreground">{step.line}</span>
+              <span className="block text-lg text-ink/65">{step.line}</span>
             </h3>
-            <p className="text-[0.9375rem] leading-normal text-muted-foreground">{step.body}</p>
+            <p className="text-[0.9375rem] leading-normal text-ink/65">{step.body}</p>
             <ul className="mt-auto flex flex-col gap-2 text-sm font-semibold">
               {step.points.map((point) => (
                 <li key={point} className="flex items-center gap-2">
@@ -167,12 +174,12 @@ export function Features() {
             <h3 className="font-display text-[1.625rem] leading-tight tracking-[-0.02em]">
               {card.title}
             </h3>
-            <p className="text-[0.9375rem] leading-normal text-muted-foreground">{card.body}</p>
+            <p className="text-[0.9375rem] leading-normal text-ink/65">{card.body}</p>
           </li>
         ))}
       </ul>
       <div className="mx-auto mt-10 flex max-w-[1280px] flex-wrap items-center justify-center gap-3.5">
-        <p className="text-[0.9375rem] font-bold text-muted-foreground">{features.ownKey}</p>
+        <p className="text-[0.9375rem] font-bold text-ink/65">{features.ownKey}</p>
         <ul className="flex flex-wrap justify-center gap-3">
           {AI_PROVIDER_LOGOS.map((logo) => (
             <li

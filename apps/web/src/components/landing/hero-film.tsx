@@ -48,7 +48,7 @@ export function HeroFilm({ className }: { className?: string }) {
   const night = chapter === 4;
   return (
     <figure className={cn('relative m-0 flex flex-col items-center gap-3', className)}>
-      <div className="aspect-video w-[min(100%,1120px,calc((100dvh-var(--header-offset,var(--header-height))-21rem)*16/9))] min-w-[min(100%,480px)] overflow-hidden rounded-[28px] shadow-[0_21px_55px_rgba(55,48,36,0.1)]">
+      <div className="aspect-video w-[min(100%,1120px,calc((100dvh-var(--header-offset,var(--header-height))-23rem)*16/9))] min-w-[min(100%,480px)] overflow-hidden rounded-[28px] shadow-[0_21px_55px_rgba(55,48,36,0.1)]">
         <svg
           viewBox="0 0 640 360"
           role="img"
