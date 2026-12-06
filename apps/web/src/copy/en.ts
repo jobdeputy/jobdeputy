@@ -76,7 +76,6 @@ export const en = {
     integrations: {
       eyebrow: 'Use it from your AI',
       title: 'Your deputy works inside the tools you already use.',
-      body: 'Ask your AI. Your deputy does the work, and checks with you first.',
       label: 'Apps that work with JobDeputy',
       now: 'Available now',
       tags: {

@@ -21,7 +21,6 @@ export function IntegrationsStrip() {
         id="integrations-title"
         eyebrow={integrations.eyebrow}
         title={integrations.title}
-        body={integrations.body}
         tone="tint"
         className="mb-6"
       />
