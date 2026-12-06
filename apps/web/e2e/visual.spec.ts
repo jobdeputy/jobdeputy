@@ -30,6 +30,14 @@ for (const screen of SCREENS.filter((s) => COMPARED.includes(s.name))) {
       'no baselines yet: run the "Update screenshot baselines" workflow',
     );
     await showScreen(page, screen);
+    // From the top, with nothing focused: a page left scrolled (a focused control brought into
+    // view, a late layout shift) carries the sticky header down over the content, and the full
+    // page would differ from the baseline by where the header happened to sit (#346).
+    await page.evaluate(() => {
+      (document.activeElement as HTMLElement | null)?.blur();
+      window.scrollTo({ top: 0, behavior: 'instant' });
+    });
+    await expect.poll(() => page.evaluate(() => window.scrollY)).toBe(0);
     await expect(page).toHaveScreenshot(baseline, { fullPage: true });
   });
 }
