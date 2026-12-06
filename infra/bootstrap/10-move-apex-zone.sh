@@ -11,8 +11,14 @@
 #      at the new zone's name servers. Both zones answer alike meanwhile, so nothing drops while
 #      resolvers switch (up to 2 days: the .com delegation's TTL).
 #
-# Usage: ./10-move-apex-zone.sh          steps 1 to 3: nothing changes for anyone yet
-#        MOVE=1 ./10-move-apex-zone.sh   all four
+#   5. Only with BRIDGE=1: the site's records (jobdeputy.com and www, aliases to prod's CloudFront
+#      distribution) in the OLD zone too. A resolver that still holds the old name servers (the
+#      .com delegation's TTL is 2 days) would otherwise find no site: the first release serving
+#      jobdeputy.com failed its checks from GitHub's runners exactly so, on 2026-12-05.
+#
+# Usage: ./10-move-apex-zone.sh            steps 1 to 3: nothing changes for anyone yet
+#        MOVE=1 ./10-move-apex-zone.sh     all four
+#        BRIDGE=1 ./10-move-apex-zone.sh   steps 1 to 3, then 5 (after the move, before the release)
 #   Profiles: jobdeputy-mgmt (the old zone and the registration), jobdeputy-prod-iad (the new zone).
 # Safe to re-run: the copy is an UPSERT, the switch is skipped once done. Delete the old zone by
 # hand only after the switch has spread (docs/runbooks/prod-launch.md, step 6b).
@@ -87,8 +93,29 @@ echo "   $(jq length <<< "$want") records match; $first answers for them"
 current=$(aws route53domains get-domain-detail --profile "$mgmt" --region us-east-1 \
   --domain-name "$domain" --query 'Nameservers[].Name' --output json | jq -c 'map(ascii_downcase) | sort')
 target=$(jq -c 'map(ascii_downcase) | sort' <<< "$ns")
+bridge() {
+  # Prod's one web distribution: the one whose aliases include app.jobdeputy.com.
+  local cdn
+  cdn=$(aws cloudfront list-distributions --profile "$prod" --output text --query \
+    "DistributionList.Items[?Aliases.Items && contains(Aliases.Items, 'app.$domain')].DomainName | [0]")
+  if [ -z "$cdn" ] || [ "$cdn" = None ]; then
+    echo "No prod distribution serving app.$domain found." >&2
+    exit 1
+  fi
+  # Z2FDTNDATAQYW2 is CloudFront's own zone ID for every alias to a distribution.
+  change=$(jq -n --arg d "$domain." --arg t "$cdn" '{
+    Comment: "Decision 0032 bridge: the site in the old zone too, until it is deleted",
+    Changes: [ ($d, "www." + $d) as $n | ("A", "AAAA") as $type | {Action: "UPSERT",
+      ResourceRecordSet: {Name: $n, Type: $type,
+        AliasTarget: {HostedZoneId: "Z2FDTNDATAQYW2", DNSName: $t, EvaluateTargetHealth: false}}}]}')
+  aws route53 change-resource-record-sets --profile "$mgmt" --hosted-zone-id "$old" \
+    --change-batch "$change" --query 'ChangeInfo.Id' --output text >/dev/null
+  echo "5. The old zone now sends $domain and www.$domain to $cdn too."
+}
+
 if [ "$current" = "$target" ]; then
-  echo "4. The registration already points at the new zone. Done."
+  echo "4. The registration already points at the new zone."
+  if [ "${BRIDGE:-}" = 1 ]; then bridge; fi
   exit 0
 fi
 if [ "${MOVE:-}" != 1 ]; then
