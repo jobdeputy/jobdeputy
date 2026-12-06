@@ -27,22 +27,9 @@
   }
 }
 
-/* A tool call at work: a bar sweeping under it, and the planning dot breathing. */
-.chat-run {
-  animation: chat-run 1s ease-in-out infinite;
-}
-
+/* The planning dot breathing while the agent works out its steps. */
 .chat-think {
   animation: chat-think 1.2s ease-in-out infinite;
-}
-
-@keyframes chat-run {
-  from {
-    translate: -100% 0;
-  }
-  to {
-    translate: 250% 0;
-  }
 }
 
 @keyframes chat-think {
@@ -55,8 +42,34 @@
   }
 }
 
+/* A finished screen flies off the page to the left; the next rises into its place. */
+.chat-leave {
+  animation: chat-leave 0.9s cubic-bezier(0.55, 0, 0.75, 0.2) both;
+}
+
+.chat-enter {
+  animation: chat-enter 0.7s cubic-bezier(0.2, 0.8, 0.2, 1) 0.25s both;
+}
+
+@keyframes chat-leave {
+  to {
+    translate: -120vw 0;
+    rotate: -6deg;
+    opacity: 0;
+  }
+}
+
+@keyframes chat-enter {
+  from {
+    translate: 0 48px;
+    scale: 0.94;
+    opacity: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
-  .chat-run,
+  .chat-leave,
+  .chat-enter,
   .chat-think {
     animation: none;
   }

@@ -91,7 +91,6 @@ export const en = {
       demo: {
         tool: 'Using JobDeputy',
         planning: 'Planning {count} steps',
-        approval: 'Waiting for your OK',
         approvalLine: 'Nothing is sent until you approve.',
         review: 'Review',
         approve: 'Approve',
@@ -99,66 +98,95 @@ export const en = {
         chats: [
           {
             ask: 'Find me backend jobs in London and tailor my résumé.',
-            steps: [
-              'Searching 3 job sites',
-              'Found 12 roles, kept the best 3',
-              'Tailored your résumé · 87% match',
-            ],
-            reply: 'Done. 3 roles are ready for your review.',
+            steps: ['Searched 3 job sites', 'Kept the best 3 of 12', 'Tailored your résumé'],
+            reply: '3 roles are ready, each with a tailored résumé.',
+            result: {
+              title: 'Top 3 for you',
+              rows: [
+                ['Backend Engineer', 'Northwind · London', '92%'],
+                ['Platform Engineer', 'Globex · Hybrid', '87%'],
+                ['Senior API Engineer', 'Acme · Remote', '81%'],
+              ],
+            },
           },
           {
             ask: 'Which of my saved jobs fit me best this week?',
-            steps: [
-              'Reading your 24 saved jobs',
-              'Scored each one against your profile',
-              'Top pick: Platform Engineer · 92% fit',
-            ],
+            steps: ['Read your 24 saved jobs', 'Scored each one', 'Pinned the top 3'],
             reply: 'Your top 3 are pinned in Matches.',
+            result: {
+              title: 'Fit this week',
+              rows: [
+                ['Platform Engineer', '92'],
+                ['Site Reliability Engineer', '84'],
+                ['Data Engineer', '71'],
+              ],
+            },
           },
           {
             ask: 'Write a cover letter for the data engineer role.',
-            steps: [
-              'Read the job description',
-              'Matched 6 of your achievements',
-              'Drafted a one-page letter',
-            ],
+            steps: ['Read the job description', 'Matched 6 achievements', 'Drafted one page'],
             reply: 'Your letter is ready to edit.',
+            result: {
+              title: 'Cover letter · Data Engineer',
+              rows: [
+                ['Dear hiring team,'],
+                ['For three years I have built the data pipelines that…'],
+                ['…which is why your platform team stood out to me.'],
+              ],
+            },
           },
           {
             ask: 'Which of my applications need a follow-up?',
-            steps: [
-              'Checked your 9 applications',
-              '2 have had no reply in 10 days',
-              'Drafted 2 short follow-ups',
-            ],
+            steps: ['Checked 9 applications', '2 silent for 10 days', 'Drafted 2 follow-ups'],
             reply: 'Both follow-ups are ready for you to send.',
+            result: {
+              title: 'Drafts',
+              rows: [
+                ['To: Globex Recruiting', 'Following up on my application'],
+                ['To: Acme Talent', 'Checking in on the Data Engineer role'],
+              ],
+            },
           },
           {
             ask: 'Fill in this application for me.',
-            steps: [
-              'Opened the application form',
-              'Filled 18 of 20 fields from your profile',
-              'Left 2 questions for you to answer',
-            ],
+            steps: ['Opened the form', 'Filled 18 of 20 fields', 'Flagged 2 for you'],
             reply: 'Check it, then click Submit yourself.',
+            result: {
+              title: 'Application form',
+              rows: [
+                ['Full name', 'Filled'],
+                ['Email', 'Filled'],
+                ['Résumé', 'Filled'],
+                ['Work authorization', 'You answer'],
+                ['Salary expectation', 'You answer'],
+              ],
+            },
           },
           {
             ask: 'Where do all my applications stand this week?',
-            steps: [
-              'Checked your 12 applications',
-              '3 moved to Shortlisted',
-              'Set 2 follow-up reminders',
-            ],
+            steps: ['Checked 12 applications', 'Moved 3 to Shortlisted', 'Set 2 reminders'],
             reply: 'Your tracker is up to date.',
+            result: {
+              title: 'Your tracker',
+              rows: [
+                ['Applied', '7'],
+                ['Shortlisted', '3'],
+                ['Interview', '2'],
+              ],
+            },
           },
           {
             ask: 'jobdeputy crawl https://careers.example.com',
-            steps: [
-              'Crawl queued · job 7f3a',
-              'Read 48 jobs, 5 fit your profile',
-              'Saved 5 roles to Matches',
-            ],
-            reply: '✓ Done in 41s',
+            steps: ['Crawl queued · job 7f3a', 'Read 48 jobs, 5 fit', 'Saved 5 roles'],
+            reply: '✓ Done in 41s. 5 roles saved to Matches.',
+            result: {
+              title: 'crawl careers.example.com',
+              rows: [
+                ['pages', '48/48'],
+                ['fit', '5 of 48'],
+                ['saved', '5 → Matches'],
+              ],
+            },
           },
         ],
         summary:
