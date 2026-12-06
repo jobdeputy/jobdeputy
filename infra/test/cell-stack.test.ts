@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_RECEIVES as WORKER_MAX_RECEIVES } from '../../apps/worker/src/ping-worker.js';
 import {
   buildApp,
+  dcrTestFromContext,
   parseAlertEmails,
   prodThrottleFromContext,
   signInDomainFromContext,
@@ -1222,6 +1223,53 @@ describe('HTTP API (T04)', () => {
     expect(prodThrottleFromContext(undefined)).toBe(false);
     expect(prodThrottleFromContext('prod')).toBe(true);
     expect(() => prodThrottleFromContext('max')).toThrow(/Unknown throttle/);
+  });
+
+  it('opens DCR only on a personal stack that asks, for the ChatGPT test (#245)', () => {
+    const pools = (template: Template) =>
+      Object.values(template.findResources('AWS::Cognito::UserPool'));
+    const mcpEnv = (template: Template) =>
+      Object.values(template.findResources('AWS::Lambda::Function'))
+        .map((r) => r.Properties.Environment?.Variables ?? {})
+        .find((vars) => 'MCP_RESOURCE' in vars);
+    const personal = Template.fromStack(
+      buildApp({ stage: 'dev', owner: 'dcr', env: {}, dcrTest: true }).node.findChild(
+        'jobdeputy-dev-dcr-iad',
+      ) as never,
+    );
+    expect(pools(personal)[0]?.Properties.DcrConfiguration).toEqual({
+      EnableStatus: 'Enabled',
+      OpenDcrEnabled: true,
+      OpenDcrGrantTypes: ['code'],
+      AuthenticatedGrantTypes: [],
+      AllowedScopes: [],
+    });
+    expect(mcpEnv(personal)?.MCP_DCR_TEST).toBe('generic');
+    // Shared dev and prod, and a personal stack that doesn't ask: no DCR (decision 0023).
+    const shared = [
+      t,
+      Template.fromStack(
+        buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+      ),
+      Template.fromStack(
+        buildApp({ stage: 'dev', owner: 'plain', env: {} }).node.findChild(
+          'jobdeputy-dev-plain-iad',
+        ) as never,
+      ),
+    ];
+    for (const template of shared) {
+      for (const pool of pools(template)) expect(pool.Properties.DcrConfiguration).toBeUndefined();
+      expect(mcpEnv(template)?.MCP_DCR_TEST).toBeUndefined();
+    }
+    // Never a shared or PR stack.
+    expect(() => buildApp({ stage: 'dev', env: {}, dcrTest: true })).toThrow(/personal/);
+    expect(() => buildApp({ stage: 'prod', env: {}, dcrTest: true })).toThrow(/personal/);
+    expect(() => buildApp({ stage: 'dev', owner: 'pr12', env: {}, dcrTest: true })).toThrow(
+      /personal/,
+    );
+    expect(dcrTestFromContext(undefined)).toBe(false);
+    expect(dcrTestFromContext('on')).toBe(true);
+    expect(() => dcrTestFromContext('open')).toThrow(/Unknown dcr/);
   });
 
   it('holds each route open without a token to its own limit, made after the route (#209)', () => {

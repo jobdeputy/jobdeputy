@@ -136,6 +136,11 @@ export interface CellStackProps extends StackProps {
   readonly googleSignIn?: boolean;
   /** #168: prod's API limits on a personal dev stack (`-c throttle=prod`), for load tests. */
   readonly prodThrottle?: boolean;
+  /**
+   * #245: open Dynamic Client Registration on a personal dev stack's own pool (`-c dcr=on`), for
+   * a by-hand ChatGPT test; its MCP server then takes registered clients as `generic`.
+   */
+  readonly dcrTest?: boolean;
 }
 
 const WORKER_TIMEOUT = Duration.seconds(30);
@@ -236,6 +241,9 @@ export class CellStack extends Stack {
     if (props.prodThrottle && (isProd || !props.owner || props.sharedTestPool)) {
       throw new Error('prodThrottle is only for personal dev stacks (#168).');
     }
+    if (props.dcrTest && (isProd || !props.owner || props.sharedTestPool)) {
+      throw new Error('dcrTest is only for personal dev stacks (#245).');
+    }
 
     // Free (standard tier). Lets a deploy be verified end to end.
     new StringParameter(this, 'CellInfo', {
@@ -285,6 +293,8 @@ export class CellStack extends Stack {
       removalPolicy,
       deletionProtection: isProd,
       testsClient: props.stage === 'dev',
+      // #245: a personal stack's by-hand ChatGPT test only (checked above).
+      ...(props.dcrTest ? { dcrTest: true } : {}),
       // #250 (decision 0029): the monitor account and its client on shared stacks only (prod,
       // and dev-iad, which Deploy dev checks after every merge); never on PR or personal stacks.
       monitor: !props.owner,
@@ -1667,6 +1677,9 @@ export class CellStack extends Stack {
           // consent page) for every tool, on every stack. Someone connected before is refused
           // once (consent_required, with the link) and carries on after saying yes.
           AGENT_GRANTS: 'enforce',
+          // #245: a personal stack's by-hand ChatGPT test: registered (`dcr_…`) clients of this
+          // pool sign in as the shared `generic` platform. Never on a shared or PR stack.
+          ...(props.dcrTest ? { MCP_DCR_TEST: 'generic' } : {}),
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each

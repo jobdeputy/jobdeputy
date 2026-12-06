@@ -10,8 +10,10 @@ import {
   isTokenFault,
   limitSeconds,
   type McpDeps,
+  platformForClient,
   refusedToolCall,
   route,
+  verifierClientIds,
 } from '../src/mcp.js';
 import { overview, pageUrl } from '../src/mcp-overview.js';
 
@@ -278,6 +280,26 @@ describe('the MCP server (#122)', () => {
     });
     const b = await rpc(failing.d, 'tools/call', { name: 'list_resumes', arguments: {} });
     expect(b.res.statusCode).toBe(500);
+  });
+});
+
+describe('the DCR test on a personal stack (#245)', () => {
+  const clients = new Map([['claude1', 'claude' as const]]);
+
+  it('takes only the stack’s own clients unless the test is on', () => {
+    expect(verifierClientIds('a,b', undefined)).toEqual(['a', 'b']);
+    expect(platformForClient(clients, 'claude1', undefined)).toBe('claude');
+    expect(platformForClient(clients, 'dcr_1example23456789', undefined)).toBeUndefined();
+    expect(platformForClient(clients, 'dcr_1example23456789', 'chatgpt')).toBeUndefined();
+  });
+
+  it('in the test, takes any pool client at the verifier and maps only registered ones to generic', () => {
+    expect(verifierClientIds('a,b', 'generic')).toBeNull();
+    expect(platformForClient(clients, 'dcr_1example23456789', 'generic')).toBe('generic');
+    expect(platformForClient(clients, 'claude1', 'generic')).toBe('claude');
+    // The web app's or the extension's client (not `dcr_…`) still has no platform: a 401.
+    expect(platformForClient(clients, '4abcwebclient', 'generic')).toBeUndefined();
+    expect(platformForClient(clients, 'dcr_', 'generic')).toBeUndefined();
   });
 });
 

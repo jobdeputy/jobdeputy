@@ -26,6 +26,7 @@ import {
 import { Certificate, CertificateValidation } from 'aws-cdk-lib/aws-certificatemanager';
 import {
   AccountRecovery,
+  type CfnUserPool,
   CfnUserPoolGroup,
   FeaturePlan,
   type IUserPool,
@@ -140,6 +141,12 @@ export interface AuthProps {
    * PR stacks only: never with Google, a sign-in domain or deletion protection.
    */
   readonly sharedPool?: { readonly userPoolId: string; readonly signInUrl: string };
+  /**
+   * #245: open Dynamic Client Registration (RFC 7591) on this stack's own pool, authorization code
+   * only, no scopes beyond Cognito's built-in ones. A personal stack's by-hand ChatGPT test only:
+   * decision 0023 refuses open DCR on shared stacks. Needs managed login (web origins).
+   */
+  readonly dcrTest?: boolean;
 }
 
 /**
@@ -206,6 +213,18 @@ export class Auth extends Construct {
       ? UserPool.fromUserPoolId(this, 'UserPool', shared.userPoolId)
       : this.makePool(props);
     if (!shared) this.ownPool = this.userPool as UserPool;
+    if (props.dcrTest) {
+      if (!this.ownPool || props.webOrigins.length === 0) {
+        throw new Error('DCR needs a pool of its own with managed login.');
+      }
+      (this.ownPool.node.defaultChild as CfnUserPool).addPropertyOverride('DcrConfiguration', {
+        EnableStatus: 'Enabled',
+        OpenDcrEnabled: true,
+        OpenDcrGrantTypes: ['code'],
+        AuthenticatedGrantTypes: [],
+        AllowedScopes: [],
+      });
+    }
 
     const tokenValidity = {
       accessTokenValidity: Duration.hours(1),

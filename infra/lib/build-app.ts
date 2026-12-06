@@ -55,6 +55,12 @@ export interface BuildAppOptions {
    * the app rather than dev's 5 requests a second. Personal stacks only; never a PR or shared one.
    */
   readonly prodThrottle?: boolean;
+  /**
+   * #245: open Dynamic Client Registration on a personal dev stack's own pool (`-c dcr=on`), for
+   * the maintainer's one-time ChatGPT developer-mode test. Personal stacks only; never a PR or
+   * shared one (decision 0023 refuses open DCR there).
+   */
+  readonly dcrTest?: boolean;
 }
 
 const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
@@ -79,6 +85,9 @@ export function buildApp(options: BuildAppOptions): App {
   }
   if (options.prodThrottle && (owner === undefined || PR_OWNER.test(owner))) {
     throw new Error('throttle=prod is only for personal stacks (set an owner; not a PR stack).');
+  }
+  if (options.dcrTest && (owner === undefined || PR_OWNER.test(owner))) {
+    throw new Error('dcr=on is only for personal stacks (set an owner; not a PR stack).');
   }
   if (owner !== undefined) {
     if (stage !== 'dev') throw new Error('Personal stacks are only allowed in the dev stage.');
@@ -120,6 +129,7 @@ export function buildApp(options: BuildAppOptions): App {
       // #232 (decision 0026): PR stacks sign their tests in to the shared test pool.
       ...(owner && PR_OWNER.test(owner) ? { sharedTestPool: true } : {}),
       ...(options.prodThrottle ? { prodThrottle: true } : {}),
+      ...(options.dcrTest ? { dcrTest: true } : {}),
       alertEmails: parseAlertEmails(env.JD_ALERT_EMAIL),
       ...(cell === SITE_CELL &&
       (owner ? options.googleSignIn === true : site?.googleSignIn === true)
@@ -242,6 +252,13 @@ export function prodThrottleFromContext(value: unknown): boolean {
   if (value === undefined || value === 'stage') return false;
   if (value === 'prod') return true;
   throw new Error(`Unknown throttle "${String(value)}". Use prod or stage.`);
+}
+
+/** #245: `-c dcr=on` (personal stacks only, a by-hand ChatGPT test); off when not given. */
+export function dcrTestFromContext(value: unknown): boolean {
+  if (value === undefined || value === 'off') return false;
+  if (value === 'on') return true;
+  throw new Error(`Unknown dcr "${String(value)}". Use on or off.`);
 }
 
 /** #31: `-c googleSignIn=on` (personal stacks only); off when not given. */

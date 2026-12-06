@@ -1966,17 +1966,40 @@ export function isTokenFault(error: unknown): boolean {
   return TOKEN_FAULTS.some((fault) => error instanceof fault);
 }
 
+/**
+ * #245: a personal stack's by-hand ChatGPT test (`MCP_DCR_TEST=generic`, `-c dcr=on`): a client
+ * Cognito registered at runtime (`dcr_…`) is taken as the shared `generic` platform. Anywhere else
+ * (unset), only the stack's own clients. Never on a shared stack: decision 0023 refuses open DCR.
+ */
+export function platformForClient(
+  clients: ReadonlyMap<string, AgentPlatform>,
+  clientId: string,
+  dcrTest: string | undefined,
+): AgentPlatform | undefined {
+  const known = clients.get(clientId);
+  if (known) return known;
+  return dcrTest === 'generic' && /^dcr_[A-Za-z0-9]+$/.test(clientId) ? 'generic' : undefined;
+}
+
+/** The clients /mcp takes: the stack's own; in the #245 DCR test, any of the pool's (checked after). */
+export function verifierClientIds(
+  mcpClientIds: string,
+  dcrTest: string | undefined,
+): string[] | null {
+  return dcrTest === 'generic' ? null : mcpClientIds.split(',');
+}
+
 let deps: McpDeps | undefined;
 
 function defaultDeps(): McpDeps {
-  const { USER_POOL_ID, MCP_CLIENT_IDS, MCP_RESOURCE } = process.env;
+  const { USER_POOL_ID, MCP_CLIENT_IDS, MCP_RESOURCE, MCP_DCR_TEST } = process.env;
   if (!USER_POOL_ID || !MCP_CLIENT_IDS || !MCP_RESOURCE) {
     throw new Error('USER_POOL_ID, MCP_CLIENT_IDS and MCP_RESOURCE must be set');
   }
   const verifier = CognitoJwtVerifier.create({
     userPoolId: USER_POOL_ID,
     tokenUse: 'access',
-    clientId: MCP_CLIENT_IDS.split(','),
+    clientId: verifierClientIds(MCP_CLIENT_IDS, MCP_DCR_TEST),
   });
   const profileDeps = profile.defaultDeps();
   const jobsDeps = jobs.defaultDeps();
@@ -1998,7 +2021,7 @@ function defaultDeps(): McpDeps {
   const grants: McpDeps['grants'] = AGENT_GRANTS_TABLE_NAME
     ? {
         enforce: AGENT_GRANTS === 'enforce',
-        platformFor: (clientId) => clients.get(clientId),
+        platformFor: (clientId) => platformForClient(clients, clientId, MCP_DCR_TEST),
         authorize: createAuthorizer({
           grants: new GrantRepository(documentClient(), AGENT_GRANTS_TABLE_NAME),
           now: () => new Date(),

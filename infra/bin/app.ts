@@ -4,6 +4,7 @@ import { GITHUB_OIDC_SUBJECT_PREFIX } from '../config/github.js';
 import { WEB_DIST_DIR } from '../config/web.js';
 import {
   buildApp,
+  dcrTestFromContext,
   googleSignInFromContext,
   prodThrottleFromContext,
   signInDomainFromContext,
@@ -30,6 +31,8 @@ buildApp({
   googleSignIn: googleSignInFromContext(app.node.tryGetContext('googleSignIn')),
   // #168: `-c throttle=prod` gives a personal stack prod's API limits, for a load test.
   prodThrottle: prodThrottleFromContext(app.node.tryGetContext('throttle')),
+  // #245: `-c dcr=on` opens DCR on a personal stack's pool, for a by-hand ChatGPT test.
+  dcrTest: dcrTestFromContext(app.node.tryGetContext('dcr')),
   ...(owner ? { owner } : {}),
 });
 
