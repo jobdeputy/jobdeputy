@@ -32,6 +32,25 @@ export interface ViewOptions {
   phase?: 'loading' | 'ready' | 'failed';
   /** The shown commit's runs have started, but their jobs (the steps) haven't been read yet. */
   stepsPending?: boolean;
+  /** The change picker's filter: words to find, and which states to list. */
+  filter?: { query: string; state: ChangeFilter };
+}
+
+export type ChangeFilter = 'all' | 'running' | 'approval' | 'failed';
+const FILTERS: [ChangeFilter, string][] = [
+  ['all', 'All'],
+  ['running', 'In progress'],
+  ['approval', 'Needs approval'],
+  ['failed', 'Failed'],
+];
+
+/** Whether a change's Dev and Prod looks fall under a filter. */
+function inFilter(state: ChangeFilter, dev: Look, prod: Look): boolean {
+  const any = (...ls: Look[]) => ls.includes(dev) || ls.includes(prod);
+  if (state === 'running') return any('running', 'queued');
+  if (state === 'approval') return prod === 'waiting';
+  if (state === 'failed') return any('fail', 'rolled');
+  return true;
 }
 
 type Phase = NonNullable<ViewOptions['phase']>;
@@ -305,27 +324,32 @@ function liveEnv(
   return `<div class="env${notSetUp || !r ? ' empty' : ''}${waiting ? ' loading' : ''}"><span class="env-name">${name}</span>${body}</div>`;
 }
 
-function stripItem(
+function historyRow(
   c: SiteCommit,
-  snap: Snapshot,
+  looks: { dev: Look; prod: Look },
   shown: string | undefined,
+  newest: boolean,
   opts: ViewOptions,
 ): string {
-  const { dev, prod } = runsFor(c.sha, snap);
-  const looks = runLook(
-    dev,
-    prod,
-    opts.prodSetUp !== undefined ? { prodSetUp: opts.prodSetUp } : {},
-  );
-  const { title } = splitTitle(c.message);
+  const { title, pr } = splitTitle(c.message);
   const pip = (name: string, state: Look) =>
     `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span>${name}</span></span>`;
   const current = c.sha === shown;
-  return `<li><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${c.sha.slice(0, 7)} ${title}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
-    <span class="sha">${esc(c.sha.slice(0, 7))}</span>
-    <span class="exec-item-title">${esc(title)}</span>
+  const avatar = safeUrl(c.avatar)
+    ? `<img class="avatar" src="${esc(`${safeUrl(c.avatar)}&s=40`)}" alt="" width="20" height="20" loading="lazy">`
+    : '<span class="avatar blank" aria-hidden="true"></span>';
+  const tags = [
+    newest ? '<span class="tag">Newest</span>' : '',
+    current ? '<span class="tag on">Showing</span>' : '',
+  ].join('');
+  return `<li><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${title}${pr ? ` (#${pr})` : ''}, ${c.sha.slice(0, 7)}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
+    ${avatar}
+    <span class="exec-item-main">
+      <span class="exec-item-title" title="${esc(title)}">${esc(title)}</span>
+      <span class="exec-item-meta">${pr ? `<span class="pr">#${esc(String(pr))}</span>` : ''}<span class="sha">${esc(c.sha.slice(0, 7))}</span>${c.author ? `<span>${esc(c.author)}</span>` : ''}${tags}</span>
+    </span>
     <span class="pips">${pip('Dev', looks.dev)}${pip('Prod', looks.prod)}</span>
-    ${c.date ? `<time data-ago="${Date.parse(c.date)}">${ago(c.date, opts.now)}</time>` : ''}
+    ${c.date ? `<time data-ago="${Date.parse(c.date)}">${ago(c.date, opts.now)}</time>` : '<time></time>'}
   </button></li>`;
 }
 
@@ -347,10 +371,46 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   const stripOpts: ViewOptions = { ...opts, ...(prodSetUp !== undefined ? { prodSetUp } : {}) };
   const phase: Phase = opts.phase ?? 'ready';
   const stepsPending = !!ex && !!opts.stepsPending;
-  const recent = snap.commits.filter((c) => {
-    const r = runsFor(c.sha, snap);
-    return r.dev || r.prod;
+  const lookOpts = prodSetUp !== undefined ? { prodSetUp } : {};
+  const recent = snap.commits
+    .filter((c) => {
+      const r = runsFor(c.sha, snap);
+      return r.dev || r.prod;
+    })
+    .slice(0, 20)
+    .map((c, i) => {
+      const r = runsFor(c.sha, snap);
+      return { c, newest: i === 0, looks: runLook(r.dev, r.prod, lookOpts) };
+    });
+  const filter = opts.filter ?? { query: '', state: 'all' as ChangeFilter };
+  const words = filter.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
+  const listed = recent.filter(({ c, looks }) => {
+    if (!inFilter(filter.state, looks.dev, looks.prod)) return false;
+    const { title, pr } = splitTitle(c.message);
+    const text = `${title} #${pr ?? ''} ${c.sha.slice(0, 7)} ${c.author ?? ''}`.toLowerCase();
+    return words.every((w) => text.includes(w));
   });
+  const count = (state: ChangeFilter) =>
+    recent.filter(({ looks }) => inFilter(state, looks.dev, looks.prod)).length;
+  const picker = `<section class="history" aria-labelledby="history-title">
+    <div class="picker-bar">
+      <h2 id="history-title">Changes</h2>
+      <input id="change-filter" class="change-filter" type="search" placeholder="Find by title, #PR, commit or author" aria-label="Find a change" value="${esc(filter.query)}" autocomplete="off" spellcheck="false">
+      <div class="filters" role="group" aria-label="Show">${FILTERS.map(
+        ([key, label]) =>
+          `<button type="button" class="filter${filter.state === key ? ' on' : ''}" data-filter="${key}" aria-pressed="${filter.state === key}">${label}<span class="n">${count(key)}</span></button>`,
+      ).join('')}</div>
+    </div>
+    <ol class="history-list">${
+      recent.length === 0 && phase !== 'ready'
+        ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(3)
+        : listed.length === 0
+          ? '<li class="empty-state">No change matches.</li>'
+          : listed
+              .map(({ c, looks, newest }) => historyRow(c, looks, sha, newest, stripOpts))
+              .join('')
+    }</ol>
+  </section>`;
 
   return `
   <section class="whats-live" aria-label="What's live">
@@ -361,6 +421,7 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
       ${liveEnv('Prod', snap.live.prod, snap, opts, prodNotSetUp && !snap.live.prod, phase)}
     </div>
   </section>
+  ${picker}
   <section class="exec${stepsPending ? ' steps-pending' : ''}" aria-labelledby="exec-title" aria-busy="${stepsPending || (!ex && phase === 'loading')}">
     ${
       ex && commit
@@ -370,15 +431,5 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
           : skeletonPipeline(phase)
     }
   </section>
-  <section class="history" aria-labelledby="history-title">
-    <h2 id="history-title">Recent executions</h2>
-    <ol class="strip">${
-      recent.length === 0 && phase !== 'ready'
-        ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(4)
-        : recent
-            .slice(0, 10)
-            .map((c) => stripItem(c, snap, sha, stripOpts))
-            .join('')
-    }</ol>
-  </section>`;
+`;
 }

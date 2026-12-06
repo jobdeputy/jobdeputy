@@ -6,7 +6,7 @@
 import './styles.css';
 import { GitHubClient, RateLimited } from './github.js';
 import { Poller } from './poller.js';
-import { ago, clock, render } from './view.js';
+import { ago, type ChangeFilter, clock, render } from './view.js';
 
 interface Config {
   repo?: string;
@@ -60,10 +60,15 @@ let nextAt = 0;
 let timer: ReturnType<typeof setTimeout> | undefined;
 let failures = 0;
 let loadFailed = false;
+const filter: { query: string; state: ChangeFilter } = { query: '', state: 'all' };
 
 function draw(): void {
   const active = document.activeElement as HTMLElement | null;
   const keep = active?.dataset.sha ?? (active?.dataset.follow !== undefined ? 'follow' : undefined);
+  // A redraw replaces the page: keep the picker's own scroll, and the search box's caret.
+  const listTop = app.querySelector('.history-list')?.scrollTop ?? 0;
+  const typing = active?.id === 'change-filter' ? (active as HTMLInputElement) : undefined;
+  const caret = typing ? [typing.selectionStart, typing.selectionEnd] : undefined;
   app.innerHTML = render(poller.snapshot(), {
     repo,
     selected: poller.selected,
@@ -72,13 +77,21 @@ function draw(): void {
     now: Date.now(),
     phase: poller.ready() ? 'ready' : loadFailed ? 'failed' : 'loading',
     stepsPending: poller.stepsPending(),
+    filter,
   });
+  const list = app.querySelector('.history-list');
+  if (list) list.scrollTop = listTop;
+  if (caret) {
+    const box = app.querySelector<HTMLInputElement>('#change-filter');
+    box?.focus({ preventScroll: true });
+    box?.setSelectionRange(caret[0] ?? null, caret[1] ?? null);
+  }
   if (keep) {
     const el =
       keep === 'follow'
         ? app.querySelector<HTMLElement>('[data-follow]')
         : app.querySelector<HTMLElement>(`[data-sha="${keep}"]`);
-    el?.focus();
+    el?.focus({ preventScroll: true });
   }
 }
 
@@ -168,7 +181,20 @@ function show(sha: string | undefined): void {
     .catch(onError);
 }
 
+app.addEventListener('input', (event) => {
+  const box = event.target as HTMLInputElement;
+  if (box.id !== 'change-filter') return;
+  filter.query = box.value;
+  draw();
+});
+
 app.addEventListener('click', (event) => {
+  const chip = (event.target as HTMLElement).closest<HTMLElement>('[data-filter]');
+  if (chip) {
+    filter.state = chip.dataset.filter as ChangeFilter;
+    draw();
+    return;
+  }
   const target = (event.target as HTMLElement).closest<HTMLElement>('[data-sha], [data-follow]');
   if (!target) return;
   if (target.dataset.follow !== undefined) {

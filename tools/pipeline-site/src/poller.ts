@@ -31,6 +31,9 @@ export interface ApiRun {
   html_url: string;
   created_at: string;
   updated_at: string;
+  /** The run's commit, which GitHub sends with every run: a new merge shows from the run list. */
+  head_commit?: { message: string; timestamp: string; author?: { name?: string } | null } | null;
+  actor?: { login: string; avatar_url?: string } | null;
 }
 
 export interface ApiCommit {
@@ -187,6 +190,24 @@ export class Poller {
       if (c.commit.author?.date) out.date = c.commit.author.date;
       return out;
     });
+    // A merge newer than our commit list still shows at once, from its run's own commit; the
+    // commit list (authors' avatars) catches up on a later tick.
+    const have = new Set(commits.map((c) => c.sha));
+    for (const run of [...(this.runs.dev ?? []), ...(this.runs.prod ?? [])]) {
+      if (have.has(run.head_sha) || !run.head_commit) continue;
+      have.add(run.head_sha);
+      const out: SiteCommit = {
+        sha: run.head_sha,
+        message: run.head_commit.message,
+        html_url: `https://github.com/${this.repo}/commit/${run.head_sha}`,
+        date: run.head_commit.timestamp,
+      };
+      const author = run.actor?.login ?? run.head_commit.author?.name;
+      if (author) out.author = author;
+      if (run.actor?.avatar_url) out.avatar = run.actor.avatar_url;
+      commits.push(out);
+    }
+    commits.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
     return { commits, devRuns, prodRuns, rollbacks, live };
   }
 
@@ -239,7 +260,8 @@ export class Poller {
         out.push({ kind: 'approvals', runId: run.id });
       }
     }
-    const shas = new Set(snap.commits.map((c) => c.sha));
+    // The commit list as GitHub sent it (the snapshot adds runs' own commits to it).
+    const shas = new Set((this.commits ?? []).map((c) => c.sha));
     // A new merge: the newest dev run's commit isn't in our list yet.
     const newest = snap.devRuns[0];
     if (this.fetched.has('commits') && newest && !shas.has(newest.head_sha)) {
@@ -251,7 +273,7 @@ export class Poller {
   /** The request for this tick: alternate between what's needed and the next run list. */
   next(): Need {
     const needs = this.needs();
-    const missing = needs.find((n) => n.kind === 'runs');
+    const missing = needs.find((n) => n.kind === 'runs' || n.kind === 'commits');
     if (missing) return missing;
     this.turn += 1;
     if (needs.length > 0 && this.turn % 2 === 1) return needs[0] as Need;

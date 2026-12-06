@@ -223,6 +223,23 @@ describe('Poller', () => {
     expect(poller.needs()).toContainEqual({ kind: 'commits' });
   });
 
+  it('shows a new merge from its run at once, then asks for the commit list next', async () => {
+    const { state, poller } = setup();
+    await poller.load();
+    const C = 'c'.repeat(40);
+    state.runs['deploy-dev'] = [
+      apiRun(3, C, 'queued', {
+        head_commit: { message: 'Brand new (#13)', timestamp: '2026-12-05T10:00:00Z' },
+        actor: { login: 'someone', avatar_url: 'https://avatars.githubusercontent.com/u/1?v=4' },
+      }),
+      ...(state.runs['deploy-dev'] ?? []),
+    ];
+    await poller.fetch({ kind: 'runs', workflow: 'dev' });
+    const newest = poller.snapshot().commits[0];
+    expect(newest).toMatchObject({ sha: C, message: 'Brand new (#13)', author: 'someone' });
+    expect(poller.next()).toEqual({ kind: 'commits' });
+  });
+
   it('stops when the allowance is used up', async () => {
     const { gh, poller } = setup();
     await poller.load();
@@ -246,10 +263,28 @@ describe('the page', () => {
     expect(html).toContain('aria-label="Build: In progress"');
     expect(html).toContain('aria-current="step"');
     expect(html.match(/<button type="button" class="exec-item/g)).toHaveLength(2);
+    // The list: newest first and tagged, the shown one marked, titles without the PR number.
+    expect(html).toContain('<span class="tag">Newest</span><span class="tag on">Showing</span>');
+    expect(html).toContain('<span class="pr">#12</span>');
     expect(html).toContain(
       '<span class="env-name">Prod</span><span class="muted">not set up yet</span>',
     );
     expect(html).toContain('data-since=');
+  });
+
+  it("lists only the changes the picker's words and state match", async () => {
+    const { poller } = setup();
+    await poller.load();
+    const base = { repo: REPO, selected: undefined, prodSetUp: false, now: NOW };
+    const rows = (html: string) => html.match(/class="exec-item[ "]/g)?.length ?? 0;
+    expect(rows(render(poller.snapshot(), base))).toBe(2);
+    const byPr = render(poller.snapshot(), { ...base, filter: { query: '#11', state: 'all' } });
+    expect(rows(byPr)).toBe(1);
+    expect(byPr).toContain('value="#11"');
+    const none = render(poller.snapshot(), { ...base, filter: { query: 'nothing', state: 'all' } });
+    expect(none).toContain('No change matches.');
+    const failed = render(poller.snapshot(), { ...base, filter: { query: '', state: 'failed' } });
+    expect(failed).toContain('data-filter="failed" aria-pressed="true"');
   });
 
   it('says "Loading…" until GitHub answers, and "No runs yet" only when it really has none', () => {
