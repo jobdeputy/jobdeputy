@@ -499,7 +499,7 @@ export function Intro() {
           {intro.feed.map((line, index) =>
             t >= (FEED_AT[index] ?? AT.end) ? (
               <li key={line} className="intro-in flex gap-2">
-                <span className="shrink-0 text-ink/70">{intro.feedTimes[index]}</span>
+                <span className="shrink-0 text-ink/80">{intro.feedTimes[index]}</span>
                 {line}
               </li>
             ) : null,
