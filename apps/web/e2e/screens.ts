@@ -702,7 +702,8 @@ async function toAdmin(page: Page) {
   await page.getByRole('heading', { level: 1, name: 'Private beta invites' }).waitFor();
   await page.getByLabel('Email address').fill('grace@company.org');
   await page.getByRole('button', { name: 'Send invite' }).click();
-  await page.getByText('Invited grace@company.org. The email is on its way.').waitFor();
+  // The message shows on screen and in the live region that announces it: wait for either.
+  await page.getByText('Invited grace@company.org. The email is on its way.').first().waitFor();
 }
 
 async function toAiModel(page: Page) {
