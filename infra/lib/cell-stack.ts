@@ -164,9 +164,11 @@ export const STAGE_THROTTLE: Record<'prod' | 'dev', Throttle> = {
 /**
  * #209: the limit of a route open without a token (the MCP server's, which checks its own). Each
  * has its own gateway bucket, apart from the stage's: a flood on one stays off the signed-in
- * routes' share (load-tested). It still runs the MCP function, which shares the account's Lambda
- * concurrency with the others (docs/security.md, Open). Requests the stage refuses before any
- * route (no or a bad token, unknown paths, preflights) never used the stage's bucket either.
+ * routes' share (load-tested). They also bound the MCP function's runs in flight to
+ * Σ(burst + rate × its timeout), which an infra test keeps well under the account's Lambda
+ * concurrency, so it needs no reserved concurrency (docs/security.md). Requests the stage
+ * refuses before any route (no or a bad token, unknown paths, preflights) never used the stage's
+ * bucket either.
  * POST /mcp carries the assistants' calls and the metadata is read on every connect and expired
  * token; GET and DELETE always answer 405 on this stateless server, so they, and any open route
  * added later, start small. All of them together stay within the stage's own rate (decision
