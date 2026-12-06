@@ -28,7 +28,7 @@ export function IntegrationsStrip() {
       <ChatDemo />
       <LogoMarquee
         label={integrations.label}
-        className="bg-white [--marquee-duration:48s]"
+        className="max-w-[1100px] bg-white py-2.5 [--marquee-duration:48s]"
         items={[
           { key: 'now', content: <GroupLabel>{integrations.now}</GroupLabel> },
           ...INTEGRATION_LOGOS.filter((logo) => logo.tag !== 'soon').map(integrationItem),
@@ -46,11 +46,11 @@ function integrationItem(logo: (typeof INTEGRATION_LOGOS)[number]) {
   return {
     key: logo.name,
     content: (
-      <span className="flex items-center gap-2.5">
-        <LogoMark logo={logo} className="size-[26px]" />
+      <span className="flex items-center gap-2">
+        <LogoMark logo={logo} className="size-[18px]" />
         <span
           className={cn(
-            'text-xl whitespace-nowrap',
+            'text-[0.9375rem] whitespace-nowrap',
             logo.look === 'serif'
               ? 'font-display font-medium tracking-[-0.02em]'
               : logo.look === 'rounded'
@@ -63,7 +63,7 @@ function integrationItem(logo: (typeof INTEGRATION_LOGOS)[number]) {
         {logo.tag && logo.tag !== 'soon' && (
           <span
             className={cn(
-              'rounded-full px-2.5 py-1 text-xs font-semibold whitespace-nowrap',
+              'rounded-full px-2 py-0.5 text-[0.6875rem] font-semibold whitespace-nowrap',
               TAG_COLOURS[logo.tag],
             )}
           >
@@ -90,8 +90,8 @@ function GroupLabel({ soon = false, children }: { soon?: boolean; children: stri
     <span
       className={
         soon
-          ? 'rounded-full bg-orange-soft px-3.5 py-1.5 text-sm font-bold whitespace-nowrap text-danger-ink'
-          : 'rounded-full bg-green-soft px-3.5 py-1.5 text-sm font-bold whitespace-nowrap text-ink'
+          ? 'rounded-full bg-orange-soft px-3 py-1 text-xs font-bold whitespace-nowrap text-danger-ink'
+          : 'rounded-full bg-green-soft px-3 py-1 text-xs font-bold whitespace-nowrap text-ink'
       }
     >
       {children}
