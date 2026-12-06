@@ -7,7 +7,7 @@ afterEach(cleanup);
 describe('App (landing sections)', () => {
   it('takes the brand link back to the top of the start page without a reload', async () => {
     await renderApp();
-    window.history.replaceState(null, '', '/#security');
+    window.history.replaceState(null, '', '/#features');
     const scrollTo = vi.spyOn(window, 'scrollTo').mockImplementation(() => {});
     const brand = screen.getByRole('banner').querySelector('a[href="/"]') as HTMLAnchorElement;
     const notCancelled = fireEvent.click(brand);
@@ -17,13 +17,12 @@ describe('App (landing sections)', () => {
     scrollTo.mockRestore();
   });
 
-  it('links the header to the Features, Integrations and Security sections', async () => {
+  it('links the header to the Features and Integrations sections', async () => {
     await renderApp();
     const nav = screen.getByRole('navigation', { name: 'Sections' });
     for (const [name, id] of [
       ['Features', 'features'],
       ['Integrations', 'integrations'],
-      ['Security', 'security'],
     ] as const) {
       expect(within(nav).getByRole('link', { name }).getAttribute('href')).toBe(`#${id}`);
       expect(document.getElementById(id)?.tagName).toBe('SECTION');
@@ -64,7 +63,6 @@ describe('App (landing sections)', () => {
       'Everything between “found it” and “applied”, handled.',
       'Everything your deputy does for you.',
       'Your deputy, your rules.',
-      'Built on AWS.',
       'Questions, answered.',
       'Your next job, with a deputy.',
     ]);

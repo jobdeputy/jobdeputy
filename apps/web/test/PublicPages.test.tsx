@@ -161,7 +161,7 @@ describe('the footer (#304)', () => {
   it('opens Help and Privacy in a new tab from the app, so a set-up step is never lost', async () => {
     await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }));
     const footer = within(await screen.findByRole('navigation', { name: 'Help and privacy' }));
-    const privacy = footer.getByRole('link', { name: 'Privacy (opens in a new tab)' });
+    const privacy = footer.getByRole('link', { name: 'Privacy policy (opens in a new tab)' });
     expect(privacy.getAttribute('target')).toBe('_blank');
     expect(privacy.getAttribute('rel')).toBe('noopener');
     expect(
@@ -183,7 +183,7 @@ describe('the footer (#304)', () => {
     render(<SiteFooter />);
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help');
-    expect(footer.getByRole('link', { name: 'Privacy' }).getAttribute('href')).toBe('/privacy');
+    expect(footer.getByRole('link', { name: 'Privacy policy' }).getAttribute('href')).toBe('/privacy');
     expect(footer.getByRole('link', { name: 'Contact (email)' }).getAttribute('href')).toBe(
       `mailto:${copy.support.email}`,
     );

@@ -12,7 +12,6 @@ export const en = {
     tagline: 'Your job search partner',
   },
   landing: {
-    eyebrow: 'Agentic job applications',
     /** The page title, in the two lines it breaks into. */
     titleLines: ['You set it up.', 'Your deputy applies.'],
     body: 'AI already helps you at your job. Now let it find your next job.',
@@ -26,48 +25,131 @@ export const en = {
       label:
         'The JobDeputy panda sorts jobs, tailors a résumé, applies once you approve, and keeps searching while you sleep.',
       chaptersLabel: 'How your deputy works',
-      pause: 'Pause',
-      play: 'Play',
       chapters: [
-        { name: 'Finds', speech: 'Only the ones that fit.', status: 'Finding roles' },
-        { name: 'Tailors', speech: 'One version per company.', status: 'Tailoring' },
-        { name: 'Applies', speech: 'I apply once you approve.', status: 'Applying' },
-        { name: 'Keeps going', speech: 'Still reading. Sleep well.', status: 'Searching 3 sites' },
+        { name: 'Finds jobs', speech: 'Only the ones that fit.', status: 'Finding jobs' },
+        { name: 'Tailors résumé', speech: 'Cut to fit the job.', status: 'Tailoring' },
+        { name: 'Quick apply', speech: 'You approve. I send it.', status: 'Applying' },
+        { name: 'Works 24/7', speech: 'Working while you sleep.', status: 'On duty 24/7' },
+        {
+          name: 'Good morning',
+          speech: 'Morning! Your matches are ready.',
+          status: 'Ready for you',
+        },
       ],
       finds: {
-        cards: ['Sales Lead', 'Backend Eng.', 'Data Intern'],
+        cards: [
+          { title: 'Backend Eng.', where: 'Hybrid · NY' },
+          { title: 'Sales Lead', where: 'Remote' },
+          { title: 'Platform Eng.', where: 'Remote, US' },
+          { title: 'Data Engineer', where: 'Remote' },
+        ],
+        fits: 'FITS ✓',
+        skip: 'SKIP ✕',
         trayLabel: 'KEPT FOR YOU',
         tray: 'Top 3 roles',
       },
       tailors: {
-        resume: 'Résumé · Acme',
+        resume: 'Résumé',
         keywords: ['+ Go, gRPC', '+ Postgres', '+ Led 6 engineers'],
         match: 'ATS MATCH',
       },
-      applies: { portal: 'GREENHOUSE', submit: 'Submit (your click)', applied: '✓ Applied' },
-      keepsGoing: { label: 'IN THE MORNING', matches: 'new matches' },
+      applies: {
+        site: 'JOB SITE',
+        application: 'Application',
+        approve: 'Approve & send',
+        approved: '✓ You approved',
+      },
+      keepsGoing: {
+        label: 'GOOD MORNING ☀',
+        matches: '5 new matches',
+        jobs: ['Frontend Eng.', 'ML Engineer', 'DevOps Lead'],
+        fit: '{percent}% fit',
+      },
     },
     /** The header's links to the page's sections (from laptops up). */
     nav: {
       label: 'Sections',
       features: 'Features',
       integrations: 'Integrations',
-      security: 'Security',
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
       eyebrow: 'Use it from your AI',
       title: 'Your deputy works inside the tools you already use.',
-      body: 'Connect JobDeputy to Claude or another MCP app to find jobs, tailor your résumé and track your applications. The browser extension fills in applications for you. It asks before each change.',
+      body: 'Ask your AI. Your deputy does the work, and checks with you first.',
       label: 'Apps that work with JobDeputy',
+      now: 'Available now',
       tags: {
-        connector: 'Connector',
-        mcpServer: 'MCP server',
+        connector: 'Chat',
+        mcpServer: 'Terminal',
         soon: 'Coming soon',
-        mcp: 'MCP',
-        remote: 'Remote server',
-        extension: 'Autofill',
-        forms: 'Fills in forms',
+        remote: 'Any AI app',
+        extension: 'Fills forms',
+        forms: 'Applies for you',
+      },
+      /** A made-up chat (chat-demo.tsx): someone asks their AI, JobDeputy does the work. */
+      demo: {
+        tool: 'Using JobDeputy',
+        note: 'Nothing is sent until you approve.',
+        /** One conversation per screen, in the order of ASSISTANT_THEMES (brand-logos.ts). */
+        chats: [
+          {
+            ask: 'Find me backend jobs in London and tailor my résumé.',
+            steps: [
+              'Searching 3 job sites',
+              'Found 12 roles, kept the best 3',
+              'Tailored your résumé · 87% match',
+            ],
+            reply: 'Done. 3 roles are ready for your review.',
+          },
+          {
+            ask: 'Which of my saved jobs fit me best this week?',
+            steps: [
+              'Reading your 24 saved jobs',
+              'Scored each one against your profile',
+              'Top pick: Platform Engineer · 92% fit',
+            ],
+            reply: 'Your top 3 are pinned in Matches.',
+          },
+          {
+            ask: 'Write a cover letter for the data engineer role.',
+            steps: [
+              'Read the job description',
+              'Matched 6 of your achievements',
+              'Drafted a one-page letter',
+            ],
+            reply: 'Your letter is ready to edit.',
+          },
+          {
+            ask: 'Which of my applications need a follow-up?',
+            steps: [
+              'Checked your 9 applications',
+              '2 have had no reply in 10 days',
+              'Drafted 2 short follow-ups',
+            ],
+            reply: 'Both follow-ups are ready for you to send.',
+          },
+          {
+            ask: 'Fill in this application for me.',
+            steps: [
+              'Opened the application form',
+              'Filled 18 of 20 fields from your profile',
+              'Left 2 questions for you to answer',
+            ],
+            reply: 'Check it, then click Submit yourself.',
+          },
+          {
+            ask: 'jobdeputy crawl https://careers.example.com',
+            steps: [
+              'Crawl queued · job 7f3a',
+              'Read 48 jobs, 5 fit your profile',
+              'Saved 5 roles to Matches',
+            ],
+            reply: '✓ Done in 41s',
+          },
+        ],
+        summary:
+          'Example: you ask your AI to find backend jobs in London; JobDeputy searches, keeps the best 3 and tailors your résumé, then waits for your approval.',
       },
     },
     intro: {
@@ -209,35 +291,6 @@ export const en = {
           tag: 'US · encrypted',
           title: 'Your data stays yours',
           body: 'Kept in the United States and encrypted. Connected assistants only get what you tick, and you can delete your account any time.',
-        },
-      ],
-    },
-    /** Built on AWS; the header's "Security" link lands here. One prod Region (decision 0017). */
-    cloud: {
-      eyebrow: 'Security & cloud',
-      title: 'Built on AWS.',
-      body: 'JobDeputy runs on Amazon Web Services, the same cloud trusted by banks and governments. Your account and data are kept in the United States and encrypted.',
-      countriesLabel: 'Where job seekers use JobDeputy',
-      countries: [
-        { code: 'US', name: 'United States' },
-        { code: 'IN', name: 'India' },
-        { code: 'UK', name: 'United Kingdom' },
-      ],
-      cards: [
-        {
-          tag: 'Encrypted',
-          title: 'Your AI keys, encrypted',
-          body: 'Your own AI key is encrypted. Only the parts of the app that need it can read it, and it is never logged.',
-        },
-        {
-          tag: 'Sign-in',
-          title: 'Secure sign-in',
-          body: 'Email or Google sign-in, with optional one-time-code MFA. Every request is checked against your own sign-in.',
-        },
-        {
-          tag: 'Scoped access',
-          title: 'Assistants get only what you allow',
-          body: 'Claude and other MCP apps get only the permissions you tick. Some actions only you can take, never an assistant.',
         },
       ],
     },
@@ -2128,11 +2181,37 @@ export const en = {
   /** #304: the footer under every page (the round 7 prototype's `.site-footer`). */
   footer: {
     brand: 'JobDeputy',
-    line: 'Your job search partner. Your data is kept in the United States, encrypted.',
+    /** Under the footer's logo, above the support address. */
+    writeToUs: 'Write to us',
     label: 'Help and privacy',
+    /** The landing's footer column linking to its sections. */
+    product: {
+      title: 'Product',
+      label: 'Product',
+      links: [
+        { id: 'features', name: 'Features' },
+        { id: 'how-it-works', name: 'How it works' },
+        { id: 'integrations', name: 'Integrations' },
+        { id: 'faq', name: 'FAQ' },
+      ],
+    },
+    /** The landing's footer column of products on the way: plain text, not links. */
+    soon: {
+      title: 'Coming soon',
+      label: 'Coming soon',
+      items: ['ATS score', 'Résumé maker', 'Cover letter maker'],
+    },
     help: 'Help',
-    privacy: 'Privacy',
+    privacy: 'Privacy policy',
     contact: 'Contact',
+    /** The bottom bar's left side: the year is filled in when the page is shown. */
+    copyright: '© {year} JobDeputy. All rights reserved.',
+    /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
+    social: {
+      label: 'Social media',
+      linkedin: 'JobDeputy on LinkedIn',
+      instagram: 'JobDeputy on Instagram',
+    },
     /** Read after Contact's name (a mailto: link). */
     contactHint: '(email)',
     /** Read after Help's and Privacy's names from inside the app. */

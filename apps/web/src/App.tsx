@@ -23,7 +23,7 @@ import {
 } from '@/components/landing/product-sections.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
-import { ClosingCta, Cloud, Faq, Rules } from '@/components/landing/trust-sections.tsx';
+import { ClosingCta, Faq, Rules } from '@/components/landing/trust-sections.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { PrivacyPage } from '@/components/public/privacy-page.tsx';
@@ -408,7 +408,6 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
             <HowItWorks />
             <Features />
             <Rules />
-            <Cloud />
             <Faq />
             <ClosingCta auth={auth} />
           </div>
@@ -417,7 +416,7 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
       {/* #304: under the first screen, so the hero still fills it. Outside the wrapper on
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
-      <SiteFooter newTab />
+      <SiteFooter newTab sections />
       <AuthDrawer
         mode={authMode}
         open={authOpen}

@@ -36,11 +36,17 @@ test.describe('landing page', () => {
 
   test("shows the promise, the two ways in, and the film's chapters", async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
-    await expect(page.getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
+    await expect(page.getByRole('banner').getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
     await expect(visibleButton(page, 'Get started free')).toBeVisible();
     await expect(visibleButton(page, 'Sign in')).toBeVisible();
     const steps = chapters(page);
-    await expect(steps).toHaveText([/Finds/, /Tailors/, /Applies/, /Keeps going/]);
+    await expect(steps).toHaveText([
+      /Finds jobs/,
+      /Tailors résumé/,
+      /Quick apply/,
+      /Works 24\/7/,
+      /Good morning/,
+    ]);
     // The film plays on its own, so whichever chapter it is on: exactly one is current.
     await expect(steps.and(page.locator('[aria-current="step"]'))).toHaveCount(1);
   });
@@ -157,21 +163,6 @@ test.describe('the film', () => {
     expect(await chapterShown(page)).toBe('4');
     await expectNoAccessibilityViolations(page);
   });
-
-  test('holds on Pause, and plays on from there on Play', async ({ page }) => {
-    // The film keeps time with timers, so the page's clock drives it.
-    await page.clock.install();
-    await openHome(page);
-    await chapters(page).nth(0).click();
-    await page.getByRole('button', { name: 'Pause' }).click();
-    await expect(page.locator('svg.hero-film')).toHaveAttribute('data-paused', '');
-    // Longer than a chapter: paused, it has not moved on.
-    await page.clock.fastForward(20_000);
-    expect(await chapterShown(page)).toBe('1');
-    await page.getByRole('button', { name: 'Play' }).click();
-    await page.clock.fastForward(7_000);
-    await expect(chapters(page).nth(1)).toHaveAttribute('aria-current', 'step');
-  });
 });
 
 test.describe('with reduced motion', () => {
@@ -183,7 +174,6 @@ test.describe('with reduced motion', () => {
     // Well past every chapter's time: under reduced motion nothing has moved.
     await page.clock.fastForward(30_000);
     await expect(chapters(page).nth(0)).toHaveAttribute('aria-current', 'step');
-    await expect(page.getByRole('button', { name: 'Pause' })).toBeHidden();
     await chapters(page).nth(1).click();
     await expect(chapters(page).nth(1)).toHaveAttribute('aria-current', 'step');
     await expect(page.locator('svg.hero-film .p-body')).toHaveCSS('animation-name', 'none');

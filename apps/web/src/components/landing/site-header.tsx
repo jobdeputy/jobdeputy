@@ -4,7 +4,7 @@ import { copy } from '@/copy/index.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 
 /** The sections the header links to, by their element IDs (the landing's section files). */
-const SECTIONS = ['features', 'integrations', 'security'] as const;
+const SECTIONS = ['features', 'integrations'] as const;
 
 /**
  * The floating top bar (rounded and frosted: content scrolling under it shows through, blurred),
@@ -56,11 +56,12 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
 }
 
 /**
- * The brand returns to the start of the landing page without a reload: it scrolls to the top
+ * The brand (the header's, and the footer's on the landing) returns to the start of the landing
+ * page without a reload: it scrolls to the top
  * (instantly when reduced motion is preferred) and drops any `#section` from the address.
  * Modified clicks (new tab, new window) keep the browser's default.
  */
-function backToTop(event: React.MouseEvent<HTMLAnchorElement>) {
+export function backToTop(event: React.MouseEvent<HTMLAnchorElement>) {
   if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)
     return;
   event.preventDefault();

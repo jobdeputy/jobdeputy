@@ -99,6 +99,7 @@ export function HowItWorks() {
   const { howItWorks } = copy.landing;
   return (
     <section
+      id="how-it-works"
       aria-labelledby="how-it-works-title"
       className="bg-paper px-[21px] py-16 sm:px-6 sm:py-28"
     >
