@@ -180,21 +180,18 @@ export function Intro() {
           calm ? 'bg-green-soft/50' : 'bg-orange-soft/40',
         )}
       >
-        {/* The corner read-outs: tabs open, and the clock going past midnight. */}
-        <div
-          className={cn(
-            'absolute top-3 left-3 z-30 flex gap-2 text-xs font-semibold transition-[opacity,visibility] duration-700 sm:top-4 sm:right-[31%] sm:left-auto',
-            // Hidden, not only clear, once faded: see-through text still counts for contrast checks.
-            t >= AT.deputy ? 'invisible opacity-0' : 'opacity-100',
-          )}
-        >
-          <span className="rounded-full bg-white px-3 py-1.5 text-danger-ink shadow-sm">
-            {intro.tabsOpen} {intro.tabCounts[step(TABS_AT)]}
-          </span>
-          <span className="rounded-full bg-ink px-3 py-1.5 text-paper tabular-nums">
-            {intro.clock[step(CLOCK_AT)]}
-          </span>
-        </div>
+        {/* The corner read-outs: tabs open, and the clock going past midnight. Gone (not faded)
+            once the deputy arrives: half-faded text fails contrast checks while it fades. */}
+        {t < AT.deputy && (
+          <div className="absolute top-3 left-3 z-30 flex gap-2 text-xs font-semibold sm:top-4 sm:right-[31%] sm:left-auto">
+            <span className="rounded-full bg-white px-3 py-1.5 text-danger-ink shadow-sm">
+              {intro.tabsOpen} {intro.tabCounts[step(TABS_AT)]}
+            </span>
+            <span className="rounded-full bg-ink px-3 py-1.5 text-paper tabular-nums">
+              {intro.clock[step(CLOCK_AT)]}
+            </span>
+          </div>
+        )}
 
         {/* The mess: the whole stage on phones, the left of it from sm up. */}
         <div className="absolute inset-x-3 top-12 bottom-[30%] sm:inset-y-6 sm:right-[30%] sm:left-6">
