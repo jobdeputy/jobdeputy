@@ -1,4 +1,4 @@
-import { Fragment, useState } from 'react';
+import { Fragment, useEffect, useRef, useState } from 'react';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
@@ -18,8 +18,22 @@ export function Hero({ auth }: { auth: AuthControl }) {
   /** The colour field lit for the film's chapter. */
   const lit: Lit = LIT[chapter - 1] ?? 'blue';
   const night = lit === 'night';
+  /** The words under the film, measured: the film takes the height they leave (fonts differ). */
+  const text = useRef<HTMLDivElement>(null);
+  const section = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const words = text.current;
+    const hero = section.current;
+    if (!words || !hero || typeof ResizeObserver === 'undefined') return;
+    const measure = () => hero.style.setProperty('--hero-text', `${words.offsetHeight}px`);
+    measure();
+    const observer = new ResizeObserver(measure);
+    observer.observe(words);
+    return () => observer.disconnect();
+  }, []);
   return (
     <section
+      ref={section}
       aria-labelledby="hero-title"
       className="relative isolate flex flex-col items-center justify-start gap-3 overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
     >
@@ -76,7 +90,10 @@ export function Hero({ auth }: { auth: AuthControl }) {
 
       <HeroFilm className="w-full" onChapter={setChapter} />
 
-      <div className="relative z-10 mt-4 flex max-w-[760px] flex-col items-center text-center sm:mt-5">
+      <div
+        ref={text}
+        className="relative z-10 mt-4 flex max-w-[760px] flex-col items-center text-center sm:mt-5"
+      >
         <h1
           id="hero-title"
           className={cn(
