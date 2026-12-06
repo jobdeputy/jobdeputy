@@ -6,6 +6,7 @@ export function SectionHeading({
   id,
   eyebrow,
   title,
+  accent = false,
   body,
   tone = 'light',
   className,
@@ -14,6 +15,8 @@ export function SectionHeading({
   /** The small line above the title; leave it out for none. */
   eyebrow?: ReactNode;
   title: string;
+  /** Paint the title's last line in the brand's green-to-orange (the deep shades, for AA). */
+  accent?: boolean;
   body?: string;
   /** light: on paper; dark: on ink; tint: on a coloured section (green text would fall under AA). */
   tone?: 'light' | 'dark' | 'tint';
@@ -45,10 +48,18 @@ export function SectionHeading({
         )}
       >
         {/* A line break in the title starts a new line; the space keeps its spoken name whole. */}
-        {title.split('\n').map((line, index) => (
+        {title.split('\n').map((line, index, lines) => (
           <Fragment key={line}>
             {index > 0 && ' '}
-            <span className="block">{line}</span>
+            <span className="block">
+              {accent && index === lines.length - 1 ? (
+                <span className="bg-linear-to-r from-green-ink to-danger-ink bg-clip-text text-transparent">
+                  {line}
+                </span>
+              ) : (
+                line
+              )}
+            </span>
           </Fragment>
         ))}
       </h2>

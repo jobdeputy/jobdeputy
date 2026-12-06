@@ -20,6 +20,7 @@ export function IntegrationsStrip() {
       <SectionHeading
         id="integrations-title"
         title={integrations.title}
+        accent
         body={integrations.body}
         tone="tint"
         className="mb-4"
