@@ -4,8 +4,8 @@ name: Update screenshot baselines
 # pushes them to a new branch for a pull request into the branch it ran on; nothing lands without
 # review. Run it by hand (Actions → Update screenshot baselines → Run workflow) on the branch whose
 # screens are approved: a look-change PR's own branch, so its checks pass before it merges. Or add
-# the `update-screenshots` label to that PR: the run then opens the baselines' pull request into
-# it and takes the label off again (same-repository PRs only; labels need write access).
+# the `update-screenshots` label to that PR: the run then comments the link that opens the
+# baselines' pull request into it, and takes the label off again (same-repository PRs only; labels need write access).
 
 on:
   workflow_dispatch:
@@ -83,7 +83,7 @@ jobs:
     timeout-minutes: 5
     permissions:
       contents: write # repo-wide by GitHub design; the job pushes only its own new branch
-      pull-requests: write # from a label: opens the baselines' PR and takes the label off
+      pull-requests: write # from a label: comments the baselines' PR link and takes the label off
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -142,17 +142,19 @@ jobs:
             echo "New baselines are on \`$BRANCH\`. Look at them, then open a pull request into \`$FROM\`:"
             echo "https://github.com/$REPO/compare/$FROM...$BRANCH?expand=1"
           } >> "$GITHUB_STEP_SUMMARY"
-      # From a label: the pull request is opened for review, and the label comes off so adding it
-      # again makes a new run. Merging the baselines' PR stays a person's decision.
-      - name: Open the baselines' pull request
+      # From a label: the link to open the baselines' pull request goes on the PR as a comment
+      # (this repository does not let GitHub Actions open pull requests itself), and the label
+      # comes off so adding it again makes a new run. Merging the baselines stays a person's call.
+      - name: Comment the baselines' pull request link
         if: github.event_name == 'pull_request' && steps.pushed.outputs.branch != ''
         env:
           GH_TOKEN: ${{ github.token }}
           FROM: ${{ github.head_ref }}
           BRANCH: ${{ steps.pushed.outputs.branch }}
           PR: ${{ github.event.pull_request.number }}
+          REPO: ${{ github.repository }}
         run: |
-          gh pr create --base "$FROM" --head "$BRANCH" --title "Screenshot baselines for #$PR" --body "New approved-look screenshots made on Linux from \`$FROM\` (#$PR). Look at each image under Files changed; merging this PR approves them."
+          gh pr comment "$PR" --body "New screenshot baselines are on \`$BRANCH\`. Open the pull request into \`$FROM\`, look at each image, and merge it to approve the new look: https://github.com/$REPO/compare/$FROM...$BRANCH?expand=1"
       - name: Take the label off
         if: always() && github.event_name == 'pull_request'
         env:
