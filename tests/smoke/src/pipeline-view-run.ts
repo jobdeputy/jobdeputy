@@ -5,7 +5,12 @@
  * label the first time, and pins it (a failed pin is a warning, not a failure). JD_PIPELINE_DRY=1
  * prints the body and writes nothing.
  */
-import { type Approval, type Artifact, type KnownRun, liveRelease } from '@jobdeputy/pipeline-model';
+import {
+  type Approval,
+  type Artifact,
+  type KnownRun,
+  liveRelease,
+} from '@jobdeputy/pipeline-model';
 import {
   type Commit,
   MARKER,
