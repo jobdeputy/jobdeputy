@@ -144,9 +144,10 @@ export interface AuthProps {
   /**
    * #245: open Dynamic Client Registration (RFC 7591) on this stack's own pool, authorization code
    * only, no scopes beyond Cognito's built-in ones. A personal stack's by-hand ChatGPT test only:
-   * decision 0023 refuses open DCR on shared stacks. Needs managed login (web origins).
+   * decision 0023 refuses open DCR on shared stacks. Needs managed login (web origins). `off`
+   * writes it off (a template without the setting leaves the pool's as it was).
    */
-  readonly dcrTest?: boolean;
+  readonly dcrTest?: 'on' | 'off';
 }
 
 /**
@@ -218,8 +219,8 @@ export class Auth extends Construct {
         throw new Error('DCR needs a pool of its own with managed login.');
       }
       (this.ownPool.node.defaultChild as CfnUserPool).addPropertyOverride('DcrConfiguration', {
-        EnableStatus: 'Enabled',
-        OpenDcrEnabled: true,
+        EnableStatus: props.dcrTest === 'on' ? 'Enabled' : 'Disabled',
+        OpenDcrEnabled: props.dcrTest === 'on',
         OpenDcrGrantTypes: ['code'],
         AuthenticatedGrantTypes: [],
         AllowedScopes: [],

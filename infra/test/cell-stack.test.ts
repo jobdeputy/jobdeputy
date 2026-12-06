@@ -1233,7 +1233,7 @@ describe('HTTP API (T04)', () => {
         .map((r) => r.Properties.Environment?.Variables ?? {})
         .find((vars) => 'MCP_RESOURCE' in vars);
     const personal = Template.fromStack(
-      buildApp({ stage: 'dev', owner: 'dcr', env: {}, dcrTest: true }).node.findChild(
+      buildApp({ stage: 'dev', owner: 'dcr', env: {}, dcrTest: 'on' }).node.findChild(
         'jobdeputy-dev-dcr-iad',
       ) as never,
     );
@@ -1245,6 +1245,17 @@ describe('HTTP API (T04)', () => {
       AllowedScopes: [],
     });
     expect(mcpEnv(personal)?.MCP_DCR_TEST).toBe('generic');
+    // `off` writes it off (a template without it would leave the pool's as it was).
+    const closed = Template.fromStack(
+      buildApp({ stage: 'dev', owner: 'dcr', env: {}, dcrTest: 'off' }).node.findChild(
+        'jobdeputy-dev-dcr-iad',
+      ) as never,
+    );
+    expect(pools(closed)[0]?.Properties.DcrConfiguration).toMatchObject({
+      EnableStatus: 'Disabled',
+      OpenDcrEnabled: false,
+    });
+    expect(mcpEnv(closed)?.MCP_DCR_TEST).toBeUndefined();
     // Shared dev and prod, and a personal stack that doesn't ask: no DCR (decision 0023).
     const shared = [
       t,
@@ -1262,13 +1273,14 @@ describe('HTTP API (T04)', () => {
       expect(mcpEnv(template)?.MCP_DCR_TEST).toBeUndefined();
     }
     // Never a shared or PR stack.
-    expect(() => buildApp({ stage: 'dev', env: {}, dcrTest: true })).toThrow(/personal/);
-    expect(() => buildApp({ stage: 'prod', env: {}, dcrTest: true })).toThrow(/personal/);
-    expect(() => buildApp({ stage: 'dev', owner: 'pr12', env: {}, dcrTest: true })).toThrow(
+    expect(() => buildApp({ stage: 'dev', env: {}, dcrTest: 'on' })).toThrow(/personal/);
+    expect(() => buildApp({ stage: 'prod', env: {}, dcrTest: 'off' })).toThrow(/personal/);
+    expect(() => buildApp({ stage: 'dev', owner: 'pr12', env: {}, dcrTest: 'on' })).toThrow(
       /personal/,
     );
-    expect(dcrTestFromContext(undefined)).toBe(false);
-    expect(dcrTestFromContext('on')).toBe(true);
+    expect(dcrTestFromContext(undefined)).toBeUndefined();
+    expect(dcrTestFromContext('on')).toBe('on');
+    expect(dcrTestFromContext('off')).toBe('off');
     expect(() => dcrTestFromContext('open')).toThrow(/Unknown dcr/);
   });
 

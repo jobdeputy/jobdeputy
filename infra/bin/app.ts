@@ -17,6 +17,8 @@ import { REPO_ROOT } from '../lib/constructs/node-function.js';
 const app = new App();
 const stage = stageFromContext(app.node.tryGetContext('stage'));
 const owner = app.node.tryGetContext('owner') as string | undefined;
+// #245: `-c dcr=on` opens DCR on a personal stack's pool for a by-hand ChatGPT test; `off` closes it.
+const dcrTest = dcrTestFromContext(app.node.tryGetContext('dcr'));
 const cliCredentials = String(app.node.tryGetContext('cliCredentials')) === 'true';
 
 // The web stack uploads the built app; buildApp fails if it has not been built.
@@ -31,8 +33,7 @@ buildApp({
   googleSignIn: googleSignInFromContext(app.node.tryGetContext('googleSignIn')),
   // #168: `-c throttle=prod` gives a personal stack prod's API limits, for a load test.
   prodThrottle: prodThrottleFromContext(app.node.tryGetContext('throttle')),
-  // #245: `-c dcr=on` opens DCR on a personal stack's pool, for a by-hand ChatGPT test.
-  dcrTest: dcrTestFromContext(app.node.tryGetContext('dcr')),
+  ...(dcrTest ? { dcrTest } : {}),
   ...(owner ? { owner } : {}),
 });
 

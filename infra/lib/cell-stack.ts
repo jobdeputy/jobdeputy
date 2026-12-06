@@ -138,9 +138,10 @@ export interface CellStackProps extends StackProps {
   readonly prodThrottle?: boolean;
   /**
    * #245: open Dynamic Client Registration on a personal dev stack's own pool (`-c dcr=on`), for
-   * a by-hand ChatGPT test; its MCP server then takes registered clients as `generic`.
+   * a by-hand ChatGPT test; its MCP server then takes registered clients as `generic`. `off`
+   * turns it off again.
    */
-  readonly dcrTest?: boolean;
+  readonly dcrTest?: 'on' | 'off';
 }
 
 const WORKER_TIMEOUT = Duration.seconds(30);
@@ -294,7 +295,7 @@ export class CellStack extends Stack {
       deletionProtection: isProd,
       testsClient: props.stage === 'dev',
       // #245: a personal stack's by-hand ChatGPT test only (checked above).
-      ...(props.dcrTest ? { dcrTest: true } : {}),
+      ...(props.dcrTest ? { dcrTest: props.dcrTest } : {}),
       // #250 (decision 0029): the monitor account and its client on shared stacks only (prod,
       // and dev-iad, which Deploy dev checks after every merge); never on PR or personal stacks.
       monitor: !props.owner,
@@ -1679,7 +1680,7 @@ export class CellStack extends Stack {
           AGENT_GRANTS: 'enforce',
           // #245: a personal stack's by-hand ChatGPT test: registered (`dcr_…`) clients of this
           // pool sign in as the shared `generic` platform. Never on a shared or PR stack.
-          ...(props.dcrTest ? { MCP_DCR_TEST: 'generic' } : {}),
+          ...(props.dcrTest === 'on' ? { MCP_DCR_TEST: 'generic' } : {}),
         },
       });
       // #236 (0027): grants are read and checked (the write guard, a ConditionCheck in each

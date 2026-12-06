@@ -57,10 +57,11 @@ export interface BuildAppOptions {
   readonly prodThrottle?: boolean;
   /**
    * #245: open Dynamic Client Registration on a personal dev stack's own pool (`-c dcr=on`), for
-   * the maintainer's one-time ChatGPT developer-mode test. Personal stacks only; never a PR or
-   * shared one (decision 0023 refuses open DCR there).
+   * the maintainer's one-time ChatGPT developer-mode test; `-c dcr=off` turns it off again (a
+   * template without the setting leaves the pool's as it was). Personal stacks only; never a PR
+   * or shared one (decision 0023 refuses open DCR there).
    */
-  readonly dcrTest?: boolean;
+  readonly dcrTest?: 'on' | 'off';
 }
 
 const OWNER_PATTERN = /^[a-z][a-z0-9-]{1,15}$/;
@@ -129,7 +130,7 @@ export function buildApp(options: BuildAppOptions): App {
       // #232 (decision 0026): PR stacks sign their tests in to the shared test pool.
       ...(owner && PR_OWNER.test(owner) ? { sharedTestPool: true } : {}),
       ...(options.prodThrottle ? { prodThrottle: true } : {}),
-      ...(options.dcrTest ? { dcrTest: true } : {}),
+      ...(options.dcrTest ? { dcrTest: options.dcrTest } : {}),
       alertEmails: parseAlertEmails(env.JD_ALERT_EMAIL),
       ...(cell === SITE_CELL &&
       (owner ? options.googleSignIn === true : site?.googleSignIn === true)
@@ -254,10 +255,10 @@ export function prodThrottleFromContext(value: unknown): boolean {
   throw new Error(`Unknown throttle "${String(value)}". Use prod or stage.`);
 }
 
-/** #245: `-c dcr=on` (personal stacks only, a by-hand ChatGPT test); off when not given. */
-export function dcrTestFromContext(value: unknown): boolean {
-  if (value === undefined || value === 'off') return false;
-  if (value === 'on') return true;
+/** #245: `-c dcr=on|off` (personal stacks only, a by-hand ChatGPT test); untouched when not given. */
+export function dcrTestFromContext(value: unknown): 'on' | 'off' | undefined {
+  if (value === undefined) return undefined;
+  if (value === 'on' || value === 'off') return value;
   throw new Error(`Unknown dcr "${String(value)}". Use on or off.`);
 }
 
