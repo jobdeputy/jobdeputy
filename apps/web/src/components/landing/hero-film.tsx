@@ -31,6 +31,7 @@ export function HeroFilm({ className }: { className?: string }) {
   }, [chapter]);
 
   // Moves on when the chapter's time is up.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: a new chapter must restart the timer with its own time.
   useEffect(() => {
     if (!playing) return;
     const started = performance.now();
@@ -62,7 +63,14 @@ export function HeroFilm({ className }: { className?: string }) {
           <Glow x={180} y={250} rx={150} ry={100} className="fill-blue-soft" opacity={0.75} />
           <Glow x={440} y={300} rx={120} ry={80} className="fill-green-soft" opacity={0.7} />
           <Night />
-          <ellipse cx="333" cy="190" rx="175" ry="165" fill="url(#film-halo)" className="day-halo" />
+          <ellipse
+            cx="333"
+            cy="190"
+            rx="175"
+            ry="165"
+            fill="url(#film-halo)"
+            className="day-halo"
+          />
           {/* Remounted per chapter, so its keyframes start over. */}
           <g key={chapter}>
             {chapter === 1 && <Finds />}
@@ -174,7 +182,14 @@ function Defs() {
   );
 }
 
-function Glow(props: { x: number; y: number; rx: number; ry: number; className: string; opacity: number }) {
+function Glow(props: {
+  x: number;
+  y: number;
+  rx: number;
+  ry: number;
+  className: string;
+  opacity: number;
+}) {
   return (
     <ellipse
       cx={props.x}
@@ -248,7 +263,14 @@ function Status({ text, dark }: { text: string; dark: boolean }) {
   const x = 620 - width;
   return (
     <g>
-      <rect x={x} y="14" width={width} height="28" rx="14" className={dark ? 'fill-paper' : 'fill-ink'} />
+      <rect
+        x={x}
+        y="14"
+        width={width}
+        height="28"
+        rx="14"
+        className={dark ? 'fill-paper' : 'fill-ink'}
+      />
       <circle cx={x + 14} cy="28" r="4" className="fill-green" />
       <text
         x={x + 25}
@@ -271,13 +293,37 @@ function JobCard({ title, keep, className }: { title: string; keep: boolean; cla
       <text x="32" y="24.5" className="fill-ink font-sans text-[10.5px] font-bold">
         {title}
       </text>
-      <path d="M13 42H96M13 53H72" className="stroke-quiet" strokeWidth="4.5" strokeLinecap="round" strokeOpacity="0.55" />
+      <path
+        d="M13 42H96M13 53H72"
+        className="stroke-quiet"
+        strokeWidth="4.5"
+        strokeLinecap="round"
+        strokeOpacity="0.55"
+      />
       <g className="mark">
-        <circle cx="112" cy="6" r="13" strokeWidth="3" className={keep ? 'fill-green stroke-white' : 'fill-paper-deep stroke-white'} />
+        <circle
+          cx="112"
+          cy="6"
+          r="13"
+          strokeWidth="3"
+          className={keep ? 'fill-green stroke-white' : 'fill-paper-deep stroke-white'}
+        />
         {keep ? (
-          <path d="M105.5 6L110 10.5L118.5 1.5" className="stroke-white" strokeWidth="3" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+          <path
+            d="M105.5 6L110 10.5L118.5 1.5"
+            className="stroke-white"
+            strokeWidth="3"
+            fill="none"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
         ) : (
-          <path d="M106.5 .5L117.5 11.5M117.5 .5L106.5 11.5" className="stroke-quiet" strokeWidth="3" strokeLinecap="round" />
+          <path
+            d="M106.5 .5L117.5 11.5M117.5 .5L106.5 11.5"
+            className="stroke-quiet"
+            strokeWidth="3"
+            strokeLinecap="round"
+          />
         )}
       </g>
     </g>
@@ -296,9 +342,21 @@ function Finds() {
       </g>
       <g className="tray">
         <g filter="url(#film-shadow)">
-          <rect x="482" y="76" width="134" height="58" rx="15" className="fill-white stroke-green-line" />
+          <rect
+            x="482"
+            y="76"
+            width="134"
+            height="58"
+            rx="15"
+            className="fill-white stroke-green-line"
+          />
         </g>
-        <text x="498" y="99" letterSpacing="1" className="fill-green-ink font-sans text-[9.5px] font-bold">
+        <text
+          x="498"
+          y="99"
+          letterSpacing="1"
+          className="fill-green-ink font-sans text-[9.5px] font-bold"
+        >
           {finds.trayLabel}
         </text>
         <text x="498" y="122" className="fill-ink font-display text-[19px]">
@@ -334,7 +392,14 @@ function Tailors({ score }: { score: number }) {
           {tailors.resume}
         </text>
         {LINES.map(([name, d, stroke, width, opacity]) => (
-          <path key={name} className={cn('ln', name, stroke)} d={d} strokeWidth={width} strokeLinecap="round" strokeOpacity={opacity} />
+          <path
+            key={name}
+            className={cn('ln', name, stroke)}
+            d={d}
+            strokeWidth={width}
+            strokeLinecap="round"
+            strokeOpacity={opacity}
+          />
         ))}
         {CHIPS.map(([name, x, y, width], index) => (
           <g key={name} className={cn('chip', name)}>
@@ -348,11 +413,23 @@ function Tailors({ score }: { score: number }) {
       <g transform="translate(548 170)">
         <circle r="44" className="fill-white" filter="url(#film-shadow)" />
         <circle r="38" fill="none" className="stroke-paper-deep" strokeWidth="8" />
-        <circle r="42" fill="none" className="ring stroke-green" strokeWidth="8" strokeLinecap="round" transform="rotate(-90) scale(.905)" />
+        <circle
+          r="42"
+          fill="none"
+          className="ring stroke-green"
+          strokeWidth="8"
+          strokeLinecap="round"
+          transform="rotate(-90) scale(.905)"
+        />
         <text y="7" textAnchor="middle" className="fill-ink font-display text-[21px]">
           {score}%
         </text>
-        <text y="66" textAnchor="middle" letterSpacing="1" className="fill-muted-foreground font-sans text-[10px] font-bold">
+        <text
+          y="66"
+          textAnchor="middle"
+          letterSpacing="1"
+          className="fill-muted-foreground font-sans text-[10px] font-bold"
+        >
           {tailors.match}
         </text>
       </g>
@@ -372,16 +449,35 @@ function Applies() {
   const { applies } = copy.landing.film;
   return (
     <g>
-      <path d="M450 150 C 380 20, 200 20, 98 140" fill="none" stroke="rgba(82,111,229,.38)" strokeWidth="2.5" strokeDasharray="6 7" />
+      <path
+        d="M450 150 C 380 20, 200 20, 98 140"
+        fill="none"
+        stroke="rgba(82,111,229,.38)"
+        strokeWidth="2.5"
+        strokeDasharray="6 7"
+      />
       <g filter="url(#film-shadow)">
         <rect x="40" y="110" width="104" height="132" rx="20" className="fill-white stroke-line" />
       </g>
-      <text x="92" y="136" textAnchor="middle" letterSpacing="1" className="fill-muted-foreground font-sans text-[9.5px] font-bold">
+      <text
+        x="92"
+        y="136"
+        textAnchor="middle"
+        letterSpacing="1"
+        className="fill-muted-foreground font-sans text-[9.5px] font-bold"
+      >
         {applies.portal}
       </text>
       <g className="pcheck">
         <circle cx="92" cy="182" r="25" className="fill-green" />
-        <path d="M81 182L89 190L104 174" className="stroke-white" strokeWidth="5" fill="none" strokeLinecap="round" strokeLinejoin="round" />
+        <path
+          d="M81 182L89 190L104 174"
+          className="stroke-white"
+          strokeWidth="5"
+          fill="none"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
       </g>
       <g className="burst">
         {BURST.map(([dx, dy, fill]) => (
@@ -405,15 +501,30 @@ function Applies() {
         <g filter="url(#film-shadow)">
           <rect x="474" y="268" width="146" height="38" rx="19" className="fill-ink" />
         </g>
-        <text className="todo fill-white font-sans text-[12.5px] font-bold" x="547" y="292" textAnchor="middle">
+        <text
+          className="todo fill-white font-sans text-[12.5px] font-bold"
+          x="547"
+          y="292"
+          textAnchor="middle"
+        >
           {applies.submit}
         </text>
-        <text className="done fill-green-soft font-sans text-[12.5px] font-bold" x="547" y="292" textAnchor="middle">
+        <text
+          className="done fill-green-soft font-sans text-[12.5px] font-bold"
+          x="547"
+          y="292"
+          textAnchor="middle"
+        >
           {applies.applied}
         </text>
       </g>
       <g className="cursor">
-        <path d="M560 294 l0 20 l5.5 -5.5 l4.5 10 l4.5 -2 l-4.5 -10 l8 0 z" className="fill-white stroke-ink" strokeWidth="1.5" strokeLinejoin="round" />
+        <path
+          d="M560 294 l0 20 l5.5 -5.5 l4.5 10 l4.5 -2 l-4.5 -10 l8 0 z"
+          className="fill-white stroke-ink"
+          strokeWidth="1.5"
+          strokeLinejoin="round"
+        />
       </g>
     </g>
   );
@@ -433,21 +544,38 @@ function KeepsGoing({ count }: { count: number }) {
         <g key={name} transform="translate(58 140)">
           <g className={cn('drop', name)}>
             <rect width="84" height="52" rx="12" className="fill-ink-soft stroke-white/14" />
-            <path d="M12 21H68M12 33H48" className={stroke} strokeWidth="4" strokeLinecap="round" strokeOpacity="0.75" />
+            <path
+              d="M12 21H68M12 33H48"
+              className={stroke}
+              strokeWidth="4"
+              strokeLinecap="round"
+              strokeOpacity="0.75"
+            />
           </g>
         </g>
       ))}
       <g filter="url(#film-shadow)">
         <rect x="36" y="262" width="184" height="62" rx="16" className="fill-paper" />
       </g>
-      <text x="54" y="284" letterSpacing="1" className="fill-green-ink font-sans text-[9.5px] font-bold">
+      <text
+        x="54"
+        y="284"
+        letterSpacing="1"
+        className="fill-green-ink font-sans text-[9.5px] font-bold"
+      >
         {keepsGoing.label}
       </text>
       <text x="54" y="310" className="fill-ink font-display text-[18px]">
         {count} {keepsGoing.matches}
       </text>
       {(['z', 'z z2', 'z z3'] as const).map((name, index) => (
-        <text key={name} className={cn(name, 'fill-paper font-display font-bold')} x="430" y="96" fontSize={[17, 13, 10][index]}>
+        <text
+          key={name}
+          className={cn(name, 'fill-paper font-display font-bold')}
+          x="430"
+          y="96"
+          fontSize={[17, 13, 10][index]}
+        >
           z
         </text>
       ))}
@@ -460,9 +588,20 @@ function Bamboo() {
   return (
     <g transform="translate(-69 0) rotate(13 117 386) translate(117 386) scale(.72) translate(-117 -386)">
       <path d="M122 220L117 386" className="stroke-green" strokeWidth="12" strokeLinecap="round" />
-      <path d="M113.73 262H127.73M112.47 304H126.47M111.14 348H125.14" className="stroke-green-ink" strokeWidth="2.6" strokeLinecap="round" />
-      <path d="M121.46 238C100.46 216 78.46 222 82.46 242C96.46 248 110.46 246 121.46 238Z" className="fill-green" />
-      <path d="M120.46 252C98.46 252 86.46 268 94.46 280C108.46 278 118.46 266 120.46 252Z" className="fill-green-soft" />
+      <path
+        d="M113.73 262H127.73M112.47 304H126.47M111.14 348H125.14"
+        className="stroke-green-ink"
+        strokeWidth="2.6"
+        strokeLinecap="round"
+      />
+      <path
+        d="M121.46 238C100.46 216 78.46 222 82.46 242C96.46 248 110.46 246 121.46 238Z"
+        className="fill-green"
+      />
+      <path
+        d="M120.46 252C98.46 252 86.46 268 94.46 280C108.46 278 118.46 266 120.46 252Z"
+        className="fill-green-soft"
+      />
       <circle cx="122" cy="220" r="9" className="fill-green-soft" />
       <circle cx="122" cy="220" r="3.6" className="fill-green" />
     </g>
@@ -493,33 +632,92 @@ function Props() {
       <g className="prop prop-magnifier">
         <g transform="rotate(94.2)">
           <path d="M3 -4L20 -26" className="stroke-blue" strokeWidth="11" strokeLinecap="round" />
-          <circle cx="34" cy="-43" r="22" className="fill-blue-soft stroke-blue" fillOpacity="0.52" strokeWidth="8" />
-          <path d="M23 -48Q31 -57 41 -51" className="stroke-paper" strokeWidth="4" strokeLinecap="round" fill="none" opacity="0.85" />
+          <circle
+            cx="34"
+            cy="-43"
+            r="22"
+            className="fill-blue-soft stroke-blue"
+            fillOpacity="0.52"
+            strokeWidth="8"
+          />
+          <path
+            d="M23 -48Q31 -57 41 -51"
+            className="stroke-paper"
+            strokeWidth="4"
+            strokeLinecap="round"
+            fill="none"
+            opacity="0.85"
+          />
         </g>
       </g>
       <g className="prop prop-pencil">
         <g transform="rotate(6)">
           <path d="M-8 9L34 -33" className="stroke-orange" strokeWidth="10" strokeLinecap="round" />
-          <path d="M-8 9L-12 13" className="stroke-orange-soft" strokeWidth="10" strokeLinecap="round" />
-          <path d="M30.5 -37.5L46 -45L38.5 -29.5Z" className="fill-paper-deep stroke-paper-deep" strokeWidth="2" />
+          <path
+            d="M-8 9L-12 13"
+            className="stroke-orange-soft"
+            strokeWidth="10"
+            strokeLinecap="round"
+          />
+          <path
+            d="M30.5 -37.5L46 -45L38.5 -29.5Z"
+            className="fill-paper-deep stroke-paper-deep"
+            strokeWidth="2"
+          />
           <path d="M42 -43L46 -45L44 -41Z" className="fill-ink" />
         </g>
       </g>
       <g className="prop prop-approval">
         <g transform="rotate(-26) scale(1.2)">
-          <rect x="-12" y="-110" width="80" height="104" rx="13" className="fill-paper stroke-line-strong" strokeWidth="2.5" />
+          <rect
+            x="-12"
+            y="-110"
+            width="80"
+            height="104"
+            rx="13"
+            className="fill-paper stroke-line-strong"
+            strokeWidth="2.5"
+          />
           <path d="M2 -92H36" className="stroke-ink-soft" strokeWidth="6" strokeLinecap="round" />
-          <path d="M2 -78H52M2 -66H34" className="stroke-quiet" strokeWidth="4.5" strokeLinecap="round" strokeOpacity="0.7" />
-          <circle cx="28" cy="-34" r="17" className="fill-green-soft stroke-green" strokeWidth="4" />
-          <path d="M19.5 -34.5L25.5 -28.5L37 -40" className="stroke-green-ink" strokeWidth="4.5" strokeLinecap="round" strokeLinejoin="round" fill="none" />
+          <path
+            d="M2 -78H52M2 -66H34"
+            className="stroke-quiet"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeOpacity="0.7"
+          />
+          <circle
+            cx="28"
+            cy="-34"
+            r="17"
+            className="fill-green-soft stroke-green"
+            strokeWidth="4"
+          />
+          <path
+            d="M19.5 -34.5L25.5 -28.5L37 -40"
+            className="stroke-green-ink"
+            strokeWidth="4.5"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+            fill="none"
+          />
         </g>
       </g>
       <g className="prop prop-hourglass">
         <g transform="rotate(30) scale(1.15)">
           <g className="glass">
-            <path d="M2 -84H46Q46 -62 30 -47Q46 -32 46 -10H2Q2 -32 18 -47Q2 -62 2 -84Z" className="fill-paper stroke-line-strong" strokeWidth="2.5" />
+            <path
+              d="M2 -84H46Q46 -62 30 -47Q46 -32 46 -10H2Q2 -32 18 -47Q2 -62 2 -84Z"
+              className="fill-paper stroke-line-strong"
+              strokeWidth="2.5"
+            />
             <path d="M11 -76H37Q35 -64 24 -56Q13 -64 11 -76Z" className="fill-orange-soft" />
-            <path d="M24 -55V-28" className="stroke-orange" strokeWidth="2.5" strokeLinecap="round" />
+            <path
+              d="M24 -55V-28"
+              className="stroke-orange"
+              strokeWidth="2.5"
+              strokeLinecap="round"
+            />
             <path d="M7 -12Q10 -25 24 -28Q38 -25 41 -12Z" className="fill-orange" />
             <rect x="-4" y="-94" width="56" height="10" rx="5" className="fill-ink-soft" />
             <rect x="-4" y="-10" width="56" height="10" rx="5" className="fill-ink-soft" />
@@ -540,8 +738,22 @@ function FilmPanda() {
         <ellipse cx="210" cy="304" rx="80" ry="84" className="fill-ink-soft" />
         <ellipse cx="210" cy="324" rx="70" ry="58" className="fill-paper-deep" />
         <ellipse cx="210" cy="318" rx="67" ry="52" className="fill-paper" />
-        <ellipse cx="150" cy="368" rx="45" ry="25" className="fill-ink" transform="rotate(-12 150 368)" />
-        <ellipse cx="270" cy="368" rx="45" ry="25" className="fill-ink" transform="rotate(12 270 368)" />
+        <ellipse
+          cx="150"
+          cy="368"
+          rx="45"
+          ry="25"
+          className="fill-ink"
+          transform="rotate(-12 150 368)"
+        />
+        <ellipse
+          cx="270"
+          cy="368"
+          rx="45"
+          ry="25"
+          className="fill-ink"
+          transform="rotate(12 270 368)"
+        />
         <g className="p-head">
           <circle cx="139" cy="96.5" r="33.22" className="fill-ink" />
           <circle cx="136.23" cy="100.19" r="18.6" className="fill-ink-soft" />
@@ -549,27 +761,84 @@ function FilmPanda() {
           <circle cx="281" cy="96.5" r="33.22" className="fill-ink" />
           <circle cx="283.77" cy="100.19" r="18.6" className="fill-ink-soft" />
           <circle cx="281" cy="96.5" r="33.22" fill="url(#film-felt)" />
-          <path d="M210 72C266 72 310 103.16 310 154C310 208 267 244 210 244C153 244 110 208 110 154C110 103.16 154 72 210 72Z" className="fill-paper stroke-line-strong" strokeWidth="2" />
-          <path d="M118 183.7C128 222 165 244 210 244C255 244 292 222 302 183.7C288 216 265 232 210 232C155 232 132 216 118 183.7Z" className="fill-paper-deep" />
-          <ellipse cx="166" cy="163" rx="28" ry="33" className="fill-ink" transform="rotate(16 166 163)" />
-          <ellipse cx="254" cy="163" rx="28" ry="33" className="fill-ink" transform="rotate(-16 254 163)" />
+          <path
+            d="M210 72C266 72 310 103.16 310 154C310 208 267 244 210 244C153 244 110 208 110 154C110 103.16 154 72 210 72Z"
+            className="fill-paper stroke-line-strong"
+            strokeWidth="2"
+          />
+          <path
+            d="M118 183.7C128 222 165 244 210 244C255 244 292 222 302 183.7C288 216 265 232 210 232C155 232 132 216 118 183.7Z"
+            className="fill-paper-deep"
+          />
+          <ellipse
+            cx="166"
+            cy="163"
+            rx="28"
+            ry="33"
+            className="fill-ink"
+            transform="rotate(16 166 163)"
+          />
+          <ellipse
+            cx="254"
+            cy="163"
+            rx="28"
+            ry="33"
+            className="fill-ink"
+            transform="rotate(-16 254 163)"
+          />
           <ellipse cx="141.5" cy="199" rx="14.5" ry="8.6" className="fill-orange-soft" />
           <ellipse cx="278.5" cy="199" rx="14.5" ry="8.6" className="fill-orange-soft" />
           <Eye cx={167} clip="film-eye-l" />
           <Eye cx={253} clip="film-eye-r" />
-          <path d="M200 185.6Q210 179.65 220 185.6Q219 195.12 210 197.5Q201 195.12 200 185.6Z" className="fill-ink" />
-          <path d="M210 197.5V202.6" className="stroke-ink" strokeWidth="3.4" strokeLinecap="round" />
-          <path d="M194 202.6Q210 207.6 226 202.6Q224.5 222 210 223.5Q195.5 222 194 202.6Z" className="fill-ink stroke-ink" strokeWidth="2.4" strokeLinejoin="round" />
-          <path d="M200.5 216.8Q210 209.8 219.5 216.8Q215 222.4 210 222.6Q205 222.4 200.5 216.8Z" className="fill-orange-soft" />
-          <path d="M190.6 199.6Q192.4 203.4 195.2 203.4M229.4 199.6Q227.6 203.4 224.8 203.4" className="stroke-ink" strokeWidth="2.6" strokeLinecap="round" fill="none" />
+          <path
+            d="M200 185.6Q210 179.65 220 185.6Q219 195.12 210 197.5Q201 195.12 200 185.6Z"
+            className="fill-ink"
+          />
+          <path
+            d="M210 197.5V202.6"
+            className="stroke-ink"
+            strokeWidth="3.4"
+            strokeLinecap="round"
+          />
+          <path
+            d="M194 202.6Q210 207.6 226 202.6Q224.5 222 210 223.5Q195.5 222 194 202.6Z"
+            className="fill-ink stroke-ink"
+            strokeWidth="2.4"
+            strokeLinejoin="round"
+          />
+          <path
+            d="M200.5 216.8Q210 209.8 219.5 216.8Q215 222.4 210 222.6Q205 222.4 200.5 216.8Z"
+            className="fill-orange-soft"
+          />
+          <path
+            d="M190.6 199.6Q192.4 203.4 195.2 203.4M229.4 199.6Q227.6 203.4 224.8 203.4"
+            className="stroke-ink"
+            strokeWidth="2.6"
+            strokeLinecap="round"
+            fill="none"
+          />
         </g>
         <g transform="rotate(14 162.7 261.16)">
-          <ellipse cx="153" cy="295" rx="28" ry="44" className="fill-ink" transform="rotate(16 153 295)" />
+          <ellipse
+            cx="153"
+            cy="295"
+            rx="28"
+            ry="44"
+            className="fill-ink"
+            transform="rotate(16 153 295)"
+          />
           <ellipse cx="141" cy="330" rx="25" ry="23" className="fill-ink" />
         </g>
         <g className="p-arm">
           <g className="gesture">
-            <ellipse cx="267" cy="295" rx="28" ry="44" className="fill-ink" transform="rotate(-16 267 295)" />
+            <ellipse
+              cx="267"
+              cy="295"
+              rx="28"
+              ry="44"
+              className="fill-ink"
+              transform="rotate(-16 267 295)"
+            />
             <ellipse cx="279" cy="330" rx="25" ry="23" className="fill-ink" />
             <Props />
             <ellipse cx="281" cy="326" rx="15" ry="12.88" className="fill-ink" />

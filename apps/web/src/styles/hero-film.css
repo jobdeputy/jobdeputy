@@ -13,23 +13,23 @@
   opacity: 0;
   transition: opacity 0.9s var(--film-settle);
 }
-.hero-film[data-ch='4'] .night {
+.hero-film[data-ch="4"] .night {
   opacity: 1;
 }
 .hero-film .day-halo {
   transition: opacity 0.9s;
 }
-.hero-film[data-ch='4'] .day-halo {
+.hero-film[data-ch="4"] .day-halo {
   opacity: 0;
 }
 .hero-film .chap {
   opacity: 0;
   transition: opacity 0.45s ease;
 }
-.hero-film[data-ch='1'] .c1,
-.hero-film[data-ch='2'] .c2,
-.hero-film[data-ch='3'] .c3,
-.hero-film[data-ch='4'] .c4 {
+.hero-film[data-ch="1"] .c1,
+.hero-film[data-ch="2"] .c2,
+.hero-film[data-ch="3"] .c3,
+.hero-film[data-ch="4"] .c4 {
   opacity: 1;
 }
 
@@ -64,58 +64,58 @@
   opacity: 0;
   transition: opacity 0.18s ease 0.38s;
 }
-.hero-film[data-ch='1'] .p-head {
+.hero-film[data-ch="1"] .p-head {
   transform: translate(-5px, -1px) rotate(-7deg);
 }
-.hero-film[data-ch='1'] .p-arm {
+.hero-film[data-ch="1"] .p-arm {
   transform: rotate(-80.5deg);
 }
-.hero-film[data-ch='1'] .pupil {
+.hero-film[data-ch="1"] .pupil {
   transform: translate(-5px, 2px);
 }
-.hero-film[data-ch='1'] .prop-magnifier,
-.hero-film[data-ch='2'] .prop-pencil,
-.hero-film[data-ch='3'] .prop-approval,
-.hero-film[data-ch='4'] .prop-hourglass {
+.hero-film[data-ch="1"] .prop-magnifier,
+.hero-film[data-ch="2"] .prop-pencil,
+.hero-film[data-ch="3"] .prop-approval,
+.hero-film[data-ch="4"] .prop-hourglass {
   opacity: 1;
 }
-.hero-film[data-ch='2'] .p-head {
+.hero-film[data-ch="2"] .p-head {
   transform: translate(-4px, 4px) rotate(-8deg);
 }
-.hero-film[data-ch='2'] .p-arm {
+.hero-film[data-ch="2"] .p-arm {
   transform: rotate(-48.5deg);
 }
-.hero-film[data-ch='2'] .pupil {
+.hero-film[data-ch="2"] .pupil {
   transform: translate(-5px, 3px);
 }
-.hero-film[data-ch='3'] .p-head {
+.hero-film[data-ch="3"] .p-head {
   transform: translate(2px, -2px) rotate(5deg);
 }
-.hero-film[data-ch='3'] .p-arm {
+.hero-film[data-ch="3"] .p-arm {
   transform: rotate(22deg);
 }
-.hero-film[data-ch='3'] .pupil {
+.hero-film[data-ch="3"] .pupil {
   transform: translate(4px, -1px);
 }
-.hero-film[data-ch='4'] .p-head {
+.hero-film[data-ch="4"] .p-head {
   transform: translate(0, -3px) rotate(1deg);
 }
-.hero-film[data-ch='4'] .p-arm {
+.hero-film[data-ch="4"] .p-arm {
   transform: rotate(-34deg);
 }
-.hero-film[data-ch='4'] .pupil {
+.hero-film[data-ch="4"] .pupil {
   transform: translate(0, -3px);
 }
-.hero-film[data-ch='1'] .gesture {
+.hero-film[data-ch="1"] .gesture {
   animation: film-sweep 2s ease-in-out 0.7s infinite;
 }
-.hero-film[data-ch='2'] .gesture {
+.hero-film[data-ch="2"] .gesture {
   animation: film-write 0.7s ease-in-out 0.7s infinite alternate;
 }
-.hero-film[data-ch='3'] .gesture {
+.hero-film[data-ch="3"] .gesture {
   animation: film-lift 6s var(--film-settle) 0.2s 1;
 }
-.hero-film[data-ch='4'] .glass {
+.hero-film[data-ch="4"] .glass {
   transform-box: fill-box;
   transform-origin: center;
   animation: film-flip 3s var(--film-settle) 0.6s infinite;
@@ -209,7 +209,7 @@
   animation: film-hide 0.1s 1.65s both;
 }
 .hero-film .env {
-  offset-path: path('M450 150 C 380 20, 200 20, 98 140');
+  offset-path: path("M450 150 C 380 20, 200 20, 98 140");
   offset-rotate: 0deg;
   opacity: 0;
   animation: film-fly 2.2s var(--film-settle) 1.9s both;

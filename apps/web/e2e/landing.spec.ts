@@ -34,7 +34,7 @@ test.describe('landing page', () => {
     await openHome(page);
   });
 
-  test('shows the promise, the two ways in, and the film\'s chapters', async ({ page }) => {
+  test("shows the promise, the two ways in, and the film's chapters", async ({ page }) => {
     await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
     await expect(page.getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
     await expect(visibleButton(page, 'Get started free')).toBeVisible();
