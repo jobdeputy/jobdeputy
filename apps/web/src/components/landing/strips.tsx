@@ -19,7 +19,6 @@ export function IntegrationsStrip() {
     >
       <SectionHeading
         id="integrations-title"
-        eyebrow={integrations.eyebrow}
         title={integrations.title}
         body={integrations.body}
         tone="tint"

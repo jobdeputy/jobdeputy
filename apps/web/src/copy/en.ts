@@ -74,7 +74,6 @@ export const en = {
     },
     /** Under the hero: the apps a person can use JobDeputy from (strips.tsx). */
     integrations: {
-      eyebrow: 'Use it from your AI',
       title: 'Applying to 100 jobs manually? Those days are over.',
       body: 'Use your Deputy with any AI. It does it in minutes.',
       label: 'Apps that work with JobDeputy',
@@ -155,7 +154,6 @@ export const en = {
               title: 'Application form',
               rows: [
                 ['Full name', 'Filled'],
-                ['Email', 'Filled'],
                 ['Résumé', 'Filled'],
                 ['Work authorization', 'You answer'],
                 ['Salary expectation', 'You answer'],

@@ -61,7 +61,7 @@ const TOOLS: readonly (readonly (readonly [tool: string, seconds: string])[])[] 
 ];
 
 /**
- * "Use it from your AI": made-up chats in which someone asks their AI for help and JobDeputy does
+ * The AI section's demo: made-up chats in which someone asks their AI for help and JobDeputy does
  * the work: it plans, calls its tools, shows what it made, and waits for an OK. Each AI app's
  * screen shows a different job and a different result; when one ends it flies off the page and
  * the next rises in its place. It plays while on screen; under reduced motion it shows the first
@@ -171,7 +171,7 @@ function ChatScreen({
           )}
         </span>
       </div>
-      <div className="flex min-h-[400px] flex-col gap-2 p-3.5 text-left text-[0.8125rem] sm:p-4">
+      <div className="flex min-h-[352px] flex-col gap-1.5 p-3 text-left text-[0.8125rem] sm:p-4">
         <p
           className={
             cli
@@ -244,14 +244,14 @@ function ChatScreen({
         {/* What it made: different on every screen. */}
         {t >= RESULT_AT && (
           <div
-            className="chat-in rounded-xl border p-3"
+            className="chat-in rounded-xl border px-3 py-2"
             style={{
               borderColor: theme.line,
               backgroundColor: theme.reply,
               color: theme.replyText,
             }}
           >
-            <p className="mb-2 text-xs font-semibold">{chat.result.title}</p>
+            <p className="mb-1.5 text-xs font-semibold">{chat.result.title}</p>
             <Result index={index} rows={chat.result.rows} t={t - RESULT_AT} muted={theme.muted} />
           </div>
         )}
@@ -308,9 +308,9 @@ function Result({
         <List>
           {rows.map(([role, where, fit], i) => (
             <li key={role} className="chat-in flex items-center gap-2" style={pop(i)}>
-              <span className="grid min-w-0 flex-1">
+              <span className="flex min-w-0 flex-1 items-baseline gap-2">
                 <span className="truncate font-semibold">{role}</span>
-                <span className="text-[0.6875rem]" style={{ color: muted }}>
+                <span className="truncate text-[0.6875rem]" style={{ color: muted }}>
                   {where}
                 </span>
               </span>
@@ -434,7 +434,7 @@ function Result({
 }
 
 function List({ children }: { children: ReactNode }) {
-  return <ul className="grid gap-1.5">{children}</ul>;
+  return <ul className="grid gap-1">{children}</ul>;
 }
 
 function Tick() {

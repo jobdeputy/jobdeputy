@@ -11,7 +11,8 @@ export function SectionHeading({
   className,
 }: {
   id: string;
-  eyebrow: ReactNode;
+  /** The small line above the title; leave it out for none. */
+  eyebrow?: ReactNode;
   title: string;
   body?: string;
   /** light: on paper; dark: on ink; tint: on a coloured section (green text would fall under AA). */
@@ -26,14 +27,16 @@ export function SectionHeading({
         className,
       )}
     >
-      <p
-        className={cn(
-          'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
-          dark ? 'text-orange' : tone === 'tint' ? 'text-ink' : 'text-green-ink',
-        )}
-      >
-        {eyebrow}
-      </p>
+      {eyebrow && (
+        <p
+          className={cn(
+            'flex items-center gap-2.5 text-xs font-bold tracking-[0.08em] uppercase sm:text-[0.8125rem]',
+            dark ? 'text-orange' : tone === 'tint' ? 'text-ink' : 'text-green-ink',
+          )}
+        >
+          {eyebrow}
+        </p>
+      )}
       <h2
         id={id}
         className={cn(
