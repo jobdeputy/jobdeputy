@@ -1,4 +1,4 @@
-# 0033: The API answers at api.<site>, and the MCP server's URL is under it
+# 0033: The API answers at `api.<site>`, and the MCP server's URL is under it
 
 - **Status:** Accepted
 - **Date:** 2026-12-06
