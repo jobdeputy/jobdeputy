@@ -22,7 +22,7 @@ Anthropic's own pages (checked 2026-12-04): [Submit a connector](https://claude.
 
 Open [claude.ai/directory/manage](https://claude.ai/directory/manage), choose **Submit new**, then **MCP connector**.
 
-1. **Connection:** the prod MCP URL, one URL for everyone: prod's API address plus `/mcp`. The first prod deploy prints it (the `jobdeputy-prod-iad` stack's `ApiUrl` output), and `https://jobdeputy.com/config.json` gives it too.
+1. **Connection:** the prod MCP URL, one URL for everyone: `https://api.jobdeputy.com/mcp` (decision [0033](../decisions/0033-api-at-its-own-domain.md)). Check that `https://jobdeputy.com/config.json` gives the same `mcp.url` before submitting. Never submit an `execute-api` address: it changes when the API is rebuilt.
 2. **Tools:** synced from the server; nothing to type. Fix any flagged tool on the server first.
 3. **Listing:**
    - **Name:** JobDeputy

@@ -48,6 +48,14 @@ export function signInDomainName(site: WebSite): string {
   return `auth.${site.domain}`;
 }
 
+/**
+ * #359: the API's own address for the site's cell, in the site's zone: the address the web app,
+ * the extension and every MCP connector use (a directory listing names it), so it outlives the API.
+ */
+export function apiDomainName(site: WebSite): string {
+  return `api.${site.domain}`;
+}
+
 export interface WebRedirect {
   readonly domain: string;
   /** The stack suffix of the zone whose apex is `domain`; left out, the record is in the site's zone. */
