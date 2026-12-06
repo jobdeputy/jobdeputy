@@ -175,9 +175,8 @@ export function Intro() {
       <div
         aria-hidden="true"
         className={cn(
-          'relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft transition-colors duration-1000 sm:mt-10 sm:h-[440px]',
-          // The mess on a warm orange wash; once it is handled, the stage turns calm green.
-          calm ? 'bg-green-soft/50' : 'bg-orange-soft/40',
+          // The whole story on one warm orange wash, from the mess to the end.
+          'relative mx-auto mt-8 h-[420px] max-w-[1040px] overflow-hidden rounded-3xl border border-line-soft bg-orange-soft/40 sm:mt-10 sm:h-[440px]',
         )}
       >
         {/* The corner read-outs: tabs open, and the clock going past midnight. Gone (not faded)
