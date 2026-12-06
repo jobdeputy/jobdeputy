@@ -79,7 +79,7 @@ export function MatchesDemo() {
   return (
     <section
       aria-labelledby="matches-demo-title"
-      className="isolate overflow-x-clip bg-green-soft/60 px-[21px] py-12 sm:py-16 sm:px-6"
+      className="isolate overflow-x-clip bg-green-soft/60 px-[21px] pt-8 pb-12 sm:px-6 sm:pt-8 sm:pb-16"
     >
       <h2
         id="matches-demo-title"
