@@ -41,6 +41,7 @@ function deps(stage = 'dev') {
       }),
       getBoard: vi.fn(async (boardKey: string) => boards.get(boardKey)),
       plannerBoard: vi.fn(async (boardKey: string) => boards.get(boardKey)),
+      releaseVisit: vi.fn(async () => undefined),
       requestVisit: vi.fn(
         async (boardKey: string, request: { reason: string; seen: BoardVisit }) => {
           const board = boards.get(boardKey);

@@ -34,11 +34,17 @@ describe('the planner pass over catalog-boards (#371)', () => {
           { boardKey: 'lever:globex' },
           // The dev test route's own board: never planned for real.
           { boardKey: 'greenhouse:jd-test-1234' },
+          // Keys no board may have: reported, never planned.
+          { boardKey: 'Greenhouse:Upper' },
+          { boardKey: 'MISSING#other', count: 3 },
         ],
       },
     ];
     const { send, client: c } = client(() => pages.shift());
-    const { boards, tripped } = await new CatalogBoardRepository(c, 'boards').scanBoards();
+    const { boards, tripped, unreadable } = await new CatalogBoardRepository(
+      c,
+      'boards',
+    ).scanBoards();
     expect(send).toHaveBeenCalledTimes(2);
     const projection = {
       ProjectionExpression:
@@ -56,6 +62,7 @@ describe('the planner pass over catalog-boards (#371)', () => {
     expect(boards[0]?.detailsRequested).toEqual(['a']);
     expect(boards[1]).not.toHaveProperty('detailsRequested');
     expect([...tripped]).toEqual(['workday']);
+    expect(unreadable).toEqual(['Greenhouse:Upper']);
   });
 });
 
@@ -238,5 +245,56 @@ describe('one board as the planner sees it (#371 review)', () => {
       lane: 'x.example.test',
       detailsRequested: ['y'],
     });
+  });
+});
+
+describe('releasing a lost visit (#371 review)', () => {
+  it('sets it back to idle with the next seq, only if it is still the one seen', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    const seen = { state: 'queued' as const, seq: 5, queuedAt: '2026-12-01T00:00:00.000Z' };
+    await expect(repo.releaseVisit('greenhouse:acme', seen)).resolves.toEqual({
+      state: 'idle',
+      seq: 6,
+    });
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input.UpdateExpression).toBe('SET visit = :visit');
+    expect(input.ConditionExpression).toBe(
+      'visit.#seq = :seq AND visit.#state = :state AND visit.queuedAt = :queuedAt AND attribute_not_exists(visit.startedAt)',
+    );
+    expect(input.ExpressionAttributeValues).toMatchObject({
+      ':seq': 5,
+      ':state': 'queued',
+      ':queuedAt': seen.queuedAt,
+    });
+  });
+
+  it('gives undefined when the board changed meanwhile', async () => {
+    const repo = new CatalogBoardRepository(
+      client(() => {
+        throw conditionFailed();
+      }).client,
+      'boards',
+    );
+    await expect(
+      repo.releaseVisit('greenhouse:acme', { state: 'running', seq: 1 }),
+    ).resolves.toBeUndefined();
+  });
+
+  it('never adds a board under the test route’s prefix', async () => {
+    const { send, client: c } = client();
+    await expect(
+      new CatalogBoardRepository(c, 'boards').addBoard(
+        {
+          boardKey: 'greenhouse:jd-test-real',
+          adapter: 'greenhouse',
+          ref: {},
+          lane: 'boards-api.greenhouse.io',
+          discoveredBy: 'seed',
+        },
+        10,
+      ),
+    ).rejects.toThrow(RangeError);
+    expect(send).not.toHaveBeenCalled();
   });
 });

@@ -100,7 +100,7 @@ export const COST_MODE_READ_TIMEOUT_MS = 3000;
  */
 export function strictCostMode(
   read: () => Promise<string | undefined>,
-  /** Told of each read that failed or timed out (the planner then fails its run). */
+  /** Told of each read that failed or timed out, or found no readable cost mode (the planner then fails its run). */
   onReadFailure: () => void = () => {},
 ): () => Promise<CrawlLimitsConfig['costMode']> {
   return async () => {
@@ -137,6 +137,8 @@ export function strictCostMode(
       // Not JSON: below.
     }
     logger.error('The crawl limits have no readable cost mode; taking it as paused');
+    // Missing or broken: as bad as a failed read for the planner, which then alarms.
+    onReadFailure();
     return 'paused';
   };
 }

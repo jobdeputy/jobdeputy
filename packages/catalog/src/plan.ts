@@ -41,8 +41,16 @@ export interface PlanContext {
   now: Date;
 }
 
+/** Why a visit is queued. */
+export type QueuedReason = 'schedule' | 'details' | 'close';
+
 export interface PlannedVisit {
-  reason: 'schedule' | 'details' | 'close';
+  /**
+   * The visit to queue, or `release`: a lost visit on a board that may no longer be visited
+   * (`paused`, `removed`, opted out with no open jobs) goes back to `idle`, so the board is never
+   * held `queued` for good (a `removed` board can be revived only from `idle`).
+   */
+  reason: QueuedReason | 'release';
   /** The board's visit was `queued` or `running` for over 48 hours: it is taken back. */
   lost: boolean;
 }
@@ -85,10 +93,11 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
     lost = before(since, now - LOST_VISIT_MS) ?? true;
     if (!lost) return undefined;
   }
+  const release = lost ? ({ reason: 'release', lost } as const) : undefined;
   if (board.status === 'opted_out') {
-    return board.counts.open > 0 ? { reason: 'close', lost } : undefined;
+    return board.counts.open > 0 ? { reason: 'close', lost } : release;
   }
-  if (!SCHEDULED.has(board.status)) return undefined;
+  if (!SCHEDULED.has(board.status)) return release;
   const blocked = visitBlockedBy(
     ctx.switches,
     ctx.costMode,
@@ -221,24 +230,34 @@ export function nextVisitAt(
 export interface PlanDeps<B extends PlannerBoard & { boardKey: string }> {
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
-  scan: () => Promise<{ boards: B[]; tripped: ReadonlySet<string> }>;
+  /** `unreadable`: keys of rows the scan could not take as boards (a key no board may have). */
+  scan: () => Promise<{
+    boards: B[];
+    tripped: ReadonlySet<string>;
+    unreadable?: readonly string[];
+  }>;
   /** The conditional write; undefined when the board changed since the scan. */
   requestVisit: (
     boardKey: string,
-    request: { reason: PlannedVisit['reason']; seen: B['visit'] },
+    request: { reason: QueuedReason; seen: B['visit'] },
   ) => Promise<unknown>;
+  /** Sets a lost visit back to `idle`; undefined when the board changed since the scan. */
+  releaseVisit: (boardKey: string, seen: B['visit']) => Promise<unknown>;
   now: () => Date;
 }
 
 export interface PlanResult {
   boards: number;
-  queued: Record<PlannedVisit['reason'], number>;
+  queued: Record<QueuedReason, number>;
   /** Of those queued, how many took back a lost visit (each one is logged). */
   lost: number;
+  /** Lost visits set back to `idle` on boards that may no longer be visited (each one logged). */
+  released: number;
   /** Changed between the scan and the write: left for the next run. */
   changed: number;
   /**
-   * Board rows the rules cannot read (no `visit`, a lane SQS would refuse). Logged on every run;
+   * Board rows the rules cannot read (no `visit`, a lane SQS would refuse, a key no board may
+   * have). Logged on every run;
    * they do not fail it, so one bad row never holds the alarm on and hides a real failure.
    */
   unreadable: number;
@@ -262,7 +281,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   deps: PlanDeps<B>,
   log: (message: string, detail: Record<string, unknown>) => void = () => {},
 ): Promise<PlanResult> {
-  const [switches, costMode, { boards, tripped }] = await Promise.all([
+  const [switches, costMode, { boards, tripped, unreadable = [] }] = await Promise.all([
     deps.switches(),
     deps.costMode(),
     deps.scan(),
@@ -272,10 +291,12 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
     boards: boards.length,
     queued: { schedule: 0, details: 0, close: 0 },
     lost: 0,
+    released: 0,
     changed: 0,
-    unreadable: 0,
+    unreadable: unreadable.length,
     failed: 0,
   };
+  for (const key of unreadable) log('Could not read a board', { boardKey: key.slice(0, 200) });
   // A row that cannot be read (a script wrote it wrong) is counted and logged; the rest go on.
   const due = boards.flatMap((board) => {
     try {
@@ -294,6 +315,15 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
       if (item === undefined) break;
       const { board, planned } = item;
       try {
+        if (planned.reason === 'release') {
+          if ((await deps.releaseVisit(board.boardKey, board.visit)) === undefined) {
+            result.changed++;
+          } else {
+            result.released++;
+            log('Released a lost visit', { boardKey: board.boardKey, status: board.status });
+          }
+          continue;
+        }
         const visit = await deps.requestVisit(board.boardKey, {
           reason: planned.reason,
           seen: board.visit,

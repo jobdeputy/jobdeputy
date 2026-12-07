@@ -33,7 +33,12 @@ export interface TestCatalogPlanDeps {
   stage: string;
   boards: Pick<
     CatalogBoardRepository,
-    'putTestBoard' | 'deleteTestBoard' | 'getBoard' | 'requestVisit' | 'plannerBoard'
+    | 'putTestBoard'
+    | 'deleteTestBoard'
+    | 'getBoard'
+    | 'requestVisit'
+    | 'releaseVisit'
+    | 'plannerBoard'
   >;
 }
 
@@ -88,6 +93,7 @@ export async function route(
           return { boards: board ? [board] : [], tripped: new Set<string>() };
         },
         requestVisit: (key, request) => deps.boards.requestVisit(key, request),
+        releaseVisit: (key, seen) => deps.boards.releaseVisit(key, seen),
         now: () => new Date(),
       });
       passes.push(result.queued);

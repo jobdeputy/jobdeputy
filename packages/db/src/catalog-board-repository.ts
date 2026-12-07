@@ -86,6 +86,9 @@ export type ScannedBoard = Pick<
   | 'detailsQueuedAt'
 >;
 
+/** The table's other item kinds (data-model section 19). */
+const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING)#/;
+
 /** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
 const PLANNER_PROJECTION = {
   ProjectionExpression:
@@ -111,6 +114,8 @@ function plannerView(item: Record<string, unknown>): ScannedBoard {
 export interface BoardScan {
   boards: ScannedBoard[];
   tripped: Set<string>;
+  /** Rows under a key no board may have (written by hand): never planned, always reported. */
+  unreadable: string[];
 }
 
 /** The visit the planner asks for, and the visit state it saw (the write holds only if unchanged). */
@@ -146,6 +151,29 @@ const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCa
  */
 const LANE = /^[a-z0-9.-]{1,128}$/;
 
+/**
+ * The visit is still the one the planner saw: the same `seq` and state and, for a waiting one,
+ * the same `queuedAt` and `startedAt`.
+ */
+function sameVisit(
+  seen: VisitRequest['seen'],
+  conditions: string[],
+  values: Record<string, unknown>,
+): void {
+  conditions.unshift('visit.#seq = :seq', 'visit.#state = :state');
+  values[':seq'] = seen.seq;
+  values[':state'] = seen.state;
+  if (seen.state === 'idle') return;
+  for (const field of ['queuedAt', 'startedAt'] as const) {
+    const value = seen[field];
+    if (value === undefined) conditions.push(`attribute_not_exists(visit.${field})`);
+    else {
+      conditions.push(`visit.${field} = :${field}`);
+      values[`:${field}`] = value;
+    }
+  }
+}
+
 export class CatalogBoardRepository {
   constructor(
     private readonly client: DynamoDBDocumentClient,
@@ -162,7 +190,9 @@ export class CatalogBoardRepository {
    * many boards adds them one at a time.
    */
   async addBoard(input: NewBoard, maxBoards: number): Promise<'added' | 'exists' | 'full'> {
-    if (!isBoardKey(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
+    if (!isBoardKey(input.boardKey) || input.boardKey.startsWith(TEST_BOARD_PREFIX)) {
+      throw new RangeError(`Not a board key: ${input.boardKey}`);
+    }
     if (!LANE.test(input.lane)) throw new RangeError(`Not a lane: ${input.lane}`);
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
@@ -253,6 +283,7 @@ export class CatalogBoardRepository {
   async scanBoards(): Promise<BoardScan> {
     const boards: ScannedBoard[] = [];
     const tripped = new Set<string>();
+    const unreadable: string[] = [];
     let start: Record<string, unknown> | undefined;
     do {
       const page = await this.client.send(
@@ -267,12 +298,16 @@ export class CatalogBoardRepository {
         const key = String(item.boardKey);
         if (key.startsWith('ADAPTER#')) {
           if (item.tripped) tripped.add(key.slice('ADAPTER#'.length));
-        } else if (isBoardKey(key) && !key.startsWith(TEST_BOARD_PREFIX)) {
+        } else if (key.startsWith(TEST_BOARD_PREFIX)) {
+          // The dev test route's own boards: it plans them itself.
+        } else if (isBoardKey(key)) {
           boards.push(plannerView(item));
+        } else if (!OTHER_ITEM.test(key)) {
+          unreadable.push(key);
         }
       }
     } while (start !== undefined);
-    return { boards, tripped };
+    return { boards, tripped, unreadable };
   }
 
   /**
@@ -317,30 +352,13 @@ export class CatalogBoardRepository {
         : reason === 'details'
           ? ['new', 'ok']
           : ['new', 'ok', 'failing', 'blocked'];
-    const values: Record<string, unknown> = {
-      ':visit': visit,
-      ':seq': seen.seq,
-      ':state': seen.state,
-    };
+    const values: Record<string, unknown> = { ':visit': visit };
     statuses.forEach((status, i) => {
       values[`:s${i}`] = status;
     });
-    const conditions = [
-      'visit.#seq = :seq',
-      'visit.#state = :state',
-      `#status IN (${statuses.map((_, i) => `:s${i}`).join(', ')})`,
-    ];
-    // A lost visit is taken back only if it is still the one the planner saw.
-    if (seen.state !== 'idle') {
-      for (const field of ['queuedAt', 'startedAt'] as const) {
-        const value = seen[field];
-        if (value === undefined) conditions.push(`attribute_not_exists(visit.${field})`);
-        else {
-          conditions.push(`visit.${field} = :${field}`);
-          values[`:${field}`] = value;
-        }
-      }
-    }
+    const conditions = [`#status IN (${statuses.map((_, i) => `:s${i}`).join(', ')})`];
+    // First in the condition: the same `seq` and state (and, for a lost visit, the same one).
+    sameVisit(seen, conditions, values);
     if (reason === 'close') {
       conditions.push('counts.#open > :zero');
       values[':zero'] = 0;
@@ -363,6 +381,37 @@ export class CatalogBoardRepository {
             '#status': 'status',
             ...(reason === 'close' ? { '#open': 'open' } : {}),
           },
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return visit;
+    } catch (error) {
+      if (isConditionFailure(error)) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * #371: a lost visit on a board that may no longer be visited goes back to `idle` (the next
+   * `seq`, so its old message, if any, takes nothing), only if it is still the one the planner saw.
+   */
+  async releaseVisit(
+    boardKey: string,
+    seen: VisitRequest['seen'],
+  ): Promise<BoardVisit | undefined> {
+    if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
+    const visit: BoardVisit = { state: 'idle', seq: seen.seq + 1 };
+    const values: Record<string, unknown> = { ':visit': visit };
+    const conditions: string[] = [];
+    sameVisit(seen, conditions, values);
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { boardKey },
+          UpdateExpression: 'SET visit = :visit',
+          ConditionExpression: conditions.join(' AND '),
+          ExpressionAttributeNames: { '#seq': 'seq', '#state': 'state' },
           ExpressionAttributeValues: values,
         }),
       );

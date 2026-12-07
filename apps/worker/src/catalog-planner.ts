@@ -38,6 +38,7 @@ export async function handler() {
       costMode: ssmCostMode(CRAWL_LIMITS_PARAMETER, failed),
       scan: () => boards.scanBoards(),
       requestVisit: (boardKey, request) => boards.requestVisit(boardKey, request),
+      releaseVisit: (key, seen) => boards.releaseVisit(key, seen),
       now: () => new Date(),
     },
     (message, detail) => logger.error(message, detail),

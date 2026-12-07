@@ -209,6 +209,11 @@ describe('telling the planner a read failed (#371 review)', () => {
     await cachedCatalogSwitches(async () => undefined, Date.now, quiet)();
     await strictCostMode(async () => '{"costMode":"paused"}', quiet)();
     expect(quiet).not.toHaveBeenCalled();
+    // A missing or broken setting is as bad as a failed read.
+    const broken = vi.fn();
+    await strictCostMode(async () => undefined, broken)();
+    await strictCostMode(async () => 'not json', broken)();
+    expect(broken).toHaveBeenCalledTimes(2);
     const thrown = vi.fn();
     await strictCostMode(async () => {
       throw new Error('throttled');

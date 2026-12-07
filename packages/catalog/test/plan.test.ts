@@ -197,6 +197,7 @@ describe('a planner pass (#371)', () => {
     costMode: async () => 'normal' as const,
     scan: async () => ({ boards, tripped: new Set<string>() }),
     requestVisit: vi.fn(async (key: string) => (key === 'greenhouse:changed' ? undefined : {})),
+    releaseVisit: vi.fn(async () => ({})),
     now: () => NOW,
     ...over,
   });
@@ -208,6 +209,7 @@ describe('a planner pass (#371)', () => {
       boards: 5,
       queued: { schedule: 2, details: 0, close: 1 },
       lost: 1,
+      released: 0,
       changed: 1,
       unreadable: 0,
       failed: 0,
@@ -291,6 +293,7 @@ describe('review round 1 (#371)', () => {
           tripped: new Set(),
         }),
         requestVisit,
+        releaseVisit: vi.fn(async () => ({})),
         now: () => NOW,
       },
       log,
@@ -318,5 +321,54 @@ describe('review round 3 (#371)', () => {
   it('plans a hot board for the next wave even when its visit ended exactly on one', () => {
     const onWave = new Date('2026-12-08T20:00:00.000Z');
     expect(nextVisitAt('hot', onWave, 'US').toISOString()).toBe('2026-12-09T07:00:00.000Z');
+  });
+});
+
+describe('review round 5 (#371)', () => {
+  const lostVisit = { state: 'queued' as const, seq: 5, queuedAt: ago(LOST_VISIT_MS + 1) };
+
+  it('releases a lost visit on a board that may no longer be visited, and only a lost one', () => {
+    for (const over of [
+      { status: 'paused' },
+      { status: 'removed' },
+      { status: 'opted_out', counts: { open: 0 } },
+    ]) {
+      expect(plannedVisit(board({ ...over, visit: lostVisit }), ctx()), over.status).toEqual({
+        reason: 'release',
+        lost: true,
+      });
+      expect(plannedVisit(board(over), ctx())).toBeUndefined();
+    }
+    const waiting = { ...lostVisit, queuedAt: ago(3600_000) };
+    expect(plannedVisit(board({ status: 'removed', visit: waiting }), ctx())).toBeUndefined();
+  });
+
+  it('writes the release, counts it, and reports rows under keys no board may have', async () => {
+    const releaseVisit = vi.fn(async () => ({}));
+    const requestVisit = vi.fn(async () => ({}));
+    const log = vi.fn();
+    const removed = {
+      ...board({ status: 'removed', visit: lostVisit }),
+      boardKey: 'greenhouse:gone',
+    };
+    const result = await planVisits(
+      {
+        switches: async () => ON,
+        costMode: async () => 'normal',
+        scan: async () => ({
+          boards: [removed],
+          tripped: new Set(),
+          unreadable: ['Greenhouse:Upper'],
+        }),
+        requestVisit,
+        releaseVisit,
+        now: () => NOW,
+      },
+      log,
+    );
+    expect(releaseVisit).toHaveBeenCalledWith('greenhouse:gone', lostVisit);
+    expect(requestVisit).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ released: 1, unreadable: 1, failed: 0 });
+    expect(log).toHaveBeenCalledWith('Could not read a board', { boardKey: 'Greenhouse:Upper' });
   });
 });
