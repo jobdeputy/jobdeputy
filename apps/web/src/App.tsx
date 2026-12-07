@@ -194,7 +194,9 @@ export function App() {
   // #304: the public pages (privacy, help) show at once, the same for everyone, signed in or not.
   const path = usePath();
   const publicPage = isPublicPage(path);
-  useFinishBoot(user !== undefined || publicPage);
+  // #408: signed in, the boot loader (the logo) stays until the profile says which page opens
+  // (SignedInApp ends it), so nothing half-drawn shows between the sign-in and the set-up.
+  useFinishBoot(user === null || publicPage);
 
   if (publicPage) {
     return <PublicPage path={path} who={user === undefined ? 'unknown' : user ? 'in' : 'out'} />;
@@ -248,6 +250,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
   // quiet header and no footer, so the app's full footer never flashes before the set-up.
   const opening = !consent && !settingUp && profile.data === undefined;
+  // The boot loader ends once the page is known: the profile read (or its error shown).
+  useFinishBoot(!opening || profile.isError);
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
