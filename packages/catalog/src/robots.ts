@@ -177,6 +177,8 @@ export function robotsWithinLimit(text: string, truncated?: boolean, token = ROB
   }
   // Up to the last whole line (lastIndexOf: a regular expression on a 500 KiB line is quadratic).
   cut = cut.slice(0, Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1);
+  // No whole line at all: nothing can be read with confidence.
+  if (cut === '') return `User-agent: ${token}\nDisallow: /\n`;
   const groups = parseRobots(cut);
   const open = groups.at(-1);
   const named = groups.some((g) => g.agents.includes(token));

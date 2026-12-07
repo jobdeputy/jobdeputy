@@ -201,6 +201,8 @@ describe('robotsWithinLimit (#370 review)', () => {
     expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nUser-agent: JobDeputyBot\n', true)).toBe(
       refuseAll,
     );
+    // No line break before the cut: nothing can be read.
+    expect(robotsWithinLimit(`# ${'x'.repeat(100)}`, true)).toBe(refuseAll);
     // Cut as `Disallow:` (empty) under our agent line: still refused.
     expect(robotsWithinLimit('User-agent: JobDeputyBot\nAllow: /jobs\nDisallow:', true)).toBe(
       refuseAll,

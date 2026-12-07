@@ -1,4 +1,4 @@
-import { MAX_ROBOTS_BYTES, robotsAllows, robotsWithinLimit } from '@jobdeputy/catalog';
+import { MAX_ROBOTS_BYTES, robotsAllows } from '@jobdeputy/catalog';
 import { CRAWL_ERRORS, type CrawlErrorCode, parseCrawlUrl } from '@jobdeputy/shared';
 import { type Dispatcher, fetch, type Headers, type Response } from 'undici';
 import { BlockedAddressError, createSafeDispatcher } from './address.js';
@@ -344,15 +344,12 @@ export function createFetcher(options: FetcherOptions = {}) {
       await response.body?.cancel();
       return '';
     }
-    // One byte past the limit, to know whether the file was really cut.
-    const read = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
+    const body = await readBody(response, MAX_ROBOTS_BYTES, true).catch((error: unknown) => {
       throw classifyNetworkError(error, deadline);
     });
-    // A robots.txt reached through a redirect still governs the site we asked about. #370: a file
-    // that filled the limit may have been cut mid-line; the catalog's trimming applies.
-    // The byte past the limit stays in: it tells the trimming whether the last line had ended.
-    const text = new TextDecoder('utf-8').decode(read);
-    return robotsWithinLimit(text, read.length > MAX_ROBOTS_BYTES);
+    // A robots.txt reached through a redirect still governs the site we asked about. The
+    // catalog's stricter reading of a file cut at the limit (`robotsWithinLimit`) is its own.
+    return new TextDecoder('utf-8').decode(body);
   }
 
   async function checkRobots(url: URL, deadline: AbortSignal): Promise<void> {
