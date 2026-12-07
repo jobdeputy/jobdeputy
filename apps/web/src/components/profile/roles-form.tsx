@@ -379,12 +379,12 @@ export function RolesForm({
       onSubmit={submit}
       aria-labelledby={place.labelledBy}
       aria-describedby={refusal ? refusalId : undefined}
-      className="grid gap-5"
+      className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
     >
       <Field
         name="title"
         label={text.jobTitle}
-        hint={text.hint}
+        {...(place.flow ? {} : { hint: text.hint })}
         error={error}
         value={draft}
         list={listId}
@@ -438,6 +438,7 @@ export function RolesForm({
             title={title}
             checked={includes(chosen, title)}
             locked={pending}
+            compact={place.flow}
             onChange={(checked) => toggle(title, checked)}
           />
         ))}
@@ -462,7 +463,7 @@ export function RolesForm({
         {refusal}
       </p>
       {place.flow ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
+        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
           <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
             {place.cancel}
           </Button>
@@ -504,17 +505,21 @@ function Chip({
   title,
   checked,
   locked,
+  compact,
   onChange,
 }: {
   title: string;
   checked: boolean;
   /** Saving: it can't change, and dims. */
   locked: boolean;
+  /** #408: smaller, in the set-up flow on phones. */
+  compact?: boolean | undefined;
   onChange: (checked: boolean) => void;
 }) {
   return (
     <label
       className={cn(
+        compact && 'max-sm:min-h-9 max-sm:py-1 max-sm:text-[0.8125rem]',
         'relative inline-flex min-h-11 max-w-full cursor-pointer items-center gap-1.5 rounded-full border border-line bg-surface px-[13px] py-2 text-sm font-[650] wrap-anywhere text-muted-foreground has-focus-visible:outline-2 has-focus-visible:outline-offset-3 has-focus-visible:outline-ring has-focus-visible:outline-solid',
         checked
           ? 'border-2 border-green bg-green-soft px-3 font-[700] text-ink'

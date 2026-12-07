@@ -63,6 +63,7 @@ import {
 } from '@/lib/extension-sign-out.ts';
 import { clearReportContext } from '@/lib/report-context.ts';
 import { navigate, usePath } from '@/lib/router.ts';
+import { cn } from '@/lib/utils.ts';
 
 /**
  * The app: the public landing page (the story of what the deputy does, and the way in), or, for a
@@ -267,7 +268,10 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         skeleton={{ kind: 'block', rows: 4 }}
         label={copy.profile.loading}
         error={<ProfileFailed onRetry={() => profile.refetch()} />}
-        className="mx-auto w-full max-w-[1120px] px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14"
+        className={cn(
+          'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
+          settingUp ? 'py-3 sm:py-6 lg:self-center lg:py-3' : 'py-8 md:py-14',
+        )}
       >
         {(data) =>
           consent ? (

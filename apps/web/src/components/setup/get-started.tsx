@@ -243,18 +243,21 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   return (
     <section
       aria-labelledby="get-started-title"
-      className="grid gap-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-center lg:gap-16"
+      className="grid gap-3 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-center lg:gap-16"
     >
       {/* On phones and tablets the deputy sits small beside his words, above the card. */}
-      <div aria-hidden="true" className="flex items-center gap-4 lg:hidden">
-        <Panda pose={pose} className="w-[84px] shrink-0 -scale-x-100" />
-        <p className="relative rounded-2xl border border-line-soft bg-white px-4 py-3 font-display text-lg leading-snug text-ink shadow-panel">
+      <div
+        aria-hidden="true"
+        className="flex items-center gap-3 lg:hidden [@media(max-height:700px)]:hidden"
+      >
+        <Panda pose={pose} className="w-14 shrink-0 -scale-x-100 sm:w-[84px]" />
+        <p className="relative rounded-2xl border border-line-soft bg-white px-3.5 py-2 font-display text-base leading-snug text-ink shadow-panel sm:px-4 sm:py-3 sm:text-lg">
           {speech}
         </p>
       </div>
 
       <div className="flex flex-col rounded-[28px] border border-line-soft bg-white/90 shadow-panel">
-        <div className="grid gap-2 px-5 pt-6 sm:px-9 sm:pt-9">
+        <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-7">
           <p className="text-sm font-semibold text-muted-foreground">
             {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
           </p>
@@ -273,7 +276,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
 
         <div
           key={step}
-          className="grid gap-6 px-5 pt-7 pb-6 motion-safe:animate-fade-in sm:px-9 sm:pb-9"
+          className="grid gap-4 px-5 pt-4 pb-5 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7"
         >
           {step === 'name' && <NameStep titleRef={title} profile={profile} onSaved={next} />}
           {step === 'status' && (
@@ -456,11 +459,11 @@ function Heading({
         ref={titleRef}
         id="get-started-title"
         tabIndex={-1}
-        className="font-display outline-none text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+        className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
       >
         {title}
       </h1>
-      <p className="text-base text-muted-foreground">{line}</p>
+      <p className="text-sm text-muted-foreground sm:text-base">{line}</p>
     </div>
   );
 }
@@ -483,7 +486,7 @@ function Footer({
 }) {
   const text = copy.getStarted;
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
+    <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
       {onBack && (
         <Button type="button" variant="outline" onClick={onBack} disabled={pending}>
           {text.back}
@@ -620,11 +623,11 @@ function Question({
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display outline-none text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+          className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
         >
           {title}
         </h1>
-        <p className="text-base text-muted-foreground">
+        <p className="text-sm text-muted-foreground sm:text-base">
           {line}
           {hint ? ` ${hint}` : ''}
         </p>
@@ -713,7 +716,7 @@ function Chip({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        'inline-flex min-h-11 [@media(max-height:780px)]:min-h-10 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
+        'inline-flex min-h-11 max-sm:min-h-9 max-sm:px-3 max-sm:text-sm [@media(max-height:780px)]:min-h-10 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
         pressed
           ? 'border-green-ink bg-green-soft text-ink'
           : 'border-line-strong bg-white text-ink hover:bg-paper-deep',

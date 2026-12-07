@@ -73,7 +73,7 @@ function SlimFooter() {
   const text = copy.footer;
   const link = 'rounded-sm underline-offset-4 hover:text-ink hover:underline';
   return (
-    <footer className="px-4 pt-2 pb-6 text-center text-xs text-muted-foreground">
+    <footer className="px-4 pt-1 pb-3 text-center text-xs text-muted-foreground">
       <nav
         aria-label={text.label}
         className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
