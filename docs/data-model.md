@@ -466,7 +466,7 @@ Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, an
 
 Five more item kinds share the table, under their own key prefixes:
 
-- `ROBOTS#<host>` (#370): a host's robots.txt rules that apply to us, `rules` (one per line, `A <path>` or `D <path>`; empty for no rules), `checkedAt`, and a `ttl` (N, epoch seconds) of 24 hours. Only a clear answer is stored (the rules, or "no rules" for a 4xx other than 429); a 429, a 5xx or an unreachable site is never stored.
+- `ROBOTS#<host>` (#370): a host's robots.txt rules that apply to us, `rules` (one per line, `A <path>` or `D <path>`; empty for no rules), `checkedAt`, and a `ttl` (N, epoch seconds) of 24 hours. Only a clear answer is stored (the rules, or "no rules" for a 4xx other than 429 or redirects that cannot be followed to the end); a 429, a 5xx or an unreachable site is never stored.
 - `LANE#<host>`: `lastRequestAt` (so the gap between requests holds from one visit to the next) and `waitUntil` (after a 429 or 503, nothing is sent to the host before this time), with a `ttl`.
 - `META#boards`: `count`, the number of boards, raised in the same transaction that adds a board, so the catalog never passes its largest number of boards.
 - `ADAPTER#<id>`: an adapter's visits and format failures for the current hour, and `tripped` when it switched itself off (cleared by a person).

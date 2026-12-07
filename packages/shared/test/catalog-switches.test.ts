@@ -10,6 +10,14 @@ describe('the catalog switches (#370)', () => {
     });
   });
 
+  it('keeps the shared all-off value from being changed', () => {
+    expect(Object.isFrozen(CATALOG_OFF.adapters)).toBe(true);
+    expect(Object.isFrozen(CATALOG_OFF.launched.countries)).toBe(true);
+    expect(() => {
+      (CATALOG_OFF.launched.countries as string[]).push('US');
+    }).toThrow();
+  });
+
   it('takes a full setting', () => {
     const value = {
       enabled: true,

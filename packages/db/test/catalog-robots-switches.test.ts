@@ -6,6 +6,7 @@ import {
   cachedCatalogSwitches,
   LIMITS_CACHE_MS,
   ROBOTS_TTL_SECONDS,
+  SWITCHES_RETRY_MS,
 } from '../src/index.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
@@ -51,11 +52,11 @@ describe('CatalogRobotsCache (#370)', () => {
     await expect(damaged.repo.get('example.test')).resolves.toBeUndefined();
   });
 
-  it('never reads or writes a key that is not a plain lowercase host', async () => {
+  it('never reads or writes a key that is not a plain lowercase host (such a host is not cached)', async () => {
     const { repo, send } = cache();
-    for (const host of ['Example.test', 'a b', 'x#y', '', 'a/b']) {
+    for (const host of ['Example.test', 'a b', 'x#y', '', 'a/b', 'careers_portal.example.test']) {
       await expect(repo.get(host)).resolves.toBeUndefined();
-      await expect(repo.put(host, '')).rejects.toThrow(RangeError);
+      await expect(repo.put(host, '')).resolves.toBeUndefined();
     }
     expect(send).not.toHaveBeenCalled();
   });
@@ -83,7 +84,7 @@ describe('cachedCatalogSwitches (#370)', () => {
     }
   });
 
-  it('keeps the last setting through a failed read, all off before the first, and tries again', async () => {
+  it('keeps the last setting through a failed read for at most twice the cache time, then is off', async () => {
     let t = 0;
     let fail = true;
     const read = vi.fn(async () => {
@@ -91,14 +92,32 @@ describe('cachedCatalogSwitches (#370)', () => {
       return ON;
     });
     const switches = cachedCatalogSwitches(read, () => t);
+    // All off before any read has worked; the next read waits 30 seconds.
     await expect(switches()).resolves.toEqual(CATALOG_OFF);
-    fail = false;
-    expect((await switches()).enabled).toBe(true);
-    fail = true;
-    t = LIMITS_CACHE_MS;
-    expect((await switches()).enabled).toBe(true);
-    expect(read).toHaveBeenCalledTimes(3);
     await switches();
-    expect(read).toHaveBeenCalledTimes(4);
+    expect(read).toHaveBeenCalledTimes(1);
+    fail = false;
+    t = SWITCHES_RETRY_MS;
+    expect((await switches()).enabled).toBe(true);
+    const goodAt = t;
+    // The cache runs out and SSM fails: the last setting holds, up to twice the cache time.
+    fail = true;
+    t = goodAt + LIMITS_CACHE_MS;
+    expect((await switches()).enabled).toBe(true);
+    t = goodAt + 2 * LIMITS_CACHE_MS - 1;
+    expect((await switches()).enabled).toBe(true);
+    t = goodAt + 2 * LIMITS_CACHE_MS;
+    await expect(switches()).resolves.toEqual(CATALOG_OFF);
+  });
+
+  it('shares one read between calls at the same moment', async () => {
+    let release: (v: string) => void = () => {};
+    const read = vi.fn(() => new Promise<string>((r) => (release = r)));
+    const switches = cachedCatalogSwitches(read, () => 0);
+    const both = Promise.all([switches(), switches()]);
+    release(ON);
+    const [a, b] = await both;
+    expect(a.enabled && b.enabled).toBe(true);
+    expect(read).toHaveBeenCalledTimes(1);
   });
 });

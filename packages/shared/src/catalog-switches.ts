@@ -42,10 +42,10 @@ export type CatalogSwitches = z.infer<typeof catalogSwitches>;
 /** Everything off: before the first setting is read, and whenever it cannot be used. */
 export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   enabled: false,
-  adapters: {},
+  adapters: Object.freeze({}),
   maxBoards: 0,
-  launched: { fields: [], countries: [] },
-}) as CatalogSwitches;
+  launched: Object.freeze({ fields: Object.freeze([]), countries: Object.freeze([]) }),
+}) as unknown as CatalogSwitches;
 
 /** The parameter's first value (the infrastructure's): the catalog off. */
 export const CATALOG_SWITCHES_INITIAL = { enabled: false };

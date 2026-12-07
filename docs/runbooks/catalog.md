@@ -26,7 +26,7 @@ One SSM parameter per stack, `/jobdeputy/<stack>/catalog-switches` (for example 
 | `maxBoards` | The largest number of boards the catalog may hold (`META#boards`); a new board past it is not added | 0 (no board is added) |
 | `launched.fields`, `launched.countries` | Where descriptions are fetched and jobs published: a job in a launched field with a launched country. Fields: `it` | none |
 
-**It fails closed.** A missing setting, one that is not JSON, or one with any mistake (an unknown field, a misspelt name, a value out of range) switches the whole catalog off, and the readers log `Invalid catalog switches; the catalog is off`. A failed read (throttling) keeps the last setting read; before any read has worked, the catalog is off.
+**It fails closed.** A missing setting, one that is not JSON, or one with any mistake (an unknown field, a misspelt name, a value out of range) switches the whole catalog off, and the readers log `Invalid catalog switches; the catalog is off`. A failed read (throttling) keeps the last setting read for up to 10 minutes, and then the catalog is off until a read works again, so switching it off holds even while SSM cannot be read. Before any read has worked, the catalog is off.
 
 The stack creates the parameter once, with `{"enabled": false}`. A deploy never changes it again, so do not edit the parameter's resource in `infra/lib/cell-stack.ts`: CloudFormation would rewrite the value and switch the catalog off.
 
@@ -63,7 +63,7 @@ When over 20% of an adapter's visits fail on a changed format in an hour (at lea
 ## robots.txt and the sites we never read
 
 - Before its first request, a visit checks the host's robots.txt for `JobDeputyBot`. The rules that apply to us are kept for 24 hours in a `ROBOTS#<host>` item of `catalog-boards`, and a site's change shows within that time. To make a visit read a changed robots.txt at once, delete the item.
-- A robots.txt that answers 429 or 5xx, or cannot be reached, means "not now". It is not kept, and the visit is not counted as failed.
+- A robots.txt that answers 429 or 5xx, or cannot be reached, means "not now". It is not kept, and the visit is not counted as failed. Any other answer that is not a file (a 4xx, redirects that cannot be followed to the end) means no rules, as for the per-person crawl. Only the first 500 KiB of a file counts.
 - The hosts we never read are a list in code, `packages/catalog/src/never-read.ts`: LinkedIn, Indeed, Glassdoor, Dice, ZipRecruiter, Monster, Naukri, foundit, Internshala, Wellfound, SmartRecruiters' API, UKG, NEOGOV and Civil Service Jobs. A request to one is refused before it is made, whatever an adapter or a board says. Removing a host needs a pull request with the platform's written permission (#394) and a review of its terms.
 
 ## Maintainer scripts

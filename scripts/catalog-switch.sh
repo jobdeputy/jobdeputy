@@ -19,7 +19,9 @@ case "$what" in
   adapter)
     id="${1:?adapter id, for example greenhouse}"
     shift
-    [[ "$id" =~ ^[a-z0-9-]{1,40}$ ]] || { echo "Not an adapter id: $id"; exit 1; }
+    # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
+    adapters="greenhouse lever ashby workable workday"
+    [[ " $adapters " == *" $id "* ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
     path=".adapters[\"$id\"].enabled"
     ;;
   *) echo "Unknown switch $what: catalog or adapter"; exit 1 ;;
@@ -40,6 +42,9 @@ echo "$current" | jq -e 'type == "object"' >/dev/null || {
 }
 echo "Before: $(echo "$current" | jq -c "$path // false")"
 next=$(echo "$current" | jq -c "$path = $value")
+# A setting the readers would refuse switches the whole catalog off: say so before writing.
+echo "$next" | jq -e '(keys - ["enabled", "adapters", "maxBoards", "launched"]) == []' >/dev/null ||
+  echo "Warning: the setting has an unknown field, so the catalog reads as off (docs/runbooks/catalog.md)" >&2
 run_aws ssm put-parameter --name "$name" --value "$next" --overwrite >/dev/null
 after=$(run_aws ssm get-parameter --name "$name" --query Parameter.Value --output text)
 echo "After: $(echo "$after" | jq -c "$path")  (in effect within 5 minutes)"

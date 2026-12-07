@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs';
 import { CATALOG_OFF, type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { ForeignHostError, hostChecked } from '../src/adapter.js';
 import { isNeverRead, NEVER_READ } from '../src/never-read.js';
 import { ADAPTERS, adapterById } from '../src/registry.js';
+import { MAX_ROBOTS_BYTES } from '../src/robots.js';
 import {
   adapterGapMs,
   isLaunched,
@@ -139,8 +141,8 @@ describe('the robots.txt verdict (#370)', () => {
     expect(items.get('boards.example.test')).toBe('D /jobs');
   });
 
-  it('caches "no rules" for a 4xx other than 429', async () => {
-    for (const status of [401, 403, 404, 410]) {
+  it('caches "no rules" for a 4xx other than 429, and for redirects it could not follow', async () => {
+    for (const status of [301, 302, 308, 401, 403, 404, 410]) {
       const { cache, items } = memoryCache();
       const verdict = await robotsVerdict(JOBS, cache, async () => ({ status, text: 'x' }));
       expect(verdict).toBe('allowed');
@@ -148,12 +150,11 @@ describe('the robots.txt verdict (#370)', () => {
     }
   });
 
-  it('answers not now for a 429, a 5xx, a redirect left over, or no answer, and caches nothing', async () => {
+  it('answers not now for a 429, a 5xx, or no answer, and caches nothing', async () => {
     for (const answer of [
       async () => ({ status: 429, text: '' }),
       async () => ({ status: 500, text: '' }),
       async () => ({ status: 503, text: '' }),
-      async () => ({ status: 301, text: '' }),
       async () => {
         throw new Error('ECONNRESET');
       },
@@ -186,5 +187,39 @@ describe('the robots.txt verdict (#370)', () => {
     };
     const verdict = await robotsVerdict(JOBS, cache, async () => ({ status: 200, text: '' }));
     expect(verdict).toBe('allowed');
+  });
+});
+
+describe('the robots.txt size limit (#370)', () => {
+  it('reads only the first 500 KiB, in bytes, and drops a line the limit cut', async () => {
+    const head = 'User-agent: *\nDisallow: /jobs\n';
+    const pad = `# ${'é'.repeat(300_000)}\n`; // 600,000 bytes, 300,000 characters
+    const text = `${head}${pad}Allow: /jobs/rss\n`;
+    expect(text.length).toBeLessThan(MAX_ROBOTS_BYTES);
+    const { cache, items } = memoryCache();
+    const rss = new URL('https://boards.example.test/jobs/rss');
+    await expect(robotsVerdict(rss, cache, async () => ({ status: 200, text }))).resolves.toBe(
+      'disallowed',
+    );
+    expect(items.get('boards.example.test')).toBe('D /jobs');
+  });
+
+  it('never obeys a rule the limit cut in half', async () => {
+    const pad = `# ${'x'.repeat(MAX_ROBOTS_BYTES - 40)}\n`;
+    const text = `User-agent: *\nDisallow: /jobs\n${pad}Allow: /jobs/public-feed-and-more`;
+    const { cache, items } = memoryCache();
+    await robotsVerdict(JOBS, cache, async () => ({ status: 200, text }));
+    expect(items.get('boards.example.test')).toBe('D /jobs');
+  });
+});
+
+describe('the switch script (#370)', () => {
+  it('knows exactly the adapters in the registry', () => {
+    const script = readFileSync(
+      new URL('../../../scripts/catalog-switch.sh', import.meta.url),
+      'utf8',
+    );
+    const listed = /adapters="([a-z0-9 -]+)"/.exec(script)?.[1]?.split(' ');
+    expect(listed?.sort()).toEqual(ADAPTERS.map((a) => a.id).sort());
   });
 });

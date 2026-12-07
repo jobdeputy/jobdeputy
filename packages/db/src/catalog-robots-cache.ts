@@ -27,7 +27,8 @@ export class CatalogRobotsCache {
   }
 
   async put(host: string, rules: string): Promise<void> {
-    if (!HOST.test(host)) throw new RangeError(`Not a host: ${host}`);
+    // A host outside plain names (an IPv6 literal, an underscore) is not cached, as `get` says.
+    if (!HOST.test(host)) return;
     const at = this.now();
     await this.client.send(
       new PutCommand({

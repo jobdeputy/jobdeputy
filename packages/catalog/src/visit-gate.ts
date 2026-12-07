@@ -66,7 +66,12 @@ export interface RobotsCache {
   put(host: string, rules: string): Promise<void>;
 }
 
-/** What `https://<host>/robots.txt` answered, after its redirects (the fetcher's rules). */
+/**
+ * What `https://<host>/robots.txt` answered, after the redirects the fetcher follows. One it
+ * cannot follow to the end (too many, unsafe, or to a login page) is answered with its last 3xx
+ * status, never thrown: RFC 9309 counts it as unavailable, so no rules. The fetch throws only
+ * when the host cannot be reached. The body should arrive cut at `MAX_ROBOTS_BYTES`.
+ */
 export interface RobotsAnswer {
   status: number;
   text: string;
@@ -74,8 +79,8 @@ export interface RobotsAnswer {
 
 /**
  * `allowed` or `disallowed` from the host's rules; `not_now` when robots.txt answered 429 or
- * 5xx, or could not be reached (RFC 9309: unavailable). `not_now` is not cached, and a visit
- * that gets it is not a failed one: the lane waits as after any 429.
+ * 5xx, or could not be reached. `not_now` is not cached, and a visit that gets it is not a
+ * failed one: the lane waits as after any 429.
  */
 export type RobotsVerdict = 'allowed' | 'disallowed' | 'not_now';
 
@@ -100,15 +105,24 @@ export async function robotsVerdict(
   } catch {
     return 'not_now';
   }
-  let rules: ReturnType<typeof robotsRules>;
-  if (answer.status >= 200 && answer.status < 300) {
-    rules = robotsRules(answer.text.slice(0, MAX_ROBOTS_BYTES));
-  } else if (answer.status >= 400 && answer.status < 500 && answer.status !== 429) {
-    rules = [];
-  } else {
-    return 'not_now';
-  }
+  // The per-person fetcher's rules, unchanged: 429 and 5xx are "not now"; any other answer
+  // that is not 2xx (a 4xx, a redirect it could not follow) means no rules.
+  if (answer.status === 429 || answer.status >= 500) return 'not_now';
+  const rules =
+    answer.status >= 200 && answer.status < 300 ? robotsRules(withinLimit(answer.text)) : [];
   const encoded = encodeRules(rules);
   if (encoded.length <= MAX_CACHED_RULES) await cache.put(host, encoded).catch(() => undefined);
   return rulesAllow(rules, url) ? 'allowed' : 'disallowed';
+}
+
+/**
+ * RFC 9309 §2.5: only the first 500 KiB counts. A file cut there loses its last, partial line,
+ * so a cut rule (`Allow: /jobs/rss` read as `Allow: /j`) is never obeyed or cached.
+ */
+function withinLimit(text: string): string {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= MAX_ROBOTS_BYTES) return text;
+  const cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES));
+  const end = cut.search(/[\r\n][^\r\n]*$/);
+  return end === -1 ? '' : cut.slice(0, end);
 }

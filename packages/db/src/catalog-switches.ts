@@ -9,19 +9,26 @@ import { LIMITS_CACHE_MS } from './crawl-limits.js';
 
 const logger = createLogger('catalog-switches');
 
+/** After a failed read, the next one waits this long (one read at a time, too). */
+export const SWITCHES_RETRY_MS = 30 * 1000;
+
 /**
  * #370: the catalog's switches from SSM, cached like the crawl limits (a change takes effect
  * within 5 minutes). Fails closed: a missing, non-JSON or invalid setting reads as all off and is
- * logged as an error. A failed read keeps the last setting read (all off before the first), and
- * is not cached, so the next call tries again.
+ * logged as an error. A failed read keeps the last setting read for at most twice the cache time
+ * (all off before the first read and after that), so switching the catalog off holds even while
+ * SSM cannot be read; the next read waits 30 seconds, and calls at the same moment share one.
  */
 export function cachedCatalogSwitches(
   read: () => Promise<string | undefined>,
   now: () => number = Date.now,
 ): () => Promise<CatalogSwitches> {
   let cached: { value: CatalogSwitches; at: number } | undefined;
-  return async () => {
-    if (cached && now() - cached.at < LIMITS_CACHE_MS) return cached.value;
+  let retryAt = 0;
+  let pending: Promise<CatalogSwitches> | undefined;
+  const fallback = () =>
+    cached && now() - cached.at < 2 * LIMITS_CACHE_MS ? cached.value : CATALOG_OFF;
+  const load = async (): Promise<CatalogSwitches> => {
     let raw: string | undefined;
     try {
       raw = await read();
@@ -29,7 +36,8 @@ export function cachedCatalogSwitches(
       logger.error('Could not read the catalog switches; using the last ones read, else all off', {
         error: error as Error,
       });
-      return cached?.value ?? CATALOG_OFF;
+      retryAt = now() + SWITCHES_RETRY_MS;
+      return fallback();
     }
     let value = CATALOG_OFF;
     try {
@@ -44,6 +52,14 @@ export function cachedCatalogSwitches(
     }
     cached = { value, at: now() };
     return value;
+  };
+  return async () => {
+    if (cached && now() - cached.at < LIMITS_CACHE_MS) return cached.value;
+    if (now() < retryAt) return fallback();
+    pending ??= load().finally(() => {
+      pending = undefined;
+    });
+    return pending;
   };
 }
 
