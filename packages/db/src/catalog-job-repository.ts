@@ -99,12 +99,18 @@ export class CatalogJobRepository {
   /**
    * Writes the whole job (new, changed, reopened or closed) if it is new or its `rev` is higher
    * than the stored one. `stale` when the stored job is as new or newer: a replay or an older
-   * write, which changes nothing and is not an error. The guard lasts as long as the item: once
+   * write, which changes nothing and is not an error. Two writers that both built rev N+1 get
+   * one `written` and one `stale`: a writer that is told `stale` reads the job again before it
+   * changes it. The guard lasts as long as the item: once
    * the time to live has deleted a closed job, an old write would add it again, so a writer
    * builds each job from a read of the table made in the same visit, never from an old message.
    */
   async saveJob(job: CatalogJob): Promise<'written' | 'stale'> {
     if (!Number.isInteger(job.rev) || job.rev < 1) throw new RangeError(`Bad rev: ${job.rev}`);
+    // A ttl only on a closed job: an open job must never expire.
+    if ((job.ttl === undefined) !== (job.closedAt === undefined)) {
+      throw new RangeError('A job has a ttl exactly when it is closed');
+    }
     try {
       await this.client.send(
         new PutCommand({

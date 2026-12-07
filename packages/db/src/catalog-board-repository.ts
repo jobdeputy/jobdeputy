@@ -46,6 +46,16 @@ export interface CatalogBoard {
   failures: number;
   lastError?: string;
   counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
+  /** The validator from the last complete read (one of the two). */
+  etag?: string;
+  listHash?: string;
+  /** The mass-close guard held a close back; its job IDs are in `catalog/pending/`. */
+  pendingClose?: { visitId: string; at: string; count: number };
+  /** Job IDs whose description a person's search needs (a string set; read as sorted). */
+  detailsRequested?: string[];
+  detailsQueuedAt?: string;
+  revivedAt?: string;
+  employerKey?: string;
   /** How we learned of it, never who. */
   discoveredBy: 'seed' | 'list' | 'user';
   discoveredAt: string;
@@ -85,7 +95,6 @@ export class CatalogBoardRepository {
     if (!BOARD_KEY.test(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
-    if (maxBoards === 0) return 'full';
     const now = this.now().toISOString();
     const board: CatalogBoard = {
       ...input,
@@ -114,7 +123,9 @@ export class CatalogBoardRepository {
               Key: { boardKey: BOARD_COUNT_KEY },
               UpdateExpression:
                 'SET #count = if_not_exists(#count, :zero) + :one, updatedAt = :now, schemaVersion = :one',
-              ConditionExpression: 'attribute_not_exists(#count) OR #count < :max',
+              // Before the first board there is no count: the cap must still leave room.
+              ConditionExpression:
+                '(attribute_not_exists(#count) AND :max > :zero) OR #count < :max',
               ExpressionAttributeNames: { '#count': 'count' },
               ExpressionAttributeValues: { ':zero': 0, ':one': 1, ':max': maxBoards, ':now': now },
             },
@@ -135,7 +146,12 @@ export class CatalogBoardRepository {
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { boardKey }, ConsistentRead: true }),
     );
-    return Item as CatalogBoard | undefined;
+    if (!Item) return undefined;
+    const requested = Item.detailsRequested;
+    return {
+      ...Item,
+      ...(requested instanceof Set ? { detailsRequested: [...requested].map(String).sort() } : {}),
+    } as CatalogBoard;
   }
 
   /** How many boards the catalog holds. */

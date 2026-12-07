@@ -55,12 +55,12 @@ describe('the catalog tables (#369)', () => {
   });
 
   it('are not on the account-deletion list', () => {
-    const worker = Object.values(t.findResources('AWS::Lambda::Function')).find((f) =>
-      JSON.stringify(f.Properties.Environment ?? {}).includes('USER_TABLES'),
-    );
-    const listed = JSON.stringify(worker?.Properties.Environment.Variables.USER_TABLES);
-    expect(listed).toBeTruthy();
-    for (const id of catalogIds) expect(listed).not.toContain(id);
+    const lists = Object.values(t.findResources('AWS::Lambda::Function'))
+      .map((f) => f.Properties.Environment?.Variables?.USER_TABLES)
+      .filter((v) => v !== undefined)
+      .map((v) => JSON.stringify(v));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const listed of lists) for (const id of catalogIds) expect(listed).not.toContain(id);
   });
 
   it('share no role with user data, and no role may touch them yet', () => {
@@ -86,7 +86,16 @@ describe('the catalog tables (#369)', () => {
     const wildTable = /:table\/[^"]*\*/;
     const reachesCatalog = (text: string) =>
       catalogIds.some((id) => text.includes(id)) || /-catalog-(boards|jobs)/.test(text);
-    const touching = documents.filter((d) => reachesCatalog(d.text) || wildTable.test(d.text));
+    // Or DynamoDB actions on every resource (`"Resource": "*"`).
+    const dynamoOnAll = (doc: string) =>
+      (JSON.parse(doc).Statement as { Action: unknown; Resource: unknown }[]).some(
+        (st) =>
+          JSON.stringify(st.Action).includes('dynamodb:') &&
+          [st.Resource].flat().some((r) => r === '*'),
+      );
+    const touching = documents.filter(
+      (d) => reachesCatalog(d.text) || wildTable.test(d.text) || dynamoOnAll(d.text),
+    );
     for (const d of touching) {
       for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
     }

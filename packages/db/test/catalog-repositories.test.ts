@@ -56,7 +56,7 @@ describe('CatalogBoardRepository (#369)', () => {
     expect(count.Update).toMatchObject({
       TableName: 'boards',
       Key: { boardKey: BOARD_COUNT_KEY },
-      ConditionExpression: 'attribute_not_exists(#count) OR #count < :max',
+      ConditionExpression: '(attribute_not_exists(#count) AND :max > :zero) OR #count < :max',
       ExpressionAttributeValues: { ':max': 500 },
     });
   });
@@ -106,10 +106,9 @@ describe('CatalogBoardRepository (#369)', () => {
     }
   });
 
-  it('adds nothing at a cap of 0, even to an empty catalog, and refuses a cap that is no count', async () => {
+  it('refuses a cap that is no count', async () => {
     const { send, client: c } = client();
     const repo = new CatalogBoardRepository(c, 'boards');
-    await expect(repo.addBoard(BOARD, 0)).resolves.toBe('full');
     for (const cap of [-1, 1.5, Number.NaN]) {
       await expect(repo.addBoard(BOARD, cap)).rejects.toThrow(RangeError);
     }
@@ -126,6 +125,16 @@ describe('CatalogBoardRepository (#369)', () => {
     });
     expect(send.mock.calls[0]?.[0].input.ConsistentRead).toBe(true);
     await expect(repo.boardCount()).resolves.toBe(0);
+    const withSet = new CatalogBoardRepository(
+      client(() => ({
+        Item: { boardKey: 'greenhouse:acme', detailsRequested: new Set(['b', 'a']) },
+      })).client,
+      'boards',
+    );
+    await expect(withSet.getBoard('greenhouse:acme')).resolves.toEqual({
+      boardKey: 'greenhouse:acme',
+      detailsRequested: ['a', 'b'],
+    });
     expect(send.mock.calls[1]?.[0].input.ConsistentRead).toBe(true);
     const counted = new CatalogBoardRepository(client(() => ({ Item: { count: 7 } })).client, 'b');
     await expect(counted.boardCount()).resolves.toBe(7);
@@ -185,12 +194,15 @@ describe('CatalogJobRepository (#369)', () => {
     await expect(broken.saveJob(JOB)).rejects.toThrow('throttled');
   });
 
-  it('refuses a rev that is not a positive whole number', async () => {
+  it('refuses a rev that is not a positive whole number, and a ttl on an open job', async () => {
     const { send, client: c } = client();
     const repo = new CatalogJobRepository(c, 'jobs');
     for (const rev of [0, -1, 1.5, Number.NaN]) {
       await expect(repo.saveJob({ ...JOB, rev })).rejects.toThrow(RangeError);
     }
+    // A ttl exactly when the job is closed: an open job never expires.
+    await expect(repo.saveJob({ ...JOB, ttl: 1 })).rejects.toThrow(RangeError);
+    await expect(repo.saveJob({ ...JOB, closedAt: NOW.toISOString() })).rejects.toThrow(RangeError);
     expect(send).not.toHaveBeenCalled();
   });
 
