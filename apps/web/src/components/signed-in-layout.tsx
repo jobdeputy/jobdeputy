@@ -19,8 +19,14 @@ export function SignedInLayout({
   onSignedOut,
   nav,
   report = true,
+  footer = true,
   children,
 }: {
+  /**
+   * #408: false while the profile is still being read on the way in: no footer yet, so the full
+   * one never flashes before the set-up (which has its own one-line footer).
+   */
+  footer?: boolean;
   /**
    * #408: false during the set-up: Report a problem hidden, and a one-line footer (Privacy, Terms,
    * Help, the support address) in place of the full one.
@@ -72,7 +78,7 @@ export function SignedInLayout({
       </div>
       {/* #304: Help, Privacy and Contact, under every signed-in page; new tabs, so a set-up step
           or a half-filled form is never lost. */}
-      {report ? <SiteFooter newTab /> : <SlimFooter />}
+      {footer && (report ? <SiteFooter newTab /> : <SlimFooter />)}
     </div>
   );
 }
