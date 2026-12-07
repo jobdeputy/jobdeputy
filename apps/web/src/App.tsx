@@ -363,7 +363,15 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   useFollowExtensionSignIn(problem !== undefined);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
-  useEffect(() => navigate('/', { replace: true }), []);
+  // #408: a section asked for from another page's footer (`/#faq`) is scrolled to once the page
+  // is up; only a landing section's id is followed.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    navigate('/', { replace: true });
+    if (!/^[a-z-]+$/.test(id)) return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const main = useRef<HTMLElement>(null);
   const go = (mode: SignInMode) => {
     rememberSignInMode(mode);

@@ -45,7 +45,7 @@ export function PublicLayout({ title, children }: { title: string; children: Rea
       <main className="mx-auto grid w-full max-w-[880px] content-start gap-8 px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14">
         {children}
       </main>
-      <SiteFooter />
+      <SiteFooter sections="home" />
     </div>
   );
 }

@@ -20,8 +20,11 @@ export function SiteFooter({
   sections = false,
 }: {
   newTab?: boolean;
-  /** On the landing page: a Product column linking to its sections. */
-  sections?: boolean;
+  /**
+   * The Product and Coming soon columns: `true` on the landing page (its sections, here), `'home'`
+   * on the public pages (#408: the landing's sections, from there).
+   */
+  sections?: boolean | 'home';
 } = {}) {
   const text = copy.footer;
   const here = usePath().replace(/\/+$/, '');
@@ -34,7 +37,9 @@ export function SiteFooter({
               the top, as the header's does; elsewhere it opens the home page. */}
           <a
             href="/"
-            onClick={sections ? backToTop : newTab ? undefined : (event) => followLink(event, '/')}
+            onClick={
+              sections === true ? backToTop : newTab ? undefined : (event) => followLink(event, '/')
+            }
             className="group inline-flex min-h-11 items-center gap-2 justify-self-start rounded-[15px] bg-paper py-1 ps-1 pe-3 text-ink transition-colors duration-180 hover:bg-white focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
           >
             <BrandMark />
@@ -53,7 +58,11 @@ export function SiteFooter({
           {sections ? (
             <FooterColumn title={text.product.title} label={text.product.label}>
               {text.product.links.map((link) => (
-                <FooterLink key={link.id} href={`#${link.id}`} compact>
+                <FooterLink
+                  key={link.id}
+                  href={sections === true ? `#${link.id}` : `/#${link.id}`}
+                  compact
+                >
                   {link.name}
                 </FooterLink>
               ))}
