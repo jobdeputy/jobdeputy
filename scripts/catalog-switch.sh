@@ -21,7 +21,9 @@ case "$what" in
     shift
     # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
     adapters="greenhouse lever ashby workable workday"
-    [[ " $adapters " == *" $id "* ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
+    known=false
+    for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
+    [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
     path=".adapters[\"$id\"].enabled"
     ;;
   *) echo "Unknown switch $what: catalog or adapter"; exit 1 ;;

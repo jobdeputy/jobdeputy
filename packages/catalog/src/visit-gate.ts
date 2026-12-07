@@ -55,12 +55,13 @@ export function isLaunched(
   );
 }
 
-/** A clear robots.txt answer is kept this long (`ROBOTS#<host>`, data-model section 19). */
-export const ROBOTS_CACHE_SECONDS = 24 * 60 * 60;
 /** Rules longer than this are obeyed for the visit but not cached (an item holds 400 KB). */
 export const MAX_CACHED_RULES = 100_000;
 
-/** Where clear robots.txt answers are kept: the rules as `encodeRules` gives them. */
+/**
+ * Where clear robots.txt answers are kept, for 24 hours (`ROBOTS#<host>`, data-model section
+ * 19): the rules as `encodeRules` gives them.
+ */
 export interface RobotsCache {
   get(host: string): Promise<string | undefined>;
   put(host: string, rules: string): Promise<void>;
@@ -69,12 +70,20 @@ export interface RobotsCache {
 /**
  * What `https://<host>/robots.txt` answered, after the redirects the fetcher follows. One it
  * cannot follow to the end (too many, unsafe, or to a login page) is answered with its last 3xx
- * status, never thrown: RFC 9309 counts it as unavailable, so no rules. The fetch throws only
- * when the host cannot be reached. The body should arrive cut at `MAX_ROBOTS_BYTES`.
+ * status, never thrown: RFC 9309 counts it as unavailable, so no rules. A host that cannot be
+ * reached (network, timeout) throws `RobotsUnreachable`; any other error is a fault and is
+ * rethrown. The body may arrive cut at `MAX_ROBOTS_BYTES`: then `truncated` says so.
  */
 export interface RobotsAnswer {
   status: number;
   text: string;
+  /** The body was longer than what arrived. */
+  truncated?: boolean;
+}
+
+/** robots.txt could not be reached (network, timeout): "not now", never a fault. */
+export class RobotsUnreachable extends Error {
+  override name = 'RobotsUnreachable';
 }
 
 /**
@@ -102,27 +111,39 @@ export async function robotsVerdict(
   let answer: RobotsAnswer;
   try {
     answer = await fetchRobots(`https://${host}/robots.txt`);
-  } catch {
-    return 'not_now';
+  } catch (error) {
+    // Only an unreachable host is "not now"; a refused host or a bug fails the visit.
+    if (error instanceof RobotsUnreachable) return 'not_now';
+    throw error;
   }
   // The per-person fetcher's rules, unchanged: 429 and 5xx are "not now"; any other answer
   // that is not 2xx (a 4xx, a redirect it could not follow) means no rules.
   if (answer.status === 429 || answer.status >= 500) return 'not_now';
   const rules =
-    answer.status >= 200 && answer.status < 300 ? robotsRules(withinLimit(answer.text)) : [];
+    answer.status >= 200 && answer.status < 300
+      ? robotsRules(withinLimit(answer.text, answer.truncated === true))
+      : [];
   const encoded = encodeRules(rules);
   if (encoded.length <= MAX_CACHED_RULES) await cache.put(host, encoded).catch(() => undefined);
   return rulesAllow(rules, url) ? 'allowed' : 'disallowed';
 }
 
 /**
- * RFC 9309 §2.5: only the first 500 KiB counts. A file cut there loses its last, partial line,
- * so a cut rule (`Allow: /jobs/rss` read as `Allow: /j`) is never obeyed or cached.
+ * RFC 9309 §2.5: only the first 500 KiB counts. When the file was cut, its last line may be
+ * cut too, unless the next byte ends it. A cut `Allow` would allow more than the site meant
+ * (`Allow: /jobs/rss` read as `Allow: /j`), so it is dropped; a cut `Disallow` only refuses
+ * more, so it is kept.
  */
-function withinLimit(text: string): string {
+function withinLimit(text: string, truncated: boolean): string {
   const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= MAX_ROBOTS_BYTES) return text;
-  const cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES));
-  const end = cut.search(/[\r\n][^\r\n]*$/);
-  return end === -1 ? '' : cut.slice(0, end);
+  if (bytes.length <= MAX_ROBOTS_BYTES && !truncated) return text;
+  const kept = bytes.subarray(0, MAX_ROBOTS_BYTES);
+  const cut = new TextDecoder('utf-8').decode(kept);
+  const next = bytes[MAX_ROBOTS_BYTES];
+  // The next byte is a line break: the last line is whole.
+  if (next === 0x0a || next === 0x0d) return cut;
+  // After the last line break (lastIndexOf: a regular expression here is quadratic).
+  const start = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1;
+  const last = cut.slice(start);
+  return /^\s*disallow\s*:/i.test(last) ? cut : cut.slice(0, start);
 }

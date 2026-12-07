@@ -1,6 +1,5 @@
 import {
   APPLIED_INDEX,
-  CATALOG_SWITCHES_INITIAL,
   crawlKeys,
   DEFAULT_CRAWL_LIMITS,
   DERIVED_PREFIX,
@@ -897,9 +896,9 @@ export class CellStack extends Stack {
      */
     const catalogSwitches = new StringParameter(this, 'CatalogSwitches', {
       parameterName: `/jobdeputy/${id}/catalog-switches`,
-      description:
-        'Catalog switches: {"enabled": bool, "adapters": {"<id>": {"enabled": bool, "minGapMs"?: N}}, "maxBoards": N, "launched": {"fields": [], "countries": []}}. Read live (5-minute cache); invalid means off.',
-      stringValue: JSON.stringify(CATALOG_SWITCHES_INITIAL),
+      // A literal, and no description: no edit elsewhere can change a property here. The
+      // fields are in the runbook; an infra test pins this exact value.
+      stringValue: '{"enabled":false}',
     });
     new CfnOutput(this, 'CatalogSwitchesParameter', { value: catalogSwitches.parameterName });
 

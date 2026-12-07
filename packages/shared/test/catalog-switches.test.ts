@@ -1,10 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { CATALOG_OFF, CATALOG_SWITCHES_INITIAL, catalogSwitches } from '../src/index.js';
+import { CATALOG_OFF, catalogSwitches } from '../src/index.js';
 
 describe('the catalog switches (#370)', () => {
   it('reads as all off when nothing is set, and starts off', () => {
     expect(catalogSwitches.parse({})).toEqual(CATALOG_OFF);
-    expect(catalogSwitches.parse(CATALOG_SWITCHES_INITIAL)).toEqual(CATALOG_OFF);
+    // The parameter's first value, as the stack writes it.
+    expect(catalogSwitches.parse(JSON.parse('{"enabled":false}'))).toEqual(CATALOG_OFF);
     expect(catalogSwitches.parse({ adapters: { greenhouse: {} } }).adapters.greenhouse).toEqual({
       enabled: false,
     });

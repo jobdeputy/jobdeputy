@@ -110,6 +110,19 @@ describe('cachedCatalogSwitches (#370)', () => {
     await expect(switches()).resolves.toEqual(CATALOG_OFF);
   });
 
+  it('reads a deleted parameter as all off at once, not as a failed read', async () => {
+    let t = 0;
+    let raw: string | undefined = JSON.stringify({ enabled: true });
+    const switches = cachedCatalogSwitches(
+      async () => raw,
+      () => t,
+    );
+    expect((await switches()).enabled).toBe(true);
+    raw = undefined;
+    t = LIMITS_CACHE_MS;
+    await expect(switches()).resolves.toEqual(CATALOG_OFF);
+  });
+
   it('shares one read between calls at the same moment', async () => {
     let release: (v: string) => void = () => {};
     const read = vi.fn(() => new Promise<string>((r) => (release = r)));

@@ -10,6 +10,7 @@ import {
   isLaunched,
   MAX_CACHED_RULES,
   type RobotsCache,
+  RobotsUnreachable,
   robotsVerdict,
   visitBlockedBy,
 } from '../src/visit-gate.js';
@@ -73,6 +74,11 @@ describe('the never-read list (#370)', () => {
       'api.smartrecruiters.com',
       'recruiting.ultipro.com',
       'www.civilservicejobs.service.gov.uk',
+      'jp.indeed.com',
+      'www.indeed.jp',
+      'www.glassdoor.com.br',
+      'monster.es',
+      'www.ziprecruiter.co.za',
     ]) {
       expect(isNeverRead(host), host).toBe(true);
     }
@@ -82,6 +88,9 @@ describe('the never-read list (#370)', () => {
       'jobs.smartrecruiters.com',
       'boards-api.greenhouse.io',
       'acme.wd1.myworkdayjobs.com',
+      'indeed.example.test',
+      'monster.energy',
+      'notindeed.com',
     ]) {
       expect(isNeverRead(host), host).toBe(false);
     }
@@ -156,11 +165,23 @@ describe('the robots.txt verdict (#370)', () => {
       async () => ({ status: 500, text: '' }),
       async () => ({ status: 503, text: '' }),
       async () => {
-        throw new Error('ECONNRESET');
+        throw new RobotsUnreachable('ECONNRESET');
       },
     ]) {
       const { cache } = memoryCache();
       await expect(robotsVerdict(JOBS, cache, answer)).resolves.toBe('not_now');
+      expect(cache.put).not.toHaveBeenCalled();
+    }
+  });
+
+  it('fails the visit on any other error: a refused host or a bug is no "not now"', async () => {
+    for (const error of [new ForeignHostError('no'), new TypeError('bug'), new Error('blocked')]) {
+      const { cache } = memoryCache();
+      await expect(
+        robotsVerdict(JOBS, cache, async () => {
+          throw error;
+        }),
+      ).rejects.toBe(error);
       expect(cache.put).not.toHaveBeenCalled();
     }
   });
@@ -204,12 +225,34 @@ describe('the robots.txt size limit (#370)', () => {
     expect(items.get('boards.example.test')).toBe('D /jobs');
   });
 
-  it('never obeys a rule the limit cut in half', async () => {
-    const pad = `# ${'x'.repeat(MAX_ROBOTS_BYTES - 40)}\n`;
-    const text = `User-agent: *\nDisallow: /jobs\n${pad}Allow: /jobs/public-feed-and-more`;
+  // A file of exactly `size` bytes: the rules, a comment to pad it, then `tail`.
+  const sized = (rules: string, tail: string, size: number) =>
+    `${rules}# ${'x'.repeat(size - rules.length - tail.length - 3)}\n${tail}`;
+  const RULES = 'User-agent: *\nDisallow: /jobs\n';
+
+  it('never obeys an Allow the limit cut in half, longer or cut at the limit', async () => {
+    const long = sized(RULES, 'Allow: /jobs/public-feed', MAX_ROBOTS_BYTES + 10);
+    const atLimit = sized(RULES, 'Allow: /jobs/public-feed', MAX_ROBOTS_BYTES);
+    for (const answer of [
+      { status: 200, text: long },
+      { status: 200, text: atLimit, truncated: true },
+    ]) {
+      const { cache, items } = memoryCache();
+      await robotsVerdict(JOBS, cache, async () => answer);
+      expect(items.get('boards.example.test')).toBe('D /jobs');
+    }
+  });
+
+  it('keeps a whole last line, and a cut Disallow (it only refuses more)', async () => {
+    const whole = `${sized(RULES, 'Disallow: /x', MAX_ROBOTS_BYTES)}\nAllow: /later`;
     const { cache, items } = memoryCache();
-    await robotsVerdict(JOBS, cache, async () => ({ status: 200, text }));
-    expect(items.get('boards.example.test')).toBe('D /jobs');
+    await robotsVerdict(JOBS, cache, async () => ({ status: 200, text: whole }));
+    expect(items.get('boards.example.test')).toBe('D /jobs\nD /x');
+    const cutDisallow = sized(RULES, 'Disallow: /jobs-internal-area', MAX_ROBOTS_BYTES + 10);
+    const { cache: c2, items: i2 } = memoryCache();
+    await robotsVerdict(JOBS, c2, async () => ({ status: 200, text: cutDisallow }));
+    // The last 10 bytes were cut: `Disallow: /jobs-int`, which refuses more, never less.
+    expect(i2.get('boards.example.test')).toBe('D /jobs\nD /jobs-int');
   });
 });
 

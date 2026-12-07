@@ -46,6 +46,3 @@ export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   maxBoards: 0,
   launched: Object.freeze({ fields: Object.freeze([]), countries: Object.freeze([]) }),
 }) as unknown as CatalogSwitches;
-
-/** The parameter's first value (the infrastructure's): the catalog off. */
-export const CATALOG_SWITCHES_INITIAL = { enabled: false };

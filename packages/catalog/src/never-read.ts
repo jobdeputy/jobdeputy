@@ -65,8 +65,20 @@ export const NEVER_READ: readonly { domains: readonly string[]; why: string }[] 
 
 const DOMAINS = NEVER_READ.flatMap((entry) => entry.domains);
 
+/**
+ * Job boards with a site in many countries: the brand on any country domain (`indeed.jp`,
+ * `glassdoor.com.br`, `de.indeed.com`), not only those listed above.
+ */
+const BRANDS = ['indeed', 'glassdoor', 'monster', 'ziprecruiter', 'linkedin', 'naukri'];
+const COUNTRY_SUFFIX = /^(?:[a-z]{2,3}\.)?[a-z]{2,3}$/;
+
 /** Whether a host (any case, with or without a trailing dot) is one we never read. */
 export function isNeverRead(host: string): boolean {
   const h = host.toLowerCase().replace(/\.$/, '');
-  return DOMAINS.some((d) => h === d || h.endsWith(`.${d}`));
+  if (DOMAINS.some((d) => h === d || h.endsWith(`.${d}`))) return true;
+  const labels = h.split('.');
+  return BRANDS.some((brand) => {
+    const at = labels.lastIndexOf(brand);
+    return at !== -1 && COUNTRY_SUFFIX.test(labels.slice(at + 1).join('.'));
+  });
 }

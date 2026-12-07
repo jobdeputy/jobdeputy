@@ -40,6 +40,11 @@ export function cachedCatalogSwitches(
       return fallback();
     }
     let value = CATALOG_OFF;
+    if (raw === undefined) {
+      logger.error('The catalog switches are missing; the catalog is off');
+      cached = { value, at: now() };
+      return value;
+    }
     try {
       const parsed = catalogSwitches.safeParse(JSON.parse(raw ?? ''));
       if (parsed.success) value = parsed.data;
@@ -66,7 +71,13 @@ export function cachedCatalogSwitches(
 export function ssmCatalogSwitches(parameterName: string): () => Promise<CatalogSwitches> {
   const ssm = new SSMClient({});
   return cachedCatalogSwitches(async () => {
-    const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
-    return res.Parameter?.Value;
+    try {
+      const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
+      return res.Parameter?.Value;
+    } catch (error) {
+      // A deleted parameter is a missing setting (all off at once), not a failed read.
+      if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
+      throw error;
+    }
   });
 }
