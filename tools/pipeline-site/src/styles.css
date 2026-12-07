@@ -224,6 +224,41 @@ h2 {
 }
 
 /* What's live */
+/* #405: prod releases automatic or blocked, with the Block / Unblock switch. */
+.release-control {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px 18px;
+  margin-bottom: 18px;
+  padding: 10px 14px;
+  border: 1px solid var(--line-strong);
+  border-radius: 14px;
+}
+.release-control.blocked {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.release-control .rc-state a {
+  color: inherit;
+}
+.rc-button {
+  font-weight: 700;
+  text-decoration: none;
+  color: #fff;
+  background: var(--blue);
+  border-radius: 12px;
+  padding: 8px 12px;
+  box-shadow: var(--shadow-control);
+}
+.release-control.blocked .rc-button {
+  background: var(--danger);
+}
+.rc-button:hover {
+  filter: brightness(1.08);
+}
+
 .whats-live {
   display: flex;
   flex-wrap: wrap;

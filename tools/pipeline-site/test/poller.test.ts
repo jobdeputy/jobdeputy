@@ -19,12 +19,15 @@ function fakeGitHub(state: {
   approvals?: Record<number, unknown[]>;
   /** Paths GitHub answers with a 500 (a failure partway through). */
   fail?: ((path: string) => boolean) | undefined;
+  /** #405: the open release-hold issues (and pull requests, which don't count). */
+  holds?: unknown[];
 }) {
   let remaining = 60;
   const paths: string[] = [];
   const body = (path: string): unknown => {
     if (path.includes('/commits?')) return state.commits;
     if (path.includes('/artifacts?')) return { artifacts: [] };
+    if (path.includes('/issues?')) return state.holds ?? [];
     const reviews = path.match(/\/runs\/(\d+)\/approvals/);
     if (reviews) return state.approvals?.[Number(reviews[1])] ?? [];
     const jobs = path.match(/\/runs\/(\d+)\/jobs/);
@@ -179,6 +182,7 @@ function setup() {
     } as Record<string, ApiRun[]>,
     jobs: { 1: [buildJob('completed')], 2: [buildJob('in_progress')] } as Record<number, unknown[]>,
     approvals: {} as Record<number, unknown[]>,
+    holds: [] as unknown[],
   };
   const gh = fakeGitHub(state);
   const client = new GitHubClient({ fetch: gh.fetch, now: () => NOW });
@@ -240,14 +244,49 @@ describe('Poller', () => {
   it('loads everything once, then only the shown run in progress', async () => {
     const { gh, poller } = setup();
     await poller.load();
-    // 3 run lists, commits, 2 "what's live", then the newest commit's (in progress) run's jobs.
+    // 3 run lists, commits, the release-hold issues, 2 "what's live", then the newest commit's
+    // (in progress) run's jobs.
     expect(gh.paths.filter((p) => p.includes('/jobs'))).toEqual([
       `/repos/${REPO}/actions/runs/2/jobs?per_page=30`,
     ]);
-    expect(gh.paths).toHaveLength(7);
+    expect(gh.paths).toHaveLength(8);
     expect(poller.needs()).toEqual([{ kind: 'jobs', runId: 2 }]);
     const snap = poller.snapshot();
     expect(snap.devRuns[0]?.jobs[0]?.status).toBe('in_progress');
+  });
+
+  it('shows prod releases automatic or blocked, with the switch (#405)', async () => {
+    const { state, poller } = setup();
+    await poller.load();
+    const page = () => render(poller.snapshot(), { repo: REPO, selected: A, now: NOW });
+    expect(page()).toContain('Prod releases: <strong>not blocked</strong>');
+    expect(page()).toContain(
+      `href="https://github.com/${REPO}/issues/new?labels=release-hold&#38;title=`,
+    );
+    expect(page()).toContain('>Block releases</a>');
+
+    state.holds = [
+      {
+        number: 7,
+        title: 'Hold: <b>incident</b>',
+        html_url: `https://github.com/${REPO}/issues/7`,
+      },
+      { number: 8, title: 'a PR', html_url: 'x', pull_request: {} },
+    ];
+    // The issues take a turn in the rotation, so blocking shows without reloading.
+    for (let i = 0; i < 12 && !poller.snapshot().hold?.length; i += 1) await poller.tick();
+    expect(poller.snapshot().hold).toEqual([
+      {
+        number: 7,
+        title: 'Hold: <b>incident</b>',
+        html_url: `https://github.com/${REPO}/issues/7`,
+      },
+    ]);
+    const blocked = page();
+    expect(blocked).toContain('<strong>Prod releases are blocked</strong>');
+    expect(blocked).toContain('#7 Hold: &#60;b&#62;incident&#60;/b&#62;');
+    expect(blocked).toContain(`href="https://github.com/${REPO}/issues/7"`);
+    expect(blocked).toContain('>Unblock (close #7)</a>');
   });
 
   it("doesn't fetch a finished run's jobs again", async () => {

@@ -8,7 +8,7 @@ Since 2026-12-06 a release deploys prod on its own once the soak passed and dev'
 
 A release is **held** (waits at the *Hold for review* job for you) when:
 
-- **You block releases:** `gh variable set JD_PROD_HOLD -R jobdeputy/jobdeputy --body "<why>"`. Every release waits until you delete it (`gh variable delete JD_PROD_HOLD -R jobdeputy/jobdeputy`). A release already past its soak isn't held: cancel its run.
+- **You block releases:** on the [Release pipeline page](https://jobdeputy.github.io/jobdeputy/), **Block releases** opens a new issue labeled `release-hold`: say why and submit. The page shows "Prod releases are blocked" within a minute. **Unblock** opens that issue: close it. (Only collaborators can add the label. The same works from the CLI, or with the repository variable `JD_PROD_HOLD`.) A release already past its soak isn't held: cancel its run.
 - **The last release failed in prod** (a failed deploy, or a failed check or alarm and the automatic rollback). The next release waits for you; once one passes in prod, releases are automatic again.
 
 To decide: Actions → **Release prod** → the run waiting at *Hold for review* → **Review deployments** → **prod-hold**. **Approve and deploy** ships it; **Reject** blocks it (the next merge's release is held again while the reason stands). Only the newest held release waits; a newer one cancels it.

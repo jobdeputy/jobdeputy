@@ -4,7 +4,9 @@
 #
 # scripts/prod-hold.sh <this run ID>
 #   Must this release wait for a person? Prints why, or nothing. It waits when:
-#   - the repository variable JD_PROD_HOLD is set (the maintainer's switch to block releases);
+#   - an issue labeled release-hold is open (the pipeline page's Block releases button; only
+#     collaborators can label one; closing it unblocks), or the repository variable JD_PROD_HOLD
+#     is set;
 #   - another release is still deploying or watching prod after JD_PROD_WAIT_MINUTES (default
 #     110: a prod job takes about 100), since its outcome is unknown;
 #   - the last release that started deploying prod didn't pass there: a failed check or alarm and
@@ -76,6 +78,14 @@ while :; do
   echo "waiting for release run $busy to finish in prod" >&2
   sleep 60
 done
+
+# Read after the wait, so a block made meanwhile counts.
+blocked=$(gh api "repos/$repo/issues?labels=release-hold&state=open&per_page=100" \
+  --jq '[.[] | select(.pull_request == null)][0] // empty | "#\(.number) \(.title)"')
+if [ -n "$blocked" ]; then
+  echo "releases are blocked by issue $blocked"
+  exit 0
+fi
 
 # The newest release that started deploying prod decides.
 for run in $(gh api "$runs_url&status=completed" --jq ".workflow_runs[] | select(.id != $this) | .id"); do

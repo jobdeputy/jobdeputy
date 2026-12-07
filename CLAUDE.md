@@ -81,7 +81,7 @@ Node 22 and pnpm (through corepack). Run from the repo root unless noted.
 | `cd infra && pnpm cdk destroy -c stage=dev -c owner=<you> --profile jobdeputy-dev-iad` | Remove your personal dev stack |
 | `JD_OWNER=<you> JD_FULL=1 AWS_PROFILE=jobdeputy-dev-iad pnpm test:integration` | Integration tests against your personal stack (`JD_FULL=1` adds the queue-level tests) |
 
-- The shared `dev-iad` stack deploys automatically from `main`. Never deploy it by hand. The same build then goes to prod after a soak and dev's alarm gate, with no approval unless held (`JD_PROD_HOLD`) or the last release failed in prod (**Release prod**, #405); roll back with the **Rollback** workflow ([0030](docs/decisions/0030-release-path-dev-soak-prod.md)).
+- The shared `dev-iad` stack deploys automatically from `main`. Never deploy it by hand. The same build then goes to prod after a soak and dev's alarm gate, with no approval unless held (an open `release-hold` issue, the pipeline page's Block releases, or `JD_PROD_HOLD`) or the last release failed in prod (**Release prod**, #405); roll back with the **Rollback** workflow ([0030](docs/decisions/0030-release-path-dev-soak-prod.md)).
 - Every PR runs the full integration suite on its own temporary stack (`jobdeputy-dev-pr<N>-iad`, required check **Integration**), except the account-deletion test, which runs nightly (#232). A PR cannot merge unless it passes. See [docs/testing.md](docs/testing.md).
 - Guard tests in `infra/test/` enforce decisions 0004 and 0005 (Region isolation and cost). Never weaken them to make a build pass.
 - One-time AWS organization setup lives in `infra/bootstrap/` (maintainers only).

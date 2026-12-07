@@ -10,8 +10,8 @@ run-name: "Release prod: ${{ github.event.workflow_run.display_title }} (${{ git
 #      A release train (2026-12-05): one soak at a time. A newer build's release waits for the
 #      soak in progress instead of cancelling it, and of the builds waiting only the newest soaks
 #      next (it contains the others). So a busy day still ships every hour or so.
-#   2. Prod: deploys with no approval (#405), unless held: while the repository variable
-#      JD_PROD_HOLD is set, or after the last release failed in prod (an automatic rollback), the
+#   2. Prod: deploys with no approval (#405), unless held: while an issue labeled release-hold
+#      is open (the pipeline page's Block releases) or the repository variable JD_PROD_HOLD is set, or after the last release failed in prod (an automatic rollback), the
 #      release waits at "Hold for review" for a person (scripts/prod-hold.sh). Then it deploys
 #      prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
 #      prod's alarms for 60 minutes. A failed check after the deploy redeploys the last good build.
@@ -28,6 +28,7 @@ permissions:
   contents: read
   id-token: write # GitHub OIDC -> AWS, no stored keys
   actions: read # the triggering run's artifacts, other runs' state, the last good release's
+  issues: read # #405: an open release-hold issue blocks releases
 
 jobs:
   soak:
@@ -102,10 +103,10 @@ jobs:
           # Until the maintainer redeploys dev's CI/CD stack (decision 0030); never once prod is set up.
           JD_ALARMS_SKIP_ON_ACCESS_DENIED: ${{ steps.prod.outputs.configured != 'true' && '1' || '' }}
         run: pnpm --filter @jobdeputy/smoke-tests alarms
-      # #405: a release waits for a person while JD_PROD_HOLD is set, or when the last release
-      # didn't pass in prod (an automatic rollback). Decided after the soak and after any release
-      # still in prod ends (scripts/prod-hold.sh), so it is current. A failed read fails the soak,
-      # and nothing deploys.
+      # #405: a release waits for a person while a release-hold issue is open or JD_PROD_HOLD is
+      # set, or when the last release didn't pass in prod (an automatic rollback). Decided after
+      # the soak and after any release still in prod ends (scripts/prod-hold.sh), so it is
+      # current. A failed read fails the soak, and nothing deploys.
       - name: Hold for a person?
         id: hold
         if: steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true'
