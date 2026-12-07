@@ -147,7 +147,9 @@ export class CatalogVisits extends Construct {
       targetParameters: {
         // One message group per lane: one visit at a time per host.
         sqsQueueParameters: { messageGroupId: '$.dynamodb.NewImage.lane.S' },
-        // IDs only.
+        // IDs only. `seq` arrives as a string of digits ("1"): the stream carries a number as
+        // text and the Pipe copies it quoted, whether the template quotes it or not (checked on
+        // a deployed stack, tests/integration catalog-planner). The worker reads it as a number.
         inputTemplate:
           '{"boardKey": "<$.dynamodb.Keys.boardKey.S>", "visitId": "<$.dynamodb.NewImage.visit.M.visitId.S>", "seq": <$.dynamodb.NewImage.visit.M.seq.N>}',
       },

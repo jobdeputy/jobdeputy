@@ -75,11 +75,12 @@ describe('the catalog planner (deployed, #371)', () => {
         },
         { timeoutMs: PIPE_TIMEOUT_MS, intervalMs: 1_000 },
       );
-      // What the visit worker (#372) will receive: `seq` a number, the group the board's lane.
+      // What the visit worker (#372) will receive: the group is the board's lane, and `seq` is
+      // a string of digits (the stream carries a number as text, and the Pipe copies it so).
       expect(JSON.parse(sent.message.body)).toEqual({
         boardKey: sent.boardKey,
         visitId: sent.visitId,
-        seq: 1,
+        seq: '1',
       });
       expect(sent.message.group).toBe(
         `${sent.boardKey.slice('greenhouse:jd-test-'.length)}.example.test`,
