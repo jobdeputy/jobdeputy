@@ -359,7 +359,7 @@
 }
 
 /* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-/* The sun rises from behind the middle of the scene in an arc and settles under the card. */
+/* The sun rises straight up from below the frame and settles centred under the card. */
 .hero-film .sun {
   opacity: 0;
 }
@@ -714,15 +714,11 @@
   }
 }
 @keyframes film-sun {
-  0% {
-    transform: translate(-236px, 150px);
+  from {
+    transform: translate(0, 150px);
     opacity: 1;
   }
-  55% {
-    transform: translate(-110px, 20px);
-    opacity: 1;
-  }
-  100% {
+  to {
     transform: none;
     opacity: 1;
   }
