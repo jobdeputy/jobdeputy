@@ -3,7 +3,7 @@ import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
-import { SignInFlow, type SignInView } from '@/components/landing/sign-in-flow.tsx';
+import { SignInFlow } from '@/components/landing/sign-in-flow.tsx';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
@@ -206,8 +206,6 @@ export function GetStarted({
     keep(answers);
     setStep(step + 1);
   };
-  // Which sign-in screen is showing, for the panda's line.
-  const [signInView, setSignInView] = useState<SignInView>('sign-in');
   const asking = step >= 1 && step <= STEPS;
 
   return (
@@ -345,7 +343,6 @@ export function GetStarted({
               {step === 0 && (
                 <SignInFlow
                   titleRef={title}
-                  onView={setSignInView}
                   onNew={() => setStep(1)}
                   {...(failed && start === 'sign-in' ? { failed } : {})}
                 />
@@ -444,10 +441,10 @@ export function GetStarted({
                 moves the panda. */}
             <div className="flex h-[8.5rem] items-end">
               <p
-                key={step === 0 ? signInView : step}
+                key={step}
                 className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
               >
-                {step === 0 ? text.signIn.deputy[signInView] : text.deputy[step - 1]}
+                {step === 0 ? text.signIn.deputy : text.deputy[step - 1]}
                 <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
               </p>
             </div>
@@ -464,7 +461,7 @@ export function GetStarted({
             {/* The final step: what the address is for, a recruiter's reply arriving. */}
             <div className="flex h-[6.5rem] w-[min(100%,21rem)] items-start justify-center">
               {step === STEPS + 1 && <Inbox items={text.account.inbox} />}
-              {step === 0 && signInView === 'sign-in' && <Inbox items={text.signIn.away} />}
+              {step === 0 && <Inbox items={text.signIn.away} />}
             </div>
           </div>
         </div>
