@@ -13,7 +13,7 @@ import {
 } from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
-import type { AuthControl } from '@/components/landing/auth-drawer.tsx';
+import { type AuthControl, AuthDrawer } from '@/components/landing/auth-drawer.tsx';
 import { GetStarted, type GetStartedEntry } from '@/components/landing/get-started.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
@@ -39,7 +39,13 @@ import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useIsAdmin } from '@/lib/api/admin.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
-import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
+import {
+  AuthError,
+  type AuthErrorKind,
+  lastSignInMode,
+  rememberSignInMode,
+  useAuth,
+} from '@/lib/auth/index.ts';
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
@@ -356,14 +362,19 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
-  // #408: Get started free opens the questions, Sign in its own page, both full pages over the
-  // landing. A sign-in that came back unfinished opens the page it left from, saying why.
-  const [entry, setEntry] = useState<GetStartedEntry | null>(() =>
-    failed ? (lastSignInMode() === 'sign-up' ? 'final' : 'sign-in') : null,
+  // #408: Get started free opens the questions (a full page over the landing); Sign in goes
+  // straight to managed login. An unfinished sign-up comes back to the final step, an unfinished
+  // sign-in (or one that can't start) to the sign-in drawer, each saying why.
+  const signingUpFailed = failed !== undefined && lastSignInMode() === 'sign-up';
+  const [entry, setEntry] = useState<GetStartedEntry | null>(signingUpFailed ? 'final' : null);
+  const [signInProblem, setSignInProblem] = useState<AuthErrorKind | undefined>(
+    signingUpFailed ? undefined : failed,
   );
+  const [drawerOpen, setDrawerOpen] = useState(signInProblem !== undefined);
+  const signIn = useAuth().signIn;
   // #152: signed in to the extension more recently than signed out here: the site follows,
   // never while the person is on one of these pages (where a failed sign-in is said).
-  useFollowExtensionSignIn(entry !== null);
+  useFollowExtensionSignIn(entry !== null || drawerOpen);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
   useEffect(() => navigate('/', { replace: true }), []);
@@ -372,10 +383,18 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   const main = useRef<HTMLElement>(null);
 
   const auth: AuthControl = {
-    open: entry !== null,
+    open: entry !== null || drawerOpen,
     openAuth(mode, button) {
       opener.current = button;
-      setEntry(mode === 'sign-up' ? 'questions' : 'sign-in');
+      if (mode === 'sign-up') {
+        setEntry('questions');
+        return;
+      }
+      rememberSignInMode('sign-in');
+      signIn('sign-in').catch((error: unknown) => {
+        setSignInProblem(error instanceof AuthError ? error.kind : 'unknown');
+        setDrawerOpen(true);
+      });
     },
   };
 
@@ -414,13 +433,23 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
       {entry && (
         <GetStarted
           start={entry}
-          {...(failed && opener.current === null ? { failed } : {})}
+          {...(signingUpFailed && opener.current === null ? { failed } : {})}
           onClose={() => {
             setEntry(null);
             (opener.current ?? main.current)?.focus();
           }}
         />
       )}
+      <AuthDrawer
+        mode="sign-in"
+        open={drawerOpen}
+        onOpenChange={setDrawerOpen}
+        {...(signInProblem ? { failed: signInProblem } : {})}
+        onCloseAutoFocus={(event) => {
+          event.preventDefault();
+          (opener.current ?? main.current)?.focus();
+        }}
+      />
     </>
   );
 }

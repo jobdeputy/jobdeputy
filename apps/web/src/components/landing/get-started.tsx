@@ -4,7 +4,6 @@ import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
-import { SignInFlow } from '@/components/landing/sign-in-flow.tsx';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
@@ -131,7 +130,7 @@ function keep(answers: GetStartedAnswers) {
  * the way to the secure sign-up page (Cognito managed login, as the drawer's).
  */
 /** Where the pages open: the first question, the sign-in page, or (back from an unfinished sign-up) the final step. */
-export type GetStartedEntry = 'questions' | 'sign-in' | 'final';
+export type GetStartedEntry = 'questions' | 'final';
 
 export function GetStarted({
   onClose,
@@ -145,7 +144,7 @@ export function GetStarted({
 }) {
   const text = copy.getStarted;
   // Step 0 is the sign-in page; 1 to STEPS the questions; STEPS + 1 the final step.
-  const [step, setStep] = useState(start === 'sign-in' ? 0 : start === 'final' ? STEPS + 1 : 1);
+  const [step, setStep] = useState(start === 'final' ? STEPS + 1 : 1);
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
   const [watching, setWatching] = useState(false);
@@ -208,7 +207,7 @@ export function GetStarted({
     keep(answers);
     setStep(step + 1);
   };
-  const asking = step >= 1 && step <= STEPS;
+  const asking = step <= STEPS;
 
   return (
     <div className="fixed inset-0 z-50 isolate overflow-x-clip overflow-y-auto overscroll-none bg-paper">
@@ -342,20 +341,11 @@ export function GetStarted({
                   </Group>
                 </Question>
               )}
-              {step === 0 && (
-                <SignInFlow
-                  titleRef={title}
-                  onNew={() => setStep(1)}
-                  {...(failed && start === 'sign-in' ? { failed } : {})}
-                />
-              )}
               {step === STEPS + 1 && (
                 <AccountStep
-                  mode="sign-up"
                   answers={answers}
                   titleRef={title}
                   onChange={update}
-                  onSwitch={() => setStep(0)}
                   {...(failed && start === 'final' ? { failed } : {})}
                 />
               )}
@@ -446,13 +436,13 @@ export function GetStarted({
                 key={step}
                 className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
               >
-                {step === 0 ? text.signIn.deputy : text.deputy[step - 1]}
+                {text.deputy[step - 1]}
                 <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
               </p>
             </div>
             <div ref={deputy} className="w-[min(100%,20rem)]">
               <Panda
-                pose={step === 0 ? 'search' : (POSES[step - 1] ?? 'setup')}
+                pose={POSES[step - 1] ?? 'setup'}
                 alive
                 className="w-full -scale-x-100"
                 // The pointer when there is one; else at the card (+x is the screen's left) while
@@ -463,7 +453,6 @@ export function GetStarted({
             {/* The final step: what the address is for, a recruiter's reply arriving. */}
             <div className="flex h-[6.5rem] w-[min(100%,21rem)] items-start justify-center">
               {step === STEPS + 1 && <Inbox items={text.account.inbox} />}
-              {step === 0 && <Inbox items={text.signIn.away} />}
             </div>
           </div>
         </div>
@@ -613,10 +602,7 @@ function Chip({
 }
 
 /** Still on this page this long after leaving began: the leaving was stopped (as the drawer's). */
-export const STILL_HERE_MS = 15_000;
-
-/** A typed address that looks like one: something@something.something, no spaces. */
-export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+const STILL_HERE_MS = 15_000;
 
 /**
  * The final step: the address recruiters reach, with Google or typed here, then the secure sign-up
@@ -624,29 +610,21 @@ export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * choices stay with the answers until the account exists.
  */
 function AccountStep({
-  mode,
   answers,
   titleRef,
   onChange,
-  onSwitch,
   failed,
 }: {
-  /** The final step (`sign-up`), or the sign-in page: no tick boxes there. */
-  mode: SignInMode;
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
   onChange: (change: Partial<GetStartedAnswers>) => void;
-  /** To the other page: from the final step to sign in, from sign in to the questions. */
-  onSwitch: () => void;
   failed?: AuthErrorKind;
 }) {
-  const signingUp = mode === 'sign-up';
-  const text = { ...copy.getStarted.account, ...(signingUp ? {} : copy.getStarted.signIn) };
+  const text = copy.getStarted.account;
   const auth = useAuth();
-  const [email, setEmail] = useState('');
-  const [pending, setPending] = useState<'google' | 'email' | null>(null);
+  const [pending, setPending] = useState<'google' | 'account' | 'sign-in' | null>(null);
   const [problem, setProblem] = useState<{
-    field: 'email' | 'terms' | 'auth';
+    field: 'terms' | 'auth';
     text: string;
   } | null>(failed ? { field: 'auth', text: copy.auth.errors[failed] } : null);
   const waiting = useDelayedPending(pending !== null);
@@ -661,14 +639,12 @@ function AccountStep({
     return () => window.removeEventListener('pageshow', shown);
   }, []);
 
-  const leave = async (how: 'google' | 'email') => {
+  // Google or Create my free account: the terms first, then managed login's sign-up (it asks
+  // for the email and password itself). Sign in: straight to managed login's sign-in.
+  const leave = async (how: 'google' | 'account' | 'sign-in') => {
     if (pending) return;
-    if (how === 'email' && !EMAIL.test(email.trim())) {
-      setProblem({ field: 'email', text: text.emailWrong });
-      document.getElementById('get-started-email')?.focus();
-      return;
-    }
-    if (signingUp && !agreed) {
+    const mode: SignInMode = how === 'sign-in' ? 'sign-in' : 'sign-up';
+    if (mode === 'sign-up' && !agreed) {
       setProblem({ field: 'terms', text: text.termsNeeded });
       document.getElementById('get-started-terms')?.focus();
       return;
@@ -677,7 +653,7 @@ function AccountStep({
     setPending(how);
     try {
       rememberSignInMode(mode);
-      await auth.signIn(mode, how === 'google' ? { google: true } : { email: email.trim() });
+      await auth.signIn(mode, how === 'google' ? { google: true } : {});
       setTimeout(() => setPending(null), STILL_HERE_MS);
     } catch (error) {
       setProblem({
@@ -756,40 +732,10 @@ function AccountStep({
           className="grid gap-3"
           onSubmit={(event) => {
             event.preventDefault();
-            leave('email');
+            leave('account');
           }}
         >
-          <label className="grid gap-1.5">
-            <span className="text-sm font-semibold text-ink">{text.emailLabel}</span>
-            <span className="relative grid">
-              <MailIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
-              <input
-                id="get-started-email"
-                type="email"
-                autoComplete="email"
-                inputMode="email"
-                value={email}
-                maxLength={254}
-                placeholder={text.emailHint}
-                aria-invalid={problem?.field === 'email' || undefined}
-                aria-describedby={
-                  problem?.field === 'email' ? 'get-started-email-error' : undefined
-                }
-                onChange={(event) => {
-                  setEmail(event.target.value);
-                  if (problem?.field === 'email') setProblem(null);
-                }}
-                className="min-h-12 rounded-2xl border border-line-strong bg-white ps-12 pe-4 text-base text-ink shadow-[inset_0_1px_2px_rgba(27,26,24,0.04)] placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-danger-ink [@media(max-height:780px)]:min-h-10"
-              />
-            </span>
-            {problem?.field === 'email' && (
-              <span id="get-started-email-error" className="text-sm font-semibold text-danger-ink">
-                {problem.text}
-              </span>
-            )}
-          </label>
-
-          {signingUp && (
+          {
             <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
               <Tick
                 id="get-started-terms"
@@ -836,14 +782,14 @@ function AccountStep({
                 {text.news}
               </Tick>
             </div>
-          )}
+          }
 
           <Button
             type="submit"
             size="lg"
-            pending={pending === 'email'}
+            pending={pending === 'account'}
             pendingLabel={text.pending}
-            disabled={pending !== null && pending !== 'email'}
+            disabled={pending !== null && pending !== 'account'}
           >
             {text.submit}
           </Button>
@@ -853,7 +799,7 @@ function AccountStep({
       <p
         className={cn(
           'flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-muted-foreground',
-          signingUp && '[@media(max-height:860px)]:max-sm:hidden [@media(max-height:700px)]:hidden',
+          '[@media(max-height:860px)]:max-sm:hidden [@media(max-height:700px)]:hidden',
         )}
       >
         <LockIcon className="size-3.5" />
@@ -864,7 +810,7 @@ function AccountStep({
         <button
           type="button"
           disabled={pending !== null}
-          onClick={onSwitch}
+          onClick={() => leave('sign-in')}
           className="font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
         >
           {text.signIn}
@@ -928,7 +874,7 @@ function Tick({
   );
 }
 
-export function MailIcon({ className }: { className?: string }) {
+function MailIcon({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
       <rect
@@ -950,7 +896,7 @@ export function MailIcon({ className }: { className?: string }) {
   );
 }
 
-export function LockIcon({ className }: { className?: string }) {
+function LockIcon({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
       <rect

@@ -650,14 +650,11 @@ export const en = {
     /** The page after the fifth question: what the deputy will look for, and the way to sign up. */
     account: {
       done: 'Final step',
-      title: 'Where can recruiters',
-      titleAccent: 'reach you?',
-      line: 'Recruiters reply to the email on your applications. Use the one you check.',
+      title: 'Your deputy is',
+      titleAccent: 'ready to start.',
+      line: 'Make your account with the email you check: recruiters reply there.',
       google: 'Continue with Google',
       or: 'or',
-      emailLabel: 'Email address',
-      emailHint: 'you@example.com',
-      emailWrong: 'Enter an email address like you@example.com.',
       termsBefore: 'I agree to the ',
       terms: 'Terms of Service',
       termsAnd: ' and ',
@@ -685,33 +682,6 @@ export const en = {
           from: 'You’re shortlisted',
           tag: 'Next round',
           text: '“You’re one of our final 3. Can you meet the team?”',
-        },
-      ],
-    },
-    /** #408: the sign-in page, in the same frame; what it says over the final step's words. */
-    signIn: {
-      title: 'Welcome',
-      titleAccent: 'back.',
-      line: 'Your matches, résumés and applications are right where you left them.',
-      submit: 'Sign in',
-      pending: 'Opening sign-in…',
-      secure: 'Secure sign-in. Forgot your password? You can reset it on the next page.',
-      haveAccount: 'New to JobDeputy?',
-      signIn: 'Get started free',
-      emailWrong: 'Check the email address, like you@example.com, or leave it empty.',
-      deputy: 'Welcome back! I kept looking while you were away.',
-      /** Under the panda, one after another: what may be waiting. */
-      away: [
-        {
-          from: 'While you were away',
-          tag: '5 new',
-          text: 'Five new roles that fit, at three companies.',
-        },
-        { from: 'Résumé ready', tag: '91% match', text: 'Tailored for a senior backend role.' },
-        {
-          from: 'A recruiter replied',
-          tag: 'New',
-          text: '“Are you free for a quick call this week?”',
         },
       ],
     },
