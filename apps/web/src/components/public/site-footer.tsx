@@ -4,12 +4,13 @@ import { BrandMark } from '@/components/brand-mark.tsx';
 import { backToTop } from '@/components/landing/site-header.tsx';
 import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { copy } from '@/copy/index.ts';
-import { followLink } from '@/lib/router.ts';
+import { followLink, usePath } from '@/lib/router.ts';
 
 /**
  * #304: the footer under every page, signed in or not, on ink: the header's brand and the support address on the left, the landing's
  * Product and Coming soon columns on the right (`sections`),
- * then the bottom bar: the copyright on the left, Privacy policy, Help and Contact in the middle,
+ * then the bottom bar: the copyright on the left, Privacy policy, Terms and Help in the middle (the
+ * page you are on marked, #408; the address above is how to write to us),
  * and the social logos on the right (stacked on the left on phones). From the landing page or the
  * app (`newTab`), Help and Privacy open in a new tab, so nothing there is lost; between public
  * pages they open here.
@@ -23,6 +24,7 @@ export function SiteFooter({
   sections?: boolean;
 } = {}) {
   const text = copy.footer;
+  const here = usePath().replace(/\/+$/, '');
   return (
     <footer className="bg-ink pt-12 pb-6 text-[0.8125rem] leading-snug text-on-ink-muted">
       <div className="mx-auto flex max-w-[1280px] flex-col items-start gap-10 px-[17px] sm:px-[clamp(21px,4vw,55px)] md:flex-row md:justify-between md:gap-12">
@@ -73,18 +75,27 @@ export function SiteFooter({
       <div className="mx-auto mt-10 grid max-w-[1280px] justify-items-start gap-3 border-t border-white/10 px-[17px] pt-5 text-xs sm:px-[clamp(21px,4vw,55px)] md:grid-cols-[1fr_auto_1fr] md:items-center">
         <span>{fill(text.copyright, { year: String(new Date().getFullYear()) })}</span>
         <nav aria-label={text.label} className="flex flex-wrap items-center gap-x-6">
-          <FooterLink href={PRIVACY_PATH} app={!newTab} newTab={newTab}>
-            {text.privacy}
-          </FooterLink>
-          <FooterLink href={TERMS_PATH} app={!newTab} newTab={newTab}>
-            {text.terms}
-          </FooterLink>
-          <FooterLink href={HELP_PATH} app={!newTab} newTab={newTab}>
-            {text.help}
-          </FooterLink>
-          <FooterLink href={`mailto:${copy.support.email}`} hint={text.contactHint}>
-            {text.contact}
-          </FooterLink>
+          {(
+            [
+              [PRIVACY_PATH, text.privacy],
+              [TERMS_PATH, text.terms],
+              [HELP_PATH, text.help],
+            ] as const
+          ).map(([href, name]) =>
+            href === here ? (
+              <span
+                key={href}
+                aria-current="page"
+                className="inline-flex min-h-11 items-center text-[0.8125rem] font-[620] whitespace-nowrap text-green"
+              >
+                {name}
+              </span>
+            ) : (
+              <FooterLink key={href} href={href} app={!newTab} newTab={newTab}>
+                {name}
+              </FooterLink>
+            ),
+          )}
         </nav>
         <ul
           aria-label={text.social.label}

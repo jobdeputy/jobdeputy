@@ -2560,7 +2560,6 @@ export const en = {
     help: 'Help',
     privacy: 'Privacy policy',
     terms: 'Terms',
-    contact: 'Contact',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
@@ -2569,8 +2568,6 @@ export const en = {
       linkedin: 'JobDeputy on LinkedIn',
       instagram: 'JobDeputy on Instagram',
     },
-    /** Read after Contact's name (a mailto: link). */
-    contactHint: '(email)',
     /** Read after Help's and Privacy's names from inside the app. */
     newTabHint: '(opens in a new tab)',
   },
