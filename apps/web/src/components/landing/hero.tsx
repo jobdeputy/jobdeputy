@@ -35,7 +35,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
     <section
       ref={section}
       aria-labelledby="hero-title"
-      className="relative isolate flex flex-col items-center justify-center gap-3 lg:justify-start overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
+      className="relative isolate flex flex-col items-center justify-center gap-3 overflow-clip bg-[linear-gradient(145deg,var(--color-paper),var(--color-paper-deep))] px-[21px] pt-6 pb-6 lg:pt-8 sm:px-[34px] lg:min-h-[600px] lg:gap-4"
     >
       {/* Night (the film's last chapter): the whole hero turns ink, over the colour fields. */}
       <div
@@ -117,7 +117,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
             night ? 'text-on-ink-muted' : 'text-muted-foreground',
           )}
         >
-          {landing.body}
+          <Highlighted text={landing.body} words={landing.bodyHighlight} />
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <AuthButton
@@ -142,6 +142,21 @@ export function Hero({ auth }: { auth: AuthControl }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** `text` with `words` set in a soft orange pill that pops up every 2.5 s (just the text, if they are not in it). */
+function Highlighted({ text, words }: { text: string; words: string }) {
+  const at = text.indexOf(words);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="inline-block rounded-full bg-orange-soft px-2 py-0.5 font-semibold whitespace-nowrap text-danger-ink motion-safe:animate-[hero-pop_2.5s_cubic-bezier(0.34,1.56,0.64,1)_0.8s_infinite_both]">
+        {words}
+      </span>
+      {text.slice(at + words.length)}
+    </>
   );
 }
 
