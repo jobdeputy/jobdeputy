@@ -107,9 +107,19 @@ export class CatalogJobRepository {
    */
   async saveJob(job: CatalogJob): Promise<'written' | 'stale'> {
     if (!Number.isInteger(job.rev) || job.rev < 1) throw new RangeError(`Bad rev: ${job.rev}`);
-    // A ttl only on a closed job: an open job must never expire.
+    if (job.jobId.startsWith('ats:') && !job.jobId.startsWith(`ats:${job.boardKey}:`)) {
+      throw new RangeError(`${job.jobId} is not a job of ${job.boardKey}`);
+    }
+    // A ttl only on a closed job (an open job must never expire), in epoch seconds, within 30
+    // days of the close (14 is the rule; milliseconds would keep it for ever).
     if ((job.ttl === undefined) !== (job.closedAt === undefined)) {
       throw new RangeError('A job has a ttl exactly when it is closed');
+    }
+    if (job.ttl !== undefined && job.closedAt !== undefined) {
+      const closed = Date.parse(job.closedAt) / 1000;
+      if (!Number.isInteger(job.ttl) || !(job.ttl > closed && job.ttl <= closed + 30 * 86_400)) {
+        throw new RangeError(`Bad ttl ${job.ttl} for a job closed at ${job.closedAt}`);
+      }
     }
     try {
       await this.client.send(
@@ -128,6 +138,7 @@ export class CatalogJobRepository {
     }
   }
 
+  /** A job as stored. DynamoDB deletes late: a caller treats one past its `ttl` as gone. */
   async getJob(boardKey: string, jobId: string): Promise<CatalogJob | undefined> {
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { boardKey, jobId }, ConsistentRead: true }),

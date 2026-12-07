@@ -61,6 +61,15 @@ describe('CatalogBoardRepository (#369)', () => {
     });
   });
 
+  it('writes only the board fields, whatever else the object holds', async () => {
+    const { send, client: c } = client();
+    const held = { ...BOARD, userId: 'u-1', email: 'x' };
+    await new CatalogBoardRepository(c, 'boards', () => NOW).addBoard(held, 500);
+    const item = send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item;
+    expect(item.userId).toBeUndefined();
+    expect(item.email).toBeUndefined();
+  });
+
   it('answers exists for a board already there, and full at the largest number of boards', async () => {
     const exists = new CatalogBoardRepository(
       client(() => {
@@ -94,6 +103,8 @@ describe('CatalogBoardRepository (#369)', () => {
       'acme',
       'Greenhouse:acme',
       'greenhouse:Acme',
+      'workday:acme.wd1.myworkdayjobs.com/Ëxternal',
+      'greenhouse:ac\u0000me',
       '',
     ]) {
       await expect(repo.addBoard({ ...BOARD, boardKey }, 500)).rejects.toThrow(RangeError);
@@ -203,7 +214,17 @@ describe('CatalogJobRepository (#369)', () => {
     // A ttl exactly when the job is closed: an open job never expires.
     await expect(repo.saveJob({ ...JOB, ttl: 1 })).rejects.toThrow(RangeError);
     await expect(repo.saveJob({ ...JOB, closedAt: NOW.toISOString() })).rejects.toThrow(RangeError);
+    const closed = { ...JOB, closedAt: NOW.toISOString() };
+    const at = NOW.getTime() / 1000;
+    for (const ttl of [at, at + 31 * 86_400, (at + 86_400) * 1000, at + 0.5]) {
+      await expect(repo.saveJob({ ...closed, ttl })).rejects.toThrow(RangeError);
+    }
+    // A job of another board is never written into this board's partition.
+    await expect(repo.saveJob({ ...JOB, jobId: 'ats:greenhouse:other:1' })).rejects.toThrow(
+      RangeError,
+    );
     expect(send).not.toHaveBeenCalled();
+    await expect(repo.saveJob({ ...closed, ttl: at + 14 * 86_400 })).resolves.toBe('written');
   });
 
   it('reads a job back with its sets as sorted arrays', async () => {

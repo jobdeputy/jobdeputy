@@ -93,8 +93,20 @@ describe('the catalog tables (#369)', () => {
           JSON.stringify(st.Action).includes('dynamodb:') &&
           [st.Resource].flat().some((r) => r === '*'),
       );
+    // Or every action, or a statement by exclusion (NotAction, NotResource).
+    const broad = (doc: string) =>
+      (JSON.parse(doc).Statement as Record<string, unknown>[]).some(
+        (st) =>
+          'NotAction' in st || 'NotResource' in st || [st.Action].flat().some((a) => a === '*'),
+      );
+    // A table ARN built with Fn::Join: its parts read as one string.
+    const joined = (text: string) => text.replaceAll('","', '');
     const touching = documents.filter(
-      (d) => reachesCatalog(d.text) || wildTable.test(d.text) || dynamoOnAll(d.text),
+      (d) =>
+        reachesCatalog(d.text) ||
+        wildTable.test(joined(d.text)) ||
+        dynamoOnAll(d.text) ||
+        broad(d.text),
     );
     for (const d of touching) {
       for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);

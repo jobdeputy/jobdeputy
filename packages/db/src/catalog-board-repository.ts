@@ -74,7 +74,8 @@ export const BOARD_COUNT_KEY = 'META#boards';
  * A board's key, as `boardKey()` in `@jobdeputy/catalog` makes it: lowercase, so one employer
  * never gets two boards, and never with `#`, which marks the table's other item kinds.
  */
-const BOARD_KEY = /^[a-z0-9]+:[^#\sA-Z]{1,500}$/;
+const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}]{1,500}$/u;
+const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
 
 export class CatalogBoardRepository {
   constructor(
@@ -92,12 +93,19 @@ export class CatalogBoardRepository {
    * many boards adds them one at a time.
    */
   async addBoard(input: NewBoard, maxBoards: number): Promise<'added' | 'exists' | 'full'> {
-    if (!BOARD_KEY.test(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
+    if (!isBoardKey(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
     const now = this.now().toISOString();
+    // Field by field, never a spread: nothing else a caller holds (a user ID) reaches this table.
     const board: CatalogBoard = {
-      ...input,
+      boardKey: input.boardKey,
+      adapter: input.adapter,
+      ref: input.ref,
+      lane: input.lane,
+      discoveredBy: input.discoveredBy,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.homeCountry !== undefined ? { homeCountry: input.homeCountry } : {}),
       status: 'new',
       tier: 'daily',
       visit: { state: 'idle', seq: 0 },
@@ -142,7 +150,7 @@ export class CatalogBoardRepository {
 
   /** A board, or none. Never one of the table's other item kinds. */
   async getBoard(boardKey: string): Promise<CatalogBoard | undefined> {
-    if (!BOARD_KEY.test(boardKey)) return undefined;
+    if (!isBoardKey(boardKey)) return undefined;
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: { boardKey }, ConsistentRead: true }),
     );
