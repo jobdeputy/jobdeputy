@@ -67,16 +67,16 @@ while read -r var id; do
 done <<< "$accounts"
 
 if [ "$stage" = prod ]; then
-  # #169 (decision 0030): every prod release waits for the maintainer (whoever runs this) to
-  # approve it, after Release prod's soak in dev. The build job synthesizes prod once beside dev,
-  # outside the prod environment, so prod's account and alert list are also repository-level
-  # (an account ID is not a secret; the alert list is kept as one).
-  reviewer=$(gh api user --jq .id)
-  gh api -X PUT "repos/$repo/environments/prod" --silent --input - <<JSON
+  # #169 (decision 0030), #405: a prod release deploys on its own once Release prod's soak and
+  # dev's alarm gate pass: no required reviewer (an empty list also removes an earlier one).
+  # The build job synthesizes prod once beside dev, outside the prod environment, so prod's
+  # account and alert list are also repository-level (an account ID is not a secret; the alert
+  # list is kept as one).
+  gh api -X PUT "repos/$repo/environments/prod" --silent --input - <<'JSON'
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true},
- "reviewers": [{"type": "User", "id": $reviewer}], "prevent_self_review": false}
+ "reviewers": []}
 JSON
-  echo "  prod: approval by GitHub user $reviewer"
+  echo "  prod: releases deploy after the soak and dev's alarm gate, with no approval"
   gh variable set JD_ACCOUNT_PROD_IAD -R "$repo" --body "$iad_account"
   echo "  repository variable: JD_ACCOUNT_PROD_IAD"
   printf '%s' "$ALERT_EMAILS" | gh secret set JD_ALERT_EMAIL_PROD -R "$repo"

@@ -1,8 +1,8 @@
-# Release: one build, dev, soak, approval, prod (#169)
+# Release: one build, dev, soak, prod (#169)
 
 Decision [0030](../decisions/0030-release-path-dev-soak-prod.md). What runs from a merge to `main` until prod runs the same build, and how it is rolled back. Recovering by hand: [runbooks/release.md](../runbooks/release.md).
 
-**See it live:** the [Release pipeline page](https://jobdeputy.github.io/jobdeputy/) (GitHub Pages, `tools/pipeline-site`) shows the newest change moving through the stages as it happens, with countdowns, an "Approve in GitHub" button while a release waits, and the last executions. The pinned [Release pipeline](https://github.com/jobdeputy/jobdeputy/issues?q=is%3Aissue+is%3Aopen+label%3Apipeline) issue draws the newest change as a pipeline diagram (Source, Build, Test with Dev and Soak, Approval, Prod, each stage's steps coloured by state), what runs on dev and prod now, and each recent commit's stages in a table. `.github/workflows/pipeline-view.yml` rewrites it after every run of these workflows (`tests/smoke/src/pipeline-view.ts`).
+**See it live:** the [Release pipeline page](https://jobdeputy.github.io/jobdeputy/) (GitHub Pages, `tools/pipeline-site`) shows the newest change moving through the stages as it happens, with countdowns, an "Approve in GitHub" button if a release ever waits for a reviewer (none since #405), and the last executions. The pinned [Release pipeline](https://github.com/jobdeputy/jobdeputy/issues?q=is%3Aissue+is%3Aopen+label%3Apipeline) issue draws the newest change as a pipeline diagram (Source, Build, Test with Dev and Soak, Approval, Prod, each stage's steps coloured by state), what runs on dev and prod now, and each recent commit's stages in a table. `.github/workflows/pipeline-view.yml` rewrites it after every run of these workflows (`tests/smoke/src/pipeline-view.ts`).
 
 ```mermaid
 sequenceDiagram
@@ -28,8 +28,7 @@ sequenceDiagram
     Soak->>Soak: wait JD_SOAK_MINUTES (60; 0 until prod is set up)
     Soak->>Soak: a rollback on dev since? stop
     Soak->>Soak: none of dev's alarms in ALARM (release gate)
-    Soak->>Maint: prod environment: approve?
-    Maint-->>Prod: approved (newest waiting build only)
+    Soak->>Prod: gate passed: deploy (no approval since #405; newest waiting build only)
     Art-->>Prod: assembly-prod (from the same Deploy dev run)
     Prod->>Prod: cdk deploy --app (prod-iad and web stacks only)
     Prod->>Prod: smoke, monitor, 60 min of prod's alarms (two 30-min halves, role assumed again)
@@ -55,4 +54,4 @@ sequenceDiagram
 ## Concurrency
 
 - **`deploy-dev`:** Deploy dev, Nightly, and a dev rollback. The soak isn't in it: it only reads dev's alarms.
-- **`deploy-prod`:** Release prod's prod job and a prod rollback. GitHub keeps one waiting run per group, so a newer release replaces an older one still waiting for approval.
+- **`deploy-prod`:** Release prod's prod job and a prod rollback. GitHub keeps one waiting run per group, so a newer release replaces an older one still waiting for its turn.

@@ -10,7 +10,7 @@ on:
     workflows: [Deploy dev, Release prod, Rollback]
     types: [requested, in_progress, completed]
     branches: [main]
-  # A release waiting for approval starts no new event: look every 30 minutes too (free on a public
+  # A soak or a waiting release starts no new event: look every 30 minutes too (free on a public
   # repository).
   schedule:
     - cron: '7,37 * * * *'

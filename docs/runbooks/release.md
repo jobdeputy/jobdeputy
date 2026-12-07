@@ -2,13 +2,14 @@
 
 How a build reaches prod is in [flows/release.md](../flows/release.md) (decision [0030](../decisions/0030-release-path-dev-soak-prod.md)). This page is what to do when a step stops.
 
-## Approving a release
+## Releases need no approval (#405)
 
-1. Actions → **Release prod** → the run waiting at *Deploy prod-iad* → **Review deployments**.
-2. Before approving, check the soak job passed (dev's alarms were quiet) and nothing urgent is open on dev.
-3. Approve. The job deploys, checks, and watches prod for 60 minutes. Keep an eye on it the first time.
+Since 2026-12-06 a release deploys prod on its own once the soak passed and dev's alarms are quiet: the prod environment has no required reviewer. The job deploys, checks, and watches prod for 60 minutes, and rolls back by itself on a failure.
 
-Only the newest release waits; an older one is cancelled when a newer one queues. That is expected.
+- **Hold releases for a while:** add yourself back as a required reviewer (Settings → Environments → **prod** → *Required reviewers*). Releases then wait at *Deploy prod-iad* → **Review deployments**. Remove it again to go back to automatic. Re-running `06-stage-ci.sh prod` also removes it.
+- **Stop one release now:** cancel its Release prod run before the soak ends.
+
+Only the newest release waits for its turn; an older one is cancelled when a newer one queues. That is expected.
 
 ## Release prod failed
 
@@ -18,7 +19,7 @@ Only the newest release waits; an older one is cancelled when a newer one queues
 | *No rollback on dev since this build*: "Release stopped" (a notice, not a failure) | A Rollback ran on dev during the soak | Nothing: the next merge's release follows |
 | *Dev's alarms (release gate)* | A dev alarm is in ALARM after the soak | Follow [alarms.md](alarms.md) for that alarm, fix forward on `main`; that merge's release starts again |
 | *Deploy prod* (the CloudFormation deploy) | CloudFormation has already rolled the stack back | Read the stack's events; fix on `main` |
-| *Checks after the deploy* or *Prod's alarms* + "rolled back to run N's build" | Prod failed a check or an alarm and is back on run N's build | Read the first `FAIL`; fix on `main`. Prod stays on N's build until the next approved release |
+| *Checks after the deploy* or *Prod's alarms* + "rolled back to run N's build" | Prod failed a check or an alarm and is back on run N's build | Read the first `FAIL`; fix on `main`. Prod stays on N's build until the next release |
 | A `WARN` "already in ALARM before this deploy started" | An alarm was firing before this release; the release didn't fail for it | Follow [alarms.md](alarms.md) for that alarm |
 | "redeploying run N's build failed too" | Prod is on neither build cleanly | Read the rollback step's CloudFormation events; run **Rollback** by hand once the cause is clear |
 | "no earlier good build to roll back to" | The first prod release failed its checks, or every good build is older than 90 days | Prod still runs the new build: fix forward, or run **Rollback** with a run ID you trust |
@@ -28,7 +29,7 @@ Only the newest release waits; an older one is cancelled when a newer one queues
 
 Actions → **Rollback** → *Run workflow*:
 
-- **stage:** `prod` (or `dev`). A prod rollback waits for the prod approval too.
+- **stage:** `prod` (or `dev`). It starts at once: no approval.
 - **run:** the run whose build to go back to. List the candidates, newest first, with `GH_TOKEN=$(gh auth token) scripts/last-good-release.sh prod --list` (run ID, when, commit). The first line is usually the build running now; pick the one before the change you're undoing.
 
 It refuses a run that holds no good build of this repository. Then it deploys that build with no new synth, runs the smoke and monitor checks and one look at the alarms, and keeps it as the newest good build.
@@ -39,7 +40,7 @@ It refuses a run that holds no good build of this repository. Then it deploys th
 
 1. **Dev's alarm and monitor reads:** `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` redeploys dev's CI/CD stack (`cloudwatch:DescribeAlarms` on the account's alarms, read only; #305: `ssm:GetParameter` on its monitor's password). Then remove `skip-on-access-denied: '1'` from Deploy dev and Rollback, and the dev skip from Release prod's gate.
 2. **Prod (#305):** the whole order is in [prod-launch.md](prod-launch.md). Its `06-stage-ci.sh prod` sets:
-   - the prod environment's approval (you);
+   - the prod environment: deploys from `main` only, no required reviewer (#405);
    - `JD_ACCOUNT_PROD_IAD`, which switches prod's synth and release on;
    - `JD_ALERT_EMAIL_PROD`.
 

@@ -8,7 +8,7 @@ Before you start:
 
 - [ ] The PR for #305 is merged, and the last **Deploy dev** on `main` passed.
 - [ ] Logged in: `aws sso login --profile jobdeputy-mgmt`, and `gh auth status` as a repository admin.
-- [ ] Dev's deploy role has its #169 and #305 reads: `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` re-run after this PR merged ([release.md](release.md), one-time step 1). Without it, once prod is switched on, Release prod stops at the dev alarm gate (AccessDenied) after the soak, and nothing reaches you to approve.
+- [ ] Dev's deploy role has its #169 and #305 reads: `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` re-run after this PR merged ([release.md](release.md), one-time step 1). Without it, once prod is switched on, Release prod stops at the dev alarm gate (AccessDenied) after the soak, and nothing reaches prod.
 - [ ] A new email address for the prod account's root user. It must be one no AWS account uses yet; a plus address works (`you+jobdeputy-prod@…`). No one signs in with it: root access is centrally managed.
 
 ## 1. Create the account (management account)
@@ -100,7 +100,7 @@ dig +short NS jobdeputy.com @a.gtld-servers.net # the new name servers: the swit
 dig +short NS jobdeputy.com @8.8.8.8            # and resolvers follow (minutes to 2 days)
 ```
 
-Mail keeps working throughout: both zones hold the same records. **Run the bridge before the release that serves jobdeputy.com.** A resolver that still holds the old name servers (up to 2 days) asks the old zone, which otherwise has no record for the site. The first such release, on 2026-12-05, failed its checks from GitHub's runners for exactly that reason and rolled back to app.jobdeputy.com. Check it once: send to support@ and see it arrive. **Approve the release that serves jobdeputy.com only after both `dig`s show the new name servers.** Its certificate checks names in the new zone. Two days later, delete the old zone in the management account (Route 53 → `jobdeputy.com`: delete its records except NS and SOA, then the zone).
+Mail keeps working throughout: both zones hold the same records. **Run the bridge before the release that serves jobdeputy.com.** A resolver that still holds the old name servers (up to 2 days) asks the old zone, which otherwise has no record for the site. The first such release, on 2026-12-05, failed its checks from GitHub's runners for exactly that reason and rolled back to app.jobdeputy.com. Check it once: send to support@ and see it arrive. **Merge the change that serves jobdeputy.com only after both `dig`s show the new name servers** (releases deploy without approval since #405). Its certificate checks names in the new zone. Two days later, delete the old zone in the management account (Route 53 → `jobdeputy.com`: delete its records except NS and SOA, then the zone).
 
 ## 7. Connect prod to GitHub Actions (prod account and GitHub)
 
@@ -111,7 +111,7 @@ ALERT_EMAILS=you@example.com infra/bootstrap/06-stage-ci.sh prod
 This step:
 
 - Deploys `jobdeputy-cicd-prod-iad`, prod's deploy role. It may deploy prod's stacks, read its outputs and alarms, read the monitor's password and sign in as the monitor ([0029](../decisions/0029-monitor-account-after-each-deploy.md)). Unlike dev's, it can't create, reset or delete users, or send to the queues: prod runs no integration tests.
-- Creates the GitHub environment **prod**: deploys from `main` only, and **you approve every release**.
+- Creates the GitHub environment **prod**: deploys from `main` only, with no required reviewer (#405: a release deploys once the soak and dev's alarm gate pass).
 - Sets the repository variable `JD_ACCOUNT_PROD_IAD` and the secret `JD_ALERT_EMAIL_PROD`. **This switches prod on:** from the next Deploy dev, the build makes prod's assembly too, and Release prod runs after the soak.
 
 Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0` skips the 1-hour soak. Delete it afterwards.
@@ -119,8 +119,8 @@ Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0`
 ## 8. The first deploy (GitHub)
 
 1. Actions → **Deploy dev** → **Run workflow** on `main`, or merge anything. It builds dev's and prod's assemblies once, then deploys and checks dev.
-2. When it passes, **Release prod** starts: the soak, then the dev alarm gate, then **Deploy prod-iad** waits for you.
-3. Approve it: the run → **Review deployments** → **prod** → **Approve and deploy**. It deploys `jobdeputy-prod-iad`, its keys stack and the web stacks (never `bom` or `lhr`). Then it runs:
+2. When it passes, **Release prod** starts: the soak, then the dev alarm gate, then **Deploy prod-iad**.
+3. It deploys (no approval since #405; before that: the run → **Review deployments** → **prod** → **Approve and deploy**). It deploys `jobdeputy-prod-iad`, its keys stack and the web stacks (never `bom` or `lhr`). Then it runs:
    - the smoke checks (#250);
    - the monitor sign-in (0029);
    - 60 minutes of watching prod's alarms.
@@ -140,7 +140,7 @@ gh variable delete JD_PROD_SIGN_IN_DOMAIN -R jobdeputy/jobdeputy
 gh variable delete JD_SOAK_MINUTES -R jobdeputy/jobdeputy   # if you set it in step 7
 ```
 
-Then run **Deploy dev** again and approve its release. Prod's sign-in page moves to `auth.jobdeputy.com`, shared by the web app and the extension.
+Then run **Deploy dev** again; its release follows on its own. Prod's sign-in page moves to `auth.jobdeputy.com`, shared by the web app and the extension.
 
 Check it yourself: put your address on the invite list first (step 10: prod refuses every sign-up until then), then open jobdeputy.com, sign up with that address, and sign in. That is one Cognito monthly user, inside the free tier.
 

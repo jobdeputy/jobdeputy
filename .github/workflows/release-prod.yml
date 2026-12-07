@@ -10,10 +10,10 @@ run-name: "Release prod: ${{ github.event.workflow_run.display_title }} (${{ git
 #      A release train (2026-12-05): one soak at a time. A newer build's release waits for the
 #      soak in progress instead of cancelling it, and of the builds waiting only the newest soaks
 #      next (it contains the others). So a busy day still ships every hour or so.
-#   2. Prod: waits for the maintainer's approval (the prod environment's required reviewer), then
-#      deploys prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
+#   2. Prod: deploys (no approval since #405: the prod environment has no required reviewer)
+#      prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
 #      prod's alarms for 60 minutes. A failed check after the deploy redeploys the last good build.
-# Its own workflow, not a job in Deploy dev: a release waiting days for approval must never hold
+# Its own workflow, not a job in Deploy dev: a release soaking or waiting for prod must never hold
 # dev's concurrency group (the next merge, Nightly and the load test's check wait on it).
 
 on:
@@ -105,12 +105,13 @@ jobs:
     needs: soak
     if: needs.soak.outputs.prod == 'true'
     runs-on: ubuntu-24.04
-    # Required reviewer: the maintainer approves each release (06-stage-ci.sh prod sets it).
+    # Deploys from main only. No required reviewer since #405 (06-stage-ci.sh prod sets none):
+    # the soak and dev's alarm gate are the approval.
     environment: prod
     # Deploy (~20 min), checks, a 60-minute watch, and room for a rollback and its checks.
     timeout-minutes: 200
     # One prod deploy at a time. GitHub keeps one waiting run per group and cancels the older one,
-    # so the newest approved build is the one that ships.
+    # so the newest build is the one that ships.
     concurrency:
       group: deploy-prod
       cancel-in-progress: false

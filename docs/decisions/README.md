@@ -33,7 +33,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0027](0027-agent-grants-in-a-table-of-their-own.md) | Agent grants in a table of their own; their counters in `usage` | Accepted |
 | [0028](0028-auto-apply-for-one-trusted-agent.md) | Auto-apply: a trusted agent may submit without a per-application yes, once the person turns it on | Accepted |
 | [0029](0029-monitor-account-after-each-deploy.md) | A monitor account, made by each shared stack, signs in through its own admin client and reads its own data after each deploy | Accepted |
-| [0030](0030-release-path-dev-soak-prod.md) | Release path: one build deployed to dev, a 2-hour soak and dev's alarms, the maintainer's approval, prod with 60 minutes of watching, and rollback to the last good build | Accepted |
+| [0030](0030-release-path-dev-soak-prod.md) | Release path: one build deployed to dev, a soak and dev's alarms, then prod (no approval since #405) with 60 minutes of watching, and rollback to the last good build | Accepted |
 | [0031](0031-email-through-ses-in-the-management-account.md) | alert@ and `support@jobdeputy.com`: SES in the management account receives them and forwards them to the maintainer's inboxes; replies as support@ through SES SMTP | Accepted |
 | [0032](0032-jobdeputy-com-is-prods-zone.md) | Prod serves jobdeputy.com (app.jobdeputy.com and www redirect to it); the jobdeputy.com zone moves into prod's account (`10-move-apex-zone.sh`) | Accepted |
 | [0033](0033-api-at-its-own-domain.md) | The API answers at `api.<site>` (`api.jobdeputy.com` in prod); the MCP server's URL, and so the directory listings, are under it | Accepted |

@@ -24,7 +24,7 @@ import {
 /**
  * A state, plus "queued" (a job or run waiting for its turn: concurrency or a free runner, never
  * a person) and "rolled" (prod was rolled back to the last good build). "waiting" means only one
- * thing: a release waiting for the maintainer's approval on the prod environment.
+ * thing: a release waiting for a reviewer's approval on the prod environment (none since #405).
  */
 export type Look =
   | 'ok'
@@ -257,20 +257,25 @@ export function execution(
     .reverse()
     .find((a) => a.user?.login && a.environments.some((e) => e.name === 'prod'));
   const reviewer = review?.user?.login;
+  // #405: prod has no required reviewer, so a release that went through with its reviews read and
+  // none for prod was approved automatically (by the soak and dev's alarm gate).
+  const automatic = approvalLook === 'ok' && prod?.approvals !== undefined && !review;
   const approvalAction: Action = {
     id: 'approve',
-    name: 'Maintainer approves',
+    name: 'Approval',
     look: approvalLook,
     ...(prod ? { url: prod.html_url } : {}),
     ...(!prodSetUp
       ? { note: 'prod not set up yet' }
       : approvalLook === 'ok' && reviewer && review?.state === 'approved'
         ? { note: `approved by @${reviewer}` }
-        : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
-          ? { note: `rejected by @${reviewer}` }
-          : approvalLook === 'fail'
-            ? { note: 'rejected or cancelled' }
-            : {}),
+        : automatic
+          ? { note: 'automatic' }
+          : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
+            ? { note: `rejected by @${reviewer}` }
+            : approvalLook === 'fail'
+              ? { note: 'rejected or cancelled' }
+              : {}),
   };
   if (reviewer && approvalAction.note?.includes(`@${reviewer}`)) {
     approvalAction.by = {

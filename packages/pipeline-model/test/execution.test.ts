@@ -233,6 +233,36 @@ describe('execution', () => {
     ).toBeUndefined();
   });
 
+  it('says a release with no review was approved automatically (#405)', () => {
+    const auto = (approvals: Run['approvals']) =>
+      run({
+        id: 13,
+        head_sha: B,
+        display_title: `Release prod: x (${A})`,
+        status: 'completed',
+        conclusion: 'success',
+        jobs: [
+          job(NAMES.soak, 'completed', 'success'),
+          job(NAMES.prodJob, 'completed', 'success', [
+            step(NAMES.prodDeploy[0], 3, 'success', 140, 142),
+          ]),
+        ],
+        ...(approvals ? { approvals } : {}),
+      });
+    const stage = (r: Run) =>
+      byId(execution(commit, devOk, r, { prodSetUp: true }).stages, 'approval');
+    // Reviews read, none for prod: automatic, with no one named.
+    const read = stage(
+      auto([{ state: 'approved', user: { login: 'someone' }, environments: [{ name: 'dev' }] }]),
+    );
+    expect(read).toMatchObject({ look: 'ok', note: 'automatic' });
+    expect(read.actions[0]).toMatchObject({ name: 'Approval', note: 'automatic' });
+    expect(read.actions[0]?.by).toBeUndefined();
+    expect(stage(auto([])).note).toBe('automatic');
+    // Before the reviews are read, nothing is guessed.
+    expect(stage(auto(undefined)).note).toBeUndefined();
+  });
+
   it('waits for the approval, and the prod stage stays not started', () => {
     const waiting = run({
       id: 12,
