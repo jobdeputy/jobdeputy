@@ -584,7 +584,8 @@ export const en = {
    */
   getStarted: {
     /** #408: a screen's answers didn't save (Continue tries again). */
-    saveFailed: 'That didn’t save. Check your connection, then press Continue again.',
+    saveFailed: 'Your last answers didn’t save. Check your connection.',
+    tryAgain: 'Try again',
     step: 'Step {n} of {total}',
     back: 'Back',
     skip: 'Skip',

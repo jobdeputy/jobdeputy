@@ -91,7 +91,7 @@ describe('the signed-in app', () => {
     });
   });
 
-  it('says when a screen’s answers didn’t save, and saves them on Continue again (#408)', async () => {
+  it('moves on at once, says when the last answers didn’t save, and saves them on Try again (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
     await toStepYou(api);
     fill('Alex', 'Morgan');
@@ -105,11 +105,12 @@ describe('the signed-in app', () => {
         method === 'PUT' ? Promise.reject(new ApiError('offline')) : request(method, path, body),
       );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText(/That didn’t save\. Check your connection/)).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Where are you in your search?' }));
-    failing.mockRestore();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    // The next screen opens without waiting for the save; its failure is said there.
     await screen.findByRole('heading', { level: 1, name: /job titles/ });
+    expect(await screen.findByText(/Your last answers didn’t save/)).toBeTruthy();
+    failing.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull());
     expect(await api.request('GET', '/me/profile')).toMatchObject({ searchStatus: 'student' });
   });
 

@@ -226,24 +226,42 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     setIndex((current) => Math.min(current + 1, FLOW.length - 1));
   };
   // Each screen's answers are saved when the person presses Continue (Skip saves nothing): to the
-  // profile, the search preferences job matching reads, or the applicant answers.
+  // profile, the search preferences job matching reads, or the applicant answers. Continue moves
+  // on at once and the save runs behind, one after another in order (each reads the saved item
+  // fresh); a save that fails is said on the screen then showing, with Try again. The last screen
+  // waits for them all before the app opens.
   const save = useSaveAnswers();
-  const [saving, setSaving] = useState(false);
-  const [saveFailed, setSaveFailed] = useState(false);
-  const saveThen = async (step: FlowStep, after: () => void) => {
-    setSaving(true);
-    setSaveFailed(false);
-    try {
-      await save(step, answers, country);
-      after();
-    } catch {
-      setSaveFailed(true);
-    } finally {
-      setSaving(false);
-    }
+  const queue = useRef<Promise<void>>(Promise.resolve());
+  const [failed, setFailed] = useState<{ step: FlowStep; answers: GetStartedAnswers } | null>(null);
+  const failedNow = useRef(false);
+  const saveBehind = (step: FlowStep, snapshot: GetStartedAnswers) => {
+    queue.current = queue.current.then(() =>
+      save(step, snapshot, country).then(
+        () => undefined,
+        () => {
+          failedNow.current = true;
+          setFailed({ step, answers: snapshot });
+        },
+      ),
+    );
   };
-  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared on each new screen.
-  useEffect(() => setSaveFailed(false), [index]);
+  const retry = () => {
+    if (!failed) return;
+    failedNow.current = false;
+    setFailed(null);
+    saveBehind(failed.step, failed.answers);
+  };
+  const [saving, setSaving] = useState(false);
+  const finish = async () => {
+    setSaving(true);
+    saveBehind('terms', answers);
+    await queue.current;
+    setSaving(false);
+    if (failedNow.current) return;
+    forgetAnswers();
+    onDone();
+  };
+  const saveFailed = failed !== null;
   const back = () => setIndex((current) => Math.max(current - 1, 0));
   const country = ACCOUNT_COUNTRY;
   const said = (line: string) => fill(line, { name: firstName });
@@ -256,13 +274,14 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const pose: PandaPose = step === 'resume' && mood === 'working' ? 'pending' : POSES[step];
   const footer = (
     <>
-      <SaveFailed shown={saveFailed} />
       <Footer
         onBack={index > 0 ? back : undefined}
         onSkip={next}
-        onNext={() => void saveThen(step, next)}
+        onNext={() => {
+          saveBehind(step, answers);
+          next();
+        }}
         nextLabel={text.next}
-        pending={saving}
       />
     </>
   );
@@ -270,7 +289,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   return (
     <section
       aria-labelledby="get-started-title"
-      className="grid gap-3 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-center lg:gap-16"
+      className="grid gap-3 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-start lg:gap-16"
     >
       {/* On phones and tablets the deputy sits small beside his words, above the card. */}
       <div
@@ -305,6 +324,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           key={step}
           className="grid gap-4 px-5 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7"
         >
+          {/* A save behind an earlier Continue that failed: said on whichever screen is showing. */}
+          <SaveFailed shown={saveFailed} onRetry={retry} />
           {step === 'name' && <NameStep titleRef={title} profile={profile} onSaved={next} />}
           {step === 'status' && (
             <>
@@ -396,8 +417,10 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               onPay={(minPay) => update({ minPay })}
               onBack={back}
               onSkip={next}
-              onSaved={() => void saveThen('place', next)}
-              saveFailed={saveFailed}
+              onSaved={() => {
+                saveBehind('place', answers);
+                next();
+              }}
             />
           )}
           {step === 'right' && (
@@ -433,13 +456,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               onChange={update}
               onBack={back}
               saving={saving}
-              saveFailed={saveFailed}
-              onDone={() =>
-                void saveThen('terms', () => {
-                  forgetAnswers();
-                  onDone();
-                })
-              }
+              onDone={() => void finish()}
             />
           )}
         </div>
@@ -457,7 +474,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
             <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
           </p>
         </div>
-        <div ref={deputy} className="w-[min(100%,20rem)]">
+        {/* Smaller on short screens, so the page never scrolls (a laptop window). */}
+        <div ref={deputy} className="w-[min(100%,20rem,calc(100dvh-26rem))]">
           <Panda
             pose={pose}
             alive
@@ -468,9 +486,11 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           />
         </div>
         {/* The terms: what a reachable inbox brings, a recruiter's reply arriving. */}
-        <div className="flex h-[6.5rem] w-[min(100%,21rem)] items-start justify-center">
-          {step === 'terms' && <Inbox items={text.account.inbox} />}
-        </div>
+        {step === 'terms' && (
+          <div className="flex w-[min(100%,21rem)] items-start justify-center">
+            <Inbox items={text.account.inbox} />
+          </div>
+        )}
       </div>
     </section>
   );
@@ -496,7 +516,7 @@ function Heading({
       >
         {title}
       </h1>
-      <p className="text-sm text-muted-foreground sm:text-base lg:text-lg">{line}</p>
+      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg">{line}</p>
     </div>
   );
 }
@@ -597,7 +617,6 @@ function PlaceStep({
   onBack,
   onSkip,
   onSaved,
-  saveFailed,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
   profile: Profile;
@@ -608,7 +627,6 @@ function PlaceStep({
   onSkip: () => void;
   /** The city is saved: now the pay (to the search preferences). */
   onSaved: () => void;
-  saveFailed: boolean;
 }) {
   const text = copy.getStarted.place;
   const { bind, pending, form, messages } = useProfileForm({
@@ -638,7 +656,6 @@ function PlaceStep({
           <PayOptions country={country} chosen={minPay} onChoose={onPay} />
         </Group>
         {messages}
-        <SaveFailed shown={saveFailed} />
         <Footer
           submit
           pending={pending}
@@ -803,7 +820,6 @@ function AccountStep({
   onBack,
   onDone,
   saving,
-  saveFailed,
 }: {
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
@@ -811,7 +827,6 @@ function AccountStep({
   onBack: () => void;
   onDone: () => void;
   saving: boolean;
-  saveFailed: boolean;
 }) {
   const text = copy.getStarted.account;
   const [termsMissing, setTermsMissing] = useState(false);
@@ -897,7 +912,6 @@ function AccountStep({
           </Tick>
         </div>
 
-        <SaveFailed shown={saveFailed} />
         <Footer submit onBack={onBack} nextLabel={text.submit} pending={saving} />
       </form>
     </>
@@ -1175,10 +1189,21 @@ function CityPicker({
 }
 
 /** #408: a save that failed, said where the buttons are; Continue tries again. */
-function SaveFailed({ shown }: { shown: boolean }) {
+function SaveFailed({ shown, onRetry }: { shown: boolean; onRetry: () => void }) {
   return (
     <p role="alert" className={cn('text-sm font-semibold text-danger-ink', !shown && 'sr-only')}>
-      {shown ? copy.getStarted.saveFailed : ''}
+      {shown && (
+        <>
+          {copy.getStarted.saveFailed}{' '}
+          <button
+            type="button"
+            onClick={onRetry}
+            className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+          >
+            {copy.getStarted.tryAgain}
+          </button>
+        </>
+      )}
     </p>
   );
 }
