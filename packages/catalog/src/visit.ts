@@ -261,15 +261,29 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
 }
 
 /**
+ * The role a `dupKey` names: its title and city, without the employer. Within one board that is
+ * what two postings of a job share, even when the board was given its name in between (which
+ * changes the employer part of every later key).
+ */
+const roleOf = (key: string) => key.slice(key.indexOf('|') + 1);
+
+/** The longest chain of reposts that is followed (each link is at least a visit apart). */
+const MAX_CHAIN = 32;
+
+/**
  * The job a posting reposts (0018; the window is how long a closed job is kept, decided in
- * #372): a job of the same board, closed within 14 days, with the same `dupKey` and the same
- * description, that the posting appeared in place of: the job was seen first, and the posting no
- * more than three days before the job closed. Without both description hashes nothing is called
- * a repost. The oldest match wins, so a chain of reposts keeps pointing at the first.
+ * #372): a job of the same board, closed within 14 days, with the same title and city and the
+ * same description, that the posting appeared in place of: the job was seen first, and the
+ * posting no more than three days before the job closed. Without both description hashes
+ * nothing is called a repost. Of several, the one whose first-seen date is oldest.
  *
  * The rule looks only at the two jobs, so it gives the same answer whenever it is asked: after
  * the read that closes the original, or later, when the description step (#381) first stores
  * the text of a posting whose list carries none.
+ *
+ * `board` is every job of the board by ID, when the caller has it. It is used to pass over a
+ * candidate whose own chain of originals leads back to the posting (an expired job listed again
+ * while its old reposts are still kept), and to know which originals are open again.
  */
 export function repostedJob(
   posting: Pick<
@@ -278,22 +292,25 @@ export function repostedJob(
   >,
   stored: Iterable<CatalogJob>,
   now: Date,
-  /** Whether a job of the board is open now. Without it, no candidate's original is. */
-  isOpen: (jobId: string) => boolean = () => false,
+  board: ReadonlyMap<string, CatalogJob> = new Map(),
 ): CatalogJob | undefined {
   if (posting.descriptionHash === undefined) return undefined;
   const seen = Date.parse(posting.repostSeenAt ?? posting.firstSeenAt);
   if (Number.isNaN(seen)) return undefined;
-  // The first-seen date a posting linked to this candidate would take: the candidate's, which
-  // on a repost is its original's; but its own when that original is open again.
-  const dateOf = (job: CatalogJob) =>
-    job.repostOf !== undefined && isOpen(job.repostOf)
-      ? (job.repostSeenAt ?? job.firstSeenAt)
-      : job.firstSeenAt;
+  const role = roleOf(posting.dupKey);
+  const leadsBack = (job: CatalogJob) => {
+    let at: CatalogJob | undefined = job;
+    for (let step = 0; at !== undefined && step < MAX_CHAIN; step++) {
+      if (at.repostOf === undefined) return false;
+      if (at.repostOf === posting.jobId) return true;
+      at = board.get(at.repostOf);
+    }
+    // Longer than any real chain: not followed, so not linked.
+    return at !== undefined;
+  };
   let found: CatalogJob | undefined;
   for (const job of stored) {
-    // Not itself, and not its own repost (a chain that would lead back to it).
-    if (job.jobId === posting.jobId || job.repostOf === posting.jobId) continue;
+    if (job.jobId === posting.jobId) continue;
     if (job.closedAt === undefined || isExpired(job, now)) continue;
     const closed = Date.parse(job.closedAt);
     if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
@@ -302,11 +319,27 @@ export function repostedJob(
     // first seen together neither is. A candidate that is itself a repost carries its
     // original's date; when it was really first seen is its own.
     if (!(Date.parse(job.repostSeenAt ?? job.firstSeenAt) < seen)) continue;
-    if (job.dupKey !== posting.dupKey || job.descriptionHash !== posting.descriptionHash) continue;
-    if (found === undefined || dateOf(job) < dateOf(found)) found = job;
+    if (roleOf(job.dupKey) !== role || job.descriptionHash !== posting.descriptionHash) continue;
+    // Never, by any number of steps, its own repost.
+    if (leadsBack(job)) continue;
+    if (found === undefined || originalDate(job, board) < originalDate(found, board)) found = job;
   }
   return found;
 }
+
+/** Whether a job of the board is open now (one the table no longer has is not). */
+const isOpenIn = (board: ReadonlyMap<string, CatalogJob>, jobId: string | undefined) => {
+  const job = jobId === undefined ? undefined : board.get(jobId);
+  return job !== undefined && job.closedAt === undefined;
+};
+
+/**
+ * The first-seen date a posting linked to this closed job takes: the job's, which on a repost
+ * is its original's; but the job's own when that original is open again (the two were unlinked,
+ * or would be).
+ */
+const originalDate = (job: CatalogJob, board: ReadonlyMap<string, CatalogJob>) =>
+  isOpenIn(board, job.repostOf) ? (job.repostSeenAt ?? job.firstSeenAt) : job.firstSeenAt;
 
 /**
  * Reposts are linked once a complete read has written and closed everything, never while a page
@@ -315,12 +348,13 @@ export function repostedJob(
  * while its new posting is compared.
  *
  * `jobs` is every job of the board as it is after this visit's writes and closes. Returned,
- * rewritten:
- * - each open job that reposts a closed one: it points at that job and takes its first-seen
- *   date, keeping its own in `repostSeenAt`. A job is linked once;
- * - each open repost whose original is open again (a feed that left a job out of one read, or an
+ * rewritten once each:
+ * - an open job that reposts a closed one: it points at that job (at the first of its chain,
+ *   unless that one is open again) and takes its first-seen date, keeping its own in
+ *   `repostSeenAt`. A link, once made, stays through later edits of the job;
+ * - an open repost whose original is open again (a feed that left a job out of one read, or an
  *   employer who put the first posting back): they are two openings, so the link goes and the
- *   job has its own first-seen date back.
+ *   job has its own first-seen date back, or is linked to another closed job it reposts.
  */
 export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[] {
   const at = now.toISOString();
@@ -329,39 +363,34 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
   for (const job of jobs) {
     byId.set(job.jobId, job);
     if (job.closedAt === undefined) continue;
-    const same = closed.get(job.dupKey);
+    const same = closed.get(roleOf(job.dupKey));
     if (same) same.push(job);
-    else closed.set(job.dupKey, [job]);
+    else closed.set(roleOf(job.dupKey), [job]);
   }
-  const isOpen = (jobId: string) => {
-    const job = byId.get(jobId);
-    return job !== undefined && job.closedAt === undefined;
-  };
   const rewritten: CatalogJob[] = [];
   for (const job of jobs) {
     if (job.closedAt !== undefined) continue;
     let next = job;
     if (job.repostOf !== undefined) {
-      const original = byId.get(job.repostOf);
-      // An original the table no longer has (expired) stays this job's original.
-      if (original === undefined || original.closedAt !== undefined) continue;
+      // An original that is closed, or that the table no longer has (expired), stays.
+      if (!isOpenIn(byId, job.repostOf)) continue;
       const { repostOf: _, repostSeenAt, ...own } = job;
       next = { ...own, firstSeenAt: repostSeenAt ?? job.firstSeenAt };
     }
     // Linked in the same pass that unlinked it, so a job is written once, with its final date.
-    const original = repostedJob(next, closed.get(next.dupKey) ?? [], now, isOpen);
+    const original = repostedJob(next, closed.get(roleOf(next.dupKey)) ?? [], now, byId);
     if (original !== undefined) {
       // The first of a chain; but when that one is open again (the closed match still points
-      // at it), the closed match itself, with its own date. A link to an open job would be
-      // undone at the next read and made again at the one after.
-      const reopened = original.repostOf !== undefined && isOpen(original.repostOf);
+      // at it), the closed match itself. A link to an open job would be undone at the next
+      // read and made again at the one after.
+      const first = isOpenIn(byId, original.repostOf)
+        ? original.jobId
+        : (original.repostOf ?? original.jobId);
       next = {
         ...next,
-        repostOf: reopened ? original.jobId : (original.repostOf ?? original.jobId),
+        repostOf: first,
         repostSeenAt: next.firstSeenAt,
-        firstSeenAt: reopened
-          ? (original.repostSeenAt ?? original.firstSeenAt)
-          : original.firstSeenAt,
+        firstSeenAt: originalDate(original, byId),
       };
     }
     if (next !== job) rewritten.push({ ...next, changedAt: at, rev: job.rev + 1 });
@@ -640,9 +669,9 @@ export interface BoardResult {
  *   before the one that closes it was at most two weeks earlier.
  * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
  *   week of waves) each further one counts as a failed visit, so a site that is gone does not
- *   keep its jobs open for ever. A failing or blocked board's weekly or monthly try that ends
- *   so is made again at the next three waves; unanswered every time, it is one failed try. Visits are counted, not days: time with the catalog off is not
- *   the host's silence.
+ *   keep its jobs open for ever. Visits are counted, not days: time with the catalog off is not
+ *   the host's silence. A failing or blocked board's weekly or monthly try that ends so is made
+ *   again at the next three waves; unanswered every time, it is one failed try.
  * - A skipped visit counts nothing.
  *
  * A visit that stopped before the end of the list may have written jobs already. Its result then
@@ -787,7 +816,8 @@ function failed(
           closeAll: 'board_failing',
           validator: null,
           open: 0,
-          // A removed board that a person's link revives starts again from nothing.
+          // A removed board that a person's link revives starts this count again. (`failures`
+          // and `lastError` stay, to show why it was removed; reviving it resets them.)
           failingSince: null,
           failingFrom: null,
           notNows: null,
@@ -815,9 +845,10 @@ function failed(
       ? nextWave(new Date(now.getTime() + 1), country)
       : nextVisitAt(tier, now, country);
   // A visit the board was not due for (a person's link, a description) that fails does not push
-  // the board's own list visit later: what is stored, still ahead and sooner, stays.
+  // the board's own list visit later: what is stored, still ahead and sooner, stays. Not for a
+  // board that is failing or blocked: a site that refuses us is tried weekly, no sooner.
   const due = Date.parse(board.nextVisitAt ?? '');
-  const keep = due > now.getTime() && due < next.getTime();
+  const keep = status === undefined && due > now.getTime() && due < next.getTime();
   return { ...base, tier, ...(keep ? {} : { nextVisitAt: next.toISOString() }) };
 }
 
@@ -849,6 +880,9 @@ export function adapterTrips(hour: AdapterHour): boolean {
   );
 }
 
+/** The gap between two requests to one host when an adapter's own cannot be read. */
+export const DEFAULT_GAP_MS = 1000;
+
 /** A host's lane (`LANE#<host>`): when it was last called, and until when nothing is sent. */
 export interface LaneState {
   lastRequestAt?: string;
@@ -865,9 +899,11 @@ export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date
     const t = iso === undefined ? Number.NaN : Date.parse(iso);
     return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
   };
-  // A gap that is not a number is no gap: the back-off must still hold.
-  const gap = Number.isFinite(gapMs) ? Math.max(0, gapMs) : 0;
-  const free = Math.max(time(lane?.waitUntil), time(lane?.lastRequestAt) + gap);
+  // A gap that is not a number must not become no gap at all, and the back-off must still hold.
+  const gap = Number.isFinite(gapMs) ? Math.max(0, gapMs) : DEFAULT_GAP_MS;
+  // A last request in the future (a clock, a bad write) is no reason to wait longer than a gap.
+  const last = Math.min(time(lane?.lastRequestAt), now.getTime());
+  const free = Math.max(time(lane?.waitUntil), last + gap);
   return Math.max(0, free - now.getTime());
 }
 

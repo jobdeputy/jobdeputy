@@ -8,6 +8,7 @@ import {
   boardResult,
   closedJob,
   closePlan,
+  DEFAULT_GAP_MS,
   diffListed,
   dupKey,
   isExpired,
@@ -727,6 +728,53 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     ]);
   });
 
+  it('never makes two jobs each other’s repost when an expired original is listed again', () => {
+    // A was seen on day 0 and closed on day 11; B (day 10) and C (day 14) were linked to A; B
+    // closed on day 15. On day 26 A's ID is listed again after its time to live, so it is new.
+    const day = (n: number) => new Date(NOW.getTime() - (27 - n) * DAY);
+    const a = fresh('1', {}, day(26));
+    const b: CatalogJob = {
+      ...closedJob(fresh('2', {}, day(10)), day(15), 'not_listed'),
+      repostOf: 'job-1',
+      repostSeenAt: day(10).toISOString(),
+      firstSeenAt: day(0).toISOString(),
+    };
+    const c: CatalogJob = {
+      ...fresh('3', {}, day(14)),
+      repostOf: 'job-1',
+      repostSeenAt: day(14).toISOString(),
+      firstSeenAt: day(0).toISOString(),
+    };
+    // Day 26: A is open, so C is no longer its repost; it is B's.
+    const [relinked, ...rest] = linkReposts([a, b, c], day(26)) as [CatalogJob];
+    expect(rest).toEqual([]);
+    expect(relinked).toMatchObject({ jobId: 'job-3', repostOf: 'job-2' });
+    // Day 27: C closes. A must not become the repost of C or of B, which lead back to A.
+    const closedC = closedJob(relinked, NOW, 'not_listed');
+    expect(linkReposts([a, b, closedC], NOW)).toEqual([]);
+    expect(repostedJob(a, [b, closedC], NOW, byId(a, b, closedC))).toBeUndefined();
+  });
+
+  it('links a repost to an original that closed before the board was given its name', () => {
+    const { employer: _, ...unnamed } = SOURCE;
+    // Closed while the board had no name: its key starts with the board's key.
+    const before = diffListed(
+      [listed('1', { description: text })],
+      new Map(),
+      unnamed,
+      new Date(NOW.getTime() - 9 * DAY),
+    ).writes[0]?.job as CatalogJob;
+    const closed = closedJob(before, new Date(NOW.getTime() - 2 * DAY), 'not_listed');
+    expect(closed.dupKey).toBe('greenhouse acme|software engineer|london');
+    const after = fresh('2');
+    expect(after.dupKey).toBe('acme|software engineer|london');
+    expect(linkReposts([closed, after], NOW)).toMatchObject([
+      { jobId: 'job-2', repostOf: 'job-1' },
+    ]);
+    // Another title or city is still another role.
+    expect(linkReposts([closed, fresh('2', { title: 'Data Engineer' })], NOW)).toEqual([]);
+  });
+
   it('goes by when a candidate was really first seen, not the date it borrowed', () => {
     // A open since day 0; B first seen day 1; C first seen day 2, closed on day 3 while it
     // still pointed at A and carried A's day-0 date. B is older than C: not its repost.
@@ -1412,6 +1460,14 @@ describe('the board after a visit (#372)', () => {
       NOW,
     );
     expect(own.nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
+    // Not for a board this visit made blocked or failing: a site that refuses us is tried
+    // weekly, no sooner.
+    const refused = boardResult(
+      board({ lastChangeAt: ago(60 * DAY), nextVisitAt: due }),
+      { kind: 'blocked', code: 'blocked_user_agent' },
+      NOW,
+    );
+    expect(refused).toMatchObject({ status: 'blocked', nextVisitAt: '2026-12-15T07:00:00.000Z' });
     // A sooner retry than what is stored is still taken.
     const hot = boardResult(
       board({ lastChangeAt: ago(DAY), nextVisitAt: due }),
@@ -1557,10 +1613,13 @@ describe('the adapter’s trip and the lane (#372)', () => {
     const waitUntil = new Date(NOW.getTime() + 90_000).toISOString();
     expect(laneWaitMs({ lastRequestAt: ago(400), waitUntil }, 1000, NOW)).toBe(90_000);
     expect(laneWaitMs({ waitUntil: ago(1) }, 1000, NOW)).toBe(0);
-    // A gap that is not a number is no gap, and the back-off still holds.
+    // A gap that is not a number is the default gap, never none; and the back-off still holds.
     expect(laneWaitMs({ lastRequestAt: ago(100), waitUntil }, Number.NaN, NOW)).toBe(90_000);
-    expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(0);
+    expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(DEFAULT_GAP_MS - 100);
+    expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.POSITIVE_INFINITY, NOW)).toBe(900);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(0);
+    // A last request in the future holds the lane for one gap, not for years.
+    expect(laneWaitMs({ lastRequestAt: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(1000);
     // A time that cannot be read holds nothing up.
     expect(laneWaitMs({ lastRequestAt: 'soon', waitUntil: 'later' }, 1000, NOW)).toBe(0);
   });
