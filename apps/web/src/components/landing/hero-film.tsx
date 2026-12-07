@@ -11,8 +11,8 @@ const CHAPTERS = CHAPTER_SECONDS.length;
 export const NIGHT = 4;
 /** The good-morning chapter, whose sun rises above its step. */
 const MORNING = 5;
-/** Where the morning sun lands: under the gap between the card's GOOD and MORNING. */
-const SUN_LAND_X = 482;
+/** How far left of the Good morning step the morning sun ends up. */
+const SUN_DRIFT = 10;
 
 /**
  * The landing hero's film (the v3 design): the deputy finds roles, tailors a résumé, applies once
@@ -781,10 +781,10 @@ function Morning({ sunX }: { sunX: number }) {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
-      {/* The sun rises straight up from below the frame, above the Good morning step under the film,
-          then drifts over to land under the card's "GOOD MORNING" (drawn at 556,236, shown at 75%). */}
-      <g className="sun" style={{ '--sun-dx': `${sunX - SUN_LAND_X}px` } as CSSProperties}>
-        <g transform={`translate(${SUN_LAND_X} 282) scale(0.75) translate(-556 -236)`}>
+      {/* The sun rises from below the frame, under the Good morning step, in one smooth movement to
+          its spot a touch to the left (drawn at 556,236, shown at 75%). */}
+      <g className="sun" style={{ '--sun-dx': `${SUN_DRIFT}px` } as CSSProperties}>
+        <g transform={`translate(${sunX - SUN_DRIFT} 272) scale(0.75) translate(-556 -236)`}>
           {/* A warm yellow glow, slow-turning rays, and a glowing core. */}
           <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
           <g className="sun-rays">

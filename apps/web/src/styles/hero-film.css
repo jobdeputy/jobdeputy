@@ -359,12 +359,12 @@
 }
 
 /* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-/* The sun rises straight up above the Good morning step, then drifts over to land under the card. */
+/* The sun rises from below the Good morning step in one smooth movement to its spot, a touch left. */
 .hero-film .sun {
   opacity: 0;
 }
 .hero-film[data-ch="5"] .sun {
-  animation: film-sun 3.4s ease-in-out 0.2s both;
+  animation: film-sun 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s both;
 }
 .hero-film .sun-rays {
   transform-origin: 556px 236px;
@@ -716,10 +716,6 @@
 @keyframes film-sun {
   0% {
     transform: translate(var(--sun-dx, 0px), 150px);
-    opacity: 1;
-  }
-  70% {
-    transform: translate(var(--sun-dx, 0px), 4px);
     opacity: 1;
   }
   100% {
