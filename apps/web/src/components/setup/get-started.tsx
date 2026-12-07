@@ -251,7 +251,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         className="flex items-center gap-3 lg:hidden [@media(max-height:700px)]:hidden"
       >
         <Panda pose={pose} className="w-14 shrink-0 -scale-x-100 sm:w-[84px]" />
-        <p className="relative rounded-2xl border border-line-soft bg-white px-3.5 py-2 font-display text-base leading-snug text-ink shadow-panel sm:px-4 sm:py-3 sm:text-lg">
+        <p className="relative rounded-2xl border border-line-soft bg-white px-3.5 py-2 font-display text-base leading-snug text-pretty text-ink shadow-panel sm:px-4 sm:py-3 sm:text-lg">
           {speech}
         </p>
       </div>
@@ -418,7 +418,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         <div className="flex h-[8.5rem] items-end">
           <p
             key={speech}
-            className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
+            className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-start font-display text-xl leading-snug text-balance text-ink shadow-panel motion-safe:animate-fade-in"
           >
             {speech}
             <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
