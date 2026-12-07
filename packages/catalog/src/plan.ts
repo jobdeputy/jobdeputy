@@ -46,9 +46,10 @@ export type QueuedReason = 'schedule' | 'details' | 'close';
 
 export interface PlannedVisit {
   /**
-   * The visit to queue, or `release`: a lost visit on a board that may no longer be visited
-   * (`paused`, `removed`, opted out with no open jobs) goes back to `idle`, so the board is never
-   * held `queued` for good (a `removed` board can be revived only from `idle`).
+   * The visit to queue, or `release`: a lost visit that cannot be queued again now (a board that
+   * may no longer be visited, is blocked by a switch or the never-read list, or is not due) goes
+   * back to `idle`, so the board is never held waiting for good (the API and a `removed` board's
+   * revival need `idle`).
    */
   reason: QueuedReason | 'release';
   /** The board's visit was `queued` or `running` for over 48 hours: it is taken back. */
@@ -93,11 +94,21 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
     lost = before(since, now - LOST_VISIT_MS) ?? true;
     if (!lost) return undefined;
   }
-  const release = lost ? ({ reason: 'release', lost } as const) : undefined;
+  // A lost visit that cannot be queued again now (the board may not be visited, is blocked, or
+  // is not due) goes back to `idle`: a board is never held waiting for good.
+  return queueable(board, ctx, now, lost) ?? (lost ? { reason: 'release', lost } : undefined);
+}
+
+function queueable(
+  board: PlannerBoard,
+  ctx: PlanContext,
+  now: number,
+  lost: boolean,
+): PlannedVisit | undefined {
   if (board.status === 'opted_out') {
-    return board.counts.open > 0 ? { reason: 'close', lost } : release;
+    return board.counts.open > 0 ? { reason: 'close', lost } : undefined;
   }
-  if (!SCHEDULED.has(board.status)) return release;
+  if (!SCHEDULED.has(board.status)) return undefined;
   const blocked = visitBlockedBy(
     ctx.switches,
     ctx.costMode,
@@ -279,7 +290,11 @@ const WRITES_AT_ONCE = 10;
  */
 export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   deps: PlanDeps<B>,
-  log: (message: string, detail: Record<string, unknown>) => void = () => {},
+  log: (
+    level: 'info' | 'error',
+    message: string,
+    detail: Record<string, unknown>,
+  ) => void = () => {},
 ): Promise<PlanResult> {
   const [switches, costMode, { boards, tripped, unreadable = [] }] = await Promise.all([
     deps.switches(),
@@ -296,7 +311,8 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
     unreadable: unreadable.length,
     failed: 0,
   };
-  for (const key of unreadable) log('Could not read a board', { boardKey: key.slice(0, 200) });
+  for (const key of unreadable)
+    log('error', 'Could not read a board', { boardKey: key.slice(0, 200) });
   // A row that cannot be read (a script wrote it wrong) is counted and logged; the rest go on.
   const due = boards.flatMap((board) => {
     try {
@@ -304,7 +320,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
       return planned ? [{ board, planned }] : [];
     } catch (error) {
       result.unreadable++;
-      log('Could not read a board', { boardKey: board.boardKey, error: errorText(error) });
+      log('error', 'Could not read a board', { boardKey: board.boardKey, error: errorText(error) });
       return [];
     }
   });
@@ -320,7 +336,10 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
             result.changed++;
           } else {
             result.released++;
-            log('Released a lost visit', { boardKey: board.boardKey, status: board.status });
+            log('info', 'Released a lost visit', {
+              boardKey: board.boardKey,
+              status: board.status,
+            });
           }
           continue;
         }
@@ -335,18 +354,21 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
         result.queued[planned.reason]++;
         if (planned.lost) {
           result.lost++;
-          log('Took back a lost visit', { boardKey: board.boardKey, visit: board.visit });
+          log('info', 'Took back a lost visit', { boardKey: board.boardKey, visit: board.visit });
         }
       } catch (error) {
         result.failed++;
-        log('Could not queue a visit', { boardKey: board.boardKey, error: errorText(error) });
+        log('error', 'Could not queue a visit', {
+          boardKey: board.boardKey,
+          error: errorText(error),
+        });
       }
     }
   };
   await Promise.all(Array.from({ length: WRITES_AT_ONCE }, worker));
   if (result.failed > 0) {
     // The counts first: the run's summary is kept even though it fails.
-    log('Planned catalog visits, with failures', { ...result });
+    log('error', 'Planned catalog visits, with failures', { ...result });
     throw new Error(`Could not queue ${result.failed} of ${due.length} visits`);
   }
   return result;

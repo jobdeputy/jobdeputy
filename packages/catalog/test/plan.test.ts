@@ -225,6 +225,7 @@ describe('a planner pass (#371)', () => {
       seen: boards[3]?.visit,
     });
     expect(log).toHaveBeenCalledWith(
+      'info',
       'Took back a lost visit',
       expect.objectContaining({ boardKey: 'greenhouse:lost' }),
     );
@@ -301,6 +302,7 @@ describe('review round 1 (#371)', () => {
     expect(result).toMatchObject({ unreadable: 1, failed: 0, queued: { schedule: 1 } });
     expect(requestVisit).toHaveBeenCalledWith('greenhouse:fine', expect.anything());
     expect(log).toHaveBeenCalledWith(
+      'error',
       'Could not read a board',
       expect.objectContaining({ boardKey: 'greenhouse:broken' }),
     );
@@ -369,6 +371,24 @@ describe('review round 5 (#371)', () => {
     expect(releaseVisit).toHaveBeenCalledWith('greenhouse:gone', lostVisit);
     expect(requestVisit).not.toHaveBeenCalled();
     expect(result).toMatchObject({ released: 1, unreadable: 1, failed: 0 });
-    expect(log).toHaveBeenCalledWith('Could not read a board', { boardKey: 'Greenhouse:Upper' });
+    expect(log).toHaveBeenCalledWith('error', 'Could not read a board', {
+      boardKey: 'Greenhouse:Upper',
+    });
+  });
+});
+
+describe('review round 6 (#371)', () => {
+  const lostVisit = { state: 'running' as const, seq: 2, queuedAt: ago(LOST_VISIT_MS + 1) };
+
+  it('releases a lost visit it cannot queue again now: blocked, or not due', () => {
+    const release = { reason: 'release', lost: true };
+    const lost = (over: Partial<PlannerBoard> = {}) => board({ ...over, visit: lostVisit });
+    expect(plannedVisit(lost(), ctx({ switches: CATALOG_OFF }))).toEqual(release);
+    expect(plannedVisit(lost(), ctx({ costMode: 'paused' }))).toEqual(release);
+    expect(plannedVisit(lost(), ctx({ tripped: new Set(['greenhouse']) }))).toEqual(release);
+    expect(plannedVisit(lost({ lane: 'www.linkedin.com' }), ctx())).toEqual(release);
+    expect(plannedVisit(lost({ nextVisitAt: '2027-01-01T00:00:00.000Z' }), ctx())).toEqual(release);
+    // Due and allowed: taken back as a new visit instead.
+    expect(plannedVisit(lost(), ctx())).toEqual({ reason: 'schedule', lost: true });
   });
 });

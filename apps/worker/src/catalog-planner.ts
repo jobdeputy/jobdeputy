@@ -41,7 +41,8 @@ export async function handler() {
       releaseVisit: (key, seen) => boards.releaseVisit(key, seen),
       now: () => new Date(),
     },
-    (message, detail) => logger.error(message, detail),
+    (level, message, detail) =>
+      level === 'error' ? logger.error(message, detail) : logger.info(message, detail),
   );
   logger.info('Planned catalog visits', { ...result });
   if (readFailed) throw new Error('Could not read the catalog switches or the cost mode');
