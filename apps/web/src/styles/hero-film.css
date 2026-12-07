@@ -358,26 +358,7 @@
   animation-delay: 2s;
 }
 
-/* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-/* The sun rises straight up from below the frame and settles centred under the card. */
-.hero-film .sun {
-  opacity: 0;
-}
-.hero-film[data-ch="5"] .sun {
-  animation: film-sun 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s both;
-}
-.hero-film .sun-rays {
-  transform-origin: 556px 236px;
-}
-.hero-film[data-ch="5"] .sun-rays {
-  animation: film-sun-turn 24s linear infinite;
-}
-.hero-film .sun-glow {
-  transform-origin: 556px 236px;
-}
-.hero-film[data-ch="5"] .sun-glow {
-  animation: film-sun-glow 3s ease-in-out infinite;
-}
+/* 5 · good morning: the moon is gone and the night's matches are ready. */
 .hero-film .morning {
   opacity: 0;
   transform-box: fill-box;
@@ -406,9 +387,6 @@
   }
   .hero-film .chip,
   .hero-film .done,
-  .hero-film .sun,
-  .hero-film .sun-rays,
-  .hero-film .sun-glow,
   .hero-film .drop,
   .hero-film .morning,
   .hero-film .ready,
@@ -416,8 +394,7 @@
     opacity: 1;
   }
   .hero-film .tape,
-  .hero-film .pcheck,
-  .hero-film .sun {
+  .hero-film .pcheck {
     transform: none;
   }
   .hero-film .todo {
@@ -702,27 +679,6 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
-@keyframes film-sun-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes film-sun-glow {
-  50% {
-    transform: scale(1.12);
-    opacity: 0.8;
-  }
-}
-@keyframes film-sun {
-  from {
-    transform: translate(0, 150px);
-    opacity: 1;
-  }
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
 @keyframes film-drop {
   0% {
     transform: translate(0, -60px);
@@ -824,5 +780,22 @@
   100% {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* Good morning step: a little sun rises up into the space between its words, then its rays turn. */
+@keyframes label-sun-rise {
+  0% {
+    opacity: 0;
+    transform: translateY(110%);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes label-sun-turn {
+  to {
+    transform: rotate(360deg);
   }
 }

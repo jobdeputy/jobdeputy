@@ -9,6 +9,8 @@ const CHAPTER_SECONDS = [5.2, 5.3, 5.3, 4, 4] as const;
 const CHAPTERS = CHAPTER_SECONDS.length;
 /** The night chapter (works 24/7), when the hero turns ink. */
 export const NIGHT = 4;
+/** The good-morning chapter: a little sun rises between its label's words. */
+const MORNING = 5;
 
 /**
  * The landing hero's film (the v3 design): the deputy finds roles, tailors a résumé, applies once
@@ -110,7 +112,11 @@ export function HeroFilm({
               >
                 <span className="flex items-center gap-1.5">
                   <ChapterIcon index={index} />
-                  {item.name}
+                  {current && index === MORNING - 1 ? (
+                    <RisingSunName name={item.name} />
+                  ) : (
+                    item.name
+                  )}
                 </span>
                 <span
                   aria-hidden="true"
@@ -133,6 +139,43 @@ export function HeroFilm({
         })}
       </ol>
     </figure>
+  );
+}
+
+/** A step's name with a little sun rising up into the space after its first word. */
+function RisingSunName({ name }: { name: string }) {
+  const space = name.indexOf(' ');
+  if (space < 0) return name;
+  return (
+    <>
+      {name.slice(0, space)}
+      <span
+        aria-hidden="true"
+        className="inline-flex w-6 justify-center self-stretch overflow-hidden"
+      >
+        <span className="block self-center motion-safe:animate-[label-sun-rise_1.2s_cubic-bezier(0.34,1.4,0.64,1)_0.3s_both]">
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5 overflow-visible">
+            <g className="origin-center motion-safe:animate-[label-sun-turn_12s_linear_infinite]">
+              {SUN_RAYS.map((angle) => (
+                <line
+                  key={angle}
+                  x1="12"
+                  y1="2"
+                  x2="12"
+                  y2="4.5"
+                  transform={`rotate(${angle} 12 12)`}
+                  className="stroke-sun"
+                  strokeWidth="2"
+                  strokeLinecap="round"
+                />
+              ))}
+            </g>
+            <circle cx="12" cy="12" r="5" className="fill-sun" />
+          </svg>
+        </span>
+      </span>
+      {name.slice(space + 1)}
+    </>
   );
 }
 
@@ -195,16 +238,6 @@ function useCount(on: boolean, from: number, to: number, delay: number, span: nu
 function Defs() {
   return (
     <defs>
-      {/* The morning sun: a hot white core through yellow to the glow's soft edge. */}
-      <radialGradient id="film-sun-core" cx="0.42" cy="0.4" r="0.6">
-        <stop offset="0" stopColor="var(--color-white)" />
-        <stop offset="0.35" stopColor="var(--color-sun-soft)" />
-        <stop offset="1" stopColor="var(--color-sun)" />
-      </radialGradient>
-      <radialGradient id="film-sun-glow">
-        <stop offset="0.4" stopColor="var(--color-sun)" stopOpacity="0.5" />
-        <stop offset="1" stopColor="var(--color-sun-soft)" stopOpacity="0" />
-      </radialGradient>
       <filter id="film-blur" x="-60%" y="-60%" width="220%" height="220%">
         <feGaussianBlur stdDeviation="26" />
       </filter>
@@ -752,36 +785,13 @@ function MatchCard({ index }: { index: number }) {
 }
 
 /** The sun's rays, every 30°, long and short in turn. */
-const SUN_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+const SUN_RAYS = [0, 45, 90, 135, 180, 225, 270, 315];
 
 /** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
 function Morning() {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
-      <g className="sun">
-        {/* Drawn at 556,236 and shown at 75%, settling at 482,282: under the gap between the card's "GOOD" and "MORNING". */}
-        <g transform="translate(482 282) scale(0.75) translate(-556 -236)">
-          {/* A warm yellow glow, slow-turning rays, and a glowing core, rising straight up from the bottom to settle centred under the good-morning card. */}
-          <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
-          <g className="sun-rays">
-            {SUN_RAYS.map((angle, index) => (
-              <line
-                key={angle}
-                x1="556"
-                y1={index % 2 ? 196 : 192}
-                x2="556"
-                y2={index % 2 ? 184 : 174}
-                transform={`rotate(${angle} 556 236)`}
-                className="stroke-sun"
-                strokeWidth="4.5"
-                strokeLinecap="round"
-              />
-            ))}
-          </g>
-          <circle cx="556" cy="236" r="28" fill="url(#film-sun-core)" />
-        </g>
-      </g>
       <g className="ready">
         {DROPS.map((dot, index) => (
           <g key={dot} transform={`translate(${18 + index * 6} ${128 + index * 44})`}>
