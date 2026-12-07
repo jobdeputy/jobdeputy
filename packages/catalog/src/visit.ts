@@ -30,6 +30,12 @@ export const BOARD_GONE_MS = 30 * DAY_MS;
  */
 export const BOARD_GONE_VISITS = 4;
 /**
+ * ...and the visit before this one was no longer ago than this (two weekly visits). A pause of
+ * ours can come at any point of the 30 days: the first failed visit back never closes a board,
+ * the next one a week later may.
+ */
+export const BOARD_GONE_LAST_TRY_MS = 14 * DAY_MS;
+/**
  * This many visits in a row may end "not now" and count nothing: about a week of waves (two on a
  * weekday, one at a weekend). Each one after that counts as a failed visit.
  */
@@ -252,23 +258,28 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
  * the text of a posting whose list carries none.
  */
 export function repostedJob(
-  posting: Pick<CatalogJob, 'jobId' | 'dupKey' | 'descriptionHash' | 'firstSeenAt'>,
+  posting: Pick<
+    CatalogJob,
+    'jobId' | 'dupKey' | 'descriptionHash' | 'firstSeenAt' | 'repostSeenAt'
+  >,
   stored: Iterable<CatalogJob>,
   now: Date,
 ): CatalogJob | undefined {
   if (posting.descriptionHash === undefined) return undefined;
-  const seen = Date.parse(posting.firstSeenAt);
+  const seen = Date.parse(posting.repostSeenAt ?? posting.firstSeenAt);
   if (Number.isNaN(seen)) return undefined;
   let found: CatalogJob | undefined;
   for (const job of stored) {
-    if (job.jobId === posting.jobId) continue;
+    // Not itself, and not its own repost (a chain that would lead back to it).
+    if (job.jobId === posting.jobId || job.repostOf === posting.jobId) continue;
     if (job.closedAt === undefined || isExpired(job, now)) continue;
     const closed = Date.parse(job.closedAt);
     if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
     if (seen < closed - REPOST_OVERLAP_MS) continue;
     // The original came first: an older posting is never the repost of a newer one, and of two
-    // first seen together neither is.
-    if (!(Date.parse(job.firstSeenAt) < seen)) continue;
+    // first seen together neither is. A candidate that is itself a repost carries its
+    // original's date; when it was really first seen is its own.
+    if (!(Date.parse(job.repostSeenAt ?? job.firstSeenAt) < seen)) continue;
     if (job.dupKey !== posting.dupKey || job.descriptionHash !== posting.descriptionHash) continue;
     if (found === undefined || job.firstSeenAt < found.firstSeenAt) found = job;
   }
@@ -521,6 +532,10 @@ export interface VisitedBoard {
   nextVisitAt?: string;
   /** Its open jobs, as the board counts them. */
   open?: number;
+  /** The last visit the site answered (a read, a failure, a refusal). */
+  lastVisitAt?: string;
+  /** The mass-close guard is holding a close back, for the next full read to settle. */
+  pendingClose?: boolean;
   /** When it became `failing` or `blocked`, and its `failures` then: the 30 days and the failed
    * visits are counted from here. */
   failingSince?: string;
@@ -600,7 +615,8 @@ export interface BoardResult {
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
  *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
  *   has its jobs closed: a failing board is then `removed`, and a blocked one is tried monthly.
- *   Neither time before it was failing nor a pause after counts.
+ *   Time before it was failing does not count, and a pause of ours cannot close it: the visit
+ *   before the one that closes it was at most two weeks earlier.
  * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
  *   week of waves) each further one counts as a failed visit, so a site that is gone does not
  *   keep its jobs open for ever. A failing or blocked board's weekly or monthly try that ends
@@ -714,11 +730,22 @@ function failed(
     ...partWritten(end, at),
     ...(status && spell === undefined ? { failingSince: at, failingFrom: failures } : {}),
   };
-  const gone =
+  const longEnough =
     status !== undefined &&
     spell !== undefined &&
     spell.forMs >= BOARD_GONE_MS &&
     spell.visits >= BOARD_GONE_VISITS;
+  // Tried not long before this visit too: the first failed visit after a pause closes nothing.
+  const lastTry = now.getTime() - Date.parse(board.lastVisitAt ?? '');
+  const gone = longEnough && lastTry <= BOARD_GONE_LAST_TRY_MS;
+  if (longEnough && !gone && status === 'blocked' && board.open === 0) {
+    // A blocked board whose jobs are closed already: its monthly try, with nothing to close.
+    return {
+      ...base,
+      tier: 'failing',
+      nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
+    };
+  }
   if (gone) {
     // Its jobs close without a list read, so the saved validator no longer describes them.
     // Closing them is a change to the board (not when it has none left to close).
@@ -755,8 +782,10 @@ function failed(
   );
   // A new board has no tier to go by yet: until it has been read once (or is failing) it is
   // tried at the next wave, not in a week.
+  // The same while a close is held back: the next full read settles it, and should not wait a
+  // week for one failed visit.
   const next =
-    status === undefined && board.status === 'new'
+    status === undefined && (board.status === 'new' || board.pendingClose === true)
       ? nextWave(new Date(now.getTime() + 1), country)
       : nextVisitAt(tier, now, country);
   // A visit the board was not due for (a person's link, a description) that fails does not push

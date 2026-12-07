@@ -628,6 +628,47 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     expect(linkReposts([a, b, linked], later)).toEqual([]);
   });
 
+  it('goes by when a candidate was really first seen, not the date it borrowed', () => {
+    // A open since day 0; B first seen day 1; C first seen day 2, closed on day 3 while it
+    // still pointed at A and carried A's day-0 date. B is older than C: not its repost.
+    const day = (n: number) => new Date(NOW.getTime() - (4 - n) * DAY);
+    const b = fresh('2', {}, day(1));
+    const c: CatalogJob = {
+      ...closedJob(fresh('3', {}, day(2)), day(3), 'not_listed'),
+      repostOf: 'job-1',
+      repostSeenAt: day(2).toISOString(),
+      firstSeenAt: day(0).toISOString(),
+    };
+    expect(linkReposts([fresh('1', {}, day(0)), b, c], NOW)).toEqual([]);
+    expect(repostedJob(b, [c], NOW)).toBeUndefined();
+  });
+
+  it('passes over a candidate that points back at the posting, and takes the next', () => {
+    // Job 5 is listed again long after it expired, so it is new. Its old repost, job 2, still
+    // points at it; job 4 is an unrelated closed posting of the same role.
+    const five = fresh('5');
+    const two: CatalogJob = {
+      ...closedJob(
+        fresh('2', {}, new Date(NOW.getTime() - 9 * DAY)),
+        new Date(NOW.getTime() - DAY),
+        'not_listed',
+      ),
+      repostOf: 'job-5',
+      repostSeenAt: ago(9 * DAY),
+      firstSeenAt: ago(50 * DAY),
+    };
+    const four = closedJob(
+      fresh('4', {}, new Date(NOW.getTime() - 8 * DAY)),
+      new Date(NOW.getTime() - DAY),
+      'not_listed',
+    );
+    expect(repostedJob(five, [two, four], NOW)?.jobId).toBe('job-4');
+    expect(linkReposts([five, two, four], NOW)).toMatchObject([
+      { jobId: 'job-5', repostOf: 'job-4' },
+    ]);
+    expect(linkReposts([five, two], NOW)).toEqual([]);
+  });
+
   it('unlinks a repost whose original is open again, and gives it back its own first-seen date', () => {
     // A has been open for months; B, a second opening, is posted; the feed leaves A out of one
     // read, so A closes and B is linked to it. Then A is listed again.
@@ -784,6 +825,8 @@ describe('the board after a visit (#372)', () => {
     status: 'ok',
     failures: 0,
     homeCountry: 'US',
+    // Visited a week ago, as a weekly board is.
+    lastVisitAt: ago(7 * DAY),
     ...over,
   });
   const read = (over: object = {}) =>
@@ -982,6 +1025,63 @@ describe('the board after a visit (#372)', () => {
       );
     expect(blocked(3)).not.toHaveProperty('closeAll');
     expect(blocked(5).closeAll).toBe('board_blocked');
+  });
+
+  it('never closes a board on its first failed visit after a pause, wherever the pause fell', () => {
+    // Failing on day 0, failed again on days 7 and 14; then the catalog was off for six weeks.
+    const back = (lastVisitAt: string, failures = 9) =>
+      boardResult(
+        board({
+          status: 'failing',
+          failures,
+          failingSince: ago(56 * DAY),
+          failingFrom: 7,
+          lastVisitAt,
+        }),
+        { kind: 'failed', code: 'timeout' },
+        NOW,
+      );
+    // The first visit back: 56 days and four failed visits, but the last try was 42 days ago.
+    const first = back(ago(42 * DAY));
+    expect(first).not.toHaveProperty('closeAll');
+    expect(first).toMatchObject({ status: 'failing', nextVisitAt: '2026-12-15T07:00:00.000Z' });
+    // A week later it fails again: gone.
+    expect(back(ago(7 * DAY), 10)).toMatchObject({ status: 'removed', closeAll: 'board_failing' });
+    // Two weeks is still "not long before"; a last visit that cannot be read is not.
+    expect(back(ago(14 * DAY)).status).toBe('removed');
+    expect(back(ago(14 * DAY + 1))).not.toHaveProperty('closeAll');
+    expect(back('once')).not.toHaveProperty('closeAll');
+  });
+
+  it('keeps a blocked board with nothing left to close on its monthly try', () => {
+    const monthly = (open: number) =>
+      boardResult(
+        board({
+          status: 'blocked',
+          failures: 6,
+          failingSince: ago(70 * DAY),
+          failingFrom: 1,
+          lastVisitAt: ago(30 * DAY),
+          open,
+        }),
+        { kind: 'blocked', code: 'blocked_user_agent' },
+        NOW,
+      );
+    // Its jobs closed a month ago: monthly again, and nothing to close.
+    expect(monthly(0)).not.toHaveProperty('closeAll');
+    expect(Date.parse(monthly(0).nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
+    // Jobs still open and the last try a month ago (a pause): tried again in a week, then closed.
+    expect(monthly(40)).not.toHaveProperty('closeAll');
+    expect(monthly(40).nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
+  });
+
+  it('settles a held-back close at the next wave even after a failed visit', () => {
+    const result = boardResult(
+      board({ lastChangeAt: ago(60 * DAY), pendingClose: true }),
+      { kind: 'failed', code: 'timeout' },
+      NOW,
+    );
+    expect(result).toMatchObject({ tier: 'quiet', nextVisitAt: '2026-12-08T20:00:00.000Z' });
   });
 
   it('counts the 30 days from when the board became failing or blocked, never from before', () => {
