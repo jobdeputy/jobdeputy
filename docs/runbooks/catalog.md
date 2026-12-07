@@ -28,7 +28,7 @@ One SSM parameter per stack, `/jobdeputy/<stack>/catalog-switches` (for example 
 
 **It fails closed.** A missing setting (a deleted parameter too, within the same 5 minutes), one that is not JSON, or one with any mistake (an unknown field, a misspelt name, a value out of range) switches the whole catalog off, and the readers log `Invalid catalog switches; the catalog is off` (or, for a deleted parameter, `The catalog switches are missing; the catalog is off`; for a value that is not JSON, `Catalog switches are not JSON; the catalog is off`). A failed read (throttling) keeps the last setting read for up to 10 minutes, and then the catalog is off until a read works again, so switching it off holds even while SSM cannot be read; an off switch written just as reads start failing can take up to those 10 minutes. Before any read has worked, the catalog is off.
 
-The stack creates the parameter once, with `{"enabled": false}`. A deploy never changes it again, so do not edit the parameter's resource in `infra/lib/cell-stack.ts`: CloudFormation would rewrite the value and switch the catalog off.
+The stack creates the parameter once, with `{"enabled": false}`. A deploy leaves it alone unless the parameter's resource changes, and that includes the stack-wide tags (`infra/lib/build-app.ts`): then CloudFormation rewrites the value and switches the catalog off. An infra test pins the resource, tags included; if a change to it is ever needed, set the switches again after that deploy.
 
 The **cost mode** is not here. It is in the crawl limits ([crawl-limits.md](crawl-limits.md#cost-modes-275)): `paused` stops every visit too, as the catalog switch does. The one exception, in both cases, is an opted-out board's closing visit, which makes no request.
 

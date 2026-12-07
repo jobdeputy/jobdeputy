@@ -22,7 +22,7 @@ describe('the catalog switches (#370)', () => {
   it('takes a full setting', () => {
     const value = {
       enabled: true,
-      adapters: { greenhouse: { enabled: true, minGapMs: 2000 }, 'my-adapter': { enabled: false } },
+      adapters: { greenhouse: { enabled: true, minGapMs: 2000 }, workday: { enabled: false } },
       maxBoards: 2000,
       launched: { fields: ['it'], countries: ['US', 'GB', 'IN'] },
     };
@@ -34,6 +34,7 @@ describe('the catalog switches (#370)', () => {
       { enable: true },
       { enabled: 'yes' },
       { adapters: { Greenhouse: { enabled: true } } },
+      { adapters: { greenhose: { enabled: true } } },
       { adapters: { greenhouse: { enabled: true, gap: 1 } } },
       { adapters: { greenhouse: { minGapMs: -1 } } },
       { maxBoards: 1.5 },

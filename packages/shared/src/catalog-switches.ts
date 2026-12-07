@@ -5,6 +5,10 @@ import { z } from 'zod';
  * maintainer without a deploy (docs/runbooks/catalog.md). No function writes it. Everything is
  * off until it is switched on: a missing, unreadable or invalid setting reads as all off.
  */
+/** The catalog's adapters by ID (`packages/catalog`'s registry; a test keeps the two equal). */
+export const CATALOG_ADAPTER_IDS = ['greenhouse', 'lever', 'ashby', 'workable', 'workday'] as const;
+export type CatalogAdapterId = (typeof CATALOG_ADAPTER_IDS)[number];
+
 export const catalogSwitches = z.strictObject({
   /** The whole catalog: off, nothing is planned or visited (an opt-out's closing visit aside). */
   enabled: z.boolean().default(false),
@@ -13,8 +17,9 @@ export const catalogSwitches = z.strictObject({
    * gap between two requests to a host is the larger of this and the adapter's reviewed one.
    */
   adapters: z
-    .record(
-      z.string().regex(/^[a-z0-9-]{1,40}$/),
+    // Only known IDs: a misspelt one makes the setting invalid (all off, logged), not ignored.
+    .partialRecord(
+      z.enum(CATALOG_ADAPTER_IDS),
       z.strictObject({
         enabled: z.boolean().default(false),
         minGapMs: z.number().int().min(0).max(60_000).optional(),

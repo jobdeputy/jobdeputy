@@ -1,4 +1,4 @@
-import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
+import type { CatalogAdapterId, CatalogSwitches, CostMode } from '@jobdeputy/shared';
 import type { SourceAdapter } from './adapter.js';
 import { isNeverRead } from './never-read.js';
 import { decodeRules, encodeRules, robotsRules, robotsWithinLimit, rulesAllow } from './robots.js';
@@ -29,10 +29,15 @@ export function visitBlockedBy(
 ): VisitBlock | undefined {
   if (!switches.enabled) return 'catalog_off';
   if (costMode === 'paused') return 'cost_paused';
-  if (switches.adapters[adapter.id]?.enabled !== true) return 'adapter_off';
+  if (switchOf(switches, adapter.id)?.enabled !== true) return 'adapter_off';
   if (tripped) return 'adapter_tripped';
   if (isNeverRead(host)) return 'never_read';
   return undefined;
+}
+
+/** An adapter's own switch, by any ID (one the schema does not know has none). */
+function switchOf(switches: CatalogSwitches, id: string) {
+  return (switches.adapters as Record<string, CatalogSwitches['adapters'][CatalogAdapterId]>)[id];
 }
 
 /** The gap between two requests to one host: the switch may only lengthen the reviewed one. */
@@ -40,7 +45,7 @@ export function adapterGapMs(
   switches: CatalogSwitches,
   adapter: Pick<SourceAdapter, 'id' | 'policy'>,
 ): number {
-  return Math.max(adapter.policy.minGapMs, switches.adapters[adapter.id]?.minGapMs ?? 0);
+  return Math.max(adapter.policy.minGapMs, switchOf(switches, adapter.id)?.minGapMs ?? 0);
 }
 
 /** Whether a job in this field and these countries is launched (its description is fetched). */
@@ -121,7 +126,8 @@ export async function robotsVerdict(
   try {
     answer = await fetchRobots(`https://${host}/robots.txt`);
   } catch (error) {
-    // Only an unreachable host is "not now"; a refused host or a bug fails the visit.
+    // Only an unreachable host is "not now". Anything else is rethrown: a `NeverReadError` for
+    // the caller to skip the board (never a failure), any other error a fault.
     if (error instanceof RobotsUnreachable) return 'not_now';
     throw error;
   }

@@ -1,5 +1,10 @@
 import { readFileSync } from 'node:fs';
-import { CATALOG_OFF, type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
+import {
+  CATALOG_ADAPTER_IDS,
+  CATALOG_OFF,
+  type CatalogSwitches,
+  catalogSwitches,
+} from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import { ForeignHostError, hostChecked, NeverReadError } from '../src/adapter.js';
 import { isNeverRead, NEVER_READ } from '../src/never-read.js';
@@ -71,6 +76,7 @@ describe('the never-read list (#370)', () => {
       'www.LinkedIn.com',
       'in.indeed.com',
       'uk.indeed.com.',
+      'www.indeed.com..',
       'api.smartrecruiters.com',
       'recruiting.ultipro.com',
       'www.civilservicejobs.service.gov.uk',
@@ -287,6 +293,10 @@ describe('the robots.txt size limit (#370)', () => {
 });
 
 describe('the switch script (#370)', () => {
+  it('and so does the switches schema', () => {
+    expect([...CATALOG_ADAPTER_IDS].sort()).toEqual(ADAPTERS.map((a) => a.id).sort());
+  });
+
   it('knows exactly the adapters in the registry', () => {
     const script = readFileSync(
       new URL('../../../scripts/catalog-switch.sh', import.meta.url),
