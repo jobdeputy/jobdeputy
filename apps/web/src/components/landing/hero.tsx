@@ -117,7 +117,7 @@ export function Hero({ auth }: { auth: AuthControl }) {
             night ? 'text-on-ink-muted' : 'text-muted-foreground',
           )}
         >
-          {landing.body}
+          <Highlighted text={landing.body} words={landing.bodyHighlight} />
         </p>
         <div className="mt-5 flex flex-wrap justify-center gap-3">
           <AuthButton
@@ -142,6 +142,21 @@ export function Hero({ auth }: { auth: AuthControl }) {
         </div>
       </div>
     </section>
+  );
+}
+
+/** `text` with `words` set in a soft green pill (just the text, if they are not in it). */
+function Highlighted({ text, words }: { text: string; words: string }) {
+  const at = text.indexOf(words);
+  if (at < 0) return text;
+  return (
+    <>
+      {text.slice(0, at)}
+      <span className="rounded-full bg-green-soft px-2 py-0.5 font-semibold whitespace-nowrap text-[color-mix(in_oklab,var(--color-green-ink),var(--color-ink)_30%)]">
+        {words}
+      </span>
+      {text.slice(at + words.length)}
+    </>
   );
 }
 

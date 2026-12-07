@@ -15,6 +15,8 @@ export const en = {
     /** The page title, in the two lines it breaks into. */
     titleLines: ['You set it up.', 'Your deputy applies.'],
     body: 'AI already helps you at your job. Now let it find your dream job.',
+    /** The words in `body` shown in a pill. */
+    bodyHighlight: 'dream job',
     getStarted: 'Get started free',
     signIn: 'Sign in',
     /**
