@@ -39,7 +39,7 @@ test.describe('landing page', () => {
     await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
     await expect(page.getByRole('banner').getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
     await expect(visibleButton(page, 'Get started free')).toBeVisible();
-    await expect(visibleButton(page, 'Sign in')).toBeVisible();
+    await expect(visibleButton(page, 'Log in')).toBeVisible();
     const steps = chapters(page);
     await expect(steps).toHaveText([
       /Finds jobs/,
@@ -110,28 +110,24 @@ test.describe('landing page', () => {
     await expectNoAccessibilityViolations(page);
   });
 
-  test('"Get started free" opens the sign-up drawer', async ({ page }) => {
+  test('"Get started free" goes straight to sign-up, then the set-up (#408)', async ({ page }) => {
     await visibleButton(page, 'Get started free').click();
-    const drawer = page.getByRole('dialog', { name: 'Set up your search desk.' });
-    await expect(drawer).toBeVisible();
-    await expectNoAccessibilityViolations(page);
-    await drawer.getByRole('button', { name: 'Close' }).click();
-    await expect(drawer).toBeHidden();
+    // The test build's sign-up page: back at once, as a new account, on the set-up's first screen.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/$/);
   });
 
-  test('"Sign in" opens the sign-in drawer; Escape closes it and focus goes back', async ({
-    page,
-  }) => {
-    const signIn = visibleButton(page, 'Sign in');
-    await signIn.focus();
-    await page.keyboard.press('Enter');
-    const drawer = page.getByRole('dialog', { name: 'Welcome back.' });
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toBeInViewport({ ratio: 1 });
-    await expectNoHorizontalScroll(page);
-    await page.keyboard.press('Escape');
-    await expect(drawer).toBeHidden();
-    await expect(signIn).toBeFocused();
+  test('"Log in" goes straight to the sign-in page (#408)', async ({ page }) => {
+    await visibleButton(page, 'Log in').click();
+    // The test build's sign-in page: back at once, signed in (its account has no profile yet, so
+    // the set-up opens) and the sign-in's code gone from the address.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
   });
 });
 
@@ -204,12 +200,5 @@ test.describe('with reduced motion', () => {
     ).toBeVisible();
     await expectNoHorizontalScroll(page);
     await expectNoAccessibilityViolations(page);
-  });
-
-  test('the drawer appears without sliding', async ({ page }) => {
-    await openHome(page);
-    await visibleButton(page, 'Sign in').click();
-    const drawer = page.getByRole('dialog', { name: 'Welcome back.' });
-    await expect(drawer).toHaveCSS('animation-name', 'none');
   });
 });

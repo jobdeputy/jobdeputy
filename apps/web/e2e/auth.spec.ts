@@ -2,16 +2,24 @@ import { expect, type Page, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll, openHome } from './checks.ts';
 
 /**
- * The way in (#14, #111) in real browsers. People sign in on Cognito's managed login page; the
- * test build's fake (src/lib/auth/fake.ts) leaves for /auth/callback at once instead, as
- * you@example.com (sign in) or new@example.com (create an account).
+ * The way in (#14, #111, #408) in real browsers. Log in and Get started free go straight to
+ * Cognito's managed login page; the test build's fake (src/lib/auth/fake.ts) leaves for
+ * /auth/callback at once instead, as you@example.com (sign in) or new@example.com (create an
+ * account). A new account goes through its set-up: name, questions, job titles, résumé, terms.
  */
 
-/** Opens the drawer from the first visible button with this name. */
-async function openDrawer(page: Page, name: string) {
+/** Clicks the first visible button with this name on the landing. */
+async function clickWayIn(page: Page, name: string) {
   await openHome(page);
   await page.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+const NAME_STEP = 'First, what should I call you?';
+
+/** Skips the set-up screen open now, then checks the next one, `next`, has focus. */
+async function skipTo(page: Page, next: string | RegExp) {
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await expect(page.getByRole('heading', { level: 1, name: next })).toBeFocused();
 }
 
 test('creates an account through the sign-in page, lands signed in, and signs out', async ({
@@ -19,43 +27,32 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
 }) => {
   // The whole journey (sign-up, the set-up's three steps with the résumé check's 3 s, then the
   // Profile page's forms, axe at each): over the 30 s limit on CI's WebKit (main run 44968165243).
-  test.slow();
-  await openDrawer(page, 'Get started free');
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Continue to create account' })
-    .click();
-
-  // A new account (no profile yet) starts the guided set-up (#33), at its welcome. Back from the
-  // sign-in page it is a fresh page load: focus starts at the top, as on any load (the boot
-  // loader keeps the page inert until it has gone).
-  const title = page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' });
-  await expect(title).toBeVisible();
-  await expect(page.getByText('new@example.com')).toBeVisible();
-  await expect(page.getByText('United States (US)')).toBeVisible();
+  test.setTimeout(240_000);
+  // Still screens, so axe never checks one mid fade.
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await clickWayIn(page, 'Get started free');
+  // Then the set-up (#408), its name first, once back from the sign-up page.
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible({
+    timeout: 15_000,
+  });
+  await expect(page.getByText('Step 1 of 9')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await page.getByRole('button', { name: 'Let’s start' }).click();
-  // Step 1, You: saved, then on.
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
-  ).toBeFocused();
-  await expect(page.getByRole('banner')).toContainText('Step 1 of 3');
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(page.getByLabel('First name')).toBeFocused();
   await expect(page.getByText('Enter your first name.')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await page.getByLabel('First name').fill('Alex');
   await page.getByLabel('Last name').fill('Morgan');
-  await page.getByLabel('City (optional)').fill('Austin');
-  await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
-  // Step 2, target roles: at least one, then saved and the set-up ends.
+  // The search status (the unit tests check the deputy now says the name).
   await expect(
-    page.getByRole('heading', { level: 1, name: 'What roles should I look for?' }),
+    page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }),
   ).toBeFocused();
-  await expect(page.getByRole('banner')).toContainText('Step 2 of 3');
-  const jobTitle = page.getByLabel('Job title');
+  await expectNoAccessibilityViolations(page);
+  await skipTo(page, 'Which job titles should I look for?');
+  // The job titles: at least one, then saved.
+  const jobTitle = page.getByRole('combobox', { name: 'Job title' });
   await jobTitle.waitFor();
   await page.getByRole('button', { name: 'Continue' }).click();
   await expect(jobTitle).toBeFocused();
@@ -67,14 +64,21 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(jobTitle).toBeFocused();
   await page.getByText('Backend engineer', { exact: true }).click();
   await expect(page.getByRole('checkbox', { name: 'Backend engineer' })).toBeChecked();
-  await expect(page.getByText('2 of 10 added', { exact: false })).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
-  // Step 3, the résumé: a wrong file is refused before anything is sent; a PDF goes up, is
-  // checked, and is ready; then the set-up ends.
-  await expect(page.getByRole('heading', { level: 1, name: 'Add your résumé.' })).toBeFocused();
-  await expect(page.getByRole('banner')).toContainText('Step 3 of 3');
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'What level are you aiming for?' }),
+  ).toBeFocused();
+  await skipTo(page, 'How do you want to work?');
+  await skipTo(page, 'Where in the US, and for what pay?');
+  await expectNoAccessibilityViolations(page);
+  await skipTo(page, 'Can you work in the US?');
+  await expectNoAccessibilityViolations(page);
+  await skipTo(page, 'Add your résumé');
+  // The résumé: a wrong file is refused before anything is sent; a PDF goes up, is checked, and
+  // is ready.
+  await expect(page.getByText('Step 8 of 9')).toBeVisible();
   const picker = page.locator('input[type="file"]');
   await page.getByRole('button', { name: 'Choose a file' }).waitFor();
   await picker.setInputFiles({
@@ -100,14 +104,21 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   }
   const resume = page.getByRole('list', { name: 'Your résumé' });
   await expect(resume).toContainText('Checking it for malware');
-  await expect(page.getByText('Checking your file')).toBeVisible();
   await expectNoAccessibilityViolations(page);
   // The fake's check takes 3 s, asked about every 2 s.
   await expect(resume.getByText('Ready', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByText('I’ll tailor from this one.')).toBeVisible();
+  // (The deputy's line about it is in the unit tests: phones too short for the bubble hide it.)
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
+  // The terms, then the app.
+  await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeFocused();
+  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
+  // reach it in Firefox; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Start my search' }).click();
   // Matches (#52), where the app opens: at its own address, named in the tab, passing axe; empty,
   // it points to Search.
   await expect(
@@ -221,7 +232,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await page.getByRole('button', { name: 'Cancel' }).click();
   // Target roles: the set-up's editor, in place.
   await page.getByRole('button', { name: 'Edit Target roles' }).click();
-  await expect(page.getByLabel('Job title')).toBeFocused();
+  await expect(page.getByRole('combobox', { name: 'Job title' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('checkbox', { name: 'Backend engineer' }).check();
@@ -271,23 +282,43 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   ).toBeVisible();
 });
 
-test('says what happens next, and passes axe', async ({ page }) => {
-  // The hero's film held still behind the drawer: mid-fade colours (night turns the hero ink over
-  // a second) would fail axe's contrast check by when it happened to run (#346).
+test('the set-up’s terms must be agreed to before the app opens (#408)', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openDrawer(page, 'Sign in');
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
-  await expect(drawer.getByText(/secure sign-in page/)).toBeVisible();
+  await clickWayIn(page, 'Get started free');
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
+  await page.getByLabel('First name').fill('Alex');
+  await page.getByLabel('Last name').fill('Morgan');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }),
+  ).toBeFocused();
+  await skipTo(page, 'Which job titles should I look for?');
+  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await expect(
+    page.getByRole('heading', { level: 1, name: 'What level are you aiming for?' }),
+  ).toBeFocused();
+  await skipTo(page, 'How do you want to work?');
+  await skipTo(page, 'Where in the US, and for what pay?');
+  await skipTo(page, 'Can you work in the US?');
+  await skipTo(page, 'Add your résumé');
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
+  await page.getByRole('button', { name: 'Start my search' }).click();
+  await expect(
+    page.getByText('Tick the box to agree to the terms before you continue.'),
+  ).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeFocused();
+  // Still on the terms.
+  await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeVisible();
 });
 
-test('signs in through the sign-in page, and comes back home', async ({ page }) => {
-  await openDrawer(page, 'Sign in');
-  await page.getByRole('dialog').getByRole('button', { name: 'Continue to sign in' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' })).toBeVisible();
-  await expect(page.getByText('you@example.com')).toBeVisible();
+test('Log in goes straight to the sign-in page, and comes back home', async ({ page }) => {
+  // #408: straight to the sign-in page (the test build's: back at once).
+  await clickWayIn(page, 'Log in');
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
   // The return address is gone, and Back does not offer it.
   await expect(page).toHaveURL(/\/$/);
 });
@@ -302,25 +333,27 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
   ).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page
-    .getByRole('button', { name: 'Sign in', exact: true })
+    .getByRole('button', { name: 'Log in', exact: true })
     .filter({ visible: true })
     .first()
     .click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Continue to sign in' }).click();
-  await expect(page.getByText('you@example.com')).toBeVisible();
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
   // Back at the job's address (the test build's account has no profile yet, so its set-up
   // shows first), the sign-in's code gone.
   await expect(page).toHaveURL(/\/matches\/job-from-a-link$/);
 });
 
-test('a sign-in that came back unfinished reopens the drawer saying so', async ({ page }) => {
+test('a sign-in that came back unfinished says so on the landing, with Try again (#408)', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('/auth/callback?error=access_denied');
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('alert')).toHaveText('Sign-in didn’t finish. Try again.');
+  await expect(page.getByRole('alert')).toHaveText('Sign-in didn’t finish. Try again.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
   await expectNoAccessibilityViolations(page);
-  await drawer.getByRole('button', { name: 'Continue to sign in' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' })).toBeVisible();
+  await page.getByRole('button', { name: 'Try again' }).click();
+  await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
 });
 
 // The real sign-in tells a site without its config ("not set up") from someone else's page by

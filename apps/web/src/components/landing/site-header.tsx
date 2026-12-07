@@ -1,8 +1,10 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
+import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
+import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
-import { AuthButton, type AuthControl } from './auth-drawer.tsx';
+import { AuthButton, type AuthControl } from './auth-button.tsx';
 
 /** The sections the header links to, by their element IDs (the landing's section files). */
 /** In the page's order: the AI section comes first, then the features. */
@@ -14,7 +16,18 @@ const SECTIONS = ['integrations', 'features'] as const;
  * "Sign in" here; the hero right below offers "Get started free". At least --header-height tall,
  * it grows and wraps to a second row when enlarged text no longer fits on one.
  */
-export function SiteHeader({ auth }: { auth: AuthControl }) {
+export function SiteHeader({
+  auth,
+  away = false,
+  actions = true,
+}: {
+  /** Log in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
+  auth?: AuthControl;
+  /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
+  away?: boolean;
+  /** #408: false while it isn't known yet whether anyone is signed in: no buttons yet. */
+  actions?: boolean;
+}) {
   const header = useRef<HTMLElement>(null);
   useHeaderOffset(header);
   const scrolled = useScrolled();
@@ -30,38 +43,51 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
     >
       <a
         href="/"
-        onClick={backToTop}
+        onClick={away ? (event) => followLink(event, '/') : backToTop}
         className="group inline-flex min-h-11 min-w-0 items-center gap-2 rounded-[15px] py-0.5 pe-2.5 transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
       >
         <BrandMark />
       </a>
-      {/* From laptops up: links to the page's sections (phones keep the bar to the brand and
+      {/* #408: not on the public pages, which keep to the brand and signing in. */}
+      {!away && (
+        <>
+          {/* From laptops up: links to the page's sections (phones keep the bar to the brand and
           sign-in). Plain anchors: the address stays `/`, so the app's router is not involved. */}
-      <nav
-        aria-label={copy.landing.nav.label}
-        className="mx-auto hidden items-center gap-1 lg:flex"
-      >
-        {SECTIONS.map((id) => (
-          <a
-            key={id}
-            href={`#${id}`}
-            aria-current={inView === id ? 'location' : undefined}
-            className={cn(
-              'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
-              inView === id ? 'text-green-ink' : 'text-ink-soft hover:text-ink',
-            )}
+          <nav
+            aria-label={copy.landing.nav.label}
+            className="mx-auto hidden items-center gap-1 lg:flex"
           >
-            {copy.landing.nav[id]}
-          </a>
-        ))}
-      </nav>
+            {SECTIONS.map((id) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                aria-current={inView === id ? 'location' : undefined}
+                className={cn(
+                  'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
+                  inView === id ? 'text-green-ink' : 'text-ink-soft hover:text-ink',
+                )}
+              >
+                {copy.landing.nav[id]}
+              </a>
+            ))}
+          </nav>
+        </>
+      )}
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
-        <AuthButton control={auth} mode="sign-in" variant="outline">
-          {copy.landing.signIn}
-        </AuthButton>
-        <AuthButton control={auth} mode="sign-up" className="hidden md:inline-flex">
-          {copy.landing.getStarted}
-        </AuthButton>
+        {!actions ? null : auth ? (
+          <>
+            <AuthButton control={auth} mode="sign-in" variant="outline">
+              {copy.landing.signIn}
+            </AuthButton>
+            <AuthButton control={auth} mode="sign-up" className="hidden md:inline-flex">
+              {copy.landing.getStarted}
+            </AuthButton>
+          </>
+        ) : (
+          <a href="/" onClick={(event) => followLink(event, '/')} className={buttonVariants()}>
+            {copy.publicPages.open}
+          </a>
+        )}
       </div>
     </header>
   );

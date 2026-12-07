@@ -1,5 +1,7 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { AuthError } from '../src/lib/auth/index.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(cleanup);
@@ -12,47 +14,34 @@ describe('App (landing page)', () => {
     ).toBeTruthy();
   });
 
-  it('opens the sign-up drawer from either "Get started free" button', async () => {
-    await renderApp();
+  it('leaves for managed login: Get started free to sign-up, Log in to sign-in (#408)', async () => {
+    const auth = createFakeAuth({ delay: 0 });
+    const signIn = vi.spyOn(auth, 'signIn').mockResolvedValue(undefined);
+    await renderApp(auth);
     for (const button of screen.getAllByRole('button', { name: 'Get started free' })) {
       fireEvent.click(button);
-      expect(screen.getByRole('dialog', { name: 'Set up your search desk.' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(signIn).toHaveBeenLastCalledWith('sign-up');
     }
-  });
-
-  it('opens the sign-in drawer from either "Sign in" button', async () => {
-    await renderApp();
-    for (const button of screen.getAllByRole('button', { name: 'Sign in' })) {
+    for (const button of screen.getAllByRole('button', { name: 'Log in' })) {
       fireEvent.click(button);
-      expect(screen.getByRole('dialog', { name: 'Welcome back.' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(signIn).toHaveBeenLastCalledWith('sign-in');
     }
+    // Plain buttons: nothing opens over the page.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      screen.getAllByRole('button', { name: 'Log in' })[0]?.getAttribute('aria-haspopup'),
+    ).toBeNull();
   });
 
-  it('returns focus to the button that opened the drawer, even if the click did not focus it', async () => {
-    await renderApp();
-    // The hero's button, not the header's: Radix alone would not know which one opened it. No
-    // focus() first: Safari and Firefox do not focus a button on click.
-    const heroSignIn = screen.getAllByRole('button', { name: 'Sign in' }).at(-1);
-    if (!heroSignIn) throw new Error('No "Sign in" button.');
-    fireEvent.click(heroSignIn);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    // Radix moves focus after the dialog unmounts, on the next task.
-    await waitFor(() => expect(document.activeElement).toBe(heroSignIn));
-  });
-
-  it('tells assistive technology which dialog the buttons open, and whether it is open', async () => {
-    await renderApp();
-    const [headerSignIn] = screen.getAllByRole('button', { name: 'Sign in' });
-    if (!headerSignIn) throw new Error('No "Sign in" button.');
-    expect(headerSignIn.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(headerSignIn.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(headerSignIn);
-    const dialog = screen.getByRole('dialog', { name: 'Welcome back.' });
-    expect(headerSignIn.getAttribute('aria-expanded')).toBe('true');
-    expect(headerSignIn.getAttribute('aria-controls')).toBe(dialog.id);
+  it('says why when sign-in can’t start, with Try again and Dismiss (#408)', async () => {
+    const auth = createFakeAuth({ delay: 0 });
+    vi.spyOn(auth, 'signIn').mockRejectedValue(new AuthError('offline'));
+    await renderApp(auth);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Can’t reach JobDeputy. Check your connection and try again.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });

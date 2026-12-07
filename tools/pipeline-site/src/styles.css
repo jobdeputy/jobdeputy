@@ -24,6 +24,8 @@
   --blue-soft: #d9def8;
   --danger: #9c4028;
   --danger-soft: #f6d9cf;
+  /* #405: a red fill white text reads on, in both themes. */
+  --danger-fill: #9c4028;
   --purple: #7b5bc4;
   --purple-soft: #e7defa;
   --shadow-panel: 0 21px 55px rgba(55, 48, 36, 0.07);
@@ -253,7 +255,7 @@ h2 {
   box-shadow: var(--shadow-control);
 }
 .release-control.blocked .rc-button {
-  background: var(--danger);
+  background: var(--danger-fill);
 }
 .rc-button:hover {
   filter: brightness(1.08);
@@ -657,6 +659,38 @@ h2 {
   box-shadow: var(--shadow-control);
 }
 .approve:hover {
+  filter: brightness(1.08);
+}
+
+/* #405: the Approval card while releases are blocked. */
+.stage.blocked {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.stage.blocked .stage-state {
+  color: var(--danger);
+  font-weight: 700;
+}
+.blocked-note {
+  margin: 8px 0 0;
+  font-size: 0.9em;
+}
+.blocked-note a {
+  color: inherit;
+}
+.unblock {
+  display: block;
+  margin-top: 6px;
+  text-align: center;
+  font-weight: 700;
+  text-decoration: none;
+  color: #fff;
+  background: var(--danger-fill);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-control);
+}
+.unblock:hover {
   filter: brightness(1.08);
 }
 

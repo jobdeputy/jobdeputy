@@ -1,5 +1,5 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isAppPage } from '../src/components/app-shell.tsx';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
@@ -44,9 +44,8 @@ describe('back from the secure sign-in page (#111)', () => {
     const extension = fakeExtension();
     await renderApp(auth, {}, undefined, { extension });
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
+      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
     ).toBeTruthy();
-    expect(screen.getByText('new@example.com')).toBeTruthy();
     // #120: the extension hears it, and signs itself in (a trigger only).
     expect(extension.tell.mock.calls).toEqual([['site-signed-in']]);
     // Replaced, not pushed: Back never offers the one-time code again.
@@ -54,24 +53,29 @@ describe('back from the secure sign-in page (#111)', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('opens the sign-in drawer saying the sign-in did not finish', async () => {
+  it('says on the landing that the sign-in did not finish, with Try again (#408)', async () => {
     returning('?error=access_denied');
     await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    const drawer = await screen.findByRole('dialog');
-    expect(drawer.textContent).toContain('Welcome back.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
     );
     expect(window.location.pathname).toBe('/');
   });
 
-  it('reopens the drawer as it was left: creating an account, when that was cancelled', async () => {
+  it('Try again goes back to sign-up when creating an account was cancelled (#408)', async () => {
     sessionStorage.setItem('jobdeputy.sign-in-mode', 'sign-up');
     returning('?error=access_denied');
-    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    const drawer = await screen.findByRole('dialog');
-    expect(drawer.textContent).toContain('Set up your search desk.');
-    expect(screen.getByRole('button', { name: 'Continue to create account' })).toBeTruthy();
+    const auth = createFakeAuth({ delay: 0 });
+    const signIn = vi.spyOn(auth, 'signIn').mockResolvedValue(undefined);
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Sign-in didn’t finish. Try again.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(signIn).toHaveBeenCalledWith('sign-up');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says nothing when a sign-in without a page (following the extension) could not sign in (#152)', async () => {
@@ -87,7 +91,7 @@ describe('back from the secure sign-in page (#111)', () => {
     sessionStorage.setItem('jobdeputy.quietReturn', String(Date.now() - 3 * 60_000));
     returning('?error=access_denied');
     await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    await screen.findByRole('dialog');
+    await screen.findByRole('alert');
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
     );
@@ -116,7 +120,7 @@ describe('back from the secure sign-in page (#111)', () => {
       extension,
     });
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
+      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
     ).toBeTruthy();
     expect(screen.queryByRole('alert', { name: /didn’t finish/ })).toBeNull();
     // No sign-in finished here: the extension isn't told one did (#120).
@@ -280,7 +284,7 @@ describe('the page asked for while signed out (#180)', () => {
     await renderApp(fakeAuth([['jobdeputy.fake-auth.user', 'you@example.com']]), {}, undefined, {
       extension: fakeExtension(),
     });
-    await screen.findByText('you@example.com');
+    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
     expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
   });
 

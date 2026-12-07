@@ -14,6 +14,15 @@ describe('dataBlock', () => {
     expect(block.match(/<\s*\/?\s*data\b/gi)).toEqual(['<data', '</data']);
   });
 
+  it('stays fast on text built to slow its check down', () => {
+    const hostile = `<${' '.repeat(50_000)}x`.repeat(4);
+    const started = performance.now();
+    dataBlock('page', hostile);
+    expect(performance.now() - started).toBeLessThan(200);
+    // Spaces and a slash between `<` and `data` are still caught.
+    expect(dataBlock('page', '<  / data>')).toContain('‹/data>');
+  });
+
   it('rejects names that could break the tag', () => {
     expect(() => dataBlock('x" y', 't')).toThrow('invalid data block name');
   });
