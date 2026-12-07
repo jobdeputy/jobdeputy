@@ -2677,7 +2677,8 @@ export const en = {
   /**
    * #408: the terms of service (`/terms`), in the privacy policy's shape. A first, standard draft:
    * a legal text the maintainer approves before launch; change it only with that approval. Blocks
-   * may say {email} (the support address), {operator} and {privacy} (a link to the policy).
+   * may say {email} (the support address) and {privacy} (a link to the policy). The operator is
+   * named only in the privacy policy's "Who are we?" (the maintainer's call, 2026-12-07).
    */
   termsPage: {
     eyebrow: 'Terms',
@@ -2692,8 +2693,8 @@ export const en = {
     /** The {privacy} link in a block. */
     privacyLabel: 'privacy policy',
     lead: [
-      'These terms are an agreement between you and JobDeputy, {operator}. They cover jobdeputy.com, our MCP server and our browser extension (together, the “Services”). By creating an account or using the Services, you agree to them. If you don’t agree, please don’t use the Services.',
-      'How we handle your personal information is explained in our {privacy}, which is part of these terms.',
+      'These terms are an agreement between you and JobDeputy (“we”, the JobDeputy team). They cover jobdeputy.com, our MCP server and our browser extension (together, the “Services”). By creating an account or using the Services, you agree to them. If you don’t agree, please don’t use the Services.',
+      'Who runs JobDeputy, and how we handle your personal information, is explained in our {privacy}, which is part of these terms.',
     ],
     summaryTitle: 'In short',
     summary: [
@@ -2867,7 +2868,7 @@ export const en = {
         id: 'who',
         title: 'Who are we?',
         summary:
-          'JobDeputy is {operator}, who decide how your data is used. Write to us at {email}.',
+          'JobDeputy (“we”, the JobDeputy team) is {operator}, who decide how your data is used. Write to us at {email}.',
         details: [
           'JobDeputy is a personal, open-source project, built so anyone can use it. It makes no money: there is nothing to buy, no ads, and we don’t ask for funding or donations. If that changes, we will update this policy first.',
           'The project’s maintainers are listed {maintainers}.',
