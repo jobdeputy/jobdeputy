@@ -195,16 +195,24 @@ function useCount(on: boolean, from: number, to: number, delay: number, span: nu
 function Defs() {
   return (
     <defs>
-      {/* The morning sun: a hot white core through orange to the glow's soft edge. */}
-      <radialGradient id="film-sun-core" cx="0.42" cy="0.4" r="0.6">
+      {/* The sunrise: a pale peach disc warming to orange at its rim, a soft glow, a dawn wash, and
+          the horizon it rises over (nothing below y 338 shows). */}
+      <radialGradient id="film-sun-core" cx="0.5" cy="0.6" r="0.55">
         <stop offset="0" stopColor="var(--color-white)" />
-        <stop offset="0.35" stopColor="var(--color-orange-soft)" />
-        <stop offset="1" stopColor="var(--color-orange)" />
+        <stop offset="0.55" stopColor="var(--color-orange-soft)" />
+        <stop offset="1" stopColor="var(--color-orange)" stopOpacity="0.75" />
       </radialGradient>
       <radialGradient id="film-sun-glow">
-        <stop offset="0.4" stopColor="var(--color-orange)" stopOpacity="0.45" />
+        <stop offset="0.35" stopColor="var(--color-orange-soft)" stopOpacity="0.9" />
         <stop offset="1" stopColor="var(--color-orange-soft)" stopOpacity="0" />
       </radialGradient>
+      <radialGradient id="film-dawn">
+        <stop offset="0" stopColor="var(--color-orange-soft)" stopOpacity="0.85" />
+        <stop offset="1" stopColor="var(--color-orange-soft)" stopOpacity="0" />
+      </radialGradient>
+      <clipPath id="film-horizon">
+        <rect x="360" y="180" width="280" height="158" />
+      </clipPath>
       <filter id="film-blur" x="-60%" y="-60%" width="220%" height="220%">
         <feGaussianBlur stdDeviation="26" />
       </filter>
@@ -751,34 +759,41 @@ function MatchCard({ index }: { index: number }) {
   );
 }
 
-/** The sun's rays, every 30°, long and short in turn. */
-const SUN_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+/** The sunrise's soft beams, fanned across the sky above the horizon. */
+const SUN_RAYS = [-72, -48, -24, 0, 24, 48, 72];
 
 /** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
 function Morning() {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
-      <g className="sun">
-        {/* A warm glow, slow-turning rays, and a glowing core. */}
-        <circle cx="560" cy="280" r="78" fill="url(#film-sun-glow)" className="sun-glow" />
-        <g className="sun-rays">
-          {SUN_RAYS.map((angle, index) => (
-            <line
-              key={angle}
-              x1="560"
-              y1={index % 2 ? 232 : 228}
-              x2="560"
-              y2={index % 2 ? 218 : 206}
-              transform={`rotate(${angle} 560 280)`}
-              className="stroke-orange"
-              strokeWidth="5"
-              strokeLinecap="round"
-            />
-          ))}
+      {/* Dawn: a peach wash over the bottom right, and the sun half-risen over a soft horizon. */}
+      <ellipse cx="566" cy="350" rx="260" ry="150" fill="url(#film-dawn)" className="dawn" />
+      <g clipPath="url(#film-horizon)">
+        <g className="sun">
+          <circle cx="566" cy="338" r="96" fill="url(#film-sun-glow)" className="sun-glow" />
+          <g className="sun-rays">
+            {SUN_RAYS.map((angle) => (
+              <path
+                key={angle}
+                d="M566 338 L556 230 Q566 222 576 230 Z"
+                transform={`rotate(${angle} 566 338)`}
+                className="fill-orange-soft"
+                opacity="0.7"
+              />
+            ))}
+          </g>
+          <circle cx="566" cy="338" r="44" fill="url(#film-sun-core)" />
         </g>
-        <circle cx="560" cy="280" r="34" fill="url(#film-sun-core)" />
       </g>
+      <path
+        d="M380 338 Q470 332 566 336 T640 334"
+        className="stroke-orange"
+        strokeWidth="2"
+        strokeLinecap="round"
+        fill="none"
+        opacity="0.35"
+      />
       <g className="ready">
         {DROPS.map((dot, index) => (
           <g key={dot} transform={`translate(${18 + index * 6} ${128 + index * 44})`}>
