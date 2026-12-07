@@ -33,8 +33,8 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 | `catalog-jobs` | `boardKey`, `jobId` | One item per posting: a summary of about 1 KB. It keeps the name 0018 gave it; its partition key is renamed from `companyKey` to `boardKey`. |
 
 - `boardKey` is what `boardKey()` builds (`greenhouse:acme`, `lever:eu:acme`, `workday:acme.wd5.myworkdayjobs.com/external`). It is the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix.
-- **One fix before the key is permanent.** Today's Workday key is `workday:<host>/<site>`. On Workday's shared host (`wdN.myworkdaysite.com/recruiting/<tenant>/<site>`) the employer is named only in the path, so two employers could share one key. The key there becomes `workday:<host>/<tenant>/<site>`; where the host itself names the employer it stays as it is. [#368](https://github.com/jobdeputy/jobdeputy/issues/368) changes `boardKey()`. A person's jobs from a shared-host board get the new key the next time the board is crawled.
-- `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog.
+- **One fix before the key is permanent.** Today's Workday key is `workday:<host>/<site>`. On Workday's shared host (`wdN.myworkdaysite.com/recruiting/<tenant>/<site>`) the employer is named only in the path, so two employers could share one key. The catalog's key there is `workday:<host>/<tenant>/<site>`; where the host itself names the employer it is the same as today's. The per-person crawl keeps today's `companyKey` everywhere, because a job's ID, the apply cooldown and the per-company limit are built from it, and changing it would turn a job a person already applied to into a new one. So on a shared-host board the two keys differ, and a person's job and the catalog's job have different IDs there; `catalogRef` links them, and the move onto the catalog in build step 3 settles it.
+- `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog, with the one exception below.
 - **A board is not a company.** One employer can have several boards, a staffing agency's board lists many employers, and an official feed is not a company at all. The name `companies` stays free for the employer table (data-model section 9).
 - **No user ID in either table.** They are not on the account-deletion list, and an infra test checks that no catalog table has a `userId` key.
 - Both tables are on-demand, encrypted with the AWS-owned key, with no secondary index, like every other table.
@@ -96,12 +96,13 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 
 ### 8. Visits
 
-0018's rules stand: writing only what changed, closing only after a complete visit, and the health rules. Four things change or are added:
+0018's rules stand: writing only what changed, closing only after a complete visit, and the health rules. Five things change or are added:
 
-- **One lane per host.** Every request to a board, for its list or for a description, is part of a visit. Visits wait in one FIFO queue with one message group per host, so there is never more than one request at a time to a host. The number of hosts visited at once is a setting; it starts at the 3 that 0018 set.
+- **One lane per host.** Every request the catalog makes to a board, for its list or for a description, is part of a visit. Visits wait in one FIFO queue with one message group per host, so catalog visits never make two requests at a time to a host. (The per-person crawl keeps its own queue until build step 3.) The number of hosts visited at once is a setting; it starts at the 3 that 0018 set.
 - **Tiers.** 0018 visits every board at every wave. With thousands of boards, how often a board is visited follows how often it changes: every wave if it changed in the last 7 days, once a day if in the last 30, weekly after that. 0018's rules for failing and empty boards stand.
 - **Local time.** 0018's visit times are US Eastern. They are now read in the local time of the board's home country, and stay US Eastern for a board whose country is not known.
-- **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), nothing closes until the next visit agrees.
+- **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), or every open job it has, nothing closes until the next full read agrees.
+- **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, and its jobs close after 30 days. A board whose employer asked us to stop is `opted_out`: its jobs close at once, and it is never visited again.
 
 ### 9. Jobs people bring themselves
 
@@ -110,7 +111,7 @@ A person may bring a job they found anywhere, by pasting its link or its text, o
 - **A link is checked against the catalog first.** If the catalog has the job or the board, nothing is crawled again.
 - **A job on a site we do not read** is never fetched by us. The person pastes its text. It is stored in their own `jobs` data (`origin`), is never copied into the catalog, and is deleted with their account.
 - When a brought job matches a catalog job, the person's item points at it (`catalogRef`).
-- When it matches nothing, we count the site it came from in `MISSING#<host>`, with no user data. The count shows which platform to add next.
+- When it matches nothing, we count the site it came from in `MISSING#<host>`, and only for a site we know; any other host is counted as "other", so a person's own domain never reaches a shared table. The count shows which platform to add next.
 - We build nothing that collects jobs from other sites in bulk or in the background.
 
 ### 10. Not now
