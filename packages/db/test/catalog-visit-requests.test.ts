@@ -48,7 +48,7 @@ describe('the planner pass over catalog-boards (#371)', () => {
     expect(send).toHaveBeenCalledTimes(2);
     const projection = {
       ProjectionExpression:
-        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
       ExpressionAttributeNames: { '#status': 'status' },
     };
     expect(send.mock.calls[0]?.[0].input).toEqual({ TableName: 'boards', ...projection });
@@ -158,6 +158,9 @@ describe('requesting a visit (#371)', () => {
     );
     expect(input.ExpressionAttributeValues).toMatchObject({ ':s0': 'opted_out', ':zero': 0 });
     expect(input.ExpressionAttributeNames).toMatchObject({ '#open': 'open' });
+    // Recorded, so the planner queues a closing visit at most once a day.
+    expect(input.UpdateExpression).toBe('SET visit = :visit, closeQueuedAt = :now');
+    expect(input.ExpressionAttributeValues[':now']).toBe(NOW.toISOString());
   });
 
   it('gives undefined when the board changed meanwhile, and throws any other error', async () => {
@@ -238,7 +241,7 @@ describe('one board as the planner sees it (#371 review)', () => {
       Key: { boardKey: 'greenhouse:jd-test-1' },
       ConsistentRead: true,
       ProjectionExpression:
-        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
     });
     expect(board).toEqual({
       boardKey: 'greenhouse:jd-test-1',

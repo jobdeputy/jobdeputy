@@ -29,8 +29,11 @@ const logger = createLogger('api-test-catalog-plan');
 /** Which setting the planner runs under, and which board it finds. */
 const body = z.strictObject({ case: z.enum(['on', 'off', 'paused', 'closing', 'pipe']) });
 
-/** How long the `pipe` case waits for the Pipe to deliver (it usually takes a few seconds). */
-const PIPE_WAIT_MS = 20_000;
+/**
+ * How long the `pipe` case waits for the Pipe to deliver (it usually takes a few seconds). Short
+ * enough to answer within the API's 30 seconds; the test asks again while a new Pipe starts.
+ */
+const PIPE_WAIT_MS = 12_000;
 
 export interface TestCatalogPlanDeps {
   /** The stage this function runs in. It exists only on dev; anything else refuses. */
@@ -154,8 +157,9 @@ function messageTaker(queueUrl: string): NonNullable<TestCatalogPlanDeps['takeMe
           QueueUrl: queueUrl,
           MaxNumberOfMessages: 10,
           WaitTimeSeconds: 5,
-          // Anything not a test board's is back on the queue within seconds.
-          VisibilityTimeout: 10,
+          // Anything not a test board's is received once a call at most (the wait is shorter),
+          // and is back on the queue soon after: a call never uses up a real visit's tries.
+          VisibilityTimeout: 30,
           MessageSystemAttributeNames: ['MessageGroupId'],
         }),
       );

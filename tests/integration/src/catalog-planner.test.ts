@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
-import { callApi, stackName, stackOutputs } from './stack.js';
+import { callApi, stackName, stackOutputs, waitFor } from './stack.js';
 
 /**
  * #371, deployed: the planner's code and its conditional write against the stack's real
@@ -9,6 +9,9 @@ import { callApi, stackName, stackOutputs } from './stack.js';
  * its own, runs two planner passes, reads back the visit and removes the board; the stack's own
  * switches are never changed, and no stack but the shared ones has a schedule.
  */
+/** A new stack's Pipe can take minutes to start (docs/testing.md). */
+const PIPE_TIMEOUT_MS = 300_000;
+
 let api: string;
 let caller: FixedAccount;
 
@@ -53,23 +56,36 @@ describe('the catalog planner (deployed, #371)', () => {
   it.skipIf(stackName() === 'jobdeputy-dev-iad')(
     'sends a queued board through the Pipe to the visit queue, in its lane',
     async () => {
-      const res = await callApi(api, 'POST', 'test/catalog-plan', caller.accessToken, {
-        case: 'pipe',
-      });
-      expect(res.status).toBe(200);
-      const { boardKey, visitId, visit, message } = res.body as {
-        boardKey: string;
-        visitId: string;
-        visit: { state: string; seq: number };
-        message: { body: string; group: string } | null;
-      };
-      expect(visit).toMatchObject({ state: 'queued', seq: 1 });
-      expect(message, 'the Pipe delivered nothing within the wait').not.toBeNull();
+      // A new stack's Pipe can take minutes to start, and reads its stream from then on: each
+      // try sends a new board, until one comes through.
+      const sent = await waitFor(
+        async () => {
+          const res = await callApi(api, 'POST', 'test/catalog-plan', caller.accessToken, {
+            case: 'pipe',
+          });
+          expect(res.status).toBe(200);
+          const body = res.body as {
+            boardKey: string;
+            visitId: string;
+            visit: { state: string; seq: number };
+            message: { body: string; group: string } | null;
+          };
+          expect(body.visit).toMatchObject({ state: 'queued', seq: 1 });
+          return body.message ? { ...body, message: body.message } : undefined;
+        },
+        { timeoutMs: PIPE_TIMEOUT_MS, intervalMs: 1_000 },
+      );
       // What the visit worker (#372) will receive: `seq` a number, the group the board's lane.
-      expect(JSON.parse(message?.body ?? '{}')).toEqual({ boardKey, visitId, seq: 1 });
-      expect(message?.group).toBe(`${boardKey.slice('greenhouse:jd-test-'.length)}.example.test`);
+      expect(JSON.parse(sent.message.body)).toEqual({
+        boardKey: sent.boardKey,
+        visitId: sent.visitId,
+        seq: 1,
+      });
+      expect(sent.message.group).toBe(
+        `${sent.boardKey.slice('greenhouse:jd-test-'.length)}.example.test`,
+      );
     },
-    60_000,
+    PIPE_TIMEOUT_MS + 60_000,
   );
 
   // The route's own group check (403 outside the test-users group) is unit-tested.

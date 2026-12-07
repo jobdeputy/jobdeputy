@@ -2,6 +2,7 @@ import { CATALOG_OFF, type CatalogSwitches, catalogSwitches } from '@jobdeputy/s
 import { describe, expect, it, vi } from 'vitest';
 import {
   boardTier,
+  CLOSE_EVERY_MS,
   LOST_VISIT_MS,
   nextVisitAt,
   nextWave,
@@ -147,9 +148,17 @@ describe('visit times (#371, 0018 in local time)', () => {
     expect(iso(nextWave(new Date('2026-07-07T10:00:00Z'), 'US'))).toBe('2026-07-07T19:00:00.000Z');
   });
 
-  it('skips the 2 AM wave a clock change removes', () => {
-    // Sunday 8 March 2026, New York springs forward at 2 AM: the next wave is Monday's 2 AM.
-    expect(iso(nextWave(new Date('2026-03-08T06:30:00Z'), 'US'))).toBe('2026-03-09T06:00:00.000Z');
+  it('moves the 2 AM wave a clock change removes to 3 AM, so every day has a night wave', () => {
+    // Sunday 8 March 2026, New York springs forward at 2 AM: that night's wave is at 3 AM EDT.
+    expect(iso(nextWave(new Date('2026-03-08T06:30:00Z'), 'US'))).toBe('2026-03-08T07:00:00.000Z');
+    expect(iso(nextWave(new Date('2026-03-07T12:00:00Z'), 'US', 'night'))).toBe(
+      '2026-03-08T07:00:00.000Z',
+    );
+    // 3 AM is a wave on no other night, nor in London, where the change skips 1 AM.
+    expect(iso(nextWave(new Date('2026-03-09T06:30:00Z'), 'US'))).toBe('2026-03-09T19:00:00.000Z');
+    expect(iso(nextWave(new Date('2026-03-29T00:30:00Z'), 'GB'))).toBe('2026-03-29T01:00:00.000Z');
+    // The autumn night with two 1 AMs has one 2 AM wave.
+    expect(iso(nextWave(new Date('2026-11-01T04:30:00Z'), 'US'))).toBe('2026-11-01T07:00:00.000Z');
   });
 
   it('spaces visits by tier, keeping the wave when a visit ends late', () => {
@@ -455,8 +464,12 @@ describe('review round 11 (#371)', () => {
       '2026-12-14T07:00:00.000Z',
       '2026-12-15T07:00:00.000Z',
     ]);
-    // A visit that ended late in the night waits for the next night.
-    expect(iso(nextVisitAt('daily', new Date('2026-12-12T05:30:00Z'), 'US'))).toBe(
+    // A visit that ended late in the evening still has the coming night's wave; one that ended
+    // within the hour before a wave waits for the next night.
+    expect(iso(nextVisitAt('daily', new Date('2026-12-12T03:30:00Z'), 'US'))).toBe(
+      '2026-12-12T07:00:00.000Z',
+    );
+    expect(iso(nextVisitAt('daily', new Date('2026-12-12T06:30:00Z'), 'US'))).toBe(
       '2026-12-13T07:00:00.000Z',
     );
     // India's 2 AM is 20:30 UTC.
@@ -496,5 +509,20 @@ describe('review round 11 (#371)', () => {
       boardKey: 'greenhouse:gone',
       error: expect.stringContaining('throttled'),
     });
+  });
+});
+
+describe('review round 12 (#371)', () => {
+  it('queues an opted-out board’s closing visit at most once a day', () => {
+    const closing = (closeQueuedAt?: string) =>
+      plannedVisit(
+        board({ status: 'opted_out', ...(closeQueuedAt ? { closeQueuedAt } : {}) }),
+        ctx({ switches: CATALOG_OFF }),
+      );
+    expect(closing()).toEqual({ reason: 'close', lost: false });
+    expect(closing(ago(3600_000))).toBeUndefined();
+    expect(closing(ago(CLOSE_EVERY_MS + 1))).toEqual({ reason: 'close', lost: false });
+    // A time that cannot be read never holds the closing visit back.
+    expect(closing('soon')).toEqual({ reason: 'close', lost: false });
   });
 });

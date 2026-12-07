@@ -19,6 +19,8 @@ const DAY_MS = 24 * HOUR_MS;
 export const LOST_VISIT_MS = 48 * HOUR_MS;
 /** Description requests queue a `details` visit at most this often. */
 export const DETAILS_EVERY_MS = DAY_MS;
+/** An opted-out board's closing visit is queued at most this often. */
+export const CLOSE_EVERY_MS = DAY_MS;
 
 /** What the planner reads of a board. */
 export interface PlannerBoard {
@@ -36,6 +38,8 @@ export interface PlannerBoard {
   counts: { open: number };
   detailsRequested?: readonly string[];
   detailsQueuedAt?: string;
+  /** When a closing visit was last queued for an opted-out board: at most one a day. */
+  closeQueuedAt?: string;
 }
 
 export interface PlanContext {
@@ -112,7 +116,12 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
   }
   // A board that may not be visited at all is never queued, whatever else its row holds: only
   // its lost visit is released.
-  const closing = board.status === 'opted_out' && (board.counts?.open ?? 0) > 0;
+  // The closing visit, at most once a day: one that left jobs open (a failure part-way, a count
+  // that drifted) is not queued again on every run, which no switch would stop.
+  const closing =
+    board.status === 'opted_out' &&
+    (board.counts?.open ?? 0) > 0 &&
+    (before(board.closeQueuedAt, now - CLOSE_EVERY_MS) ?? true);
   if (!closing && !SCHEDULED.has(board.status)) return release;
   // The lane becomes the queue's message group: one SQS refuses would fail in the Pipe on every
   // try, so such a board is never queued; the pass counts and logs it. A release goes back to
@@ -197,8 +206,8 @@ const WEEKEND = new Set(['Sat', 'Sun']);
 
 /**
  * The first wave at or after `from` (0018): about 3 PM and 2 AM on weekdays, 2 AM at weekends,
- * local time in the board's country (`night`: the 2 AM waves only). Waves fall on a quarter hour in every zone we use. A wave
- * that a clock change skips (2 AM on the spring-forward night) is skipped.
+ * local time in the board's country (`night`: the 2 AM waves only). Waves fall on a quarter hour
+ * in every zone we use. On the night a clock change skips 2 AM, the night wave is at 3 AM.
  */
 export function nextWave(from: Date, country?: string, only?: 'night'): Date {
   const zone = visitTimeZone(country);
@@ -206,8 +215,12 @@ export function nextWave(from: Date, country?: string, only?: 'night'): Date {
   // Eight days always hold a wave.
   for (const end = t + 8 * DAY_MS; t <= end; t += SLOT_MS) {
     const { weekday, hour, minute } = localTime(new Date(t), zone);
+    if (minute !== 0) continue;
     const afternoon = only === undefined && hour === 15 && !WEEKEND.has(weekday);
-    if (minute === 0 && (hour === 2 || afternoon)) {
+    // The night a clock change skips 2 AM (spring forward in New York), the wave is at 3 AM, the
+    // first minute after the gap: every day has a night wave.
+    const night = hour === 2 || (hour === 3 && localTime(new Date(t - HOUR_MS), zone).hour === 1);
+    if (night || afternoon) {
       return new Date(t);
     }
   }
@@ -259,8 +272,9 @@ export function nextVisitAt(
       // Strictly after: a visit that ended exactly on a wave is not due again at once.
       return nextWave(new Date(t + 1), country);
     case 'daily':
-      // At least 4 hours on, so a visit that ended late in the night is not due again at once.
-      return nextWave(new Date(t + 4 * HOUR_MS), country, 'night');
+      // At least an hour on, so a visit that ended just before a wave is not due again at once;
+      // no more, so one that ended late in the evening still has the coming night's wave.
+      return nextWave(new Date(t + HOUR_MS), country, 'night');
     default:
       return nextWave(new Date(t + 7 * DAY_MS - 4 * HOUR_MS), country);
   }

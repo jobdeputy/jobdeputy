@@ -65,6 +65,8 @@ export interface CatalogBoard {
   /** Job IDs whose description a person's search needs (a string set; read as sorted). */
   detailsRequested?: string[];
   detailsQueuedAt?: string;
+  /** #371: when the planner last queued the closing visit of an opted-out board. */
+  closeQueuedAt?: string;
   revivedAt?: string;
   employerKey?: string;
   /** How we learned of it, never who; `test` only for the dev test route's boards. */
@@ -85,6 +87,7 @@ export type ScannedBoard = Pick<
   | 'counts'
   | 'detailsRequested'
   | 'detailsQueuedAt'
+  | 'closeQueuedAt'
 >;
 
 /** The table's other item kinds (data-model section 19). */
@@ -93,7 +96,7 @@ const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING)#/;
 /** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
 const PLANNER_PROJECTION = {
   ProjectionExpression:
-    'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+    'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
   ExpressionAttributeNames: { '#status': 'status' },
 };
 
@@ -327,7 +330,8 @@ export class CatalogBoardRepository {
    * same state and `seq`, and for a lost visit the same `queuedAt`) and the board may still be
    * visited this way: `new`, `ok`, `failing` or `blocked` for its schedule, `new` or `ok` for
    * descriptions (which also sets `detailsQueuedAt`), and `opted_out` with open jobs for its
-   * closing visit. False when anything changed: the board is left for the next run.
+   * closing visit (which also sets `closeQueuedAt`). `undefined` when anything changed: the
+   * board is left for the next run.
    */
   async requestVisit(boardKey: string, request: VisitRequest): Promise<BoardVisit | undefined> {
     if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
@@ -358,8 +362,8 @@ export class CatalogBoardRepository {
       values[':zero'] = 0;
     }
     let update = 'SET visit = :visit';
-    if (reason === 'details') {
-      update += ', detailsQueuedAt = :now';
+    if (reason === 'details' || reason === 'close') {
+      update += `, ${reason === 'details' ? 'detailsQueuedAt' : 'closeQueuedAt'} = :now`;
       values[':now'] = now;
     }
     try {
