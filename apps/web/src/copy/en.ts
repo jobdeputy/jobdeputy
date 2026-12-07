@@ -574,6 +574,88 @@ export const en = {
     /** Read out as a progress bar passes each quarter: "Uploading résumé, 50%". */
     progressMilestone: '{label}, {percent}',
   },
+  /** #408: Get started free's questions, asked before sign-up and saved once the account exists. */
+  getStarted: {
+    title: 'Tell your deputy about your search',
+    step: 'Question {n} of {total}',
+    close: 'Close',
+    back: 'Back',
+    skip: 'Skip',
+    next: 'Continue',
+    finish: 'Create my account',
+    pickOne: 'Pick one.',
+    pickAny: 'Pick all that fit.',
+    /** What the deputy says beside each question, one per screen. */
+    deputy: [
+      'Hi! A few quick taps and I can start looking for you.',
+      'Which kinds of roles should I go after?',
+      'I’ll skip roles that are too junior or too senior.',
+      'Remote, office, or a bit of both? I’ll stick to it.',
+      'Last one. Then I get to work.',
+    ],
+    status: {
+      title: 'Where are you in your search?',
+      line: 'So your deputy knows how hard to push.',
+      options: {
+        active: 'Actively looking',
+        open: 'Open to offers',
+        exploring: 'Just exploring',
+        student: 'Student or new grad',
+        switching: 'Changing careers',
+      },
+    },
+    fields: {
+      title: 'What kind of roles?',
+      line: 'Your deputy starts with these. You can name exact titles later.',
+      options: {
+        software: 'Software engineering',
+        data: 'Data and AI',
+        design: 'Design',
+        product: 'Product',
+        marketing: 'Marketing',
+        sales: 'Sales',
+        operations: 'Operations',
+        other: 'Something else',
+      },
+    },
+    level: {
+      title: 'What level are you aiming for?',
+      line: 'Roles above and below this are kept out.',
+      options: {
+        intern: 'Intern',
+        junior: 'Junior',
+        mid: 'Mid-level',
+        senior: 'Senior',
+        lead: 'Lead',
+        principal: 'Principal',
+        manager: 'Manager',
+        director: 'Director',
+      },
+    },
+    work: {
+      title: 'How do you want to work?',
+      line: 'Pick where and how.',
+      setupLabel: 'Where',
+      typeLabel: 'How',
+      setup: { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' },
+      types: {
+        full_time: 'Full-time',
+        part_time: 'Part-time',
+        contract: 'Contract',
+        internship: 'Internship',
+      },
+    },
+    place: {
+      title: 'Where, and for what pay?',
+      line: 'Both are optional. Skip if you are not sure yet.',
+      countryLabel: 'Country',
+      countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
+      cityLabel: 'City (optional)',
+      cityHint: 'For example, Austin',
+      payLabel: 'Lowest yearly pay you would take',
+      payAny: 'Any',
+    },
+  },
   auth: {
     close: 'Close',
     signIn: {

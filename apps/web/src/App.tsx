@@ -14,6 +14,7 @@ import {
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
+import { GetStarted } from '@/components/landing/get-started.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
@@ -358,6 +359,8 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   // A sign-in that came back unfinished opens the drawer as it was left, saying so.
   const [authMode, setAuthMode] = useState<AuthMode>(() => (failed ? lastSignInMode() : 'sign-up'));
   const [authOpen, setAuthOpen] = useState(failed !== undefined);
+  // #408: Get started free asks its questions first, then opens the drawer to sign up.
+  const [questionsOpen, setQuestionsOpen] = useState(false);
   // Said only the first time the drawer opens.
   const [failure, setFailure] = useState(failed);
   // #152: signed in to the extension more recently than signed out here: the site follows,
@@ -376,7 +379,8 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
       opener.current = button;
       setAuthMode(mode);
       setFailure(undefined);
-      setAuthOpen(true);
+      if (mode === 'sign-up') setQuestionsOpen(true);
+      else setAuthOpen(true);
     },
   };
 
@@ -412,6 +416,19 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
       <SiteFooter newTab sections />
+      {questionsOpen && (
+        <GetStarted
+          onClose={() => {
+            setQuestionsOpen(false);
+            opener.current?.focus();
+          }}
+          onDone={() => {
+            setQuestionsOpen(false);
+            setAuthMode('sign-up');
+            setAuthOpen(true);
+          }}
+        />
+      )}
       <AuthDrawer
         mode={authMode}
         open={authOpen}
