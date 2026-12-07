@@ -484,6 +484,10 @@ describe('the page', () => {
     // The list: newest first and tagged, the shown one marked, titles without the PR number.
     expect(html).toContain('<span class="tag">Newest</span><span class="tag on">Showing</span>');
     expect(html).toContain('<span class="pr">#12</span>');
+    // A table: the columns are named once, and each row says its states in words.
+    expect(html.match(/class="list-head"/g)).toHaveLength(1);
+    expect(html).toContain('title="Dev: In progress"');
+    expect(html).toContain('<span class="pip-word">In progress</span>');
     expect(html).toContain(
       '<span class="env-name">Prod</span><span class="muted">not set up yet</span>',
     );
@@ -526,6 +530,7 @@ describe('the page', () => {
       filter: { query: 'nothing', state: 'all' },
     });
     expect(none).toContain('No change matches in the 2 loaded so far.');
+    expect(none).not.toContain('class="list-head"');
     expect(none).toContain('data-older');
   });
 

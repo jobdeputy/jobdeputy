@@ -358,8 +358,10 @@ function historyRow(
   opts: ViewOptions,
 ): string {
   const { title, pr } = splitTitle(c.message);
+  // A state cell: under its column's heading it says the state in words; on a phone, where the
+  // headings don't fit, it names its column instead (styles.css shows one or the other).
   const pip = (name: string, state: Look) =>
-    `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span>${name}</span></span>`;
+    `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span class="pip-name">${name}</span><span class="pip-word">${state === 'waiting' ? 'Needs approval' : WORDS[state]}</span></span>`;
   const current = c.sha === shown;
   const avatar = safeUrl(c.avatar)
     ? `<img class="avatar" src="${esc(`${safeUrl(c.avatar)}&s=40`)}" alt="" width="20" height="20" loading="lazy">`
@@ -378,6 +380,12 @@ function historyRow(
     ${c.date ? `<time data-ago="${Date.parse(c.date)}">${ago(c.date, opts.now)}</time>` : '<time></time>'}
   </button></li>`;
 }
+
+/**
+ * The list's column headings: said once, so the rows needn't repeat them. For the eye only: each
+ * row's label already says its Dev and Prod states.
+ */
+const LIST_HEAD = `<li class="list-head" data-key="head" aria-hidden="true"><span></span><span>Change</span><span class="h-pr">PR</span><span class="h-sha">Commit</span><span class="h-who">Author</span><span>Dev</span><span>Prod</span><span class="h-when">Merged</span></li>`;
 
 export function render(snap: Snapshot, opts: ViewOptions): string {
   const focus = focusCommit(snap);
@@ -452,7 +460,7 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   const rows =
     recent.length === 0 && phase !== 'ready'
       ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(3)
-      : `${listed.length === 0 ? none : inList.map(row).join('')}${
+      : `${listed.length === 0 ? none : `${LIST_HEAD}${inList.map(row).join('')}`}${
           end ? `<li class="list-end" data-key="end">${end}</li>` : ''
         }${
           beyond.length > 0

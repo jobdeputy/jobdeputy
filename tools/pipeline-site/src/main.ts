@@ -94,11 +94,13 @@ function reveal(row: HTMLElement): void {
   const list = row.closest<HTMLElement>('.history-list');
   const item = row.parentElement;
   if (!list || !item) return;
+  // The headings stay at the top of the list, over the rows: a row under them isn't in sight.
+  const head = list.querySelector<HTMLElement>('.list-head')?.offsetHeight ?? 0;
   const top = item.offsetTop;
   const bottom = top + item.offsetHeight;
-  if (top >= list.scrollTop && bottom <= list.scrollTop + list.clientHeight) return;
+  if (top >= list.scrollTop + head && bottom <= list.scrollTop + list.clientHeight) return;
   ownScrollUntil = Date.now() + 800;
-  list.scrollTo({ top: top - (list.clientHeight - item.offsetHeight) / 2 });
+  list.scrollTo({ top: top - head - (list.clientHeight - head - item.offsetHeight) / 2 });
 }
 
 function draw(): void {
