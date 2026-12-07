@@ -115,8 +115,11 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await page.getByRole('button', { name: 'Continue' }).click();
   // The terms, then the app.
   await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeFocused();
-  // The box itself (visually hidden behind its drawn tick; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).check({ force: true });
+  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
+  // reach it in Firefox; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
   await page.getByRole('button', { name: 'Start my search' }).click();
   // Matches (#52), where the app opens: at its own address, named in the tab, passing axe; empty,
   // it points to Search.

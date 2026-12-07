@@ -1,5 +1,5 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
-import type { Page } from '@playwright/test';
+import { expect, type Page } from '@playwright/test';
 
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
@@ -650,7 +650,7 @@ async function toFinal(page: Page) {
   await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
 }
 
-/** Step 3 with this PDF chosen, once its line shows `stage`. */
+/** The set-up's résumé screen with this PDF chosen, once its line shows `stage`. */
 async function uploadResume(page: Page, name: string, stage: string) {
   await toStepResume(page);
   await page
@@ -745,6 +745,13 @@ async function toAiModel(page: Page) {
 async function toResumes(page: Page) {
   await uploadResume(page, 'Alex_Morgan_Resume.pdf', 'Ready');
   await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
+  // reach it in Firefox; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Start my search' }).click();
   await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
   await page
     .getByRole('navigation', { name: 'Primary' })
@@ -800,8 +807,11 @@ async function toProfileEdit(page: Page) {
 /** Set up and signed in: the app opens on Matches (#52), empty. */
 async function toJobs(page: Page) {
   await toFinal(page);
-  // The box itself (visually hidden behind its drawn tick; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).check({ force: true });
+  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
+  // reach it in Firefox; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
   await page.getByRole('button', { name: 'Start my search' }).click();
   await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
   await page.getByRole('link', { name: 'Go to Search' }).waitFor();

@@ -39,8 +39,11 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
   }
   await page.getByRole('button', { name: 'Skip for now' }).click();
   await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
-  // The box itself (visually hidden behind its drawn tick; the label's middle is a link).
-  await page.getByRole('checkbox', { name: /I agree to the/ }).check({ force: true });
+  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
+  // reach it in Firefox; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
   await page.getByRole('button', { name: 'Start my search' }).click();
   await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
   await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
