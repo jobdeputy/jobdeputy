@@ -1,0 +1,270 @@
+# Flow: the shared job catalog (designed, Rounds 7 to 12)
+
+One catalog of open jobs, read once for everyone from each employer's own careers board, on a schedule, with no AI. This page is the design that Rounds 7 to 12 build ([#367](https://github.com/jobdeputy/jobdeputy/issues/367) to [#399](https://github.com/jobdeputy/jobdeputy/issues/399)).
+
+- **Status:** designed, not built. Each issue updates this page when it builds or changes a part, and the last section says what is built.
+- **Decisions:** [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md) (tables, sources, fields, stages), which amends [0018](../decisions/0018-shared-job-catalog-and-matching.md) (why a shared catalog; visit times; duplicates; job age). The crawler's rules are [0007](../decisions/0007-crawler.md) and [0008](../decisions/0008-job-extraction.md).
+- **Tables and S3 paths:** [data-model.md](../data-model.md) sections 19 and 20.
+- **Not here:** matching jobs to a person and "new since your last fetch" (build step 3), and moving people's existing `jobs` onto the catalog. The per-person crawl ([crawl.md](crawl.md)) keeps working until then.
+
+## The big picture
+
+```mermaid
+flowchart TB
+  subgraph SRC["Where jobs come from"]
+    E1["Employers' boards<br/>Greenhouse, Lever, Ashby,<br/>Workday, Workable, more later"]
+    E2["Official APIs (later)"]
+    U["A person or their assistant<br/>pastes a link or a job's text"]
+  end
+  subgraph CAT["Shared catalog: no user data"]
+    PL["Planner<br/>every hour"] --> B[("catalog-boards<br/>what to visit")]
+    B -->|"stream, Pipe"| Q[["Visit queue (FIFO)<br/>one lane per host"]]
+    Q --> V["Visit worker<br/>one adapter per platform"]
+    V --> CL["Classify<br/>field pack + country pack"]
+    CL --> J[("catalog-jobs<br/>one item per job")]
+    J -->|"stream, Pipe"| DQ[["Details queue (FIFO)"]]
+    DQ --> D["Detail worker"]
+    D --> S3D[("S3: descriptions")]
+    J -->|"stream, read directly"| P["Publisher"]
+    P --> SN[("S3: snapshots<br/>country / field / family")]
+  end
+  subgraph PER["Per person: exists today"]
+    R["Resolver<br/>do we already have it?"]
+    PJ[("jobs, per person")]
+  end
+  E1 --> V
+  E2 --> V
+  U --> R
+  R -->|"already in the catalog: no crawl"| J
+  R -->|"new board on a supported platform"| B
+  R -->|"anything else: private to that person"| PJ
+  SN --> API["API and MCP server<br/>build step 3"]
+  PJ --> API
+```
+
+- **Top:** jobs come from employers' boards, later from official APIs, and from people themselves.
+- **Middle:** a planner decides which boards are due. A queue keeps us polite: one request at a time to a host. The visit worker reads a board through that platform's adapter, classifies each job, and writes only what changed. A publisher keeps small files in S3 that readers use.
+- **Bottom left:** what a person brings is checked against the catalog first. Only what the catalog cannot hold stays in that person's own data.
+
+## Three ways to extend
+
+None of them changes a table.
+
+| To add | Write | Leave alone |
+|---|---|---|
+| A platform (say iCIMS) | One adapter file, recorded fixtures, its politeness policy | Tables, visit worker, classifier, publisher |
+| A field (say healthcare) | One field pack: job families, title rules, level words, the facts to read | Tables, adapters, publisher |
+| A country (say Germany) | One country pack: place names, pay words, visit times, legal note | Tables, adapters, field packs |
+| A board | A row in `catalog-boards` | Any code |
+
+They live in a new package, `packages/catalog`, which has no AWS code.
+
+## How each platform is read
+
+Platforms differ, so each one gets an **adapter**: one file that knows how to read that platform and nothing else.
+
+| Strategy | How a visit works | Platforms |
+|---|---|---|
+| Feed, one call | One request returns every open job. Many answer "unchanged", so a quiet board costs one small request | Greenhouse, Lever, Ashby, Workable. Later: Gem, Rippling, Recruitee, Breezy, Teamtailor, Pinpoint, Personio |
+| Feed, paged | Pages of about 20 jobs. A board with more than about 2,000 jobs is read in slices. One more request per description | Workday. Later: Oracle Recruiting Cloud |
+| Sitemap, then job pages | Read the site's list of job pages, then each new page's schema.org `JobPosting` data. One shared reader; a platform adds only its address pattern | Later: iCIMS, JazzHR, Phenom, SAP SuccessFactors, an employer's own site |
+| Official API with a key | Ask for one stable slice (one agency), and follow the API's paging and limits | Later: USAJOBS, NHS Jobs |
+
+The interface every adapter implements:
+
+```ts
+interface SourceAdapter {
+  id: string;                          // 'greenhouse', 'icims', 'usajobs'
+  family: 'feed' | 'sitemap' | 'api';  // a paged feed is still 'feed': listJobs returns a cursor
+  hosts: RegExp[];                     // the only hosts it may call
+  policy: { minGapMs: number; lanesPerHost: number; termsUrl: string; reviewedOn: string };
+  boardFromUrl(url: URL): BoardRef | undefined;
+  boardKey(ref: BoardRef): string;
+  listJobs(ref: BoardRef, cursor?: string): Promise<{ jobs: RawJob[]; next?: string; complete: boolean }>;
+  readJob?(ref: BoardRef, externalId: string): Promise<RawJob>;   // when the list has no description
+  supports: { descriptionInList: boolean; etag: boolean; postedAt: 'exact' | 'date' | 'none' };
+}
+```
+
+- **Per platform:** the hosts, the gap between requests, whether it answers "unchanged", whether descriptions come with the list, how it knows a read was complete, and its terms page with the date we reviewed it.
+- **The same for every platform:** the schedule, the queue, the comparison with what we hold, closing jobs, classifying, storing and publishing.
+- Every adapter runs one contract test suite on recorded fixtures, and has its own on/off switch.
+- Every request goes through the safe fetcher of [crawl.md](crawl.md). An adapter may call only hosts that match its own patterns, so a bad row in `catalog-boards` cannot point the crawler somewhere else.
+
+## Sources
+
+**We read** employers' own boards, and official APIs whose terms allow storing jobs.
+
+| Order | Platform | Good for |
+|---|---|---|
+| Built | Greenhouse, Lever, Ashby, Workable | US tech and startups |
+| Built | Workday | Large companies, hospitals, Indian IT services |
+| Round 11 | The sitemap reader (iCIMS, JazzHR, Phenom); Gem, Rippling, Recruitee, Breezy; amazon.jobs | Large US employers; US startups |
+| Round 12 | Teamtailor, Pinpoint, Personio; SAP SuccessFactors, Oracle Recruiting Cloud; Zoho Recruit, Keka | UK and EU employers; enterprise; India |
+| Later | USAJOBS and NHS Jobs (official APIs), with the healthcare pack | US federal jobs; NHS jobs |
+
+Each platform's terms and robots.txt are reviewed before its adapter is switched on.
+
+**We never read** a site whose terms or robots.txt forbid it. A "never read" list of hosts is refused before any request is made:
+
+| Source | Why not | What we do instead |
+|---|---|---|
+| LinkedIn, Indeed, Glassdoor, Dice, ZipRecruiter, Monster, Naukri, foundit, Internshala, Wellfound | Their terms or robots.txt forbid it | Many of their jobs are also on the employer's own board. For the rest, the person brings the job |
+| SmartRecruiters' API | Its robots.txt allows one named bot only ([0008](../decisions/0008-job-extraction.md)) | Ask for permission ([#394](https://github.com/jobdeputy/jobdeputy/issues/394)) |
+| UKG, NEOGOV, Civil Service Jobs (UK) | robots.txt, terms, or a CAPTCHA | Ask for permission (#394) |
+| Sites that show a bot challenge | We do not solve challenges or disguise the crawler | The board is marked `blocked` |
+
+## Visits
+
+**Requesting a visit.** A visit is requested by writing `visit.state = queued` on the board's item. The table's stream and a Pipe hand it to the queue, as every async request in this repo does. The planner and a person's pasted link use the same path.
+
+**Planner.** It runs every hour, scans `catalog-boards`, and queues the boards whose `nextVisitAt` has passed. It queues nothing when the catalog is switched off or the cost mode is `paused`.
+
+**When.** The times of 0018 (about 3 PM and 2 AM on weekdays, 2 AM at weekends), in the local time of the board's home country.
+
+| Tier | Board | Visited |
+|---|---|---|
+| `hot` | Changed in the last 7 days | Every wave |
+| `daily` | Changed in the last 30 days | Once a day |
+| `quiet` | No change for 30 days, or no open jobs for 60 | Weekly |
+| `failing` | 7 failed visits in a row | Weekly; `removed` after 30 days, and its jobs close |
+
+**Lanes.** The queue is FIFO, with one message group per lane (a host). SQS delivers nothing more from a group until the message in flight is done, so there is never more than one request at a time to a host. The worker takes one message at a time and keeps the adapter's gap (1 second by default) before each next request. All Greenhouse boards share one host; each Workday company has its own.
+
+**What a visit does:**
+
+1. Checks the adapter's switch and the host's robots.txt (cached 24 hours; a robots.txt that cannot be fetched means "not allowed" for this visit).
+2. Asks the board for its list, sending the saved ETag. "Unchanged" ends the visit with one write.
+3. Normalizes and classifies each job, then compares with the board's open jobs in `catalog-jobs`.
+4. Writes only the differences: a new job, a changed job, a reopened job. A job listed again and unchanged is not written.
+5. After a **complete** read, closes what the board no longer lists: `closedAt`, and `expiresAt` 14 days later. A partial read closes nothing.
+6. Writes the board's result, tier and next visit.
+
+**Guards:**
+
+- **Mass close.** If a complete read would close more than 30% of a board's open jobs (and at least 5), nothing closes until the next visit agrees. A broken feed that returns an empty list cannot empty the catalog.
+- **Long boards.** A visit works for about 100 seconds, saves its place (`visit.cursor`, and the IDs seen so far in S3), and queues itself again. Only the run that reaches the end may close jobs.
+- **Changed format.** A feed that no longer parses fails the visit without writing half-read jobs. If over 20% of an adapter's visits fail that way in an hour, the adapter is switched off and an alarm fires.
+
+**Switches,** in SSM, changed without a deploy: the whole catalog on or off, each adapter on or off with its gap, the largest number of boards, the number of hosts visited at once, and the launched fields and countries.
+
+## Classifying a job, in code
+
+It runs inside the visit worker, in a few milliseconds a job, with no network call and no AI.
+
+| Fact | How |
+|---|---|
+| Field and family | 1. Clean the title (drop places, IDs, level and contract words). 2. The field pack's own title rules. 3. An exact match in the title tables: O\*NET job titles, the UK coding index (each entry with an ISCO-08 code), ESCO labels, and the pack's aliases. 4. The closest match by word pieces, above a threshold. 5. Hints from the source (a Greenhouse department, a Workday job family). 6. Otherwise `unclassified` |
+| Occupation code | Comes with the matched title. How it matched and how sure it is are stored, so weak matches can be found and fixed |
+| Level | Words in the title, on the scale the code already uses (`intern`, `junior`, `mid`, `senior`, `lead`, `principal`, `manager`, `director`, `executive`). The sector's own grade ("SDE-2", "Band 6") is kept beside it |
+| Job type, workplace | The feed's fields first, then title words |
+| Places | The feed's parts when given; otherwise the text looked up in GeoNames with the country pack's aliases |
+| Pay | The feed's fields first, then the description. Stored as written, never converted |
+| Facts of the field | From the description, by the field pack's word lists |
+
+- **The IT pack's families:** software engineering, data and machine learning, cloud and DevOps, security, QA, IT support and administration, product, design, technical program management.
+- **The gate before launch:** a hand-labelled set of at least 1,000 real titles across the three countries. The targets: at least 95% of the jobs the pack calls IT are IT, and it finds at least 85% of the IT jobs.
+- **Improving it later:** every job stores the classifier's version. A reclassify run rewrites only the jobs whose result changed, and the snapshots follow by themselves. A daily report lists the most common `unclassified` titles.
+
+## Descriptions
+
+- Only for launched fields, and only for new or changed jobs.
+- Lever, Ashby and Greenhouse give the description with the list. Workday, Workable and sitemap platforms need one request per job, so those go through the details queue, with the same lanes and gaps.
+- Stored in S3 as plain text, at most 32,000 characters, never HTML.
+- **Recruiters' personal data is removed before storing:** email addresses, phone numbers, and "contact" lines that name a person. Nobody needs them from us: the apply link goes to the employer.
+- The field's facts are read from the text here and written to the job's `facets`.
+
+## Publishing: what readers use
+
+No reader queries `catalog-jobs` by country or field.
+
+- **Snapshots.** One compressed file per country, field and job family, holding each open job's summary. A family that grows past about 50,000 jobs is split into shards, listed in a manifest.
+- **Kept current from the stream.** The publisher reads the table's stream in batches. For each file a batch touches, it reads the file, applies the changes, and writes it back on condition that the file has not changed (S3 `If-Match`). Each job's `rev` makes a replay harmless.
+- **Why the stream directly:** order matters (a job opens, then closes), and a stream keeps each job's changes in order. This is the one exception to stream → Pipe → queue, recorded in 0034.
+- A job open to several countries is in each country's file. A job with no known country is not published, and is counted.
+- Duplicates inside a file (one role on two boards of one employer) collapse by employer, cleaned title and city.
+- **Repair.** Once a week every file is rebuilt from a full read of the table and compared with what the stream produced. A difference is an alarm.
+
+**The contract for build step 3:** read the manifest, load the files for the person's country and job families, and filter in memory. "New since your last fetch" is `firstSeenAt` later than the person's marker. One job is one `GetItem`; its text is one S3 read.
+
+## Jobs people bring themselves
+
+Our crawler reads only sources that allow it. A person may still bring any job they found anywhere. That job is theirs: it is stored in their own data and never copied into the catalog.
+
+| The person gives us | What we do |
+|---|---|
+| A link to a job or board the catalog already has | Answer from the catalog. Nothing is crawled. (A board not visited in the last 12 hours gets a visit queued, as in 0018.) |
+| A link to a board on a supported platform that is new to us | The board joins `catalog-boards`. Who pasted it is never stored there |
+| A link to an employer's own page on another platform | Today's per-person crawl. The job stays private to that person |
+| A link to a site on the never-read list | No request is made. We say so and ask for the job's text |
+| The job's text, pasted, or handed over by their assistant | Stored privately. We look for the same job in the catalog by employer, title and place. If it is there, the person's item points at it. If not, the pasted text is what rating and tailoring work from |
+
+- When a brought job matches nothing, we count the site it came from (never the person). The count shows which platform to add next.
+- We build nothing that collects jobs from other sites in bulk or in the background: one job at a time, started by the person.
+
+## Countries
+
+| | US | UK | India |
+|---|---|---|---|
+| Jobs at launch come from | The five built platforms | The same platforms' UK jobs, then Round 12's | The same platforms' Indian jobs, then Round 12's |
+| Titles and grades | O\*NET titles | The UK coding index | The ISCO bridge, plus the pack's aliases |
+| Pay | USD a year or an hour | GBP a year | INR, often "LPA" and "CTC"; kept as written |
+| Before people there can sign up | Open | [0017](../decisions/0017-one-prod-region-for-all-countries.md)'s list | 0017's list |
+
+## Who may do what
+
+- **Visit and detail workers:** read and write the two catalog tables and `catalog/` in S3. No access to any table keyed by `userId`.
+- **Publisher:** reads the stream; writes the snapshots and the archive.
+- **API and MCP functions:** read the catalog. They write only a visit request, a new board row, or a missing-site count. None of those holds a user ID.
+- **An employer who asks us to stop:** its board is set to `blocked`, and its jobs close at once.
+
+## Failure modes
+
+| What happens | Result |
+|---|---|
+| A board returns an empty or cut-off list | The mass-close guard: nothing closes until a second visit agrees |
+| A platform changes its feed format | Visits fail cleanly; the adapter switches itself off above 20% failures; alarm |
+| A host answers 429 or 503 | That lane backs off and retries next wave. We never push harder |
+| A host blocks our user agent | The board is `blocked`, and counted. We do not disguise the crawler |
+| A visit runs out of time | It saves its place and continues. It closes nothing until it reaches the end |
+| The same message arrives twice | The comparison gives the same result, so nothing new is written |
+| One bad board in a lane | Its failure is recorded on the board and the message is removed, so the lane moves on |
+| The publisher fails in the middle of a batch | The batch is retried; conditional writes and `rev` keep the files correct; the weekly rebuild repairs the rest |
+| Two publishers write one file | The second write is refused and retried on the new file |
+| The budget stop fires | The planner queues nothing while the cost mode is `paused` |
+| A job closes and is posted again with a new ID | It points at the old job and keeps its first-seen date (0018) |
+| A pasted job matches the wrong catalog job | The person sees the match and can remove it. The pasted text is kept either way |
+
+## Tests and monitoring
+
+- **Adapter contract tests:** every adapter runs the same suite on recorded fixtures.
+- **Unit:** the visit comparison (new, changed, unchanged, reopened, closed, partial, mass close), tiers, lanes, the classifier against the labelled set, the personal-data scrubber, the resolver's five cases.
+- **Integration on the PR stack:** a fixture adapter serves a fake board. A visit, a change, a close and a snapshot are checked end to end. CI never calls a real site.
+- **Nightly on dev:** one real board per adapter, so a format change is noticed within a day.
+- **Before each stage:** a run at that size on dev, with the cost read from the bill.
+- **Watched:** boards visited, failed and blocked per adapter; jobs new, changed and closed per day; the age of the oldest waiting visit; snapshot age; the share of `unclassified`; mass-close guard hits; catalog cost per day.
+- **Targets:** a new job on a `hot` board is in the snapshot within 12 hours; a closed job is gone within 24 hours.
+
+## Open questions
+
+| Question | Where it is answered |
+|---|---|
+| Does Workday serve our honest user agent from AWS? One outside test saw a challenge for a user agent containing "bot". Workday holds about 70% of the jobs on the five platforms | [#375](https://github.com/jobdeputy/jobdeputy/issues/375) |
+| Can a Pipe set the FIFO message group from a field of the item? If not, the planner sends to the queue itself | [#371](https://github.com/jobdeputy/jobdeputy/issues/371) |
+| Does Greenhouse still answer "unchanged" when descriptions are requested with the list? | #375 |
+| One employer with several boards (the cooldown and the jobs-per-company limit) | The employer table, with build step 3 |
+
+## Rounds
+
+| Round | Issues | Done when |
+|---|---|---|
+| 7. Catalog foundation | #367 to #369 | The per-person crawl still passes every test, now through adapters |
+| 8. Visits | #370 to #375 | Dev visits its boards on schedule and writes only changes |
+| 9. Classify | #376 to #380 | The IT pack passes its gate on the labelled set |
+| 10. Descriptions and publishing | #381 to #386 | Dev's snapshots match a full rebuild for a week |
+| 11. US coverage | #387 to #394 | Prod holds stage 2 within its cost estimate |
+| 12. UK and India | #395 to #399 | Each country's IT snapshot passes the same gate as the US |
+
+## What is built
+
+Nothing yet. [#367](https://github.com/jobdeputy/jobdeputy/issues/367) added this page and decision 0034.

@@ -6,10 +6,10 @@ Short records of choices that shape the project. Agents and contributors treat a
 |---|---|---|
 | [0001](0001-agentic-workspace-and-workflow.md) | Agentic workspace, task workflow, and branching | Accepted |
 | [0002](0002-llm-loop-and-token-budget.md) | LLM and agent loop limits (max 3) and token budget | Accepted |
-| [0003](0003-serverless-aws-stack.md) | Serverless AWS stack, async backbone, and CI/CD | Accepted |
+| [0003](0003-serverless-aws-stack.md) | Serverless AWS stack, async backbone, and CI/CD | Accepted (amended by 0034) |
 | [0004](0004-regional-cells-and-data-residency.md) | Regional cells and data residency (US, India, UK) | Superseded by 0017 |
 | [0005](0005-pre-launch-cost-guardrails.md) | Pre-launch cost guardrails ($20 hard stop) | Accepted (amended by 0009, 0010) |
-| [0006](0006-data-model.md) | Data model: tables, keys, and schemas | Accepted (amended by 0007, 0008, 0009, 0015, 0016, 0018) |
+| [0006](0006-data-model.md) | Data model: tables, keys, and schemas | Accepted (amended by 0007, 0008, 0009, 0015, 0016, 0018, 0034) |
 | [0007](0007-crawler.md) | Crawler: plain fetch, SSRF-safe, polite, and limited | Accepted |
 | [0008](0008-job-extraction.md) | Job extraction: job-board feeds and schema.org first, LLM later | Accepted |
 | [0009](0009-llm-architecture-and-own-keys.md) | LLM architecture: Strands agents, the user's own keys, and token usage | Accepted (amended by 0015, 0018) |
@@ -21,7 +21,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0015](0015-ats-match-score-and-tailored-resumes.md) | ATS match score (LLM keywords, code score), honesty checks, and tailored résumés in `documents` | Accepted |
 | [0016](0016-applications-are-job-stages.md) | Applications are job stages: one jobs table, a sparse `applied` index | Accepted (amended by 0018) |
 | [0017](0017-one-prod-region-for-all-countries.md) | One prod Region (`us-east-1`) serves every country, for now; cells added only on a trigger | Accepted |
-| [0018](0018-shared-job-catalog-and-matching.md) | A shared job catalog: scheduled visits, duplicates, job age, matching, free and premium, tailoring on demand | Accepted (design) |
+| [0018](0018-shared-job-catalog-and-matching.md) | A shared job catalog: scheduled visits, duplicates, job age, matching, free and premium, tailoring on demand | Accepted (design; amended by 0034) |
 | [0019](0019-application-answers-and-voluntary-self-id.md) | Application answers in the profile; voluntary self-identification encrypted with the cell's KMS key | Accepted |
 | [0020](0020-browser-extension-sign-in-and-permissions.md) | The browser extension signs in through Cognito managed login and asks only for the job sites it fills | Accepted |
 | [0021](0021-one-sign-in-through-managed-login.md) | The web app and the extension sign in on one managed login page, at `auth.<site>` | Accepted |
@@ -37,6 +37,7 @@ Short records of choices that shape the project. Agents and contributors treat a
 | [0031](0031-email-through-ses-in-the-management-account.md) | alert@ and `support@jobdeputy.com`: SES in the management account receives them and forwards them to the maintainer's inboxes; replies as support@ through SES SMTP | Accepted |
 | [0032](0032-jobdeputy-com-is-prods-zone.md) | Prod serves jobdeputy.com (app.jobdeputy.com and www redirect to it); the jobdeputy.com zone moves into prod's account (`10-move-apex-zone.sh`) | Accepted |
 | [0033](0033-api-at-its-own-domain.md) | The API answers at `api.<site>` (`api.jobdeputy.com` in prod); the MCP server's URL, and so the directory listings, are under it | Accepted |
+| [0034](0034-shared-catalog-tables-sources-and-fields.md) | The shared catalog's tables (`catalog-boards`, `catalog-jobs`), sources behind adapters, field and country packs, snapshots per country, field and family, and a staged size | Accepted (design) |
 
 ## Template
 

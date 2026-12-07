@@ -344,6 +344,15 @@ A re-crawl updates only the posting and discovery groups; it never overwrites th
 | `notes` | S | no | The user's own text |
 | `applicationId` | S | no | Phase 2 |
 
+### Designed with the shared catalog ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md); not built)
+
+Two optional attributes, added when their issues build them. A job without them reads as today's.
+
+| Attribute | Type | Required | Notes |
+|---|---|---|---|
+| `origin` | S | no | How the job reached the person: `crawl` (today's crawl; also what a missing value means), `pasted` (the person pasted its text, #385) or `agent` (their assistant handed it over, #386). A pasted or handed-over job is never copied into the catalog. |
+| `catalogRef` | M | no | `{boardKey, jobId}`: the catalog job this one is (#374, #385). Set when a pasted link or pasted text matches a catalog job; the person can remove a wrong match. |
+
 ### Example (abridged)
 
 ```jsonc
@@ -368,6 +377,8 @@ A re-crawl updates only the posting and discovery groups; it never overwrites th
 Deferred to the first feature that needs a resolved company, such as company rules ([0008](decisions/0008-job-extraction.md), [#40](https://github.com/jobdeputy/jobdeputy-archive/issues/40)). Until then jobs carry `companyKey`.
 
 Key: `companyId` (a slug, for example `amazon`).
+
+This table is about who an employer is. The boards the shared catalog visits are in [`catalog-boards`](#19-catalog-boards-the-boards-the-shared-catalog-visits-designed-0034), not here: one employer can have several boards, and a board is not always one employer ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)).
 
 `name`, `normalizedName`, `domains L`, `parentCompanyId?`, `atsBoards L<{ats, slug}>`, `careersUrl?`, `createdBy` (`parser`, `llm`, or `curated`), `confidence N`, `verified B`, `mergedInto?` (set when a duplicate is merged later, so old references still resolve).
 
@@ -428,6 +439,48 @@ Built in #236 (the repository, `packages/db/src/grant-repository.ts`; the routes
 - **Auto-apply (#248, 0028):** the state is worked out on each read, from the grant's `autoApply` (the person's), the grant's progress (`usage` `GRANT#<grantId>#AUTO`, what agent calls changed) and the person's last resetting edit (`usage` `AUTO_APPLY_RESET`): locked (fewer than 10 clean in a row, or a local or shared platform, never eligible), available (the streak met), on (`enabledAt`, with no reset and no pause since), paused (`autoApply.state` `paused`, or the progress's `pausedAt` after `enabledAt`). A reset after `enabledAt` returns it to locked. Turning on (`PUT /me/grants/{platform}/auto-apply`) is one transaction: `UpdateItem` `SET #autoApply = :setting, version = version + :one, updatedAt` with the grant's condition (`#status = :active AND grantId = :grantId AND version = :expected AND lastUsedOn >= :cutoff`), the `grant.auto_apply_changed` audit entry, and a `ConditionCheck` on each progress item as read (`#version = :version` or `#resetAt = :resetAt`; absent: `attribute_not_exists(#userId)`). #249: the person's rules are `autoApply.rules` (`{minScore 85–100, dailyCap 1–5, roles L, companies L, locations L}`, defaults 85, 5 and none), set with `PUT /me/grants/{platform}/auto-apply/rules` (the same update, recent sign-in) and kept through off and on; a reservation still `reserved` past its hour reads as paused (`reservation_expired`) from its `expiresAt` when after `enabledAt`. A scope cut while on sets `#autoApply.#state = :paused`, `#autoApply.#pausedAt`, `#autoApply.#pausedReason`, `#autoApply.#changedAt` in the scope change's own update (with `attribute_exists(#autoApply)`) and adds `grant.auto_apply_paused`.
 - Deleted with the account. The counters are `GRANT#` items in `usage`.
 
+## 19. `catalog-boards`: the boards the shared catalog visits (designed, [0034](decisions/0034-shared-catalog-tables-sources-and-fields.md))
+
+Designed; the table is created in #369. Shared by everyone, and it holds **no user ID**, so it is not on the account-deletion list (an infra test will check that no catalog table has a `userId` key). How it is used: [flows/catalog.md](flows/catalog.md).
+
+Key: `boardKey`, as `boardKey()` builds it today (`greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`): the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix. Stream: the new image, to request visits (a Pipe passes only items whose `visit.state` became `queued`).
+
+| Attribute | Notes |
+|---|---|
+| `adapter`, `ref` | Which source adapter reads it, and that adapter's parameters (slug, host, site) |
+| `lane` | The politeness lane, used as the visit queue's message group: the host, plus a number where an adapter allows more than one request at a time |
+| `name?`, `homeCountry?`, `employerKey?` | `homeCountry` (ISO 3166 alpha-2) is where most of its jobs are, and picks the visit times. `employerKey` waits for the employer table (section 9) |
+| `status` | `new` (not checked yet), `ok`, `failing`, `blocked` (the site refused us, or the employer asked us to stop), `paused`, `removed` |
+| `tier` | `hot`, `daily`, `quiet` or `failing`: how often it is visited |
+| `visit` | `{state, visitId, reason, cursor?}`; `state` is `idle`, `queued` or `running`. Writing `queued` is how a visit is requested |
+| `nextVisitAt`, `lastVisitAt?`, `lastCompleteAt?`, `lastChangeAt?` | `lastCompleteAt` is the "last seen" time of all its open jobs, so open jobs are never rewritten to say they are still there (0018) |
+| `etag?`, `listHash?` | To skip a board that has not changed |
+| `failures`, `lastError?` | Failed visits in a row, and the last failure's code |
+| `counts` | Open jobs, in total and per field |
+| `discoveredBy`, `discoveredAt` | `seed`, `user`, `list`, `link` or `crawl-index`: how we learned of the board, never who |
+
+Two more item kinds share the table, under their own key prefixes:
+
+- `ROBOTS#<host>`: a host's robots.txt verdict, with a `ttl` of 24 hours.
+- `MISSING#<host>`: how many jobs people brought from that site that matched nothing in the catalog (`count`). No user data: it only shows which platform to add next.
+
+## 20. `catalog-jobs`: one item per posting in the shared catalog (designed, [0034](decisions/0034-shared-catalog-tables-sources-and-fields.md))
+
+Designed; the table is created in #369. No user ID, and not on the account-deletion list. About 1 KB an item: the description is in S3, not here.
+
+Key: `boardKey`, `jobId`. `jobId` follows the rule of [section 8](#8-jobs-jobs-found-for-the-user), with `ats:<boardKey>:<posting ID>` first, so a job has the same ID here and in a person's `jobs`. Stream: new and old images, for the publisher and the detail worker. Time to live: `expiresAt`.
+
+| Group | Attributes |
+|---|---|
+| Posting | As section 8's posting fields, without the description: `title`, `jobUrl`, `applyUrl?`, `companyName?`, `externalId?`, `workplace?`, `employmentType?`, `salary?`, `postedAt?`, `contentHash` |
+| Places | `locations` (as section 8), `countries SS` (where the job is), `remoteCountries SS?` (where a remote job is open) |
+| Classification | `field` (`it`, or `unclassified`), `family?` (a job family of the field, such as `software`), `occ` (`{onet?, isco?, method, confidence}`: the occupation codes, how the title matched and how sure the match is), `level?` (`intern`, `junior`, `mid`, `senior`, `lead`, `principal`, `manager`, `director` or `executive`), `grade?` (as the sector writes it: "SDE-2", "Band 6"), `facets M?` (the field's own facts, such as skills for IT), `classifierVersion N` |
+| Lifecycle | `firstSeenAt`, `changedAt`, `rev N` (goes up on every write, so a replayed stream record is harmless), `closedAt?`, `closedReason?`, `expiresAt?` (set 14 days after closing), `repostOf?` (the job it reposts, 0018), `dupKey` (employer, cleaned title and city, to collapse duplicates in a snapshot) |
+| Description | `descriptionHash?`, `detail` (`{state}`: whether the description is wanted, fetched, or not needed). The text itself is in S3 |
+| Source | `source` (`{adapter, credit?}`; `credit` for a source that requires a visible credit) |
+
+`facets` is a map so that a new field adds its own facts without a schema change. What every field shares (level, type, workplace, places, pay) stays as attributes.
+
 ## 14–15. Infrastructure
 
 - `ping-jobs` (key `id`): `userId` (owner; only the owner can read it), `status`, `attempts`, `sideEffectCount`, `deliveries` (every queue delivery, including duplicates), `fail?` (dev-only test flag), `error?`, `ttl` (1 day). **Dev stacks only** (T04 test scaffolding): it holds a user ID outside the user tables, so account deletion does not reach it; in dev only test users exist, and items expire after a day.
@@ -447,6 +500,16 @@ users/<userId>/snapshots/<jobId>/...               page snapshots (deleted after
 ```
 
 Everything under `users/<userId>/` and `derived/users/<userId>/` goes with account deletion or export.
+
+The shared catalog's files (designed, [0034](decisions/0034-shared-catalog-tables-sources-and-fields.md); none exists yet) are under `catalog/`. They hold no user data, so account deletion does not touch them:
+
+```text
+catalog/descriptions/<boardKey>/<jobId>.txt.gz                           a job's description as cleaned text (launched fields only)
+catalog/snapshots/v1/<country>/<field>/<family>/<shard>.jsonl.gz         open jobs' summaries, for readers
+catalog/snapshots/v1/<country>/<field>/manifest.json                     families, shards, job counts, last update
+catalog/archive/<yyyy-mm>/...                                            summaries of expired jobs, for statistics
+catalog/visits/<boardKey>/<visitId>.json                                 a long visit's place: the job IDs seen so far (deleted after 2 days)
+```
 
 - **`users/`** holds what users upload. GuardDuty scans every new object there and tags it `GuardDutyMalwareScanStatus`; the API can only read an `original` tagged `NO_THREATS_FOUND` (bucket policy).
 - **`derived/users/`** holds files we produce: text extracted from clean uploads, and pages the crawl worker fetched (T06b). It is not scanned, so each upload is scanned exactly once; fetched pages are never served to a browser. Only workers can write there (the crawl worker only to `…/crawls/*/page`).
@@ -520,3 +583,4 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 | 2026-12-04 | `documents.tailoring.agent.usedAt`: when the person used an assistant's draft (`POST /me/drafts/{documentId}/use`, in one transaction with the jobs' `materials` (and a résumé's `match`) and the audit `tailoring.draft_used` / `cover_letter.draft_used`); a used draft is the person's (in the default lists, a letter's or answers' source, pruned in the person's window); an assistant's letter draft now also keeps `tailoring.baseETag` and `baseAt` (refused without the file's ETag, as `save_drafts`); the drafts' window claims a version for pruning only while `tailoring.agent.usedAt` doesn't exist | #287 |
 | 2026-12-04 | `usage` `GRANT#<grantId>#AUTO` (auto-apply's clean streak, last reset and pause flag, written in the stage change's transaction) and `AUTO_APPLY_RESET` (the person's last resetting edit); `agent-grants.autoApply` built (`state`, `enabledAt`, `unlockedAt`, `cleanStreak`, `pausedAt`, `pausedReason`, `changedAt`; removed on revoke); audit `grant.auto_apply_changed`, `grant.auto_apply_paused`; crawl limits `autoApplyMinGapSeconds` | #248 |
 | 2026-12-05 | `usage` `GRANT#<grantId>#AUTO#RES#<autoApplyId>` (an automatic application's reservation, 1 hour, `ttl` 7 days) and `GRANT#<grantId>#AUTO#DAY#<date>` (`reserved`, the day's cap); `GRANT#<grantId>#AUTO.pausedReason` adds `reservation_expired`, `late_record`, `auto_mismatch`; `jobs.appliedPacket.confirmedBy` may be `auto`, with `autoApplyId`; `agent-grants.autoApply.rules`; `documents.approvedAt`; audit `tailoring.approved`, `tailoring.unapproved`, and `grant.auto_apply_paused` from agent calls (`client` `mcp`) | #249 |
+| 2026-12-06 | Designed, not built ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)): `catalog-boards` (key `boardKey`; also `ROBOTS#<host>` and `MISSING#<host>` items) and `catalog-jobs` (key `boardKey`, `jobId`) in place of 0018's `companies` and `catalog-jobs`; S3 `catalog/`; `jobs.origin` and `jobs.catalogRef` | #367 |
