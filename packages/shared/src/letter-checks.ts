@@ -117,10 +117,12 @@ export function plainLetter(paragraphs: readonly string[], name: string): string
   return list.filter((p) => p !== '');
 }
 
+// Each ending's separators start where a run of them starts (the lookbehind), so a long run of
+// spaces or commas is tried once, not once from every position in it (a slow, quadratic match).
 /** Legal endings a company's stored name has but a letter leaves out ("Acme, Inc." is "Acme"). */
-const LEGAL = /[,\s]+(?:inc|llc|ltd|limited|corp|corporation|gmbh|plc|ag|sa|bv|pty)\.?$/i;
+const LEGAL = /(?<![,\s])[,\s]+(?:inc|llc|ltd|limited|corp|corporation|gmbh|plc|ag|sa|bv|pty)\.?$/i;
 /** "Company" and "Co." may be legal or part of the brand ("Bain & Company"): either form counts. */
-const COMPANY_WORD = /[,\s&]+(?:company|co)\.?$/i;
+const COMPANY_WORD = /(?<![,\s&])[,\s&]+(?:company|co)\.?$/i;
 
 const stripped = (name: string, ending: RegExp) => {
   let now = name.trim();
