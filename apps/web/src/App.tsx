@@ -245,6 +245,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   }, [settingUp, setUp]);
   // The app's pages, once the profile is read and the set-up is done.
   const pages = !settingUp && profile.data !== undefined;
+  // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
+  // quiet header and no footer, so the app's full footer never flashes before the set-up.
+  const opening = !consent && !settingUp && profile.data === undefined;
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
@@ -260,7 +263,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
       onSignedOut={signedOut}
       // The consent page marks no page in the nav (it has no place there).
       nav={pages ? <AppNav path={consent ? path : page.path} admin={admin} /> : undefined}
-      report={!settingUp}
+      report={!settingUp && !opening}
+      footer={!opening}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"

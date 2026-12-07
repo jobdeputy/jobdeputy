@@ -227,6 +227,16 @@ describe('the signed-in app', () => {
     );
   });
 
+  it('shows no footer and no Report a problem until the profile says which page opens (#408)', async () => {
+    // So the app's full footer never flashes on the way to the set-up.
+    const api = createFakeApi({ delay: 0 });
+    vi.spyOn(api, 'request').mockReturnValue(new Promise(() => {}));
+    await renderApp(await signedIn(), {}, api, { waitForPage: false });
+    await screen.findByRole('button', { name: 'Sign out' });
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Report a problem' })).toBeNull();
+  });
+
   it('saves step 1, You, and moves on (the set-up stays, though a profile now exists)', async () => {
     const api = createFakeApi({ delay: 0 });
     const save = vi.spyOn(api, 'request');
