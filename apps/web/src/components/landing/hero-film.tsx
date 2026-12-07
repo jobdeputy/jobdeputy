@@ -760,24 +760,24 @@ function Morning() {
   return (
     <g>
       <g className="sun">
-        {/* A warm yellow glow, slow-turning rays, and a glowing core, clear of the panda. */}
-        <circle cx="584" cy="262" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
+        {/* A warm yellow glow, slow-turning rays, and a glowing core, popping out from under the good-morning card. */}
+        <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
         <g className="sun-rays">
           {SUN_RAYS.map((angle, index) => (
             <line
               key={angle}
-              x1="584"
-              y1={index % 2 ? 222 : 218}
-              x2="584"
-              y2={index % 2 ? 210 : 200}
-              transform={`rotate(${angle} 584 262)`}
+              x1="556"
+              y1={index % 2 ? 196 : 192}
+              x2="556"
+              y2={index % 2 ? 184 : 174}
+              transform={`rotate(${angle} 556 236)`}
               className="stroke-sun"
               strokeWidth="4.5"
               strokeLinecap="round"
             />
           ))}
         </g>
-        <circle cx="584" cy="262" r="28" fill="url(#film-sun-core)" />
+        <circle cx="556" cy="236" r="28" fill="url(#film-sun-core)" />
       </g>
       <g className="ready">
         {DROPS.map((dot, index) => (
