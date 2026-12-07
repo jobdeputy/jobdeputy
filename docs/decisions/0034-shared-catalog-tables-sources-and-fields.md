@@ -32,7 +32,8 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 | `catalog-boards` | `boardKey` | One item per board we visit: which adapter reads it, its state, and when it is next due. It replaces the `companies` table of 0018. |
 | `catalog-jobs` | `boardKey`, `jobId` | One item per posting: a summary of about 1 KB. It keeps the name 0018 gave it; its partition key is renamed from `companyKey` to `boardKey`. |
 
-- `boardKey` is what `boardKey()` builds today (`greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`). It is the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix.
+- `boardKey` is what `boardKey()` builds (`greenhouse:acme`, `lever:eu:acme`, `workday:acme.wd5.myworkdayjobs.com/external`). It is the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix.
+- **One fix before the key is permanent.** Today's Workday key is `workday:<host>/<site>`. On Workday's shared host (`wdN.myworkdaysite.com/recruiting/<tenant>/<site>`) the employer is named only in the path, so two employers could share one key. The key there becomes `workday:<host>/<tenant>/<site>`; where the host itself names the employer it stays as it is. [#368](https://github.com/jobdeputy/jobdeputy/issues/368) changes `boardKey()`. A person's jobs from a shared-host board get the new key the next time the board is crawled.
 - `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog.
 - **A board is not a company.** One employer can have several boards, a staffing agency's board lists many employers, and an official feed is not a company at all. The name `companies` stays free for the employer table (data-model section 9).
 - **No user ID in either table.** They are not on the account-deletion list, and an infra test checks that no catalog table has a `userId` key.
@@ -95,9 +96,11 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 
 ### 8. Visits
 
-0018's rules stand: the visit times, writing only what changed, closing only after a complete visit, and the health rules. Two things are added:
+0018's rules stand: writing only what changed, closing only after a complete visit, and the health rules. Four things change or are added:
 
-- **One lane per host.** Visits wait in a FIFO queue with one message group per host, so there is never more than one request at a time to a host. The number of hosts visited at once is a setting; it starts at the 3 that 0018 set.
+- **One lane per host.** Every request to a board, for its list or for a description, is part of a visit. Visits wait in one FIFO queue with one message group per host, so there is never more than one request at a time to a host. The number of hosts visited at once is a setting; it starts at the 3 that 0018 set.
+- **Tiers.** 0018 visits every board at every wave. With thousands of boards, how often a board is visited follows how often it changes: every wave if it changed in the last 7 days, once a day if in the last 30, weekly after that. 0018's rules for failing and empty boards stand.
+- **Local time.** 0018's visit times are US Eastern. They are now read in the local time of the board's home country, and stay US Eastern for a board whose country is not known.
 - **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), nothing closes until the next visit agrees.
 
 ### 9. Jobs people bring themselves

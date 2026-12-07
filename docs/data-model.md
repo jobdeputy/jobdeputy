@@ -443,16 +443,16 @@ Built in #236 (the repository, `packages/db/src/grant-repository.ts`; the routes
 
 Designed; the table is created in #369. Shared by everyone, and it holds **no user ID**, so it is not on the account-deletion list (an infra test will check that no catalog table has a `userId` key). How it is used: [flows/catalog.md](flows/catalog.md).
 
-Key: `boardKey`, as `boardKey()` builds it today (`greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`): the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix. Stream: the new image, to request visits (a Pipe passes only items whose `visit.state` became `queued`).
+Key: `boardKey`, as `boardKey()` builds it (`greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, and `workday:<host>/<tenant>/<site>` on Workday's shared host, 0034): the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix. Stream: the new image, to request visits. A Pipe passes an item whose `visit.state` is `queued`. A write that sets `queued` gives the visit a new `visitId` and is conditional on the state being `idle` (or, for a worker continuing its own long visit, `running` with its own `visitId`). Only the visit worker writes a queued item (to `running`), so a board that is waiting is not sent again. The worker drops a message whose `visitId` is not the item's current one.
 
 | Attribute | Notes |
 |---|---|
 | `adapter`, `ref` | Which source adapter reads it, and that adapter's parameters (slug, host, site) |
-| `lane` | The politeness lane, used as the visit queue's message group: the host, plus a number where an adapter allows more than one request at a time |
+| `lane` | The politeness lane, used as the visit queue's message group: the host the adapter calls for this board |
 | `name?`, `homeCountry?`, `employerKey?` | `homeCountry` (ISO 3166 alpha-2) is where most of its jobs are, and picks the visit times. `employerKey` waits for the employer table (section 9) |
 | `status` | `new` (not checked yet), `ok`, `failing`, `blocked` (the site refused us, or the employer asked us to stop), `paused`, `removed` |
 | `tier` | `hot`, `daily`, `quiet` or `failing`: how often it is visited |
-| `visit` | `{state, visitId, reason, cursor?}`; `state` is `idle`, `queued` or `running`. Writing `queued` is how a visit is requested |
+| `visit` | `{state, visitId, reason, queuedAt, cursor?}`; `state` is `idle`, `queued` or `running`; `reason` is `schedule`, `user`, `continue` (a long board) or `details` (descriptions only). Writing `queued` is how a visit is requested. A visit left `queued` or `running` for over 6 hours counts as lost, and the planner may queue it again |
 | `nextVisitAt`, `lastVisitAt?`, `lastCompleteAt?`, `lastChangeAt?` | `lastCompleteAt` is the "last seen" time of all its open jobs, so open jobs are never rewritten to say they are still there (0018) |
 | `etag?`, `listHash?` | To skip a board that has not changed |
 | `failures`, `lastError?` | Failed visits in a row, and the last failure's code |
@@ -461,21 +461,21 @@ Key: `boardKey`, as `boardKey()` builds it today (`greenhouse:acme`, `lever:eu:a
 
 Two more item kinds share the table, under their own key prefixes:
 
-- `ROBOTS#<host>`: a host's robots.txt verdict, with a `ttl` of 24 hours.
+- `ROBOTS#<host>`: a host's robots.txt verdict, with a `ttl` (N, epoch seconds) of 24 hours.
 - `MISSING#<host>`: how many jobs people brought from that site that matched nothing in the catalog (`count`). No user data: it only shows which platform to add next.
 
 ## 20. `catalog-jobs`: one item per posting in the shared catalog (designed, [0034](decisions/0034-shared-catalog-tables-sources-and-fields.md))
 
 Designed; the table is created in #369. No user ID, and not on the account-deletion list. About 1 KB an item: the description is in S3, not here.
 
-Key: `boardKey`, `jobId`. `jobId` follows the rule of [section 8](#8-jobs-jobs-found-for-the-user), with `ats:<boardKey>:<posting ID>` first, so a job has the same ID here and in a person's `jobs`. Stream: new and old images, for the publisher and the detail worker. Time to live: `expiresAt`.
+Key: `boardKey`, `jobId`. `jobId` follows the rule of [section 8](#8-jobs-jobs-found-for-the-user), with `ats:<boardKey>:<posting ID>` first, so a job has the same ID here and in a person's `jobs`. Stream: new and old images, for the publisher. Time to live: `ttl`.
 
 | Group | Attributes |
 |---|---|
 | Posting | As section 8's posting fields, without the description: `title`, `jobUrl`, `applyUrl?`, `companyName?`, `externalId?`, `workplace?`, `employmentType?`, `salary?`, `postedAt?`, `contentHash` |
-| Places | `locations` (as section 8), `countries SS` (where the job is), `remoteCountries SS?` (where a remote job is open) |
+| Places | `locations` (as section 8), `countries SS?` (where the job is; absent when no country is known, and such a job is not published), `remoteCountries SS?` (where a remote job is open) |
 | Classification | `field` (`it`, or `unclassified`), `family?` (a job family of the field, such as `software`), `occ` (`{onet?, isco?, method, confidence}`: the occupation codes, how the title matched and how sure the match is), `level?` (`intern`, `junior`, `mid`, `senior`, `lead`, `principal`, `manager`, `director` or `executive`), `grade?` (as the sector writes it: "SDE-2", "Band 6"), `facets M?` (the field's own facts, such as skills for IT), `classifierVersion N` |
-| Lifecycle | `firstSeenAt`, `changedAt`, `rev N` (goes up on every write, so a replayed stream record is harmless), `closedAt?`, `closedReason?`, `expiresAt?` (set 14 days after closing), `repostOf?` (the job it reposts, 0018), `dupKey` (employer, cleaned title and city, to collapse duplicates in a snapshot) |
+| Lifecycle | `firstSeenAt`, `changedAt`, `rev N` (goes up on every write, so a replayed stream record is harmless), `closedAt?`, `closedReason?`, `ttl N?` (epoch seconds, 14 days after `closedAt`; removed when the job reopens. 0018 calls it `expiresAt`), `repostOf?` (the job it reposts, 0018), `dupKey` (employer, cleaned title and city, to collapse duplicates in a snapshot) |
 | Description | `descriptionHash?`, `detail` (`{state}`: whether the description is wanted, fetched, or not needed). The text itself is in S3 |
 | Source | `source` (`{adapter, credit?}`; `credit` for a source that requires a visible credit) |
 

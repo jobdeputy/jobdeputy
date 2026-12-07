@@ -22,9 +22,7 @@ flowchart TB
     Q --> V["Visit worker<br/>one adapter per platform"]
     V --> CL["Classify<br/>field pack + country pack"]
     CL --> J[("catalog-jobs<br/>one item per job")]
-    J -->|"stream, Pipe"| DQ[["Details queue (FIFO)"]]
-    DQ --> D["Detail worker"]
-    D --> S3D[("S3: descriptions")]
+    V -->|"descriptions, same lane"| S3D[("S3: descriptions")]
     J -->|"stream, read directly"| P["Publisher"]
     P --> SN[("S3: snapshots<br/>country / field / family")]
   end
@@ -43,7 +41,7 @@ flowchart TB
 ```
 
 - **Top:** jobs come from employers' boards, later from official APIs, and from people themselves.
-- **Middle:** a planner decides which boards are due. A queue keeps us polite: one request at a time to a host. The visit worker reads a board through that platform's adapter, classifies each job, and writes only what changed. A publisher keeps small files in S3 that readers use.
+- **Middle:** a planner decides which boards are due. One queue keeps us polite: one request at a time to a host, whether for a list or for a description. The visit worker reads a board through that platform's adapter, classifies each job, and writes only what changed. A publisher keeps small files in S3 that readers use.
 - **Bottom left:** what a person brings is checked against the catalog first. Only what the catalog cannot hold stays in that person's own data.
 
 ## Three ways to extend
@@ -77,11 +75,18 @@ interface SourceAdapter {
   id: string;                          // 'greenhouse', 'icims', 'usajobs'
   family: 'feed' | 'sitemap' | 'api';  // a paged feed is still 'feed': listJobs returns a cursor
   hosts: RegExp[];                     // the only hosts it may call
-  policy: { minGapMs: number; lanesPerHost: number; termsUrl: string; reviewedOn: string };
+  policy: { minGapMs: number; termsUrl: string; reviewedOn: string };
   boardFromUrl(url: URL): BoardRef | undefined;
   boardKey(ref: BoardRef): string;
-  listJobs(ref: BoardRef, cursor?: string): Promise<{ jobs: RawJob[]; next?: string; complete: boolean }>;
-  readJob?(ref: BoardRef, externalId: string): Promise<RawJob>;   // when the list has no description
+  host(ref: BoardRef): string;         // the lane: the host this board's requests go to
+  // `validator` is the ETag or list hash saved from the last complete read.
+  listJobs(ref: BoardRef, from?: { cursor?: string; validator?: string }): Promise<
+    | { unchanged: true }
+    | { jobs: RawJob[]; next?: string; complete: boolean; validator?: string }
+  >;
+  // When the list has no description. It takes the job as listed, not only its ID:
+  // Workday reads a posting by its path, and a sitemap platform by its page address.
+  readJob?(ref: BoardRef, job: { jobUrl: string; externalId?: string }): Promise<RawJob>;
   supports: { descriptionInList: boolean; etag: boolean; postedAt: 'exact' | 'date' | 'none' };
 }
 ```
@@ -116,11 +121,11 @@ Each platform's terms and robots.txt are reviewed before its adapter is switched
 
 ## Visits
 
-**Requesting a visit.** A visit is requested by writing `visit.state = queued` on the board's item. The table's stream and a Pipe hand it to the queue, as every async request in this repo does. The planner and a person's pasted link use the same path.
+**Requesting a visit.** A visit is requested by writing `visit.state = queued` on the board's item, with a new `visitId`. The table's stream and a Pipe hand it to the queue, as every async request in this repo does. The planner and a person's pasted link use the same path. The write is conditional on the board being `idle`, so a board that is still waiting in a long lane is not queued a second time. The worker drops a message whose `visitId` is not the board's current one.
 
-**Planner.** It runs every hour, scans `catalog-boards`, and queues the boards whose `nextVisitAt` has passed. It queues nothing when the catalog is switched off or the cost mode is `paused`.
+**Planner.** It runs every hour, scans `catalog-boards`, and queues the idle boards whose `nextVisitAt` has passed. A visit left `queued` or `running` for over 6 hours counts as lost and may be queued again. It queues nothing when the catalog is switched off or the cost mode is `paused`.
 
-**When.** The times of 0018 (about 3 PM and 2 AM on weekdays, 2 AM at weekends), in the local time of the board's home country.
+**When.** The times of 0018 (about 3 PM and 2 AM on weekdays, 2 AM at weekends), in the local time of the board's home country, and US Eastern when the country is not known. How often a board is visited follows how often it changes (0034):
 
 | Tier | Board | Visited |
 |---|---|---|
@@ -129,21 +134,22 @@ Each platform's terms and robots.txt are reviewed before its adapter is switched
 | `quiet` | No change for 30 days, or no open jobs for 60 | Weekly |
 | `failing` | 7 failed visits in a row | Weekly; `removed` after 30 days, and its jobs close |
 
-**Lanes.** The queue is FIFO, with one message group per lane (a host). SQS delivers nothing more from a group until the message in flight is done, so there is never more than one request at a time to a host. The worker takes one message at a time and keeps the adapter's gap (1 second by default) before each next request. All Greenhouse boards share one host; each Workday company has its own.
+**Lanes.** There is one queue. It is FIFO, with one message group per lane, and a lane is a host. SQS delivers nothing more from a group until the message in flight is done. Every request to a board is made inside a visit, for its list or for a description, so there is never more than one request at a time to a host. The worker takes one message at a time and keeps the adapter's gap (1 second by default) before each next request. All Greenhouse boards share one host; most Workday companies have their own.
 
 **What a visit does:**
 
-1. Checks the adapter's switch and the host's robots.txt (cached 24 hours; a robots.txt that cannot be fetched means "not allowed" for this visit).
+1. Checks the catalog's switch, the cost mode, the adapter's switch, and the host's robots.txt (cached 24 hours; a robots.txt that cannot be fetched means "not allowed" for this visit). A visit that finds the catalog off or the cost mode `paused` ends without a request, and the board goes back to `idle`.
 2. Asks the board for its list, sending the saved ETag. "Unchanged" ends the visit with one write.
 3. Normalizes and classifies each job, then compares with the board's open jobs in `catalog-jobs`.
 4. Writes only the differences: a new job, a changed job, a reopened job. A job listed again and unchanged is not written.
-5. After a **complete** read, closes what the board no longer lists: `closedAt`, and `expiresAt` 14 days later. A partial read closes nothing.
-6. Writes the board's result, tier and next visit.
+5. After a **complete** read, closes what the board no longer lists: `closedAt`, and a time to live 14 days later. A partial read closes nothing.
+6. Fetches the descriptions that are wanted (see Descriptions), in the same lane.
+7. Writes the board's result, tier and next visit.
 
 **Guards:**
 
 - **Mass close.** If a complete read would close more than 30% of a board's open jobs (and at least 5), nothing closes until the next visit agrees. A broken feed that returns an empty list cannot empty the catalog.
-- **Long boards.** A visit works for about 100 seconds, saves its place (`visit.cursor`, and the IDs seen so far in S3), and queues itself again. Only the run that reaches the end may close jobs.
+- **Long boards.** A visit works for about 100 seconds, saves its place (`visit.cursor`, and the IDs seen so far in S3), and queues itself again (`reason: continue`). Only the run that reaches the end of the list may close jobs.
 - **Changed format.** A feed that no longer parses fails the visit without writing half-read jobs. If over 20% of an adapter's visits fail that way in an hour, the adapter is switched off and an alarm fires.
 
 **Switches,** in SSM, changed without a deploy: the whole catalog on or off, each adapter on or off with its gap, the largest number of boards, the number of hosts visited at once, and the launched fields and countries.
@@ -169,7 +175,8 @@ It runs inside the visit worker, in a few milliseconds a job, with no network ca
 ## Descriptions
 
 - Only for launched fields, and only for new or changed jobs.
-- Lever, Ashby and Greenhouse give the description with the list. Workday, Workable and sitemap platforms need one request per job, so those go through the details queue, with the same lanes and gaps.
+- Lever, Ashby and Greenhouse give the description with the list. Workday, Workable and sitemap platforms need one request per job. Those are fetched by the visit itself, after the list is compared, so they share the board's lane and gap; a board with many continues across runs like any long board.
+- Launching a new field marks its stored jobs as wanting a description and queues their boards with `reason: details`: a visit that fetches descriptions and reads no list.
 - Stored in S3 as plain text, at most 32,000 characters, never HTML.
 - **Recruiters' personal data is removed before storing:** email addresses, phone numbers, and "contact" lines that name a person. Nobody needs them from us: the apply link goes to the employer.
 - The field's facts are read from the text here and written to the job's `facets`.
@@ -213,7 +220,7 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 
 ## Who may do what
 
-- **Visit and detail workers:** read and write the two catalog tables and `catalog/` in S3. No access to any table keyed by `userId`.
+- **Visit worker:** reads and writes the two catalog tables and `catalog/` in S3. No access to any table keyed by `userId`.
 - **Publisher:** reads the stream; writes the snapshots and the archive.
 - **API and MCP functions:** read the catalog. They write only a visit request, a new board row, or a missing-site count. None of those holds a user ID.
 - **An employer who asks us to stop:** its board is set to `blocked`, and its jobs close at once.
@@ -231,7 +238,7 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 | One bad board in a lane | Its failure is recorded on the board and the message is removed, so the lane moves on |
 | The publisher fails in the middle of a batch | The batch is retried; conditional writes and `rev` keep the files correct; the weekly rebuild repairs the rest |
 | Two publishers write one file | The second write is refused and retried on the new file |
-| The budget stop fires | The planner queues nothing while the cost mode is `paused` |
+| The cost mode is set to `paused` (by hand, as [0005](../decisions/0005-pre-launch-cost-guardrails.md) says) | The planner queues nothing, and a visit already waiting ends without a request, because every visit checks the mode first |
 | A job closes and is posted again with a new ID | It points at the old job and keeps its first-seen date (0018) |
 | A pasted job matches the wrong catalog job | The person sees the match and can remove it. The pasted text is kept either way |
 
@@ -243,7 +250,7 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 - **Nightly on dev:** one real board per adapter, so a format change is noticed within a day.
 - **Before each stage:** a run at that size on dev, with the cost read from the bill.
 - **Watched:** boards visited, failed and blocked per adapter; jobs new, changed and closed per day; the age of the oldest waiting visit; snapshot age; the share of `unclassified`; mass-close guard hits; catalog cost per day.
-- **Targets:** a new job on a `hot` board is in the snapshot within 12 hours; a closed job is gone within 24 hours.
+- **Targets:** on a weekday, a new job on a `hot` board is in the snapshot within 14 hours (the longest gap between two waves is 13), and within 25 hours at a weekend. A closed job leaves the snapshot after the board's next complete visit, or the one after it when the mass-close guard waits for a second visit.
 
 ## Open questions
 
@@ -252,6 +259,7 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 | Does Workday serve our honest user agent from AWS? One outside test saw a challenge for a user agent containing "bot". Workday holds about 70% of the jobs on the five platforms | [#375](https://github.com/jobdeputy/jobdeputy/issues/375) |
 | Can a Pipe set the FIFO message group from a field of the item? If not, the planner sends to the queue itself | [#371](https://github.com/jobdeputy/jobdeputy/issues/371) |
 | Does Greenhouse still answer "unchanged" when descriptions are requested with the list? | #375 |
+| Is one request at a time fast enough for the largest Workday boards' descriptions? If not, more than one lane per host needs its own decision, since [0007](../decisions/0007-crawler.md) and 0018 say never two at once to a host | Measured in #381 |
 | One employer with several boards (the cooldown and the jobs-per-company limit) | The employer table, with build step 3 |
 
 ## Rounds
