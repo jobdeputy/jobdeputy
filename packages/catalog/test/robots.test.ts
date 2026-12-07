@@ -1,5 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { parseRobots, robotsAllows, ruleMatches } from '../src/fetch/robots.js';
+import {
+  decodeRules,
+  encodeRules,
+  MAX_ROBOTS_BYTES,
+  parseRobots,
+  robotsAllows,
+  robotsRules,
+  robotsWithinLimit,
+  ruleMatches,
+  rulesAllow,
+} from '../src/robots.js';
 
 const allows = (robots: string, url: string) => robotsAllows(robots, new URL(url));
 
@@ -122,5 +132,83 @@ describe('robotsAllows', () => {
       'User-agent: a\nUser-agent: b\nDisallow: /x\nUser-agent: c\nDisallow: /y\n',
     );
     expect(groups.map((g) => g.agents)).toEqual([['a', 'b'], ['c']]);
+  });
+});
+
+describe('the rules that apply to us, and their encoding (#370)', () => {
+  const text = [
+    'User-agent: *',
+    'Disallow: /private',
+    '',
+    'User-agent: JobDeputyBot',
+    'Allow: /jobs$',
+    'Disallow: /',
+    'Disallow: /a b',
+  ].join('\n');
+
+  it('keeps only our groups when we are named, else the * group', () => {
+    expect(robotsRules(text)).toEqual([
+      { allow: true, path: '/jobs$' },
+      { allow: false, path: '/' },
+      { allow: false, path: '/a%20b' },
+    ]);
+    expect(robotsRules('User-agent: *\nDisallow: /x')).toEqual([{ allow: false, path: '/x' }]);
+    expect(robotsRules('')).toEqual([]);
+  });
+
+  it('round-trips through one line per rule, and obeys the decoded rules as the text', () => {
+    const rules = robotsRules(text);
+    const encoded = encodeRules(rules);
+    expect(encoded).toBe('A /jobs$\nD /\nD /a%20b');
+    expect(decodeRules(encoded)).toEqual(rules);
+    for (const url of ['https://x.test/jobs', 'https://x.test/jobs/1', 'https://x.test/']) {
+      expect(rulesAllow(decodeRules(encoded) ?? [], new URL(url))).toBe(
+        robotsAllows(text, new URL(url)),
+      );
+    }
+    expect(encodeRules([])).toBe('');
+    expect(decodeRules('')).toEqual([]);
+    // A damaged line makes the whole entry untrusted.
+    expect(decodeRules('X /a\nD\nA /b')).toBeUndefined();
+  });
+});
+
+describe('robots.txt edge cases (#370 review)', () => {
+  it('encodes a character outside the BMP instead of throwing', () => {
+    expect(() => robotsRules('User-agent: *\nDisallow: /🚀')).not.toThrow();
+    expect(allows('User-agent: *\nDisallow: /🚀', 'https://x.test/🚀/launch')).toBe(false);
+    expect(allows('User-agent: *\nDisallow: /🚀', 'https://x.test/other')).toBe(true);
+  });
+
+  it("never lets another group's many rules crowd out ours", () => {
+    const many = Array.from({ length: 10_001 }, (_, i) => `Disallow: /p${i}`).join('\n');
+    const text = `User-agent: *\n${many}\n\nUser-agent: JobDeputyBot\nDisallow: /`;
+    expect(robotsRules(text)).toEqual([{ allow: false, path: '/' }]);
+    expect(allows(text, 'https://x.test/jobs')).toBe(false);
+  });
+});
+
+describe('robotsWithinLimit (#370 review)', () => {
+  const refuseAll = 'User-agent: jobdeputybot\nDisallow: /\n';
+
+  it('leaves a file within the limit alone, whatever its characters re-encode to', () => {
+    // A Latin-1 file decodes to many U+FFFD (3 bytes each): the caller's word counts.
+    const text = `User-agent: *\n# ${'\uFFFD'.repeat(200_000)}\nDisallow: /`;
+    expect(robotsWithinLimit(text, false)).toBe(text);
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a')).toBe('User-agent: *\nDisallow: /a');
+  });
+
+  it('reads nothing on a site whose robots.txt is over the limit', () => {
+    expect(robotsWithinLimit('User-agent: *\nAllow: /', true)).toBe(refuseAll);
+    expect(robotsWithinLimit(`# ${'x'.repeat(MAX_ROBOTS_BYTES)}`)).toBe(refuseAll);
+    expect(allows(robotsWithinLimit('User-agent: *\nAllow: /', true), 'https://x.test/jobs')).toBe(
+      false,
+    );
+  });
+
+  it('caps the merged rules of the groups that apply', () => {
+    const group = (n: number) =>
+      `User-agent: *\n${Array.from({ length: n }, (_, i) => `Disallow: /g${n}-${i}`).join('\n')}`;
+    expect(robotsRules(`${group(9_000)}\n\n${group(9_001)}`)).toHaveLength(10_000);
   });
 });

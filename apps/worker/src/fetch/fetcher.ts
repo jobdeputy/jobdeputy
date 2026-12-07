@@ -1,8 +1,8 @@
+import { MAX_ROBOTS_BYTES, robotsAllows } from '@jobdeputy/catalog';
 import { CRAWL_ERRORS, type CrawlErrorCode, parseCrawlUrl } from '@jobdeputy/shared';
 import { type Dispatcher, fetch, type Headers, type Response } from 'undici';
 import { BlockedAddressError, createSafeDispatcher } from './address.js';
 import { hasPasswordField, isLoginUrl } from './detect.js';
-import { MAX_ROBOTS_BYTES, robotsAllows } from './robots.js';
 
 /** Per-fetch limits (0007). */
 export const FETCH_LIMITS = {
@@ -196,11 +196,30 @@ function checkUrl(raw: string, isRedirect: boolean): URL {
   throw new FetchError(code, false);
 }
 
+/**
+ * #370: a host the fetcher was told never to call (`refuseHost`), on any hop. A policy, not a
+ * broken site: the catalog skips the board and never counts it against the adapter. Its code is
+ * `unsafe_redirect` (what a person would see), so check `instanceof` before the code.
+ */
+export class RefusedHostError extends FetchError {
+  override name = 'RefusedHostError';
+  constructor(host: string) {
+    super('unsafe_redirect', false, `Refused host ${host}`);
+  }
+}
+
 export interface FetcherOptions {
   /** Tests only: a mock or a dispatcher with a fake DNS. Defaults to the SSRF-safe dispatcher. */
   dispatcher?: Dispatcher;
   limits?: FetchLimits;
   now?: () => number;
+  /**
+   * #370: hosts never to call, checked on every hop, redirects and robots.txt included. The
+   * catalog's visits pass `isNeverRead`, so a board that redirects to a host we never read
+   * stops there (`RefusedHostError`, which a robots.txt fetch never reads as "no rules"); the
+   * per-person crawl passes nothing.
+   */
+  refuseHost?: (host: string) => boolean;
 }
 
 let sharedDispatcher: Dispatcher | undefined;
@@ -254,6 +273,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     let request = init;
     const redirects: string[] = [];
     for (;;) {
+      if (options.refuseHost?.(url.hostname)) throw new RefusedHostError(url.hostname);
       await beforeEach(url);
       const response = await send(url, request, deadline);
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };
@@ -270,6 +290,9 @@ export function createFetcher(options: FetcherOptions = {}) {
       } catch {
         throw new FetchError('unsafe_redirect', false);
       }
+      // #370: a refused host wins over every other reading of the redirect (LinkedIn's login
+      // rule too, which a robots.txt fetch would read as "no rules").
+      if (options.refuseHost?.(target.hostname)) throw new RefusedHostError(target.hostname);
       const next = checkUrl(target.href, true);
       if (url.protocol === 'https:' && next.protocol === 'http:')
         throw new FetchError('unsafe_redirect', false);
@@ -301,6 +324,7 @@ export function createFetcher(options: FetcherOptions = {}) {
       // (allow). Blocked addresses, timeouts, and outages still fail the fetch.
       if (
         error instanceof FetchError &&
+        !(error instanceof RefusedHostError) &&
         ['too_many_redirects', 'unsafe_redirect', 'login_required'].includes(error.code)
       ) {
         return '';
@@ -323,7 +347,8 @@ export function createFetcher(options: FetcherOptions = {}) {
     const body = await readBody(response, MAX_ROBOTS_BYTES, true).catch((error: unknown) => {
       throw classifyNetworkError(error, deadline);
     });
-    // A robots.txt reached through a redirect still governs the site we asked about.
+    // A robots.txt reached through a redirect still governs the site we asked about. The
+    // catalog's stricter reading of a file cut at the limit (`robotsWithinLimit`) is its own.
     return new TextDecoder('utf-8').decode(body);
   }
 

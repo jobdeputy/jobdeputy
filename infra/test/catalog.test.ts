@@ -1,3 +1,4 @@
+import { catalogSwitches } from '@jobdeputy/shared';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
@@ -114,5 +115,32 @@ describe('the catalog tables (#369)', () => {
     // Nothing reads or writes the catalog yet (#371, #372 add the first roles), and no role
     // grants a table wildcard that would reach it.
     expect(touching.map((d) => d.id)).toEqual([]);
+  });
+
+  it('have their switches in SSM, off at first, read by nothing yet (#370)', () => {
+    // Pinned exactly: a change to any property would make CloudFormation rewrite the live value
+    // (the maintainer's switches) on the next deploy.
+    const params = Object.entries(t.findResources('AWS::SSM::Parameter')).filter(([k]) =>
+      k.startsWith('CatalogSwitches'),
+    );
+    // The stack-wide tags too: a new tag is a change, so it would rewrite the value as well.
+    const props = params[0]?.[1].Properties ?? {};
+    expect(params).toHaveLength(1);
+    expect([props]).toEqual([
+      {
+        Name: '/jobdeputy/jobdeputy-dev-iad/catalog-switches',
+        Type: 'String',
+        Value: '{"enabled":false}',
+        Tags: { cell: 'iad', project: 'jobdeputy', stage: 'dev' },
+      },
+    ]);
+    expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).enabled).toBe(false);
+    const [id] = Object.keys(t.findResources('AWS::SSM::Parameter')).filter((k) =>
+      k.startsWith('CatalogSwitches'),
+    );
+    expect(id).toBeDefined();
+    const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'));
+    expect(policies).not.toContain(String(id));
+    expect(policies).not.toContain('catalog-switches');
   });
 });

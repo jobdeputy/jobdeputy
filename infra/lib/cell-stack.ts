@@ -888,6 +888,20 @@ export class CellStack extends Stack {
       }),
     });
 
+    /**
+     * #370 (0034): the shared catalog's switches (docs/runbooks/catalog.md). The value here is
+     * only the first one, the catalog off; as with the crawl limits, CloudFormation rewrites it
+     * whenever a property here changes, which would switch the catalog off. Leave it as it is.
+     * Nothing reads it yet: the planner and the visit worker (#371, #372) will.
+     */
+    const catalogSwitches = new StringParameter(this, 'CatalogSwitches', {
+      parameterName: `/jobdeputy/${id}/catalog-switches`,
+      // A literal, and no description: no edit elsewhere can change a property here. The
+      // fields are in the runbook; an infra test pins this exact value.
+      stringValue: '{"enabled":false}',
+    });
+    new CfnOutput(this, 'CatalogSwitchesParameter', { value: catalogSwitches.parameterName });
+
     const aiKeys = new AiKeys(this, 'AiKeys', {
       namePrefix: id,
       stage: props.stage,

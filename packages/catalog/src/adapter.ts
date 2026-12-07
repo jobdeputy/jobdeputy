@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
 import type { ExtractedJob } from './job.js';
+import { isNeverRead } from './never-read.js';
 
 /**
  * A source adapter reads one kind of job source (decision 0034, docs/flows/catalog.md): it
@@ -104,6 +105,14 @@ export class ForeignHostError extends Error {
 }
 
 /**
+ * #370: the host is on the never-read list: a policy, not a bug. A visit skips the board, as
+ * `visitBlockedBy`'s `never_read` does; it never counts against the adapter.
+ */
+export class NeverReadError extends ForeignHostError {
+  override name = 'NeverReadError';
+}
+
+/**
  * `ctx.fetch`, refusing any host the adapter does not declare before a request is made, so a bad
  * board row cannot point a request elsewhere. Where a declared host redirects is the safe
  * fetcher's to check (public addresses only, robots.txt), as for every crawl.
@@ -117,13 +126,18 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
       return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${url}`));
     }
     const host = parsed.hostname.toLowerCase();
-    // HTTPS on its default port only: a board row cannot add a port or another scheme.
+    // HTTPS on its default port only: a board row cannot add a port or another scheme. #370: a
+    // host we never read is refused even if an adapter declares it.
     if (
       parsed.protocol !== 'https:' ||
       parsed.port !== '' ||
-      !adapter.hosts.some((pattern) => pattern.test(host))
+      !adapter.hosts.some((pattern) => pattern.test(host)) ||
+      isNeverRead(host)
     ) {
-      return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${host}`));
+      const error = isNeverRead(host)
+        ? new NeverReadError(`${host} is never read`)
+        : new ForeignHostError(`${adapter.id} may not call ${host}`);
+      return Promise.reject(error);
     }
     return fetch(url, options);
   };
