@@ -107,9 +107,7 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expectNoAccessibilityViolations(page);
   // The fake's check takes 3 s, asked about every 2 s.
   await expect(resume.getByText('Ready', { exact: true })).toBeVisible({ timeout: 15_000 });
-  await expect(
-    page.getByText('Got it, Alex. That’s a strong start.').filter({ visible: true }),
-  ).toBeVisible();
+  // (The deputy's line about it is in the unit tests: phones too short for the bubble hide it.)
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();

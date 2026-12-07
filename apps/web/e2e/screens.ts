@@ -10,7 +10,9 @@ export interface Screen {
   path: string;
   /** Show the film's first chapter (chosen from its buttons). */
   firstStep?: boolean;
-  /** Open the drawer from the first visible button with this name. */
+  /** Before `open`: on the landing, for example the test build's account switches (#408). */
+  before?: (page: Page) => Promise<void>;
+  /** Click the first visible button with this name (#408: Get started free signs up at once). */
   open?: string;
   /** Reduced motion, so the story behind holds still. */
   still?: boolean;
@@ -100,9 +102,11 @@ export const SCREENS: Screen[] = [
     path: '/',
     open: 'Get started free',
     still: true,
+    // The test build's fake reads its tier from its storage (sessionStorage): set before
+    // Get started free, which signs up at once (#408).
+    before: (page) =>
+      page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.premium', '1')),
     steps: async (page) => {
-      // The test build's fake reads its tier from its storage (sessionStorage).
-      await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.premium', '1'));
       await toSearch(page);
       await page.getByRole('banner').getByText('Premium').locator('visible=true').waitFor();
     },
@@ -417,7 +421,15 @@ export const SCREENS: Screen[] = [
   // #197: the AI model page (the free model chosen, no key yet), then Add key's form open.
   { name: 'ai-model', path: '/', open: 'Get started free', still: true, steps: toAiModel },
   // #324: the Admin page (admins only): the private beta's invites, one just sent.
-  { name: 'admin', path: '/', open: 'Get started free', still: true, steps: toAdmin },
+  {
+    name: 'admin',
+    path: '/',
+    // The test build's fake reads admin from its storage: set before Get started free (#408).
+    before: (page) => page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.admin', '1')),
+    open: 'Get started free',
+    still: true,
+    steps: toAdmin,
+  },
   {
     name: 'ai-model-add-key',
     path: '/',
@@ -558,6 +570,9 @@ export async function showScreen(page: Page, screen: Screen) {
       .click();
     // Off the button again, so it is not caught hovered.
     await page.mouse.move(0, 0);
+  }
+  if (screen.before) {
+    await screen.before(page);
   }
   if (screen.open) {
     await page
@@ -718,8 +733,6 @@ async function toConsent(page: Page, account = FAKE_ACCOUNT_HINT) {
 }
 
 async function toAdmin(page: Page) {
-  // The test build's fake reads admin from its storage (sessionStorage).
-  await page.evaluate(() => sessionStorage.setItem('jobdeputy.fake-auth.admin', '1'));
   await toJobs(page);
   await page
     .getByRole('navigation', { name: 'Primary' })

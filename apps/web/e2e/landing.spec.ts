@@ -110,19 +110,24 @@ test.describe('landing page', () => {
     await expectNoAccessibilityViolations(page);
   });
 
-  test('"Get started free" goes straight to sign-up, then the questions (#408)', async ({
-    page,
-  }) => {
+  test('"Get started free" goes straight to sign-up, then the set-up (#408)', async ({ page }) => {
     await visibleButton(page, 'Get started free').click();
-    // The test build's sign-up page: back at once, as a new account.
-    await expect(page.getByRole('dialog', { name: 'Where are you in your search?' })).toBeVisible();
-    await expect(page.getByText('new@example.com')).toBeAttached();
+    // The test build's sign-up page: back at once, as a new account, on the set-up's first screen.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page).toHaveURL(/\/$/);
   });
 
   test('"Log in" goes straight to the sign-in page (#408)', async ({ page }) => {
     await visibleButton(page, 'Log in').click();
-    // The test build's sign-in page: back at once, signed in.
-    await expect(page.getByText('you@example.com')).toBeVisible();
+    // The test build's sign-in page: back at once, signed in (its account has no profile yet, so
+    // the set-up opens) and the sign-in's code gone from the address.
+    await expect(
+      page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+    ).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'Sign out' })).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
   });
 });
 
