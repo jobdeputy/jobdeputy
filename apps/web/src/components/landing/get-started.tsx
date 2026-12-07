@@ -437,13 +437,17 @@ export function GetStarted({
 
           {/* Beside the question from laptops up: the deputy, saying why it asks. */}
           <div aria-hidden="true" className="hidden flex-col items-center gap-2 lg:flex">
-            <p
-              key={step}
-              className="relative max-w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
-            >
-              {step === 0 ? text.signIn.deputy : text.deputy[step - 1]}
-              <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
-            </p>
+            {/* Fixed-height slots above and below him, so a longer line or a new card never
+                moves the panda. */}
+            <div className="flex h-[8.5rem] items-end">
+              <p
+                key={step}
+                className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
+              >
+                {step === 0 ? text.signIn.deputy : text.deputy[step - 1]}
+                <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
+              </p>
+            </div>
             <div ref={deputy} className="w-[min(100%,20rem)]">
               <Panda
                 pose={step === 0 ? 'search' : (POSES[step - 1] ?? 'setup')}
@@ -455,8 +459,10 @@ export function GetStarted({
               />
             </div>
             {/* The final step: what the address is for, a recruiter's reply arriving. */}
-            {step === STEPS + 1 && <Inbox items={text.account.inbox} />}
-            {step === 0 && <Inbox items={text.signIn.away} />}
+            <div className="flex h-[6.5rem] w-[min(100%,21rem)] items-start justify-center">
+              {step === STEPS + 1 && <Inbox items={text.account.inbox} />}
+              {step === 0 && <Inbox items={text.signIn.away} />}
+            </div>
           </div>
         </div>
       </div>
@@ -974,7 +980,7 @@ function Inbox({ items }: { items: readonly { from: string; tag: string; text: s
   const tone = INBOX_TONES[shown] ?? INBOX_TONES[0];
   if (!item) return null;
   return (
-    <div className="-mt-6 grid w-[min(100%,21rem)] gap-2">
+    <div className="-mt-6 grid w-full gap-2">
       <div
         key={shown}
         className="flex items-start gap-3 rounded-2xl border border-line-soft bg-white p-4 shadow-panel motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_both]"
