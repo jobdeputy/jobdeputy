@@ -317,7 +317,11 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
               {text.deputy[step - 1]}
               <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
             </p>
-            <Panda pose={POSES[step - 1] ?? 'setup'} alive className="w-[min(100%,20rem)]" />
+            <Panda
+              pose={POSES[step - 1] ?? 'setup'}
+              alive
+              className="w-[min(100%,20rem)] -scale-x-100"
+            />
           </div>
         </div>
       </div>
