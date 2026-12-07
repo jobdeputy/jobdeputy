@@ -63,7 +63,7 @@ const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: []
 const STORE = 'jobdeputy.getStarted';
 const STEPS = 5;
 /** The deputy's pose beside each question. */
-const POSES: PandaPose[] = ['setup', 'search', 'setup', 'apply', 'magic'];
+const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'magic'];
 
 /** The answers this tab gave before signing up, if any. */
 export function storedAnswers(): GetStartedAnswers | undefined {
