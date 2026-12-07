@@ -667,9 +667,24 @@ export const en = {
       haveAccount: 'Already have an account?',
       signIn: 'Sign in',
       secure: 'Secure sign-up. Free to start. You click Submit, always.',
-      replyFrom: 'A recruiter replied',
-      replyTag: 'New',
-      reply: '“Loved your application. Free for a quick call this week?”',
+      /** Under the panda, one after another: what a reachable inbox brings. */
+      inbox: [
+        {
+          from: 'A recruiter replied',
+          tag: 'New',
+          text: '“Loved your application. Free for a quick call this week?”',
+        },
+        {
+          from: 'Interview invite',
+          tag: 'Tue, 10:00',
+          text: 'Video call with the hiring team, 45 minutes.',
+        },
+        {
+          from: 'You’re shortlisted',
+          tag: 'Next round',
+          text: '“You’re one of our final 3. Can you meet the team?”',
+        },
+      ],
     },
     place: {
       title: 'Where, and for what pay?',

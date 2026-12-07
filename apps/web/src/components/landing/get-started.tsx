@@ -8,6 +8,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, rememberSignInMode, type SignInMode, useAuth } from '@/lib/auth/index.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
+import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
@@ -382,24 +383,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
               />
             </div>
             {/* The final step: what the address is for, a recruiter's reply arriving. */}
-            {step === STEPS + 1 && (
-              <div className="-mt-6 flex w-[min(100%,21rem)] items-start gap-3 rounded-2xl border border-line-soft bg-white p-4 shadow-panel motion-safe:animate-[hero-pop_0.8s_cubic-bezier(0.34,1.56,0.64,1)_0.6s_both]">
-                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-soft text-ink">
-                  <MailIcon className="size-4.5" />
-                </span>
-                <span className="grid gap-0.5 text-left">
-                  <span className="flex items-center gap-2 text-xs font-bold text-ink">
-                    {text.account.replyFrom}
-                    <span className="rounded-full bg-green-soft px-2 py-px text-[0.6875rem] text-ink">
-                      {text.account.replyTag}
-                    </span>
-                  </span>
-                  <span className="text-sm leading-snug text-muted-foreground">
-                    {text.account.reply}
-                  </span>
-                </span>
-              </div>
-            )}
+            {step === STEPS + 1 && <Inbox />}
           </div>
         </div>
       </div>
@@ -883,6 +867,101 @@ function LockIcon({ className }: { className?: string }) {
         d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"
         className="fill-none stroke-current"
         strokeWidth="2"
+      />
+    </svg>
+  );
+}
+
+/** The final step's inbox under the panda: three good news, one after another, every 3.2s. */
+const INBOX_TONES = [
+  { icon: 'mail', badge: 'bg-blue-soft', tag: 'bg-green-soft' },
+  { icon: 'calendar', badge: 'bg-green-soft', tag: 'bg-blue-soft' },
+  { icon: 'star', badge: 'bg-orange-soft', tag: 'bg-orange-soft' },
+] as const;
+
+function Inbox() {
+  const items = copy.getStarted.account.inbox;
+  const [shown, setShown] = useState(0);
+  const still = useReducedMotion();
+  useEffect(() => {
+    if (still) return;
+    const timer = window.setInterval(() => setShown((n) => (n + 1) % items.length), 3200);
+    return () => window.clearInterval(timer);
+  }, [still, items.length]);
+  const item = items[shown] ?? items[0];
+  const tone = INBOX_TONES[shown] ?? INBOX_TONES[0];
+  if (!item) return null;
+  return (
+    <div className="-mt-6 grid w-[min(100%,21rem)] gap-2">
+      <div
+        key={shown}
+        className="flex items-start gap-3 rounded-2xl border border-line-soft bg-white p-4 shadow-panel motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_both]"
+      >
+        <span
+          className={cn(
+            'grid size-9 shrink-0 place-items-center rounded-full text-ink',
+            tone.badge,
+          )}
+        >
+          {tone.icon === 'mail' && <MailIcon className="size-4.5" />}
+          {tone.icon === 'calendar' && <CalendarIcon className="size-4.5" />}
+          {tone.icon === 'star' && <StarIcon className="size-4.5" />}
+        </span>
+        <span className="grid gap-0.5 text-left">
+          <span className="flex items-center gap-2 text-xs font-bold text-ink">
+            {item.from}
+            <span className={cn('rounded-full px-2 py-px text-[0.6875rem] text-ink', tone.tag)}>
+              {item.tag}
+            </span>
+          </span>
+          <span className="text-sm leading-snug text-muted-foreground">{item.text}</span>
+        </span>
+      </div>
+      <span className="flex justify-center gap-1.5">
+        {items.map((entry, index) => (
+          <span
+            key={entry.from}
+            className={cn(
+              'h-1.5 rounded-full transition-all duration-300 motion-reduce:transition-none',
+              index === shown ? 'w-5 bg-green' : 'w-1.5 bg-line-strong',
+            )}
+          />
+        ))}
+      </span>
+    </div>
+  );
+}
+
+function CalendarIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
+      <rect
+        x="4"
+        y="5.5"
+        width="16"
+        height="14.5"
+        rx="2.5"
+        className="fill-none stroke-current"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M4 10h16M8.5 3.5v4M15.5 3.5v4"
+        className="fill-none stroke-current"
+        strokeWidth="1.8"
+        strokeLinecap="round"
+      />
+    </svg>
+  );
+}
+
+function StarIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
+      <path
+        d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
+        className="fill-none stroke-current"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
       />
     </svg>
   );
