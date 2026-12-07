@@ -3,6 +3,7 @@ import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
+import { SignInFlow } from '@/components/landing/sign-in-flow.tsx';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
@@ -340,12 +341,9 @@ export function GetStarted({
                 </Question>
               )}
               {step === 0 && (
-                <AccountStep
-                  mode="sign-in"
-                  answers={answers}
+                <SignInFlow
                   titleRef={title}
-                  onChange={update}
-                  onSwitch={() => setStep(1)}
+                  onNew={() => setStep(1)}
                   {...(failed && start === 'sign-in' ? { failed } : {})}
                 />
               )}
@@ -607,10 +605,10 @@ function Chip({
 }
 
 /** Still on this page this long after leaving began: the leaving was stopped (as the drawer's). */
-const STILL_HERE_MS = 15_000;
+export const STILL_HERE_MS = 15_000;
 
 /** A typed address that looks like one: something@something.something, no spaces. */
-const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
  * The final step: the address recruiters reach, with Google or typed here, then the secure sign-up
@@ -914,7 +912,7 @@ function Tick({
   );
 }
 
-function MailIcon({ className }: { className?: string }) {
+export function MailIcon({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
       <rect
@@ -936,7 +934,7 @@ function MailIcon({ className }: { className?: string }) {
   );
 }
 
-function LockIcon({ className }: { className?: string }) {
+export function LockIcon({ className }: { className?: string }) {
   return (
     <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
       <rect
