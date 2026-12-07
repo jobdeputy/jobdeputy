@@ -443,7 +443,7 @@ Built in #236 (the repository, `packages/db/src/grant-repository.ts`; the routes
 
 Designed; the table is created in #369. Shared by everyone, and it holds **no user ID**, so it is not on the account-deletion list (an infra test will check that no catalog table has a `userId` key). How it is used: [flows/catalog.md](flows/catalog.md).
 
-Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, and `workday:<host>/<tenant>/<site>` on Workday's shared host (`wdN.myworkdaysite.com`). It is the value a per-person job carries as `companyKey`, except on that shared host, where `companyKey` keeps its old form without the tenant so that nothing a person has saved changes ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)). A new adapter adds its own prefix. Stream: the new image, to request visits. A Pipe passes an item whose `visit.state` is `queued`. A write that sets `queued` raises `visit.seq` and is conditional: the planner and the API need a `status` we visit (`new`, `ok`, `failing` or `blocked`) and the state to be `idle` (the planner also takes a visit lost for over 48 hours), and a worker continuing its own long visit needs `running` with its own `visitId`. Only the visit worker writes a queued item (to `running`), so a board that is waiting is not sent again. The worker drops a message whose `visitId` and `seq` are not the item's current ones.
+Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, and `workday:<host>/<tenant>/<site>` on Workday's shared host (`wdN.myworkdaysite.com`). It is the value a per-person job carries as `companyKey`, except on that shared host, where `companyKey` keeps its old form without the tenant so that nothing a person has saved changes ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)). A new adapter adds its own prefix. Stream: the new image, to request visits. A Pipe passes an item whose `visit.state` is `queued`. A write that sets `queued` raises `visit.seq` and is conditional: the planner and the API need a `status` we visit (`new`, `ok`, `failing` or `blocked`) and the state to be `idle` (the planner also takes a visit lost for over 48 hours), and a worker continuing its own long visit needs `running` with its own `visitId`. A queued item is otherwise written only by the visit worker (to `running`), so a board that is waiting is not sent again. The worker drops a message whose `visitId` and `seq` are not the item's current ones.
 
 | Attribute | Notes |
 |---|---|
@@ -455,14 +455,16 @@ Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, an
 | `visit` | `{state, visitId, seq N, reason, queuedAt, cursor?}`; `state` is `idle`, `queued` or `running`; `reason` is `schedule`, `user`, `continue` (a long board: the same `visitId`, the next `seq`) or `details` (descriptions only). Writing `queued` is how a visit is requested |
 | `nextVisitAt`, `lastVisitAt?`, `lastCompleteAt?`, `lastChangeAt?` | `lastCompleteAt` is the "last seen" time of all its open jobs, so open jobs are never rewritten to say they are still there (0018) |
 | `etag?`, `listHash?` | The validator from the last complete read, to skip a board that has not changed. Removed while a close is pending |
-| `pendingClose?` | `{visitId, at, count, key}`: the mass-close guard held a close back. `key` is the S3 object under `catalog/visits/` that lists the held-back job IDs; the next full read, at the next wave, closes only the jobs missing from both reads |
+| `pendingClose?` | `{visitId, at, count}`: the mass-close guard held a close back. The held-back job IDs are in S3 (`catalog/pending/`), kept until this is cleared; the next full read, at the next wave, closes only the jobs missing from both reads |
 | `failures`, `lastError?` | Failed visits in a row, and the last failure's code |
 | `counts` | Open jobs, in total and per field; and `detailsWanted`, the jobs still waiting for a description, so that an unchanged board is still visited for them |
 | `discoveredBy`, `discoveredAt` | `seed`, `user`, `list`, `link` or `crawl-index`: how we learned of the board, never who |
 
-Two more item kinds share the table, under their own key prefixes:
+Four more item kinds share the table, under their own key prefixes:
 
 - `ROBOTS#<host>`: a host's robots.txt verdict, with a `ttl` (N, epoch seconds) of 24 hours.
+- `LANE#<host>`: `waitUntil` (after a 429 or 503, nothing is sent to the host before this time), with a `ttl`.
+- `ADAPTER#<id>`: an adapter's visits and format failures for the current hour, and `tripped` when it switched itself off (cleared by a person).
 - `MISSING#<host>`: how many jobs people brought from that site that matched nothing in the catalog (`count`). Only for a host we know (a platform an adapter recognises, or one on the never-read list); every other host is counted in `MISSING#other`, so a person's own domain is never stored here. It shows which platform to add next.
 
 ## 20. `catalog-jobs`: one item per posting in the shared catalog (designed, [0034](decisions/0034-shared-catalog-tables-sources-and-fields.md))
@@ -509,7 +511,8 @@ catalog/descriptions/<boardKey>/<jobId>.txt.gz                           a job's
 catalog/snapshots/v1/<country>/<field>/<family>/<shard>.jsonl.gz         open jobs' summaries, for readers
 catalog/snapshots/v1/<country>/<field>/manifest.json                     families, shards, job counts, each family's sequence number, last update
 catalog/archive/<yyyy-mm>/...                                            summaries of expired jobs, for statistics
-catalog/visits/<boardKey>/<visitId>.json                                 a long visit's place (the job IDs seen so far, kept across its continuations) or a pending close's held-back job IDs (deleted after 2 days)
+catalog/visits/<boardKey>/<visitId>.json                                 a long visit's place: the job IDs seen so far, kept across its continuations (deleted after 2 days)
+catalog/pending/<boardKey>.json                                          a pending close's held-back job IDs (removed when the close is settled)
 ```
 
 - **`users/`** holds what users upload. GuardDuty scans every new object there and tags it `GuardDutyMalwareScanStatus`; the API can only read an `original` tagged `NO_THREATS_FOUND` (bucket policy).

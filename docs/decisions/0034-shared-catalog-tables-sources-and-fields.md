@@ -20,7 +20,7 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 ## Options considered
 
 1. **Build 0018 as written:** `companies` and `catalog-jobs`, and one snapshot per country. The name clashes with the employer table. One file per country grows to hundreds of megabytes at 1.5 million jobs, and cannot serve one field.
-2. **Query the table by country and field,** through secondary indexes or a search service. An index doubles the cost of every write, and the tables have none by convention. A search service costs money while idle, which [0005](0005-pre-launch-cost-guardrails.md) forbids.
+2. **Query the table by country and field,** through secondary indexes or a search service. An index on country and field would about double the cost of every write. A search service costs money while idle, which [0005](0005-pre-launch-cost-guardrails.md) forbids.
 3. **Two tables named for what they hold, three ways to extend, and snapshots kept from the table's stream.** Chosen.
 
 ## Decision
@@ -37,8 +37,8 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 - `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog, with the one exception below.
 - **A board is not a company.** One employer can have several boards, a staffing agency's board lists many employers, and an official feed is not a company at all. The name `companies` stays free for the employer table (data-model section 9).
 - **No user ID in either table.** They are not on the account-deletion list, and an infra test checks that no catalog table has a `userId` key.
-- Both tables are on-demand, encrypted with the AWS-owned key, with no secondary index, like every other table.
-- `catalog-boards` also holds two small item kinds under their own key prefixes: `ROBOTS#<host>` (a host's robots.txt verdict, kept 24 hours) and `MISSING#<host>` (section 9).
+- Both tables are on-demand, encrypted with the AWS-owned key, with no secondary index.
+- `catalog-boards` also holds a few small item kinds under their own key prefixes, none with user data: `ROBOTS#<host>` (a host's robots.txt verdict, kept 24 hours), `LANE#<host>` (when a host asked us to slow down), `ADAPTER#<id>` (an adapter's failure count) and `MISSING#<host>` (section 9).
 
 ### 2. What we read, and three ways to extend
 
@@ -100,7 +100,7 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 
 - **One lane per host.** Every request the catalog makes to a board, for its list or for a description, is part of a visit. Visits wait in one FIFO queue with one message group per host, so catalog visits never make two requests at a time to a host. (The per-person crawl keeps its own queue until build step 3.) The number of hosts visited at once is a setting; it starts at the 3 that 0018 set.
 - **Tiers.** 0018 visits every board at every wave. With thousands of boards, how often a board is visited follows how often it changes: every wave if it changed in the last 7 days, once a day if in the last 30, weekly after that. 0018's rules for failing and empty boards stand.
-- **Local time.** 0018's visit times are US Eastern. They are now read in the local time of the board's home country, and stay US Eastern for a board whose country is not known.
+- **Local time.** 0018's visit times are US Eastern. They are now read in the one time zone its country pack names for the board's home country (US Eastern for the US), and stay US Eastern for a board whose country is not known.
 - **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), or every open job it has, nothing closes until the next full read, at the next wave, also misses the same jobs.
 - **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, and its jobs close after 30 days. A board whose employer asked us to stop is `opted_out`: its jobs close at once, and it is never visited again.
 
@@ -108,7 +108,7 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 
 A person may bring a job they found anywhere, by pasting its link or its text, or through their assistant.
 
-- **A link is checked against the catalog first.** If the catalog has the job or the board, nothing is crawled again.
+- **A link is checked against the catalog first.** If the catalog has the job or the board, nothing is crawled again. A new board on a supported platform joins the catalog only after a person's own crawl has read it successfully, within that person's crawl limits.
 - **A job on a site we do not read** is never fetched by us. The person pastes its text. It is stored in their own `jobs` data (`origin`), is never copied into the catalog, and is deleted with their account.
 - When a brought job matches a catalog job, the person's item points at it (`catalogRef`).
 - When it matches nothing, we count the site it came from in `MISSING#<host>`, and only for a site we know; any other host is counted as "other", so a person's own domain never reaches a shared table. The count shows which platform to add next.
