@@ -8,7 +8,7 @@ Anthropic's own pages (checked 2026-12-04): [Submit a connector](https://claude.
 
 | Requirement | Status |
 |---|---|
-| A remote server over HTTPS, at the address people will use | **Waiting for prod's first release** (#305): the account, DNS and CI are set up (2026-12-05), and the first release waits for the maintainer's approval. Never list the dev server: it's a test stack whose data is wiped |
+| A remote server over HTTPS, at the address people will use | **Waiting for prod's first release** (#305): the account, DNS and CI are set up (2026-12-05), and releases deploy prod after the soak with no approval (#405). Never list the dev server: it's a test stack whose data is wiped |
 | OAuth 2.0 sign-in from Claude's callbacks | Done: the Claude client allows `https://claude.ai/api/mcp/auth_callback` and `https://claude.com/api/mcp/auth_callback` (`MCP_CALLBACK_URLS` in `packages/shared/src/mcp.ts`), with PKCE |
 | Every tool has a `title`, `readOnlyHint` and `destructiveHint` | Done, and pinned by a unit test in `apps/api/test/mcp.test.ts` |
 | Separate read and write tools, narrow descriptions, no instructions to Claude in descriptions | Done: each tool does one thing. Re-read the descriptions in `apps/api/src/mcp.ts` against the review criteria before submitting |

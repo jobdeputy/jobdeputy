@@ -16,6 +16,7 @@ import {
   type Artifact,
   type Commit,
   focusCommit,
+  gateJob,
   type Job,
   type KnownRun,
   liveRelease,
@@ -79,7 +80,23 @@ export type Need =
   | { kind: 'jobs'; runId: number }
   | { kind: 'approvals'; runId: number }
   | { kind: 'commits' }
-  | { kind: 'live'; stage: 'dev' | 'prod' };
+  | { kind: 'live'; stage: 'dev' | 'prod' }
+  /** #405: the open release-hold issues (the switch that blocks prod releases). */
+  | { kind: 'hold' };
+
+/** #405: the label that blocks prod releases while an issue carrying it is open. */
+export const HOLD_LABEL = 'release-hold';
+
+/** An open issue that blocks prod releases (only collaborators can label one). */
+export interface HoldIssue {
+  number: number;
+  title: string;
+  html_url: string;
+}
+
+interface ApiIssue extends HoldIssue {
+  pull_request?: unknown;
+}
 
 export interface Snapshot {
   commits: SiteCommit[];
@@ -87,11 +104,20 @@ export interface Snapshot {
   prodRuns: Run[];
   rollbacks: Run[];
   live: { dev?: Release; prod?: Release };
+  /** #405: the open issues blocking prod releases; undefined until read. */
+  hold?: HoldIssue[];
   /**
    * Commits whose run was read on its own, from further back than the pages read so far: the
    * changes between the list's last row and these aren't loaded.
    */
   detached?: string[];
+}
+
+/** The open issues (not pull requests) of a release-hold list, as the page needs them. */
+function openHolds(list: ApiIssue[]): HoldIssue[] {
+  return list
+    .filter((i) => !i.pull_request)
+    .map(({ number, title, html_url }) => ({ number, title, html_url }));
 }
 
 /** Two lists of runs as one, newest first; a run in both is taken from `next`. */
@@ -101,7 +127,8 @@ function merged(had: ApiRun[], next: ApiRun[]): ApiRun[] {
   return [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
 }
 
-const ROTATION: Workflow[] = ['dev', 'prod', 'dev', 'prod', 'rollback'];
+// #405: the release-hold issues take a turn too, so blocking or unblocking shows within a minute.
+const ROTATION: (Workflow | 'hold')[] = ['dev', 'prod', 'dev', 'prod', 'rollback', 'hold'];
 
 export class Poller {
   private runs: Record<Workflow, ApiRun[] | undefined> = {
@@ -110,6 +137,7 @@ export class Poller {
     rollback: undefined,
   };
   private commits: ApiCommit[] | undefined;
+  private holdIssues: HoldIssue[] | undefined;
   private artifacts: Record<'dev' | 'prod', Artifact[] | undefined> = {
     dev: undefined,
     prod: undefined,
@@ -153,6 +181,8 @@ export class Poller {
       if (hit) this.runs[w] = hit.workflow_runs;
     }
     this.commits = client.peek<ApiCommit[]>(this.commitsPath());
+    const held = client.peek<ApiIssue[]>(this.holdPath());
+    if (held) this.holdIssues = openHolds(held);
     for (const stage of ['dev', 'prod'] as const) {
       const hit = client.peek<{ artifacts: Artifact[] }>(this.livePath(stage));
       if (hit) this.artifacts[stage] = hit.artifacts;
@@ -251,6 +281,10 @@ export class Poller {
     return undefined;
   }
 
+  private holdPath(): string {
+    return `/repos/${this.repo}/issues?labels=${HOLD_LABEL}&state=open&per_page=100`;
+  }
+
   private commitsPath(): string {
     return `/repos/${this.repo}/commits?sha=main&per_page=20`;
   }
@@ -293,8 +327,10 @@ export class Poller {
   /** A Release prod run whose prod job was reviewed (it ran, or ended unskipped), not yet read. */
   private reviewUnread(run: Run): boolean {
     if (run.approvals || this.approvals.has(run.id)) return false;
-    const job = run.jobs.find((j) => j.name === NAMES.prodJob);
+    const job = gateJob(run); // #405: the hold job when the release was held
     if (!job || job.status === 'waiting' || job.status === 'queued') return false;
+    // A hold replaced by a newer one (cancelled before any step) was never reviewed.
+    if (job.name === NAMES.holdJob && job.conclusion === 'cancelled') return false;
     const ran = (job.steps ?? []).some((s) => s.status !== 'queued' && s.status !== 'pending');
     return ran || (job.status === 'completed' && job.conclusion !== 'skipped');
   }
@@ -342,7 +378,15 @@ export class Poller {
     const detached = (this.runs.dev ?? [])
       .filter((r) => this.pinned.has(r.id))
       .map((r) => r.head_sha);
-    return { commits, devRuns, prodRuns, rollbacks, live, detached };
+    return {
+      commits,
+      devRuns,
+      prodRuns,
+      rollbacks,
+      live,
+      detached,
+      ...(this.holdIssues ? { hold: this.holdIssues } : {}),
+    };
   }
 
   /** The runs of the commit on show: the selected one, else the newest with a run. */
@@ -370,7 +414,7 @@ export class Poller {
   /** Every list the page needs has been read once on this visit. */
   ready(): boolean {
     return this.needs().every(
-      (n) => n.kind !== 'runs' && n.kind !== 'commits' && n.kind !== 'live',
+      (n) => n.kind !== 'runs' && n.kind !== 'commits' && n.kind !== 'live' && n.kind !== 'hold',
     );
   }
 
@@ -381,6 +425,7 @@ export class Poller {
       if (!this.fetched.has(`runs:${w}`)) out.push({ kind: 'runs', workflow: w });
     }
     if (!this.fetched.has('commits')) out.push({ kind: 'commits' });
+    if (!this.fetched.has('hold')) out.push({ kind: 'hold' });
     for (const stage of ['dev', 'prod'] as const) {
       if (!this.fetched.has(`live:${stage}`) || this.liveStale) out.push({ kind: 'live', stage });
     }
@@ -418,16 +463,18 @@ export class Poller {
    */
   next(): Need {
     const needs = this.needs();
-    const missing = needs.find((n) => n.kind === 'runs' || n.kind === 'commits');
+    const missing = needs.find(
+      (n) => n.kind === 'runs' || n.kind === 'commits' || n.kind === 'hold',
+    );
     if (missing) return missing;
     this.turn += 1;
     const again = needs.find((n) => n.kind === 'run');
     const first = needs.find((n) => n.kind !== 'run') ?? again;
     if (first && this.turn % 2 === 1) return first;
     if (again && this.turn % 6 === 0) return again;
-    const workflow = ROTATION[this.rotation % ROTATION.length] as Workflow;
+    const workflow = ROTATION[this.rotation % ROTATION.length] as Workflow | 'hold';
     this.rotation += 1;
-    return { kind: 'runs', workflow };
+    return workflow === 'hold' ? { kind: 'hold' } : { kind: 'runs', workflow };
   }
 
   /** Send one request; true when anything the page shows changed. */
@@ -534,6 +581,13 @@ export class Poller {
         this.approvals.set(need.runId, data);
         return true;
       }
+      case 'hold': {
+        const { data, changed } = await this.client.get<ApiIssue[]>(this.holdPath());
+        const first = !this.fetched.has('hold');
+        this.fetched.add('hold');
+        this.holdIssues = openHolds(data);
+        return changed || first;
+      }
       case 'commits': {
         const { data, changed } = await this.client.get<ApiCommit[]>(this.commitsPath());
         this.fetched.add('commits');
@@ -559,7 +613,10 @@ export class Poller {
   async load(): Promise<void> {
     await Promise.all(
       this.needs()
-        .filter((n) => n.kind === 'runs' || n.kind === 'commits' || n.kind === 'live')
+        .filter(
+          (n) =>
+            n.kind === 'runs' || n.kind === 'commits' || n.kind === 'live' || n.kind === 'hold',
+        )
         .map((n) => this.fetch(n)),
     );
     const find = this.needs().find((n) => n.kind === 'find');

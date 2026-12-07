@@ -106,6 +106,7 @@ describe('the job and step names', () => {
     }
     for (const n of [
       NAMES.soak,
+      NAMES.holdJob,
       NAMES.prodJob,
       ...NAMES.prodDeploy,
       ...NAMES.prodWatch,

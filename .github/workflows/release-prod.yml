@@ -10,10 +10,12 @@ run-name: "Release prod: ${{ github.event.workflow_run.display_title }} (${{ git
 #      A release train (2026-12-05): one soak at a time. A newer build's release waits for the
 #      soak in progress instead of cancelling it, and of the builds waiting only the newest soaks
 #      next (it contains the others). So a busy day still ships every hour or so.
-#   2. Prod: waits for the maintainer's approval (the prod environment's required reviewer), then
-#      deploys prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
+#   2. Prod: deploys with no approval (#405), unless held: while an issue labeled release-hold
+#      is open (the pipeline page's Block releases) or the repository variable JD_PROD_HOLD is set, or after the last release failed in prod (an automatic rollback), the
+#      release waits at "Hold for review" for a person (scripts/prod-hold.sh). Then it deploys
+#      prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
 #      prod's alarms for 60 minutes. A failed check after the deploy redeploys the last good build.
-# Its own workflow, not a job in Deploy dev: a release waiting days for approval must never hold
+# Its own workflow, not a job in Deploy dev: a release soaking or waiting for prod must never hold
 # dev's concurrency group (the next merge, Nightly and the load test's check wait on it).
 
 on:
@@ -26,6 +28,7 @@ permissions:
   contents: read
   id-token: write # GitHub OIDC -> AWS, no stored keys
   actions: read # the triggering run's artifacts, other runs' state, the last good release's
+  issues: read # #405: an open release-hold issue blocks releases
 
 jobs:
   soak:
@@ -37,7 +40,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     environment: dev # dev's deploy role, to read dev's alarms
-    timeout-minutes: 300 # GitHub stops a job at 6 hours
+    timeout-minutes: 360 # the soak, the gate, and up to 110 minutes for a release still in prod
     # The train: one soak at a time; GitHub keeps one waiting and cancels an older waiting one.
     # On the job, not the workflow, so a run whose soak is skipped (a failed Deploy dev) never
     # takes the waiting place from a real release.
@@ -46,6 +49,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       prod: ${{ steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true' }}
+      hold: ${{ steps.hold.outputs.why }}
     steps:
       - name: Is prod set up?
         id: prod
@@ -99,18 +103,68 @@ jobs:
           # Until the maintainer redeploys dev's CI/CD stack (decision 0030); never once prod is set up.
           JD_ALARMS_SKIP_ON_ACCESS_DENIED: ${{ steps.prod.outputs.configured != 'true' && '1' || '' }}
         run: pnpm --filter @jobdeputy/smoke-tests alarms
+      # #405: a release waits for a person while a release-hold issue is open or JD_PROD_HOLD is
+      # set, or when the last release didn't pass in prod (an automatic rollback). Decided after
+      # the soak and after any release still in prod ends (scripts/prod-hold.sh), so it is
+      # current. A failed read fails the soak, and nothing deploys.
+      - name: Hold for a person?
+        id: hold
+        if: steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JD_PROD_HOLD: ${{ vars.JD_PROD_HOLD }}
+          THIS_RUN: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
+        run: |
+          why=$(scripts/prod-hold.sh "$THIS_RUN" | tr -d '\n')
+          if [ -n "$why" ]; then
+            # A hold only holds if prod-hold has a reviewer (GitHub makes a missing environment
+            # without one): refuse rather than deploy unreviewed.
+            reviewers=$(gh api "repos/$REPO/environments/prod-hold" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length') ||
+              reviewers=0
+            if [ "$reviewers" = 0 ]; then
+              echo "::error title=No reviewer::held ($why), but prod-hold has no required reviewer. Run 06-stage-ci.sh prod."
+              exit 1
+            fi
+            echo "::notice title=Held for review::$why"
+          fi
+          echo "why=$why" >> "$GITHUB_OUTPUT"
+
+  hold:
+    name: Hold for review
+    needs: soak
+    if: needs.soak.outputs.prod == 'true' && needs.soak.outputs.hold != ''
+    runs-on: ubuntu-24.04
+    # #405: the prod-hold environment's required reviewer (06-stage-ci.sh prod sets it); it holds
+    # no secrets. Approve to deploy this release, Reject to block it.
+    environment: prod-hold
+    timeout-minutes: 5
+    # Only the newest held release waits: a newer one replaces it (it contains it).
+    concurrency:
+      group: prod-hold
+      cancel-in-progress: true
+    steps:
+      - name: Approved by a person
+        env:
+          WHY: ${{ needs.soak.outputs.hold }}
+        run: echo "Held because $WHY; a person approved it."
 
   prod:
     name: Deploy prod-iad
-    needs: soak
-    if: needs.soak.outputs.prod == 'true'
+    needs: [soak, hold]
+    # Not held (hold skipped), or held and approved.
+    if: >-
+      !cancelled() && needs.soak.result == 'success' && needs.soak.outputs.prod == 'true' &&
+      (needs.hold.result == 'success' || needs.hold.result == 'skipped')
     runs-on: ubuntu-24.04
-    # Required reviewer: the maintainer approves each release (06-stage-ci.sh prod sets it).
+    # Deploys from main only. No required reviewer since #405 (06-stage-ci.sh prod sets none):
+    # the soak and dev's alarm gate are the approval, and the hold job above when it runs.
     environment: prod
     # Deploy (~20 min), checks, a 60-minute watch, and room for a rollback and its checks.
     timeout-minutes: 200
     # One prod deploy at a time. GitHub keeps one waiting run per group and cancels the older one,
-    # so the newest approved build is the one that ships.
+    # so the newest build is the one that ships.
     concurrency:
       group: deploy-prod
       cancel-in-progress: false
@@ -122,6 +176,20 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           ref: ${{ github.event.workflow_run.head_sha }}
+      # #405: with no reviewer, nothing else stops a re-run of an old release (its soak and gate
+      # passed long ago) from putting its old build back on prod. Run IDs only grow, so a newer
+      # release that reached prod means this run is out of date (a Rollback doesn't count: this
+      # release still carries newer code). To go back to an older build on purpose, use Rollback.
+      - name: Not older than a release already in prod
+        env:
+          GH_TOKEN: ${{ github.token }}
+          THIS_RUN: ${{ github.run_id }}
+        run: |
+          why=$(scripts/prod-hold.sh "$THIS_RUN" --out-of-date)
+          if [ -n "$why" ]; then
+            echo "::error title=Out of date::$why; this run doesn't deploy. Use Rollback to go back to an older build."
+            exit 1
+          fi
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
       - uses: actions/setup-node@820762786026740c76f36085b0efc47a31fe5020 # v7.0.0
         with:
