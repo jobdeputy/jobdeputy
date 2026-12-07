@@ -54,6 +54,10 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
   return width;
 }
 
+// #408: each test walks the nine set-up screens before the drawer opens, past the default 30 s on
+// a loaded WebKit runner (iPhone); a hang still fails.
+test.describe.configure({ timeout: 90_000 });
+
 /** The body's width: it grows by the scrollbar's width if the lock does not keep its place. */
 function bodyWidth(page: Page) {
   return page.evaluate(() => document.body.getBoundingClientRect().width);
