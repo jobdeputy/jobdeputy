@@ -259,7 +259,7 @@ describe('Poller', () => {
     const { state, poller } = setup();
     await poller.load();
     const page = () => render(poller.snapshot(), { repo: REPO, selected: A, now: NOW });
-    expect(page()).toContain('Prod releases: <strong>automatic</strong>');
+    expect(page()).toContain('Prod releases: <strong>not blocked</strong>');
     expect(page()).toContain(
       `href="https://github.com/${REPO}/issues/new?labels=release-hold&#38;title=`,
     );

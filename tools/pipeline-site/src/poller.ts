@@ -20,6 +20,7 @@ import {
   type Job,
   type KnownRun,
   liveRelease,
+  NAMES,
   type Release,
   type Run,
   runsFor,
@@ -281,7 +282,7 @@ export class Poller {
   }
 
   private holdPath(): string {
-    return `/repos/${this.repo}/issues?labels=${HOLD_LABEL}&state=open&per_page=10`;
+    return `/repos/${this.repo}/issues?labels=${HOLD_LABEL}&state=open&per_page=100`;
   }
 
   private commitsPath(): string {
@@ -328,6 +329,8 @@ export class Poller {
     if (run.approvals || this.approvals.has(run.id)) return false;
     const job = gateJob(run); // #405: the hold job when the release was held
     if (!job || job.status === 'waiting' || job.status === 'queued') return false;
+    // A hold replaced by a newer one (cancelled before any step) was never reviewed.
+    if (job.name === NAMES.holdJob && job.conclusion === 'cancelled') return false;
     const ran = (job.steps ?? []).some((s) => s.status !== 'queued' && s.status !== 'pending');
     return ran || (job.status === 'completed' && job.conclusion !== 'skipped');
   }

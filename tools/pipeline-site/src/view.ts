@@ -397,11 +397,12 @@ const LIST_HEAD = `<li class="list-head" data-key="head" aria-hidden="true"><spa
 export function releaseControl(repo: string, hold: HoldIssue[] | undefined): string {
   if (!hold) return '';
   const base = `https://github.com/${repo}`;
-  const safe = (u: string) => (u.startsWith(`${base}/issues/`) ? u : `${base}/issues`);
+  const safe = (u: string) =>
+    u.toLowerCase().startsWith(`${base}/issues/`.toLowerCase()) ? u : `${base}/issues`;
   if (hold.length === 0) {
     const block = `${base}/issues/new?labels=${HOLD_LABEL}&title=${encodeURIComponent('Hold prod releases: ')}&body=${encodeURIComponent('Why prod releases are blocked, and what unblocks them. Close this issue to unblock.')}`;
     return `<section class="release-control" aria-label="Prod releases">
-    <span class="rc-state">Prod releases: <strong>automatic</strong> after the soak and dev's alarms</span>
+    <span class="rc-state">Prod releases: <strong>not blocked</strong>. Automatic after the soak and dev's alarms; the release after a failure in prod waits for a person</span>
     <a class="rc-button" href="${esc(block)}" target="_blank" rel="noopener">Block releases</a>
   </section>`;
   }

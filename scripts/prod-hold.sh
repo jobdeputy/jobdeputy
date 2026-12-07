@@ -59,12 +59,6 @@ if [ -n "${JD_PROD_HOLD:-}" ]; then
   echo "releases are held (repository variable JD_PROD_HOLD: ${JD_PROD_HOLD})"
   exit 0
 fi
-blocked=$(gh api "repos/$repo/issues?labels=release-hold&state=open&per_page=10" \
-  --jq '[.[] | select(.pull_request == null)][0] // empty | "#\(.number) \(.title)"')
-if [ -n "$blocked" ]; then
-  echo "releases are blocked by issue $blocked"
-  exit 0
-fi
 
 # A release deploying or watching prod now: wait for its outcome.
 wait_minutes="${JD_PROD_WAIT_MINUTES:-110}"
@@ -84,6 +78,14 @@ while :; do
   echo "waiting for release run $busy to finish in prod" >&2
   sleep 60
 done
+
+# Read after the wait, so a block made meanwhile counts.
+blocked=$(gh api "repos/$repo/issues?labels=release-hold&state=open&per_page=100" \
+  --jq '[.[] | select(.pull_request == null)][0] // empty | "#\(.number) \(.title)"')
+if [ -n "$blocked" ]; then
+  echo "releases are blocked by issue $blocked"
+  exit 0
+fi
 
 # The newest release that started deploying prod decides.
 for run in $(gh api "$runs_url&status=completed" --jq ".workflow_runs[] | select(.id != $this) | .id"); do

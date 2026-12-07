@@ -77,8 +77,9 @@ if [ "$stage" = prod ]; then
  "reviewers": []}
 JSON
   echo "  prod: releases deploy after the soak and dev's alarm gate, with no approval"
-  # #405: a held release (JD_PROD_HOLD set, or the last release failed in prod) waits for the
-  # maintainer (whoever runs this) in prod-hold, an environment with no secrets.
+  # #405: a held release (a release-hold issue open or JD_PROD_HOLD set, or the last release
+  # failed in prod) waits for the maintainer (whoever runs this) in prod-hold, an environment
+  # with no secrets.
   reviewer=$(gh api user --jq .id)
   gh api -X PUT "repos/$repo/environments/prod-hold" --silent --input - <<JSON
 {"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true},
