@@ -423,6 +423,12 @@ describe('host checks', () => {
     const checked = hostChecked(greenhouse, fetch);
     await expect(checked('https://example.com/feed')).rejects.toThrow(ForeignHostError);
     await expect(checked('not a url')).rejects.toThrow(ForeignHostError);
+    await expect(checked('http://boards-api.greenhouse.io/v1/boards/acme/jobs')).rejects.toThrow(
+      ForeignHostError,
+    );
+    await expect(
+      checked('https://boards-api.greenhouse.io:8443/v1/boards/acme/jobs'),
+    ).rejects.toThrow(ForeignHostError);
     expect(fetch).not.toHaveBeenCalled();
   });
 

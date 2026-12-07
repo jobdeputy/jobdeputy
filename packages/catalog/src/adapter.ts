@@ -110,13 +110,19 @@ export class ForeignHostError extends Error {
  */
 export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch: AdapterFetch) {
   return (url: string, options?: { json?: unknown }) => {
-    let host: string;
+    let parsed: URL;
     try {
-      host = new URL(url).hostname.toLowerCase();
+      parsed = new URL(url);
     } catch {
       return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${url}`));
     }
-    if (!adapter.hosts.some((pattern) => pattern.test(host))) {
+    const host = parsed.hostname.toLowerCase();
+    // HTTPS on its default port only: a board row cannot add a port or another scheme.
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.port !== '' ||
+      !adapter.hosts.some((pattern) => pattern.test(host))
+    ) {
       return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${host}`));
     }
     return fetch(url, options);

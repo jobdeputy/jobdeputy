@@ -92,13 +92,13 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
         ctx.now,
         ctx.companyKey ?? adapter.boardKey(board),
       );
-      // A feed that does not move forward has nothing more to give.
+      const more = page.nextOffset !== undefined;
+      // A feed that says there is more but does not move forward stops here, and that read is
+      // not complete: the jobs it never reached are not gone.
       const next =
-        page.nextOffset !== undefined && page.nextOffset > offset
-          ? String(page.nextOffset)
-          : undefined;
+        more && (page.nextOffset as number) > offset ? String(page.nextOffset) : undefined;
       // A ref that names one posting never reads the whole list, so nothing may be closed after it.
-      const complete = next === undefined && board.job === undefined;
+      const complete = !more && board.job === undefined;
       const result = {
         jobs: page.jobs,
         skipped: page.skipped,

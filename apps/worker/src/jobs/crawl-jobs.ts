@@ -164,7 +164,11 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
       if (byId.size > CRAWL_LIMITS.maxJobs || list.next !== undefined) partial = 'max_jobs';
       break;
     }
-    if (list.next === undefined) break;
+    if (list.next === undefined) {
+      // A feed that stopped moving before its end (never a single posting: that ref is not a list).
+      if (!list.complete && board.job === undefined) partial = 'page_failed';
+      break;
+    }
     cursor = list.next;
   }
   return { page: first, jobs: [...byId.values()], skipped, partial };

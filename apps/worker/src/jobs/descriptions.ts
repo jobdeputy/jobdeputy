@@ -67,7 +67,7 @@ export async function readDescriptions(
   let requests = 0;
   // The budget is checked, and the gap kept, only when a posting is really requested: a job
   // the board cannot read alone costs nothing.
-  const fetchPosting: AdapterFetch = async (url) => {
+  const fetchPosting: AdapterFetch = async (url, fetchOptions) => {
     const wait = CRAWL_LIMITS.hostGapMs;
     if (
       requests >= DESCRIPTION_LIMITS.maxRequests ||
@@ -78,7 +78,10 @@ export async function readDescriptions(
     // The list (or the previous posting) came from the same host just before.
     await options.sleep(wait);
     requests += 1;
-    const page = await fetch(url);
+    const page =
+      fetchOptions?.json !== undefined
+        ? await fetch(url, { json: fetchOptions.json })
+        : await fetch(url);
     return { url: page.url, text: decodeBody(page) };
   };
   const context = { fetch: fetchPosting, now: options.now, companyKey: boardKey(board) };
