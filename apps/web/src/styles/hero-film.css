@@ -784,13 +784,13 @@
 }
 
 /* The hero line's highlighted words pop up with a small overshoot, then stay for the rest of the
-   4 s loop. */
+   2.5 s loop. */
 @keyframes hero-pop {
   0% {
     opacity: 0;
     transform: translateY(0.4em) scale(0.6);
   }
-  18%,
+  28%,
   100% {
     opacity: 1;
     transform: none;
