@@ -498,8 +498,9 @@ describe('comparing the list with the stored jobs (#372)', () => {
       diffListed([listed('1', { locations })], new Map(), SOURCE, NOW).writes[0]?.job.dupKey;
     expect(key([london, leeds])).toBe('acme|software engineer|leeds');
     expect(key([leeds, london])).toBe('acme|software engineer|leeds');
-    // A place with no city gives its text; a job with no place, nothing.
+    // A place with no city, or one that says nothing, gives its text; a job with no place, nothing.
     expect(key([{ text: 'Remote - EMEA' }])).toBe('acme|software engineer|remote emea');
+    expect(key([{ text: 'Tokyo', city: '-' }])).toBe('acme|software engineer|tokyo');
     expect(key([])).toBe('acme|software engineer|');
   });
 });
@@ -665,6 +666,40 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     // The next reads change nothing: no link made and undone at every wave.
     const later = new Date(NOW.getTime() + DAY);
     expect(linkReposts([a, b, linked], later)).toEqual([]);
+  });
+
+  it('unlinks and links again in one pass, so a job is written once with its final date', () => {
+    // A closes; B reposts A and closes; C reposts B and points at A, the first of the chain.
+    // Then A is listed again.
+    const a = fresh('1', {}, new Date(NOW.getTime() - 60 * DAY));
+    const b: CatalogJob = {
+      ...closedJob(
+        fresh('2', {}, new Date(NOW.getTime() - 8 * DAY)),
+        new Date(NOW.getTime() - 4 * DAY),
+        'not_listed',
+      ),
+      repostOf: 'job-1',
+      repostSeenAt: ago(8 * DAY),
+      firstSeenAt: a.firstSeenAt,
+    };
+    const c: CatalogJob = {
+      ...fresh('3', {}, new Date(NOW.getTime() - 4 * DAY)),
+      repostOf: 'job-1',
+      repostSeenAt: ago(4 * DAY),
+      firstSeenAt: a.firstSeenAt,
+      rev: 2,
+    };
+    const [written, ...rest] = linkReposts([a, b, c], NOW) as [CatalogJob];
+    expect(rest).toEqual([]);
+    // No longer A's repost (A is open); B's, with B's own first-seen date. One write.
+    expect(written).toMatchObject({
+      jobId: 'job-3',
+      repostOf: 'job-2',
+      repostSeenAt: ago(4 * DAY),
+      firstSeenAt: ago(8 * DAY),
+      rev: 3,
+    });
+    expect(linkReposts([a, b, written], new Date(NOW.getTime() + DAY))).toEqual([]);
   });
 
   it('goes by when a candidate was really first seen, not the date it borrowed', () => {
@@ -1308,6 +1343,13 @@ describe('the board after a visit (#372)', () => {
     expect(
       boardResult(board({ notNows: NOT_NOW_PATIENCE }), { kind: 'not_now', ...wrote }, NOW),
     ).toMatchObject({ failures: 1, open: 40, lastChangeAt: NOW.toISOString(), validator: null });
+    // A long visit whose earlier run wrote jobs, and whose next run found the catalog off.
+    expect(boardResult(board(), { kind: 'skipped', ...wrote }, NOW)).toEqual({
+      nextVisitAt: '2026-12-08T20:00:00.000Z',
+      open: 40,
+      lastChangeAt: NOW.toISOString(),
+      validator: null,
+    });
     // Nothing written: nothing recorded.
     const nothing = boardResult(board(), { kind: 'not_now' }, NOW);
     expect(nothing).not.toHaveProperty('validator');

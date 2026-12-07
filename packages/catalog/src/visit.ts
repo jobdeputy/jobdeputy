@@ -169,10 +169,13 @@ const firstNamed = (...names: (string | undefined)[]) =>
  * a feed happens to list them in changes nothing.
  */
 function keyCity(job: ExtractedJob): string | undefined {
-  return job.locations
-    .map((place) => cleaned(place.city ?? place.text))
-    .filter((city) => city !== '')
-    .sort()[0];
+  return (
+    job.locations
+      // A city that says nothing once cleaned ("-") gives way to the place's text.
+      .map((place) => cleaned(place.city ?? '') || cleaned(place.text))
+      .filter((city) => city !== '')
+      .sort()[0]
+  );
 }
 
 /** A job's places by their text, whatever order the feed listed them in. */
@@ -216,7 +219,9 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     ...(job.salary ? { salary: job.salary } : {}),
     ...(job.postedAt ? { postedAt: job.postedAt } : {}),
     // Hashed with the places in one order, so a feed that lists them in another order at the
-    // next read has not changed the job. They are stored in the order the feed gave.
+    // next read has not changed the job. They are stored in the order the feed gave. (A job
+    // with more places than are kept, 20, is cut in feed order before it reaches here: on a
+    // feed that reorders them, such a job can still read as changed. A known limit.)
     contentHash: contentHash({ ...job, locations: inOrder(job.locations) }),
     locations: job.locations,
     ...(countries.length > 0 ? { countries } : {}),
@@ -323,39 +328,32 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
   const rewritten: CatalogJob[] = [];
   for (const job of jobs) {
     if (job.closedAt !== undefined) continue;
+    let next = job;
     if (job.repostOf !== undefined) {
       const original = byId.get(job.repostOf);
       // An original the table no longer has (expired) stays this job's original.
       if (original === undefined || original.closedAt !== undefined) continue;
       const { repostOf: _, repostSeenAt, ...own } = job;
-      rewritten.push({
-        ...own,
-        firstSeenAt: repostSeenAt ?? job.firstSeenAt,
-        changedAt: at,
-        rev: job.rev + 1,
-      });
-      continue;
+      next = { ...own, firstSeenAt: repostSeenAt ?? job.firstSeenAt };
     }
-    const original = repostedJob(job, closed.get(job.dupKey) ?? [], now);
-    if (original === undefined) continue;
-    // The first of a chain; but when that one is open again (the closed match still points at
-    // it), the closed match itself, with its own date. A link to an open job would be undone at
-    // the next read and made again at the one after.
-    const chained = original.repostOf === undefined ? undefined : byId.get(original.repostOf);
-    const reopened = chained !== undefined && chained.closedAt === undefined;
-    const first = reopened ? original.jobId : (original.repostOf ?? original.jobId);
-    // Never its own repost (a chain that leads back to it).
-    if (first === job.jobId || original.repostOf === job.jobId) continue;
-    rewritten.push({
-      ...job,
-      repostOf: first,
-      repostSeenAt: job.firstSeenAt,
-      firstSeenAt: reopened
-        ? (original.repostSeenAt ?? original.firstSeenAt)
-        : original.firstSeenAt,
-      changedAt: at,
-      rev: job.rev + 1,
-    });
+    // Linked in the same pass that unlinked it, so a job is written once, with its final date.
+    const original = repostedJob(next, closed.get(next.dupKey) ?? [], now);
+    if (original !== undefined) {
+      // The first of a chain; but when that one is open again (the closed match still points
+      // at it), the closed match itself, with its own date. A link to an open job would be
+      // undone at the next read and made again at the one after.
+      const chained = original.repostOf === undefined ? undefined : byId.get(original.repostOf);
+      const reopened = chained !== undefined && chained.closedAt === undefined;
+      next = {
+        ...next,
+        repostOf: reopened ? original.jobId : (original.repostOf ?? original.jobId),
+        repostSeenAt: next.firstSeenAt,
+        firstSeenAt: reopened
+          ? (original.repostSeenAt ?? original.firstSeenAt)
+          : original.firstSeenAt,
+      };
+    }
+    if (next !== job) rewritten.push({ ...next, changedAt: at, rev: job.rev + 1 });
   }
   return rewritten;
 }
@@ -586,8 +584,11 @@ export type VisitEnd =
   | ({ kind: 'blocked'; code: string } & PartWritten)
   /** A 429 or 503, or robots.txt not reachable: not a failure. The lane waits. */
   | ({ kind: 'not_now' } & PartWritten)
-  /** Nothing was asked of the site: a switch is off, or the board may not be visited. */
-  | { kind: 'skipped' }
+  /**
+   * Nothing was asked of the site in this run: a switch is off, or the board may not be
+   * visited. An earlier run of the same long visit may have written jobs all the same.
+   */
+  | ({ kind: 'skipped' } & PartWritten)
   /** An opted-out board's closing visit: its open jobs closed, no request. */
   | { kind: 'closed_out' };
 
@@ -692,7 +693,7 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
       return { ...result, notNows: null };
     }
     case 'skipped':
-      return retry();
+      return { ...retry(), ...partWritten(end, at) };
     case 'closed_out':
       return { lastVisitAt: at, lastChangeAt: at, validator: null, open: 0 };
   }
