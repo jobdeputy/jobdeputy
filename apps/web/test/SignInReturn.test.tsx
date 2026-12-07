@@ -1,5 +1,5 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
-import { cleanup, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { isAppPage } from '../src/components/app-shell.tsx';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
@@ -54,25 +54,29 @@ describe('back from the secure sign-in page (#111)', () => {
     expect(window.location.search).toBe('');
   });
 
-  it('opens the sign-in drawer saying the sign-in did not finish', async () => {
+  it('says on the landing that the sign-in did not finish, with Try again (#408)', async () => {
     returning('?error=access_denied');
     await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    const drawer = await screen.findByRole('dialog');
-    expect(drawer.textContent).toContain('Welcome back.');
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeTruthy();
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
     );
     expect(window.location.pathname).toBe('/');
   });
 
-  it('comes back to Get started’s final step when creating an account was cancelled (#408)', async () => {
+  it('Try again goes back to sign-up when creating an account was cancelled (#408)', async () => {
     sessionStorage.setItem('jobdeputy.sign-in-mode', 'sign-up');
     returning('?error=access_denied');
-    await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    const page = await screen.findByRole('dialog');
-    expect(page.textContent).toContain('Your deputy is ready to start.');
-    expect(screen.getByRole('button', { name: 'Create my free account' })).toBeTruthy();
-    expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.');
+    const auth = createFakeAuth({ delay: 0 });
+    const signIn = vi.spyOn(auth, 'signIn').mockResolvedValue(undefined);
+    await renderApp(auth, {}, undefined, { waitForPage: false });
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Sign-in didn’t finish. Try again.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(signIn).toHaveBeenCalledWith('sign-up');
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 
   it('says nothing when a sign-in without a page (following the extension) could not sign in (#152)', async () => {
@@ -88,7 +92,7 @@ describe('back from the secure sign-in page (#111)', () => {
     sessionStorage.setItem('jobdeputy.quietReturn', String(Date.now() - 3 * 60_000));
     returning('?error=access_denied');
     await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    await screen.findByRole('dialog');
+    await screen.findByRole('alert');
     await waitFor(() =>
       expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.'),
     );

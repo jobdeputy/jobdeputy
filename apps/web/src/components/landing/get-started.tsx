@@ -1,30 +1,19 @@
 import { fill } from '@jobdeputy/shared/text';
-import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
-import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
-import {
-  AuthError,
-  type AuthErrorKind,
-  rememberSignInMode,
-  type SignInMode,
-  useAuth,
-} from '@/lib/auth/index.ts';
-import { readGoogleSignIn } from '@/lib/config.ts';
-import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
- * #408: Get started free's questions, asked before sign-up: up to five full-page screens of options to tap
- * (where the search is, the kind of roles, the level, how and where to work, the pay). Every
- * screen can be skipped. The answers stay in this tab (`sessionStorage`) until the account
- * exists, then the first set-up saves them to the profile; abandoned answers go nowhere.
+ * #408: a new account's questions, right after creating it: six full-page screens of options to
+ * tap (where the search is, the kind of roles, the level, how to work, where and for what pay,
+ * the right to work there), each skippable, then the terms. The answers are kept in this tab
+ * (`sessionStorage`) for the set-up to save to the profile.
  */
 
 export const STATUSES = ['active', 'open', 'exploring', 'student', 'switching'] as const;
@@ -93,6 +82,24 @@ export type GetStartedAnswers = {
 
 const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: [] };
 const STORE = 'jobdeputy.getStarted';
+/** Set once the questions are answered (or skipped) in this browser, so they are asked once. */
+const ASKED = 'jobdeputy.getStarted.asked';
+
+export function questionsAsked(): boolean {
+  try {
+    return localStorage.getItem(ASKED) === '1';
+  } catch {
+    return false;
+  }
+}
+
+export function rememberQuestionsAsked() {
+  try {
+    localStorage.setItem(ASKED, '1');
+  } catch {
+    // Storage blocked: they may be asked again in another session, which does no harm.
+  }
+}
 const STEPS = 6;
 /** The deputy's pose beside each question. */
 const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'search', 'setup', 'magic'];
@@ -125,27 +132,14 @@ function keep(answers: GetStartedAnswers) {
 }
 
 /**
- * The five questions as a page of their own (over the landing, which stays underneath): the brand
- * and Close at the top, one question at a time, Back, Skip and Continue at the foot. `onClose`
- * goes back to the landing. After the fifth, the account page: what the deputy will look for, and
- * the way to the secure sign-up page (Cognito managed login, as the drawer's).
+ * #408: a new account's first pages, right after creating it on managed login: six questions,
+ * one at a time (Back, Skip and Continue at the foot), then the terms and job-tip emails. `onDone`
+ * goes on to the set-up.
  */
-/** Where the pages open: the first question, the sign-in page, or (back from an unfinished sign-up) the final step. */
-export type GetStartedEntry = 'questions' | 'final';
-
-export function GetStarted({
-  onClose,
-  start = 'questions',
-  failed,
-}: {
-  onClose: () => void;
-  start?: GetStartedEntry;
-  /** Why the last sign-in did not finish, said on the page it opens. */
-  failed?: AuthErrorKind;
-}) {
+export function GetStarted({ onDone }: { onDone: () => void }) {
   const text = copy.getStarted;
-  // Step 0 is the sign-in page; 1 to STEPS the questions; STEPS + 1 the final step.
-  const [step, setStep] = useState(start === 'final' ? STEPS + 1 : 1);
+  // 1 to STEPS the questions; STEPS + 1 the terms.
+  const [step, setStep] = useState(1);
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
   const [watching, setWatching] = useState(false);
@@ -195,14 +189,6 @@ export function GetStarted({
     window.scrollTo({ top: 0 });
     title.current?.focus();
   }, [step]);
-  // Escape closes, as the pop-up did.
-  useEffect(() => {
-    const onKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
   // After the fifth question: the account page (step 6), with the answers kept for after sign-up.
   const forward = () => {
     keep(answers);
@@ -231,16 +217,6 @@ export function GetStarted({
           <span className="flex items-center gap-2.5 text-ink">
             <BrandMark />
           </span>
-          <Button variant="outline" size="icon" aria-label={text.close} onClick={onClose}>
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
-              <path
-                d="M6 6l12 12M18 6L6 18"
-                className="stroke-current"
-                strokeWidth="2"
-                strokeLinecap="round"
-              />
-            </svg>
-          </Button>
         </div>
 
         <div className="grid flex-1 items-center gap-10 px-0 py-6 [@media(max-height:780px)]:py-2 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-16 lg:py-10 [@media(max-height:780px)]:lg:py-3">
@@ -348,7 +324,10 @@ export function GetStarted({
                   answers={answers}
                   titleRef={title}
                   onChange={update}
-                  {...(failed && start === 'final' ? { failed } : {})}
+                  onDone={() => {
+                    keep(answers);
+                    onDone();
+                  }}
                 />
               )}
               {step === 6 && (
@@ -603,9 +582,6 @@ function Chip({
   );
 }
 
-/** Still on this page this long after leaving began: the leaving was stopped (as the drawer's). */
-const STILL_HERE_MS = 15_000;
-
 /**
  * The final step: the address recruiters reach, with Google or typed here, then the secure sign-up
  * page (managed login). The terms box must be ticked first; job tips by email are optional. Both
@@ -615,56 +591,16 @@ function AccountStep({
   answers,
   titleRef,
   onChange,
-  failed,
+  onDone,
 }: {
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
   onChange: (change: Partial<GetStartedAnswers>) => void;
-  failed?: AuthErrorKind;
+  onDone: () => void;
 }) {
   const text = copy.getStarted.account;
-  const auth = useAuth();
-  const [pending, setPending] = useState<'google' | 'account' | 'sign-in' | null>(null);
-  const [problem, setProblem] = useState<{
-    field: 'terms' | 'auth';
-    text: string;
-  } | null>(failed ? { field: 'auth', text: copy.auth.errors[failed] } : null);
-  const waiting = useDelayedPending(pending !== null);
-  const google = useGoogleSignIn();
+  const [termsMissing, setTermsMissing] = useState(false);
   const agreed = answers.agreedAt !== undefined;
-
-  useEffect(() => {
-    const shown = (event: PageTransitionEvent) => {
-      if (event.persisted) setPending(null);
-    };
-    window.addEventListener('pageshow', shown);
-    return () => window.removeEventListener('pageshow', shown);
-  }, []);
-
-  // Google or Create my free account: the terms first, then managed login's sign-up (it asks
-  // for the email and password itself). Sign in: straight to managed login's sign-in.
-  const leave = async (how: 'google' | 'account' | 'sign-in') => {
-    if (pending) return;
-    const mode: SignInMode = how === 'sign-in' ? 'sign-in' : 'sign-up';
-    if (mode === 'sign-up' && !agreed) {
-      setProblem({ field: 'terms', text: text.termsNeeded });
-      document.getElementById('get-started-terms')?.focus();
-      return;
-    }
-    setProblem(null);
-    setPending(how);
-    try {
-      rememberSignInMode(mode);
-      await auth.signIn(mode, how === 'google' ? { google: true } : {});
-      setTimeout(() => setPending(null), STILL_HERE_MS);
-    } catch (error) {
-      setProblem({
-        field: 'auth',
-        text: copy.auth.errors[error instanceof AuthError ? error.kind : 'unknown'],
-      });
-      setPending(null);
-    }
-  };
 
   return (
     <>
@@ -685,139 +621,71 @@ function AccountStep({
         </p>
       </div>
 
-      <p role="status" className="sr-only">
-        {pending && waiting ? text.pending : ''}
-      </p>
-      <p
-        role="alert"
-        className={cn(
-          'm-0 text-sm font-[650] text-danger-ink',
-          problem?.field !== 'auth' && 'sr-only',
-        )}
-      >
-        {problem?.field === 'auth' ? problem.text : ''}
-      </p>
-
-      <div className="grid gap-3">
-        {google && (
-          <>
-            <Button
-              variant="outline"
-              size="lg"
-              pending={pending === 'google'}
-              pendingLabel={text.pending}
-              disabled={pending !== null && pending !== 'google'}
-              onClick={() => leave('google')}
-              className="bg-white"
-            >
-              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
-                {GOOGLE_G.map((part) => (
-                  <path key={part.color} d={part.path} fill={part.color} />
-                ))}
-              </svg>
-              {text.google}
-            </Button>
-
-            <div
-              aria-hidden="true"
-              className="flex items-center gap-3 text-sm text-muted-foreground"
-            >
-              <span className="h-px flex-1 bg-line" />
-              {text.or}
-              <span className="h-px flex-1 bg-line" />
-            </div>
-          </>
-        )}
-
-        <form
-          noValidate
-          className="grid gap-3"
-          onSubmit={(event) => {
-            event.preventDefault();
-            leave('account');
-          }}
-        >
-          {
-            <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
-              <Tick
-                id="get-started-terms"
-                checked={agreed}
-                invalid={problem?.field === 'terms'}
-                onChange={(on) => {
-                  onChange({ agreedAt: on ? new Date().toISOString() : undefined });
-                  if (problem?.field === 'terms') setProblem(null);
-                }}
-              >
-                {text.termsBefore}
-                <a
-                  href={TERMS_PATH}
-                  target="_blank"
-                  rel="noopener"
-                  className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
-                >
-                  {text.terms}
-                </a>{' '}
-                {text.termsAnd}{' '}
-                <a
-                  href={PRIVACY_PATH}
-                  target="_blank"
-                  rel="noopener"
-                  className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
-                >
-                  {text.privacy}
-                </a>
-                .
-              </Tick>
-              {problem?.field === 'terms' && (
-                <span
-                  id="get-started-terms-error"
-                  className="ps-8 text-sm font-semibold text-danger-ink"
-                >
-                  {problem.text}
-                </span>
-              )}
-              <Tick
-                id="get-started-news"
-                checked={answers.marketing === true}
-                onChange={(on) => onChange({ marketing: on })}
-              >
-                {text.news}
-              </Tick>
-            </div>
+      <form
+        noValidate
+        className="grid gap-3"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!agreed) {
+            setTermsMissing(true);
+            document.getElementById('get-started-terms')?.focus();
+            return;
           }
-
-          <Button
-            type="submit"
-            size="lg"
-            pending={pending === 'account'}
-            pendingLabel={text.pending}
-            disabled={pending !== null && pending !== 'account'}
-          >
-            {text.submit}
-          </Button>
-        </form>
-      </div>
-
-      <p
-        className={cn(
-          'flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-muted-foreground',
-          '[@media(max-height:860px)]:max-sm:hidden [@media(max-height:700px)]:hidden',
-        )}
+          onDone();
+        }}
       >
-        <LockIcon className="size-3.5" />
-        {text.secure}
-      </p>
-      <p className="text-center text-sm text-muted-foreground">
-        {text.haveAccount}{' '}
-        <button
-          type="button"
-          disabled={pending !== null}
-          onClick={() => leave('sign-in')}
-          className="font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
-        >
-          {text.signIn}
-        </button>
-      </p>
+        <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
+          <Tick
+            id="get-started-terms"
+            checked={agreed}
+            invalid={termsMissing}
+            onChange={(on) => {
+              onChange({ agreedAt: on ? new Date().toISOString() : undefined });
+              setTermsMissing(false);
+            }}
+          >
+            {text.termsBefore}
+            <a
+              href={TERMS_PATH}
+              target="_blank"
+              rel="noopener"
+              className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+            >
+              {text.terms}
+            </a>{' '}
+            {text.termsAnd}{' '}
+            <a
+              href={PRIVACY_PATH}
+              target="_blank"
+              rel="noopener"
+              className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+            >
+              {text.privacy}
+            </a>
+            .
+          </Tick>
+          {termsMissing && (
+            <span
+              id="get-started-terms-error"
+              role="alert"
+              className="ps-8 text-sm font-semibold text-danger-ink"
+            >
+              {text.termsNeeded}
+            </span>
+          )}
+          <Tick
+            id="get-started-news"
+            checked={answers.marketing === true}
+            onChange={(on) => onChange({ marketing: on })}
+          >
+            {text.news}
+          </Tick>
+        </div>
+
+        <Button type="submit" size="lg">
+          {text.submit}
+        </Button>
+      </form>
     </>
   );
 }
@@ -873,27 +741,6 @@ function Tick({
       </span>
       <span>{children}</span>
     </label>
-  );
-}
-
-function LockIcon({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
-      <rect
-        x="5"
-        y="10.5"
-        width="14"
-        height="10"
-        rx="2.5"
-        className="fill-none stroke-current"
-        strokeWidth="2"
-      />
-      <path
-        d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"
-        className="fill-none stroke-current"
-        strokeWidth="2"
-      />
-    </svg>
   );
 }
 
@@ -1114,18 +961,4 @@ function CityPicker({
       </div>
     </div>
   );
-}
-
-/**
- * #408: whether this site signs in with Google; hidden until known, and wherever it is off, so
- * the button never leads to a dead end.
- */
-export function useGoogleSignIn(): boolean {
-  const google = useQuery({
-    queryKey: ['google-sign-in'],
-    queryFn: readGoogleSignIn,
-    staleTime: Infinity,
-    retry: false,
-  });
-  return google.data === true;
 }

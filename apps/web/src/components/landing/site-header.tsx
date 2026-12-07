@@ -2,7 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
-import { AuthButton, type AuthControl } from './auth-drawer.tsx';
+import { AuthButton, type AuthControl } from './auth-button.tsx';
 
 /** The sections the header links to, by their element IDs (the landing's section files). */
 /** In the page's order: the AI section comes first, then the features. */

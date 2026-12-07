@@ -13,17 +13,26 @@ import { expect, type Page, test } from '@playwright/test';
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 /**
- * #408: the drawer opens only back from an unfinished sign-in, so it is open as the page loads.
- * Makes the page tall enough to scroll everywhere, and returns the locked body's width.
+ * #408: the landing opens no drawer any more, so the test logs in (the test build's sign-in is
+ * back at once, past the new-account questions) and opens Report a problem, a Radix sheet. Makes
+ * the page tall enough to scroll everywhere first, and returns the body's width before the lock.
  */
-async function openDrawerOnTallPage(page: Page) {
-  await page.goto(DRAWER_PATH);
-  await expect(page.getByRole('dialog', { name: 'Welcome back.' })).toBeVisible();
+async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>) {
+  await page.addInitScript(() => localStorage.setItem('jobdeputy.getStarted.asked', '1'));
+  await page.goto('/');
+  await page
+    .getByRole('button', { name: 'Log in', exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }).waitFor();
   await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
-  return bodyWidth(page);
+  const width = await bodyWidth(page);
+  await beforeOpen?.();
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
+  return width;
 }
-
-const DRAWER_PATH = '/auth/callback?error=access_denied';
 
 /** The body's width: it grows by the scrollbar's width if the lock does not keep its place. */
 function bodyWidth(page: Page) {
@@ -39,7 +48,7 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
   page,
 }, testInfo) => {
   await page.route(
-    (url) => url.pathname === '/auth/callback',
+    (url) => url.pathname === '/' || url.pathname === '/auth/callback',
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({
@@ -59,9 +68,12 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
   });
   const refusals = () =>
     page.evaluate(() => Number(document.documentElement.dataset.styleRefusals ?? 0));
-  const width = await openDrawerOnTallPage(page);
+  let refusedBefore = 0;
+  const width = await openDrawerOnTallPage(page, async () => {
+    refusedBefore = await refusals();
+  });
   // The CSP refused Radix's <style> as the drawer opened, and the page is locked anyway…
-  await expect.poll(refusals).toBeGreaterThan(0);
+  await expect.poll(refusals).toBeGreaterThan(refusedBefore);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('body')).toHaveAttribute('data-scroll-gap', '');
   // …without shifting where its scrollbar was.
@@ -70,10 +82,9 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
     expect(Number.parseFloat(gap)).toBeGreaterThan(0);
     await expect(page.locator('body')).toHaveCSS('margin-right', gap);
   }
+  expect(await bodyWidth(page)).toBeCloseTo(width, 0);
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
-  // The same width as unlocked.
-  expect(await bodyWidth(page)).toBeCloseTo(width, 0);
   // Let go fully, so the next lock measures afresh.
   await expect(page.locator('body')).not.toHaveAttribute('data-scroll-gap');
   expect(await page.evaluate(() => document.body.style.getPropertyValue('--scroll-gap'))).toBe('');
@@ -85,7 +96,5 @@ test('without a CSP, Radix’s own style keeps the page still, and ours stands a
   const width = await openDrawerOnTallPage(page);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('body')).not.toHaveAttribute('data-scroll-gap');
-  await page.keyboard.press('Escape');
-  await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
   expect(await bodyWidth(page)).toBeCloseTo(width, 0);
 });

@@ -49,9 +49,9 @@ export const SCREENS: Screen[] = [
   // #304: the public pages, the same signed in or not.
   { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
-  // #408: Get started free's pages over the landing (held still): the first question, the place
-  // with its city list open, the right to work there, and the final step. Sign in goes straight
-  // to managed login; its drawer shows only back from an unfinished sign-in (below).
+  // #408: Get started free goes to sign-up (the test build's: back at once, as a new account),
+  // then the new account's questions: the first, the place with its city list open, the right
+  // to work there, and the terms. Log in goes straight to sign-in.
   { name: 'get-started', path: '/', open: 'Get started free', still: true },
   { name: 'get-started-place', path: '/', open: 'Get started free', still: true, steps: toPlace },
   { name: 'get-started-right', path: '/', open: 'Get started free', still: true, steps: toRight },
@@ -608,7 +608,7 @@ async function toRight(page: Page) {
   await page.getByRole('button', { name: 'Indian citizen' }).click();
 }
 
-/** The final step: every question skipped. */
+/** The terms: every question skipped. */
 async function toFinal(page: Page) {
   for (let question = 1; question <= 6; question += 1) {
     await page.getByRole('button', { name: 'Skip' }).click();
@@ -617,11 +617,11 @@ async function toFinal(page: Page) {
 }
 
 async function toSetUp(page: Page) {
-  // Get started's final step, the terms agreed, then the test build's sign-up page: back at once
-  // as new@example.com (src/lib/auth/fake.ts).
+  // Back from the test build's sign-up page as new@example.com (src/lib/auth/fake.ts): the
+  // questions skipped, the terms agreed.
   await toFinal(page);
   await page.getByText('I agree to the').click();
-  await page.getByRole('button', { name: 'Create my free account' }).click();
+  await page.getByRole('button', { name: 'Start my search' }).click();
   await page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }).waitFor();
 }
 

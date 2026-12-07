@@ -7,13 +7,7 @@ import {
 } from '@jobdeputy/shared/auth';
 import { readConfig } from '../config.ts';
 import { refusalKind } from './refusal.ts';
-import {
-  type Auth,
-  AuthError,
-  type FinishedSignIn,
-  type SignInHow,
-  type SignInMode,
-} from './types.ts';
+import { type Auth, AuthError, type FinishedSignIn, type SignInMode } from './types.ts';
 
 /**
  * Amplify, loaded only when needed (someone signs in, comes back from managed login, or a session
@@ -186,23 +180,21 @@ export const amplifyAuth: Auth = {
       throw inOurTerms(error);
     }
   },
-  async signIn(mode: SignInMode, how: SignInHow = {}) {
+  async signIn(mode: SignInMode) {
     const auth = await configure();
     const { signInWithRedirect } = auth;
     const leave = () =>
-      how.google
-        ? signInWithRedirect({ provider: 'Google' })
-        : signInWithRedirect(
-            mode === 'sign-up'
-              ? {
-                  options: {
-                    authSessionOpener: async (url) => {
-                      window.location.assign(signUpUrl(url));
-                    },
-                  },
-                }
-              : undefined,
-          );
+      signInWithRedirect(
+        mode === 'sign-up'
+          ? {
+              options: {
+                authSessionOpener: async (url) => {
+                  window.location.assign(signUpUrl(url));
+                },
+              },
+            }
+          : undefined,
+      );
     try {
       await leave();
     } catch (error) {

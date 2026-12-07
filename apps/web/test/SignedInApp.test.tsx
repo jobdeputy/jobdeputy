@@ -35,6 +35,28 @@ describe('the signed-in app', () => {
     expect(screen.getByRole('banner').textContent).toContain('Step 1 of 3');
   });
 
+  it('asks a new account its questions first, once, then the set-up (#408)', async () => {
+    localStorage.removeItem('jobdeputy.getStarted.asked');
+    await renderApp(await signedIn());
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' }),
+    ).toBeTruthy();
+    for (let question = 1; question <= 6; question += 1) {
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    }
+    // The terms come first.
+    fireEvent.click(await screen.findByRole('button', { name: 'Start my search' }));
+    expect(
+      await screen.findByText('Tick the box to agree to the terms before you continue.'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('checkbox', { name: /I agree to the/ }));
+    fireEvent.click(screen.getByRole('button', { name: 'Start my search' }));
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
+    ).toBeTruthy();
+    expect(localStorage.getItem('jobdeputy.getStarted.asked')).toBe('1');
+  });
+
   it('takes someone with a profile straight to Job matches (#49)', async () => {
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });

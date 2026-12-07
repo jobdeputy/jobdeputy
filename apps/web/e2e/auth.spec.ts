@@ -2,9 +2,10 @@ import { expect, type Page, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll, openHome } from './checks.ts';
 
 /**
- * The way in (#14, #111) in real browsers. People sign in on Cognito's managed login page; the
- * test build's fake (src/lib/auth/fake.ts) leaves for /auth/callback at once instead, as
- * you@example.com (sign in) or new@example.com (create an account).
+ * The way in (#14, #111, #408) in real browsers. Log in and Get started free go straight to
+ * Cognito's managed login page; the test build's fake (src/lib/auth/fake.ts) leaves for
+ * /auth/callback at once instead, as you@example.com (sign in) or new@example.com (create an
+ * account). A new account answers its questions first, then the set-up.
  */
 
 /** Clicks the first visible button with this name on the landing. */
@@ -13,8 +14,8 @@ async function clickWayIn(page: Page, name: string) {
   await page.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click();
 }
 
-/** #408: Get started free, every question skipped, to the final step. */
-async function toFinalStep(page: Page) {
+/** #408: Get started free, back as a new account, every question skipped, to the terms. */
+async function toTerms(page: Page) {
   await clickWayIn(page, 'Get started free');
   await expect(page.getByRole('dialog', { name: 'Where are you in your search?' })).toBeVisible();
   for (let question = 1; question <= 6; question += 1) {
@@ -23,19 +24,22 @@ async function toFinalStep(page: Page) {
   await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeFocused();
 }
 
+/** An account that has answered its questions already (#408): straight to its page. */
+async function answeredBefore(page: Page) {
+  await page.addInitScript(() => localStorage.setItem('jobdeputy.getStarted.asked', '1'));
+}
+
 test('creates an account through the sign-in page, lands signed in, and signs out', async ({
   page,
 }) => {
   // The whole journey (sign-up, the set-up's three steps with the résumé check's 3 s, then the
   // Profile page's forms, axe at each): over the 30 s limit on CI's WebKit (main run 44968165243).
   test.slow();
-  await toFinalStep(page);
+  await toTerms(page);
   await page.getByText('I agree to the').click();
-  await page.getByRole('button', { name: 'Create my free account' }).click();
+  await page.getByRole('button', { name: 'Start my search' }).click();
 
-  // A new account (no profile yet) starts the guided set-up (#33), at its welcome. Back from the
-  // sign-in page it is a fresh page load: focus starts at the top, as on any load (the boot
-  // loader keeps the page inert until it has gone).
+  // Then the guided set-up (#33), at its welcome.
   const title = page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' });
   await expect(title).toBeVisible();
   await expect(page.getByText('new@example.com')).toBeVisible();
@@ -278,23 +282,28 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   ).toBeVisible();
 });
 
-test('the final step asks for the terms first, and passes axe (#408)', async ({ page }) => {
-  // The hero's film held still behind: mid-fade colours would fail axe's contrast check (#346).
+test('a new account’s questions pass axe, and the terms come first (#408)', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await toFinalStep(page);
+  await clickWayIn(page, 'Get started free');
+  await expect(page.getByRole('dialog', { name: 'Where are you in your search?' })).toBeVisible();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await page.getByRole('button', { name: 'Create my free account' }).click();
+  for (let question = 1; question <= 6; question += 1) {
+    await page.getByRole('button', { name: 'Skip' }).click();
+  }
+  await expectNoAccessibilityViolations(page);
+  await page.getByRole('button', { name: 'Start my search' }).click();
   await expect(
     page.getByText('Tick the box to agree to the terms before you continue.'),
   ).toBeVisible();
   await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeFocused();
-  // Nothing left: still on the final step.
+  // Still on the terms.
   await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeVisible();
 });
 
 test('Log in goes straight to the sign-in page, and comes back home', async ({ page }) => {
   // #408: straight to the sign-in page (the test build's: back at once).
+  await answeredBefore(page);
   await clickWayIn(page, 'Log in');
   await expect(page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' })).toBeVisible();
   await expect(page.getByText('you@example.com')).toBeVisible();
@@ -305,6 +314,7 @@ test('Log in goes straight to the sign-in page, and comes back home', async ({ p
 test('a job’s link opened signed out lands on that job after signing in (#180)', async ({
   page,
 }) => {
+  await answeredBefore(page);
   await page.goto('/matches/job-from-a-link');
   // The landing, at its own address.
   await expect(
@@ -322,13 +332,17 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
   await expect(page).toHaveURL(/\/matches\/job-from-a-link$/);
 });
 
-test('a sign-in that came back unfinished reopens the drawer saying so', async ({ page }) => {
+test('a sign-in that came back unfinished says so on the landing, with Try again (#408)', async ({
+  page,
+}) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await answeredBefore(page);
   await page.goto('/auth/callback?error=access_denied');
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('alert')).toHaveText('Sign-in didn’t finish. Try again.');
+  await expect(page.getByRole('alert')).toHaveText('Sign-in didn’t finish. Try again.');
+  await expect(page.getByRole('dialog')).toHaveCount(0);
   await expect(page).toHaveURL(/\/$/);
   await expectNoAccessibilityViolations(page);
-  await drawer.getByRole('button', { name: 'Continue to sign in' }).click();
+  await page.getByRole('button', { name: 'Try again' }).click();
   await expect(page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' })).toBeVisible();
 });
 

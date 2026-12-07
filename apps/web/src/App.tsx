@@ -13,12 +13,17 @@ import {
 } from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
-import { type AuthControl, AuthDrawer } from '@/components/landing/auth-drawer.tsx';
-import { GetStarted, type GetStartedEntry } from '@/components/landing/get-started.tsx';
+import type { AuthControl } from '@/components/landing/auth-button.tsx';
+import {
+  GetStarted,
+  questionsAsked,
+  rememberQuestionsAsked,
+} from '@/components/landing/get-started.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
 import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
+import { SignInProblem } from '@/components/landing/sign-in-problem.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
@@ -44,6 +49,7 @@ import {
   type AuthErrorKind,
   lastSignInMode,
   rememberSignInMode,
+  type SignInMode,
   useAuth,
 } from '@/lib/auth/index.ts';
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
@@ -208,6 +214,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // The set-up is entered when the person has no profile yet, and then stays until it is done,
   // even once its first step has saved one. Null: not entered (or done).
   const [setUpStep, setSetUpStep] = useState<SetUpStep | 'done' | null>(null);
+  // #408: a new account's questions come first, once (then the set-up).
+  const [asked, setAsked] = useState(questionsAsked);
   const signedOut = () => {
     queryClient.clear();
     // #164: what a report would attach was this person's (every way out: the button, the
@@ -262,6 +270,13 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         {(data) =>
           consent ? (
             <ConsentPage email={email} onSignedOut={signedOut} />
+          ) : step === 'welcome' && setUpStep === null && !asked ? (
+            <GetStarted
+              onDone={() => {
+                rememberQuestionsAsked();
+                setAsked(true);
+              }}
+            />
           ) : step ? (
             <SetUp
               // A new step is a new form, started from what is saved.
@@ -362,41 +377,25 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
-  // #408: Get started free opens the questions (a full page over the landing); Sign in goes
-  // straight to managed login. An unfinished sign-up comes back to the final step, an unfinished
-  // sign-in (or one that can't start) to the sign-in drawer, each saying why.
-  const signingUpFailed = failed !== undefined && lastSignInMode() === 'sign-up';
-  const [entry, setEntry] = useState<GetStartedEntry | null>(signingUpFailed ? 'final' : null);
-  const [signInProblem, setSignInProblem] = useState<AuthErrorKind | undefined>(
-    signingUpFailed ? undefined : failed,
-  );
-  const [drawerOpen, setDrawerOpen] = useState(signInProblem !== undefined);
+  // #408: Log in and Get started free go straight to managed login (sign-in and sign-up). One
+  // that can't start, or comes back unfinished, says why in a bar at the top, with Try again.
+  const [problem, setProblem] = useState<AuthErrorKind | undefined>(failed);
   const signIn = useAuth().signIn;
   // #152: signed in to the extension more recently than signed out here: the site follows,
-  // never while the person is on one of these pages (where a failed sign-in is said).
-  useFollowExtensionSignIn(entry !== null || drawerOpen);
+  // never while a failed sign-in is being said.
+  useFollowExtensionSignIn(problem !== undefined);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
   useEffect(() => navigate('/', { replace: true }), []);
-  // Four buttons open them; focus returns to whichever one did.
-  const opener = useRef<HTMLElement | null>(null);
   const main = useRef<HTMLElement>(null);
-
-  const auth: AuthControl = {
-    open: entry !== null || drawerOpen,
-    openAuth(mode, button) {
-      opener.current = button;
-      if (mode === 'sign-up') {
-        setEntry('questions');
-        return;
-      }
-      rememberSignInMode('sign-in');
-      signIn('sign-in').catch((error: unknown) => {
-        setSignInProblem(error instanceof AuthError ? error.kind : 'unknown');
-        setDrawerOpen(true);
-      });
-    },
+  const go = (mode: SignInMode) => {
+    rememberSignInMode(mode);
+    signIn(mode).catch((error: unknown) => {
+      setProblem(error instanceof AuthError ? error.kind : 'unknown');
+    });
   };
+
+  const auth: AuthControl = { openAuth: go };
 
   return (
     <>
@@ -430,30 +429,16 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
       <SiteFooter newTab sections />
-      {entry && (
-        <GetStarted
-          start={entry}
-          {...(signingUpFailed && opener.current === null ? { failed } : {})}
-          onClose={() => {
-            setEntry(null);
-            (opener.current ?? main.current)?.focus();
+      {problem && (
+        <SignInProblem
+          kind={problem}
+          onRetry={() => {
+            setProblem(undefined);
+            go(lastSignInMode());
           }}
+          onDismiss={() => setProblem(undefined)}
         />
       )}
-      <AuthDrawer
-        mode="sign-in"
-        open={drawerOpen}
-        onOpenChange={setDrawerOpen}
-        onCreateAccount={() => {
-          setDrawerOpen(false);
-          setEntry('questions');
-        }}
-        {...(signInProblem ? { failed: signInProblem } : {})}
-        onCloseAutoFocus={(event) => {
-          event.preventDefault();
-          (opener.current ?? main.current)?.focus();
-        }}
-      />
     </>
   );
 }

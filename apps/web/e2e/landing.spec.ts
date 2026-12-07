@@ -110,19 +110,13 @@ test.describe('landing page', () => {
     await expectNoAccessibilityViolations(page);
   });
 
-  test('"Get started free" opens the questions; Escape closes them and focus goes back', async ({
+  test('"Get started free" goes straight to sign-up, then the questions (#408)', async ({
     page,
   }) => {
-    const start = visibleButton(page, 'Get started free');
-    await start.focus();
-    await page.keyboard.press('Enter');
-    const questions = page.getByRole('dialog', { name: 'Where are you in your search?' });
-    await expect(questions).toBeVisible();
-    await expectNoHorizontalScroll(page);
-    await expectNoAccessibilityViolations(page);
-    await page.keyboard.press('Escape');
-    await expect(questions).toBeHidden();
-    await expect(start).toBeFocused();
+    await visibleButton(page, 'Get started free').click();
+    // The test build's sign-up page: back at once, as a new account.
+    await expect(page.getByRole('dialog', { name: 'Where are you in your search?' })).toBeVisible();
+    await expect(page.getByText('new@example.com')).toBeAttached();
   });
 
   test('"Log in" goes straight to the sign-in page (#408)', async ({ page }) => {
@@ -201,12 +195,5 @@ test.describe('with reduced motion', () => {
     ).toBeVisible();
     await expectNoHorizontalScroll(page);
     await expectNoAccessibilityViolations(page);
-  });
-
-  test('the drawer appears without sliding', async ({ page }) => {
-    // #408: it opens only back from an unfinished sign-in.
-    await page.goto('/auth/callback?error=access_denied');
-    const drawer = page.getByRole('dialog', { name: 'Welcome back.' });
-    await expect(drawer).toHaveCSS('animation-name', 'none');
   });
 });

@@ -19,6 +19,8 @@ export const en = {
     bodyHighlight: 'dream job',
     getStarted: 'Get started free',
     signIn: 'Log in',
+    /** #408: a log-in or sign-up that didn't finish (sign-in-problem.tsx). */
+    signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
     /**
      * The hero's film (hero-film.tsx): four chapters, each with its button name, what the deputy
      * says, and his status; then the words drawn inside it (decorative: the label says it all).
@@ -576,26 +578,25 @@ export const en = {
     /** Read out as a progress bar passes each quarter: "Uploading résumé, 50%". */
     progressMilestone: '{label}, {percent}',
   },
-  /** #408: Get started free's questions, asked before sign-up and saved once the account exists. */
+  /** #408: a new account's questions, asked right after creating it, before the set-up. */
   getStarted: {
     title: 'Tell your deputy about your search',
     step: 'Question {n} of {total}',
-    close: 'Close',
     back: 'Back',
     skip: 'Skip',
     next: 'Continue',
-    finish: 'Create my account',
+    finish: 'Continue',
     pickOne: 'Pick one.',
     pickAny: 'Pick all that fit.',
     /** What the deputy says beside each question, one per screen. */
     deputy: [
-      'Hi! A few quick taps and I can start looking for you.',
+      'Welcome! A few quick taps and I can start looking for you.',
       'Which kinds of roles should I go after?',
       'I’ll skip roles that are too junior or too senior.',
       'Remote, office, or a bit of both? I’ll stick to it.',
       'Pick a city, or skip it and I’ll look everywhere.',
       'This decides which roles I can apply to for you.',
-      'Let’s go! I’ll start the moment you’re in.',
+      'Last step, then I start looking.',
     ],
     status: {
       title: 'Where are you in your search?',
@@ -654,20 +655,14 @@ export const en = {
       done: 'Final step',
       title: 'Your deputy is',
       titleAccent: 'ready to start.',
-      line: 'Make your account with the email you check: recruiters reply there.',
-      google: 'Continue with Google',
-      or: 'or',
+      line: 'Agree to the terms, and choose whether we email you tips.',
       termsBefore: 'I agree to the ',
       terms: 'Terms of Service',
       termsAnd: 'and',
       privacy: 'Privacy Policy',
       termsNeeded: 'Tick the box to agree to the terms before you continue.',
       news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
-      submit: 'Create my free account',
-      haveAccount: 'Already have an account?',
-      signIn: 'Log in',
-      pending: 'Opening sign-up…',
-      secure: 'Secure sign-up. Free to start. You click Submit, always.',
+      submit: 'Start my search',
       /** Under the panda, one after another: what a reachable inbox brings. */
       inbox: [
         {
@@ -790,29 +785,6 @@ export const en = {
     },
   },
   auth: {
-    /** #408: the panda at the foot of the sign-in drawer. A no-break space keeps "I" with its word. */
-    deputy: 'Welcome back! I kept looking while you were away.',
-    close: 'Close',
-    signIn: {
-      kicker: 'Secure sign-in',
-      title: 'Welcome back.',
-      subtitle: 'Your searches, saved roles, and next steps are right where you left them.',
-      submit: 'Continue to sign in',
-      pending: 'Opening sign-in…',
-      /** #111: under the button, what it opens. */
-      note: 'Opens JobDeputy’s secure sign-in page, where you can also reset a forgotten password. It signs in the browser extension too.',
-      switch: 'New here? Create an account',
-    },
-    signUp: {
-      kicker: 'Create account',
-      title: 'Set up your search desk.',
-      subtitle:
-        'Start with secure access. Your profile, résumés, and search preferences come next.',
-      submit: 'Continue to create account',
-      pending: 'Opening sign-up…',
-      note: 'Opens JobDeputy’s secure sign-in page to create your account. It signs in the browser extension too.',
-      switch: 'Have an account? Sign in',
-    },
     /** Above the button, or under Sign out. */
     errors: {
       'sign-in-failed': 'Sign-in didn’t finish. Try again.',

@@ -1,5 +1,7 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { createFakeAuth } from '../src/lib/auth/fake.ts';
+import { AuthError } from '../src/lib/auth/index.ts';
 import { renderApp } from './render-app.tsx';
 
 afterEach(cleanup);
@@ -12,40 +14,34 @@ describe('App (landing page)', () => {
     ).toBeTruthy();
   });
 
-  it('opens the Get started questions from either "Get started free" button (#408)', async () => {
-    await renderApp();
+  it('leaves for managed login: Get started free to sign-up, Log in to sign-in (#408)', async () => {
+    const auth = createFakeAuth({ delay: 0 });
+    const signIn = vi.spyOn(auth, 'signIn').mockResolvedValue(undefined);
+    await renderApp(auth);
     for (const button of screen.getAllByRole('button', { name: 'Get started free' })) {
       fireEvent.click(button);
-      expect(screen.getByRole('dialog', { name: 'Where are you in your search?' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
+      expect(signIn).toHaveBeenLastCalledWith('sign-up');
     }
+    for (const button of screen.getAllByRole('button', { name: 'Log in' })) {
+      fireEvent.click(button);
+      expect(signIn).toHaveBeenLastCalledWith('sign-in');
+    }
+    // Plain buttons: nothing opens over the page.
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(
+      screen.getAllByRole('button', { name: 'Log in' })[0]?.getAttribute('aria-haspopup'),
+    ).toBeNull();
   });
 
-  it('returns focus to the button that opened the questions, even if the click did not focus it', async () => {
-    await renderApp();
-    // The hero's button, not the header's. No focus() first: Safari and Firefox do not focus a
-    // button on click.
-    const heroStart = screen.getAllByRole('button', { name: 'Get started free' }).at(-1);
-    if (!heroStart) throw new Error('No "Get started free" button.');
-    fireEvent.click(heroStart);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    await waitFor(() => expect(document.activeElement).toBe(heroStart));
-  });
-
-  it('tells assistive technology which dialog Get started opens; Sign in opens none (#408)', async () => {
-    await renderApp();
-    const [headerStart] = screen.getAllByRole('button', { name: 'Get started free' });
-    if (!headerStart) throw new Error('No "Get started free" button.');
-    expect(headerStart.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(headerStart.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(headerStart);
-    const dialog = screen.getByRole('dialog', { name: 'Where are you in your search?' });
-    expect(headerStart.getAttribute('aria-expanded')).toBe('true');
-    expect(headerStart.getAttribute('aria-controls')).toBe(dialog.id);
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    // Sign in leaves for managed login: a plain button.
-    const [headerSignIn] = screen.getAllByRole('button', { name: 'Log in' });
-    expect(headerSignIn?.getAttribute('aria-haspopup')).toBeNull();
+  it('says why when sign-in can’t start, with Try again and Dismiss (#408)', async () => {
+    const auth = createFakeAuth({ delay: 0 });
+    vi.spyOn(auth, 'signIn').mockRejectedValue(new AuthError('offline'));
+    await renderApp(auth);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    expect((await screen.findByRole('alert')).textContent).toBe(
+      'Can’t reach JobDeputy. Check your connection and try again.',
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }));
+    expect(screen.queryByRole('alert')).toBeNull();
   });
 });
