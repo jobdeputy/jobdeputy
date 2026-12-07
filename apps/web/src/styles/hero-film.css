@@ -782,3 +782,15 @@
     transform: rotate(-9deg);
   }
 }
+
+/* The hero line's highlighted words pop up once, with a small overshoot. */
+@keyframes hero-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(0.4em) scale(0.6);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
