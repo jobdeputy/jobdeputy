@@ -175,6 +175,10 @@ function keyCity(job: ExtractedJob): string | undefined {
     .sort()[0];
 }
 
+/** A job's places by their text, whatever order the feed listed them in. */
+const inOrder = (places: ExtractedJob['locations']) =>
+  [...places].sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+
 /** The countries a job is in, from its places: sorted, each once. */
 function countriesOf(job: ExtractedJob): string[] {
   return [...new Set(job.locations.flatMap((l) => (l.country ? [l.country] : [])))].sort();
@@ -211,7 +215,9 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     ...(job.employmentType ? { employmentType: job.employmentType } : {}),
     ...(job.salary ? { salary: job.salary } : {}),
     ...(job.postedAt ? { postedAt: job.postedAt } : {}),
-    contentHash: contentHash(job),
+    // Hashed with the places in one order, so a feed that lists them in another order at the
+    // next read has not changed the job. They are stored in the order the feed gave.
+    contentHash: contentHash({ ...job, locations: inOrder(job.locations) }),
     locations: job.locations,
     ...(countries.length > 0 ? { countries } : {}),
     ...classification,
@@ -241,6 +247,9 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
     stored.externalId !== listed.externalId ||
     // The board was named since: the job gets the key its later postings will have.
     stored.dupKey !== listed.dupKey ||
+    // A credit the source requires, added or corrected since.
+    stored.source.adapter !== listed.source.adapter ||
+    stored.source.credit !== listed.source.credit ||
     (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
     (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
   );
@@ -738,7 +747,7 @@ function failed(
   // Tried not long before this visit too: the first failed visit after a pause closes nothing.
   const lastTry = now.getTime() - Date.parse(board.lastVisitAt ?? '');
   const gone = longEnough && lastTry <= BOARD_GONE_LAST_TRY_MS;
-  if (longEnough && !gone && status === 'blocked' && board.open === 0) {
+  if (longEnough && !gone && status === 'blocked' && (board.open ?? 0) === 0) {
     // A blocked board whose jobs are closed already: its monthly try, with nothing to close.
     return {
       ...base,

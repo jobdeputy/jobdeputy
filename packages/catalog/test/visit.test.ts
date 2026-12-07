@@ -136,6 +136,45 @@ describe('comparing the list with the stored jobs (#372)', () => {
     expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'] });
   });
 
+  it('does not call the same places in another order a change', () => {
+    const london = { text: 'London, UK', city: 'London', country: 'GB' };
+    const berlin = { text: 'Berlin, Germany', city: 'Berlin', country: 'DE' };
+    const before = storedFrom(listed('1', { locations: [london, berlin] }), {
+      detail: { state: 'fetched' },
+    });
+    // Stored in the order the feed gave.
+    expect(before.locations).toEqual([london, berlin]);
+    const diff = diffListed(
+      [listed('1', { locations: [berlin, london] })],
+      byId(before),
+      SOURCE,
+      NOW,
+      {
+        wantsDescription: () => true,
+      },
+    );
+    expect(diff).toEqual({ writes: [], unchanged: 1, seen: ['job-1'] });
+    // Another place is a change.
+    const moved = diffListed([listed('1', { locations: [berlin] })], byId(before), SOURCE, NOW);
+    expect(moved.writes[0]?.kind).toBe('changed');
+  });
+
+  it('rewrites a job when its source’s credit is added or corrected, without fetching its text again', () => {
+    const before = storedFrom(listed('1'), { detail: { state: 'fetched' } });
+    const credited = { ...SOURCE, credit: 'Jobs from Acme Feed' };
+    const { writes } = diffListed([listed('1')], byId(before), credited, NOW);
+    expect(writes[0]).toMatchObject({
+      kind: 'changed',
+      job: {
+        source: { adapter: 'greenhouse', credit: 'Jobs from Acme Feed' },
+        detail: { state: 'fetched' },
+      },
+    });
+    expect(
+      diffListed([listed('1')], byId(writes[0]?.job as CatalogJob), credited, NOW).writes,
+    ).toEqual([]);
+  });
+
   it('does not call a moved "posted" date a change', () => {
     const before = storedFrom(listed('1', { postedAt: '2026-12-01T00:00:00.000Z' }));
     const diff = diffListed(
@@ -1054,7 +1093,7 @@ describe('the board after a visit (#372)', () => {
   });
 
   it('keeps a blocked board with nothing left to close on its monthly try', () => {
-    const monthly = (open: number) =>
+    const monthly = (open?: number) =>
       boardResult(
         board({
           status: 'blocked',
@@ -1062,7 +1101,7 @@ describe('the board after a visit (#372)', () => {
           failingSince: ago(70 * DAY),
           failingFrom: 1,
           lastVisitAt: ago(30 * DAY),
-          open,
+          ...(open === undefined ? {} : { open }),
         }),
         { kind: 'blocked', code: 'blocked_user_agent' },
         NOW,
@@ -1070,6 +1109,8 @@ describe('the board after a visit (#372)', () => {
     // Its jobs closed a month ago: monthly again, and nothing to close.
     expect(monthly(0)).not.toHaveProperty('closeAll');
     expect(Date.parse(monthly(0).nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
+    // A count that was not given is none.
+    expect(monthly()).toEqual(monthly(0));
     // Jobs still open and the last try a month ago (a pause): tried again in a week, then closed.
     expect(monthly(40)).not.toHaveProperty('closeAll');
     expect(monthly(40).nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
