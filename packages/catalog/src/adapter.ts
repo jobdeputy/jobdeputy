@@ -1,0 +1,140 @@
+import { createHash } from 'node:crypto';
+import type { Board } from './boards.js';
+import type { ExtractedJob } from './job.js';
+
+/**
+ * A source adapter reads one kind of job source (decision 0034, docs/flows/catalog.md): it
+ * knows the source's addresses and its format, and nothing about where jobs are stored. Adding
+ * a platform is one new adapter and its contract tests.
+ *
+ * An adapter never fetches by itself. Every call gets a context whose `fetch` is the worker's
+ * safe fetcher (SSRF checks, robots.txt, size and time limits, the honest user agent), and the
+ * adapter only adds a check that the request goes to one of its own hosts.
+ */
+
+/** The board, and the posting when a link points at one: then only that posting is read. */
+export type BoardRef = Board;
+
+/** What an adapter's `fetch` returns: the final URL and the decoded body. */
+export interface AdapterResponse {
+  url: string;
+  text: string;
+}
+
+/** The worker's safe fetcher, as an adapter uses it. A JSON body makes it a `POST`. */
+export type AdapterFetch = (url: string, options?: { json?: unknown }) => Promise<AdapterResponse>;
+
+export interface AdapterContext {
+  fetch: AdapterFetch;
+  now: Date;
+  /**
+   * The key a job's ID is built from. Defaults to the adapter's `boardKey()`. The per-person
+   * crawl passes today's `boardKey()` from boards.ts, so no person's `companyKey` or `jobId`
+   * changes (they differ only on Workday's shared host, 0034).
+   */
+  companyKey?: string;
+}
+
+/** Where a read of a board's list starts, and what the last complete read saved. */
+export interface ListFrom {
+  /** The page to read next, from the previous call's `next`. */
+  cursor?: string;
+  /** From the last complete read: an equal read answers `{ unchanged: true }`. */
+  validator?: string;
+}
+
+export type ListResult =
+  | { unchanged: true }
+  | {
+      jobs: ExtractedJob[];
+      /** Listings without a title or a usable link. */
+      skipped: number;
+      /** Where the next page starts, when there is one. */
+      next?: string;
+      /** This call read the end of the list. Never for a ref that names one posting. */
+      complete: boolean;
+      /** Saved after a complete read, and sent with the next one. */
+      validator?: string;
+      /** The board's total, when the feed says. */
+      total?: number;
+    };
+
+/** A job as its list gave it: Workday reads a posting by its path, so the ID alone is not enough. */
+export interface ListedJob {
+  jobUrl: string;
+  externalId?: string;
+}
+
+export interface SourceAdapter {
+  /** `greenhouse`, `workday`, later `icims`, `usajobs`. */
+  id: string;
+  /** How its list is read. A paged feed is still `feed`: `listJobs` returns a cursor. */
+  family: 'feed' | 'sitemap' | 'api';
+  /** The only hosts it may call. */
+  hosts: RegExp[];
+  policy: {
+    /** Between two requests to one host (the per-person crawl keeps its own, CRAWL_LIMITS). */
+    minGapMs: number;
+    /** Where the source says what may be read. */
+    termsUrl: string;
+    /** When someone last read those terms (YYYY-MM-DD). */
+    reviewedOn: string;
+  };
+  supports: {
+    descriptionInList: boolean;
+    /** The source answers a conditional request; not used yet (the fetcher sends none). */
+    etag: boolean;
+    postedAt: 'exact' | 'date' | 'none';
+  };
+  /** The board (and posting) a link points at, from its address alone. */
+  boardFromUrl(url: URL): BoardRef | undefined;
+  /** The catalog's key for the board (`catalog-boards`). */
+  boardKey(ref: BoardRef): string;
+  /** The lane: the host this board's requests go to. */
+  host(ref: BoardRef): string;
+  /** One page of the board's list, or the one posting a ref with `job` names. */
+  listJobs(ref: BoardRef, from: ListFrom, ctx: AdapterContext): Promise<ListResult>;
+  /** One posting with its description, for a list that has none. */
+  readJob?(ref: BoardRef, job: ListedJob, ctx: AdapterContext): Promise<ExtractedJob | undefined>;
+}
+
+/** A request to a host the adapter does not declare. Never retried: it is a bug. */
+export class ForeignHostError extends Error {
+  override name = 'ForeignHostError';
+}
+
+/**
+ * `ctx.fetch`, refusing any host the adapter does not declare before a request is made, so a bad
+ * board row cannot point a request elsewhere. Where a declared host redirects is the safe
+ * fetcher's to check (public addresses only, robots.txt), as for every crawl.
+ */
+export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch: AdapterFetch) {
+  return (url: string, options?: { json?: unknown }) => {
+    let parsed: URL;
+    try {
+      parsed = new URL(url);
+    } catch {
+      return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${url}`));
+    }
+    const host = parsed.hostname.toLowerCase();
+    // HTTPS on its default port only: a board row cannot add a port or another scheme.
+    if (
+      parsed.protocol !== 'https:' ||
+      parsed.port !== '' ||
+      !adapter.hosts.some((pattern) => pattern.test(host))
+    ) {
+      return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${host}`));
+    }
+    return fetch(url, options);
+  };
+}
+
+/**
+ * A complete list's validator: a hash of the feed's whole answer. Only for a feed whose answer
+ * changes whenever a posting does: one with the descriptions (Ashby), or with each posting's own
+ * revision (Greenhouse's `updated_at`). A change that matters to nobody only costs one
+ * comparison; a missed change would keep an old job, so the whole answer counts.
+ */
+export function listValidator(body: string): string {
+  return `list:${createHash('sha256').update(body).digest('hex').slice(0, 32)}`;
+}

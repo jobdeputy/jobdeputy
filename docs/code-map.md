@@ -2,7 +2,7 @@
 
 Where each part of the code lives, so you can open the right file instead of searching. Read this first. **Update it in the same PR** when you add, move, or split a source file (`infra/test/docs-code-map.test.ts` fails otherwise).
 
-How the parts connect at run time, with sequence diagrams: [docs/flows/](flows/crawl.md) (crawl, relevance). The shared job catalog is designed in [flows/catalog.md](flows/catalog.md) and has no code yet (#367).
+How the parts connect at run time, with sequence diagrams: [docs/flows/](flows/crawl.md) (crawl, relevance). The shared job catalog is designed in [flows/catalog.md](flows/catalog.md); its code so far is `packages/catalog`, the source adapters (#368).
 
 Tests mirror the source: `apps/<app>/test/<name>.test.ts`, `packages/<pkg>/test/`, `infra/test/`, deployed tests in `tests/integration/src/`, and the smoke checks' unit tests in `tests/smoke/test/`.
 
@@ -177,12 +177,10 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `fetch/fetcher.ts` | the only way to fetch: limits, redirects, robots.txt, login detection, failure classes |
 | `fetch/address.ts` | SSRF check at connect time (public addresses only), DNS |
 | `fetch/robots.ts`, `fetch/detect.ts` | robots.txt parser; login pages and JavaScript shells |
-| `jobs/crawl-jobs.ts` | what one crawl reads: order of sources, paging, `CRAWL_LIMITS`, partial reasons |
+| `jobs/crawl-jobs.ts` | what one crawl reads: order of sources, paging (through the board's source adapter, `@jobdeputy/catalog`), `CRAWL_LIMITS`, partial reasons |
 | `jobs/read-page.ts` | a fetched page: board redirect, schema.org, embedded board |
-| `jobs/boards.ts`, `jobs/feeds.ts` | job-board detection and requests; readers for Greenhouse, Lever, Ashby, Workday, and Workable (#64: its jobs widget feed, then each posting from the endpoint its careers page uses, for descriptions) |
-| `jobs/descriptions.ts` | T08d3: reads top candidates' postings for the descriptions a board list leaves out; `DESCRIPTION_LIMITS`; 404/410 is gone |
+| `jobs/descriptions.ts` | T08d3: reads top candidates' postings for the descriptions a board list leaves out, through the adapter's `readJob`; `DESCRIPTION_LIMITS`; 404/410 is gone |
 | `jobs/schema-org.ts` | schema.org `JobPosting` |
-| `jobs/job.ts`, `jobs/text.ts` | the normalized job, dedupe key, hashes; HTML to text, limits |
 | `relevance/code-filter.ts` | T08c: the free code filter: title, level, place, workplace, type, salary, excluded words against the roles; `candidate` or `not_relevant`, with reasons |
 | `relevance/company-limit.ts`, `relevance/fit.ts` | T08c: keeping each company's candidates within the limit (the order itself: `shared/src/company-rank.ts`) (`counted`, `over_limit`; by score first since T08d); the crawl's filter-then-rank step; the loader of roles, profile, and limits both workers use |
 | `relevance/llm-inputs.ts` | T08d: the user and each job as the model sees them (short IDs), and the inputs hash that skips unchanged jobs |
@@ -191,6 +189,11 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 
 | File | Role |
 |---|---|
+| `catalog/src/adapter.ts` | #368: the `SourceAdapter` interface (decision 0034, `docs/flows/catalog.md`): `listJobs` (a page, `next`, `complete`, the validator or `unchanged`), `readJob`, `host` (the lane), the catalog's `boardKey`; `hostChecked` (an adapter calls only its own hosts); `listValidator` |
+| `catalog/src/adapters.ts`, `catalog/src/registry.ts` | #368: the five feed adapters (Greenhouse, Lever, Ashby, Workable, Workday: hosts, lane, terms, what each supports; Workday's catalog key adds the tenant on the shared host) and the registry (`ADAPTERS`, `adapterFor`, `adapterById`, `adapterForUrl`) |
+| `catalog/src/boards.ts`, `catalog/src/feeds.ts` | job-board detection and requests (`boardKey()`: today's per-person `companyKey`); readers for Greenhouse, Lever, Ashby, Workday, and Workable (#64: its jobs widget feed, then each posting from the endpoint its careers page uses). Moved from the worker in #368 |
+| `catalog/src/job.ts`, `catalog/src/text.ts` | the normalized job, dedupe key, hashes; HTML to text, limits. Moved from the worker in #368 |
+| `catalog/src/index.ts` | the package's exports. Plain TypeScript, no AWS SDK, no network code: the caller passes its fetch |
 | `db/src/transact.ts` | `transactWrite`: retries conflicts with jitter, then `ConcurrentUpdateError` |
 | `db/src/crawl-repository.ts` | sources, crawls, daily and active limits (#50: and the day's lists), finish (#50: a company crawl tells its list run), `claimSource`; `listCrawls` leaves company crawls out |
 | `db/src/list-run-repository.ts` | #50: a list run's writes on its `crawls` item: `choose`, `queueCompany` (one transaction with the company crawl and its board's source), `skipCompany` |

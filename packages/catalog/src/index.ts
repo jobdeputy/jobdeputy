@@ -1,0 +1,12 @@
+/**
+ * @jobdeputy/catalog: reading job sources (decision 0034, docs/flows/catalog.md). Plain
+ * TypeScript: no AWS SDK and no network code of its own, so the worker and the API can both
+ * use it. Every request goes through the fetch function the caller passes in.
+ */
+export * from './adapter.js';
+export * from './adapters.js';
+export * from './boards.js';
+export * from './feeds.js';
+export * from './job.js';
+export * from './registry.js';
+export * from './text.js';

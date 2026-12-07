@@ -7,7 +7,7 @@ import {
   type RawLocation,
   safeUrl,
   salaryFrom,
-} from './job.js';
+} from '@jobdeputy/catalog';
 
 /**
  * schema.org `JobPosting` data embedded in a page (T07a): the format search engines ask

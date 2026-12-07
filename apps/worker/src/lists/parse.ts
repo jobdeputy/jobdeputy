@@ -1,5 +1,5 @@
+import { decodeEntities, htmlToText } from '@jobdeputy/catalog';
 import { MAX_URL_LENGTH } from '@jobdeputy/shared';
-import { decodeEntities, htmlToText } from '../jobs/text.js';
 
 /**
  * #50: one open role in a list, as the list states it. Used only to choose companies: the

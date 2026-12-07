@@ -10,7 +10,16 @@ import {
 
 const NOW = new Date('2026-09-29T12:00:00Z');
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/jobs/${name}`, import.meta.url), 'utf8');
+  // The board feeds' recorded answers live with their readers, in @jobdeputy/catalog.
+  readFileSync(
+    new URL(
+      name.endsWith('.html')
+        ? `./fixtures/jobs/${name}`
+        : `../../../packages/catalog/test/fixtures/${name}`,
+      import.meta.url,
+    ),
+    'utf8',
+  );
 
 function response(url: string, body: string, contentType = 'text/html'): FetchedPage {
   return {

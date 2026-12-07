@@ -1,12 +1,13 @@
 import { readFileSync } from 'node:fs';
+import type { Board } from '@jobdeputy/catalog';
 import type { JobPosting } from '@jobdeputy/db';
 import { describe, expect, it, vi } from 'vitest';
 import { FetchError, type FetchedPage } from '../src/fetch/fetcher.js';
-import type { Board } from '../src/jobs/boards.js';
-import { DESCRIPTION_LIMITS, postingBoard, readDescriptions } from '../src/jobs/descriptions.js';
+import { DESCRIPTION_LIMITS, readDescriptions } from '../src/jobs/descriptions.js';
 
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/jobs/${name}`, import.meta.url), 'utf8');
+  // The board feeds' recorded answers live with their readers, in @jobdeputy/catalog.
+  readFileSync(new URL(`../../../packages/catalog/test/fixtures/${name}`, import.meta.url), 'utf8');
 const NOW = new Date('2026-10-01T12:00:00Z');
 const greenhouse: Board = { ats: 'greenhouse', slug: 'acme' };
 const workday: Board = {
@@ -39,40 +40,6 @@ const options = (remainingMs = 120_000) => ({
   sleep: vi.fn(async () => undefined),
 });
 
-describe('postingBoard', () => {
-  it('Greenhouse and Lever: the posting by its ID', () => {
-    expect(postingBoard(greenhouse, job('4001001'))).toEqual({ ...greenhouse, job: '4001001' });
-    expect(postingBoard(greenhouse, job('x', { externalId: undefined }))).toBeUndefined();
-  });
-
-  it("Workday: the path in the job's link, on the same host only", () => {
-    const path = 'IN-Bengaluru/Firmware-Engineer_JR2000002';
-    expect(
-      postingBoard(
-        workday,
-        job('w', { jobUrl: `https://acme.wd5.myworkdayjobs.com/External/job/${path}` }),
-      ),
-    ).toEqual({ ...workday, job: path });
-    expect(
-      postingBoard(
-        workday,
-        job('w', { jobUrl: `https://other.wd5.myworkdayjobs.com/External/job/${path}` }),
-      ),
-    ).toBeUndefined();
-    expect(postingBoard(workday, job('w', { jobUrl: 'not a url' }))).toBeUndefined();
-  });
-
-  it('Workable (#64): the posting by its shortcode', () => {
-    const board = { ats: 'workable', slug: 'acme' } as const;
-    expect(postingBoard(board, job('A1B2C3D4E5'))).toEqual({ ...board, job: 'A1B2C3D4E5' });
-    expect(postingBoard(board, job('x', { externalId: undefined }))).toBeUndefined();
-  });
-
-  it('Ashby: none (its list has descriptions)', () => {
-    expect(postingBoard({ ats: 'ashby', slug: 'acme' }, job('a'))).toBeUndefined();
-  });
-});
-
 describe('readDescriptions', () => {
   it('reads each posting from its endpoint, a host gap apart', async () => {
     const fetch = vi.fn(async () => json(fixture('greenhouse-job.json')));
@@ -102,6 +69,19 @@ describe('readDescriptions', () => {
       `https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External/job/${path}`,
     );
     expect(result.descriptions.get('w')?.description).toBeTruthy();
+  });
+
+  it('a board on a host its adapter does not read: no request, and the crawl goes on', async () => {
+    const fetch = vi.fn(async () => json(fixture('workday-job.json')));
+    const odd: Board = { ...workday, host: 'internal.example' } as Board;
+    const result = await readDescriptions(
+      odd,
+      [job('w', { jobUrl: 'https://internal.example/External/job/X/Engineer_JR1' })],
+      fetch,
+      options(),
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result.stats).toEqual({ fetched: 0, gone: 0, failed: 1, skipped: 0 });
   });
 
   it('404 or 410: the job is gone; other failures leave it without a description', async () => {

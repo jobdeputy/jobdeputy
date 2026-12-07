@@ -122,7 +122,7 @@ sequenceDiagram
 ```mermaid
 flowchart TD
   A[Submitted URL] --> B{A job-board link?<br/>Greenhouse, Lever, Ashby, Workday, Workable}
-  B -->|yes| F[Read the board's JSON feed<br/>following pages: Lever, Workday]
+  B -->|yes| F[Read the board's JSON feed through its source adapter<br/>following pages: Lever, Workday]
   B -->|no| C[Fetch the page]
   C --> D{What is on the page?}
   D -->|redirected to a board| F
@@ -134,6 +134,8 @@ flowchart TD
   F --> J[Normalize each job]
   G --> J
 ```
+
+The board readers live in `@jobdeputy/catalog` (#368), one source adapter per platform, shared with the job catalog ([catalog.md](catalog.md)). The crawl passes each adapter its own paced, safe fetcher and today's `boardKey()`, so the requests, limits and job IDs are what they were.
 
 ### The safe fetcher (T06a)
 

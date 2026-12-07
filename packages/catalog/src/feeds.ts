@@ -391,12 +391,22 @@ function workdayPosting(
   ];
 }
 
-/** Reads one page of a board's feed, or one posting. `offset` is the one the request was made with. */
-export function parseFeed(board: Board, body: string, offset: number, now: Date): FeedPage {
+/**
+ * Reads one page of a board's feed, or one posting. `offset` is the one the request was made
+ * with. Job IDs are built from `companyKey`: today's `boardKey()` unless the caller says
+ * otherwise (the catalog's key differs on Workday's shared host, 0034).
+ */
+export function parseFeed(
+  board: Board,
+  body: string,
+  offset: number,
+  now: Date,
+  companyKey = boardKey(board),
+): FeedPage {
   const data = parseJson(body);
   const context = {
     method: 'ats_feed' as const,
-    companyKey: boardKey(board),
+    companyKey,
     baseUrl: feedBase(board),
   };
   switch (board.ats) {

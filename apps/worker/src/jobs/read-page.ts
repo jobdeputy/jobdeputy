@@ -1,5 +1,4 @@
-import { type Board, boardFromHtml, boardFromUrl } from './boards.js';
-import type { ExtractedJob } from './job.js';
+import { type Board, boardFromHtml, boardFromUrl, type ExtractedJob } from '@jobdeputy/catalog';
 import { jobsFromSchemaOrg } from './schema-org.js';
 
 /**
