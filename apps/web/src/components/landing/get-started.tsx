@@ -754,8 +754,8 @@ function AccountStep({
                   className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
                 >
                   {text.terms}
-                </a>
-                {text.termsAnd}
+                </a>{' '}
+                {text.termsAnd}{' '}
                 <a
                   href={PRIVACY_PATH}
                   target="_blank"

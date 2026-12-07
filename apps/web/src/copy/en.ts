@@ -657,7 +657,7 @@ export const en = {
       or: 'or',
       termsBefore: 'I agree to the ',
       terms: 'Terms of Service',
-      termsAnd: ' and ',
+      termsAnd: 'and',
       privacy: 'Privacy Policy',
       termsNeeded: 'Tick the box to agree to the terms before you continue.',
       news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
