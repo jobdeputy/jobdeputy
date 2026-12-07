@@ -71,6 +71,19 @@ describe('readDescriptions', () => {
     expect(result.descriptions.get('w')?.description).toBeTruthy();
   });
 
+  it('a board on a host its adapter does not read: no request, and the crawl goes on', async () => {
+    const fetch = vi.fn(async () => json(fixture('workday-job.json')));
+    const odd: Board = { ...workday, host: 'internal.example' } as Board;
+    const result = await readDescriptions(
+      odd,
+      [job('w', { jobUrl: 'https://internal.example/External/job/X/Engineer_JR1' })],
+      fetch,
+      options(),
+    );
+    expect(fetch).not.toHaveBeenCalled();
+    expect(result.stats).toEqual({ fetched: 0, gone: 0, failed: 1, skipped: 0 });
+  });
+
   it('404 or 410: the job is gone; other failures leave it without a description', async () => {
     const fetch = vi.fn(async (url: string) => {
       if (url.endsWith('/gone')) throw new FetchError('not_found', false);

@@ -104,7 +104,7 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
       };
       // Only a whole list read in one call has a validator (not one posting, not a paged feed).
       if (!config.oneCall || board.job !== undefined || !complete) return result;
-      const validator = listValidator(page.jobs);
+      const validator = listValidator(response.text);
       return from.validator === validator ? { unchanged: true } : { ...result, validator };
     },
   };

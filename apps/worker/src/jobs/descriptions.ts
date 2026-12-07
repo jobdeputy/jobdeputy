@@ -4,6 +4,7 @@ import {
   type Board,
   boardKey,
   FeedFormatError,
+  ForeignHostError,
 } from '@jobdeputy/catalog';
 import type { DescriptionStats, JobPosting } from '@jobdeputy/db';
 import { decodeBody, FETCH_LIMITS, FetchError } from '../fetch/fetcher.js';
@@ -118,7 +119,12 @@ export async function readDescriptions(
         stats.failed += 1;
         stats.skipped += jobs.length - i - 1;
         break;
-      } else if (error instanceof FetchError || error instanceof FeedFormatError) {
+      } else if (
+        error instanceof FetchError ||
+        error instanceof FeedFormatError ||
+        // A posting the adapter may not ask for: this job's description is not read.
+        error instanceof ForeignHostError
+      ) {
         stats.failed += 1;
       } else {
         throw error;

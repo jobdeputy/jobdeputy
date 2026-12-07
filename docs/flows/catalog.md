@@ -98,7 +98,7 @@ interface AdapterContext { fetch: AdapterFetch; now: Date; companyKey?: string }
 
 - **An adapter never fetches by itself.** It uses the context's `fetch`, which is the worker's safe fetcher, and refuses any host it does not declare before a request is made.
 - **Jobs come back finished:** checked, bounded and keyed (`ExtractedJob`), built with `ctx.companyKey`. The per-person crawl passes today's `boardKey()`, so no person's `jobId` changes.
-- **The validator is a hash of the jobs read** (each job's ID and content), only for a feed read in one call (Greenhouse, Ashby, Workable). The fetcher sends no conditional requests yet, so `etag` is `false` everywhere; [#375](https://github.com/jobdeputy/jobdeputy/issues/375) checks the real answers from AWS. A paged feed (Lever, Workday) gives no validator.
+- **The validator is a hash of the feed's whole answer**, only for a feed read in one call (Greenhouse, Ashby, Workable). The fetcher sends no conditional requests yet, so `etag` is `false` everywhere; [#375](https://github.com/jobdeputy/jobdeputy/issues/375) checks the real answers from AWS. A paged feed (Lever, Workday) gives no validator.
 - **A ref that names one posting** (`job`) makes `listJobs` read only that posting, as a link to one posting does today.
 
 - **Per platform:** the hosts, the gap between requests, whether it answers "unchanged", whether descriptions come with the list, how it knows a read was complete, and its terms page with the date we reviewed it.

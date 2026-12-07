@@ -7,6 +7,7 @@ import {
   descriptionHash,
   type ExtractedJob,
   FeedFormatError,
+  ForeignHostError,
   type ListResult,
 } from '@jobdeputy/catalog';
 import type { CrawlExtraction, JobPosting, PartialReason } from '@jobdeputy/db';
@@ -139,7 +140,11 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
         throw error instanceof FeedFormatError ? unreadable(board, error) : error;
       }
       if (error instanceof Stop) partial = error.reason;
-      else if (error instanceof FetchError || error instanceof FeedFormatError)
+      else if (
+        error instanceof FetchError ||
+        error instanceof FeedFormatError ||
+        error instanceof ForeignHostError
+      )
         partial = 'page_failed';
       else throw error;
       break;

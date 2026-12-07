@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
-import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
+import type { ExtractedJob } from './job.js';
 
 /**
  * A source adapter reads one kind of job source (decision 0034, docs/flows/catalog.md): it
@@ -110,7 +110,12 @@ export class ForeignHostError extends Error {
  */
 export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch: AdapterFetch) {
   return (url: string, options?: { json?: unknown }) => {
-    const host = new URL(url).hostname.toLowerCase();
+    let host: string;
+    try {
+      host = new URL(url).hostname.toLowerCase();
+    } catch {
+      return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${url}`));
+    }
     if (!adapter.hosts.some((pattern) => pattern.test(host))) {
       return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${host}`));
     }
@@ -119,20 +124,12 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
 }
 
 /**
- * A complete list's validator: a hash of every job's ID and what a person reads of it, in ID
- * order. Reading the same jobs again gives the same value, whatever else in the response changed.
+ * A complete list's validator: a hash of the feed's whole answer. A list without descriptions
+ * (Greenhouse, Workable) still carries each posting's own revision (Greenhouse's `updated_at`), so
+ * an edit that only changes a description still changes the answer. A change that matters to
+ * nobody only costs one comparison; a missed change would keep an old job, so the whole answer
+ * counts.
  */
-export function listValidator(jobs: ExtractedJob[]): string {
-  const lines = jobs
-    .map((job) =>
-      [
-        job.jobId,
-        contentHash(job),
-        job.description === undefined ? '' : descriptionHash(job.description),
-        job.jobUrl,
-        job.postedAt ?? '',
-      ].join(':'),
-    )
-    .sort();
-  return `list:${createHash('sha256').update(lines.join('\n')).digest('hex').slice(0, 32)}`;
+export function listValidator(body: string): string {
+  return `list:${createHash('sha256').update(body).digest('hex').slice(0, 32)}`;
 }

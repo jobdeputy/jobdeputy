@@ -383,6 +383,24 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
   });
 });
 
+describe('the validator', () => {
+  it('changes when only a posting the list carries no description for was edited', async () => {
+    const list = JSON.parse(fixture('greenhouse-list.json'));
+    const url = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs';
+    const ref: BoardRef = { ats: 'greenhouse', slug: 'acme' };
+    const first = await greenhouse.listJobs(ref, {}, ctx(serve({ [url]: JSON.stringify(list) })));
+    if ('unchanged' in first || first.validator === undefined) throw new Error('No validator');
+    // The description was edited: only the posting's own revision moves.
+    list.jobs[0].updated_at = '2026-12-06T09:00:00-05:00';
+    const edited = await greenhouse.listJobs(
+      ref,
+      { validator: first.validator },
+      ctx(serve({ [url]: JSON.stringify(list) })),
+    );
+    expect('unchanged' in edited).toBe(false);
+  });
+});
+
 describe('host checks', () => {
   it('refuses a host the adapter does not declare, before any request', async () => {
     const fetch = serve({});
@@ -390,6 +408,7 @@ describe('host checks', () => {
     await expect(workday.listJobs(ref, {}, ctx(fetch))).rejects.toThrow(ForeignHostError);
     const checked = hostChecked(greenhouse, fetch);
     await expect(checked('https://example.com/feed')).rejects.toThrow(ForeignHostError);
+    await expect(checked('not a url')).rejects.toThrow(ForeignHostError);
     expect(fetch).not.toHaveBeenCalled();
   });
 

@@ -2,7 +2,7 @@
 
 Where each part of the code lives, so you can open the right file instead of searching. Read this first. **Update it in the same PR** when you add, move, or split a source file (`infra/test/docs-code-map.test.ts` fails otherwise).
 
-How the parts connect at run time, with sequence diagrams: [docs/flows/](flows/crawl.md) (crawl, relevance). The shared job catalog is designed in [flows/catalog.md](flows/catalog.md) and has no code yet (#367).
+How the parts connect at run time, with sequence diagrams: [docs/flows/](flows/crawl.md) (crawl, relevance). The shared job catalog is designed in [flows/catalog.md](flows/catalog.md); its code so far is `packages/catalog`, the source adapters (#368).
 
 Tests mirror the source: `apps/<app>/test/<name>.test.ts`, `packages/<pkg>/test/`, `infra/test/`, deployed tests in `tests/integration/src/`, and the smoke checks' unit tests in `tests/smoke/test/`.
 
