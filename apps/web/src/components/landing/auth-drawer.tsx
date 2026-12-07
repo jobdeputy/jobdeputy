@@ -96,13 +96,13 @@ export function AuthDrawer({
         {/* #408: the deputy, at the foot of the drawer, saying hello. Decorative. */}
         <div
           aria-hidden="true"
-          className="mt-auto flex items-end justify-center gap-3 pt-8 [@media(max-height:640px)]:hidden"
+          className="mt-auto flex items-end justify-center gap-3 pt-8 [@media(max-height:700px)]:hidden"
         >
-          <p className="relative mb-16 max-w-[13rem] rounded-3xl border border-line-soft bg-white px-4 py-3 text-center font-display text-lg leading-snug text-ink shadow-panel">
+          <p className="relative mb-24 max-w-[11rem] rounded-3xl border border-line-soft bg-white px-3.5 py-2.5 text-center font-display text-[0.9375rem] leading-snug text-ink shadow-panel">
             {mode === 'sign-up' ? copy.auth.deputy.signUp : copy.auth.deputy.signIn}
             <span className="absolute top-1/2 -right-2 size-4 -translate-y-1/2 rotate-45 border-t border-r border-line-soft bg-white" />
           </p>
-          <Panda pose="search" alive className="w-40 shrink-0 -scale-x-100 md:w-44" />
+          <Panda pose="search" alive className="w-52 shrink-0 -scale-x-100 md:w-60" />
         </div>
       </SheetContent>
     </Sheet>
