@@ -286,6 +286,68 @@ describe('comparing the list with the stored jobs (#372)', () => {
     expect(rewritten.writes[0]?.job.detail).toEqual({ state: 'wanted' });
   });
 
+  it('keeps a description fetched for a person, whatever the field, while its text is the same', () => {
+    // Not launched (no `wantsDescription`), fetched because a person's search keeps the job.
+    const fetched = storedFrom(listed('1', { description: 'a' }), {
+      detail: { state: 'fetched' },
+      facets: { visa: 'yes' },
+    });
+    const retitled = diffListed(
+      [listed('1', { description: 'a', title: 'Engineer' })],
+      byId(fetched),
+      SOURCE,
+      NOW,
+    );
+    expect(retitled.writes[0]?.job.detail).toEqual({ state: 'fetched' });
+    // What the description step read from the text stays with it.
+    expect(retitled.writes[0]?.job.facets).toEqual(fetched.facets);
+    // New text: fetched again, and the old text's facts go.
+    const rewritten = diffListed([listed('1', { description: 'b' })], byId(fetched), SOURCE, NOW);
+    expect(rewritten.writes[0]?.job.detail).toEqual({ state: 'wanted' });
+    expect(rewritten.writes[0]?.job).not.toHaveProperty('facets');
+  });
+
+  it('fetches the description again when a list without descriptions shows the job changed', () => {
+    const options = { wantsDescription: () => true };
+    // As the description step leaves it: fetched, with the text's hash.
+    const fetched = storedFrom(listed('1'), {
+      detail: { state: 'fetched' },
+      descriptionHash: descriptionHash('The old text.'),
+    });
+    const same = diffListed([listed('1')], byId(fetched), SOURCE, NOW, options);
+    expect(same.writes).toEqual([]);
+    const changed = diffListed(
+      [listed('1', { title: 'Engineer' })],
+      byId(fetched),
+      SOURCE,
+      NOW,
+      options,
+    );
+    expect(changed.writes[0]?.job).toMatchObject({
+      detail: { state: 'wanted' },
+      // Until the new text arrives, the hash is the stored text's.
+      descriptionHash: fetched.descriptionHash,
+    });
+    // Closed and listed again with nothing changed: the text it has is still its text.
+    const closed = closedJob(fetched, new Date(NOW.getTime() - DAY), 'not_listed');
+    const reopened = diffListed([listed('1')], byId(closed), SOURCE, NOW, options);
+    expect(reopened.writes[0]).toMatchObject({
+      kind: 'reopened',
+      job: { detail: { state: 'fetched' } },
+    });
+  });
+
+  it('rewrites a job when the board gets a name, so its duplicate key matches later postings', () => {
+    const { employer: _, ...unnamed } = SOURCE;
+    const before = diffListed([listed('1')], new Map(), unnamed, NOW).writes[0]?.job as CatalogJob;
+    expect(before.dupKey).toBe('greenhouse acme|software engineer|london');
+    const { writes } = diffListed([listed('1')], byId(before), SOURCE, NOW);
+    expect(writes[0]).toMatchObject({
+      kind: 'changed',
+      job: { dupKey: 'acme|software engineer|london' },
+    });
+  });
+
   it('uses the classifier it is given', () => {
     const classify = () => ({
       field: 'it' as const,
@@ -303,6 +365,12 @@ describe('comparing the list with the stored jobs (#372)', () => {
       'acme inc|senior software engineer m f d|são paulo',
     );
     expect(dupKey('Acme', 'Engineer', undefined)).toBe('acme|engineer|');
+    // "C++", "C#" and "C" are three titles; marks stay with their letters.
+    const titles = ['C++ Developer', 'C# Developer', 'C Developer'].map((t) =>
+      dupKey('Acme', t, 'Pune'),
+    );
+    expect(new Set(titles).size).toBe(3);
+    expect(dupKey('Acme', 'सॉफ्टवेयर इंजीनियर', 'पुणे')).toBe('acme|सॉफ्टवेयर इंजीनियर|पुणे');
     // The board's name, else the listing's company, else the board's key.
     const named = diffListed(
       [listed('1', { companyName: 'Acme Ltd' })],
@@ -378,6 +446,32 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     expect(
       diffListed([listed('2', { description: text })], byId(open), SOURCE, NOW).writes[0]?.job,
     ).not.toHaveProperty('repostOf');
+  });
+
+  it('is not a repost of a closed job the same list names again', () => {
+    // Job 1 closed, and the list now names it again beside a new ID: two openings of one role.
+    const diff = diffListed(
+      [listed('2', { description: text }), listed('1', { description: text })],
+      byId(original),
+      SOURCE,
+      NOW,
+    );
+    expect(diff.writes.map((w) => [w.job.jobId, w.kind])).toEqual([
+      ['job-2', 'new'],
+      ['job-1', 'reopened'],
+    ]);
+    expect(diff.writes[0]?.job).not.toHaveProperty('repostOf');
+    expect(diff.writes[0]?.job.firstSeenAt).toBe(NOW.toISOString());
+    // The same when an earlier page of this visit named it.
+    const later = diffListed(
+      [listed('2', { description: text })],
+      byId(original),
+      SOURCE,
+      NOW,
+      {},
+      new Set(['job-1']),
+    );
+    expect(later.writes[0]?.job).not.toHaveProperty('repostOf');
   });
 
   it('never matches a job past its time to live, or itself', () => {
@@ -479,8 +573,6 @@ describe('the board after a visit (#372)', () => {
     status: 'ok',
     failures: 0,
     homeCountry: 'US',
-    discoveredAt: ago(90 * DAY),
-    lastCompleteAt: ago(DAY),
     ...over,
   });
   const read = (over: object = {}) =>
@@ -497,6 +589,8 @@ describe('the board after a visit (#372)', () => {
       tier: 'daily',
       failures: 0,
       lastError: null,
+      failingSince: null,
+      notNowSince: null,
       // 07:10 UTC is 2:10 AM in New York: the next night's wave.
       nextVisitAt: '2026-12-09T07:00:00.000Z',
       lastVisitAt: NOW.toISOString(),
@@ -553,9 +647,16 @@ describe('the board after a visit (#372)', () => {
       lastVisitAt: NOW.toISOString(),
       tier: 'hot',
       nextVisitAt: '2026-12-08T20:00:00.000Z',
+      notNowSince: null,
     });
     const seventh = boardResult(board({ failures: 6 }), { kind: 'failed', code: 'timeout' }, NOW);
-    expect(seventh).toMatchObject({ status: 'failing', failures: 7, tier: 'failing' });
+    expect(seventh).toMatchObject({
+      status: 'failing',
+      failures: 7,
+      tier: 'failing',
+      // The 30 days are counted from here.
+      failingSince: NOW.toISOString(),
+    });
     // Weekly from then on, on the same wave.
     expect(seventh.nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
     expect(seventh).not.toHaveProperty('closeAll');
@@ -563,23 +664,39 @@ describe('the board after a visit (#372)', () => {
 
   it('records what a failed visit wrote before it failed', () => {
     const result = boardResult(board(), { kind: 'failed', code: 'http_500', changed: true }, NOW);
-    expect(result).toMatchObject({ lastChangeAt: NOW.toISOString(), tier: 'hot' });
+    expect(result).toMatchObject({
+      lastChangeAt: NOW.toISOString(),
+      tier: 'hot',
+      // The saved validator no longer describes the table: the next visit reads the full list.
+      validator: null,
+    });
+    const nothing = boardResult(board(), { kind: 'failed', code: 'http_500' }, NOW);
+    expect(nothing).not.toHaveProperty('validator');
+    expect(nothing).not.toHaveProperty('lastChangeAt');
   });
 
   it('is blocked when the site refuses us, and stays blocked on a later failure', () => {
     const refused = boardResult(board(), { kind: 'blocked', code: 'blocked_user_agent' }, NOW);
-    expect(refused).toMatchObject({ status: 'blocked', failures: 1, tier: 'failing' });
+    expect(refused).toMatchObject({
+      status: 'blocked',
+      failures: 1,
+      tier: 'failing',
+      failingSince: NOW.toISOString(),
+    });
+    expect(refused).not.toHaveProperty('closeAll');
     const later = boardResult(
-      board({ status: 'blocked', failures: 1 }),
+      board({ status: 'blocked', failures: 1, failingSince: ago(7 * DAY) }),
       { kind: 'failed', code: 'timeout' },
       NOW,
     );
     expect(later).toMatchObject({ status: 'blocked', failures: 2, tier: 'failing' });
+    // When it became blocked is kept, not moved.
+    expect(later).not.toHaveProperty('failingSince');
   });
 
   it('closes a board’s jobs after 30 days failing, and removes it', () => {
     const result = boardResult(
-      board({ status: 'failing', failures: 9, lastCompleteAt: ago(30 * DAY) }),
+      board({ status: 'failing', failures: 9, failingSince: ago(30 * DAY) }),
       { kind: 'failed', code: 'http_404' },
       NOW,
     );
@@ -593,7 +710,7 @@ describe('the board after a visit (#372)', () => {
     expect(result).not.toHaveProperty('nextVisitAt');
     // A day short of 30: still tried.
     const sooner = boardResult(
-      board({ status: 'failing', failures: 9, lastCompleteAt: ago(29 * DAY) }),
+      board({ status: 'failing', failures: 9, failingSince: ago(29 * DAY) }),
       { kind: 'failed', code: 'http_404' },
       NOW,
     );
@@ -603,7 +720,7 @@ describe('the board after a visit (#372)', () => {
 
   it('closes a blocked board’s jobs after 30 days, and tries it monthly from then on', () => {
     const result = boardResult(
-      board({ status: 'blocked', failures: 4, lastCompleteAt: ago(31 * DAY) }),
+      board({ status: 'blocked', failures: 4, failingSince: ago(31 * DAY) }),
       { kind: 'blocked', code: 'blocked_user_agent' },
       NOW,
     );
@@ -616,36 +733,93 @@ describe('the board after a visit (#372)', () => {
     expect(Date.parse(result.nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
   });
 
-  it('measures the 30 days from when the board was found if it was never read', () => {
-    const never = (discoveredAt: string) => {
-      const { lastCompleteAt: _, ...rest } = board({
-        status: 'failing',
-        failures: 9,
-        discoveredAt,
-      });
-      return boardResult(rest, { kind: 'failed', code: 'http_404' }, NOW);
-    };
-    expect(never(ago(31 * DAY)).status).toBe('removed');
-    expect(never(ago(3 * DAY)).status).toBe('failing');
-  });
-
-  it('does not close on a few failures of a board last read long ago', () => {
-    // Not failing yet (under seven in a row): no close, whatever its last complete read.
-    const result = boardResult(
-      board({ failures: 2, lastCompleteAt: ago(60 * DAY) }),
-      { kind: 'failed', code: 'timeout' },
+  it('counts the 30 days from when the board became failing or blocked, never from before', () => {
+    // The catalog was off for months: the first refusal blocks the board, and closes nothing.
+    const first = boardResult(board(), { kind: 'blocked', code: 'blocked_user_agent' }, NOW);
+    expect(first).not.toHaveProperty('closeAll');
+    expect(first.failingSince).toBe(NOW.toISOString());
+    // The seventh failure of a board that is visited weekly: failing, not yet removed.
+    const seventh = boardResult(board({ failures: 6 }), { kind: 'failed', code: 'http_404' }, NOW);
+    expect(seventh.status).toBe('failing');
+    expect(seventh).not.toHaveProperty('closeAll');
+    // Under seven in a row: neither failing nor timed.
+    const few = boardResult(board({ failures: 2 }), { kind: 'failed', code: 'timeout' }, NOW);
+    expect(few).not.toHaveProperty('status');
+    expect(few).not.toHaveProperty('failingSince');
+    expect(few).not.toHaveProperty('closeAll');
+    // A time left from an earlier spell (the board was read, or revived, since) is not counted.
+    const again = boardResult(
+      board({ status: 'new', failures: 6, failingSince: ago(90 * DAY) }),
+      { kind: 'failed', code: 'http_404' },
       NOW,
     );
-    expect(result).not.toHaveProperty('closeAll');
-    expect(result).not.toHaveProperty('status');
+    expect(again).toMatchObject({ status: 'failing', failingSince: NOW.toISOString() });
+    expect(again).not.toHaveProperty('closeAll');
+    // A time that cannot be read closes nothing.
+    const odd = boardResult(
+      board({ status: 'failing', failures: 9, failingSince: 'long ago' }),
+      { kind: 'failed', code: 'http_404' },
+      NOW,
+    );
+    expect(odd).not.toHaveProperty('closeAll');
   });
 
-  it('counts nothing for "not now" or a skipped visit: only the next wave', () => {
-    for (const kind of ['not_now', 'skipped'] as const) {
-      expect(boardResult(board({ failures: 3 }), { kind }, NOW)).toEqual({
-        nextVisitAt: '2026-12-08T20:00:00.000Z',
-      });
-    }
+  it('counts nothing for a skipped visit: only the next wave', () => {
+    expect(boardResult(board({ failures: 3 }), { kind: 'skipped' }, NOW)).toEqual({
+      nextVisitAt: '2026-12-08T20:00:00.000Z',
+    });
+  });
+
+  it('counts nothing for "not now", and notes when it began', () => {
+    expect(boardResult(board({ failures: 3 }), { kind: 'not_now' }, NOW)).toEqual({
+      nextVisitAt: '2026-12-08T20:00:00.000Z',
+      notNowSince: NOW.toISOString(),
+    });
+    // Later the same week: still nothing, and the start is kept.
+    expect(
+      boardResult(board({ failures: 3, notNowSince: ago(6 * DAY) }), { kind: 'not_now' }, NOW),
+    ).toEqual({ nextVisitAt: '2026-12-08T20:00:00.000Z' });
+  });
+
+  it('counts a host that has only said "not now" for a week as failed, so it cannot stay open for ever', () => {
+    const result = boardResult(
+      board({ failures: 0, notNowSince: ago(7 * DAY), lastChangeAt: ago(60 * DAY) }),
+      { kind: 'not_now' },
+      NOW,
+    );
+    expect(result).toMatchObject({ failures: 1, lastError: 'unreachable', tier: 'quiet' });
+    // Still only "not now": the start is kept, so the next one counts too.
+    expect(result).not.toHaveProperty('notNowSince');
+    const seventh = boardResult(
+      board({ failures: 6, notNowSince: ago(50 * DAY) }),
+      { kind: 'not_now' },
+      NOW,
+    );
+    expect(seventh).toMatchObject({ status: 'failing', failingSince: NOW.toISOString() });
+    const gone = boardResult(
+      board({
+        status: 'failing',
+        failures: 11,
+        notNowSince: ago(80 * DAY),
+        failingSince: ago(30 * DAY),
+      }),
+      { kind: 'not_now' },
+      NOW,
+    );
+    expect(gone).toMatchObject({ status: 'removed', closeAll: 'board_failing' });
+  });
+
+  it('forgets "not now" as soon as the host answers anything else', () => {
+    const since = { notNowSince: ago(3 * DAY) };
+    expect(boardResult(board(since), read(), NOW).notNowSince).toBeNull();
+    expect(
+      boardResult(board(since), { kind: 'failed', code: 'http_500' }, NOW).notNowSince,
+    ).toBeNull();
+    expect(
+      boardResult(board(since), { kind: 'blocked', code: 'blocked_user_agent' }, NOW).notNowSince,
+    ).toBeNull();
+    // A skipped visit asked nothing of the host.
+    expect(boardResult(board(since), { kind: 'skipped' }, NOW)).not.toHaveProperty('notNowSince');
   });
 
   it('leaves an opted-out board with no open jobs and no validator after its closing visit', () => {
@@ -687,7 +861,7 @@ describe('the adapter’s trip and the lane (#372)', () => {
     expect(laneWaitMs({ lastRequestAt: 'soon', waitUntil: 'later' }, 1000, NOW)).toBe(0);
   });
 
-  it('backs off as the site asks, between a minute and six hours', () => {
+  it('backs off as the site asks, between a minute and a day', () => {
     const wait = (retryAfter?: string | null) =>
       backoffUntil(NOW, retryAfter).getTime() - NOW.getTime();
     expect(wait()).toBe(BACKOFF.defaultMs);
@@ -698,6 +872,10 @@ describe('the adapter’s trip and the lane (#372)', () => {
     expect(wait('1')).toBe(BACKOFF.minMs);
     expect(wait('0')).toBe(BACKOFF.minMs);
     expect(wait('999999')).toBe(BACKOFF.maxMs);
+    // Any number is seconds: six hours is obeyed, a long run of digits is the most, a fraction counts.
+    expect(wait('21600')).toBe(6 * 60 * 60_000);
+    expect(wait('99999999999')).toBe(BACKOFF.maxMs);
+    expect(wait('120.5')).toBe(120_500);
     expect(wait(new Date(NOW.getTime() + 30 * 60_000).toUTCString())).toBe(30 * 60_000);
     // A date in the past: the least wait.
     expect(wait(new Date(NOW.getTime() - 60_000).toUTCString())).toBe(BACKOFF.minMs);

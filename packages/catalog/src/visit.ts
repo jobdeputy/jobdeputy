@@ -16,6 +16,8 @@ export const CLOSED_JOB_DAYS = 14;
 export const REPOST_WINDOW_MS = CLOSED_JOB_DAYS * DAY_MS;
 /** A board failing or blocked this long has its jobs closed without a list read. */
 export const BOARD_GONE_MS = 30 * DAY_MS;
+/** A host that has only answered "not now" this long counts as failing from then on. */
+export const NOT_NOW_PATIENCE_MS = 7 * DAY_MS;
 /** A visit works about this long, saves its place and queues itself again. */
 export const VISIT_BUDGET_MS = 100_000;
 
@@ -109,12 +111,15 @@ export interface DiffOptions {
   wantsDescription?: (field: string, countries: readonly string[]) => boolean;
 }
 
-/** Lowercase letters and digits of any script, single spaces. */
+/**
+ * Lowercase letters (with their marks) and digits of any script, single spaces; `+` and `#`
+ * stay, so "C++", "C#" and "C" are three titles.
+ */
 const cleaned = (text: string) =>
   text
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[^\p{L}\p{N}]+/gu, ' ')
+    .replace(/[^\p{L}\p{M}\p{N}+#]+/gu, ' ')
     .trim();
 
 /**
@@ -180,6 +185,8 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
     stored.contentHash !== listed.contentHash ||
     stored.jobUrl !== listed.jobUrl ||
     stored.externalId !== listed.externalId ||
+    // The board was named since: the job gets the key its later postings will have.
+    stored.dupKey !== listed.dupKey ||
     (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
     (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
   );
@@ -189,17 +196,21 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
  * The job a new posting reposts (0018; the window is how long a closed job is kept, decided in
  * #372): a job of the same board, closed within 14 days, with the same `dupKey` and the same
  * description. Without both description hashes nothing is called a repost. The oldest match
- * wins, so a chain of reposts keeps pointing at the first.
+ * wins, so a chain of reposts keeps pointing at the first. `listedIds` are the jobs the list
+ * names (this page and the earlier ones): a closed job the board lists again is reopened, so it
+ * is another opening of the role, never the original of a repost.
  */
 export function repostedJob(
   listed: Pick<CatalogJob, 'jobId' | 'dupKey' | 'descriptionHash'>,
   stored: Iterable<CatalogJob>,
   now: Date,
+  listedIds: ReadonlySet<string> = new Set(),
 ): CatalogJob | undefined {
   if (listed.descriptionHash === undefined) return undefined;
   let found: CatalogJob | undefined;
   for (const job of stored) {
-    if (job.jobId === listed.jobId || job.closedAt === undefined || isExpired(job, now)) continue;
+    if (job.jobId === listed.jobId || listedIds.has(job.jobId)) continue;
+    if (job.closedAt === undefined || isExpired(job, now)) continue;
     const closed = Date.parse(job.closedAt);
     if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
     if (job.dupKey !== listed.dupKey || job.descriptionHash !== listed.descriptionHash) continue;
@@ -238,6 +249,8 @@ export function diffListed(
   const at = now.toISOString();
   const diff: ListDiff = { writes: [], unchanged: 0, seen: [] };
   const done = new Set<string>();
+  // Every job the list names, as far as this page knows (a later page's are not known yet).
+  const named = new Set([...skip, ...listed.map((job) => job.jobId)]);
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
     done.add(job.jobId);
@@ -248,7 +261,7 @@ export function diffListed(
     const old = stored.get(job.jobId);
 
     if (old === undefined || isExpired(old, now)) {
-      const repost = repostedJob(next, stored.values(), now);
+      const repost = repostedJob(next, stored.values(), now, named);
       diff.writes.push({
         kind: 'new',
         job: {
@@ -270,15 +283,16 @@ export function diffListed(
       diff.unchanged++;
       continue;
     }
-    // A description that changed, or one never fetched for a job that now wants it, is wanted
-    // again; one already fetched for unchanged text stays as it is.
+    // Whether the text may have changed: a list that carries it says; one that does not cannot,
+    // so any change to the job counts (descriptions are fetched for new or changed jobs).
     const newText =
-      next.descriptionHash !== undefined && next.descriptionHash !== old.descriptionHash;
-    const detail: CatalogJob['detail'] = !wanted
-      ? { state: 'not_needed' }
-      : old.detail.state === 'fetched' && !newText
-        ? old.detail
-        : { state: 'wanted' };
+      next.descriptionHash !== undefined ? next.descriptionHash !== old.descriptionHash : changed;
+    // A description already fetched (for a launched field, or because a person's search keeps
+    // the job) stays for unchanged text, whatever the field; for changed text it is fetched
+    // again. One never fetched is wanted only for a launched field.
+    const had = old.detail.state === 'fetched';
+    const detail: CatalogJob['detail'] =
+      had && !newText ? old.detail : wanted || had ? { state: 'wanted' } : { state: 'not_needed' };
     diff.writes.push({
       kind: reopened ? 'reopened' : 'changed',
       job: {
@@ -286,6 +300,10 @@ export function diffListed(
         // A list without descriptions keeps the hash of the one fetched earlier.
         ...(next.descriptionHash === undefined && old.descriptionHash !== undefined
           ? { descriptionHash: old.descriptionHash }
+          : {}),
+        // The facts the description step read from the text stay while the text does.
+        ...(next.facets === undefined && old.facets !== undefined && !newText
+          ? { facets: old.facets }
           : {}),
         firstSeenAt: old.firstSeenAt,
         changedAt: at,
@@ -364,8 +382,10 @@ export interface VisitedBoard {
   failures: number;
   homeCountry?: string;
   lastChangeAt?: string;
-  lastCompleteAt?: string;
-  discoveredAt: string;
+  /** When it became `failing` or `blocked`: the 30 days are counted from here. */
+  failingSince?: string;
+  /** When its host first answered only "not now" (cleared by any other answer). */
+  notNowSince?: string;
 }
 
 /** How a visit ended. */
@@ -409,6 +429,9 @@ export interface BoardResult {
   validator?: string | null;
   /** Open jobs after the visit. Absent: as it is. */
   open?: number;
+  /** `null` removes it. Absent: as it is. */
+  failingSince?: string | null;
+  notNowSince?: string | null;
   /** Close every open job of the board without a list read, for this reason. */
   closeAll?: CloseReason;
 }
@@ -419,15 +442,24 @@ export interface BoardResult {
  * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed.
  *   With a close held back it is visited again at the next wave, and its validator is forgotten
  *   so that visit reads the full list.
- * - A failure: one more failed visit in a row; `failing` from the seventh. A board `failing` or
- *   `blocked` for 30 days since its last complete read has its jobs closed: a failing board is
- *   then `removed`, and a blocked one is tried monthly.
- * - "Not now" and a skipped visit count nothing: the next wave tries again.
+ * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
+ *   `failing` or `blocked` for 30 days (`failingSince`: time before that, with the catalog off
+ *   or the board simply not due, does not count) has its jobs closed: a failing board is then
+ *   `removed`, and a blocked one is tried monthly. A failed visit that already wrote jobs
+ *   forgets the validator, so the next visit reads the full list.
+ * - "Not now" counts nothing and the next wave tries again; but a host that has answered
+ *   nothing else for a week counts as a failed visit from then on, so a site that is gone does
+ *   not keep its jobs open for ever.
+ * - A skipped visit counts nothing.
  */
 export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): BoardResult {
   const at = now.toISOString();
   const country = board.homeCountry;
   const soon = () => nextWave(new Date(now.getTime() + 1), country).toISOString();
+  const since = (iso: string | undefined) => {
+    const t = iso === undefined ? Number.NaN : Date.parse(iso);
+    return Number.isNaN(t) ? 0 : now.getTime() - t;
+  };
 
   switch (end.kind) {
     case 'read': {
@@ -441,6 +473,8 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         tier,
         failures: 0,
         lastError: null,
+        failingSince: null,
+        notNowSince: null,
         nextVisitAt: end.held > 0 ? soon() : nextVisitAt(tier, now, country).toISOString(),
         lastVisitAt: at,
         // "Unchanged" confirms every open job is still listed, as a complete read does.
@@ -455,64 +489,78 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         open: end.open,
       };
     }
-    case 'failed':
-    case 'blocked': {
-      const failures = board.failures + 1;
-      const status: 'failing' | 'blocked' | undefined =
-        end.kind === 'blocked' || board.status === 'blocked'
-          ? 'blocked'
-          : failures >= FAILING_AFTER
-            ? 'failing'
-            : undefined;
-      const base: BoardResult = {
-        ...(status ? { status } : {}),
-        failures,
-        lastError: end.code,
-        lastVisitAt: at,
-        ...(end.kind === 'failed' && end.changed ? { lastChangeAt: at } : {}),
-      };
-      const lastGood = Date.parse(board.lastCompleteAt ?? board.discoveredAt);
-      const gone =
-        status !== undefined &&
-        !Number.isNaN(lastGood) &&
-        now.getTime() - lastGood >= BOARD_GONE_MS;
-      if (gone) {
-        // Its jobs close without a list read, so the saved validator no longer describes them.
-        return status === 'failing'
-          ? {
-              ...base,
-              status: 'removed',
-              tier: 'failing',
-              closeAll: 'board_failing',
-              validator: null,
-              open: 0,
-            }
-          : {
-              ...base,
-              tier: 'failing',
-              closeAll: 'board_blocked',
-              validator: null,
-              open: 0,
-              nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
-            };
-      }
-      const lastChangeAt = base.lastChangeAt ?? board.lastChangeAt;
-      const tier = boardTier(
-        {
-          status: status ?? board.status,
-          failures,
-          ...(lastChangeAt ? { lastChangeAt } : {}),
-        },
-        now,
-      );
-      return { ...base, tier, nextVisitAt: nextVisitAt(tier, now, country).toISOString() };
-    }
     case 'not_now':
+      if (since(board.notNowSince) < NOT_NOW_PATIENCE_MS) {
+        return { nextVisitAt: soon(), ...(board.notNowSince ? {} : { notNowSince: at }) };
+      }
+      // A week of nothing else: a failed visit, with the failing rules (weekly, then closed).
+      return failed(board, { kind: 'failed', code: 'unreachable' }, now);
+    case 'failed':
+    case 'blocked':
+      // The host answered: it is no longer only "not now".
+      return { ...failed(board, end, now), notNowSince: null };
     case 'skipped':
       return { nextVisitAt: soon() };
     case 'closed_out':
       return { lastVisitAt: at, lastChangeAt: at, validator: null, open: 0 };
   }
+}
+
+function failed(
+  board: VisitedBoard,
+  end: Extract<VisitEnd, { kind: 'failed' | 'blocked' }>,
+  now: Date,
+): BoardResult {
+  const at = now.toISOString();
+  const country = board.homeCountry;
+  const failures = board.failures + 1;
+  const status: 'failing' | 'blocked' | undefined =
+    end.kind === 'blocked' || board.status === 'blocked'
+      ? 'blocked'
+      : failures >= FAILING_AFTER
+        ? 'failing'
+        : undefined;
+  const wrote = end.kind === 'failed' && end.changed === true;
+  // Counted from the visit that first made it failing or blocked. A time left on a board that
+  // was `ok` or revived since (`new`) is not this spell's, and is replaced.
+  const since =
+    board.status === 'failing' || board.status === 'blocked' ? board.failingSince : undefined;
+  const base: BoardResult = {
+    ...(status ? { status } : {}),
+    failures,
+    lastError: end.code,
+    lastVisitAt: at,
+    ...(wrote ? { lastChangeAt: at, validator: null } : {}),
+    ...(status && since === undefined ? { failingSince: at } : {}),
+  };
+  const failingFor =
+    status === undefined || since === undefined ? 0 : now.getTime() - Date.parse(since);
+  if (failingFor >= BOARD_GONE_MS) {
+    // Its jobs close without a list read, so the saved validator no longer describes them.
+    return status === 'failing'
+      ? {
+          ...base,
+          status: 'removed',
+          tier: 'failing',
+          closeAll: 'board_failing',
+          validator: null,
+          open: 0,
+        }
+      : {
+          ...base,
+          tier: 'failing',
+          closeAll: 'board_blocked',
+          validator: null,
+          open: 0,
+          nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
+        };
+  }
+  const lastChangeAt = base.lastChangeAt ?? board.lastChangeAt;
+  const tier = boardTier(
+    { status: status ?? board.status, failures, ...(lastChangeAt ? { lastChangeAt } : {}) },
+    now,
+  );
+  return { ...base, tier, nextVisitAt: nextVisitAt(tier, now, country).toISOString() };
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -567,19 +615,21 @@ export const BACKOFF = Object.freeze({
   /** With no usable `Retry-After`. */
   defaultMs: 15 * 60 * 1000,
   minMs: 60 * 1000,
-  maxMs: 6 * 60 * 60 * 1000,
+  /** A day: a longer wait is asked for again at the next try, so we still never push harder. */
+  maxMs: 24 * 60 * 60 * 1000,
 });
 
 /**
  * After a 429 or 503: the time before which nothing is sent to the host. The site's
- * `Retry-After` (seconds, or a date) is obeyed between one minute and six hours; without one,
- * fifteen minutes. We never push harder.
+ * `Retry-After` (seconds, or a date) is obeyed, from one minute up to a day; without one,
+ * fifteen minutes.
  */
 export function backoffUntil(now: Date, retryAfter?: string | null): Date {
   let waitMs: number = BACKOFF.defaultMs;
   const value = retryAfter?.trim();
   if (value) {
-    if (/^\d{1,9}$/.test(value)) waitMs = Number(value) * 1000;
+    // Any number is seconds, however long or with a fraction; anything else may be a date.
+    if (/^\d+(\.\d+)?$/.test(value)) waitMs = Number(value) * 1000;
     else {
       const date = Date.parse(value);
       if (!Number.isNaN(date)) waitMs = date - now.getTime();
