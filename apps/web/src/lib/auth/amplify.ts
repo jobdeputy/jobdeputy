@@ -97,14 +97,6 @@ const SESSION_ENDED = [
  * Managed login's create-account form: Cognito's `/signup` takes the same parameters as
  * `/oauth2/authorize` (code, PKCE, state, return address), and returns the same way.
  */
-/** #408: the address typed here, offered to managed login's form (it can be changed there). */
-export function withEmail(url: string, email: string | undefined): string {
-  if (!email) return url;
-  const next = new URL(url);
-  next.searchParams.set('login_hint', email);
-  return next.toString();
-}
-
 export function signUpUrl(authorizeUrl: string): string {
   const url = new URL(authorizeUrl);
   url.pathname = '/signup';
@@ -201,13 +193,11 @@ export const amplifyAuth: Auth = {
       how.google
         ? signInWithRedirect({ provider: 'Google' })
         : signInWithRedirect(
-            mode === 'sign-up' || how.email
+            mode === 'sign-up'
               ? {
                   options: {
                     authSessionOpener: async (url) => {
-                      window.location.assign(
-                        withEmail(mode === 'sign-up' ? signUpUrl(url) : url, how.email),
-                      );
+                      window.location.assign(signUpUrl(url));
                     },
                   },
                 }

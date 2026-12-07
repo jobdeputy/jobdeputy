@@ -3,6 +3,7 @@ import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
+import { MailIcon } from '@/components/icons.tsx';
 import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
@@ -871,28 +872,6 @@ function Tick({
       </span>
       <span>{children}</span>
     </label>
-  );
-}
-
-function MailIcon({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
-      <rect
-        x="3"
-        y="5.5"
-        width="18"
-        height="13"
-        rx="2.5"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-      />
-      <path
-        d="M4 7.5l8 5.5 8-5.5"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 
