@@ -3,6 +3,8 @@
  * store listings link to both). The site serves the app at any path (infra/lib/web-stack.ts).
  */
 export const PRIVACY_PATH = '/privacy';
+/** #408: the terms of service (the page itself is still to be written). */
+export const TERMS_PATH = '/terms';
 export const HELP_PATH = '/help';
 
 /** Whether `path` is a public page (a trailing slash too: a pasted link may carry one). */

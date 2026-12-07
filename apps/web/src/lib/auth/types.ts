@@ -39,8 +39,10 @@ export type Auth = {
   /**
    * Leaves for managed login: its sign-in form, or its create-account form (`sign-up`). Resolves
    * once the browser is on its way; fails (`offline`, `not-set-up`, `unknown`) when it cannot.
+   * #408: `google` goes straight to Google through managed login; `email` is offered to its form
+   * (`login_hint`), the person can still change it there.
    */
-  signIn(mode: SignInMode): Promise<void>;
+  signIn(mode: SignInMode, how?: SignInHow): Promise<void>;
   /**
    * #248: leaves for managed login to sign in again for real (`prompt=login`: never the shared
    * session), for a change that needs a recent sign-in (turning on auto-apply). The session here
@@ -100,3 +102,6 @@ export class AuthError extends Error {
     this.name = 'AuthError';
   }
 }
+
+/** #408: how a sign-up starts: with Google, or with an email address typed here. */
+export type SignInHow = { google?: boolean; email?: string };

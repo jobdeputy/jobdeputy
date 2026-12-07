@@ -2,6 +2,8 @@ import { fill } from '@jobdeputy/shared/text';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
+import { COMPANY_LOGOS } from '@/components/landing/brand-logos.ts';
+import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, rememberSignInMode, type SignInMode, useAuth } from '@/lib/auth/index.ts';
@@ -59,6 +61,9 @@ export type GetStartedAnswers = {
   city?: string | undefined;
   /** A yearly floor in the country's currency. */
   minPay?: number | undefined;
+  /** The final step: job tips by email (optional), and when the terms were agreed. */
+  marketing?: boolean | undefined;
+  agreedAt?: string | undefined;
 };
 
 const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: [] };
@@ -297,9 +302,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                   </Group>
                 </Question>
               )}
-              {step === 6 && (
-                <AccountStep answers={answers} titleRef={title} onEdit={() => setStep(STEPS)} />
-              )}
+              {step === 6 && <AccountStep answers={answers} titleRef={title} onChange={update} />}
               {step === 5 && (
                 <Question titleRef={title} title={text.place.title} line={text.place.line}>
                   <Group label={text.place.countryLabel}>
@@ -528,164 +531,227 @@ function Chip({
 /** Still on this page this long after leaving began: the leaving was stopped (as the drawer's). */
 const STILL_HERE_MS = 15_000;
 
-/** The answers as the chips the account page shows, in the questions' order. */
-function summary(answers: GetStartedAnswers): string[] {
-  const text = copy.getStarted;
-  const pay =
-    answers.country && answers.minPay !== undefined
-      ? `${new Intl.NumberFormat(PAY[answers.country].locale, {
-          style: 'currency',
-          currency: PAY[answers.country].currency,
-          notation: 'compact',
-          maximumFractionDigits: 0,
-        }).format(answers.minPay)}+`
-      : undefined;
-  return [
-    answers.status && text.status.options[answers.status],
-    ...answers.fields.map((field) => text.fields.options[field]),
-    ...answers.levels.map((level) => text.level.options[level]),
-    ...answers.setups.map((setup) => text.work.setup[setup]),
-    ...answers.types.map((type) => text.work.types[type]),
-    [answers.city, answers.country && text.place.countries[answers.country]]
-      .filter(Boolean)
-      .join(', ') || undefined,
-    pay,
-  ].filter((item): item is string => Boolean(item));
-}
+/** A typed address that looks like one: something@something.something, no spaces. */
+const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
 /**
- * The last page: what the deputy will look for, then one button to the secure sign-up page. The
- * button shows its pending state until the page has gone; a failure to leave is said and read out.
+ * The final step: the address recruiters reach, with Google or typed here, then the secure sign-up
+ * page (managed login). The terms box must be ticked first; job tips by email are optional. Both
+ * choices stay with the answers until the account exists.
  */
 function AccountStep({
   answers,
   titleRef,
-  onEdit,
+  onChange,
 }: {
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
-  onEdit: () => void;
+  onChange: (change: Partial<GetStartedAnswers>) => void;
 }) {
   const text = copy.getStarted.account;
   const auth = useAuth();
-  const [pending, setPending] = useState(false);
-  const [refusal, setRefusal] = useState<string | null>(null);
-  const waiting = useDelayedPending(pending);
-  const chips = summary(answers);
+  const [email, setEmail] = useState('');
+  const [pending, setPending] = useState<'google' | 'email' | 'sign-in' | null>(null);
+  const [problem, setProblem] = useState<{
+    field: 'email' | 'terms' | 'auth';
+    text: string;
+  } | null>(null);
+  const waiting = useDelayedPending(pending !== null);
+  const agreed = answers.agreedAt !== undefined;
 
   useEffect(() => {
     const shown = (event: PageTransitionEvent) => {
-      if (event.persisted) setPending(false);
+      if (event.persisted) setPending(null);
     };
     window.addEventListener('pageshow', shown);
     return () => window.removeEventListener('pageshow', shown);
   }, []);
 
-  const leave = async (mode: SignInMode) => {
+  const leave = async (how: 'google' | 'email' | 'sign-in') => {
     if (pending) return;
-    setPending(true);
-    setRefusal(null);
+    if (how !== 'sign-in') {
+      if (how === 'email' && !EMAIL.test(email.trim())) {
+        setProblem({ field: 'email', text: text.emailWrong });
+        document.getElementById('get-started-email')?.focus();
+        return;
+      }
+      if (!agreed) {
+        setProblem({ field: 'terms', text: text.termsNeeded });
+        document.getElementById('get-started-terms')?.focus();
+        return;
+      }
+    }
+    setProblem(null);
+    setPending(how);
     try {
+      const mode: SignInMode = how === 'sign-in' ? 'sign-in' : 'sign-up';
       rememberSignInMode(mode);
-      await auth.signIn(mode);
-      setTimeout(() => setPending(false), STILL_HERE_MS);
+      await auth.signIn(
+        mode,
+        how === 'google' ? { google: true } : how === 'email' ? { email: email.trim() } : {},
+      );
+      setTimeout(() => setPending(null), STILL_HERE_MS);
     } catch (error) {
-      setRefusal(copy.auth.errors[error instanceof AuthError ? error.kind : 'unknown']);
-      setPending(false);
+      setProblem({
+        field: 'auth',
+        text: copy.auth.errors[error instanceof AuthError ? error.kind : 'unknown'],
+      });
+      setPending(null);
     }
   };
 
+  const google = COMPANY_LOGOS.find((logo) => logo.name === 'Google');
+
   return (
     <>
-      <div className="grid gap-3 text-center">
-        <span
-          aria-hidden="true"
-          className="mx-auto grid size-14 place-items-center [@media(max-height:700px)]:hidden rounded-full bg-green-soft text-green-ink motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_both]"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-7">
-            <path
-              d="M5 12.5l4.5 4.5L19 7.5"
-              className="stroke-current"
-              strokeWidth="2.5"
-              fill="none"
-              strokeLinecap="round"
-              strokeLinejoin="round"
-            />
-          </svg>
-        </span>
+      <div className="grid gap-2">
         <h1
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display text-[clamp(2rem,6vw,2.75rem)] leading-[1.05] tracking-[-0.04em] text-balance text-ink outline-none"
+          className="font-display text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink outline-none"
         >
           {text.title}
         </h1>
-        <p className="mx-auto max-w-[26rem] text-base text-balance text-muted-foreground">
-          {chips.length > 0 ? text.line : text.lineEmpty}
+        <p className="text-base text-muted-foreground [@media(max-height:700px)]:hidden">
+          {text.line}
         </p>
       </div>
 
-      {chips.length > 0 && (
-        <div className="grid gap-2 rounded-2xl bg-paper-deep/70 px-4 py-3 text-center">
-          <p className="text-[0.9375rem] leading-relaxed font-semibold text-ink">
-            {chips.join(' · ')}
-          </p>
-          <button
-            type="button"
-            onClick={onEdit}
-            className="justify-self-center text-sm font-semibold text-muted-foreground underline underline-offset-4 hover:text-ink"
-          >
-            {text.edit}
-          </button>
-        </div>
-      )}
+      <p role="status" className="sr-only">
+        {pending && waiting ? copy.auth.signUp.pending : ''}
+      </p>
+      <p
+        role="alert"
+        className={cn(
+          'm-0 text-sm font-[650] text-danger-ink',
+          problem?.field !== 'auth' && 'sr-only',
+        )}
+      >
+        {problem?.field === 'auth' ? problem.text : ''}
+      </p>
 
       <div className="grid gap-3">
-        <p role="status" className="sr-only">
-          {pending && waiting ? copy.auth.signUp.pending : ''}
-        </p>
-        <p
-          role="alert"
-          className={cn(
-            'm-0 text-center text-sm font-[650] text-danger-ink',
-            !refusal && 'sr-only',
-          )}
-        >
-          {refusal}
-        </p>
         <Button
+          variant="outline"
           size="lg"
-          pending={pending}
+          pending={pending === 'google'}
           pendingLabel={copy.auth.signUp.pending}
-          onClick={() => leave('sign-up')}
+          disabled={pending !== null && pending !== 'google'}
+          onClick={() => leave('google')}
+          className="bg-white"
         >
-          {text.submit}
+          {google && (
+            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
+              <path d={google.path} fill={google.color} />
+            </svg>
+          )}
+          {text.google}
         </Button>
-        <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[0.8125rem] font-semibold text-muted-foreground">
-          {text.promises.map((promise) => (
-            <li key={promise} className="flex items-center gap-1.5">
-              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 text-green-ink">
-                <path
-                  d="M3.5 8.5l3 3 6-7"
-                  className="stroke-current"
-                  strokeWidth="2"
-                  fill="none"
-                  strokeLinecap="round"
-                  strokeLinejoin="round"
-                />
-              </svg>
-              {promise}
-            </li>
-          ))}
-        </ul>
+
+        <div aria-hidden="true" className="flex items-center gap-3 text-sm text-muted-foreground">
+          <span className="h-px flex-1 bg-line" />
+          {text.or}
+          <span className="h-px flex-1 bg-line" />
+        </div>
+
+        <form
+          noValidate
+          className="grid gap-3"
+          onSubmit={(event) => {
+            event.preventDefault();
+            leave('email');
+          }}
+        >
+          <label className="grid gap-1.5">
+            <span className="text-sm font-semibold text-ink">{text.emailLabel}</span>
+            <input
+              id="get-started-email"
+              type="email"
+              autoComplete="email"
+              inputMode="email"
+              value={email}
+              maxLength={254}
+              placeholder={text.emailHint}
+              aria-invalid={problem?.field === 'email' || undefined}
+              aria-describedby={problem?.field === 'email' ? 'get-started-email-error' : undefined}
+              onChange={(event) => {
+                setEmail(event.target.value);
+                if (problem?.field === 'email') setProblem(null);
+              }}
+              className="min-h-11 rounded-xl border border-line-strong bg-white px-4 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-danger-ink [@media(max-height:780px)]:min-h-10"
+            />
+            {problem?.field === 'email' && (
+              <span id="get-started-email-error" className="text-sm font-semibold text-danger-ink">
+                {problem.text}
+              </span>
+            )}
+          </label>
+
+          <div className="grid gap-2">
+            <Tick
+              id="get-started-terms"
+              checked={agreed}
+              invalid={problem?.field === 'terms'}
+              onChange={(on) => {
+                onChange({ agreedAt: on ? new Date().toISOString() : undefined });
+                if (problem?.field === 'terms') setProblem(null);
+              }}
+            >
+              {text.termsBefore}
+              <a
+                href={TERMS_PATH}
+                target="_blank"
+                rel="noopener"
+                className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+              >
+                {text.terms}
+              </a>
+              {text.termsAnd}
+              <a
+                href={PRIVACY_PATH}
+                target="_blank"
+                rel="noopener"
+                className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+              >
+                {text.privacy}
+              </a>
+              .
+            </Tick>
+            {problem?.field === 'terms' && (
+              <span
+                id="get-started-terms-error"
+                className="ps-8 text-sm font-semibold text-danger-ink"
+              >
+                {problem.text}
+              </span>
+            )}
+            <Tick
+              id="get-started-news"
+              checked={answers.marketing === true}
+              onChange={(on) => onChange({ marketing: on })}
+            >
+              {text.news}
+            </Tick>
+          </div>
+
+          <Button
+            type="submit"
+            size="lg"
+            pending={pending === 'email'}
+            pendingLabel={copy.auth.signUp.pending}
+            disabled={pending !== null && pending !== 'email'}
+          >
+            {text.submit}
+          </Button>
+        </form>
       </div>
 
-      <p className="border-t border-line-soft pt-4 text-center text-sm text-muted-foreground">
+      <p className="text-center text-sm text-muted-foreground">
         {text.haveAccount}{' '}
         <button
           type="button"
-          disabled={pending}
+          disabled={pending !== null}
           onClick={() => leave('sign-in')}
           className="font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
         >
@@ -693,5 +759,38 @@ function AccountStep({
         </button>
       </p>
     </>
+  );
+}
+
+/** A tick box with its words beside it: the box is 20px, the whole row is the label. */
+function Tick({
+  id,
+  checked,
+  invalid = false,
+  onChange,
+  children,
+}: {
+  id: string;
+  checked: boolean;
+  invalid?: boolean;
+  onChange: (on: boolean) => void;
+  children: ReactNode;
+}) {
+  return (
+    <label
+      htmlFor={id}
+      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink"
+    >
+      <input
+        id={id}
+        type="checkbox"
+        checked={checked}
+        aria-invalid={invalid || undefined}
+        aria-describedby={invalid ? `${id}-error` : undefined}
+        onChange={(event) => onChange(event.target.checked)}
+        className="mt-px size-5 shrink-0 cursor-pointer accent-[var(--color-green-ink)]"
+      />
+      <span>{children}</span>
+    </label>
   );
 }
