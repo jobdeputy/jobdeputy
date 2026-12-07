@@ -88,3 +88,60 @@ export function ssmCrawlLimits(parameterName: string): () => Promise<CrawlLimits
     return res.Parameter?.Value;
   });
 }
+
+/** #371: a read of the cost mode that takes longer has failed. */
+export const COST_MODE_READ_TIMEOUT_MS = 3000;
+
+/**
+ * #371: the cost mode for a reader that must fail closed (the catalog planner, which runs once an
+ * hour and so nearly always starts with nothing read yet). `paused` unless the setting was read
+ * and its `costMode` is valid; a setting with no `costMode` is `normal`, as for every reader.
+ * Not cached: each call reads.
+ */
+export function strictCostMode(
+  read: () => Promise<string | undefined>,
+): () => Promise<CrawlLimitsConfig['costMode']> {
+  return async () => {
+    let raw: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      raw = await Promise.race([
+        read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Timed out reading the crawl limits')),
+            COST_MODE_READ_TIMEOUT_MS,
+          );
+        }),
+      ]);
+    } catch (error) {
+      logger.error('Could not read the crawl limits; taking the cost mode as paused', {
+        error: error as Error,
+      });
+      return 'paused';
+    } finally {
+      clearTimeout(timer);
+    }
+    try {
+      const json: unknown = JSON.parse(raw ?? '');
+      if (typeof json === 'object' && json !== null && !Array.isArray(json)) {
+        const mode = (json as { costMode?: unknown }).costMode ?? 'normal';
+        if ((COST_MODES as readonly unknown[]).includes(mode)) {
+          return mode as CrawlLimitsConfig['costMode'];
+        }
+      }
+    } catch {
+      // Not JSON: below.
+    }
+    logger.error('The crawl limits have no readable cost mode; taking it as paused');
+    return 'paused';
+  };
+}
+
+export function ssmCostMode(parameterName: string): () => Promise<CrawlLimitsConfig['costMode']> {
+  const ssm = new SSMClient({});
+  return strictCostMode(async () => {
+    const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
+    return res.Parameter?.Value;
+  });
+}

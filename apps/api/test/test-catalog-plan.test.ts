@@ -112,7 +112,18 @@ describe('POST /test/catalog-plan (#371)', () => {
   it('removes its board even when a pass fails', async () => {
     const { d, boards } = deps();
     d.boards.requestVisit.mockRejectedValue(new Error('throttled'));
-    await expect(route(event(TEST, { case: 'on' }), d)).rejects.toThrow('Could not queue 1 of 1');
+    await expect(route(event(TEST, { case: 'on' }), d)).rejects.toThrow(
+      'Could not read or queue 1 boards (1 due)',
+    );
     expect(boards.size).toBe(0);
+  });
+});
+
+describe('POST /test/catalog-plan, its clean-up (#371 review)', () => {
+  it('still answers when removing its board fails', async () => {
+    const { d } = deps();
+    d.boards.deleteTestBoard.mockRejectedValue(new Error('throttled'));
+    const res = await route(event(TEST, { case: 'off' }), d);
+    expect(res.statusCode).toBe(200);
   });
 });

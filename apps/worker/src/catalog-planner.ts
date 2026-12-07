@@ -3,7 +3,7 @@ import {
   CatalogBoardRepository,
   documentClient,
   ssmCatalogSwitches,
-  ssmCrawlLimits,
+  ssmCostMode,
 } from '@jobdeputy/db';
 import { createLogger } from '@jobdeputy/shared';
 
@@ -25,11 +25,11 @@ export async function handler() {
   }
   const boards = new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME);
   const switches = ssmCatalogSwitches(CATALOG_SWITCHES_PARAMETER);
-  const limits = ssmCrawlLimits(CRAWL_LIMITS_PARAMETER);
   const result = await planVisits(
     {
       switches,
-      costMode: async () => (await limits()).costMode,
+      // Fails closed: a setting it cannot read is `paused`.
+      costMode: ssmCostMode(CRAWL_LIMITS_PARAMETER),
       scan: () => boards.scanBoards(),
       requestVisit: (boardKey, request) => boards.requestVisit(boardKey, request),
       now: () => new Date(),

@@ -51,7 +51,8 @@ describe('the catalog planner (deployed, #371)', () => {
     });
   });
 
-  it('refuses a caller outside the test group', async () => {
+  // The route's own group check (403 outside the test-users group) is unit-tested.
+  it('needs a signed-in caller', async () => {
     const res = await callApi(api, 'POST', 'test/catalog-plan', undefined, { case: 'on' });
     expect(res.status).toBe(401);
   });

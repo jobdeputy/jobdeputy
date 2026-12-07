@@ -20,7 +20,13 @@ export interface PlannerBoard {
   adapter: string;
   lane: string;
   status: string;
-  visit: { state: 'idle' | 'queued' | 'running'; seq: number; queuedAt?: string };
+  visit: {
+    state: 'idle' | 'queued' | 'running';
+    seq: number;
+    queuedAt?: string;
+    /** When the worker took it (#372): a running visit is timed from here. */
+    startedAt?: string;
+  };
   nextVisitAt: string;
   counts: { open: number };
   detailsRequested?: readonly string[];
@@ -62,8 +68,14 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
   const now = ctx.now.getTime();
   let lost = false;
   if (board.visit.state !== 'idle') {
-    // No time at all on a waiting visit would hold the board forever: it counts as lost.
-    lost = before(board.visit.queuedAt, now - LOST_VISIT_MS) ?? true;
+    // A queued visit is timed from when it was queued, a running one from when it started (so
+    // one that waited long in its lane is not taken back as soon as it runs). No time at all
+    // would hold the board forever: it counts as lost.
+    const since =
+      board.visit.state === 'running'
+        ? (board.visit.startedAt ?? board.visit.queuedAt)
+        : board.visit.queuedAt;
+    lost = before(since, now - LOST_VISIT_MS) ?? true;
     if (!lost) return undefined;
   }
   if (board.status === 'opted_out') {
@@ -102,7 +114,9 @@ export const VISIT_TIME_ZONES: Readonly<Record<string, string>> = Object.freeze(
 const DEFAULT_ZONE = 'America/New_York';
 
 export function visitTimeZone(country: string | undefined): string {
-  return (country !== undefined && VISIT_TIME_ZONES[country]) || DEFAULT_ZONE;
+  return country !== undefined && Object.hasOwn(VISIT_TIME_ZONES, country)
+    ? (VISIT_TIME_ZONES[country] ?? DEFAULT_ZONE)
+    : DEFAULT_ZONE;
 }
 
 const formats = new Map<string, Intl.DateTimeFormat>();
@@ -222,9 +236,9 @@ export interface PlanResult {
 const WRITES_AT_ONCE = 10;
 
 /**
- * One planner pass: every board the rules queue gets its conditional write. A write that fails
- * for another reason is counted, the rest go on, and the pass then throws, so the run shows as
- * failed.
+ * One planner pass: every board the rules queue gets its conditional write. A board that cannot
+ * be read, or a write that fails for another reason, is counted, the rest go on, and the pass
+ * then throws, so the run shows as failed (and alarms on the shared stacks).
  */
 export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   deps: PlanDeps<B>,
@@ -243,9 +257,19 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
     changed: 0,
     failed: 0,
   };
+  // A row that cannot be read (a script wrote it wrong) is counted and logged; the rest go on.
   const due = boards.flatMap((board) => {
-    const planned = plannedVisit(board, ctx);
-    return planned ? [{ board, planned }] : [];
+    try {
+      const planned = plannedVisit(board, ctx);
+      return planned ? [{ board, planned }] : [];
+    } catch (error) {
+      result.failed++;
+      log('Could not read a board', {
+        boardKey: board.boardKey,
+        error: error instanceof Error ? error.name : String(error),
+      });
+      return [];
+    }
   });
   let next = 0;
   const worker = async () => {
@@ -278,7 +302,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   };
   await Promise.all(Array.from({ length: WRITES_AT_ONCE }, worker));
   if (result.failed > 0) {
-    throw new Error(`Could not queue ${result.failed} of ${due.length} visits`);
+    throw new Error(`Could not read or queue ${result.failed} boards (${due.length} due)`);
   }
   return result;
 }

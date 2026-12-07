@@ -115,9 +115,9 @@ describe('the catalog tables (#369)', () => {
     // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
     // no role grants a table wildcard that would reach the catalog.
     expect(touching.map((d) => d.id.replace(/[0-9A-F]{8}(#\d+)?$/, '')).sort()).toEqual([
-      'CatalogPlannerFnServiceRoleDefaultPolicy',
       'CatalogVisitsPipeRole',
-      'TestCatalogPlanApiFnServiceRoleDefaultPolicy',
+      'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
+      'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
     ]);
   });
 
@@ -130,12 +130,12 @@ describe('the catalog tables (#369)', () => {
         );
     const actionsOf = (prefix: string) =>
       [...new Set(statementsOf(prefix).flatMap((s) => [s.Action].flat()))].sort();
-    expect(actionsOf('CatalogPlannerFn')).toEqual([
+    expect(actionsOf('CatalogVisitsPlannerFn')).toEqual([
       'dynamodb:Scan',
       'dynamodb:UpdateItem',
       'ssm:GetParameter',
     ]);
-    expect(actionsOf('TestCatalogPlanApiFn')).toEqual([
+    expect(actionsOf('CatalogVisitsTestPlanApiFn')).toEqual([
       'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
@@ -153,12 +153,12 @@ describe('the catalog tables (#369)', () => {
     );
     expect(
       Object.values(pr.findResources('AWS::Events::Rule')).filter((r) =>
-        JSON.stringify(r).includes('CatalogPlanner'),
+        JSON.stringify(r).includes('CatalogVisitsPlanner'),
       ),
     ).toEqual([]);
     expect(
       Object.keys(pr.findResources('AWS::Lambda::Function')).some((id) =>
-        id.startsWith('CatalogPlanner'),
+        id.startsWith('CatalogVisitsPlanner'),
       ),
     ).toBe(true);
   });
@@ -196,7 +196,7 @@ describe('the catalog tables (#369)', () => {
       buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
     );
     expect(JSON.stringify(prod.toJSON())).not.toContain('catalog-plan');
-    expect(JSON.stringify(prod.toJSON())).not.toContain('TestCatalogPlan');
+    expect(JSON.stringify(prod.toJSON())).not.toContain('TestPlanApi');
   });
 
   it('have their switches in SSM, off at first, read by the planner only (#370, #371)', () => {
@@ -226,7 +226,7 @@ describe('the catalog tables (#369)', () => {
       JSON.stringify(p).includes(String(id)),
     );
     expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, ''))).toEqual([
-      'CatalogPlannerFnServiceRoleDefaultPolicy',
+      'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
     ]);
     expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('catalog-switches');
   });

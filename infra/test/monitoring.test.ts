@@ -46,6 +46,8 @@ describe('monitoring (T13)', () => {
     // so new queues add no alarm. The two LLM alarms (T08b3) are back within the free 10.
     expect(names).toEqual([
       'ApiServerErrorAlarm',
+      // #371: the hourly catalog planner failed.
+      'CatalogVisitsPlannerErrorAlarm',
       'LlmMonitoringRejectedOutputsAlarm',
       'LlmMonitoringTimeoutsAlarm',
       'QueueHealthCheckerErrorAlarm',

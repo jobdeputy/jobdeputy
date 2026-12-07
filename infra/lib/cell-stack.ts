@@ -904,64 +904,19 @@ export class CellStack extends Stack {
     });
     new CfnOutput(this, 'CatalogSwitchesParameter', { value: catalogSwitches.parameterName });
 
-    // #371 (docs/flows/catalog.md, "Planner", "Lanes"): the visit queue, one message group per
-    // host, fed by the boards' stream; and the planner that queues the boards that are due.
+    // #371 (docs/flows/catalog.md, "Planner", "Lanes"): the planner, its schedule, and the visit
+    // queue (one message group per host) fed by the boards' stream.
     const catalogVisits = new CatalogVisits(this, 'CatalogVisits', {
       namePrefix: id,
       boards: catalogBoardsTable,
       health: queueHealth,
-    });
-    const catalogPlanner = new AppFunction(this, 'CatalogPlanner', {
-      entry: 'apps/worker/src/catalog-planner.ts',
-      timeout: Duration.minutes(5),
+      switches: catalogSwitches,
+      crawlLimits,
+      stage: props.stage,
       removalPolicy,
-      environment: {
-        CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
-        CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
-        CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
-      },
+      alarmTopic: sharedAlarms,
     });
-    // It scans and queues; it never adds, removes or reads one board at a time.
-    catalogBoardsTable.grant(catalogPlanner.fn, 'dynamodb:Scan', 'dynamodb:UpdateItem');
-    catalogPlanner.fn.addToRolePolicy(
-      new PolicyStatement({
-        actions: ['ssm:GetParameter'],
-        resources: [catalogSwitches.parameterArn, crawlLimits.parameterArn],
-      }),
-    );
-    // Shared stacks only: personal and PR stacks run no schedule (a test runs the planner's
-    // code on its own board through POST /test/catalog-plan). Five past each hour, so a wave on
-    // the hour is queued in its first minutes. No retry: the next hour is the retry.
-    if (!props.owner) {
-      new Rule(this, 'CatalogPlannerSchedule', {
-        schedule: Schedule.cron({ minute: '5' }),
-        targets: [new LambdaFunction(catalogPlanner.fn, { retryAttempts: 0 })],
-      });
-    }
     new CfnOutput(this, 'CatalogVisitQueueUrl', { value: catalogVisits.queue.queueUrl });
-    // #371, dev stacks only (never prod): POST /test/catalog-plan runs the planner's code on a
-    // board of the test's own (`greenhouse:jd-test-…`), for the test-users group only.
-    const testCatalogPlan =
-      props.stage === 'dev'
-        ? new AppFunction(this, 'TestCatalogPlanApi', {
-            entry: 'apps/api/src/test-catalog-plan.ts',
-            timeout: Duration.seconds(30),
-            removalPolicy,
-            environment: {
-              STAGE: props.stage,
-              CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
-            },
-          })
-        : undefined;
-    if (testCatalogPlan) {
-      catalogBoardsTable.grant(
-        testCatalogPlan.fn,
-        'dynamodb:GetItem',
-        'dynamodb:PutItem',
-        'dynamodb:UpdateItem',
-        'dynamodb:DeleteItem',
-      );
-    }
 
     const aiKeys = new AiKeys(this, 'AiKeys', {
       namePrefix: id,
@@ -1465,11 +1420,11 @@ export class CellStack extends Stack {
       httpApi.addRoutes({ path: '/ping-jobs', methods: [HttpMethod.POST], integration });
       httpApi.addRoutes({ path: '/ping-jobs/{id}', methods: [HttpMethod.GET], integration });
     }
-    if (testCatalogPlan) {
+    if (catalogVisits.testRoute) {
       httpApi.addRoutes({
         path: TEST_CATALOG_PLAN_PATH,
         methods: [HttpMethod.POST],
-        integration: behindApi('TestCatalogPlanIntegration', testCatalogPlan.fn),
+        integration: behindApi('TestCatalogPlanIntegration', catalogVisits.testRoute.fn),
       });
     }
     if (testReset) {

@@ -28,14 +28,27 @@ describe('the planner pass over catalog-boards (#371)', () => {
         ],
         LastEvaluatedKey: { boardKey: 'x' },
       },
-      { Items: [{ boardKey: 'META#boards', count: 2 }, { boardKey: 'lever:globex' }] },
+      {
+        Items: [
+          { boardKey: 'META#boards', count: 2 },
+          { boardKey: 'lever:globex' },
+          // The dev test route's own board: never planned for real.
+          { boardKey: 'greenhouse:jd-test-1234' },
+        ],
+      },
     ];
     const { send, client: c } = client(() => pages.shift());
     const { boards, tripped } = await new CatalogBoardRepository(c, 'boards').scanBoards();
     expect(send).toHaveBeenCalledTimes(2);
-    expect(send.mock.calls[0]?.[0].input).toEqual({ TableName: 'boards' });
+    const projection = {
+      ProjectionExpression:
+        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+      ExpressionAttributeNames: { '#status': 'status' },
+    };
+    expect(send.mock.calls[0]?.[0].input).toEqual({ TableName: 'boards', ...projection });
     expect(send.mock.calls[1]?.[0].input).toEqual({
       TableName: 'boards',
+      ...projection,
       ExclusiveStartKey: { boardKey: 'x' },
     });
     expect(boards.map((b) => b.boardKey)).toEqual(['greenhouse:acme', 'lever:globex']);
@@ -88,13 +101,22 @@ describe('requesting a visit (#371)', () => {
       seen: { state: 'queued', seq: 7 },
     });
     const [lost, noTime] = send.mock.calls.map((call) => call[0].input);
-    expect(lost.ConditionExpression).toContain('AND visit.queuedAt = :queuedAt');
+    expect(lost.ConditionExpression).toContain(
+      'AND visit.queuedAt = :queuedAt AND attribute_not_exists(visit.startedAt)',
+    );
     expect(lost.ExpressionAttributeValues).toMatchObject({
       ':queuedAt': queuedAt,
       ':state': 'running',
       ':seq': 7,
     });
     expect(noTime.ConditionExpression).toContain('AND attribute_not_exists(visit.queuedAt)');
+    await repo.requestVisit('greenhouse:acme', {
+      reason: 'schedule',
+      seen: { state: 'running', seq: 7, queuedAt, startedAt: '2026-12-06T09:00:00.000Z' },
+    });
+    const started = send.mock.calls[2]?.[0].input;
+    expect(started.ConditionExpression).toContain('AND visit.startedAt = :startedAt');
+    expect(started.ExpressionAttributeValues[':startedAt']).toBe('2026-12-06T09:00:00.000Z');
   });
 
   it('queues descriptions only for a new or ok board, and notes when', async () => {
@@ -151,6 +173,26 @@ describe('requesting a visit (#371)', () => {
     ).rejects.toThrow('throttled');
     await expect(broken.requestVisit('META#boards', { reason: 'schedule', seen })).rejects.toThrow(
       RangeError,
+    );
+  });
+});
+
+describe('lanes (#371)', () => {
+  it('refuses a board whose lane cannot be a message group (a host of at most 128 characters)', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    const board = {
+      boardKey: 'workday:x',
+      adapter: 'workday',
+      ref: {},
+      discoveredBy: 'seed' as const,
+    };
+    for (const lane of [`${'a'.repeat(125)}.com`, 'Upper.example.com', 'a b.com', '']) {
+      await expect(repo.addBoard({ ...board, lane }, 10)).rejects.toThrow(RangeError);
+    }
+    expect(send).not.toHaveBeenCalled();
+    await expect(repo.addBoard({ ...board, lane: `${'a'.repeat(124)}.com` }, 10)).resolves.toBe(
+      'added',
     );
   });
 });

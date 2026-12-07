@@ -94,7 +94,10 @@ export async function route(
       visit: visit && { state: visit.state, seq: visit.seq, reason: visit.reason ?? null },
     });
   } finally {
-    await deps.boards.deleteTestBoard(boardKey);
+    // A failed delete never hides the answer; the real planner skips test boards anyway.
+    await deps.boards.deleteTestBoard(boardKey).catch((error: unknown) => {
+      logger.error('Could not remove a test board', { boardKey, error: error as Error });
+    });
   }
 }
 

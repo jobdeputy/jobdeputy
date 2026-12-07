@@ -135,7 +135,7 @@ Each platform's terms and robots.txt are reviewed before its adapter is switched
 
 - **The planner or the API starts a visit** (a new `visitId`): the board must be `idle`, so a board still waiting in a long lane is not queued a second time. The planner queues a board whose `status` is `new`, `ok`, `failing` or `blocked`, and an `opted_out` board that still has open jobs (its one closing visit). The API queues only a `new` or `ok` board, so a pasted link never makes us try a failing or blocked site more often than its schedule; a visit asked for this way counts against that person's daily crawl limit.
 - **The worker continues its own long visit** (the same `visitId`): the board must be `running` with that `visitId`.
-- **The planner takes back a lost visit** (a new `visitId`): the visit has been `queued` or `running` for over 48 hours.
+- **The planner takes back a lost visit** (a new `visitId`): the visit has been `queued` for over 48 hours, or `running` for over 48 hours since the worker took it.
 
 Each of these raises the visit's `seq`. The worker takes a visit with a conditional write from `queued` to `running` for that `visitId` and `seq`. So a message that is out of date, or a second copy of one (the Pipe sends an item again when something else on it is written while it waits), finds nothing to take and is dropped. One case is not a copy: a message that finds its own `visitId` and `seq` already `running`. The lane hands out one message at a time, so that can only be the same message delivered again after the worker failed. It takes the visit over and resumes from the saved place; after the queue's retries it goes to the dead-letter queue, which alarms.
 

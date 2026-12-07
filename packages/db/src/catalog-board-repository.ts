@@ -29,6 +29,8 @@ export interface BoardVisit {
   visitId?: string;
   reason?: VisitReason;
   queuedAt?: string;
+  /** When the worker took it (#372); the planner times a running visit from here. */
+  startedAt?: string;
   /** Where a long visit continues. */
   cursor?: string;
 }
@@ -70,16 +72,30 @@ export interface CatalogBoard {
   schemaVersion: 1;
 }
 
+/** What the planner reads of a board: only these attributes are scanned. */
+export type ScannedBoard = Pick<
+  CatalogBoard,
+  | 'boardKey'
+  | 'adapter'
+  | 'lane'
+  | 'status'
+  | 'visit'
+  | 'nextVisitAt'
+  | 'counts'
+  | 'detailsRequested'
+  | 'detailsQueuedAt'
+>;
+
 /** What a planner pass reads from the table: the boards, and the adapters that tripped. */
 export interface BoardScan {
-  boards: CatalogBoard[];
+  boards: ScannedBoard[];
   tripped: Set<string>;
 }
 
 /** The visit the planner asks for, and the visit state it saw (the write holds only if unchanged). */
 export interface VisitRequest {
   reason: 'schedule' | 'details' | 'close';
-  seen: Pick<BoardVisit, 'state' | 'seq' | 'queuedAt'>;
+  seen: Pick<BoardVisit, 'state' | 'seq' | 'queuedAt' | 'startedAt'>;
 }
 
 export type NewBoard = Pick<
@@ -102,6 +118,11 @@ export const BOARD_COUNT_KEY = 'META#boards';
  */
 const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}]{1,500}$/u;
 const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
+/**
+ * #371: a lane is a host, and the visit queue's message group: SQS takes at most 128 characters.
+ * Hosts are lowercase, as the adapters make them.
+ */
+const LANE = /^[a-z0-9.-]{1,128}$/;
 
 export class CatalogBoardRepository {
   constructor(
@@ -120,6 +141,7 @@ export class CatalogBoardRepository {
    */
   async addBoard(input: NewBoard, maxBoards: number): Promise<'added' | 'exists' | 'full'> {
     if (!isBoardKey(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
+    if (!LANE.test(input.lane)) throw new RangeError(`Not a lane: ${input.lane}`);
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
     const now = this.now().toISOString();
@@ -202,17 +224,21 @@ export class CatalogBoardRepository {
 
   /**
    * Every board, and the adapters whose `ADAPTER#<id>` item says `tripped`, in one scan of the
-   * table (eventually consistent: the write that queues a visit checks again). The other item
-   * kinds (`ROBOTS#`, `LANE#`, `META#`) are skipped.
+   * table (eventually consistent: the write that queues a visit checks again). Only what the
+   * planner reads is fetched, so a large catalog fits in memory. The other item kinds (`ROBOTS#`,
+   * `LANE#`, `META#`) and the dev test route's boards (`TEST_BOARD_PREFIX`) are skipped.
    */
   async scanBoards(): Promise<BoardScan> {
-    const boards: CatalogBoard[] = [];
+    const boards: ScannedBoard[] = [];
     const tripped = new Set<string>();
     let start: Record<string, unknown> | undefined;
     do {
       const page = await this.client.send(
         new ScanCommand({
           TableName: this.table,
+          ProjectionExpression:
+            'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+          ExpressionAttributeNames: { '#status': 'status' },
           ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
         }),
       );
@@ -221,14 +247,14 @@ export class CatalogBoardRepository {
         const key = String(item.boardKey);
         if (key.startsWith('ADAPTER#')) {
           if (item.tripped) tripped.add(key.slice('ADAPTER#'.length));
-        } else if (isBoardKey(key)) {
+        } else if (isBoardKey(key) && !key.startsWith(TEST_BOARD_PREFIX)) {
           const requested = item.detailsRequested;
           boards.push({
             ...item,
             ...(requested instanceof Set
               ? { detailsRequested: [...requested].map(String).sort() }
               : {}),
-          } as CatalogBoard);
+          } as ScannedBoard);
         }
       }
     } while (start !== undefined);
@@ -273,11 +299,15 @@ export class CatalogBoardRepository {
       'visit.#state = :state',
       `#status IN (${statuses.map((_, i) => `:s${i}`).join(', ')})`,
     ];
+    // A lost visit is taken back only if it is still the one the planner saw.
     if (seen.state !== 'idle') {
-      if (seen.queuedAt === undefined) conditions.push('attribute_not_exists(visit.queuedAt)');
-      else {
-        conditions.push('visit.queuedAt = :queuedAt');
-        values[':queuedAt'] = seen.queuedAt;
+      for (const field of ['queuedAt', 'startedAt'] as const) {
+        const value = seen[field];
+        if (value === undefined) conditions.push(`attribute_not_exists(visit.${field})`);
+        else {
+          conditions.push(`visit.${field} = :${field}`);
+          values[`:${field}`] = value;
+        }
       }
     }
     if (reason === 'close') {

@@ -246,7 +246,60 @@ describe('a planner pass (#371)', () => {
         return {};
       }),
     });
-    await expect(planVisits(d)).rejects.toThrow('Could not queue 1 of 4 visits');
+    await expect(planVisits(d)).rejects.toThrow('Could not read or queue 1 boards (4 due)');
     expect(d.requestVisit).toHaveBeenCalledTimes(4);
+  });
+});
+
+describe('review round 1 (#371)', () => {
+  it('times a running visit from when it started, not from when it was queued', () => {
+    const queuedAt = ago(LOST_VISIT_MS + 3600_000);
+    const running = (startedAt?: string) =>
+      board({
+        visit: { state: 'running', seq: 2, queuedAt, ...(startedAt ? { startedAt } : {}) },
+      });
+    // Waited 47 hours in its lane, started an hour ago: not lost.
+    expect(plannedVisit(running(ago(3600_000)), ctx())).toBeUndefined();
+    expect(plannedVisit(running(ago(LOST_VISIT_MS)), ctx())?.lost).toBe(true);
+    // No start time (written before #372): its queue time counts.
+    expect(plannedVisit(running(), ctx())?.lost).toBe(true);
+  });
+
+  it('never takes a time zone from an inherited property', () => {
+    for (const odd of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+      expect(visitTimeZone(odd)).toBe('America/New_York');
+      expect(nextWave(NOW, odd).toISOString()).toBe('2026-12-09T07:00:00.000Z');
+    }
+  });
+
+  it('skips a board row it cannot read, plans the rest, and fails the run', async () => {
+    const broken = {
+      boardKey: 'greenhouse:broken',
+      adapter: 'greenhouse',
+    } as unknown as PlannerBoard & {
+      boardKey: string;
+    };
+    const requestVisit = vi.fn(async () => ({}));
+    const log = vi.fn();
+    await expect(
+      planVisits(
+        {
+          switches: async () => ON,
+          costMode: async () => 'normal',
+          scan: async () => ({
+            boards: [broken, { ...board(), boardKey: 'greenhouse:fine' }],
+            tripped: new Set(),
+          }),
+          requestVisit,
+          now: () => NOW,
+        },
+        log,
+      ),
+    ).rejects.toThrow('Could not read or queue 1 boards (1 due)');
+    expect(requestVisit).toHaveBeenCalledWith('greenhouse:fine', expect.anything());
+    expect(log).toHaveBeenCalledWith(
+      'Could not read a board',
+      expect.objectContaining({ boardKey: 'greenhouse:broken' }),
+    );
   });
 });
