@@ -105,6 +105,35 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
   const [watching, setWatching] = useState(false);
   const lookAway = useRef<number | undefined>(undefined);
   useEffect(() => () => window.clearTimeout(lookAway.current), []);
+  // With a mouse or pen, his eyes follow the pointer, up, down and sideways (eased by the panda).
+  const deputy = useRef<HTMLDivElement>(null);
+  const [gaze, setGaze] = useState<[number, number] | undefined>(undefined);
+  useEffect(() => {
+    let frame = 0;
+    const onMove = (event: PointerEvent) => {
+      if (event.pointerType === 'touch') return;
+      cancelAnimationFrame(frame);
+      frame = requestAnimationFrame(() => {
+        const box = deputy.current?.getBoundingClientRect();
+        if (!box || box.width === 0) return;
+        // From his eyes, about a third of the way down the art.
+        const dx = event.clientX - (box.left + box.width / 2);
+        const dy = event.clientY - (box.top + box.height * 0.32);
+        const reach = Math.max(1, Math.hypot(dx, dy));
+        const pull = Math.min(1, reach / 240);
+        // Mirrored art: a pointer on the screen's left is +x for him.
+        setGaze([(-dx / reach) * 12 * pull, (dy / reach) * 7 * pull]);
+      });
+    };
+    const onLeave = () => setGaze(undefined);
+    window.addEventListener('pointermove', onMove);
+    document.documentElement.addEventListener('pointerleave', onLeave);
+    return () => {
+      cancelAnimationFrame(frame);
+      window.removeEventListener('pointermove', onMove);
+      document.documentElement.removeEventListener('pointerleave', onLeave);
+    };
+  }, []);
   const update = (change: Partial<GetStartedAnswers>) => {
     setWatching(true);
     window.clearTimeout(lookAway.current);
@@ -324,13 +353,16 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
               {text.deputy[step - 1]}
               <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
             </p>
-            <Panda
-              pose={POSES[step - 1] ?? 'setup'}
-              alive
-              className="w-[min(100%,20rem)] -scale-x-100"
-              // Mirrored, so +x looks to the screen's left: at the question card.
-              look={watching ? [12, 2] : [0, 0]}
-            />
+            <div ref={deputy} className="w-[min(100%,20rem)]">
+              <Panda
+                pose={POSES[step - 1] ?? 'setup'}
+                alive
+                className="w-full -scale-x-100"
+                // The pointer when there is one; else at the card (+x is the screen's left) while
+                // the person picks, and straight ahead otherwise.
+                look={gaze ?? (watching ? [12, 2] : [0, 0])}
+              />
+            </div>
           </div>
         </div>
       </div>
