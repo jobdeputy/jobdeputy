@@ -13,8 +13,8 @@ import {
 } from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
-import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
-import { GetStarted } from '@/components/landing/get-started.tsx';
+import type { AuthControl } from '@/components/landing/auth-drawer.tsx';
+import { GetStarted, type GetStartedEntry } from '@/components/landing/get-started.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
@@ -356,31 +356,26 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
-  // A sign-in that came back unfinished opens the drawer as it was left, saying so.
-  const [authMode, setAuthMode] = useState<AuthMode>(() => (failed ? lastSignInMode() : 'sign-up'));
-  const [authOpen, setAuthOpen] = useState(failed !== undefined);
-  // #408: Get started free asks its questions first, then opens the drawer to sign up.
-  const [questionsOpen, setQuestionsOpen] = useState(false);
-  // Said only the first time the drawer opens.
-  const [failure, setFailure] = useState(failed);
+  // #408: Get started free opens the questions, Sign in its own page, both full pages over the
+  // landing. A sign-in that came back unfinished opens the page it left from, saying why.
+  const [entry, setEntry] = useState<GetStartedEntry | null>(() =>
+    failed ? (lastSignInMode() === 'sign-up' ? 'final' : 'sign-in') : null,
+  );
   // #152: signed in to the extension more recently than signed out here: the site follows,
-  // never while the person is using the drawer (where a failed sign-in is said).
-  useFollowExtensionSignIn(authOpen);
+  // never while the person is on one of these pages (where a failed sign-in is said).
+  useFollowExtensionSignIn(entry !== null);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
   useEffect(() => navigate('/', { replace: true }), []);
-  // Four buttons open the drawer; focus returns to whichever one did.
+  // Four buttons open them; focus returns to whichever one did.
   const opener = useRef<HTMLElement | null>(null);
   const main = useRef<HTMLElement>(null);
 
   const auth: AuthControl = {
-    open: authOpen,
+    open: entry !== null,
     openAuth(mode, button) {
       opener.current = button;
-      setAuthMode(mode);
-      setFailure(undefined);
-      if (mode === 'sign-up') setQuestionsOpen(true);
-      else setAuthOpen(true);
+      setEntry(mode === 'sign-up' ? 'questions' : 'sign-in');
     },
   };
 
@@ -416,25 +411,16 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
       <SiteFooter newTab sections />
-      {questionsOpen && (
+      {entry && (
         <GetStarted
+          start={entry}
+          {...(failed && opener.current === null ? { failed } : {})}
           onClose={() => {
-            setQuestionsOpen(false);
-            opener.current?.focus();
+            setEntry(null);
+            (opener.current ?? main.current)?.focus();
           }}
         />
       )}
-      <AuthDrawer
-        mode={authMode}
-        open={authOpen}
-        onOpenChange={setAuthOpen}
-        {...(failure ? { failed: failure } : {})}
-        onCloseAutoFocus={(event) => {
-          // Opened by itself (a sign-in that did not finish): focus goes to the page's main part.
-          event.preventDefault();
-          (opener.current ?? main.current)?.focus();
-        }}
-      />
     </>
   );
 }

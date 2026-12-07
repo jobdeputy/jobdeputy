@@ -667,6 +667,7 @@ export const en = {
       submit: 'Create my free account',
       haveAccount: 'Already have an account?',
       signIn: 'Sign in',
+      pending: 'Opening sign-up…',
       secure: 'Secure sign-up. Free to start. You click Submit, always.',
       /** Under the panda, one after another: what a reachable inbox brings. */
       inbox: [
@@ -684,6 +685,32 @@ export const en = {
           from: 'You’re shortlisted',
           tag: 'Next round',
           text: '“You’re one of our final 3. Can you meet the team?”',
+        },
+      ],
+    },
+    /** #408: the sign-in page, in the same frame; what it says over the final step's words. */
+    signIn: {
+      title: 'Welcome',
+      titleAccent: 'back.',
+      line: 'Your matches, résumés and applications are right where you left them.',
+      submit: 'Sign in',
+      pending: 'Opening sign-in…',
+      secure: 'Forgot your password? You can reset it on the next page.',
+      haveAccount: 'New to JobDeputy?',
+      signIn: 'Get started free',
+      deputy: 'Welcome back! I kept looking while you were away.',
+      /** Under the panda, one after another: what may be waiting. */
+      away: [
+        {
+          from: 'While you were away',
+          tag: '5 new',
+          text: 'Five new roles that fit, at three companies.',
+        },
+        { from: 'Résumé ready', tag: '91% match', text: 'Tailored for a senior backend role.' },
+        {
+          from: 'A recruiter replied',
+          tag: 'New',
+          text: '“Are you free for a quick call this week?”',
         },
       ],
     },

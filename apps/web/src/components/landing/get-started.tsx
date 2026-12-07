@@ -6,7 +6,13 @@ import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
-import { AuthError, rememberSignInMode, type SignInMode, useAuth } from '@/lib/auth/index.ts';
+import {
+  AuthError,
+  type AuthErrorKind,
+  rememberSignInMode,
+  type SignInMode,
+  useAuth,
+} from '@/lib/auth/index.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
@@ -121,9 +127,22 @@ function keep(answers: GetStartedAnswers) {
  * goes back to the landing. After the fifth, the account page: what the deputy will look for, and
  * the way to the secure sign-up page (Cognito managed login, as the drawer's).
  */
-export function GetStarted({ onClose }: { onClose: () => void }) {
+/** Where the pages open: the first question, the sign-in page, or (back from an unfinished sign-up) the final step. */
+export type GetStartedEntry = 'questions' | 'sign-in' | 'final';
+
+export function GetStarted({
+  onClose,
+  start = 'questions',
+  failed,
+}: {
+  onClose: () => void;
+  start?: GetStartedEntry;
+  /** Why the last sign-in did not finish, said on the page it opens. */
+  failed?: AuthErrorKind;
+}) {
   const text = copy.getStarted;
-  const [step, setStep] = useState(1);
+  // Step 0 is the sign-in page; 1 to STEPS the questions; STEPS + 1 the final step.
+  const [step, setStep] = useState(start === 'sign-in' ? 0 : start === 'final' ? STEPS + 1 : 1);
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
   const [watching, setWatching] = useState(false);
@@ -186,7 +205,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
     keep(answers);
     setStep(step + 1);
   };
-  const asking = step <= STEPS;
+  const asking = step >= 1 && step <= STEPS;
 
   return (
     <div className="fixed inset-0 z-50 isolate overflow-x-clip overflow-y-auto overscroll-none bg-paper">
@@ -222,25 +241,27 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
 
         <div className="grid flex-1 items-center gap-10 px-0 py-6 [@media(max-height:780px)]:py-2 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-16 lg:py-10 [@media(max-height:780px)]:lg:py-3">
           <div className="flex min-h-full flex-col sm:min-h-0 sm:rounded-[28px] sm:border sm:border-line-soft sm:bg-white/85 sm:shadow-panel sm:backdrop-blur">
-            <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-9 [@media(max-height:780px)]:sm:pt-6">
-              <p className="text-sm font-semibold text-muted-foreground">
-                {asking
-                  ? fill(text.step, { n: String(step), total: String(STEPS) })
-                  : text.account.done}
-              </p>
-              <div aria-hidden="true" className="flex gap-1.5">
-                {Array.from({ length: STEPS }, (_, index) => (
-                  <span
-                    // biome-ignore lint/suspicious/noArrayIndexKey: the steps are fixed and never reorder.
-                    key={index}
-                    className={cn(
-                      'h-1.5 flex-1 rounded-full transition-colors duration-500 motion-reduce:transition-none',
-                      index < step ? 'bg-green' : 'bg-line',
-                    )}
-                  />
-                ))}
+            {step >= 1 && (
+              <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-9 [@media(max-height:780px)]:sm:pt-6">
+                <p className="text-sm font-semibold text-muted-foreground">
+                  {asking
+                    ? fill(text.step, { n: String(step), total: String(STEPS) })
+                    : text.account.done}
+                </p>
+                <div aria-hidden="true" className="flex gap-1.5">
+                  {Array.from({ length: STEPS }, (_, index) => (
+                    <span
+                      // biome-ignore lint/suspicious/noArrayIndexKey: the steps are fixed and never reorder.
+                      key={index}
+                      className={cn(
+                        'h-1.5 flex-1 rounded-full transition-colors duration-500 motion-reduce:transition-none',
+                        index < step ? 'bg-green' : 'bg-line',
+                      )}
+                    />
+                  ))}
+                </div>
               </div>
-            </div>
+            )}
 
             <div
               key={step}
@@ -318,8 +339,25 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                   </Group>
                 </Question>
               )}
+              {step === 0 && (
+                <AccountStep
+                  mode="sign-in"
+                  answers={answers}
+                  titleRef={title}
+                  onChange={update}
+                  onSwitch={() => setStep(1)}
+                  {...(failed && start === 'sign-in' ? { failed } : {})}
+                />
+              )}
               {step === STEPS + 1 && (
-                <AccountStep answers={answers} titleRef={title} onChange={update} />
+                <AccountStep
+                  mode="sign-up"
+                  answers={answers}
+                  titleRef={title}
+                  onChange={update}
+                  onSwitch={() => setStep(0)}
+                  {...(failed && start === 'final' ? { failed } : {})}
+                />
               )}
               {step === 6 && (
                 <Question
@@ -405,12 +443,12 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
               key={step}
               className="relative max-w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
             >
-              {text.deputy[step - 1]}
+              {step === 0 ? text.signIn.deputy : text.deputy[step - 1]}
               <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
             </p>
             <div ref={deputy} className="w-[min(100%,20rem)]">
               <Panda
-                pose={POSES[step - 1] ?? 'setup'}
+                pose={step === 0 ? 'search' : (POSES[step - 1] ?? 'setup')}
                 alive
                 className="w-full -scale-x-100"
                 // The pointer when there is one; else at the card (+x is the screen's left) while
@@ -419,7 +457,8 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
               />
             </div>
             {/* The final step: what the address is for, a recruiter's reply arriving. */}
-            {step === STEPS + 1 && <Inbox />}
+            {step === STEPS + 1 && <Inbox items={text.account.inbox} />}
+            {step === 0 && <Inbox items={text.signIn.away} />}
           </div>
         </div>
       </div>
@@ -579,22 +618,31 @@ const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
  * choices stay with the answers until the account exists.
  */
 function AccountStep({
+  mode,
   answers,
   titleRef,
   onChange,
+  onSwitch,
+  failed,
 }: {
+  /** The final step (`sign-up`), or the sign-in page: no tick boxes there. */
+  mode: SignInMode;
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
   onChange: (change: Partial<GetStartedAnswers>) => void;
+  /** To the other page: from the final step to sign in, from sign in to the questions. */
+  onSwitch: () => void;
+  failed?: AuthErrorKind;
 }) {
-  const text = copy.getStarted.account;
+  const signingUp = mode === 'sign-up';
+  const text = { ...copy.getStarted.account, ...(signingUp ? {} : copy.getStarted.signIn) };
   const auth = useAuth();
   const [email, setEmail] = useState('');
-  const [pending, setPending] = useState<'google' | 'email' | 'sign-in' | null>(null);
+  const [pending, setPending] = useState<'google' | 'email' | null>(null);
   const [problem, setProblem] = useState<{
     field: 'email' | 'terms' | 'auth';
     text: string;
-  } | null>(null);
+  } | null>(failed ? { field: 'auth', text: copy.auth.errors[failed] } : null);
   const waiting = useDelayedPending(pending !== null);
   const agreed = answers.agreedAt !== undefined;
 
@@ -606,29 +654,23 @@ function AccountStep({
     return () => window.removeEventListener('pageshow', shown);
   }, []);
 
-  const leave = async (how: 'google' | 'email' | 'sign-in') => {
+  const leave = async (how: 'google' | 'email') => {
     if (pending) return;
-    if (how !== 'sign-in') {
-      if (how === 'email' && !EMAIL.test(email.trim())) {
-        setProblem({ field: 'email', text: text.emailWrong });
-        document.getElementById('get-started-email')?.focus();
-        return;
-      }
-      if (!agreed) {
-        setProblem({ field: 'terms', text: text.termsNeeded });
-        document.getElementById('get-started-terms')?.focus();
-        return;
-      }
+    if (how === 'email' && !EMAIL.test(email.trim())) {
+      setProblem({ field: 'email', text: text.emailWrong });
+      document.getElementById('get-started-email')?.focus();
+      return;
+    }
+    if (signingUp && !agreed) {
+      setProblem({ field: 'terms', text: text.termsNeeded });
+      document.getElementById('get-started-terms')?.focus();
+      return;
     }
     setProblem(null);
     setPending(how);
     try {
-      const mode: SignInMode = how === 'sign-in' ? 'sign-in' : 'sign-up';
       rememberSignInMode(mode);
-      await auth.signIn(
-        mode,
-        how === 'google' ? { google: true } : how === 'email' ? { email: email.trim() } : {},
-      );
+      await auth.signIn(mode, how === 'google' ? { google: true } : { email: email.trim() });
       setTimeout(() => setPending(null), STILL_HERE_MS);
     } catch (error) {
       setProblem({
@@ -659,7 +701,7 @@ function AccountStep({
       </div>
 
       <p role="status" className="sr-only">
-        {pending && waiting ? copy.auth.signUp.pending : ''}
+        {pending && waiting ? text.pending : ''}
       </p>
       <p
         role="alert"
@@ -676,7 +718,7 @@ function AccountStep({
           variant="outline"
           size="lg"
           pending={pending === 'google'}
-          pendingLabel={copy.auth.signUp.pending}
+          pendingLabel={text.pending}
           disabled={pending !== null && pending !== 'google'}
           onClick={() => leave('google')}
           className="bg-white"
@@ -733,58 +775,60 @@ function AccountStep({
             )}
           </label>
 
-          <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
-            <Tick
-              id="get-started-terms"
-              checked={agreed}
-              invalid={problem?.field === 'terms'}
-              onChange={(on) => {
-                onChange({ agreedAt: on ? new Date().toISOString() : undefined });
-                if (problem?.field === 'terms') setProblem(null);
-              }}
-            >
-              {text.termsBefore}
-              <a
-                href={TERMS_PATH}
-                target="_blank"
-                rel="noopener"
-                className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+          {signingUp && (
+            <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
+              <Tick
+                id="get-started-terms"
+                checked={agreed}
+                invalid={problem?.field === 'terms'}
+                onChange={(on) => {
+                  onChange({ agreedAt: on ? new Date().toISOString() : undefined });
+                  if (problem?.field === 'terms') setProblem(null);
+                }}
               >
-                {text.terms}
-              </a>
-              {text.termsAnd}
-              <a
-                href={PRIVACY_PATH}
-                target="_blank"
-                rel="noopener"
-                className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+                {text.termsBefore}
+                <a
+                  href={TERMS_PATH}
+                  target="_blank"
+                  rel="noopener"
+                  className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+                >
+                  {text.terms}
+                </a>
+                {text.termsAnd}
+                <a
+                  href={PRIVACY_PATH}
+                  target="_blank"
+                  rel="noopener"
+                  className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
+                >
+                  {text.privacy}
+                </a>
+                .
+              </Tick>
+              {problem?.field === 'terms' && (
+                <span
+                  id="get-started-terms-error"
+                  className="ps-8 text-sm font-semibold text-danger-ink"
+                >
+                  {problem.text}
+                </span>
+              )}
+              <Tick
+                id="get-started-news"
+                checked={answers.marketing === true}
+                onChange={(on) => onChange({ marketing: on })}
               >
-                {text.privacy}
-              </a>
-              .
-            </Tick>
-            {problem?.field === 'terms' && (
-              <span
-                id="get-started-terms-error"
-                className="ps-8 text-sm font-semibold text-danger-ink"
-              >
-                {problem.text}
-              </span>
-            )}
-            <Tick
-              id="get-started-news"
-              checked={answers.marketing === true}
-              onChange={(on) => onChange({ marketing: on })}
-            >
-              {text.news}
-            </Tick>
-          </div>
+                {text.news}
+              </Tick>
+            </div>
+          )}
 
           <Button
             type="submit"
             size="lg"
             pending={pending === 'email'}
-            pendingLabel={copy.auth.signUp.pending}
+            pendingLabel={text.pending}
             disabled={pending !== null && pending !== 'email'}
           >
             {text.submit}
@@ -792,7 +836,12 @@ function AccountStep({
         </form>
       </div>
 
-      <p className="flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-muted-foreground [@media(max-height:860px)]:max-sm:hidden [@media(max-height:700px)]:hidden">
+      <p
+        className={cn(
+          'flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-muted-foreground',
+          signingUp && '[@media(max-height:860px)]:max-sm:hidden [@media(max-height:700px)]:hidden',
+        )}
+      >
         <LockIcon className="size-3.5" />
         {text.secure}
       </p>
@@ -801,7 +850,7 @@ function AccountStep({
         <button
           type="button"
           disabled={pending !== null}
-          onClick={() => leave('sign-in')}
+          onClick={onSwitch}
           className="font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
         >
           {text.signIn}
@@ -915,8 +964,7 @@ const INBOX_TONES = [
   { icon: 'star', badge: 'bg-orange-soft', tag: 'bg-orange-soft' },
 ] as const;
 
-function Inbox() {
-  const items = copy.getStarted.account.inbox;
+function Inbox({ items }: { items: readonly { from: string; tag: string; text: string }[] }) {
   const [shown, setShown] = useState(0);
   const still = useReducedMotion();
   useEffect(() => {
