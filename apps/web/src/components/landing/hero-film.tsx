@@ -1,5 +1,5 @@
 import { fill } from '@jobdeputy/shared/text';
-import { type CSSProperties, useEffect, useRef, useState } from 'react';
+import { type CSSProperties, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { copy } from '@/copy/index.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
@@ -9,6 +9,10 @@ const CHAPTER_SECONDS = [5.2, 5.3, 5.3, 4, 4] as const;
 const CHAPTERS = CHAPTER_SECONDS.length;
 /** The night chapter (works 24/7), when the hero turns ink. */
 export const NIGHT = 4;
+/** The good-morning chapter, whose sun rises above its step. */
+const MORNING = 5;
+/** How far left of the Good morning step the morning sun ends up. */
+const SUN_DRIFT = 10;
 
 /**
  * The landing hero's film (the v3 design): the deputy finds roles, tailors a résumé, applies once
@@ -33,6 +37,22 @@ export function HeroFilm({
   const score = useCount(chapter === 2 && playing, 62, 97, 2800, 2200);
   const told = useRef(onChapter);
   told.current = onChapter;
+  /** Where, across the film (0 to 640), the Good morning step sits, so the sun rises above it. */
+  const [sunX, setSunX] = useState(482);
+  const svg = useRef<SVGSVGElement>(null);
+  const morningStep = useRef<HTMLButtonElement>(null);
+  useLayoutEffect(() => {
+    const measure = () => {
+      const frame = svg.current?.getBoundingClientRect();
+      const step = morningStep.current?.getBoundingClientRect();
+      if (!frame || !step || frame.width === 0) return;
+      const x = ((step.left + step.width / 2 - frame.left) / frame.width) * 640;
+      setSunX(Math.round(Math.min(590, Math.max(50, x))));
+    };
+    measure();
+    window.addEventListener('resize', measure);
+    return () => window.removeEventListener('resize', measure);
+  }, []);
 
   useEffect(() => {
     told.current?.(chapter);
@@ -50,8 +70,9 @@ export function HeroFilm({
 
   return (
     <figure className={cn('relative m-0 flex flex-col items-center', className)}>
-      <div className="aspect-video w-[min(100%,920px,calc((100dvh-var(--header-offset,var(--header-height))-var(--hero-text,10rem)-9.75rem)*16/9))] min-w-[min(100%,320px)]">
+      <div className="aspect-video w-[min(100%,1240px,calc((100dvh-var(--header-offset,var(--header-height))-var(--hero-text,10rem)-9.75rem)*16/9))] min-w-[min(100%,320px)]">
         <svg
+          ref={svg}
           viewBox="0 0 640 360"
           role="img"
           aria-label={film.label}
@@ -69,7 +90,7 @@ export function HeroFilm({
             {chapter === 2 && <Tailors score={score} />}
             {chapter === 3 && <Applies />}
             {chapter === 4 && <KeepsGoing />}
-            {chapter === 5 && <Morning />}
+            {chapter === MORNING && <Morning sunX={sunX} />}
           </g>
           <FilmPanda />
           {film.chapters.map((item, index) => (
@@ -93,6 +114,7 @@ export function HeroFilm({
           return (
             <li key={item.name}>
               <button
+                ref={index === MORNING - 1 ? morningStep : undefined}
                 type="button"
                 aria-current={current ? 'step' : undefined}
                 onClick={() => setChapter(index + 1)}
@@ -195,6 +217,16 @@ function useCount(on: boolean, from: number, to: number, delay: number, span: nu
 function Defs() {
   return (
     <defs>
+      {/* The morning sun: a hot white core through yellow to the glow's soft edge. */}
+      <radialGradient id="film-sun-core" cx="0.42" cy="0.4" r="0.6">
+        <stop offset="0" stopColor="var(--color-white)" />
+        <stop offset="0.35" stopColor="var(--color-sun-soft)" />
+        <stop offset="1" stopColor="var(--color-sun)" />
+      </radialGradient>
+      <radialGradient id="film-sun-glow">
+        <stop offset="0.4" stopColor="var(--color-sun)" stopOpacity="0.5" />
+        <stop offset="1" stopColor="var(--color-sun-soft)" stopOpacity="0" />
+      </radialGradient>
       <filter id="film-blur" x="-60%" y="-60%" width="220%" height="220%">
         <feGaussianBlur stdDeviation="26" />
       </filter>
@@ -741,14 +773,37 @@ function MatchCard({ index }: { index: number }) {
   );
 }
 
+/** The sun's rays, every 30°, long and short in turn. */
+const SUN_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+
 /** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-function Morning() {
+function Morning({ sunX }: { sunX: number }) {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
-      <g className="sun">
-        <circle cx="560" cy="300" r="46" className="fill-orange-soft" />
-        <circle cx="560" cy="300" r="30" className="fill-orange" opacity="0.85" />
+      {/* The sun rises from below the frame, under the Good morning step, in one smooth movement to
+          its spot a touch to the left (drawn at 556,236, shown at 75%). */}
+      <g className="sun" style={{ '--sun-dx': `${SUN_DRIFT}px` } as CSSProperties}>
+        <g transform={`translate(${sunX - SUN_DRIFT} 272) scale(0.75) translate(-556 -236)`}>
+          {/* A warm yellow glow, slow-turning rays, and a glowing core. */}
+          <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
+          <g className="sun-rays">
+            {SUN_RAYS.map((angle, index) => (
+              <line
+                key={angle}
+                x1="556"
+                y1={index % 2 ? 196 : 192}
+                x2="556"
+                y2={index % 2 ? 184 : 174}
+                transform={`rotate(${angle} 556 236)`}
+                className="stroke-sun"
+                strokeWidth="4.5"
+                strokeLinecap="round"
+              />
+            ))}
+          </g>
+          <circle cx="556" cy="236" r="28" fill="url(#film-sun-core)" />
+        </g>
       </g>
       <g className="ready">
         {DROPS.map((dot, index) => (

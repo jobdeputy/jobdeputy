@@ -28,6 +28,9 @@
   --color-orange: #f36b3f;
   --color-orange-soft: #ffd5c6;
   --color-danger-ink: #9c4028;
+  /* The film's morning sun (decorative only, never text). */
+  --color-sun: #ffc233;
+  --color-sun-soft: #fff1c2;
   --color-blue: #526fe5;
   --color-blue-soft: #d9def8;
   --color-on-ink-muted: rgba(255, 255, 255, 0.68);

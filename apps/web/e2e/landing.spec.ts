@@ -9,9 +9,9 @@ function visibleButton(page: Page, name: string) {
 }
 
 /**
- * The hero starts under the header and fills the rest of the screen: exactly from `lg` up when
- * the screen leaves it at least its 600px minimum (its content fits there); at least, otherwise,
- * where its content or minimum can be taller than the screen.
+ * The hero starts under the header. From `lg` up it fills the rest of the screen: exactly when the
+ * screen leaves it at least its 600px minimum, at least otherwise. On phones and tablets it is as
+ * tall as its content, so no empty band sits under the buttons.
  */
 async function expectHeroFillsScreen(page: Page) {
   const header = await page.locator('header').boundingBox();
@@ -22,7 +22,8 @@ async function expectHeroFillsScreen(page: Page) {
   // Tailwind's lg is 64rem (not overridden in the theme); 600px is the hero's lg:min-h.
   const isLarge = await page.evaluate(() => matchMedia('(width >= 64rem)').matches);
   const roomForMinimum = viewport.height - (header.y + header.height) >= 600;
-  if (isLarge && roomForMinimum) {
+  if (!isLarge) return;
+  if (roomForMinimum) {
     expect(hero.y + hero.height).toBeCloseTo(viewport.height, 0);
   } else {
     expect(hero.y + hero.height).toBeGreaterThanOrEqual(viewport.height - 0.5);
@@ -60,7 +61,7 @@ test.describe('landing page', () => {
     await expectNoHorizontalScroll(page);
   });
 
-  test('fills the screen under the header', async ({ page }) => {
+  test('starts under the header, filling the screen from lg up', async ({ page }) => {
     await expectHeroFillsScreen(page);
   });
 

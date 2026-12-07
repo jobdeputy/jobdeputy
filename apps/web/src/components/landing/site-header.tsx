@@ -5,7 +5,8 @@ import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-drawer.tsx';
 
 /** The sections the header links to, by their element IDs (the landing's section files). */
-const SECTIONS = ['features', 'integrations'] as const;
+/** In the page's order: the AI section comes first, then the features. */
+const SECTIONS = ['integrations', 'features'] as const;
 
 /**
  * The floating top bar (rounded and frosted: content scrolling under it shows through, blurred),

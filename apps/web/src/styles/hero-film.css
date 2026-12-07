@@ -359,12 +359,24 @@
 }
 
 /* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
+/* The sun rises from below the Good morning step in one smooth movement to its spot, a touch left. */
 .hero-film .sun {
-  transform: translate(0, 120px);
   opacity: 0;
 }
 .hero-film[data-ch="5"] .sun {
-  animation: film-sun 1.8s var(--film-settle) 0.1s both;
+  animation: film-sun 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s both;
+}
+.hero-film .sun-rays {
+  transform-origin: 556px 236px;
+}
+.hero-film[data-ch="5"] .sun-rays {
+  animation: film-sun-turn 24s linear infinite;
+}
+.hero-film .sun-glow {
+  transform-origin: 556px 236px;
+}
+.hero-film[data-ch="5"] .sun-glow {
+  animation: film-sun-glow 3s ease-in-out infinite;
 }
 .hero-film .morning {
   opacity: 0;
@@ -395,6 +407,8 @@
   .hero-film .chip,
   .hero-film .done,
   .hero-film .sun,
+  .hero-film .sun-rays,
+  .hero-film .sun-glow,
   .hero-film .drop,
   .hero-film .morning,
   .hero-film .ready,
@@ -402,7 +416,8 @@
     opacity: 1;
   }
   .hero-film .tape,
-  .hero-film .pcheck {
+  .hero-film .pcheck,
+  .hero-film .sun {
     transform: none;
   }
   .hero-film .todo {
@@ -687,9 +702,24 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
-@keyframes film-sun {
+@keyframes film-sun-turn {
   to {
-    transform: translate(0, 0);
+    transform: rotate(360deg);
+  }
+}
+@keyframes film-sun-glow {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.8;
+  }
+}
+@keyframes film-sun {
+  0% {
+    transform: translate(var(--sun-dx, 0px), 150px);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
     opacity: 1;
   }
 }
@@ -780,5 +810,18 @@
   }
   to {
     transform: rotate(-9deg);
+  }
+}
+
+/* The hero line's highlighted words pop up with a small overshoot, then stay for the rest of the
+   2.5 s loop. Opacity stays at 1 so the words are always readable (and pass the contrast check
+   whenever it samples them). */
+@keyframes hero-pop {
+  0% {
+    transform: translateY(0.4em) scale(0.6);
+  }
+  28%,
+  100% {
+    transform: none;
   }
 }

@@ -53,7 +53,7 @@ export function SectionHeading({
             {index > 0 && ' '}
             <span className="block">
               {accent && index === lines.length - 1 ? (
-                <span className="bg-linear-to-r from-green-ink from-35% to-[color-mix(in_oklab,var(--color-orange),var(--color-ink)_35%)] to-65% bg-clip-text text-transparent">
+                <span className="bg-linear-to-r from-[color-mix(in_oklab,var(--color-green),var(--color-ink)_25%)] from-35% to-[color-mix(in_oklab,var(--color-orange),var(--color-ink)_22%)] to-65% bg-clip-text text-transparent">
                   {line}
                 </span>
               ) : (

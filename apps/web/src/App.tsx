@@ -412,7 +412,7 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
         <main
           ref={main}
           tabIndex={-1}
-          className="grid grid-cols-[minmax(0,1fr)] grid-rows-[minmax(calc(100dvh-var(--header-offset,var(--header-height))-0.75rem),auto)_auto] outline-none"
+          className="grid grid-cols-[minmax(0,1fr)] grid-rows-[auto_auto] lg:grid-rows-[minmax(calc(100dvh-var(--header-offset,var(--header-height))-0.75rem),auto)_auto] outline-none"
         >
           <Hero auth={auth} />
           <div className="grid grid-cols-[minmax(0,1fr)]">
