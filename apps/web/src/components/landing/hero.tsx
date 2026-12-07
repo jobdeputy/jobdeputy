@@ -145,14 +145,14 @@ export function Hero({ auth }: { auth: AuthControl }) {
   );
 }
 
-/** `text` with `words` set in a soft orange pill that pops up (just the text, if they are not in it). */
+/** `text` with `words` set in a soft orange pill that pops up every 4 s (just the text, if they are not in it). */
 function Highlighted({ text, words }: { text: string; words: string }) {
   const at = text.indexOf(words);
   if (at < 0) return text;
   return (
     <>
       {text.slice(0, at)}
-      <span className="inline-block rounded-full bg-orange-soft px-2 py-0.5 font-semibold whitespace-nowrap text-danger-ink motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_0.8s_both]">
+      <span className="inline-block rounded-full bg-orange-soft px-2 py-0.5 font-semibold whitespace-nowrap text-danger-ink motion-safe:animate-[hero-pop_4s_cubic-bezier(0.34,1.56,0.64,1)_0.8s_infinite_both]">
         {words}
       </span>
       {text.slice(at + words.length)}
