@@ -103,7 +103,11 @@ export class ForeignHostError extends Error {
   override name = 'ForeignHostError';
 }
 
-/** `ctx.fetch`, refusing any host the adapter does not declare before a request is made. */
+/**
+ * `ctx.fetch`, refusing any host the adapter does not declare before a request is made, so a bad
+ * board row cannot point a request elsewhere. Where a declared host redirects is the safe
+ * fetcher's to check (public addresses only, robots.txt), as for every crawl.
+ */
 export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch: AdapterFetch) {
   return (url: string, options?: { json?: unknown }) => {
     const host = new URL(url).hostname.toLowerCase();

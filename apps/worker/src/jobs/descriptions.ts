@@ -43,15 +43,15 @@ export interface DescriptionOptions {
   requestMs?: number;
 }
 
+/** The time or request budget is spent before a posting's request: the rest are skipped. */
+class OutOfBudget extends Error {}
+
 /**
  * Reads the postings of `jobs` (best first) one by one, at least `hostGapMs` apart, while
  * the limits allow. Only a posting that is gone or blocks us changes what happens next:
  * a gone job is reported, and a block (403, 429) stops the reading. Nothing here fails
  * the crawl.
  */
-/** The time or request budget is spent before a posting's request: the rest are skipped. */
-class OutOfBudget extends Error {}
-
 export async function readDescriptions(
   board: Board,
   jobs: JobPosting[],

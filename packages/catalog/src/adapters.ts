@@ -117,7 +117,8 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
     ): Promise<ExtractedJob | undefined> => {
       const board = own(ref);
       const id = posting(board, job);
-      if (id === undefined) return undefined;
+      // No ID, or an empty one: an empty `job` would make feedRequest ask for the whole list.
+      if (!id) return undefined;
       const target = { ...board, job: id } as RefOf<A>;
       const fetch = hostChecked(adapter, ctx.fetch);
       const response = await fetch(feedRequest(target).url);

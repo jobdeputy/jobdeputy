@@ -189,6 +189,11 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 
 | File | Role |
 |---|---|
+| `catalog/src/adapter.ts` | #368: the `SourceAdapter` interface (decision 0034, `docs/flows/catalog.md`): `listJobs` (a page, `next`, `complete`, the validator or `unchanged`), `readJob`, `host` (the lane), the catalog's `boardKey`; `hostChecked` (an adapter calls only its own hosts); `listValidator` |
+| `catalog/src/adapters.ts`, `catalog/src/registry.ts` | #368: the five feed adapters (Greenhouse, Lever, Ashby, Workable, Workday: hosts, lane, terms, what each supports; Workday's catalog key adds the tenant on the shared host) and the registry (`ADAPTERS`, `adapterFor`, `adapterById`, `adapterForUrl`) |
+| `catalog/src/boards.ts`, `catalog/src/feeds.ts` | job-board detection and requests (`boardKey()`: today's per-person `companyKey`); readers for Greenhouse, Lever, Ashby, Workday, and Workable (#64: its jobs widget feed, then each posting from the endpoint its careers page uses). Moved from the worker in #368 |
+| `catalog/src/job.ts`, `catalog/src/text.ts` | the normalized job, dedupe key, hashes; HTML to text, limits. Moved from the worker in #368 |
+| `catalog/src/index.ts` | the package's exports. Plain TypeScript, no AWS SDK, no network code: the caller passes its fetch |
 | `db/src/transact.ts` | `transactWrite`: retries conflicts with jitter, then `ConcurrentUpdateError` |
 | `db/src/crawl-repository.ts` | sources, crawls, daily and active limits (#50: and the day's lists), finish (#50: a company crawl tells its list run), `claimSource`; `listCrawls` leaves company crawls out |
 | `db/src/list-run-repository.ts` | #50: a list run's writes on its `crawls` item: `choose`, `queueCompany` (one transaction with the company crawl and its board's source), `skipCompany` |
@@ -240,11 +245,6 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `llm/src/letter-checks.ts` | Re-exports `shared/src/letter-checks.ts` (#273 moved the checks there), so the package's imports keep working |
 | `llm/src/resume-checks.ts` | Re-exports `shared/src/resume-checks.ts` (#273 moved the checks there), so the package's imports keep working |
 | `pipeline-model/src/` | #169: what the release pipeline shows, shared by the pinned issue and the live site so they never disagree: `model.ts` (GitHub's run, job and step types, the workflows' job and step names, states, the issue table's `rows`), `execution.ts` (`execution`: one commit as stages and actions, Source → Build → Dev → Soak → Approval → Prod, with times, links, countdown ends and "queued"), `live.ts` (`liveRelease`: what runs on dev and prod now, from the `released-<stage>` artifacts). Pure |
-| `catalog/src/adapter.ts` | #368: the `SourceAdapter` interface (decision 0034, `docs/flows/catalog.md`): `listJobs` (a page, `next`, `complete`, the validator or `unchanged`), `readJob`, `host` (the lane), the catalog's `boardKey`; `hostChecked` (an adapter calls only its own hosts); `listValidator` |
-| `catalog/src/adapters.ts`, `catalog/src/registry.ts` | #368: the five feed adapters (Greenhouse, Lever, Ashby, Workable, Workday: hosts, lane, terms, what each supports; Workday's catalog key adds the tenant on the shared host) and the registry (`ADAPTERS`, `adapterFor`, `adapterById`, `adapterForUrl`) |
-| `catalog/src/boards.ts`, `catalog/src/feeds.ts` | job-board detection and requests (`boardKey()`: today's per-person `companyKey`); readers for Greenhouse, Lever, Ashby, Workday, and Workable (#64: its jobs widget feed, then each posting from the endpoint its careers page uses). Moved from the worker in #368 |
-| `catalog/src/job.ts`, `catalog/src/text.ts` | the normalized job, dedupe key, hashes; HTML to text, limits. Moved from the worker in #368 |
-| `catalog/src/index.ts` | the package's exports. Plain TypeScript, no AWS SDK, no network code: the caller passes its fetch |
 | `llm/src/fingerprint.ts` | hash of a task's prompt, schema, and limits; must match `eval/versions.json` for its version |
 | `llm/eval/` | eval harness (`harness.ts`), runner (`run.ts`, `pnpm --filter @jobdeputy/llm eval`, `--model` to compare another Bedrock model), cases (`tailoring.ts`: #51's people and companies for `job-keywords`, `tailor-resume`, `cover-letter` (one letter per job), and #160's `answer-drafts` (four questions per job); `keywords.ts`: #170's job-keywords-only case, with the non-keywords (`noise`) a model must not keep; `structure.ts`: the same people laid out as PDF text, a planted note, and a 12-job résumé), saved baselines |
 
