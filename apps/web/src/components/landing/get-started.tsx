@@ -65,7 +65,7 @@ const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: []
 const STORE = 'jobdeputy.getStarted';
 const STEPS = 5;
 /** The deputy's pose beside each question. */
-const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'magic', 'setup'];
+const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'magic', 'magic'];
 
 /** The answers this tab gave before signing up, if any. */
 export function storedAnswers(): GetStartedAnswers | undefined {
@@ -297,7 +297,9 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                   </Group>
                 </Question>
               )}
-              {step === 6 && <AccountStep answers={answers} titleRef={title} />}
+              {step === 6 && (
+                <AccountStep answers={answers} titleRef={title} onEdit={() => setStep(STEPS)} />
+              )}
               {step === 5 && (
                 <Question titleRef={title} title={text.place.title} line={text.place.line}>
                   <Group label={text.place.countryLabel}>
@@ -337,22 +339,24 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
               )}
             </div>
 
-            <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-3 border-t border-line-soft bg-paper/90 px-5 py-4 backdrop-blur [@media(max-height:780px)]:py-3 sm:static sm:rounded-b-[28px] sm:bg-transparent sm:px-9 sm:py-6 [@media(max-height:780px)]:sm:py-4 sm:backdrop-blur-none">
-              {step > 1 && (
-                <Button variant="outline" onClick={() => setStep(step - 1)}>
-                  {text.back}
-                </Button>
-              )}
-              <span className="flex-1" />
-              {asking && (
-                <>
-                  <Button variant="outline" onClick={forward}>
-                    {text.skip}
+            {asking && (
+              <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-3 border-t border-line-soft bg-paper/90 px-5 py-4 backdrop-blur [@media(max-height:780px)]:py-3 sm:static sm:rounded-b-[28px] sm:bg-transparent sm:px-9 sm:py-6 [@media(max-height:780px)]:sm:py-4 sm:backdrop-blur-none">
+                {step > 1 && (
+                  <Button variant="outline" onClick={() => setStep(step - 1)}>
+                    {text.back}
                   </Button>
-                  <Button onClick={forward}>{step === STEPS ? text.finish : text.next}</Button>
-                </>
-              )}
-            </div>
+                )}
+                <span className="flex-1" />
+                {asking && (
+                  <>
+                    <Button variant="outline" onClick={forward}>
+                      {text.skip}
+                    </Button>
+                    <Button onClick={forward}>{step === STEPS ? text.finish : text.next}</Button>
+                  </>
+                )}
+              </div>
+            )}
           </div>
 
           {/* Beside the question from laptops up: the deputy, saying why it asks. */}
@@ -556,9 +560,11 @@ function summary(answers: GetStartedAnswers): string[] {
 function AccountStep({
   answers,
   titleRef,
+  onEdit,
 }: {
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
+  onEdit: () => void;
 }) {
   const text = copy.getStarted.account;
   const auth = useAuth();
@@ -591,37 +597,49 @@ function AccountStep({
 
   return (
     <>
-      <div className="grid gap-2">
+      <div className="grid gap-3 text-center">
+        <span
+          aria-hidden="true"
+          className="mx-auto grid size-14 place-items-center [@media(max-height:700px)]:hidden rounded-full bg-green-soft text-green-ink motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_both]"
+        >
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-7">
+            <path
+              d="M5 12.5l4.5 4.5L19 7.5"
+              className="stroke-current"
+              strokeWidth="2.5"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        </span>
         <h1
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink outline-none"
+          className="font-display text-[clamp(2rem,6vw,2.75rem)] leading-[1.05] tracking-[-0.04em] text-balance text-ink outline-none"
         >
           {text.title}
         </h1>
-        <p className="text-base text-muted-foreground [@media(max-height:700px)]:hidden">
-          {text.line}
+        <p className="mx-auto max-w-[26rem] text-base text-balance text-muted-foreground">
+          {chips.length > 0 ? text.line : text.lineEmpty}
         </p>
       </div>
 
-      <div className="grid gap-3 rounded-2xl border border-line-soft bg-paper-deep/60 p-4 [@media(max-height:780px)]:gap-2 [@media(max-height:780px)]:p-3">
-        <p className="text-sm font-semibold text-ink">{text.lookingFor}</p>
-        {chips.length > 0 ? (
-          <ul className="flex flex-wrap gap-1.5">
-            {chips.map((chip) => (
-              <li
-                key={chip}
-                className="rounded-full border border-green-ink/30 bg-green-soft px-2.5 py-0.5 text-[0.8125rem] font-semibold text-ink"
-              >
-                {chip}
-              </li>
-            ))}
-          </ul>
-        ) : (
-          <p className="text-sm text-muted-foreground">{text.nothing}</p>
-        )}
-      </div>
+      {chips.length > 0 && (
+        <div className="grid gap-2 rounded-2xl bg-paper-deep/70 px-4 py-3 text-center">
+          <p className="text-[0.9375rem] leading-relaxed font-semibold text-ink">
+            {chips.join(' · ')}
+          </p>
+          <button
+            type="button"
+            onClick={onEdit}
+            className="justify-self-center text-sm font-semibold text-muted-foreground underline underline-offset-4 hover:text-ink"
+          >
+            {text.edit}
+          </button>
+        </div>
+      )}
 
       <div className="grid gap-3">
         <p role="status" className="sr-only">
@@ -629,7 +647,10 @@ function AccountStep({
         </p>
         <p
           role="alert"
-          className={cn('m-0 text-sm font-[650] text-danger-ink', !refusal && 'sr-only')}
+          className={cn(
+            'm-0 text-center text-sm font-[650] text-danger-ink',
+            !refusal && 'sr-only',
+          )}
         >
           {refusal}
         </p>
@@ -638,25 +659,39 @@ function AccountStep({
           pending={pending}
           pendingLabel={copy.auth.signUp.pending}
           onClick={() => leave('sign-up')}
-          aria-describedby="get-started-account-note"
         >
           {text.submit}
         </Button>
-        <p
-          id="get-started-account-note"
-          className="text-xs leading-normal text-muted-foreground [@media(max-height:700px)]:hidden"
-        >
-          {copy.auth.signUp.note}
-        </p>
+        <ul className="flex flex-wrap justify-center gap-x-4 gap-y-1 text-[0.8125rem] font-semibold text-muted-foreground">
+          {text.promises.map((promise) => (
+            <li key={promise} className="flex items-center gap-1.5">
+              <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5 text-green-ink">
+                <path
+                  d="M3.5 8.5l3 3 6-7"
+                  className="stroke-current"
+                  strokeWidth="2"
+                  fill="none"
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                />
+              </svg>
+              {promise}
+            </li>
+          ))}
+        </ul>
+      </div>
+
+      <p className="border-t border-line-soft pt-4 text-center text-sm text-muted-foreground">
+        {text.haveAccount}{' '}
         <button
           type="button"
           disabled={pending}
           onClick={() => leave('sign-in')}
-          className="justify-self-start text-sm font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
+          className="font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
         >
-          {copy.auth.signUp.switch}
+          {text.signIn}
         </button>
-      </div>
+      </p>
     </>
   );
 }

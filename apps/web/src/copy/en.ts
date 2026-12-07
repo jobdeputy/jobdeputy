@@ -592,7 +592,7 @@ export const en = {
       'I’ll skip roles that are too junior or too senior.',
       'Remote, office, or a bit of both? I’ll stick to it.',
       'Last one. Then I get to work.',
-      'All set. Make your account and I’ll start tonight.',
+      'Let’s go! I’ll start the moment you’re in.',
     ],
     status: {
       title: 'Where are you in your search?',
@@ -649,11 +649,14 @@ export const en = {
     /** The page after the fifth question: what the deputy will look for, and the way to sign up. */
     account: {
       done: 'All 5 done',
-      title: 'Your deputy is ready. Create your account.',
-      line: 'Your answers are saved to your profile as soon as your account exists. You can change them any time.',
-      lookingFor: 'What your deputy will look for',
-      nothing: 'Nothing yet. You can set this up after signing up.',
-      submit: 'Continue to create account',
+      title: 'You’re all set.',
+      line: 'One last step: create your free account, and your deputy starts looking for:',
+      lineEmpty: 'One last step: create your free account, and your deputy can start looking.',
+      edit: 'Change answers',
+      submit: 'Create my free account',
+      promises: ['Free to start', 'You click Submit, always', 'Delete any time'],
+      haveAccount: 'Already have an account?',
+      signIn: 'Sign in',
     },
     place: {
       title: 'Where, and for what pay?',
