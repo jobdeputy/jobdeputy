@@ -195,6 +195,16 @@ function useCount(on: boolean, from: number, to: number, delay: number, span: nu
 function Defs() {
   return (
     <defs>
+      {/* The morning sun: a hot white core through orange to the glow's soft edge. */}
+      <radialGradient id="film-sun-core" cx="0.42" cy="0.4" r="0.6">
+        <stop offset="0" stopColor="var(--color-white)" />
+        <stop offset="0.35" stopColor="var(--color-orange-soft)" />
+        <stop offset="1" stopColor="var(--color-orange)" />
+      </radialGradient>
+      <radialGradient id="film-sun-glow">
+        <stop offset="0.4" stopColor="var(--color-orange)" stopOpacity="0.45" />
+        <stop offset="1" stopColor="var(--color-orange-soft)" stopOpacity="0" />
+      </radialGradient>
       <filter id="film-blur" x="-60%" y="-60%" width="220%" height="220%">
         <feGaussianBlur stdDeviation="26" />
       </filter>
@@ -741,14 +751,33 @@ function MatchCard({ index }: { index: number }) {
   );
 }
 
+/** The sun's rays, every 30°, long and short in turn. */
+const SUN_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
+
 /** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
 function Morning() {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
       <g className="sun">
-        <circle cx="560" cy="300" r="46" className="fill-orange-soft" />
-        <circle cx="560" cy="300" r="30" className="fill-orange" opacity="0.85" />
+        {/* A warm glow, slow-turning rays, and a glowing core. */}
+        <circle cx="560" cy="280" r="78" fill="url(#film-sun-glow)" className="sun-glow" />
+        <g className="sun-rays">
+          {SUN_RAYS.map((angle, index) => (
+            <line
+              key={angle}
+              x1="560"
+              y1={index % 2 ? 232 : 228}
+              x2="560"
+              y2={index % 2 ? 218 : 206}
+              transform={`rotate(${angle} 560 280)`}
+              className="stroke-orange"
+              strokeWidth="5"
+              strokeLinecap="round"
+            />
+          ))}
+        </g>
+        <circle cx="560" cy="280" r="34" fill="url(#film-sun-core)" />
       </g>
       <g className="ready">
         {DROPS.map((dot, index) => (
