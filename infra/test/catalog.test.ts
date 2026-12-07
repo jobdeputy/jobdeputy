@@ -165,6 +165,29 @@ describe('the catalog tables (#369)', () => {
         id.startsWith('CatalogVisitsPlanner'),
       ),
     ).toBe(true);
+    // The route's Pipe check takes its own message off the visit queue: on personal and PR
+    // stacks only (the shared queue is the worker's), and it can never send.
+    const routeSqs = (template: Template) => {
+      const actions = Object.entries(template.findResources('AWS::IAM::Policy'))
+        .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+        .flatMap(
+          ([, p]) => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[],
+        )
+        .flatMap((st) => [st.Action].flat())
+        .filter((action) => action.startsWith('sqs:'));
+      const [fn] = Object.entries(template.findResources('AWS::Lambda::Function')).filter(([id]) =>
+        id.startsWith('CatalogVisitsTestPlanApiFn'),
+      );
+      return {
+        actions: actions.sort(),
+        queue: 'CATALOG_VISIT_QUEUE_URL' in (fn?.[1].Properties.Environment.Variables ?? {}),
+      };
+    };
+    expect(routeSqs(pr)).toEqual({
+      actions: ['sqs:DeleteMessage', 'sqs:ReceiveMessage'],
+      queue: true,
+    });
+    expect(routeSqs(t)).toEqual({ actions: [], queue: false });
   });
 
   it('send each queued board to a FIFO queue, one message group per lane, IDs only (#371)', () => {

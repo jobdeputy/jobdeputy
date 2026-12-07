@@ -223,6 +223,13 @@ export class CatalogVisits extends Construct {
           },
         }),
       );
+      // Personal and PR stacks only (no schedule, no real boards): the route's `pipe` case takes
+      // its own board's message back off the visit queue, which proves the Pipe on a deployed
+      // stack before any worker reads it. Never on a shared stack, whose queue is the worker's.
+      if (!props.alarmTopic) {
+        this.testRoute.fn.addEnvironment('CATALOG_VISIT_QUEUE_URL', this.queue.queueUrl);
+        this.queue.grant(this.testRoute.fn, 'sqs:ReceiveMessage', 'sqs:DeleteMessage');
+      }
     }
   }
 }

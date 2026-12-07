@@ -150,7 +150,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `test-site.ts` | dev-only pages the integration tests crawl (#50: `list-simplify`, a list linking to them; #168: `list-load` and its 20 `load-<n>` careers pages, the load test's accounts) |
 | `ping-jobs.ts` | dev-only T04 async test |
 | `test-reset.ts` | dev-only `POST /test/reset`: wipes a fixed integration-test account's own data (#232); never built in prod |
-| `test-catalog-plan.ts` | #371, dev-only `POST /test/catalog-plan`: runs two planner passes over a board of its own with the catalog on, off or paused, and removes it; test-users group only; never built in prod |
+| `test-catalog-plan.ts` | #371, dev-only `POST /test/catalog-plan`: runs two planner passes over a board of its own with the catalog on, off or paused, and removes it; its `pipe` case (personal and PR stacks) sends the board through the visit Pipe and takes its message back off the queue; test-users group only; never built in prod |
 
 ## apps/worker/src: queue and scheduled workers
 

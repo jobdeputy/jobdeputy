@@ -1,7 +1,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import type { FixedAccount } from './fixed-accounts.js';
 import { account } from './fixed-setup.js';
-import { callApi, stackOutputs } from './stack.js';
+import { callApi, stackName, stackOutputs } from './stack.js';
 
 /**
  * #371, deployed: the planner's code and its conditional write against the stack's real
@@ -47,6 +47,30 @@ describe('the catalog planner (deployed, #371)', () => {
     expect(result.passes).toEqual([{ ...NONE, close: 1 }, NONE]);
     expect(result.visit).toEqual({ state: 'queued', seq: 1, reason: 'close' });
   });
+
+  // The shared dev stack's queue is the visit worker's: there the route refuses this case (409,
+  // unit-tested), and the PR's own stack is the proof.
+  it.skipIf(stackName() === 'jobdeputy-dev-iad')(
+    'sends a queued board through the Pipe to the visit queue, in its lane',
+    async () => {
+      const res = await callApi(api, 'POST', 'test/catalog-plan', caller.accessToken, {
+        case: 'pipe',
+      });
+      expect(res.status).toBe(200);
+      const { boardKey, visitId, visit, message } = res.body as {
+        boardKey: string;
+        visitId: string;
+        visit: { state: string; seq: number };
+        message: { body: string; group: string } | null;
+      };
+      expect(visit).toMatchObject({ state: 'queued', seq: 1 });
+      expect(message, 'the Pipe delivered nothing within the wait').not.toBeNull();
+      // What the visit worker (#372) will receive: `seq` a number, the group the board's lane.
+      expect(JSON.parse(message?.body ?? '{}')).toEqual({ boardKey, visitId, seq: 1 });
+      expect(message?.group).toBe(`${boardKey.slice('greenhouse:jd-test-'.length)}.example.test`);
+    },
+    60_000,
+  );
 
   // The route's own group check (403 outside the test-users group) is unit-tested.
   it('needs a signed-in caller', async () => {

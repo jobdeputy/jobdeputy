@@ -51,3 +51,21 @@ export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   maxBoards: 0,
   launched: Object.freeze({ fields: Object.freeze([]), countries: Object.freeze([]) }),
 }) as unknown as CatalogSwitches;
+
+/**
+ * #371: a catalog lane is a lowercase host, and the visit queue's message group, which SQS limits
+ * to 128 characters. One rule for the write that adds a board and for the planner.
+ */
+export const isCatalogLane = (lane: unknown): lane is string =>
+  typeof lane === 'string' && /^[a-z0-9.-]{1,128}$/.test(lane);
+
+/** #371: every status a board may have; a row with another is reported, never planned. */
+export const CATALOG_BOARD_STATUSES = [
+  'new',
+  'ok',
+  'failing',
+  'blocked',
+  'opted_out',
+  'paused',
+  'removed',
+] as const;

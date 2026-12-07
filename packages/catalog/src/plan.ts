@@ -1,4 +1,9 @@
-import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
+import {
+  CATALOG_BOARD_STATUSES,
+  type CatalogSwitches,
+  type CostMode,
+  isCatalogLane,
+} from '@jobdeputy/shared';
 import { visitBlockedBy } from './visit-gate.js';
 
 /**
@@ -64,8 +69,9 @@ const DETAILS = new Set(['new', 'ok']);
 const VISIT_STATES = new Set(['idle', 'queued', 'running']);
 
 /** A lane is a lowercase host of at most 128 characters: SQS's limit for a message group. */
-export const isLane = (lane: unknown): boolean =>
-  typeof lane === 'string' && /^[a-z0-9.-]{1,128}$/.test(lane);
+export const isLane: (lane: unknown) => boolean = isCatalogLane;
+
+const STATUSES: ReadonlySet<string> = new Set(CATALOG_BOARD_STATUSES);
 
 const before = (iso: string | undefined, at: number) => {
   const t = iso === undefined ? Number.NaN : Date.parse(iso);
@@ -99,6 +105,11 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
     if (!lost) return undefined;
   }
   const release = lost ? ({ reason: 'release', lost } as const) : undefined;
+  // A status no board may have (missing, misspelt) is reported: it would otherwise look like a
+  // board that is simply not visited.
+  if (!STATUSES.has(board.status)) {
+    throw new RangeError(`Not a status: ${String(board.status).slice(0, 40)}`);
+  }
   // A board that may not be visited at all is never queued, whatever else its row holds: only
   // its lost visit is released.
   const closing = board.status === 'opted_out' && (board.counts?.open ?? 0) > 0;
@@ -186,16 +197,17 @@ const WEEKEND = new Set(['Sat', 'Sun']);
 
 /**
  * The first wave at or after `from` (0018): about 3 PM and 2 AM on weekdays, 2 AM at weekends,
- * local time in the board's country. Waves fall on a quarter hour in every zone we use. A wave
+ * local time in the board's country (`night`: the 2 AM waves only). Waves fall on a quarter hour in every zone we use. A wave
  * that a clock change skips (2 AM on the spring-forward night) is skipped.
  */
-export function nextWave(from: Date, country?: string): Date {
+export function nextWave(from: Date, country?: string, only?: 'night'): Date {
   const zone = visitTimeZone(country);
   let t = Math.ceil(from.getTime() / SLOT_MS) * SLOT_MS;
   // Eight days always hold a wave.
   for (const end = t + 8 * DAY_MS; t <= end; t += SLOT_MS) {
     const { weekday, hour, minute } = localTime(new Date(t), zone);
-    if (minute === 0 && (hour === 2 || (hour === 15 && !WEEKEND.has(weekday)))) {
+    const afternoon = only === undefined && hour === 15 && !WEEKEND.has(weekday);
+    if (minute === 0 && (hour === 2 || afternoon)) {
       return new Date(t);
     }
   }
@@ -227,10 +239,12 @@ export function boardTier(
 }
 
 /**
- * When a board is next due after a visit that ended at `after`: the next wave (`hot`), the same
- * wave a day later (`daily`), a week later (`quiet`, `failing`), or a month later (`monthly`: a
- * blocked board whose jobs have closed). The margins let a visit end hours after its wave and
- * still keep its slot.
+ * When a board is next due after a visit that ended at `after`: the next wave (`hot`), the next
+ * 2 AM wave (`daily`), the same wave a week later (`quiet`, `failing`), or a month later
+ * (`monthly`: a blocked board whose jobs have closed). A `daily` board keeps to the 2 AM wave,
+ * the one every day has: timed from its last visit it would leave the 3 PM wave at the first
+ * weekend and skip that Saturday. The margins let a visit end hours after its wave and still
+ * keep its slot.
  */
 export function nextVisitAt(
   tier: BoardTier,
@@ -245,7 +259,8 @@ export function nextVisitAt(
       // Strictly after: a visit that ended exactly on a wave is not due again at once.
       return nextWave(new Date(t + 1), country);
     case 'daily':
-      return nextWave(new Date(t + 20 * HOUR_MS), country);
+      // At least 4 hours on, so a visit that ended late in the night is not due again at once.
+      return nextWave(new Date(t + 4 * HOUR_MS), country, 'night');
     default:
       return nextWave(new Date(t + 7 * DAY_MS - 4 * HOUR_MS), country);
   }
@@ -372,10 +387,8 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
         }
       } catch (error) {
         result.failed++;
-        log('error', 'Could not queue a visit', {
-          boardKey: board.boardKey,
-          error: errorText(error),
-        });
+        const what = planned.reason === 'release' ? 'release a lost visit' : 'queue a visit';
+        log('error', `Could not ${what}`, { boardKey: board.boardKey, error: errorText(error) });
       }
     }
   };
@@ -383,7 +396,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   if (result.failed > 0) {
     // The counts first: the run's summary is kept even though it fails.
     log('error', 'Planned catalog visits, with failures', { ...result });
-    throw new Error(`Could not queue ${result.failed} of ${due.length} visits`);
+    throw new Error(`Could not write ${result.failed} of ${due.length} visits`);
   }
   return result;
 }

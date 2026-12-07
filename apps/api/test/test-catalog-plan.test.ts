@@ -25,7 +25,11 @@ function deps(stage = 'dev') {
     stage,
     boards: {
       putTestBoard: vi.fn(
-        async (boardKey: string, over: Pick<CatalogBoard, 'status' | 'counts'>) => {
+        async (
+          boardKey: string,
+          over: Pick<CatalogBoard, 'status' | 'counts'>,
+          _options?: { piped?: boolean },
+        ) => {
           boards.set(boardKey, {
             boardKey,
             adapter: 'greenhouse',
@@ -115,7 +119,7 @@ describe('POST /test/catalog-plan (#371)', () => {
     const { d, boards } = deps();
     d.boards.requestVisit.mockRejectedValue(new Error('throttled'));
     await expect(route(event(TEST, { case: 'on' }), d)).rejects.toThrow(
-      'Could not queue 1 of 1 visits',
+      'Could not write 1 of 1 visits',
     );
     expect(boards.size).toBe(0);
   });
@@ -147,5 +151,40 @@ describe('POST /test/catalog-plan, the caller and the body (#371 review)', () =>
       isBase64Encoded: true,
     } as unknown as Parameters<typeof route>[0];
     expect((await route(encoded, d)).statusCode).toBe(200);
+  });
+});
+
+describe('POST /test/catalog-plan, the pipe case (#371 review)', () => {
+  it('makes a board the Pipe passes and returns the message it took off the queue', async () => {
+    const { d, boards } = deps();
+    const takeMessage = vi.fn(async (boardKey: string) => ({
+      body: JSON.stringify({ boardKey, visitId: 'v', seq: 1 }),
+      group: 'x.example.test',
+    }));
+    const res = await route(event(TEST, { case: 'pipe' }), { ...d, takeMessage });
+    expect(res.statusCode).toBe(200);
+    const key = d.boards.putTestBoard.mock.calls[0]?.[0];
+    expect(d.boards.putTestBoard.mock.calls[0]?.[2]).toEqual({ piped: true });
+    expect(takeMessage).toHaveBeenCalledWith(key);
+    expect(JSON.parse(String(res.body))).toMatchObject({
+      passes: [{ schedule: 1 }, { schedule: 0 }],
+      visit: { state: 'queued', seq: 1 },
+      boardKey: key,
+      message: { group: 'x.example.test' },
+    });
+    expect(boards.size).toBe(0);
+  });
+
+  it('refuses where the queue is not the test’s own, before writing anything', async () => {
+    const { d } = deps();
+    const res = await route(event(TEST, { case: 'pipe' }), d);
+    expect(res.statusCode).toBe(409);
+    expect(d.boards.putTestBoard).not.toHaveBeenCalled();
+  });
+
+  it('never marks the other cases’ boards for the Pipe', async () => {
+    const { d } = deps();
+    await route(event(TEST, { case: 'on' }), d);
+    expect(d.boards.putTestBoard.mock.calls[0]?.[2]).toEqual({ piped: false });
   });
 });

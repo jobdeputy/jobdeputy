@@ -156,7 +156,8 @@ describe('visit times (#371, 0018 in local time)', () => {
     // A visit of the Tuesday 3 PM wave that ended at 6:40 PM New York time.
     const ended = new Date('2026-12-08T23:40:00Z');
     expect(iso(nextVisitAt('hot', ended, 'US'))).toBe('2026-12-09T07:00:00.000Z');
-    expect(iso(nextVisitAt('daily', ended, 'US'))).toBe('2026-12-09T20:00:00.000Z');
+    // Daily: the next 2 AM wave (Wednesday's), not 3 PM again.
+    expect(iso(nextVisitAt('daily', ended, 'US'))).toBe('2026-12-09T07:00:00.000Z');
     expect(iso(nextVisitAt('quiet', ended, 'US'))).toBe('2026-12-15T20:00:00.000Z');
     expect(iso(nextVisitAt('failing', ended, 'US'))).toBe('2026-12-15T20:00:00.000Z');
     expect(iso(nextVisitAt('failing', ended, 'US', { monthly: true }))).toBe(
@@ -250,7 +251,7 @@ describe('a planner pass (#371)', () => {
         return {};
       }),
     });
-    await expect(planVisits(d)).rejects.toThrow('Could not queue 1 of 4 visits');
+    await expect(planVisits(d)).rejects.toThrow('Could not write 1 of 4 visits');
     expect(d.requestVisit).toHaveBeenCalledTimes(4);
   });
 });
@@ -431,6 +432,69 @@ describe('review round 10 (#371)', () => {
     expect(plannedVisit(board({ ...noCounts, visit: lost }), ctx())).toEqual({
       reason: 'release',
       lost: true,
+    });
+  });
+});
+
+describe('review round 11 (#371)', () => {
+  const iso = (d: Date) => d.toISOString();
+
+  it('keeps a daily board on the 2 AM wave every day, weekends included', () => {
+    // From a Friday 3 PM visit (New York): Saturday, Sunday, Monday and Tuesday at 2 AM.
+    let at = new Date('2026-12-11T20:10:00Z');
+    const visits: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      at = nextVisitAt('daily', at, 'US');
+      visits.push(iso(at));
+      // The visit ends twenty minutes into its wave.
+      at = new Date(at.getTime() + 20 * 60_000);
+    }
+    expect(visits).toEqual([
+      '2026-12-12T07:00:00.000Z',
+      '2026-12-13T07:00:00.000Z',
+      '2026-12-14T07:00:00.000Z',
+      '2026-12-15T07:00:00.000Z',
+    ]);
+    // A visit that ended late in the night waits for the next night.
+    expect(iso(nextVisitAt('daily', new Date('2026-12-12T05:30:00Z'), 'US'))).toBe(
+      '2026-12-13T07:00:00.000Z',
+    );
+    // India's 2 AM is 20:30 UTC.
+    expect(iso(nextVisitAt('daily', new Date('2026-12-11T10:00:00Z'), 'IN'))).toBe(
+      '2026-12-11T20:30:00.000Z',
+    );
+  });
+
+  it('reports a row whose status no board may have', () => {
+    for (const status of ['OK', '', undefined]) {
+      expect(() => plannedVisit(board({ status: status as string }), ctx())).toThrow(RangeError);
+    }
+  });
+
+  it('names a release that could not be written', async () => {
+    const lost = { state: 'queued' as const, seq: 1, queuedAt: ago(LOST_VISIT_MS + 1) };
+    const log = vi.fn();
+    await expect(
+      planVisits(
+        {
+          switches: async () => ON,
+          costMode: async () => 'normal',
+          scan: async () => ({
+            boards: [{ ...board({ status: 'removed', visit: lost }), boardKey: 'greenhouse:gone' }],
+            tripped: new Set(),
+          }),
+          requestVisit: vi.fn(async () => ({})),
+          releaseVisit: vi.fn(async () => {
+            throw new Error('throttled');
+          }),
+          now: () => NOW,
+        },
+        log,
+      ),
+    ).rejects.toThrow('Could not write 1 of 1 visits');
+    expect(log).toHaveBeenCalledWith('error', 'Could not release a lost visit', {
+      boardKey: 'greenhouse:gone',
+      error: expect.stringContaining('throttled'),
     });
   });
 });

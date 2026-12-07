@@ -7,7 +7,7 @@ import {
   ScanCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { type CATALOG_BOARD_STATUSES, isCatalogLane, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
 
@@ -18,7 +18,7 @@ import { transactWrite } from './transact.js';
  * (#371, #372).
  */
 
-export type BoardStatus = 'new' | 'ok' | 'failing' | 'blocked' | 'opted_out' | 'paused' | 'removed';
+export type BoardStatus = (typeof CATALOG_BOARD_STATUSES)[number];
 export type BoardTier = 'hot' | 'daily' | 'quiet' | 'failing';
 export type VisitState = 'idle' | 'queued' | 'running';
 export type VisitReason = 'schedule' | 'user' | 'details' | 'reclassify' | 'close';
@@ -143,11 +143,6 @@ export const BOARD_COUNT_KEY = 'META#boards';
 // #371: never `"` or `\`, which the Pipe would copy unescaped into the visit message's JSON.
 const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]{1,500}$/u;
 const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
-/**
- * #371: a lane is a host, and the visit queue's message group: SQS takes at most 128 characters.
- * Hosts are lowercase, as the adapters make them.
- */
-const LANE = /^[a-z0-9.-]{1,128}$/;
 
 /**
  * The visit is still the one the planner saw: the same `seq` and state and, for a waiting one,
@@ -191,7 +186,8 @@ export class CatalogBoardRepository {
     if (!isBoardKey(input.boardKey) || input.boardKey.startsWith(TEST_BOARD_PREFIX)) {
       throw new RangeError(`Not a board key: ${input.boardKey}`);
     }
-    if (!LANE.test(input.lane)) throw new RangeError(`Not a lane: ${input.lane}`);
+    // A host, and the visit queue's message group (`isCatalogLane`, shared with the planner).
+    if (!isCatalogLane(input.lane)) throw new RangeError(`Not a lane: ${input.lane}`);
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
     const now = this.now().toISOString();
@@ -424,6 +420,8 @@ export class CatalogBoardRepository {
   async putTestBoard(
     boardKey: string,
     over: Pick<CatalogBoard, 'status' | 'counts'>,
+    /** `piped`: one the visit Pipe passes (as a seeded board), to test the Pipe itself. */
+    options: { piped?: boolean } = {},
   ): Promise<void> {
     if (!boardKey.startsWith(TEST_BOARD_PREFIX) || !isBoardKey(boardKey)) {
       throw new RangeError(`Not a test board: ${boardKey}`);
@@ -432,7 +430,7 @@ export class CatalogBoardRepository {
     const board: CatalogBoard & { ttl: number } = {
       boardKey,
       adapter: 'greenhouse',
-      ref: { family: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
+      ref: { ats: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
       // A lane of its own, so its visits never wait behind real ones.
       lane: `${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
       status: over.status,
@@ -441,8 +439,8 @@ export class CatalogBoardRepository {
       nextVisitAt: now,
       failures: 0,
       counts: over.counts,
-      // Never passed by the visit Pipe (its filter lists the real ones).
-      discoveredBy: 'test',
+      // `test` is never passed by the visit Pipe (its filter lists the real ones).
+      discoveredBy: options.piped ? 'seed' : 'test',
       discoveredAt: now,
       // Removed by the route; should that fail (a timeout), DynamoDB removes it some time after
       // this hour (within about two days).

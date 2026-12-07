@@ -320,3 +320,19 @@ describe('the dev test route’s boards (#371 review)', () => {
     await expect(repo.deleteTestBoard('greenhouse:acme')).rejects.toThrow(RangeError);
   });
 });
+
+describe('a test board for the Pipe check (#371 review)', () => {
+  it('is one the Pipe passes, with a ref the adapter can read', async () => {
+    const { send, client: c } = client();
+    await new CatalogBoardRepository(c, 'boards').putTestBoard(
+      'greenhouse:jd-test-abc',
+      { status: 'ok', counts: { open: 1, detailsWanted: 0 } },
+      { piped: true },
+    );
+    expect(send.mock.calls[0]?.[0].input.Item).toMatchObject({
+      discoveredBy: 'seed',
+      ref: { ats: 'greenhouse', slug: 'jd-test-abc' },
+      ttl: expect.any(Number),
+    });
+  });
+});
