@@ -288,8 +288,17 @@ describe('comparing the list with the stored jobs (#372)', () => {
     // A list without descriptions says nothing about the stored one, and keeps its hash.
     const bare = diffListed([listed('1')], byId(job), SOURCE, NOW);
     expect(bare.writes).toEqual([]);
+    const moved = diffListed(
+      [listed('1', { jobUrl: 'https://boards.greenhouse.io/acme/jobs/1-moved' })],
+      byId(job),
+      SOURCE,
+      NOW,
+    );
+    expect(moved.writes[0]?.job.descriptionHash).toBe(job.descriptionHash);
+    // But a job that changed has no known text until it is fetched again: the old text's hash
+    // must not match it to a closed job or a duplicate.
     const retitled = diffListed([listed('1', { title: 'Engineer' })], byId(job), SOURCE, NOW);
-    expect(retitled.writes[0]?.job.descriptionHash).toBe(job.descriptionHash);
+    expect(retitled.writes[0]?.job).not.toHaveProperty('descriptionHash');
   });
 
   it('wants a description only for a launched job, and again when its text changes', () => {
@@ -392,11 +401,9 @@ describe('comparing the list with the stored jobs (#372)', () => {
       NOW,
       options,
     );
-    expect(changed.writes[0]?.job).toMatchObject({
-      detail: { state: 'wanted' },
-      // Until the new text arrives, the hash is the stored text's.
-      descriptionHash: fetched.descriptionHash,
-    });
+    expect(changed.writes[0]?.job).toMatchObject({ detail: { state: 'wanted' } });
+    // Until the new text arrives, the job has no text's hash.
+    expect(changed.writes[0]?.job).not.toHaveProperty('descriptionHash');
     // Closed and listed again with nothing changed: the text it has is still its text.
     const closed = closedJob(fetched, new Date(NOW.getTime() - DAY), 'not_listed');
     const reopened = diffListed([listed('1')], byId(closed), SOURCE, NOW, options);
@@ -753,6 +760,75 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     const closedC = closedJob(relinked, NOW, 'not_listed');
     expect(linkReposts([a, b, closedC], NOW)).toEqual([]);
     expect(repostedJob(a, [b, closedC], NOW, byId(a, b, closedC))).toBeUndefined();
+  });
+
+  it('never closes a loop with two links made in one pass, and leaves nothing for a second pass', () => {
+    // D was first seen on day 0, A on day 1. A was replaced by E (E→A), D by C (C→D). On day
+    // 30, A and D, both long expired, are listed again and E and C close.
+    const day = (n: number) => new Date(NOW.getTime() - (30 - n) * DAY);
+    const repost = (id: string, of: string, seen: number): CatalogJob => ({
+      ...closedJob(fresh(id, {}, day(seen)), NOW, 'not_listed'),
+      repostOf: of,
+      repostSeenAt: day(seen).toISOString(),
+      firstSeenAt: day(seen - 5).toISOString(),
+    });
+    const board = [
+      fresh('A', {}, NOW),
+      fresh('D', {}, NOW),
+      repost('E', 'job-A', 5),
+      repost('C', 'job-D', 8),
+    ];
+    const written = linkReposts(board, NOW);
+    const after = new Map(board.map((job) => [job.jobId, job]));
+    for (const job of written) after.set(job.jobId, job);
+    // Following `repostOf` from any job ends.
+    for (const start of after.keys()) {
+      const visited = new Set<string>();
+      let at: string | undefined = start;
+      while (at !== undefined) {
+        expect(visited.has(at), `a loop through ${at}`).toBe(false);
+        visited.add(at);
+        at = after.get(at)?.repostOf;
+      }
+    }
+    // One of the two is linked, not both.
+    expect(written).toHaveLength(1);
+    expect(linkReposts([...after.values()], NOW)).toEqual([]);
+  });
+
+  it('links against the links as the pass leaves them, whatever order the jobs come in', () => {
+    // E was B's repost and is closed; B (expired, listed again) was then linked to closed C;
+    // now C (expired) is listed again. B is unlinked (C is open), and C is E's repost: E no
+    // longer leads back to C once B's link is gone.
+    const e: CatalogJob = {
+      ...closedJob(
+        fresh('E', {}, new Date(NOW.getTime() - 21 * DAY)),
+        new Date(NOW.getTime() - 5 * DAY),
+        'not_listed',
+      ),
+      repostOf: 'job-B',
+      repostSeenAt: ago(21 * DAY),
+      firstSeenAt: ago(22 * DAY),
+    };
+    const b: CatalogJob = {
+      ...fresh('B', {}, new Date(NOW.getTime() - 5 * DAY)),
+      repostOf: 'job-C',
+      repostSeenAt: ago(5 * DAY),
+      firstSeenAt: ago(22 * DAY),
+    };
+    const c = fresh('C');
+    for (const board of [
+      [b, c, e],
+      [c, b, e],
+      [e, c, b],
+    ]) {
+      const written = linkReposts(board, NOW);
+      const byJob = new Map(written.map((job) => [job.jobId, job]));
+      expect(byJob.get('job-B')).not.toHaveProperty('repostOf');
+      expect(byJob.get('job-C')).toMatchObject({ repostOf: 'job-E' });
+      const after = board.map((job) => byJob.get(job.jobId) ?? job);
+      expect(linkReposts(after, NOW)).toEqual([]);
+    }
   });
 
   it('links a repost to an original that closed before the board was given its name', () => {
@@ -1565,6 +1641,17 @@ describe('the board after a visit (#372)', () => {
     // The monthly try after that has nothing left to close.
     expect(gone(0).closeAll).toBe('board_blocked');
     expect(gone(0)).not.toHaveProperty('lastChangeAt');
+    // A count that is not known may be some.
+    const { open: _, ...unknown } = board({
+      status: 'blocked',
+      failures: 5,
+      failingSince: ago(35 * DAY),
+      failingFrom: 1,
+      open: 1,
+    });
+    expect(
+      boardResult(unknown, { kind: 'blocked', code: 'blocked_user_agent' }, NOW),
+    ).toMatchObject({ closeAll: 'board_blocked', lastChangeAt: NOW.toISOString() });
   });
 
   it('forgets "not now" as soon as the host answers anything else', () => {
@@ -1618,6 +1705,8 @@ describe('the adapter’s trip and the lane (#372)', () => {
     expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(DEFAULT_GAP_MS - 100);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.POSITIVE_INFINITY, NOW)).toBe(900);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(0);
+    // A back-off longer than any we write is obeyed for a day at most.
+    expect(laneWaitMs({ waitUntil: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(BACKOFF.maxMs);
     // A last request in the future holds the lane for one gap, not for years.
     expect(laneWaitMs({ lastRequestAt: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(1000);
     // A time that cannot be read holds nothing up.

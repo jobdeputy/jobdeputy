@@ -358,6 +358,9 @@ const originalDate = (job: CatalogJob, board: ReadonlyMap<string, CatalogJob>) =
  */
 export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[] {
   const at = now.toISOString();
+  // The board as the pass leaves it so far: every decision is made against the links as they
+  // are by then, so two links made in one pass cannot close a loop, and a second pass over the
+  // result changes nothing.
   const byId = new Map<string, CatalogJob>();
   const closed = new Map<string, CatalogJob[]>();
   for (const job of jobs) {
@@ -367,33 +370,40 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
     if (same) same.push(job);
     else closed.set(roleOf(job.dupKey), [job]);
   }
+  const open = jobs.filter((job) => job.closedAt === undefined);
+  // First every link that goes: an original that is closed, or that the table no longer has
+  // (expired), stays.
+  for (const job of open) {
+    if (job.repostOf === undefined || !isOpenIn(byId, job.repostOf)) continue;
+    const { repostOf: _, repostSeenAt, ...own } = job;
+    byId.set(job.jobId, { ...own, firstSeenAt: repostSeenAt ?? job.firstSeenAt });
+  }
+  // Then every link that is made, each seen by the ones after it.
+  for (const job of open) {
+    const current = byId.get(job.jobId) ?? job;
+    if (current.repostOf !== undefined) continue;
+    const original = repostedJob(current, closed.get(roleOf(current.dupKey)) ?? [], now, byId);
+    if (original === undefined) continue;
+    // The first of a chain; but when that one is open again (the closed match still points at
+    // it), the closed match itself. A link to an open job would be undone at the next read and
+    // made again at the one after.
+    const first = isOpenIn(byId, original.repostOf)
+      ? original.jobId
+      : (original.repostOf ?? original.jobId);
+    byId.set(job.jobId, {
+      ...current,
+      repostOf: first,
+      repostSeenAt: current.firstSeenAt,
+      firstSeenAt: originalDate(original, byId),
+    });
+  }
+  // A job is written once, with its final link and date.
   const rewritten: CatalogJob[] = [];
-  for (const job of jobs) {
-    if (job.closedAt !== undefined) continue;
-    let next = job;
-    if (job.repostOf !== undefined) {
-      // An original that is closed, or that the table no longer has (expired), stays.
-      if (!isOpenIn(byId, job.repostOf)) continue;
-      const { repostOf: _, repostSeenAt, ...own } = job;
-      next = { ...own, firstSeenAt: repostSeenAt ?? job.firstSeenAt };
+  for (const job of open) {
+    const next = byId.get(job.jobId);
+    if (next !== undefined && next !== job) {
+      rewritten.push({ ...next, changedAt: at, rev: job.rev + 1 });
     }
-    // Linked in the same pass that unlinked it, so a job is written once, with its final date.
-    const original = repostedJob(next, closed.get(roleOf(next.dupKey)) ?? [], now, byId);
-    if (original !== undefined) {
-      // The first of a chain; but when that one is open again (the closed match still points
-      // at it), the closed match itself. A link to an open job would be undone at the next
-      // read and made again at the one after.
-      const first = isOpenIn(byId, original.repostOf)
-        ? original.jobId
-        : (original.repostOf ?? original.jobId);
-      next = {
-        ...next,
-        repostOf: first,
-        repostSeenAt: next.firstSeenAt,
-        firstSeenAt: originalDate(original, byId),
-      };
-    }
-    if (next !== job) rewritten.push({ ...next, changedAt: at, rev: job.rev + 1 });
   }
   return rewritten;
 }
@@ -482,8 +492,10 @@ export function diffListed(
       kind: reopened ? 'reopened' : 'changed',
       job: {
         ...next,
-        // A list without descriptions keeps the hash of the one fetched earlier.
-        ...(next.descriptionHash === undefined && old.descriptionHash !== undefined
+        // A list without descriptions keeps the hash of the text fetched earlier, while that
+        // text is still taken to be the job's: a job that changed has no known text until it
+        // is fetched again, and must not be matched (as a repost, as a duplicate) by the old.
+        ...(next.descriptionHash === undefined && old.descriptionHash !== undefined && !newText
           ? { descriptionHash: old.descriptionHash }
           : {}),
         // What the description step read from the text stays while the text does.
@@ -806,7 +818,7 @@ function failed(
     // Closing them is a change to the board (not when it has none left to close).
     const closing: BoardResult = {
       ...base,
-      ...((open ?? 0) > 0 ? { lastChangeAt: at } : {}),
+      ...(open !== 0 ? { lastChangeAt: at } : {}),
     };
     return status === 'failing'
       ? {
@@ -903,7 +915,9 @@ export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date
   const gap = Number.isFinite(gapMs) ? Math.max(0, gapMs) : DEFAULT_GAP_MS;
   // A last request in the future (a clock, a bad write) is no reason to wait longer than a gap.
   const last = Math.min(time(lane?.lastRequestAt), now.getTime());
-  const free = Math.max(time(lane?.waitUntil), last + gap);
+  // Nor is a back-off longer than any we write (a bad write) obeyed past that.
+  const until = Math.min(time(lane?.waitUntil), now.getTime() + BACKOFF.maxMs);
+  const free = Math.max(until, last + gap);
   return Math.max(0, free - now.getTime());
 }
 
