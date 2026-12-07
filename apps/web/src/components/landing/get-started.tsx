@@ -42,6 +42,20 @@ export const LEVELS = [
 export const SETUPS = ['remote', 'hybrid', 'onsite'] as const;
 export const TYPES = ['full_time', 'part_time', 'contract', 'internship'] as const;
 export const COUNTRIES = ['US', 'GB', 'IN'] as const;
+/**
+ * #408: whether they can work in the chosen country, as the profile's work authorization takes
+ * it (`authorized`, `needsSponsorship`).
+ */
+export const RIGHTS = ['citizen', 'resident', 'visa', 'sponsor'] as const;
+export const RIGHT_AUTHORIZATION: Record<
+  (typeof RIGHTS)[number],
+  { authorized: boolean; needsSponsorship: boolean }
+> = {
+  citizen: { authorized: true, needsSponsorship: false },
+  resident: { authorized: true, needsSponsorship: false },
+  visa: { authorized: true, needsSponsorship: true },
+  sponsor: { authorized: false, needsSponsorship: true },
+};
 
 type Country = (typeof COUNTRIES)[number];
 
@@ -60,6 +74,7 @@ export type GetStartedAnswers = {
   types: (typeof TYPES)[number][];
   country?: Country | undefined;
   city?: string | undefined;
+  right?: (typeof RIGHTS)[number] | undefined;
   /** A yearly floor in the country's currency. */
   minPay?: number | undefined;
   /** The final step: job tips by email (optional), and when the terms were agreed. */
@@ -69,9 +84,9 @@ export type GetStartedAnswers = {
 
 const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: [] };
 const STORE = 'jobdeputy.getStarted';
-const STEPS = 5;
+const STEPS = 6;
 /** The deputy's pose beside each question. */
-const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'magic', 'magic'];
+const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'search', 'setup', 'magic'];
 
 /** The answers this tab gave before signing up, if any. */
 export function storedAnswers(): GetStartedAnswers | undefined {
@@ -303,7 +318,32 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                   </Group>
                 </Question>
               )}
-              {step === 6 && <AccountStep answers={answers} titleRef={title} onChange={update} />}
+              {step === STEPS + 1 && (
+                <AccountStep answers={answers} titleRef={title} onChange={update} />
+              )}
+              {step === 6 && (
+                <Question
+                  titleRef={title}
+                  title={
+                    answers.country
+                      ? fill(text.rights.title, {
+                          country: text.rights.countriesIn[answers.country],
+                        })
+                      : text.rights.titleAny
+                  }
+                  line={text.rights.line}
+                  hint={text.pickOne}
+                >
+                  <Options
+                    values={RIGHTS}
+                    labels={text.rights.options[answers.country ?? 'any']}
+                    chosen={answers.right ? [answers.right] : []}
+                    onToggle={(value) =>
+                      update({ right: answers.right === value ? undefined : value })
+                    }
+                  />
+                </Question>
+              )}
               {step === 5 && (
                 <Question titleRef={title} title={text.place.title} line={text.place.line}>
                   <Group label={text.place.countryLabel}>
@@ -315,21 +355,17 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                         update({
                           country: answers.country === value ? undefined : value,
                           minPay: undefined,
+                          city: undefined,
+                          right: undefined,
                         })
                       }
                     />
                   </Group>
-                  <label className="grid gap-2">
-                    <span className="text-sm font-semibold text-ink">{text.place.cityLabel}</span>
-                    <input
-                      type="text"
-                      value={answers.city ?? ''}
-                      maxLength={100}
-                      placeholder={text.place.cityHint}
-                      onChange={(event) => update({ city: event.target.value || undefined })}
-                      className="min-h-11 [@media(max-height:780px)]:min-h-10 rounded-xl border border-line-strong bg-white px-4 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-                    />
-                  </label>
+                  <CityPicker
+                    country={answers.country}
+                    value={answers.city ?? ''}
+                    onChange={(city) => update({ city: city || undefined })}
+                  />
                   {answers.country && (
                     <Group label={text.place.payLabel}>
                       <PayOptions
@@ -953,5 +989,141 @@ function StarIcon({ className }: { className?: string }) {
         strokeLinejoin="round"
       />
     </svg>
+  );
+}
+
+/**
+ * #408: the city, picked from the country's tech hubs or typed. A combobox: typing filters the
+ * list by the start of any word of a name or its other names ("ben" and "bang" both find
+ * Bengaluru); arrows move, Enter picks, Escape closes the list (not the page). Until a country
+ * is chosen it waits, saying why.
+ */
+function CityPicker({
+  country,
+  value,
+  onChange,
+}: {
+  country: Country | undefined;
+  value: string;
+  onChange: (city: string) => void;
+}) {
+  const text = copy.getStarted.place;
+  const [open, setOpen] = useState(false);
+  const [active, setActive] = useState(0);
+  const hubs: readonly { name: string; also?: readonly string[] }[] = country
+    ? text.hubs[country]
+    : [];
+  const query = value.trim().toLowerCase();
+  const matches = hubs.filter(
+    (hub) =>
+      !query ||
+      [hub.name, ...(hub.also ?? [])].some((name) => {
+        const lower = name.toLowerCase();
+        return lower.startsWith(query) || lower.split(/[\s,()-]+/).some((w) => w.startsWith(query));
+      }),
+  );
+  const shown = open && country !== undefined && matches.length > 0;
+  const pick = (name: string) => {
+    onChange(name);
+    setOpen(false);
+  };
+  return (
+    <div className="grid gap-2">
+      <label htmlFor="get-started-city" className="text-sm font-semibold text-ink">
+        {text.cityLabel}
+      </label>
+      <div className="relative">
+        <input
+          id="get-started-city"
+          type="text"
+          role="combobox"
+          autoComplete="off"
+          aria-autocomplete="list"
+          aria-expanded={shown}
+          aria-controls="get-started-city-list"
+          aria-activedescendant={shown ? `get-started-city-${active}` : undefined}
+          disabled={!country}
+          value={value}
+          maxLength={100}
+          placeholder={country ? text.cityHint[country] : text.cityFirst}
+          onFocus={() => setOpen(true)}
+          onBlur={() => setOpen(false)}
+          onChange={(event) => {
+            onChange(event.target.value);
+            setActive(0);
+            setOpen(true);
+          }}
+          onKeyDown={(event) => {
+            if (event.key === 'ArrowDown') {
+              event.preventDefault();
+              setOpen(true);
+              setActive((n) => Math.min(n + 1, matches.length - 1));
+            } else if (event.key === 'ArrowUp') {
+              event.preventDefault();
+              setActive((n) => Math.max(n - 1, 0));
+            } else if (event.key === 'Enter' && shown) {
+              event.preventDefault();
+              const hub = matches[active];
+              if (hub) pick(hub.name);
+            } else if (event.key === 'Escape' && shown) {
+              // Closes the list only: the page's own Escape would close the whole page.
+              event.nativeEvent.stopImmediatePropagation();
+              event.stopPropagation();
+              setOpen(false);
+            }
+          }}
+          className="min-h-11 w-full rounded-xl border border-line-strong bg-white ps-4 pe-10 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed disabled:bg-paper-deep/60 [@media(max-height:780px)]:min-h-10"
+        />
+        <svg
+          aria-hidden="true"
+          viewBox="0 0 16 16"
+          className="pointer-events-none absolute top-1/2 right-4 size-4 -translate-y-1/2 text-muted-foreground"
+        >
+          <path
+            d="M4 6l4 4 4-4"
+            className="fill-none stroke-current"
+            strokeWidth="1.8"
+            strokeLinecap="round"
+            strokeLinejoin="round"
+          />
+        </svg>
+        <div
+          id="get-started-city-list"
+          role="listbox"
+          aria-label={text.cityLabel}
+          hidden={!shown}
+          className="absolute inset-x-0 top-full z-10 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
+        >
+          {matches.map((hub, index) => (
+            <div
+              key={hub.name}
+              tabIndex={-1}
+              id={`get-started-city-${index}`}
+              role="option"
+              aria-selected={index === active}
+              // Before the input's blur closes the list.
+              onMouseDown={(event) => {
+                event.preventDefault();
+                pick(hub.name);
+              }}
+              onMouseEnter={() => setActive(index)}
+              className={cn(
+                'flex cursor-pointer items-baseline justify-between gap-3 rounded-lg px-3 py-2 text-[0.9375rem] text-ink',
+                index === active && 'bg-green-soft',
+              )}
+            >
+              <span className="font-semibold">{hub.name}</span>
+              {hub.also && (
+                <span
+                  className={cn('text-xs', index === active ? 'text-ink' : 'text-muted-foreground')}
+                >
+                  {hub.also.join(', ')}
+                </span>
+              )}
+            </div>
+          ))}
+        </div>
+      </div>
+    </div>
   );
 }
