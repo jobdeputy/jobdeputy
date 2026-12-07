@@ -5,7 +5,7 @@
  * redirect by the visit's fetcher (`refuseHost`). A host matches its domain and subdomains.
  */
 export const NEVER_READ: readonly { domains: readonly string[]; why: string }[] = [
-  { domains: ['linkedin.com'], why: 'terms' },
+  { domains: ['linkedin.com', 'lnkd.in'], why: 'terms' },
   {
     // Indeed's country sites are subdomains (uk., in.), plus these.
     domains: [
@@ -70,7 +70,7 @@ const DOMAINS = NEVER_READ.flatMap((entry) => entry.domains);
  * Job boards with a site in many countries: the brand on any country domain (`indeed.jp`,
  * `glassdoor.com.br`, `de.indeed.com`), not only those listed above.
  */
-const BRANDS = ['indeed', 'glassdoor', 'monster', 'ziprecruiter', 'linkedin', 'naukri'];
+const BRANDS = ['indeed', 'glassdoor', 'monster', 'ziprecruiter', 'linkedin', 'naukri', 'foundit'];
 const COUNTRY_SUFFIX = /^(?:[a-z]{2,3}\.)?[a-z]{2,3}$/;
 
 /** Whether a host (any case, with or without a trailing dot) is one we never read. */

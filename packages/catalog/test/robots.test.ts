@@ -168,3 +168,18 @@ describe('the rules that apply to us, and their encoding (#370)', () => {
     expect(decodeRules('X /a\nD\nA /b')).toEqual([{ allow: true, path: '/b' }]);
   });
 });
+
+describe('robots.txt edge cases (#370 review)', () => {
+  it('encodes a character outside the BMP instead of throwing', () => {
+    expect(() => robotsRules('User-agent: *\nDisallow: /🚀')).not.toThrow();
+    expect(allows('User-agent: *\nDisallow: /🚀', 'https://x.test/🚀/launch')).toBe(false);
+    expect(allows('User-agent: *\nDisallow: /🚀', 'https://x.test/other')).toBe(true);
+  });
+
+  it("never lets another group's many rules crowd out ours", () => {
+    const many = Array.from({ length: 10_001 }, (_, i) => `Disallow: /p${i}`).join('\n');
+    const text = `User-agent: *\n${many}\n\nUser-agent: JobDeputyBot\nDisallow: /`;
+    expect(robotsRules(text)).toEqual([{ allow: false, path: '/' }]);
+    expect(allows(text, 'https://x.test/jobs')).toBe(false);
+  });
+});

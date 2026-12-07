@@ -105,7 +105,10 @@ export async function robotsVerdict(
   fetchRobots: (robotsUrl: string) => Promise<RobotsAnswer>,
 ): Promise<RobotsVerdict> {
   const host = url.hostname.toLowerCase();
-  const cached = await cache.get(host).catch(() => undefined);
+  // A cache that fails, even by throwing at once, is skipped.
+  const cached = await Promise.resolve()
+    .then(() => cache.get(host))
+    .catch(() => undefined);
   if (cached !== undefined) return rulesAllow(decodeRules(cached), url) ? 'allowed' : 'disallowed';
 
   let answer: RobotsAnswer;
@@ -124,7 +127,11 @@ export async function robotsVerdict(
       ? robotsRules(withinLimit(answer.text, answer.truncated === true))
       : [];
   const encoded = encodeRules(rules);
-  if (encoded.length <= MAX_CACHED_RULES) await cache.put(host, encoded).catch(() => undefined);
+  if (encoded.length <= MAX_CACHED_RULES) {
+    await Promise.resolve()
+      .then(() => cache.put(host, encoded))
+      .catch(() => undefined);
+  }
   return rulesAllow(rules, url) ? 'allowed' : 'disallowed';
 }
 

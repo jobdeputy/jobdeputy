@@ -10,6 +10,7 @@ export const ROBOTS_TOKEN = 'jobdeputybot';
 /** RFC 9309 §2.5: crawlers must parse at least 500 KiB; anything after it is ignored. */
 export const MAX_ROBOTS_BYTES = 500 * 1024;
 
+/** Per group: another group's many rules can never crowd out ours. */
 const MAX_RULES = 10_000;
 
 export interface RobotsRule {
@@ -25,7 +26,8 @@ interface Group {
 
 /** Percent-encodes characters outside printable ASCII, as the URL we compare with is. */
 function encodePath(path: string): string {
-  return path.replace(/[^\x21-\x7e]/g, (c) => encodeURIComponent(c));
+  // `u`: a character outside the BMP (an emoji) is one match, never two halves that throw.
+  return path.replace(/[^\x21-\x7e]/gu, (c) => encodeURIComponent(c));
 }
 
 /** The token part of a `User-agent:` value (`JobDeputyBot/1.0` → `jobdeputybot`). */
@@ -37,7 +39,6 @@ export function parseRobots(text: string): Group[] {
   const groups: Group[] = [];
   let current: Group | undefined;
   let collectingAgents = false;
-  let ruleCount = 0;
 
   for (const raw of text.split(/\r\n|\r|\n/)) {
     const line = raw.replace(/#.*$/, '').trim();
@@ -56,9 +57,8 @@ export function parseRobots(text: string): Group[] {
     } else if ((key === 'allow' || key === 'disallow') && current !== undefined) {
       collectingAgents = false;
       // An empty `Disallow:` allows everything, which is the default anyway.
-      if (value !== '' && ruleCount < MAX_RULES) {
+      if (value !== '' && current.rules.length < MAX_RULES) {
         current.rules.push({ allow: key === 'allow', path: encodePath(value) });
-        ruleCount += 1;
       }
     }
     // Other lines (Sitemap, Crawl-delay, unknown) are ignored and do not end a group.

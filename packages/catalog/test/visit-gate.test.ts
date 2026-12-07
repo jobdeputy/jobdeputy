@@ -79,6 +79,8 @@ describe('the never-read list (#370)', () => {
       'www.glassdoor.com.br',
       'monster.es',
       'www.ziprecruiter.co.za',
+      'lnkd.in',
+      'www.foundit.ae',
     ]) {
       expect(isNeverRead(host), host).toBe(true);
     }
@@ -197,6 +199,19 @@ describe('the robots.txt verdict (#370)', () => {
       'disallowed',
     );
     expect(cache.put).not.toHaveBeenCalled();
+  });
+
+  it('skips a cache that throws at once, without a promise', async () => {
+    const cache: RobotsCache = {
+      get: () => {
+        throw new Error('no client');
+      },
+      put: () => {
+        throw new Error('no client');
+      },
+    };
+    const verdict = await robotsVerdict(JOBS, cache, async () => ({ status: 200, text: '' }));
+    expect(verdict).toBe('allowed');
   });
 
   it('reads robots.txt itself when the cache fails, and a failed cache write changes nothing', async () => {
