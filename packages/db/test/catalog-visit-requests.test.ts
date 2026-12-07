@@ -1,0 +1,156 @@
+import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { describe, expect, it, vi } from 'vitest';
+import { CatalogBoardRepository } from '../src/index.js';
+
+const NOW = new Date('2026-12-08T20:05:00.000Z');
+
+// biome-ignore lint/suspicious/noExplicitAny: commands are inspected as plain objects.
+type Cmd = { input: any; constructor: { name: string } };
+function client(handler: (cmd: Cmd) => unknown = () => ({})) {
+  const send = vi.fn(async (cmd: Cmd) => handler(cmd));
+  return { send, client: { send } as unknown as DynamoDBDocumentClient };
+}
+const conditionFailed = () => {
+  const e = new Error('The conditional request failed');
+  e.name = 'ConditionalCheckFailedException';
+  return e;
+};
+
+describe('the planner pass over catalog-boards (#371)', () => {
+  it('reads every page, keeps the boards, notes tripped adapters, and skips the other items', async () => {
+    const pages = [
+      {
+        Items: [
+          { boardKey: 'greenhouse:acme', detailsRequested: new Set(['b', 'a']) },
+          { boardKey: 'ROBOTS#boards-api.greenhouse.io', rules: '' },
+          { boardKey: 'ADAPTER#workday', tripped: true },
+          { boardKey: 'ADAPTER#lever', tripped: false },
+        ],
+        LastEvaluatedKey: { boardKey: 'x' },
+      },
+      { Items: [{ boardKey: 'META#boards', count: 2 }, { boardKey: 'lever:globex' }] },
+    ];
+    const { send, client: c } = client(() => pages.shift());
+    const { boards, tripped } = await new CatalogBoardRepository(c, 'boards').scanBoards();
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]?.[0].input).toEqual({ TableName: 'boards' });
+    expect(send.mock.calls[1]?.[0].input).toEqual({
+      TableName: 'boards',
+      ExclusiveStartKey: { boardKey: 'x' },
+    });
+    expect(boards.map((b) => b.boardKey)).toEqual(['greenhouse:acme', 'lever:globex']);
+    expect(boards[0]?.detailsRequested).toEqual(['a', 'b']);
+    expect([...tripped]).toEqual(['workday']);
+  });
+});
+
+describe('requesting a visit (#371)', () => {
+  it('queues an idle board with a new visit and the next seq, only if nothing changed', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    const visit = await repo.requestVisit('greenhouse:acme', {
+      reason: 'schedule',
+      seen: { state: 'idle', seq: 3 },
+    });
+    expect(visit).toMatchObject({ state: 'queued', seq: 4, reason: 'schedule' });
+    expect(visit?.visitId).toMatch(/^[0-9a-f-]{36}$/);
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input).toMatchObject({
+      TableName: 'boards',
+      Key: { boardKey: 'greenhouse:acme' },
+      UpdateExpression: 'SET visit = :visit',
+      ConditionExpression:
+        'visit.#seq = :seq AND visit.#state = :state AND #status IN (:s0, :s1, :s2, :s3)',
+      ExpressionAttributeValues: {
+        ':visit': { ...visit, queuedAt: NOW.toISOString() },
+        ':seq': 3,
+        ':state': 'idle',
+        ':s0': 'new',
+        ':s1': 'ok',
+        ':s2': 'failing',
+        ':s3': 'blocked',
+      },
+    });
+    // The whole visit is replaced: no `cursor` of an earlier visit is left.
+    expect(input.ExpressionAttributeValues[':visit']).not.toHaveProperty('cursor');
+  });
+
+  it('takes back a lost visit only if it is the same one the planner saw', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    const queuedAt = '2026-12-06T07:00:00.000Z';
+    await repo.requestVisit('greenhouse:acme', {
+      reason: 'schedule',
+      seen: { state: 'running', seq: 7, queuedAt },
+    });
+    await repo.requestVisit('greenhouse:acme', {
+      reason: 'schedule',
+      seen: { state: 'queued', seq: 7 },
+    });
+    const [lost, noTime] = send.mock.calls.map((call) => call[0].input);
+    expect(lost.ConditionExpression).toContain('AND visit.queuedAt = :queuedAt');
+    expect(lost.ExpressionAttributeValues).toMatchObject({
+      ':queuedAt': queuedAt,
+      ':state': 'running',
+      ':seq': 7,
+    });
+    expect(noTime.ConditionExpression).toContain('AND attribute_not_exists(visit.queuedAt)');
+  });
+
+  it('queues descriptions only for a new or ok board, and notes when', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await repo.requestVisit('greenhouse:acme', {
+      reason: 'details',
+      seen: { state: 'idle', seq: 0 },
+    });
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input.UpdateExpression).toBe('SET visit = :visit, detailsQueuedAt = :now');
+    expect(input.ConditionExpression).toContain('#status IN (:s0, :s1)');
+    expect(input.ExpressionAttributeValues).toMatchObject({
+      ':s0': 'new',
+      ':s1': 'ok',
+      ':now': NOW.toISOString(),
+    });
+  });
+
+  it("queues an opted-out board's closing visit only while it has open jobs", async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await repo.requestVisit('greenhouse:acme', {
+      reason: 'close',
+      seen: { state: 'idle', seq: 2 },
+    });
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input.ConditionExpression).toBe(
+      'visit.#seq = :seq AND visit.#state = :state AND #status IN (:s0) AND counts.#open > :zero',
+    );
+    expect(input.ExpressionAttributeValues).toMatchObject({ ':s0': 'opted_out', ':zero': 0 });
+    expect(input.ExpressionAttributeNames).toMatchObject({ '#open': 'open' });
+  });
+
+  it('gives undefined when the board changed meanwhile, and throws any other error', async () => {
+    const seen = { state: 'idle' as const, seq: 0 };
+    const changed = new CatalogBoardRepository(
+      client(() => {
+        throw conditionFailed();
+      }).client,
+      'boards',
+    );
+    await expect(
+      changed.requestVisit('greenhouse:acme', { reason: 'schedule', seen }),
+    ).resolves.toBeUndefined();
+    const broken = new CatalogBoardRepository(
+      client(() => {
+        throw new Error('throttled');
+      }).client,
+      'boards',
+    );
+    await expect(
+      broken.requestVisit('greenhouse:acme', { reason: 'schedule', seen }),
+    ).rejects.toThrow('throttled');
+    await expect(broken.requestVisit('META#boards', { reason: 'schedule', seen })).rejects.toThrow(
+      RangeError,
+    );
+  });
+});

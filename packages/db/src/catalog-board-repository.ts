@@ -1,5 +1,13 @@
-import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
-import { cancelledAt } from './client.js';
+import { randomUUID } from 'node:crypto';
+import {
+  DeleteCommand,
+  type DynamoDBDocumentClient,
+  GetCommand,
+  PutCommand,
+  ScanCommand,
+  UpdateCommand,
+} from '@aws-sdk/lib-dynamodb';
+import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
 
 /**
@@ -62,10 +70,28 @@ export interface CatalogBoard {
   schemaVersion: 1;
 }
 
+/** What a planner pass reads from the table: the boards, and the adapters that tripped. */
+export interface BoardScan {
+  boards: CatalogBoard[];
+  tripped: Set<string>;
+}
+
+/** The visit the planner asks for, and the visit state it saw (the write holds only if unchanged). */
+export interface VisitRequest {
+  reason: 'schedule' | 'details' | 'close';
+  seen: Pick<BoardVisit, 'state' | 'seq' | 'queuedAt'>;
+}
+
 export type NewBoard = Pick<
   CatalogBoard,
   'boardKey' | 'adapter' | 'ref' | 'lane' | 'discoveredBy' | 'name' | 'homeCountry'
 >;
+
+/**
+ * #371: the boards the dev-only `POST /test/catalog-plan` makes and removes. No other board can
+ * be written or deleted that way, and they are never counted in `META#boards`.
+ */
+export const TEST_BOARD_PREFIX = 'greenhouse:jd-test-';
 
 /** The item that counts the boards, so the catalog never passes its largest number. */
 export const BOARD_COUNT_KEY = 'META#boards';
@@ -172,5 +198,159 @@ export class CatalogBoardRepository {
       }),
     );
     return typeof Item?.count === 'number' ? Item.count : 0;
+  }
+
+  /**
+   * Every board, and the adapters whose `ADAPTER#<id>` item says `tripped`, in one scan of the
+   * table (eventually consistent: the write that queues a visit checks again). The other item
+   * kinds (`ROBOTS#`, `LANE#`, `META#`) are skipped.
+   */
+  async scanBoards(): Promise<BoardScan> {
+    const boards: CatalogBoard[] = [];
+    const tripped = new Set<string>();
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      start = page.LastEvaluatedKey;
+      for (const item of page.Items ?? []) {
+        const key = String(item.boardKey);
+        if (key.startsWith('ADAPTER#')) {
+          if (item.tripped) tripped.add(key.slice('ADAPTER#'.length));
+        } else if (isBoardKey(key)) {
+          const requested = item.detailsRequested;
+          boards.push({
+            ...item,
+            ...(requested instanceof Set
+              ? { detailsRequested: [...requested].map(String).sort() }
+              : {}),
+          } as CatalogBoard);
+        }
+      }
+    } while (start !== undefined);
+    return { boards, tripped };
+  }
+
+  /**
+   * #371: the planner queues a visit (a new `visitId`, the next `seq`), so the stream and the
+   * Pipe send it to the board's lane. It holds only if the visit is as the planner saw it (the
+   * same state and `seq`, and for a lost visit the same `queuedAt`) and the board may still be
+   * visited this way: `new`, `ok`, `failing` or `blocked` for its schedule, `new` or `ok` for
+   * descriptions (which also sets `detailsQueuedAt`), and `opted_out` with open jobs for its
+   * closing visit. False when anything changed: the board is left for the next run.
+   */
+  async requestVisit(boardKey: string, request: VisitRequest): Promise<BoardVisit | undefined> {
+    if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
+    const { seen, reason } = request;
+    const now = this.now().toISOString();
+    const visit: BoardVisit = {
+      state: 'queued',
+      seq: seen.seq + 1,
+      visitId: randomUUID(),
+      reason,
+      queuedAt: now,
+    };
+    const statuses =
+      reason === 'close'
+        ? ['opted_out']
+        : reason === 'details'
+          ? ['new', 'ok']
+          : ['new', 'ok', 'failing', 'blocked'];
+    const values: Record<string, unknown> = {
+      ':visit': visit,
+      ':seq': seen.seq,
+      ':state': seen.state,
+    };
+    statuses.forEach((status, i) => {
+      values[`:s${i}`] = status;
+    });
+    const conditions = [
+      'visit.#seq = :seq',
+      'visit.#state = :state',
+      `#status IN (${statuses.map((_, i) => `:s${i}`).join(', ')})`,
+    ];
+    if (seen.state !== 'idle') {
+      if (seen.queuedAt === undefined) conditions.push('attribute_not_exists(visit.queuedAt)');
+      else {
+        conditions.push('visit.queuedAt = :queuedAt');
+        values[':queuedAt'] = seen.queuedAt;
+      }
+    }
+    if (reason === 'close') {
+      conditions.push('counts.#open > :zero');
+      values[':zero'] = 0;
+    }
+    let update = 'SET visit = :visit';
+    if (reason === 'details') {
+      update += ', detailsQueuedAt = :now';
+      values[':now'] = now;
+    }
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { boardKey },
+          UpdateExpression: update,
+          ConditionExpression: conditions.join(' AND '),
+          ExpressionAttributeNames: {
+            '#seq': 'seq',
+            '#state': 'state',
+            '#status': 'status',
+            ...(reason === 'close' ? { '#open': 'open' } : {}),
+          },
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return visit;
+    } catch (error) {
+      if (isConditionFailure(error)) return undefined;
+      throw error;
+    }
+  }
+
+  /** #371, dev tests only: a due, idle board of the test's own, never counted. */
+  async putTestBoard(
+    boardKey: string,
+    over: Pick<CatalogBoard, 'status' | 'counts'>,
+  ): Promise<void> {
+    if (!boardKey.startsWith(TEST_BOARD_PREFIX) || !isBoardKey(boardKey)) {
+      throw new RangeError(`Not a test board: ${boardKey}`);
+    }
+    const now = this.now().toISOString();
+    const board: CatalogBoard = {
+      boardKey,
+      adapter: 'greenhouse',
+      ref: { family: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
+      // A lane of its own, so its visits never wait behind real ones.
+      lane: `${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
+      status: over.status,
+      tier: 'daily',
+      visit: { state: 'idle', seq: 0 },
+      nextVisitAt: now,
+      failures: 0,
+      counts: over.counts,
+      discoveredBy: 'seed',
+      discoveredAt: now,
+      schemaVersion: 1,
+    };
+    await this.client.send(
+      new PutCommand({
+        TableName: this.table,
+        Item: board,
+        ConditionExpression: 'attribute_not_exists(boardKey)',
+      }),
+    );
+  }
+
+  /** #371, dev tests only: removes a test board. */
+  async deleteTestBoard(boardKey: string): Promise<void> {
+    if (!boardKey.startsWith(TEST_BOARD_PREFIX) || !isBoardKey(boardKey)) {
+      throw new RangeError(`Not a test board: ${boardKey}`);
+    }
+    await this.client.send(new DeleteCommand({ TableName: this.table, Key: { boardKey } }));
   }
 }

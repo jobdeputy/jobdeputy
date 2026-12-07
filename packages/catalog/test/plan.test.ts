@@ -1,0 +1,252 @@
+import { CATALOG_OFF, type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  boardTier,
+  LOST_VISIT_MS,
+  nextVisitAt,
+  nextWave,
+  type PlanContext,
+  type PlannerBoard,
+  plannedVisit,
+  planVisits,
+  visitTimeZone,
+} from '../src/plan.js';
+
+const NOW = new Date('2026-12-08T20:05:00Z');
+const ON: CatalogSwitches = catalogSwitches.parse({
+  enabled: true,
+  adapters: { greenhouse: { enabled: true } },
+});
+const ctx = (over: Partial<PlanContext> = {}): PlanContext => ({
+  switches: ON,
+  costMode: 'normal',
+  tripped: new Set(),
+  now: NOW,
+  ...over,
+});
+const board = (over: Partial<PlannerBoard> = {}): PlannerBoard => ({
+  adapter: 'greenhouse',
+  lane: 'boards-api.greenhouse.io',
+  status: 'ok',
+  visit: { state: 'idle', seq: 3 },
+  nextVisitAt: '2026-12-08T20:00:00.000Z',
+  counts: { open: 4 },
+  ...over,
+});
+const ago = (ms: number) => new Date(NOW.getTime() - ms).toISOString();
+
+describe('which boards the planner queues (#371)', () => {
+  it('queues an idle board that is due, in every status it visits', () => {
+    for (const status of ['new', 'ok', 'failing', 'blocked']) {
+      expect(plannedVisit(board({ status }), ctx())).toEqual({ reason: 'schedule', lost: false });
+    }
+    // Due exactly now, and a time that cannot be read (the visit writes a good one).
+    expect(plannedVisit(board({ nextVisitAt: NOW.toISOString() }), ctx())).toBeDefined();
+    expect(plannedVisit(board({ nextVisitAt: 'soon' }), ctx())).toBeDefined();
+  });
+
+  it('leaves a board that is not due, paused, removed or opted out with no open jobs', () => {
+    expect(plannedVisit(board({ nextVisitAt: '2026-12-09T07:00:00.000Z' }), ctx())).toBeUndefined();
+    for (const status of ['paused', 'removed']) {
+      expect(plannedVisit(board({ status }), ctx())).toBeUndefined();
+    }
+    expect(
+      plannedVisit(board({ status: 'opted_out', counts: { open: 0 } }), ctx()),
+    ).toBeUndefined();
+  });
+
+  it('never queues a waiting board again until its visit is lost (48 hours)', () => {
+    for (const state of ['queued', 'running'] as const) {
+      const waiting = (queuedAt?: string) =>
+        board({ visit: { state, seq: 4, ...(queuedAt !== undefined ? { queuedAt } : {}) } });
+      expect(plannedVisit(waiting(ago(LOST_VISIT_MS - 60_000)), ctx())).toBeUndefined();
+      expect(plannedVisit(waiting(ago(LOST_VISIT_MS)), ctx())).toEqual({
+        reason: 'schedule',
+        lost: true,
+      });
+      // A waiting visit with no time would hold the board forever.
+      expect(plannedVisit(waiting(undefined), ctx())?.lost).toBe(true);
+    }
+  });
+
+  it('queues nothing when the catalog is off, the cost mode is paused, or the adapter is off or tripped', () => {
+    expect(plannedVisit(board(), ctx({ switches: CATALOG_OFF }))).toBeUndefined();
+    expect(plannedVisit(board(), ctx({ costMode: 'paused' }))).toBeUndefined();
+    expect(plannedVisit(board({ adapter: 'lever' }), ctx())).toBeUndefined();
+    expect(plannedVisit(board({ adapter: 'made-up' }), ctx())).toBeUndefined();
+    expect(plannedVisit(board(), ctx({ tripped: new Set(['greenhouse']) }))).toBeUndefined();
+    // Low-cost mode still visits; only paused stops.
+    expect(plannedVisit(board(), ctx({ costMode: 'low-cost' }))).toBeDefined();
+  });
+
+  it('never queues a host on the never-read list', () => {
+    expect(plannedVisit(board({ lane: 'www.linkedin.com' }), ctx())).toBeUndefined();
+  });
+
+  it("queues an opted-out board's closing visit even when the catalog is off or paused", () => {
+    const optedOut = board({ status: 'opted_out', nextVisitAt: '2027-01-01T00:00:00.000Z' });
+    for (const c of [ctx(), ctx({ switches: CATALOG_OFF }), ctx({ costMode: 'paused' })]) {
+      expect(plannedVisit(optedOut, c)).toEqual({ reason: 'close', lost: false });
+    }
+  });
+
+  it('queues a description visit at most once a day, only for a new or ok board', () => {
+    const notDue = { nextVisitAt: '2026-12-09T07:00:00.000Z', detailsRequested: ['j1'] };
+    expect(plannedVisit(board(notDue), ctx())).toEqual({ reason: 'details', lost: false });
+    expect(
+      plannedVisit(board({ ...notDue, detailsQueuedAt: ago(23 * 3600_000) }), ctx()),
+    ).toBeUndefined();
+    expect(
+      plannedVisit(board({ ...notDue, detailsQueuedAt: ago(24 * 3600_000) }), ctx()),
+    ).toBeDefined();
+    expect(plannedVisit(board({ ...notDue, status: 'failing' }), ctx())).toBeUndefined();
+    expect(plannedVisit(board({ ...notDue, detailsRequested: [] }), ctx())).toBeUndefined();
+    // Not while the catalog is off.
+    expect(plannedVisit(board(notDue), ctx({ switches: CATALOG_OFF }))).toBeUndefined();
+  });
+});
+
+describe('visit times (#371, 0018 in local time)', () => {
+  const iso = (d: Date) => d.toISOString();
+
+  it('reads each country in its one time zone, US Eastern when unknown', () => {
+    expect(visitTimeZone('US')).toBe('America/New_York');
+    expect(visitTimeZone('GB')).toBe('Europe/London');
+    expect(visitTimeZone('IN')).toBe('Asia/Kolkata');
+    expect(visitTimeZone('DE')).toBe('America/New_York');
+    expect(visitTimeZone(undefined)).toBe('America/New_York');
+  });
+
+  it('waves at 3 PM and 2 AM on weekdays, 2 AM at weekends', () => {
+    // Tuesday 8 December 2026, 3:05 PM in New York (EST, UTC-5): next is 2 AM Wednesday.
+    expect(iso(nextWave(NOW, 'US'))).toBe('2026-12-09T07:00:00.000Z');
+    // Exactly on a wave: that wave.
+    expect(iso(nextWave(new Date('2026-12-08T20:00:00Z'), 'US'))).toBe('2026-12-08T20:00:00.000Z');
+    // Friday 3:05 PM: the next waves are 2 AM Saturday, 2 AM Sunday, then Monday's two.
+    let t = new Date('2026-12-11T20:05:00Z');
+    const waves: string[] = [];
+    for (let i = 0; i < 4; i++) {
+      t = nextWave(t, 'US');
+      waves.push(iso(t));
+      t = new Date(t.getTime() + 60_000);
+    }
+    expect(waves).toEqual([
+      '2026-12-12T07:00:00.000Z',
+      '2026-12-13T07:00:00.000Z',
+      '2026-12-14T07:00:00.000Z',
+      '2026-12-14T20:00:00.000Z',
+    ]);
+  });
+
+  it('follows each zone, half-hour offsets and summer time included', () => {
+    // India (UTC+5:30): 2 AM is 20:30 UTC the day before.
+    expect(iso(nextWave(new Date('2026-12-08T16:00:00Z'), 'IN'))).toBe('2026-12-08T20:30:00.000Z');
+    // London in summer (UTC+1): 3 PM is 14:00 UTC.
+    expect(iso(nextWave(new Date('2026-07-07T10:00:00Z'), 'GB'))).toBe('2026-07-07T14:00:00.000Z');
+    // New York in summer (UTC-4): 3 PM is 19:00 UTC.
+    expect(iso(nextWave(new Date('2026-07-07T10:00:00Z'), 'US'))).toBe('2026-07-07T19:00:00.000Z');
+  });
+
+  it('skips the 2 AM wave a clock change removes', () => {
+    // Sunday 8 March 2026, New York springs forward at 2 AM: the next wave is Monday's 2 AM.
+    expect(iso(nextWave(new Date('2026-03-08T06:30:00Z'), 'US'))).toBe('2026-03-09T06:00:00.000Z');
+  });
+
+  it('spaces visits by tier, keeping the wave when a visit ends late', () => {
+    // A visit of the Tuesday 3 PM wave that ended at 6:40 PM New York time.
+    const ended = new Date('2026-12-08T23:40:00Z');
+    expect(iso(nextVisitAt('hot', ended, 'US'))).toBe('2026-12-09T07:00:00.000Z');
+    expect(iso(nextVisitAt('daily', ended, 'US'))).toBe('2026-12-09T20:00:00.000Z');
+    expect(iso(nextVisitAt('quiet', ended, 'US'))).toBe('2026-12-15T20:00:00.000Z');
+    expect(iso(nextVisitAt('failing', ended, 'US'))).toBe('2026-12-15T20:00:00.000Z');
+    expect(iso(nextVisitAt('failing', ended, 'US', { monthly: true }))).toBe(
+      '2027-01-07T20:00:00.000Z',
+    );
+  });
+});
+
+describe('tiers (#371, 0034)', () => {
+  const day = 24 * 3600_000;
+  it('follow how recently a board changed, and its failures', () => {
+    const t = (over: { status?: string; failures?: number; lastChangeAt?: string }) =>
+      boardTier({ status: 'ok', failures: 0, ...over }, NOW);
+    expect(t({ lastChangeAt: ago(6 * day) })).toBe('hot');
+    expect(t({ lastChangeAt: ago(7 * day) })).toBe('daily');
+    expect(t({ lastChangeAt: ago(29 * day) })).toBe('daily');
+    expect(t({ lastChangeAt: ago(30 * day) })).toBe('quiet');
+    expect(t({})).toBe('quiet');
+    expect(t({ lastChangeAt: ago(day), failures: 7 })).toBe('failing');
+    expect(t({ lastChangeAt: ago(day), failures: 6 })).toBe('hot');
+    expect(t({ lastChangeAt: ago(day), status: 'blocked' })).toBe('failing');
+  });
+});
+
+describe('a planner pass (#371)', () => {
+  const boards = [
+    { ...board(), boardKey: 'greenhouse:due' },
+    { ...board({ nextVisitAt: '2027-01-01T00:00:00.000Z' }), boardKey: 'greenhouse:later' },
+    { ...board({ status: 'opted_out' }), boardKey: 'greenhouse:closing' },
+    {
+      ...board({ visit: { state: 'queued', seq: 9, queuedAt: ago(LOST_VISIT_MS + 1) } }),
+      boardKey: 'greenhouse:lost',
+    },
+    { ...board(), boardKey: 'greenhouse:changed' },
+  ];
+  const deps = (over: Partial<Parameters<typeof planVisits>[0]> = {}) => ({
+    switches: async () => ON,
+    costMode: async () => 'normal' as const,
+    scan: async () => ({ boards, tripped: new Set<string>() }),
+    requestVisit: vi.fn(async (key: string) => (key === 'greenhouse:changed' ? undefined : {})),
+    now: () => NOW,
+    ...over,
+  });
+
+  it('queues each due board once with what it saw, and counts what happened', async () => {
+    const d = deps();
+    const log = vi.fn();
+    await expect(planVisits(d, log)).resolves.toEqual({
+      boards: 5,
+      queued: { schedule: 2, details: 0, close: 1 },
+      lost: 1,
+      changed: 1,
+      failed: 0,
+    });
+    expect(
+      vi
+        .mocked(d.requestVisit)
+        .mock.calls.map((c) => c[0])
+        .sort(),
+    ).toEqual(['greenhouse:changed', 'greenhouse:closing', 'greenhouse:due', 'greenhouse:lost']);
+    expect(d.requestVisit).toHaveBeenCalledWith('greenhouse:lost', {
+      reason: 'schedule',
+      seen: boards[3]?.visit,
+    });
+    expect(log).toHaveBeenCalledWith(
+      'Took back a lost visit',
+      expect.objectContaining({ boardKey: 'greenhouse:lost' }),
+    );
+  });
+
+  it('queues only closing visits when the catalog is off or paused', async () => {
+    for (const over of [
+      { switches: async () => CATALOG_OFF },
+      { costMode: async () => 'paused' as const },
+    ]) {
+      const d = deps(over);
+      const result = await planVisits(d);
+      expect(result.queued).toEqual({ schedule: 0, details: 0, close: 1 });
+      expect(vi.mocked(d.requestVisit).mock.calls.map((c) => c[0])).toEqual(['greenhouse:closing']);
+    }
+  });
+
+  it('writes the rest when one write fails, then fails the run', async () => {
+    const d = deps({
+      requestVisit: vi.fn(async (key: string) => {
+        if (key === 'greenhouse:due') throw new Error('throttled');
+        return {};
+      }),
+    });
+    await expect(planVisits(d)).rejects.toThrow('Could not queue 1 of 4 visits');
+    expect(d.requestVisit).toHaveBeenCalledTimes(4);
+  });
+});

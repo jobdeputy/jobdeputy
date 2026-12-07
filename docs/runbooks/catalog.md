@@ -1,6 +1,6 @@
 # Runbook: the shared job catalog
 
-How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370). The planner and the visit worker that obey them come with #371 and #372; until then nothing reads the switches. What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
+How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), and the hourly planner with the visit queue (#371). The visit worker that reads the queue comes with #372; until then a queued visit waits in the queue. What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
 
 ## The switches
 
@@ -55,6 +55,10 @@ aws ssm put-parameter --overwrite --name /jobdeputy/jobdeputy-dev-iad/catalog-sw
 ```
 
 Check the new value with `get-parameter` before you leave: a mistake switches the catalog off.
+
+## The planner
+
+At five past every hour on the shared stacks, `<stack>-CatalogPlanner…` scans `catalog-boards` and queues the boards that are due (the rules: [flows/catalog.md](../flows/catalog.md#visits), "Requesting a visit" and "Planner"). Each run logs `Planned catalog visits` with the number of boards and of visits queued by reason; `Took back a lost visit` names a board whose visit waited over 48 hours. A run that cannot queue some visits writes the others, logs each failure (`Could not queue a visit`) and fails; the next hour tries again. A queued visit goes to `<stack>-catalog-visits.fifo`, in its board's lane; the queue health check emails when its dead-letter queue, or the Pipe's (`<stack>-catalog-visits-pipe-dlq`), holds a message.
 
 ## An adapter that switched itself off
 

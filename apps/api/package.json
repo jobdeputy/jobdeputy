@@ -15,6 +15,7 @@
     "@aws-sdk/client-ssm": "3.1141.0",
     "@aws-sdk/s3-presigned-post": "3.1141.0",
     "@aws-sdk/s3-request-presigner": "3.1141.0",
+    "@jobdeputy/catalog": "workspace:*",
     "@jobdeputy/db": "workspace:*",
     "@jobdeputy/shared": "workspace:*",
     "@modelcontextprotocol/sdk": "1.32.0",

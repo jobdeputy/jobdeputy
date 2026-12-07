@@ -1,0 +1,284 @@
+import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
+import { visitBlockedBy } from './visit-gate.js';
+
+/**
+ * #371 (docs/flows/catalog.md, "Requesting a visit", "Planner" and "When"): which boards the
+ * hourly planner queues, and when a board is next due. Pure: the planner Lambda reads the table
+ * and writes the visits; the visit worker (#372) writes the next time and tier after a visit.
+ */
+
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
+
+/** A visit `queued` or `running` this long is lost, and the planner may queue the board again. */
+export const LOST_VISIT_MS = 48 * HOUR_MS;
+/** Description requests queue a `details` visit at most this often. */
+export const DETAILS_EVERY_MS = DAY_MS;
+
+/** What the planner reads of a board. */
+export interface PlannerBoard {
+  adapter: string;
+  lane: string;
+  status: string;
+  visit: { state: 'idle' | 'queued' | 'running'; seq: number; queuedAt?: string };
+  nextVisitAt: string;
+  counts: { open: number };
+  detailsRequested?: readonly string[];
+  detailsQueuedAt?: string;
+}
+
+export interface PlanContext {
+  switches: CatalogSwitches;
+  costMode: CostMode;
+  /** Adapters whose `ADAPTER#<id>` item says they switched themselves off. */
+  tripped: ReadonlySet<string>;
+  now: Date;
+}
+
+export interface PlannedVisit {
+  reason: 'schedule' | 'details' | 'close';
+  /** The board's visit was `queued` or `running` for over 48 hours: it is taken back. */
+  lost: boolean;
+}
+
+/** Statuses whose boards the planner visits on their schedule. */
+const SCHEDULED = new Set(['new', 'ok', 'failing', 'blocked']);
+/** Statuses whose waiting description requests may queue a `details` visit. */
+const DETAILS = new Set(['new', 'ok']);
+
+const before = (iso: string | undefined, at: number) => {
+  const t = iso === undefined ? Number.NaN : Date.parse(iso);
+  return Number.isNaN(t) ? undefined : t <= at;
+};
+
+/**
+ * The visit the planner queues for this board now, or undefined. A board that is waiting is
+ * never queued again, however long its lane; only a visit lost for 48 hours is taken back. An
+ * opted-out board with open jobs gets its one closing visit (no request) even when the catalog
+ * is off or the cost mode is `paused`; every other visit obeys the switches, the cost mode, the
+ * adapter's switch and trip, and the never-read list.
+ */
+export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisit | undefined {
+  const now = ctx.now.getTime();
+  let lost = false;
+  if (board.visit.state !== 'idle') {
+    // No time at all on a waiting visit would hold the board forever: it counts as lost.
+    lost = before(board.visit.queuedAt, now - LOST_VISIT_MS) ?? true;
+    if (!lost) return undefined;
+  }
+  if (board.status === 'opted_out') {
+    return board.counts.open > 0 ? { reason: 'close', lost } : undefined;
+  }
+  if (!SCHEDULED.has(board.status)) return undefined;
+  const blocked = visitBlockedBy(
+    ctx.switches,
+    ctx.costMode,
+    { id: board.adapter },
+    board.lane,
+    ctx.tripped.has(board.adapter),
+  );
+  if (blocked !== undefined) return undefined;
+  // A time that cannot be read is due: the visit writes a good one.
+  if (before(board.nextVisitAt, now) ?? true) return { reason: 'schedule', lost };
+  if (
+    DETAILS.has(board.status) &&
+    (board.detailsRequested?.length ?? 0) > 0 &&
+    (before(board.detailsQueuedAt, now - DETAILS_EVERY_MS) ?? true)
+  ) {
+    return { reason: 'details', lost };
+  }
+  return undefined;
+}
+
+/**
+ * The one time zone a country's visit times are read in (its country pack's, 0034). US Eastern
+ * for the US and for a board whose country is not known, as 0018 reasoned.
+ */
+export const VISIT_TIME_ZONES: Readonly<Record<string, string>> = Object.freeze({
+  US: 'America/New_York',
+  GB: 'Europe/London',
+  IN: 'Asia/Kolkata',
+});
+const DEFAULT_ZONE = 'America/New_York';
+
+export function visitTimeZone(country: string | undefined): string {
+  return (country !== undefined && VISIT_TIME_ZONES[country]) || DEFAULT_ZONE;
+}
+
+const formats = new Map<string, Intl.DateTimeFormat>();
+function localTime(at: Date, zone: string): { weekday: string; hour: number; minute: number } {
+  let format = formats.get(zone);
+  if (format === undefined) {
+    format = new Intl.DateTimeFormat('en-US', {
+      timeZone: zone,
+      weekday: 'short',
+      hour: '2-digit',
+      minute: '2-digit',
+      hourCycle: 'h23',
+    });
+    formats.set(zone, format);
+  }
+  const parts = Object.fromEntries(format.formatToParts(at).map((p) => [p.type, p.value]));
+  return {
+    weekday: String(parts.weekday),
+    hour: Number(parts.hour),
+    minute: Number(parts.minute),
+  };
+}
+
+const SLOT_MS = 15 * 60 * 1000;
+const WEEKEND = new Set(['Sat', 'Sun']);
+
+/**
+ * The first wave at or after `from` (0018): about 3 PM and 2 AM on weekdays, 2 AM at weekends,
+ * local time in the board's country. Waves fall on a quarter hour in every zone we use. A wave
+ * that a clock change skips (2 AM on the spring-forward night) is skipped.
+ */
+export function nextWave(from: Date, country?: string): Date {
+  const zone = visitTimeZone(country);
+  let t = Math.ceil(from.getTime() / SLOT_MS) * SLOT_MS;
+  // Eight days always hold a wave.
+  for (const end = t + 8 * DAY_MS; t <= end; t += SLOT_MS) {
+    const { weekday, hour, minute } = localTime(new Date(t), zone);
+    if (minute === 0 && (hour === 2 || (hour === 15 && !WEEKEND.has(weekday)))) {
+      return new Date(t);
+    }
+  }
+  throw new Error(`No wave found in ${zone}`);
+}
+
+export type BoardTier = 'hot' | 'daily' | 'quiet' | 'failing';
+
+/** Failed visits in a row that make a board `failing`. */
+export const FAILING_AFTER = 7;
+
+/**
+ * How often a board is visited follows how often it changes (0034): `hot` changed in the last
+ * 7 days, `daily` in the last 30, `quiet` otherwise (a board with no open jobs for 60 days has
+ * not changed for 30 either), and `failing` after 7 failed visits in a row or while the site
+ * refuses us.
+ */
+export function boardTier(
+  board: { status: string; failures: number; lastChangeAt?: string },
+  now: Date,
+): BoardTier {
+  if (board.status === 'blocked' || board.failures >= FAILING_AFTER) return 'failing';
+  const changed = board.lastChangeAt === undefined ? Number.NaN : Date.parse(board.lastChangeAt);
+  if (Number.isNaN(changed)) return 'quiet';
+  const age = now.getTime() - changed;
+  if (age < 7 * DAY_MS) return 'hot';
+  if (age < 30 * DAY_MS) return 'daily';
+  return 'quiet';
+}
+
+/**
+ * When a board is next due after a visit that ended at `after`: the next wave (`hot`), the same
+ * wave a day later (`daily`), a week later (`quiet`, `failing`), or a month later (`monthly`: a
+ * blocked board whose jobs have closed). The margins let a visit end hours after its wave and
+ * still keep its slot.
+ */
+export function nextVisitAt(
+  tier: BoardTier,
+  after: Date,
+  country?: string,
+  options: { monthly?: boolean } = {},
+): Date {
+  const t = after.getTime();
+  if (options.monthly) return nextWave(new Date(t + 30 * DAY_MS - 4 * HOUR_MS), country);
+  switch (tier) {
+    case 'hot':
+      return nextWave(after, country);
+    case 'daily':
+      return nextWave(new Date(t + 20 * HOUR_MS), country);
+    default:
+      return nextWave(new Date(t + 7 * DAY_MS - 4 * HOUR_MS), country);
+  }
+}
+
+/** What one planner pass needs; the Lambda passes the table and SSM, a test passes its own. */
+export interface PlanDeps<B extends PlannerBoard & { boardKey: string }> {
+  switches: () => Promise<CatalogSwitches>;
+  costMode: () => Promise<CostMode>;
+  scan: () => Promise<{ boards: B[]; tripped: ReadonlySet<string> }>;
+  /** The conditional write; undefined when the board changed since the scan. */
+  requestVisit: (
+    boardKey: string,
+    request: { reason: PlannedVisit['reason']; seen: B['visit'] },
+  ) => Promise<unknown>;
+  now: () => Date;
+}
+
+export interface PlanResult {
+  boards: number;
+  queued: Record<PlannedVisit['reason'], number>;
+  /** Of those queued, how many took back a lost visit (each one is logged). */
+  lost: number;
+  /** Changed between the scan and the write: left for the next run. */
+  changed: number;
+  failed: number;
+}
+
+/** Writes at the same time: the table is on demand, and a pass must end well within the hour. */
+const WRITES_AT_ONCE = 10;
+
+/**
+ * One planner pass: every board the rules queue gets its conditional write. A write that fails
+ * for another reason is counted, the rest go on, and the pass then throws, so the run shows as
+ * failed.
+ */
+export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
+  deps: PlanDeps<B>,
+  log: (message: string, detail: Record<string, unknown>) => void = () => {},
+): Promise<PlanResult> {
+  const [switches, costMode, { boards, tripped }] = await Promise.all([
+    deps.switches(),
+    deps.costMode(),
+    deps.scan(),
+  ]);
+  const ctx: PlanContext = { switches, costMode, tripped, now: deps.now() };
+  const result: PlanResult = {
+    boards: boards.length,
+    queued: { schedule: 0, details: 0, close: 0 },
+    lost: 0,
+    changed: 0,
+    failed: 0,
+  };
+  const due = boards.flatMap((board) => {
+    const planned = plannedVisit(board, ctx);
+    return planned ? [{ board, planned }] : [];
+  });
+  let next = 0;
+  const worker = async () => {
+    while (next < due.length) {
+      const item = due[next++];
+      if (item === undefined) break;
+      const { board, planned } = item;
+      try {
+        const visit = await deps.requestVisit(board.boardKey, {
+          reason: planned.reason,
+          seen: board.visit,
+        });
+        if (visit === undefined) {
+          result.changed++;
+          continue;
+        }
+        result.queued[planned.reason]++;
+        if (planned.lost) {
+          result.lost++;
+          log('Took back a lost visit', { boardKey: board.boardKey, visit: board.visit });
+        }
+      } catch (error) {
+        result.failed++;
+        log('Could not queue a visit', {
+          boardKey: board.boardKey,
+          error: error instanceof Error ? error.name : String(error),
+        });
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: WRITES_AT_ONCE }, worker));
+  if (result.failed > 0) {
+    throw new Error(`Could not queue ${result.failed} of ${due.length} visits`);
+  }
+  return result;
+}

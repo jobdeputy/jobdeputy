@@ -227,6 +227,7 @@ export const ROUTE_ACTIONS: Record<string, GrantAction> = {
   'POST /ping-jobs': PERSON,
   'GET /ping-jobs/{id}': PERSON,
   'POST /test/reset': PERSON,
+  'POST /test/catalog-plan': PERSON,
   // #238: the person's own say over agents, never an agent's.
   'GET /me/grants': PERSON,
   'POST /me/grants': PERSON,
