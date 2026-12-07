@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest';
-import { parseRobots, robotsAllows, ruleMatches } from '../src/fetch/robots.js';
+import {
+  decodeRules,
+  encodeRules,
+  parseRobots,
+  robotsAllows,
+  robotsRules,
+  ruleMatches,
+  rulesAllow,
+} from '../src/robots.js';
 
 const allows = (robots: string, url: string) => robotsAllows(robots, new URL(url));
 
@@ -122,5 +130,41 @@ describe('robotsAllows', () => {
       'User-agent: a\nUser-agent: b\nDisallow: /x\nUser-agent: c\nDisallow: /y\n',
     );
     expect(groups.map((g) => g.agents)).toEqual([['a', 'b'], ['c']]);
+  });
+});
+
+describe('the rules that apply to us, and their encoding (#370)', () => {
+  const text = [
+    'User-agent: *',
+    'Disallow: /private',
+    '',
+    'User-agent: JobDeputyBot',
+    'Allow: /jobs$',
+    'Disallow: /',
+    'Disallow: /a b',
+  ].join('\n');
+
+  it('keeps only our groups when we are named, else the * group', () => {
+    expect(robotsRules(text)).toEqual([
+      { allow: true, path: '/jobs$' },
+      { allow: false, path: '/' },
+      { allow: false, path: '/a%20b' },
+    ]);
+    expect(robotsRules('User-agent: *\nDisallow: /x')).toEqual([{ allow: false, path: '/x' }]);
+    expect(robotsRules('')).toEqual([]);
+  });
+
+  it('round-trips through one line per rule, and obeys the decoded rules as the text', () => {
+    const rules = robotsRules(text);
+    const encoded = encodeRules(rules);
+    expect(encoded).toBe('A /jobs$\nD /\nD /a%20b');
+    expect(decodeRules(encoded)).toEqual(rules);
+    for (const url of ['https://x.test/jobs', 'https://x.test/jobs/1', 'https://x.test/']) {
+      expect(rulesAllow(decodeRules(encoded), new URL(url))).toBe(robotsAllows(text, new URL(url)));
+    }
+    expect(encodeRules([])).toBe('');
+    expect(decodeRules('')).toEqual([]);
+    // A damaged line is dropped, never read as a rule.
+    expect(decodeRules('X /a\nD\nA /b')).toEqual([{ allow: true, path: '/b' }]);
   });
 });

@@ -1,0 +1,34 @@
+/**
+ * #370 (0034, docs/flows/catalog.md "We never read"): hosts whose terms or robots.txt forbid
+ * reading them, or that put a challenge in front of a bot. Refused before any request, whatever
+ * an adapter or a board row says. A host matches its domain and every subdomain.
+ */
+export const NEVER_READ: readonly { domains: readonly string[]; why: string }[] = [
+  { domains: ['linkedin.com'], why: 'terms' },
+  {
+    domains: ['indeed.com', 'indeed.co.uk', 'indeed.ca', 'indeed.co.in', 'indeedjobs.com'],
+    why: 'terms and robots.txt',
+  },
+  { domains: ['glassdoor.com', 'glassdoor.co.uk', 'glassdoor.co.in'], why: 'terms' },
+  { domains: ['dice.com'], why: 'terms' },
+  { domains: ['ziprecruiter.com', 'ziprecruiter.co.uk'], why: 'terms' },
+  { domains: ['monster.com', 'monster.co.uk', 'monsterindia.com'], why: 'terms' },
+  { domains: ['naukri.com'], why: 'terms and robots.txt' },
+  { domains: ['foundit.in', 'foundit.sg'], why: 'terms' },
+  { domains: ['internshala.com'], why: 'terms' },
+  { domains: ['wellfound.com', 'angel.co'], why: 'terms' },
+  // 0008: its robots.txt allows one named bot only; ask for permission (#394).
+  { domains: ['api.smartrecruiters.com'], why: 'robots.txt' },
+  // UKG (UltiPro), NEOGOV, the UK's Civil Service Jobs: ask for permission (#394).
+  { domains: ['ultipro.com', 'ukg.net'], why: 'robots.txt and terms' },
+  { domains: ['governmentjobs.com', 'schooljobs.com'], why: 'terms' },
+  { domains: ['civilservicejobs.service.gov.uk'], why: 'a CAPTCHA' },
+];
+
+const DOMAINS = NEVER_READ.flatMap((entry) => entry.domains);
+
+/** Whether a host (any case, with or without a trailing dot) is one we never read. */
+export function isNeverRead(host: string): boolean {
+  const h = host.toLowerCase().replace(/\.$/, '');
+  return DOMAINS.some((d) => h === d || h.endsWith(`.${d}`));
+}

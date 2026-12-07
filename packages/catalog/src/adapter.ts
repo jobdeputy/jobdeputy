@@ -1,6 +1,7 @@
 import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
 import type { ExtractedJob } from './job.js';
+import { isNeverRead } from './never-read.js';
 
 /**
  * A source adapter reads one kind of job source (decision 0034, docs/flows/catalog.md): it
@@ -117,11 +118,13 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
       return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${url}`));
     }
     const host = parsed.hostname.toLowerCase();
-    // HTTPS on its default port only: a board row cannot add a port or another scheme.
+    // HTTPS on its default port only: a board row cannot add a port or another scheme. #370: a
+    // host we never read is refused even if an adapter declares it.
     if (
       parsed.protocol !== 'https:' ||
       parsed.port !== '' ||
-      !adapter.hosts.some((pattern) => pattern.test(host))
+      !adapter.hosts.some((pattern) => pattern.test(host)) ||
+      isNeverRead(host)
     ) {
       return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${host}`));
     }

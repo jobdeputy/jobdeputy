@@ -1,3 +1,4 @@
+import { CATALOG_SWITCHES_INITIAL, catalogSwitches } from '@jobdeputy/shared';
 import { Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
@@ -114,5 +115,21 @@ describe('the catalog tables (#369)', () => {
     // Nothing reads or writes the catalog yet (#371, #372 add the first roles), and no role
     // grants a table wildcard that would reach it.
     expect(touching.map((d) => d.id)).toEqual([]);
+  });
+
+  it('have their switches in SSM, off at first, read by nothing yet (#370)', () => {
+    t.hasResourceProperties('AWS::SSM::Parameter', {
+      Name: '/jobdeputy/jobdeputy-dev-iad/catalog-switches',
+      Type: 'String',
+      Value: JSON.stringify(CATALOG_SWITCHES_INITIAL),
+    });
+    expect(catalogSwitches.parse(CATALOG_SWITCHES_INITIAL).enabled).toBe(false);
+    const [id] = Object.keys(t.findResources('AWS::SSM::Parameter')).filter((k) =>
+      k.startsWith('CatalogSwitches'),
+    );
+    expect(id).toBeDefined();
+    const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'));
+    expect(policies).not.toContain(String(id));
+    expect(policies).not.toContain('catalog-switches');
   });
 });

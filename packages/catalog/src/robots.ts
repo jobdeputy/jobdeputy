@@ -12,10 +12,11 @@ export const MAX_ROBOTS_BYTES = 500 * 1024;
 
 const MAX_RULES = 10_000;
 
-interface Rule {
+export interface RobotsRule {
   allow: boolean;
   path: string;
 }
+type Rule = RobotsRule;
 
 interface Group {
   agents: string[];
@@ -98,23 +99,54 @@ export function ruleMatches(rulePath: string, path: string): boolean {
 }
 
 /**
+ * The rules that apply to us: our own groups win over `*` (groups naming the same agent are
+ * merged). #370: what the catalog caches for a host, so the cache holds only what we obey.
+ */
+export function robotsRules(robotsTxt: string, token = ROBOTS_TOKEN): RobotsRule[] {
+  const groups = parseRobots(robotsTxt);
+  const ours = groups.filter((g) => g.agents.includes(token));
+  const applicable = ours.length > 0 ? ours : groups.filter((g) => g.agents.includes('*'));
+  return applicable.flatMap((g) => g.rules);
+}
+
+/**
  * Whether `url` may be fetched. Our own groups win over `*` (groups naming the same
  * agent are merged); the longest matching rule wins, and `allow` wins a tie. No
  * matching group or rule means allowed.
  */
 export function robotsAllows(robotsTxt: string, url: URL, token = ROBOTS_TOKEN): boolean {
+  return rulesAllow(robotsRules(robotsTxt, token), url);
+}
+
+/** Whether `url` may be fetched under rules `robotsRules` gave. */
+export function rulesAllow(rules: readonly RobotsRule[], url: URL): boolean {
   if (url.pathname === '/robots.txt') return true;
-  const groups = parseRobots(robotsTxt);
-  const ours = groups.filter((g) => g.agents.includes(token));
-  const applicable = ours.length > 0 ? ours : groups.filter((g) => g.agents.includes('*'));
   const path = encodePath(url.pathname + url.search);
 
   let best: Rule | undefined;
-  for (const rule of applicable.flatMap((g) => g.rules)) {
+  for (const rule of rules) {
     if (!ruleMatches(rule.path, path)) continue;
     const longer = best === undefined || rule.path.length > best.path.length;
     const tieToAllow = best !== undefined && rule.path.length === best.path.length && rule.allow;
     if (longer || tieToAllow) best = rule;
   }
   return best?.allow ?? true;
+}
+
+/**
+ * #370: rules as one line each (`A /path` or `D /path`). A rule's path is percent-encoded,
+ * so it has no space or line break. No rules is the empty string.
+ */
+export function encodeRules(rules: readonly RobotsRule[]): string {
+  return rules.map((r) => `${r.allow ? 'A' : 'D'} ${r.path}`).join('\n');
+}
+
+export function decodeRules(encoded: string): RobotsRule[] {
+  if (encoded === '') return [];
+  return encoded.split('\n').flatMap((line) => {
+    const kind = line[0];
+    const path = line.slice(2);
+    if ((kind !== 'A' && kind !== 'D') || line[1] !== ' ' || path === '') return [];
+    return [{ allow: kind === 'A', path }];
+  });
 }

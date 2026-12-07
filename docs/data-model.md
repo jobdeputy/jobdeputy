@@ -466,7 +466,7 @@ Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, an
 
 Five more item kinds share the table, under their own key prefixes:
 
-- `ROBOTS#<host>`: a host's robots.txt verdict, with a `ttl` (N, epoch seconds) of 24 hours. Only a clear answer is stored (the rules, or "no rules" for a 4xx other than 429); a 429, a 5xx or an unreachable site is never stored.
+- `ROBOTS#<host>` (#370): a host's robots.txt rules that apply to us, `rules` (one per line, `A <path>` or `D <path>`; empty for no rules), `checkedAt`, and a `ttl` (N, epoch seconds) of 24 hours. Only a clear answer is stored (the rules, or "no rules" for a 4xx other than 429); a 429, a 5xx or an unreachable site is never stored.
 - `LANE#<host>`: `lastRequestAt` (so the gap between requests holds from one visit to the next) and `waitUntil` (after a 429 or 503, nothing is sent to the host before this time), with a `ttl`.
 - `META#boards`: `count`, the number of boards, raised in the same transaction that adds a board, so the catalog never passes its largest number of boards.
 - `ADAPTER#<id>`: an adapter's visits and format failures for the current hour, and `tripped` when it switched itself off (cleared by a person).
@@ -594,3 +594,4 @@ catalog/pending/<boardKey>.json                                          a pendi
 | 2026-12-05 | `usage` `GRANT#<grantId>#AUTO#RES#<autoApplyId>` (an automatic application's reservation, 1 hour, `ttl` 7 days) and `GRANT#<grantId>#AUTO#DAY#<date>` (`reserved`, the day's cap); `GRANT#<grantId>#AUTO.pausedReason` adds `reservation_expired`, `late_record`, `auto_mismatch`; `jobs.appliedPacket.confirmedBy` may be `auto`, with `autoApplyId`; `agent-grants.autoApply.rules`; `documents.approvedAt`; audit `tailoring.approved`, `tailoring.unapproved`, and `grant.auto_apply_paused` from agent calls (`client` `mcp`) | #249 |
 | 2026-12-06 | Designed, not built ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)): `catalog-boards` (key `boardKey`; also `ROBOTS#<host>`, `LANE#<host>`, `ADAPTER#<id>`, `META#boards` and `MISSING#<host>` items) and `catalog-jobs` (key `boardKey`, `jobId`) in place of 0018's `companies` and `catalog-jobs`; S3 `catalog/` (descriptions, snapshots, archive, visits, pending); `jobs.origin` and `jobs.catalogRef` | #367 |
 | 2026-12-06 | Built: the `catalog-boards` and `catalog-jobs` tables (keys, streams and time to live as sections 19 and 20 say; no backups), their repositories, and the 2-day expiry of `catalog/visits/`. Nothing reads or writes them yet | #369 |
+| 2026-12-06 | `catalog-boards` `ROBOTS#<host>`: `rules`, `checkedAt`, `ttl` (the robots.txt cache). SSM `/jobdeputy/<stack>/catalog-switches` (the catalog's switches, first value off) | #370 |

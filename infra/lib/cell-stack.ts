@@ -1,5 +1,6 @@
 import {
   APPLIED_INDEX,
+  CATALOG_SWITCHES_INITIAL,
   crawlKeys,
   DEFAULT_CRAWL_LIMITS,
   DERIVED_PREFIX,
@@ -887,6 +888,20 @@ export class CellStack extends Stack {
         maxActive: DEFAULT_CRAWL_LIMITS.maxActive,
       }),
     });
+
+    /**
+     * #370 (0034): the shared catalog's switches (docs/runbooks/catalog.md). The value here is
+     * only the first one, the catalog off; as with the crawl limits, CloudFormation rewrites it
+     * whenever a property here changes, which would switch the catalog off. Leave it as it is.
+     * Nothing reads it yet: the planner and the visit worker (#371, #372) will.
+     */
+    const catalogSwitches = new StringParameter(this, 'CatalogSwitches', {
+      parameterName: `/jobdeputy/${id}/catalog-switches`,
+      description:
+        'Catalog switches: {"enabled": bool, "adapters": {"<id>": {"enabled": bool, "minGapMs"?: N}}, "maxBoards": N, "launched": {"fields": [], "countries": []}}. Read live (5-minute cache); invalid means off.',
+      stringValue: JSON.stringify(CATALOG_SWITCHES_INITIAL),
+    });
+    new CfnOutput(this, 'CatalogSwitchesParameter', { value: catalogSwitches.parameterName });
 
     const aiKeys = new AiKeys(this, 'AiKeys', {
       namePrefix: id,

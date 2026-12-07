@@ -1,8 +1,8 @@
+import { MAX_ROBOTS_BYTES, robotsAllows } from '@jobdeputy/catalog';
 import { CRAWL_ERRORS, type CrawlErrorCode, parseCrawlUrl } from '@jobdeputy/shared';
 import { type Dispatcher, fetch, type Headers, type Response } from 'undici';
 import { BlockedAddressError, createSafeDispatcher } from './address.js';
 import { hasPasswordField, isLoginUrl } from './detect.js';
-import { MAX_ROBOTS_BYTES, robotsAllows } from './robots.js';
 
 /** Per-fetch limits (0007). */
 export const FETCH_LIMITS = {

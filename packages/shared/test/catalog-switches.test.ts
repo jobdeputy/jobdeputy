@@ -1,0 +1,38 @@
+import { describe, expect, it } from 'vitest';
+import { CATALOG_OFF, CATALOG_SWITCHES_INITIAL, catalogSwitches } from '../src/index.js';
+
+describe('the catalog switches (#370)', () => {
+  it('reads as all off when nothing is set, and starts off', () => {
+    expect(catalogSwitches.parse({})).toEqual(CATALOG_OFF);
+    expect(catalogSwitches.parse(CATALOG_SWITCHES_INITIAL)).toEqual(CATALOG_OFF);
+    expect(catalogSwitches.parse({ adapters: { greenhouse: {} } }).adapters.greenhouse).toEqual({
+      enabled: false,
+    });
+  });
+
+  it('takes a full setting', () => {
+    const value = {
+      enabled: true,
+      adapters: { greenhouse: { enabled: true, minGapMs: 2000 }, 'my-adapter': { enabled: false } },
+      maxBoards: 2000,
+      launched: { fields: ['it'], countries: ['US', 'GB', 'IN'] },
+    };
+    expect(catalogSwitches.parse(value)).toEqual(value);
+  });
+
+  it('refuses a typo or an out-of-range value rather than guess', () => {
+    for (const bad of [
+      { enable: true },
+      { enabled: 'yes' },
+      { adapters: { Greenhouse: { enabled: true } } },
+      { adapters: { greenhouse: { enabled: true, gap: 1 } } },
+      { adapters: { greenhouse: { minGapMs: -1 } } },
+      { maxBoards: 1.5 },
+      { maxBoards: 1_000_000 },
+      { launched: { fields: ['law'] } },
+      { launched: { countries: ['us'] } },
+    ]) {
+      expect(catalogSwitches.safeParse(bad).success, JSON.stringify(bad)).toBe(false);
+    }
+  });
+});
