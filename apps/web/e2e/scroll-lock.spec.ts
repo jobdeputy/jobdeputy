@@ -14,18 +14,35 @@ test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
 /**
  * #408: the landing opens no drawer any more, so the test logs in (the test build's sign-in is
- * back at once, past the new-account questions) and opens Report a problem, a Radix sheet. Makes
+ * back at once), finishes the set-up and opens Report a problem, a Radix sheet. Makes
  * the page tall enough to scroll everywhere first, and returns the body's width before the lock.
  */
 async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>) {
-  await page.addInitScript(() => localStorage.setItem('jobdeputy.getStarted.asked', '1'));
   await page.goto('/');
   await page
     .getByRole('button', { name: 'Log in', exact: true })
     .filter({ visible: true })
     .first()
     .click();
-  await page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }).waitFor();
+  // Report a problem waits for the app: through the set-up first, every optional screen skipped.
+  await page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }).waitFor();
+  await page.getByLabel('First name').fill('Alex');
+  await page.getByLabel('Last name').fill('Morgan');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }).waitFor();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  for (const next of [/How do you want/, /Where in/, /Can you work/, 'Add your résumé']) {
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('heading', { level: 1, name: next }).waitFor();
+  }
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+  // The box itself (visually hidden behind its drawn tick; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).check({ force: true });
+  await page.getByRole('button', { name: 'Start my search' }).click();
+  await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
   await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
   const width = await bodyWidth(page);
   await beforeOpen?.();

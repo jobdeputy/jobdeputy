@@ -44,9 +44,8 @@ describe('back from the secure sign-in page (#111)', () => {
     const extension = fakeExtension();
     await renderApp(auth, {}, undefined, { extension });
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
+      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
     ).toBeTruthy();
-    expect(screen.getByText('new@example.com')).toBeTruthy();
     // #120: the extension hears it, and signs itself in (a trigger only).
     expect(extension.tell.mock.calls).toEqual([['site-signed-in']]);
     // Replaced, not pushed: Back never offers the one-time code again.
@@ -121,7 +120,7 @@ describe('back from the secure sign-in page (#111)', () => {
       extension,
     });
     expect(
-      await screen.findByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }),
+      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
     ).toBeTruthy();
     expect(screen.queryByRole('alert', { name: /didn’t finish/ })).toBeNull();
     // No sign-in finished here: the extension isn't told one did (#120).
@@ -285,7 +284,7 @@ describe('the page asked for while signed out (#180)', () => {
     await renderApp(fakeAuth([['jobdeputy.fake-auth.user', 'you@example.com']]), {}, undefined, {
       extension: fakeExtension(),
     });
-    await screen.findByText('you@example.com');
+    await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
     expect(sessionStorage.getItem('jobdeputy.return-to')).toBeNull();
   });
 

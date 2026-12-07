@@ -87,17 +87,17 @@ function SlimFooter() {
         aria-label={text.label}
         className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
       >
-        <a href={PRIVACY_PATH} target="_blank" rel="noreferrer" className={link}>
+        <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
           {text.privacy}
           <span className="sr-only"> {text.newTabHint}</span>
         </a>
         <span aria-hidden="true">·</span>
-        <a href={TERMS_PATH} target="_blank" rel="noreferrer" className={link}>
+        <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
           {text.terms}
           <span className="sr-only"> {text.newTabHint}</span>
         </a>
         <span aria-hidden="true">·</span>
-        <a href={HELP_PATH} target="_blank" rel="noreferrer" className={link}>
+        <a href={HELP_PATH} target="_blank" rel="noopener" className={link}>
           {text.help}
           <span className="sr-only"> {text.newTabHint}</span>
         </a>

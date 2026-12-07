@@ -72,38 +72,42 @@ function alertText(): string {
 }
 
 describe('Set it up, step 2: target roles', () => {
-  it('comes after step 1, saves the titles chosen, and moves on to step 3', async () => {
+  it('comes in the set-up after the search status, saves the titles chosen, and moves on (#408)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0 });
     await renderApp(auth, {}, api);
-    fireEvent.click(await screen.findByRole('button', { name: 'Let’s start' }));
     await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alex' } });
     fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Morgan' } });
     await continueOn();
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     const title = await screen.findByRole('heading', {
       level: 1,
-      name: 'What roles should I look for?',
+      name: 'Which job titles should I look for?',
     });
-    expect(screen.getByText('Step 2 of 3')).toBeTruthy();
+    expect(screen.getByText('Step 3 of 9')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(title));
     await screen.findByLabelText('Job title');
     fireEvent.click(chip('Backend engineer'));
     add('Staff engineer');
     await continueOn();
-    expect(await screen.findByRole('heading', { level: 1, name: 'Add your résumé.' })).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /level/ })).toBeTruthy();
     expect(await savedTitles(api)).toEqual(['Backend engineer', 'Staff engineer']);
   });
 
-  it('goes back from step 2 to step 1, its answers still there', async () => {
+  it('goes back to the name, its answers still there', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     await renderApp(auth);
-    fireEvent.click(await screen.findByRole('button', { name: 'Let’s start' }));
     await screen.findByLabelText('First name');
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alex' } });
     fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Morgan' } });
     await continueOn();
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     await screen.findByLabelText('Job title');
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }));
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
     expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Alex');

@@ -69,12 +69,24 @@ describe('the public pages (#304)', () => {
 
   it('opens the app from a public page without reloading', async () => {
     window.history.replaceState(null, '', '/privacy');
-    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }), {}, undefined, {
+      waitForPage: false,
+    });
     fireEvent.click(await screen.findByRole('link', { name: 'Go to my dashboard' }));
     expect(window.location.pathname).toBe('/');
-    expect((await screen.findByRole('heading', { level: 1 })).textContent).not.toBe(
-      'Privacy policy.',
-    );
+    // A new account lands in its set-up.
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
+    ).toBeTruthy();
+  });
+
+  it('offers Log in and Get started free on a public page when signed out (#408)', async () => {
+    window.history.replaceState(null, '', '/terms');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    await screen.findByRole('heading', { level: 1, name: 'Terms of service.' });
+    expect(await screen.findByRole('button', { name: 'Log in' })).toBeTruthy();
+    expect(screen.getByRole('button', { name: 'Get started free' })).toBeTruthy();
+    expect(screen.queryByRole('link', { name: 'Go to my dashboard' })).toBeNull();
   });
 });
 
@@ -158,9 +170,10 @@ describe('the help page (#304)', () => {
 });
 
 describe('the footer (#304)', () => {
-  it('opens Help and Privacy in a new tab from the app, so a set-up step is never lost', async () => {
+  it('opens Help and Privacy in a new tab from the set-up, so a step is never lost', async () => {
     await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }));
     const footer = within(await screen.findByRole('navigation', { name: 'Help and privacy' }));
+    expect(footer.getByRole('link', { name: 'Terms (opens in a new tab)' })).toBeTruthy();
     const privacy = footer.getByRole('link', { name: 'Privacy policy (opens in a new tab)' });
     expect(privacy.getAttribute('target')).toBe('_blank');
     expect(privacy.getAttribute('rel')).toBe('noopener');
@@ -179,16 +192,26 @@ describe('the footer (#304)', () => {
     expect(screen.queryByRole('button', { name: 'Sign out' })).toBeNull();
   });
 
-  it('links Help, Privacy and the support address', () => {
+  it('links Privacy, Terms, Help and the support address', () => {
     render(<SiteFooter />);
     const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByRole('link', { name: 'Help' }).getAttribute('href')).toBe('/help');
     expect(footer.getByRole('link', { name: 'Privacy policy' }).getAttribute('href')).toBe(
       '/privacy',
     );
-    expect(footer.getByRole('link', { name: 'Contact (email)' }).getAttribute('href')).toBe(
+    expect(footer.getByRole('link', { name: 'Terms' }).getAttribute('href')).toBe('/terms');
+    expect(screen.getByRole('link', { name: copy.support.email }).getAttribute('href')).toBe(
       `mailto:${copy.support.email}`,
     );
+  });
+
+  it('marks the page you are on, not as a link (#408)', () => {
+    window.history.replaceState(null, '', '/terms');
+    render(<SiteFooter />);
+    const footer = within(screen.getByRole('navigation', { name: 'Help and privacy' }));
+    expect(footer.queryByRole('link', { name: 'Terms' })).toBeNull();
+    expect(footer.getByText('Terms').getAttribute('aria-current')).toBe('page');
+    window.history.replaceState(null, '', '/');
   });
 });
 

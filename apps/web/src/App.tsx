@@ -196,7 +196,9 @@ export function App() {
   const publicPage = isPublicPage(path);
   useFinishBoot(user !== undefined || publicPage);
 
-  if (publicPage) return <PublicPage path={path} signedOut={user === null} />;
+  if (publicPage) {
+    return <PublicPage path={path} who={user === undefined ? 'unknown' : user ? 'in' : 'out'} />;
+  }
   if (user === undefined) return null;
   if (user) return <SignedInApp email={user} onSignedOut={() => setUser(null)} />;
   return <Landing {...(failed ? { failed } : {})} />;
@@ -437,12 +439,14 @@ function useSignInButtons(failed?: AuthErrorKind) {
 }
 
 /** #304: a public page (privacy, terms, help) in its frame. */
-function PublicPage({ path, signedOut }: { path: string; signedOut: boolean }) {
+function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown' }) {
   const page = publicPageAt(path);
   // #408: the landing's header, its section links opening the home page there; signed out, Log
-  // in and Get started free; signed in (or not known yet), Go to my dashboard.
+  // in and Get started free; signed in, Go to my dashboard; nothing while that isn't known yet.
   const { auth, bar } = useSignInButtons();
-  const header = <SiteHeader away {...(signedOut ? { auth } : {})} />;
+  const header = (
+    <SiteHeader away {...(who === 'out' ? { auth } : {})} actions={who !== 'unknown'} />
+  );
   const [title, body] =
     page === PRIVACY_PATH
       ? [copy.privacyPage.tabTitle, <PrivacyPage key="privacy" />]

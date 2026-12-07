@@ -2886,6 +2886,7 @@ export const en = {
             items: [
               'Your account: your email address, and your password or the Google account you sign in with. From Google we take only your email address and an ID for your Google account.',
               'Your profile: your name, contact details, location, links, experience, skills and languages, and your answers to common application questions (such as work authorization, notice period and expected salary). We never ask for or keep your current salary, government ID numbers, or bank or card details.',
+              'Your set-up choices: where you are in your search, which version of our terms you agreed to and when, and whether you want job-search tips by email.',
               'Voluntary self-identification answers (such as gender, race, veteran and disability status), only if you give them. They are encrypted, used only to fill those same questions on applications, and never sent to an AI model or shown to an assistant.',
               'Your résumés, the tailored résumés and cover letters made from them, and answer drafts.',
               'The careers pages you ask us to search, the jobs found there, how well each fits you, and your applications and their stages.',

@@ -19,11 +19,14 @@ const SECTIONS = ['integrations', 'features'] as const;
 export function SiteHeader({
   auth,
   away = false,
+  actions = true,
 }: {
   /** Log in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
   auth?: AuthControl;
   /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
   away?: boolean;
+  /** #408: false while it isn't known yet whether anyone is signed in: no buttons yet. */
+  actions?: boolean;
 }) {
   const header = useRef<HTMLElement>(null);
   useHeaderOffset(header);
@@ -71,7 +74,7 @@ export function SiteHeader({
         </>
       )}
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
-        {auth ? (
+        {!actions ? null : auth ? (
           <>
             <AuthButton control={auth} mode="sign-in" variant="outline">
               {copy.landing.signIn}
