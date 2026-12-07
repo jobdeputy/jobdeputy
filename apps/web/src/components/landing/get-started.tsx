@@ -168,7 +168,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
   const asking = step <= STEPS;
 
   return (
-    <div className="fixed inset-0 z-50 isolate overflow-x-clip overflow-y-auto bg-paper">
+    <div className="fixed inset-0 z-50 isolate overflow-x-clip overflow-y-auto overscroll-none bg-paper">
       {/* The hero's soft brand shapes, so the questions feel like the same place. */}
       <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
         <div className="absolute -top-40 -right-32 size-[34rem] rounded-full bg-orange-soft/55 blur-3xl" />
@@ -183,7 +183,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
         aria-labelledby="get-started-title"
         className="mx-auto flex min-h-dvh w-full max-w-[72rem] flex-col"
       >
-        <div className="flex items-center justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-7">
+        <div className="flex items-center justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-7 [@media(max-height:780px)]:pt-3 [@media(max-height:780px)]:sm:pt-4">
           <span className="flex items-center gap-2.5 text-ink">
             <BrandMark />
           </span>
@@ -199,9 +199,9 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
           </Button>
         </div>
 
-        <div className="grid flex-1 items-center gap-10 px-0 py-6 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-16 lg:py-10">
+        <div className="grid flex-1 items-center gap-10 px-0 py-6 [@media(max-height:780px)]:py-2 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-16 lg:py-10 [@media(max-height:780px)]:lg:py-3">
           <div className="flex min-h-full flex-col sm:min-h-0 sm:rounded-[28px] sm:border sm:border-line-soft sm:bg-white/85 sm:shadow-panel sm:backdrop-blur">
-            <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-9">
+            <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-9 [@media(max-height:780px)]:sm:pt-6">
               <p className="text-sm font-semibold text-muted-foreground">
                 {asking
                   ? fill(text.step, { n: String(step), total: String(STEPS) })
@@ -221,7 +221,10 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
               </div>
             </div>
 
-            <div key={step} className="grid gap-6 px-5 py-7 motion-safe:animate-fade-in sm:px-9">
+            <div
+              key={step}
+              className="grid gap-6 px-5 py-7 motion-safe:animate-fade-in sm:px-9 [@media(max-height:780px)]:gap-4 [@media(max-height:780px)]:py-4"
+            >
               {step === 1 && (
                 <Question
                   titleRef={title}
@@ -318,7 +321,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                       maxLength={100}
                       placeholder={text.place.cityHint}
                       onChange={(event) => update({ city: event.target.value || undefined })}
-                      className="min-h-11 rounded-xl border border-line-strong bg-white px-4 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                      className="min-h-11 [@media(max-height:780px)]:min-h-10 rounded-xl border border-line-strong bg-white px-4 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                     />
                   </label>
                   {answers.country && (
@@ -334,7 +337,7 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
               )}
             </div>
 
-            <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-3 border-t border-line-soft bg-paper/90 px-5 py-4 backdrop-blur sm:static sm:rounded-b-[28px] sm:bg-transparent sm:px-9 sm:py-6 sm:backdrop-blur-none">
+            <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-3 border-t border-line-soft bg-paper/90 px-5 py-4 backdrop-blur [@media(max-height:780px)]:py-3 sm:static sm:rounded-b-[28px] sm:bg-transparent sm:px-9 sm:py-6 [@media(max-height:780px)]:sm:py-4 sm:backdrop-blur-none">
               {step > 1 && (
                 <Button variant="outline" onClick={() => setStep(step - 1)}>
                   {text.back}
@@ -418,8 +421,10 @@ function Question({
 
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
-    <fieldset className="grid gap-3">
-      <legend className="mb-3 text-sm font-semibold text-ink">{label}</legend>
+    <fieldset className="grid gap-3 [@media(max-height:780px)]:gap-2">
+      <legend className="mb-3 [@media(max-height:780px)]:mb-2 text-sm font-semibold text-ink">
+        {label}
+      </legend>
       {children}
     </fieldset>
   );
@@ -493,7 +498,7 @@ function Chip({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        'inline-flex min-h-11 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
+        'inline-flex min-h-11 [@media(max-height:780px)]:min-h-10 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
         pressed
           ? 'border-green-ink bg-green-soft text-ink'
           : 'border-line-strong bg-white text-ink hover:bg-paper-deep',
@@ -595,17 +600,19 @@ function AccountStep({
         >
           {text.title}
         </h1>
-        <p className="text-base text-muted-foreground">{text.line}</p>
+        <p className="text-base text-muted-foreground [@media(max-height:700px)]:hidden">
+          {text.line}
+        </p>
       </div>
 
-      <div className="grid gap-3 rounded-2xl border border-line-soft bg-paper-deep/60 p-4">
+      <div className="grid gap-3 rounded-2xl border border-line-soft bg-paper-deep/60 p-4 [@media(max-height:780px)]:gap-2 [@media(max-height:780px)]:p-3">
         <p className="text-sm font-semibold text-ink">{text.lookingFor}</p>
         {chips.length > 0 ? (
-          <ul className="flex flex-wrap gap-2">
+          <ul className="flex flex-wrap gap-1.5">
             {chips.map((chip) => (
               <li
                 key={chip}
-                className="rounded-full border border-green-ink/30 bg-green-soft px-3 py-1 text-sm font-semibold text-ink"
+                className="rounded-full border border-green-ink/30 bg-green-soft px-2.5 py-0.5 text-[0.8125rem] font-semibold text-ink"
               >
                 {chip}
               </li>
@@ -637,7 +644,7 @@ function AccountStep({
         </Button>
         <p
           id="get-started-account-note"
-          className="text-[0.8125rem] leading-normal text-muted-foreground"
+          className="text-xs leading-normal text-muted-foreground [@media(max-height:700px)]:hidden"
         >
           {copy.auth.signUp.note}
         </p>
