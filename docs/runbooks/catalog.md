@@ -1,6 +1,6 @@
 # Runbook: the shared job catalog
 
-How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), and the hourly planner with the visit queue (#371). The visit worker that reads the queue comes with #372; until then a queued visit waits in the queue. What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
+How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), and the planner (twice an hour) with the visit queue (#371). The visit worker that reads the queue comes with #372; until then a queued visit waits in the queue. What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
 
 ## The switches
 

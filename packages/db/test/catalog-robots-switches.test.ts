@@ -182,3 +182,37 @@ describe('the strict cost mode (#371)', () => {
     }
   });
 });
+
+describe('telling the planner a read failed (#371 review)', () => {
+  it('tells it when a read throws or times out, never when the value is merely off', async () => {
+    vi.useFakeTimers();
+    try {
+      const failed = vi.fn();
+      const hung = cachedCatalogSwitches(
+        () => new Promise<string>(() => {}),
+        () => 0,
+        failed,
+      );
+      const result = hung();
+      await vi.advanceTimersByTimeAsync(SWITCHES_READ_TIMEOUT_MS);
+      await result;
+      expect(failed).toHaveBeenCalledTimes(1);
+      const mode = strictCostMode(() => new Promise<string>(() => {}), failed)();
+      await vi.advanceTimersByTimeAsync(COST_MODE_READ_TIMEOUT_MS);
+      await expect(mode).resolves.toBe('paused');
+      expect(failed).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    const quiet = vi.fn();
+    await cachedCatalogSwitches(async () => '{"enabled":false}', Date.now, quiet)();
+    await cachedCatalogSwitches(async () => undefined, Date.now, quiet)();
+    await strictCostMode(async () => '{"costMode":"paused"}', quiet)();
+    expect(quiet).not.toHaveBeenCalled();
+    const thrown = vi.fn();
+    await strictCostMode(async () => {
+      throw new Error('throttled');
+    }, thrown)();
+    expect(thrown).toHaveBeenCalledTimes(1);
+  });
+});

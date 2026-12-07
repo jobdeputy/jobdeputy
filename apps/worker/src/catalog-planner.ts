@@ -10,7 +10,7 @@ import { createLogger } from '@jobdeputy/shared';
 const logger = createLogger('catalog-planner');
 
 /**
- * #371 (docs/flows/catalog.md, "Planner"): once an hour on the shared stacks, queues the boards
+ * #371 (docs/flows/catalog.md, "Planner"): twice an hour (:05, :35) on the shared stacks, queues the boards
  * that are due. Each write sets `visit.state = queued`, and the table's stream and Pipe send it
  * to the visit queue in the board's lane. It reads the switches and the cost mode on every run
  * (fails closed), so a stopped catalog queues nothing but an opted-out board's closing visit.

@@ -24,6 +24,8 @@ export const SWITCHES_READ_TIMEOUT_MS = 3000;
 export function cachedCatalogSwitches(
   read: () => Promise<string | undefined>,
   now: () => number = Date.now,
+  /** #371: told of each read that failed or timed out (the planner then fails its run). */
+  onReadFailure: () => void = () => {},
 ): () => Promise<CatalogSwitches> {
   let cached: { value: CatalogSwitches; at: number } | undefined;
   let retryAt = 0;
@@ -47,6 +49,7 @@ export function cachedCatalogSwitches(
       logger.error('Could not read the catalog switches; using the last ones read, else all off', {
         error: error as Error,
       });
+      onReadFailure();
       retryAt = now() + SWITCHES_RETRY_MS;
       return fallback();
     } finally {
@@ -81,21 +84,24 @@ export function cachedCatalogSwitches(
   };
 }
 
-/** `onReadFailure`: told of each read that failed (#371: the planner then fails its run). */
+/** `onReadFailure`: told of each read that failed or timed out (#371). */
 export function ssmCatalogSwitches(
   parameterName: string,
   onReadFailure: () => void = () => {},
 ): () => Promise<CatalogSwitches> {
   const ssm = new SSMClient({});
-  return cachedCatalogSwitches(async () => {
-    try {
-      const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
-      return res.Parameter?.Value;
-    } catch (error) {
-      // A deleted parameter is a missing setting (all off at once), not a failed read.
-      if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
-      onReadFailure();
-      throw error;
-    }
-  });
+  return cachedCatalogSwitches(
+    async () => {
+      try {
+        const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
+        return res.Parameter?.Value;
+      } catch (error) {
+        // A deleted parameter is a missing setting (all off at once), not a failed read.
+        if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
+        throw error;
+      }
+    },
+    Date.now,
+    onReadFailure,
+  );
 }

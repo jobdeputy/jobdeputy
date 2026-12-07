@@ -33,7 +33,7 @@ export interface TestCatalogPlanDeps {
   stage: string;
   boards: Pick<
     CatalogBoardRepository,
-    'putTestBoard' | 'deleteTestBoard' | 'getBoard' | 'requestVisit'
+    'putTestBoard' | 'deleteTestBoard' | 'getBoard' | 'requestVisit' | 'scanBoards'
   >;
 }
 
@@ -92,9 +92,16 @@ export async function route(
       passes.push(result.queued);
     }
     const visit: BoardVisit | undefined = (await deps.boards.getBoard(boardKey))?.visit;
+    // The scheduled planner's own read (its projection) against the real table; it skips test
+    // boards, so only whether it works is reported.
+    const scan = await deps.boards.scanBoards();
     logger.info('Test planner passes', { boardKey, case: parsed.case, passes });
     return json(200, {
       passes,
+      scanned: {
+        boards: scan.boards.length,
+        ownBoardSkipped: !scan.boards.some((b) => b.boardKey === boardKey),
+      },
       visit: visit && { state: visit.state, seq: visit.seq, reason: visit.reason ?? null },
     });
   } finally {

@@ -196,3 +196,19 @@ describe('lanes (#371)', () => {
     );
   });
 });
+
+describe('board keys safe in the visit message (#371 review)', () => {
+  it('refuses a key with a quote or a backslash, which the Pipe would copy into JSON', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    for (const boardKey of ['workday:host/site"x', 'workday:host/site\\x']) {
+      await expect(
+        repo.addBoard(
+          { boardKey, adapter: 'workday', ref: {}, lane: 'host.example.com', discoveredBy: 'seed' },
+          10,
+        ),
+      ).rejects.toThrow(RangeError);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+});

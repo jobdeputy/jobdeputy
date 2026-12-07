@@ -24,7 +24,7 @@ export interface CatalogVisitsProps {
   readonly crawlLimits: StringParameter;
   readonly stage: string;
   readonly removalPolicy: RemovalPolicy;
-  /** Shared stacks only: the hourly schedule and the planner's alarm. */
+  /** Shared stacks only: the schedule (twice an hour) and the planner's alarm. */
   readonly alarmTopic?: ITopic | undefined;
 }
 
@@ -139,7 +139,7 @@ export class CatalogVisits extends Construct {
     });
     pipe.node.addDependency(role);
 
-    // The planner: once an hour, queues the boards that are due (docs/flows/catalog.md).
+    // The planner: twice an hour, queues the boards that are due (docs/flows/catalog.md).
     this.planner = new AppFunction(this, 'Planner', {
       entry: 'apps/worker/src/catalog-planner.ts',
       timeout: Duration.minutes(5),
@@ -197,6 +197,8 @@ export class CatalogVisits extends Construct {
         'dynamodb:PutItem',
         'dynamodb:UpdateItem',
         'dynamodb:DeleteItem',
+        // The scheduled planner's scan, so the test covers its projection too.
+        'dynamodb:Scan',
       );
     }
   }

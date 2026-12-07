@@ -22,6 +22,7 @@ const plan = async (c: 'on' | 'off' | 'paused' | 'closing') => {
   expect(res.status).toBe(200);
   return res.body as {
     passes: { schedule: number; details: number; close: number }[];
+    scanned: { boards: number; ownBoardSkipped: boolean };
     visit: { state: string; seq: number; reason: string | null };
   };
 };
@@ -29,26 +30,25 @@ const NONE = { schedule: 0, details: 0, close: 0 };
 
 describe('the catalog planner (deployed, #371)', () => {
   it('queues a due board exactly once', async () => {
-    await expect(plan('on')).resolves.toEqual({
-      passes: [{ ...NONE, schedule: 1 }, NONE],
-      visit: { state: 'queued', seq: 1, reason: 'schedule' },
-    });
+    const result = await plan('on');
+    expect(result.passes).toEqual([{ ...NONE, schedule: 1 }, NONE]);
+    expect(result.visit).toEqual({ state: 'queued', seq: 1, reason: 'schedule' });
+    // The scheduled planner's own scan works on the real table, and skips the test's board.
+    expect(result.scanned.ownBoardSkipped).toBe(true);
   });
 
   it('queues nothing when the catalog is off or the cost mode is paused', async () => {
     for (const c of ['off', 'paused'] as const) {
-      await expect(plan(c)).resolves.toEqual({
-        passes: [NONE, NONE],
-        visit: { state: 'idle', seq: 0, reason: null },
-      });
+      const result = await plan(c);
+      expect(result.passes, c).toEqual([NONE, NONE]);
+      expect(result.visit, c).toEqual({ state: 'idle', seq: 0, reason: null });
     }
   });
 
   it("still queues an opted-out board's closing visit with the catalog off", async () => {
-    await expect(plan('closing')).resolves.toEqual({
-      passes: [{ ...NONE, close: 1 }, NONE],
-      visit: { state: 'queued', seq: 1, reason: 'close' },
-    });
+    const result = await plan('closing');
+    expect(result.passes).toEqual([{ ...NONE, close: 1 }, NONE]);
+    expect(result.visit).toEqual({ state: 'queued', seq: 1, reason: 'close' });
   });
 
   // The route's own group check (403 outside the test-users group) is unit-tested.

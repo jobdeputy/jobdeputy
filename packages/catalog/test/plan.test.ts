@@ -303,3 +303,20 @@ describe('review round 1 (#371)', () => {
     );
   });
 });
+
+describe('review round 3 (#371)', () => {
+  it('refuses a board whose lane cannot be a message group, and the pass reports it', () => {
+    for (const lane of ['', 'Upper.example.com', `${'a'.repeat(125)}.com`, 'a b', undefined]) {
+      expect(() => plannedVisit(board({ lane: lane as string }), ctx())).toThrow(RangeError);
+    }
+    // Before anything else: an opted-out board's closing visit goes through the Pipe too.
+    expect(() =>
+      plannedVisit(board({ status: 'opted_out', lane: 'BAD' }), ctx({ switches: CATALOG_OFF })),
+    ).toThrow(RangeError);
+  });
+
+  it('plans a hot board for the next wave even when its visit ended exactly on one', () => {
+    const onWave = new Date('2026-12-08T20:00:00.000Z');
+    expect(nextVisitAt('hot', onWave, 'US').toISOString()).toBe('2026-12-09T07:00:00.000Z');
+  });
+});

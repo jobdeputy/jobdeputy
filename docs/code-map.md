@@ -171,7 +171,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `tailoring/answers.ts` | #160: an answer-drafting run (`kind: answers`): the tailored résumé (else the base), a listed job's keywords (a posting has none), `writeAnswerDrafts`, the run ended with its answers (`endAnswers`) |
 | `ai-source.ts` | `modelLoader`: an AI source's model (platform, own key through KMS, dev stub), for the relevance and tailoring workers |
 | `relevance-worker.ts` | T08d: relevance queue: scores a crawl's candidates with the LLM (stored per call with its tokens), hides low scores, ranks each company by score |
-| `catalog-planner.ts` | #371: once an hour on the shared stacks, queues the catalog's due boards (`planVisits`, reading the switches and the cost mode) |
+| `catalog-planner.ts` | #371: twice an hour (:05, :35) on the shared stacks, queues the catalog's due boards (`planVisits`, reading the switches and the cost mode) |
 | `queue-health.ts` | T08d1: every 5 minutes, checks each worker queue (dead letters, backlog) and emails the alarm topic on changes |
 | `ping-worker.ts` | dev only: T04 async test |
 | `deadline.ts` | stop before Lambda's timeout |

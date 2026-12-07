@@ -40,6 +40,7 @@ function deps(stage = 'dev') {
         boards.delete(boardKey);
       }),
       getBoard: vi.fn(async (boardKey: string) => boards.get(boardKey)),
+      scanBoards: vi.fn(async () => ({ boards: [] as CatalogBoard[], tripped: new Set<string>() })),
       requestVisit: vi.fn(
         async (boardKey: string, request: { reason: string; seen: BoardVisit }) => {
           const board = boards.get(boardKey);
@@ -75,6 +76,7 @@ describe('POST /test/catalog-plan (#371)', () => {
         { schedule: 1, details: 0, close: 0 },
         { schedule: 0, details: 0, close: 0 },
       ],
+      scanned: { boards: 0, ownBoardSkipped: true },
       visit: { state: 'queued', seq: 1, reason: 'schedule' },
     });
     const key = d.boards.putTestBoard.mock.calls[0]?.[0];

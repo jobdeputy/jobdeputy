@@ -116,7 +116,8 @@ export const BOARD_COUNT_KEY = 'META#boards';
  * A board's key, as `boardKey()` in `@jobdeputy/catalog` makes it: lowercase, so one employer
  * never gets two boards, and never with `#`, which marks the table's other item kinds.
  */
-const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}]{1,500}$/u;
+// #371: never `"` or `\`, which the Pipe would copy unescaped into the visit message's JSON.
+const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]{1,500}$/u;
 const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
 /**
  * #371: a lane is a host, and the visit queue's message group: SQS takes at most 128 characters.

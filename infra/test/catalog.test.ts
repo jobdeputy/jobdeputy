@@ -139,9 +139,10 @@ describe('the catalog tables (#369)', () => {
       'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
+      'dynamodb:Scan',
       'dynamodb:UpdateItem',
     ]);
-    // An hourly schedule on the shared stacks, no retry; none on personal or PR stacks.
+    // Twice an hour (:05, :35) on the shared stacks, no retry; none on personal or PR stacks.
     t.hasResourceProperties('AWS::Events::Rule', {
       ScheduleExpression: 'cron(5,35 * * * ? *)',
       Targets: [Match.objectLike({ RetryPolicy: { MaximumRetryAttempts: 0 } })],

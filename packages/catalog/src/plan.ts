@@ -3,7 +3,7 @@ import { visitBlockedBy } from './visit-gate.js';
 
 /**
  * #371 (docs/flows/catalog.md, "Requesting a visit", "Planner" and "When"): which boards the
- * hourly planner queues, and when a board is next due. Pure: the planner Lambda reads the table
+ * planner queues (twice an hour), and when a board is next due. Pure: the planner Lambda reads the table
  * and writes the visits; the visit worker (#372) writes the next time and tier after a visit.
  */
 
@@ -52,6 +52,10 @@ const SCHEDULED = new Set(['new', 'ok', 'failing', 'blocked']);
 /** Statuses whose waiting description requests may queue a `details` visit. */
 const DETAILS = new Set(['new', 'ok']);
 
+/** A lane is a lowercase host of at most 128 characters: SQS's limit for a message group. */
+export const isLane = (lane: unknown): boolean =>
+  typeof lane === 'string' && /^[a-z0-9.-]{1,128}$/.test(lane);
+
 const before = (iso: string | undefined, at: number) => {
   const t = iso === undefined ? Number.NaN : Date.parse(iso);
   return Number.isNaN(t) ? undefined : t <= at;
@@ -65,6 +69,9 @@ const before = (iso: string | undefined, at: number) => {
  * adapter's switch and trip, and the never-read list.
  */
 export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisit | undefined {
+  // The lane becomes the queue's message group: one SQS refuses would fail in the Pipe on every
+  // try. The pass counts and logs it instead.
+  if (!isLane(board.lane)) throw new RangeError(`Not a lane: ${String(board.lane).slice(0, 140)}`);
   const now = ctx.now.getTime();
   let lost = false;
   if (board.visit.state !== 'idle') {
@@ -201,7 +208,8 @@ export function nextVisitAt(
   if (options.monthly) return nextWave(new Date(t + 30 * DAY_MS - 4 * HOUR_MS), country);
   switch (tier) {
     case 'hot':
-      return nextWave(after, country);
+      // Strictly after: a visit that ended exactly on a wave is not due again at once.
+      return nextWave(new Date(t + 1), country);
     case 'daily':
       return nextWave(new Date(t + 20 * HOUR_MS), country);
     default:
