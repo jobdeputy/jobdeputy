@@ -4,6 +4,8 @@ import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
+import { AuthError, rememberSignInMode, type SignInMode, useAuth } from '@/lib/auth/index.ts';
+import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
@@ -63,7 +65,7 @@ const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: []
 const STORE = 'jobdeputy.getStarted';
 const STEPS = 5;
 /** The deputy's pose beside each question. */
-const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'magic'];
+const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'magic', 'setup'];
 
 /** The answers this tab gave before signing up, if any. */
 export function storedAnswers(): GetStartedAnswers | undefined {
@@ -95,9 +97,10 @@ function keep(answers: GetStartedAnswers) {
 /**
  * The five questions as a page of their own (over the landing, which stays underneath): the brand
  * and Close at the top, one question at a time, Back, Skip and Continue at the foot. `onClose`
- * goes back to the landing; `onDone` once the last is answered or skipped.
+ * goes back to the landing. After the fifth, the account page: what the deputy will look for, and
+ * the way to the secure sign-up page (Cognito managed login, as the drawer's).
  */
-export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: () => void }) {
+export function GetStarted({ onClose }: { onClose: () => void }) {
   const text = copy.getStarted;
   const [step, setStep] = useState(1);
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
@@ -157,14 +160,12 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [onClose]);
+  // After the fifth question: the account page (step 6), with the answers kept for after sign-up.
   const forward = () => {
-    if (step < STEPS) setStep(step + 1);
-    else {
-      keep(answers);
-      onDone();
-      setStep(1);
-    }
+    keep(answers);
+    setStep(step + 1);
   };
+  const asking = step <= STEPS;
 
   return (
     <div className="fixed inset-0 z-50 isolate overflow-x-clip overflow-y-auto bg-paper">
@@ -202,7 +203,9 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
           <div className="flex min-h-full flex-col sm:min-h-0 sm:rounded-[28px] sm:border sm:border-line-soft sm:bg-white/85 sm:shadow-panel sm:backdrop-blur">
             <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-9">
               <p className="text-sm font-semibold text-muted-foreground">
-                {fill(text.step, { n: String(step), total: String(STEPS) })}
+                {asking
+                  ? fill(text.step, { n: String(step), total: String(STEPS) })
+                  : text.account.done}
               </p>
               <div aria-hidden="true" className="flex gap-1.5">
                 {Array.from({ length: STEPS }, (_, index) => (
@@ -291,6 +294,7 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
                   </Group>
                 </Question>
               )}
+              {step === 6 && <AccountStep answers={answers} titleRef={title} />}
               {step === 5 && (
                 <Question titleRef={title} title={text.place.title} line={text.place.line}>
                   <Group label={text.place.countryLabel}>
@@ -337,10 +341,14 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
                 </Button>
               )}
               <span className="flex-1" />
-              <Button variant="outline" onClick={forward}>
-                {text.skip}
-              </Button>
-              <Button onClick={forward}>{step === STEPS ? text.finish : text.next}</Button>
+              {asking && (
+                <>
+                  <Button variant="outline" onClick={forward}>
+                    {text.skip}
+                  </Button>
+                  <Button onClick={forward}>{step === STEPS ? text.finish : text.next}</Button>
+                </>
+              )}
             </div>
           </div>
 
@@ -505,5 +513,143 @@ function Chip({
       )}
       {children}
     </button>
+  );
+}
+
+/** Still on this page this long after leaving began: the leaving was stopped (as the drawer's). */
+const STILL_HERE_MS = 15_000;
+
+/** The answers as the chips the account page shows, in the questions' order. */
+function summary(answers: GetStartedAnswers): string[] {
+  const text = copy.getStarted;
+  const pay =
+    answers.country && answers.minPay !== undefined
+      ? `${new Intl.NumberFormat(PAY[answers.country].locale, {
+          style: 'currency',
+          currency: PAY[answers.country].currency,
+          notation: 'compact',
+          maximumFractionDigits: 0,
+        }).format(answers.minPay)}+`
+      : undefined;
+  return [
+    answers.status && text.status.options[answers.status],
+    ...answers.fields.map((field) => text.fields.options[field]),
+    ...answers.levels.map((level) => text.level.options[level]),
+    ...answers.setups.map((setup) => text.work.setup[setup]),
+    ...answers.types.map((type) => text.work.types[type]),
+    [answers.city, answers.country && text.place.countries[answers.country]]
+      .filter(Boolean)
+      .join(', ') || undefined,
+    pay,
+  ].filter((item): item is string => Boolean(item));
+}
+
+/**
+ * The last page: what the deputy will look for, then one button to the secure sign-up page. The
+ * button shows its pending state until the page has gone; a failure to leave is said and read out.
+ */
+function AccountStep({
+  answers,
+  titleRef,
+}: {
+  answers: GetStartedAnswers;
+  titleRef: Ref<HTMLHeadingElement>;
+}) {
+  const text = copy.getStarted.account;
+  const auth = useAuth();
+  const [pending, setPending] = useState(false);
+  const [refusal, setRefusal] = useState<string | null>(null);
+  const waiting = useDelayedPending(pending);
+  const chips = summary(answers);
+
+  useEffect(() => {
+    const shown = (event: PageTransitionEvent) => {
+      if (event.persisted) setPending(false);
+    };
+    window.addEventListener('pageshow', shown);
+    return () => window.removeEventListener('pageshow', shown);
+  }, []);
+
+  const leave = async (mode: SignInMode) => {
+    if (pending) return;
+    setPending(true);
+    setRefusal(null);
+    try {
+      rememberSignInMode(mode);
+      await auth.signIn(mode);
+      setTimeout(() => setPending(false), STILL_HERE_MS);
+    } catch (error) {
+      setRefusal(copy.auth.errors[error instanceof AuthError ? error.kind : 'unknown']);
+      setPending(false);
+    }
+  };
+
+  return (
+    <>
+      <div className="grid gap-2">
+        <h1
+          ref={titleRef}
+          id="get-started-title"
+          tabIndex={-1}
+          className="font-display text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink outline-none"
+        >
+          {text.title}
+        </h1>
+        <p className="text-base text-muted-foreground">{text.line}</p>
+      </div>
+
+      <div className="grid gap-3 rounded-2xl border border-line-soft bg-paper-deep/60 p-4">
+        <p className="text-sm font-semibold text-ink">{text.lookingFor}</p>
+        {chips.length > 0 ? (
+          <ul className="flex flex-wrap gap-2">
+            {chips.map((chip) => (
+              <li
+                key={chip}
+                className="rounded-full border border-green-ink/30 bg-green-soft px-3 py-1 text-sm font-semibold text-ink"
+              >
+                {chip}
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="text-sm text-muted-foreground">{text.nothing}</p>
+        )}
+      </div>
+
+      <div className="grid gap-3">
+        <p role="status" className="sr-only">
+          {pending && waiting ? copy.auth.signUp.pending : ''}
+        </p>
+        <p
+          role="alert"
+          className={cn('m-0 text-sm font-[650] text-danger-ink', !refusal && 'sr-only')}
+        >
+          {refusal}
+        </p>
+        <Button
+          size="lg"
+          pending={pending}
+          pendingLabel={copy.auth.signUp.pending}
+          onClick={() => leave('sign-up')}
+          aria-describedby="get-started-account-note"
+        >
+          {text.submit}
+        </Button>
+        <p
+          id="get-started-account-note"
+          className="text-[0.8125rem] leading-normal text-muted-foreground"
+        >
+          {copy.auth.signUp.note}
+        </p>
+        <button
+          type="button"
+          disabled={pending}
+          onClick={() => leave('sign-in')}
+          className="justify-self-start text-sm font-semibold text-ink underline underline-offset-4 hover:text-green-ink disabled:opacity-50"
+        >
+          {copy.auth.signUp.switch}
+        </button>
+      </div>
+    </>
   );
 }

@@ -422,11 +422,6 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
             setQuestionsOpen(false);
             opener.current?.focus();
           }}
-          onDone={() => {
-            setQuestionsOpen(false);
-            setAuthMode('sign-up');
-            setAuthOpen(true);
-          }}
         />
       )}
       <AuthDrawer
