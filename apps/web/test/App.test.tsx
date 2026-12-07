@@ -45,7 +45,7 @@ describe('App (landing page)', () => {
     expect(headerStart.getAttribute('aria-controls')).toBe(dialog.id);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
     // Sign in leaves for managed login: a plain button.
-    const [headerSignIn] = screen.getAllByRole('button', { name: 'Sign in' });
+    const [headerSignIn] = screen.getAllByRole('button', { name: 'Log in' });
     expect(headerSignIn?.getAttribute('aria-haspopup')).toBeNull();
   });
 });

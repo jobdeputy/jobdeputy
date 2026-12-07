@@ -49,12 +49,13 @@ export const SCREENS: Screen[] = [
   // #304: the public pages, the same signed in or not.
   { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
-  // The drawer, opened from the first visible "Sign in" button; the story behind it held still
-  // (reduced motion), so every run shows the same.
-  { name: 'sign-in', path: '/', open: 'Sign in', still: true },
-  // #111: the create-account drawer, and the sign-in drawer back from an unfinished sign-in (the
-  // forms themselves are managed login's, on its own page).
-  { name: 'sign-up', path: '/', open: 'Get started free', still: true },
+  // #408: Get started free's pages over the landing (held still): the first question, the place
+  // with its city list open, the right to work there, and the final step. Sign in goes straight
+  // to managed login; its drawer shows only back from an unfinished sign-in (below).
+  { name: 'get-started', path: '/', open: 'Get started free', still: true },
+  { name: 'get-started-place', path: '/', open: 'Get started free', still: true, steps: toPlace },
+  { name: 'get-started-right', path: '/', open: 'Get started free', still: true, steps: toRight },
+  { name: 'get-started-final', path: '/', open: 'Get started free', still: true, steps: toFinal },
   {
     name: 'sign-in-failed',
     path: '/auth/callback?error=access_denied',
@@ -588,12 +589,39 @@ async function revealed(page: Page) {
     );
 }
 
+/** #408: Get started's first four questions skipped, then India and a city from its list. */
+async function toPlace(page: Page) {
+  for (let question = 1; question < 5; question += 1) {
+    await page.getByRole('button', { name: 'Skip' }).click();
+  }
+  await page.getByRole('heading', { level: 1, name: 'Where, and for what pay?' }).waitFor();
+  await page.getByRole('button', { name: 'India', exact: true }).click();
+  await page.getByRole('combobox', { name: 'City (optional)' }).fill('ben');
+  await page.getByRole('option', { name: /Bengaluru/ }).waitFor();
+}
+
+async function toRight(page: Page) {
+  await toPlace(page);
+  await page.keyboard.press('Enter');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Can you work in India?' }).waitFor();
+  await page.getByRole('button', { name: 'Indian citizen' }).click();
+}
+
+/** The final step: every question skipped. */
+async function toFinal(page: Page) {
+  for (let question = 1; question <= 6; question += 1) {
+    await page.getByRole('button', { name: 'Skip' }).click();
+  }
+  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+}
+
 async function toSetUp(page: Page) {
-  // The test build's sign-in page: back at once as new@example.com (src/lib/auth/fake.ts).
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Continue to create account' })
-    .click();
+  // Get started's final step, the terms agreed, then the test build's sign-up page: back at once
+  // as new@example.com (src/lib/auth/fake.ts).
+  await toFinal(page);
+  await page.getByText('I agree to the').click();
+  await page.getByRole('button', { name: 'Create my free account' }).click();
   await page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' }).waitFor();
 }
 

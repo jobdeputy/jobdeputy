@@ -18,7 +18,7 @@ export const en = {
     /** The words in `body` shown in a pill. */
     bodyHighlight: 'dream job',
     getStarted: 'Get started free',
-    signIn: 'Sign in',
+    signIn: 'Log in',
     /**
      * The hero's film (hero-film.tsx): four chapters, each with its button name, what the deputy
      * says, and his status; then the words drawn inside it (decorative: the label says it all).
@@ -665,7 +665,7 @@ export const en = {
       news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
       submit: 'Create my free account',
       haveAccount: 'Already have an account?',
-      signIn: 'Sign in',
+      signIn: 'Log in',
       pending: 'Opening sign-up…',
       secure: 'Secure sign-up. Free to start. You click Submit, always.',
       /** Under the panda, one after another: what a reachable inbox brings. */

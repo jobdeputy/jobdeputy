@@ -39,7 +39,7 @@ test.describe('landing page', () => {
     await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
     await expect(page.getByRole('banner').getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
     await expect(visibleButton(page, 'Get started free')).toBeVisible();
-    await expect(visibleButton(page, 'Sign in')).toBeVisible();
+    await expect(visibleButton(page, 'Log in')).toBeVisible();
     const steps = chapters(page);
     await expect(steps).toHaveText([
       /Finds jobs/,
@@ -110,28 +110,25 @@ test.describe('landing page', () => {
     await expectNoAccessibilityViolations(page);
   });
 
-  test('"Get started free" opens the sign-up drawer', async ({ page }) => {
-    await visibleButton(page, 'Get started free').click();
-    const drawer = page.getByRole('dialog', { name: 'Set up your search desk.' });
-    await expect(drawer).toBeVisible();
-    await expectNoAccessibilityViolations(page);
-    await drawer.getByRole('button', { name: 'Close' }).click();
-    await expect(drawer).toBeHidden();
-  });
-
-  test('"Sign in" opens the sign-in drawer; Escape closes it and focus goes back', async ({
+  test('"Get started free" opens the questions; Escape closes them and focus goes back', async ({
     page,
   }) => {
-    const signIn = visibleButton(page, 'Sign in');
-    await signIn.focus();
+    const start = visibleButton(page, 'Get started free');
+    await start.focus();
     await page.keyboard.press('Enter');
-    const drawer = page.getByRole('dialog', { name: 'Welcome back.' });
-    await expect(drawer).toBeVisible();
-    await expect(drawer).toBeInViewport({ ratio: 1 });
+    const questions = page.getByRole('dialog', { name: 'Where are you in your search?' });
+    await expect(questions).toBeVisible();
     await expectNoHorizontalScroll(page);
+    await expectNoAccessibilityViolations(page);
     await page.keyboard.press('Escape');
-    await expect(drawer).toBeHidden();
-    await expect(signIn).toBeFocused();
+    await expect(questions).toBeHidden();
+    await expect(start).toBeFocused();
+  });
+
+  test('"Log in" goes straight to the sign-in page (#408)', async ({ page }) => {
+    await visibleButton(page, 'Log in').click();
+    // The test build's sign-in page: back at once, signed in.
+    await expect(page.getByText('you@example.com')).toBeVisible();
   });
 });
 
@@ -207,8 +204,8 @@ test.describe('with reduced motion', () => {
   });
 
   test('the drawer appears without sliding', async ({ page }) => {
-    await openHome(page);
-    await visibleButton(page, 'Sign in').click();
+    // #408: it opens only back from an unfinished sign-in.
+    await page.goto('/auth/callback?error=access_denied');
     const drawer = page.getByRole('dialog', { name: 'Welcome back.' });
     await expect(drawer).toHaveCSS('animation-name', 'none');
   });

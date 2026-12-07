@@ -1,5 +1,4 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openHome } from './checks.ts';
 
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
@@ -13,18 +12,18 @@ import { openHome } from './checks.ts';
 // which is where a page could shift as its scrollbar goes.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-/** Makes the open page tall enough to scroll everywhere, then opens its sign-in drawer. */
+/**
+ * #408: the drawer opens only back from an unfinished sign-in, so it is open as the page loads.
+ * Makes the page tall enough to scroll everywhere, and returns the locked body's width.
+ */
 async function openDrawerOnTallPage(page: Page) {
-  await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
-  const width = await bodyWidth(page);
-  await page
-    .getByRole('button', { name: 'Sign in', exact: true })
-    .filter({ visible: true })
-    .first()
-    .click();
+  await page.goto(DRAWER_PATH);
   await expect(page.getByRole('dialog', { name: 'Welcome back.' })).toBeVisible();
-  return width;
+  await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
+  return bodyWidth(page);
 }
+
+const DRAWER_PATH = '/auth/callback?error=access_denied';
 
 /** The body's width: it grows by the scrollbar's width if the lock does not keep its place. */
 function bodyWidth(page: Page) {
@@ -40,7 +39,7 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
   page,
 }, testInfo) => {
   await page.route(
-    (url) => url.pathname === '/',
+    (url) => url.pathname === '/auth/callback',
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({
@@ -60,11 +59,9 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
   });
   const refusals = () =>
     page.evaluate(() => Number(document.documentElement.dataset.styleRefusals ?? 0));
-  await openHome(page);
-  const refusedBefore = await refusals();
   const width = await openDrawerOnTallPage(page);
   // The CSP refused Radix's <style> as the drawer opened, and the page is locked anyway…
-  await expect.poll(refusals).toBeGreaterThan(refusedBefore);
+  await expect.poll(refusals).toBeGreaterThan(0);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('body')).toHaveAttribute('data-scroll-gap', '');
   // …without shifting where its scrollbar was.
@@ -73,9 +70,10 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
     expect(Number.parseFloat(gap)).toBeGreaterThan(0);
     await expect(page.locator('body')).toHaveCSS('margin-right', gap);
   }
-  expect(await bodyWidth(page)).toBeCloseTo(width, 0);
   await page.keyboard.press('Escape');
   await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
+  // The same width as unlocked.
+  expect(await bodyWidth(page)).toBeCloseTo(width, 0);
   // Let go fully, so the next lock measures afresh.
   await expect(page.locator('body')).not.toHaveAttribute('data-scroll-gap');
   expect(await page.evaluate(() => document.body.style.getPropertyValue('--scroll-gap'))).toBe('');
@@ -84,9 +82,10 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
 test('without a CSP, Radix’s own style keeps the page still, and ours stands aside', async ({
   page,
 }) => {
-  await openHome(page);
   const width = await openDrawerOnTallPage(page);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('body')).not.toHaveAttribute('data-scroll-gap');
+  await page.keyboard.press('Escape');
+  await expect(page.locator('body')).not.toHaveCSS('overflow', 'hidden');
   expect(await bodyWidth(page)).toBeCloseTo(width, 0);
 });

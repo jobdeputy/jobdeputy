@@ -7,11 +7,20 @@ import { expectNoAccessibilityViolations, expectNoHorizontalScroll, openHome } f
  * you@example.com (sign in) or new@example.com (create an account).
  */
 
-/** Opens the drawer from the first visible button with this name. */
-async function openDrawer(page: Page, name: string) {
+/** Clicks the first visible button with this name on the landing. */
+async function clickWayIn(page: Page, name: string) {
   await openHome(page);
   await page.getByRole('button', { name, exact: true }).filter({ visible: true }).first().click();
-  await expect(page.getByRole('dialog')).toBeVisible();
+}
+
+/** #408: Get started free, every question skipped, to the final step. */
+async function toFinalStep(page: Page) {
+  await clickWayIn(page, 'Get started free');
+  await expect(page.getByRole('dialog', { name: 'Where are you in your search?' })).toBeVisible();
+  for (let question = 1; question <= 6; question += 1) {
+    await page.getByRole('button', { name: 'Skip' }).click();
+  }
+  await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeFocused();
 }
 
 test('creates an account through the sign-in page, lands signed in, and signs out', async ({
@@ -20,11 +29,9 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   // The whole journey (sign-up, the set-up's three steps with the résumé check's 3 s, then the
   // Profile page's forms, axe at each): over the 30 s limit on CI's WebKit (main run 44968165243).
   test.slow();
-  await openDrawer(page, 'Get started free');
-  await page
-    .getByRole('dialog')
-    .getByRole('button', { name: 'Continue to create account' })
-    .click();
+  await toFinalStep(page);
+  await page.getByText('I agree to the').click();
+  await page.getByRole('button', { name: 'Create my free account' }).click();
 
   // A new account (no profile yet) starts the guided set-up (#33), at its welcome. Back from the
   // sign-in page it is a fresh page load: focus starts at the top, as on any load (the boot
@@ -271,21 +278,24 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   ).toBeVisible();
 });
 
-test('says what happens next, and passes axe', async ({ page }) => {
-  // The hero's film held still behind the drawer: mid-fade colours (night turns the hero ink over
-  // a second) would fail axe's contrast check by when it happened to run (#346).
+test('the final step asks for the terms first, and passes axe (#408)', async ({ page }) => {
+  // The hero's film held still behind: mid-fade colours would fail axe's contrast check (#346).
   await page.emulateMedia({ reducedMotion: 'reduce' });
-  await openDrawer(page, 'Sign in');
-  const drawer = page.getByRole('dialog');
-  await expect(drawer.getByRole('heading', { name: 'Welcome back.' })).toBeVisible();
-  await expect(drawer.getByText(/secure sign-in page/)).toBeVisible();
+  await toFinalStep(page);
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
+  await page.getByRole('button', { name: 'Create my free account' }).click();
+  await expect(
+    page.getByText('Tick the box to agree to the terms before you continue.'),
+  ).toBeVisible();
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeFocused();
+  // Nothing left: still on the final step.
+  await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeVisible();
 });
 
-test('signs in through the sign-in page, and comes back home', async ({ page }) => {
-  await openDrawer(page, 'Sign in');
-  await page.getByRole('dialog').getByRole('button', { name: 'Continue to sign in' }).click();
+test('Log in goes straight to the sign-in page, and comes back home', async ({ page }) => {
+  // #408: straight to the sign-in page (the test build's: back at once).
+  await clickWayIn(page, 'Log in');
   await expect(page.getByRole('heading', { level: 1, name: 'Hi, I’m your deputy.' })).toBeVisible();
   await expect(page.getByText('you@example.com')).toBeVisible();
   // The return address is gone, and Back does not offer it.
@@ -302,11 +312,10 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
   ).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page
-    .getByRole('button', { name: 'Sign in', exact: true })
+    .getByRole('button', { name: 'Log in', exact: true })
     .filter({ visible: true })
     .first()
     .click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Continue to sign in' }).click();
   await expect(page.getByText('you@example.com')).toBeVisible();
   // Back at the job's address (the test build's account has no profile yet, so its set-up
   // shows first), the sign-in's code gone.
