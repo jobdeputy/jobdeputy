@@ -97,7 +97,10 @@ jobs:
   last-failed:
     name: Last run's failures first
     needs: lint
-    if: needs.lint.outputs.web == 'true' && github.event_name == 'pull_request'
+    # Not on a PR just opened (or reopened): the whole suite runs straight away.
+    if: >-
+      needs.lint.outputs.web == 'true' && github.event_name == 'pull_request' &&
+      github.event.action != 'opened' && github.event.action != 'reopened'
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     permissions:
