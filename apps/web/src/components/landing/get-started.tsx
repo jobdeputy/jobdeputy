@@ -101,7 +101,14 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
   const text = copy.getStarted;
   const [step, setStep] = useState(1);
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
+  // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
+  const [watching, setWatching] = useState(false);
+  const lookAway = useRef<number | undefined>(undefined);
+  useEffect(() => () => window.clearTimeout(lookAway.current), []);
   const update = (change: Partial<GetStartedAnswers>) => {
+    setWatching(true);
+    window.clearTimeout(lookAway.current);
+    lookAway.current = window.setTimeout(() => setWatching(false), 2500);
     const next = { ...answers, ...change };
     setAnswers(next);
     keep(next);
@@ -322,7 +329,7 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
               alive
               className="w-[min(100%,20rem)] -scale-x-100"
               // Mirrored, so +x looks to the screen's left: at the question card.
-              look={[10, 2]}
+              look={watching ? [12, 2] : [0, 0]}
             />
           </div>
         </div>
