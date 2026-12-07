@@ -60,8 +60,11 @@ export type NewBoard = Pick<
 /** The item that counts the boards, so the catalog never passes its largest number. */
 export const BOARD_COUNT_KEY = 'META#boards';
 
-/** A board's key never has `#`: that marks the table's other item kinds (`ROBOTS#`, `META#`). */
-const BOARD_KEY = /^[a-z0-9]+:[^#\s]{1,500}$/;
+/**
+ * A board's key, as `boardKey()` in `@jobdeputy/catalog` makes it: lowercase, so one employer
+ * never gets two boards, and never with `#`, which marks the table's other item kinds.
+ */
+const BOARD_KEY = /^[a-z0-9]+:[^#\sA-Z]{1,500}$/;
 
 export class CatalogBoardRepository {
   constructor(
@@ -73,10 +76,16 @@ export class CatalogBoardRepository {
   /**
    * Adds a board if it is not there, and counts it, in one transaction. `exists` when the board
    * is already there (nothing is reset or counted twice); `full` when the catalog already holds
-   * `maxBoards`. A new board is due at once, so the next planner run visits it.
+   * `maxBoards` (0 adds none, even to an empty catalog). A new board is due at once, so the next
+   * planner run visits it. Every add counts on the one `META#boards` item: adds at the same moment
+   * conflict, are retried, and past the retries throw ConcurrentUpdateError, so a script adding
+   * many boards adds them one at a time.
    */
   async addBoard(input: NewBoard, maxBoards: number): Promise<'added' | 'exists' | 'full'> {
     if (!BOARD_KEY.test(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
+    if (!Number.isInteger(maxBoards) || maxBoards < 0)
+      throw new RangeError(`Bad cap: ${maxBoards}`);
+    if (maxBoards === 0) return 'full';
     const now = this.now().toISOString();
     const board: CatalogBoard = {
       ...input,
@@ -132,7 +141,11 @@ export class CatalogBoardRepository {
   /** How many boards the catalog holds. */
   async boardCount(): Promise<number> {
     const { Item } = await this.client.send(
-      new GetCommand({ TableName: this.table, Key: { boardKey: BOARD_COUNT_KEY } }),
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey: BOARD_COUNT_KEY },
+        ConsistentRead: true,
+      }),
     );
     return typeof Item?.count === 'number' ? Item.count : 0;
   }

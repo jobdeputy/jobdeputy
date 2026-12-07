@@ -46,7 +46,7 @@ export interface CatalogJob {
   // Classification (#376 and later).
   field: JobField;
   family?: string;
-  occ?: { onet?: string; isco?: string; method: string; confidence: number };
+  occ: { onet?: string; isco?: string; method: string; confidence: number };
   level?: JobLevel;
   grade?: string;
   facets?: Record<string, unknown>;
@@ -99,7 +99,9 @@ export class CatalogJobRepository {
   /**
    * Writes the whole job (new, changed, reopened or closed) if it is new or its `rev` is higher
    * than the stored one. `stale` when the stored job is as new or newer: a replay or an older
-   * write, which changes nothing and is not an error.
+   * write, which changes nothing and is not an error. The guard lasts as long as the item: once
+   * the time to live has deleted a closed job, an old write would add it again, so a writer
+   * builds each job from a read of the table made in the same visit, never from an old message.
    */
   async saveJob(job: CatalogJob): Promise<'written' | 'stale'> {
     if (!Number.isInteger(job.rev) || job.rev < 1) throw new RangeError(`Bad rev: ${job.rev}`);

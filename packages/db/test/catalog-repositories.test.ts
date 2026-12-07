@@ -88,15 +88,32 @@ describe('CatalogBoardRepository (#369)', () => {
   it('refuses a key that is not a board key, so no other item kind is written or read as one', async () => {
     const { send, client: c } = client();
     const repo = new CatalogBoardRepository(c, 'boards');
-    for (const boardKey of [BOARD_COUNT_KEY, 'ROBOTS#example.com', 'acme', 'Greenhouse:acme', '']) {
+    for (const boardKey of [
+      BOARD_COUNT_KEY,
+      'ROBOTS#example.com',
+      'acme',
+      'Greenhouse:acme',
+      'greenhouse:Acme',
+      '',
+    ]) {
       await expect(repo.addBoard({ ...BOARD, boardKey }, 500)).rejects.toThrow(RangeError);
       await expect(repo.getBoard(boardKey)).resolves.toBeUndefined();
     }
     expect(send).not.toHaveBeenCalled();
     // Workday's keys have slashes; Lever's EU boards a second colon.
-    for (const boardKey of ['workday:acme.wd1.myworkdayjobs.com/External', 'lever:eu:acme']) {
+    for (const boardKey of ['workday:acme.wd1.myworkdayjobs.com/external', 'lever:eu:acme']) {
       await expect(repo.addBoard({ ...BOARD, boardKey }, 500)).resolves.toBe('added');
     }
+  });
+
+  it('adds nothing at a cap of 0, even to an empty catalog, and refuses a cap that is no count', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    await expect(repo.addBoard(BOARD, 0)).resolves.toBe('full');
+    for (const cap of [-1, 1.5, Number.NaN]) {
+      await expect(repo.addBoard(BOARD, cap)).rejects.toThrow(RangeError);
+    }
+    expect(send).not.toHaveBeenCalled();
   });
 
   it('reads a board consistently, and the board count (0 before the first board)', async () => {
@@ -109,6 +126,7 @@ describe('CatalogBoardRepository (#369)', () => {
     });
     expect(send.mock.calls[0]?.[0].input.ConsistentRead).toBe(true);
     await expect(repo.boardCount()).resolves.toBe(0);
+    expect(send.mock.calls[1]?.[0].input.ConsistentRead).toBe(true);
     const counted = new CatalogBoardRepository(client(() => ({ Item: { count: 7 } })).client, 'b');
     await expect(counted.boardCount()).resolves.toBe(7);
   });
@@ -124,6 +142,7 @@ const JOB: CatalogJob = {
   locations: [{ text: 'Austin, TX', country: 'US' }],
   countries: ['US', 'CA'],
   field: 'it',
+  occ: { onet: '15-1252.00', method: 'title', confidence: 0.9 },
   classifierVersion: 1,
   firstSeenAt: NOW.toISOString(),
   changedAt: NOW.toISOString(),

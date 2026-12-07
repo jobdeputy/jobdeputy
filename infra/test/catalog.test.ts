@@ -64,15 +64,34 @@ describe('the catalog tables (#369)', () => {
   });
 
   it('share no role with user data, and no role may touch them yet', () => {
-    const policies = Object.entries(t.findResources('AWS::IAM::Policy')).map(([id, p]) => ({
-      id,
-      text: JSON.stringify(p.Properties.PolicyDocument),
-    }));
-    const touching = policies.filter((p) => catalogIds.some((id) => p.text.includes(id)));
-    for (const policy of touching) {
-      for (const id of userIds) expect(policy.text, `${policy.id} reaches ${id}`).not.toContain(id);
+    // Every policy document in the stack: policies, managed policies, and roles' inline ones.
+    const documents = [
+      ...Object.entries(t.findResources('AWS::IAM::Policy')).map(([id, p]) => ({
+        id,
+        doc: p.Properties.PolicyDocument,
+      })),
+      ...Object.entries(t.findResources('AWS::IAM::ManagedPolicy')).map(([id, p]) => ({
+        id,
+        doc: p.Properties.PolicyDocument,
+      })),
+      ...Object.entries(t.findResources('AWS::IAM::Role')).flatMap(([id, r]) =>
+        ((r.Properties.Policies ?? []) as { PolicyDocument: unknown }[]).map((p, i) => ({
+          id: `${id}#${i}`,
+          doc: p.PolicyDocument,
+        })),
+      ),
+    ].map(({ id, doc }) => ({ id, text: JSON.stringify(doc) }));
+    expect(documents.length).toBeGreaterThan(10);
+    // A grant names a table by its logical ID, by its name, or by a table ARN with a wildcard.
+    const wildTable = /:table\/[^"]*\*/;
+    const reachesCatalog = (text: string) =>
+      catalogIds.some((id) => text.includes(id)) || /-catalog-(boards|jobs)/.test(text);
+    const touching = documents.filter((d) => reachesCatalog(d.text) || wildTable.test(d.text));
+    for (const d of touching) {
+      for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
     }
-    // Nothing reads or writes the catalog yet (#371, #372 add the first roles).
-    expect(touching.map((p) => p.id)).toEqual([]);
+    // Nothing reads or writes the catalog yet (#371, #372 add the first roles), and no role
+    // grants a table wildcard that would reach it.
+    expect(touching.map((d) => d.id)).toEqual([]);
   });
 });
