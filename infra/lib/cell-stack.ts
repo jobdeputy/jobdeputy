@@ -6,6 +6,7 @@ import {
   LOCAL_WEB_ORIGIN,
   MONITOR_CLIENT_ID_ENV,
   SCANNED_PREFIX,
+  TEST_CATALOG_PLAN_PATH,
   TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
@@ -80,6 +81,7 @@ import type { StageName } from '../config/stages.js';
 import { AiKeys } from './constructs/ai-keys.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
 import { Auth, googleSignInParameters } from './constructs/auth.js';
+import { CatalogVisits } from './constructs/catalog-visits.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
 import { AppFunction } from './constructs/node-function.js';
@@ -892,7 +894,7 @@ export class CellStack extends Stack {
      * #370 (0034): the shared catalog's switches (docs/runbooks/catalog.md). The value here is
      * only the first one, the catalog off; as with the crawl limits, CloudFormation rewrites it
      * whenever a property here changes, which would switch the catalog off. Leave it as it is.
-     * Nothing reads it yet: the planner and the visit worker (#371, #372) will.
+     * The planner reads it (#371); the visit worker (#372) will.
      */
     const catalogSwitches = new StringParameter(this, 'CatalogSwitches', {
       parameterName: `/jobdeputy/${id}/catalog-switches`,
@@ -901,6 +903,20 @@ export class CellStack extends Stack {
       stringValue: '{"enabled":false}',
     });
     new CfnOutput(this, 'CatalogSwitchesParameter', { value: catalogSwitches.parameterName });
+
+    // #371 (docs/flows/catalog.md, "Planner", "Lanes"): the planner, its schedule, and the visit
+    // queue (one message group per host) fed by the boards' stream.
+    const catalogVisits = new CatalogVisits(this, 'CatalogVisits', {
+      namePrefix: id,
+      boards: catalogBoardsTable,
+      health: queueHealth,
+      switches: catalogSwitches,
+      crawlLimits,
+      stage: props.stage,
+      removalPolicy,
+      alarmTopic: sharedAlarms,
+    });
+    new CfnOutput(this, 'CatalogVisitQueueUrl', { value: catalogVisits.queue.queueUrl });
 
     const aiKeys = new AiKeys(this, 'AiKeys', {
       namePrefix: id,
@@ -1403,6 +1419,13 @@ export class CellStack extends Stack {
       const integration = behindApi('PingIntegration', ping.api.fn);
       httpApi.addRoutes({ path: '/ping-jobs', methods: [HttpMethod.POST], integration });
       httpApi.addRoutes({ path: '/ping-jobs/{id}', methods: [HttpMethod.GET], integration });
+    }
+    if (catalogVisits.testRoute) {
+      httpApi.addRoutes({
+        path: TEST_CATALOG_PLAN_PATH,
+        methods: [HttpMethod.POST],
+        integration: behindApi('TestCatalogPlanIntegration', catalogVisits.testRoute.fn),
+      });
     }
     if (testReset) {
       httpApi.addRoutes({

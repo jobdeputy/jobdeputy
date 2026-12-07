@@ -88,3 +88,75 @@ export function ssmCrawlLimits(parameterName: string): () => Promise<CrawlLimits
     return res.Parameter?.Value;
   });
 }
+
+/** #371: a read of the cost mode that takes longer has failed. */
+export const COST_MODE_READ_TIMEOUT_MS = 3000;
+
+/**
+ * #371: the cost mode for a reader that must fail closed (the catalog planner, which runs once an
+ * half hour and so nearly always starts with nothing read yet). `paused` unless the setting was read
+ * and its `costMode` is valid; a setting with no `costMode` is `normal`, as for every reader.
+ * Not cached: each call reads.
+ */
+export function strictCostMode(
+  read: () => Promise<string | undefined>,
+  /** Told of each read that failed or timed out, or found no readable cost mode (the planner then fails its run). */
+  onReadFailure: () => void = () => {},
+): () => Promise<CrawlLimitsConfig['costMode']> {
+  return async () => {
+    let raw: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      raw = await Promise.race([
+        read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Timed out reading the crawl limits')),
+            COST_MODE_READ_TIMEOUT_MS,
+          );
+        }),
+      ]);
+    } catch (error) {
+      logger.error('Could not read the crawl limits; taking the cost mode as paused', {
+        error: error as Error,
+      });
+      onReadFailure();
+      return 'paused';
+    } finally {
+      clearTimeout(timer);
+    }
+    try {
+      const json: unknown = JSON.parse(raw ?? '');
+      if (typeof json === 'object' && json !== null && !Array.isArray(json)) {
+        // Absent is `normal`, as in the limits' own schema; a null is a broken setting.
+        const mode = 'costMode' in json ? (json as { costMode: unknown }).costMode : 'normal';
+        if ((COST_MODES as readonly unknown[]).includes(mode)) {
+          return mode as CrawlLimitsConfig['costMode'];
+        }
+      }
+    } catch {
+      // Not JSON: below.
+    }
+    logger.error('The crawl limits have no readable cost mode; taking it as paused');
+    // Missing or broken: as bad as a failed read for the planner, which then alarms.
+    onReadFailure();
+    return 'paused';
+  };
+}
+
+export function ssmCostMode(
+  parameterName: string,
+  onReadFailure: () => void = () => {},
+): () => Promise<CrawlLimitsConfig['costMode']> {
+  const ssm = new SSMClient({});
+  return strictCostMode(async () => {
+    try {
+      const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
+      return res.Parameter?.Value;
+    } catch (error) {
+      // A deleted parameter is a missing setting: paused, and (below) reported as one.
+      if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
+      throw error;
+    }
+  }, onReadFailure);
+}

@@ -1,5 +1,5 @@
 import { catalogSwitches } from '@jobdeputy/shared';
-import { Template } from 'aws-cdk-lib/assertions';
+import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
 
@@ -112,12 +112,126 @@ describe('the catalog tables (#369)', () => {
     for (const d of touching) {
       for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
     }
-    // Nothing reads or writes the catalog yet (#371, #372 add the first roles), and no role
-    // grants a table wildcard that would reach it.
-    expect(touching.map((d) => d.id)).toEqual([]);
+    // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
+    // no role grants a table wildcard that would reach the catalog.
+    expect(touching.map((d) => d.id.replace(/[0-9A-F]{8}(#\d+)?$/, '')).sort()).toEqual([
+      'CatalogVisitsPipeRole',
+      'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
+      'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
+    ]);
   });
 
-  it('have their switches in SSM, off at first, read by nothing yet (#370)', () => {
+  it('let the planner only scan and queue, and the Pipe only read the stream (#371)', () => {
+    const statementsOf = (prefix: string) =>
+      Object.entries(t.findResources('AWS::IAM::Policy'))
+        .filter(([id]) => id.startsWith(prefix))
+        .flatMap(
+          ([, p]) => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[],
+        );
+    const actionsOf = (prefix: string) =>
+      [...new Set(statementsOf(prefix).flatMap((s) => [s.Action].flat()))].sort();
+    expect(actionsOf('CatalogVisitsPlannerFn')).toEqual([
+      'dynamodb:Scan',
+      'dynamodb:UpdateItem',
+      'ssm:GetParameter',
+    ]);
+    expect(actionsOf('CatalogVisitsTestPlanApiFn')).toEqual([
+      'dynamodb:DeleteItem',
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+    ]);
+    // Only its own boards, by IAM too.
+    expect(JSON.stringify(statementsOf('CatalogVisitsTestPlanApiFn'))).toContain(
+      '"dynamodb:LeadingKeys":["greenhouse:jd-test-*"]',
+    );
+    // Twice an hour (:05, :35) on the shared stacks, no retry; none on personal or PR stacks.
+    t.hasResourceProperties('AWS::Events::Rule', {
+      ScheduleExpression: 'cron(5,35 * * * ? *)',
+      Targets: [Match.objectLike({ RetryPolicy: { MaximumRetryAttempts: 0 } })],
+    });
+    const pr = Template.fromStack(
+      buildApp({ stage: 'dev', owner: 'pr123', env: {} }).node.findChild(
+        'jobdeputy-dev-pr123-iad',
+      ) as never,
+    );
+    expect(
+      Object.values(pr.findResources('AWS::Events::Rule')).filter((r) =>
+        JSON.stringify(r).includes('CatalogVisitsPlanner'),
+      ),
+    ).toEqual([]);
+    expect(
+      Object.keys(pr.findResources('AWS::Lambda::Function')).some((id) =>
+        id.startsWith('CatalogVisitsPlanner'),
+      ),
+    ).toBe(true);
+    // The route's Pipe check takes its own message off the visit queue: on personal and PR
+    // stacks only (the shared queue is the worker's), and it can never send.
+    const routeSqs = (template: Template) => {
+      const actions = Object.entries(template.findResources('AWS::IAM::Policy'))
+        .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
+        .flatMap(
+          ([, p]) => p.Properties.PolicyDocument.Statement as { Action: string | string[] }[],
+        )
+        .flatMap((st) => [st.Action].flat())
+        .filter((action) => action.startsWith('sqs:'));
+      const [fn] = Object.entries(template.findResources('AWS::Lambda::Function')).filter(([id]) =>
+        id.startsWith('CatalogVisitsTestPlanApiFn'),
+      );
+      return {
+        actions: actions.sort(),
+        queue: 'CATALOG_VISIT_QUEUE_URL' in (fn?.[1].Properties.Environment.Variables ?? {}),
+      };
+    };
+    expect(routeSqs(pr)).toEqual({
+      actions: ['sqs:DeleteMessage', 'sqs:ReceiveMessage'],
+      queue: true,
+    });
+    expect(routeSqs(t)).toEqual({ actions: [], queue: false });
+  });
+
+  it('send each queued board to a FIFO queue, one message group per lane, IDs only (#371)', () => {
+    t.hasResourceProperties('AWS::SQS::Queue', {
+      QueueName: 'jobdeputy-dev-iad-catalog-visits.fifo',
+      FifoQueue: true,
+      ContentBasedDeduplication: true,
+      RedrivePolicy: Match.objectLike({ maxReceiveCount: 3 }),
+    });
+    t.hasResourceProperties('AWS::Pipes::Pipe', {
+      SourceParameters: Match.objectLike({
+        FilterCriteria: {
+          Filters: [
+            {
+              Pattern: JSON.stringify({
+                eventName: ['INSERT', 'MODIFY'],
+                dynamodb: {
+                  NewImage: {
+                    visit: { M: { state: { S: ['queued'] } } },
+                    discoveredBy: { S: ['seed', 'list', 'user'] },
+                  },
+                },
+              }),
+            },
+          ],
+        },
+      }),
+      TargetParameters: {
+        SqsQueueParameters: { MessageGroupId: '$.dynamodb.NewImage.lane.S' },
+        InputTemplate:
+          '{"boardKey": "<$.dynamodb.Keys.boardKey.S>", "visitId": "<$.dynamodb.NewImage.visit.M.visitId.S>", "seq": <$.dynamodb.NewImage.visit.M.seq.N>}',
+      },
+    });
+  });
+
+  it('never build the test route in prod (#371)', () => {
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    expect(JSON.stringify(prod.toJSON())).not.toContain('catalog-plan');
+    expect(JSON.stringify(prod.toJSON())).not.toContain('TestPlanApi');
+  });
+
+  it('have their switches in SSM, off at first, read by the planner only (#370, #371)', () => {
     // Pinned exactly: a change to any property would make CloudFormation rewrite the live value
     // (the maintainer's switches) on the next deploy.
     const params = Object.entries(t.findResources('AWS::SSM::Parameter')).filter(([k]) =>
@@ -139,8 +253,13 @@ describe('the catalog tables (#369)', () => {
       k.startsWith('CatalogSwitches'),
     );
     expect(id).toBeDefined();
-    const policies = JSON.stringify(t.findResources('AWS::IAM::Policy'));
-    expect(policies).not.toContain(String(id));
-    expect(policies).not.toContain('catalog-switches');
+    // #371: only the planner reads it, and only with GetParameter.
+    const readers = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]) =>
+      JSON.stringify(p).includes(String(id)),
+    );
+    expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, ''))).toEqual([
+      'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
+    ]);
+    expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('catalog-switches');
   });
 });

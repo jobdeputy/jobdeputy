@@ -9,6 +9,7 @@ export * from './boards.js';
 export * from './feeds.js';
 export * from './job.js';
 export * from './never-read.js';
+export * from './plan.js';
 export * from './registry.js';
 export * from './robots.js';
 export * from './text.js';

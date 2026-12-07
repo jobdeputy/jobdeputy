@@ -188,6 +188,15 @@ export function isFixedTestAccount(email: string): boolean {
 /** #232: the dev-only route that wipes a fixed test account's own data. Never in prod. */
 export const TEST_RESET_PATH = '/test/reset';
 
+/** #371: the dev-only route that runs the catalog planner's code on a board of its own. */
+export const TEST_CATALOG_PLAN_PATH = '/test/catalog-plan';
+
+/**
+ * #371: the key prefix of that route's boards (the only boards it may write, by IAM too). They
+ * are `discoveredBy: test`, which the visit Pipe never passes, and the planner skips them.
+ */
+export const TEST_BOARD_PREFIX = 'greenhouse:jd-test-';
+
 /**
  * #111 (decision 0021): the web app signs in through managed login (code + PKCE) and comes back
  * here on its own origin.

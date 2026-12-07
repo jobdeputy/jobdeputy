@@ -46,6 +46,8 @@ describe('monitoring (T13)', () => {
     // so new queues add no alarm. The two LLM alarms (T08b3) are back within the free 10.
     expect(names).toEqual([
       'ApiServerErrorAlarm',
+      // #371: the catalog planner (twice an hour) failed.
+      'CatalogVisitsPlannerErrorAlarm',
       'LlmMonitoringRejectedOutputsAlarm',
       'LlmMonitoringTimeoutsAlarm',
       'QueueHealthCheckerErrorAlarm',
@@ -77,6 +79,8 @@ describe('monitoring (T13)', () => {
     const { names, backlogs } = watched(t);
     expect(names).toEqual([
       'account-deletions',
+      'catalog-visits',
+      'catalog-visits-pipe',
       'crawls',
       'document-scans',
       'key-checks',
@@ -118,7 +122,8 @@ describe('monitoring (T13)', () => {
     expect(JSON.stringify(ssm.map((s) => s.Resource))).toMatch(/QueueHealthState/);
     // Seven queues and their dead-letter queues: counts only.
     const sqs = statements.filter((s) => [s.Action].flat().includes('sqs:GetQueueAttributes'));
-    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(14);
+    // #371: the visit queue, its dead-letter queue, and the Pipe's (watched as both).
+    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(17);
   });
 
   it('has no queue health check in personal, PR, or (for now) any stack without alarms', () => {
@@ -215,6 +220,35 @@ describe('monitoring (T13)', () => {
       expect(statements.map((statement) => statement.Action)).toEqual(['ssm:GetParameter']);
       const parameters = Object.values(prod.findResources('AWS::SSM::Parameter'));
       expect(JSON.stringify(parameters), cell).not.toContain('sign-up-invites');
+    }
+  });
+});
+
+describe('the catalog visit queue (#371 review)', () => {
+  it('alarms on the planner only after two failed runs in a row', () => {
+    const alarms = Object.entries(
+      stack('dev', 'jobdeputy-dev-iad').findResources('AWS::CloudWatch::Alarm'),
+    ).filter(([id]) => id.startsWith('CatalogVisitsPlannerErrorAlarm'));
+    expect(alarms).toHaveLength(1);
+    expect(alarms[0]?.[1].Properties).toMatchObject({
+      MetricName: 'Errors',
+      Period: 30 * 60,
+      EvaluationPeriods: 2,
+      DatapointsToAlarm: 2,
+      TreatMissingData: 'notBreaching',
+    });
+  });
+
+  it('has no alarm on waiting messages until a worker reads it (#372)', () => {
+    // With no reader, the first queued visit would hold such an alarm on and block releases.
+    for (const [stage, name] of [
+      ['dev', 'jobdeputy-dev-iad'],
+      ['prod', 'jobdeputy-prod-iad'],
+    ] as const) {
+      const sqsAlarms = Object.values(
+        stack(stage, name).findResources('AWS::CloudWatch::Alarm'),
+      ).filter((a) => a.Properties.Namespace === 'AWS/SQS');
+      expect(sqsAlarms, stage).toEqual([]);
     }
   });
 });

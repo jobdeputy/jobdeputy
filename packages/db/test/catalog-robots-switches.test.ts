@@ -3,11 +3,13 @@ import { CATALOG_OFF } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CatalogRobotsCache,
+  COST_MODE_READ_TIMEOUT_MS,
   cachedCatalogSwitches,
   LIMITS_CACHE_MS,
   ROBOTS_TTL_SECONDS,
   SWITCHES_READ_TIMEOUT_MS,
   SWITCHES_RETRY_MS,
+  strictCostMode,
 } from '../src/index.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
@@ -148,5 +150,82 @@ describe('cachedCatalogSwitches (#370)', () => {
     const [a, b] = await both;
     expect(a.enabled && b.enabled).toBe(true);
     expect(read).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('the strict cost mode (#371)', () => {
+  it('is the setting’s cost mode, normal when it has none', async () => {
+    await expect(strictCostMode(async () => '{"costMode":"low-cost"}')()).resolves.toBe('low-cost');
+    await expect(strictCostMode(async () => '{"costMode":"paused"}')()).resolves.toBe('paused');
+    await expect(strictCostMode(async () => '{"dailyDefault":3}')()).resolves.toBe('normal');
+  });
+
+  it('is paused when the setting cannot be read or makes no sense', async () => {
+    for (const raw of [undefined, 'not json', 'null', '[]', '{"costMode":"cheap"}']) {
+      await expect(strictCostMode(async () => raw)(), String(raw)).resolves.toBe('paused');
+    }
+    await expect(
+      strictCostMode(async () => {
+        throw new Error('throttled');
+      })(),
+    ).resolves.toBe('paused');
+  });
+
+  it('is paused when the read never finishes', async () => {
+    vi.useFakeTimers();
+    try {
+      const mode = strictCostMode(() => new Promise<string>(() => {}))();
+      await vi.advanceTimersByTimeAsync(COST_MODE_READ_TIMEOUT_MS);
+      await expect(mode).resolves.toBe('paused');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});
+
+describe('telling the planner a read failed (#371 review)', () => {
+  it('tells it when a read throws or times out, never when the value is merely off', async () => {
+    vi.useFakeTimers();
+    try {
+      const failed = vi.fn();
+      const hung = cachedCatalogSwitches(
+        () => new Promise<string>(() => {}),
+        () => 0,
+        failed,
+      );
+      const result = hung();
+      await vi.advanceTimersByTimeAsync(SWITCHES_READ_TIMEOUT_MS);
+      await result;
+      expect(failed).toHaveBeenCalledTimes(1);
+      const mode = strictCostMode(() => new Promise<string>(() => {}), failed)();
+      await vi.advanceTimersByTimeAsync(COST_MODE_READ_TIMEOUT_MS);
+      await expect(mode).resolves.toBe('paused');
+      expect(failed).toHaveBeenCalledTimes(2);
+    } finally {
+      vi.useRealTimers();
+    }
+    const quiet = vi.fn();
+    await cachedCatalogSwitches(async () => '{"enabled":false}', Date.now, quiet)();
+    await cachedCatalogSwitches(async () => undefined, Date.now, quiet)();
+    await strictCostMode(async () => '{"costMode":"paused"}', quiet)();
+    expect(quiet).not.toHaveBeenCalled();
+    // A null cost mode is a broken setting, not an absent one.
+    const nulled = vi.fn();
+    await expect(strictCostMode(async () => '{"costMode": null}', nulled)()).resolves.toBe(
+      'paused',
+    );
+    expect(nulled).toHaveBeenCalledTimes(1);
+    await expect(strictCostMode(async () => '{}', nulled)()).resolves.toBe('normal');
+    expect(nulled).toHaveBeenCalledTimes(1);
+    // A missing or broken setting is as bad as a failed read.
+    const broken = vi.fn();
+    await strictCostMode(async () => undefined, broken)();
+    await strictCostMode(async () => 'not json', broken)();
+    expect(broken).toHaveBeenCalledTimes(2);
+    const thrown = vi.fn();
+    await strictCostMode(async () => {
+      throw new Error('throttled');
+    }, thrown)();
+    expect(thrown).toHaveBeenCalledTimes(1);
   });
 });

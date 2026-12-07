@@ -1079,6 +1079,8 @@ describe('HTTP API (T04)', () => {
       'POST /me/tailorings',
       'POST /me/tailorings/{documentId}/edits',
       'POST /ping-jobs',
+      // #371: dev only; runs the catalog planner's code on its own board (catalog.test.ts).
+      'POST /test/catalog-plan',
       // #232: dev only; wipes a fixed test account's own data (test-reset.test.ts).
       'POST /test/reset',
       'PUT /me/ai-keys/{provider}',
