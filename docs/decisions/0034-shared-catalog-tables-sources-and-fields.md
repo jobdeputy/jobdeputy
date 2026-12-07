@@ -96,13 +96,14 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 
 ### 8. Visits
 
-0018's rules stand: writing only what changed, closing only after a complete visit, and the health rules. Five things change or are added:
+0018's rules stand: writing only what changed, closing only after a complete visit, and the health rules. Six things change or are added:
 
 - **One lane per host.** Every request the catalog makes to a board, for its list or for a description, is part of a visit. Visits wait in one FIFO queue with one message group per host, so catalog visits never make two requests at a time to a host. (The per-person crawl keeps its own queue until build step 3.) The number of hosts visited at once is a setting; it starts at the 3 that 0018 set.
 - **Tiers.** 0018 visits every board at every wave. With thousands of boards, how often a board is visited follows how often it changes: every wave if it changed in the last 7 days, once a day if in the last 30, weekly after that. 0018's rules for failing and empty boards stand.
 - **Local time.** 0018's visit times are US Eastern. They are now read in the one time zone its country pack names for the board's home country (US Eastern for the US), and stay US Eastern for a board whose country is not known.
 - **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), or every open job it has, nothing closes until the next full read, at the next wave, also misses the same jobs.
 - **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, its jobs close after 30 days, and it is tried monthly from then on. A board whose employer asked us to stop is `opted_out`: one last visit closes its jobs without a request to the site, and it is never visited again. A pasted link starts a visit only for a `new` or `ok` board, and no person's crawl reads a `failing` or `blocked` board, so a link cannot make us try such a site more often.
+- **The repost window is 14 days** (settled while building the visit worker, #372). 0018 matched a repost for 60 days but keeps a closed job for 14. A repost is matched against the closed jobs still in the table, so nothing more is stored; a marker kept for 60 days can be added if real boards show reposts after longer gaps.
 
 ### 9. Jobs people bring themselves
 
