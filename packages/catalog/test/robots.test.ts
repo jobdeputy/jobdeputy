@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   decodeRules,
   encodeRules,
+  MAX_ROBOTS_BYTES,
   parseRobots,
   robotsAllows,
   robotsRules,
@@ -188,35 +189,20 @@ describe('robots.txt edge cases (#370 review)', () => {
 });
 
 describe('robotsWithinLimit (#370 review)', () => {
-  it('leaves a file the caller read whole alone, whatever its characters re-encode to', () => {
-    // A Latin-1 file decodes to many U+FFFD (3 bytes each): never measured again.
+  const refuseAll = 'User-agent: jobdeputybot\nDisallow: /\n';
+
+  it('leaves a file within the limit alone, whatever its characters re-encode to', () => {
+    // A Latin-1 file decodes to many U+FFFD (3 bytes each): the caller's word counts.
     const text = `User-agent: *\n# ${'\uFFFD'.repeat(200_000)}\nDisallow: /`;
     expect(robotsWithinLimit(text, false)).toBe(text);
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a')).toBe('User-agent: *\nDisallow: /a');
   });
 
-  it('refuses everything when the open group at the cut applies to us', () => {
-    const refuseAll = 'User-agent: jobdeputybot\nDisallow: /\n';
-    expect(robotsWithinLimit('User-agent: *\nAllow: /jobs\nDisallow: /jo', true)).toBe(refuseAll);
-    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\n', true)).toBe(refuseAll);
-    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nUser-agent: JobDeputyBot\n', true)).toBe(
-      refuseAll,
-    );
-    // No line break before the cut: nothing can be read.
-    expect(robotsWithinLimit(`# ${'x'.repeat(100)}`, true)).toBe(refuseAll);
-    // Cut as `Disallow:` (empty) under our agent line: still refused.
-    expect(robotsWithinLimit('User-agent: JobDeputyBot\nAllow: /jobs\nDisallow:', true)).toBe(
-      refuseAll,
-    );
-    expect(
-      allows(robotsWithinLimit('User-agent: *\nAllow: /jobs\n', true), 'https://x.test/jobs'),
-    ).toBe(false);
-  });
-
-  it("keeps the text up to its last whole line when the cut is in another bot's group", () => {
-    const text =
-      'User-agent: JobDeputyBot\nDisallow: /a\n\nUser-agent: other\nDisallow: /b\nAllow: /c';
-    expect(robotsWithinLimit(text, true)).toBe(
-      'User-agent: JobDeputyBot\nDisallow: /a\n\nUser-agent: other\nDisallow: /b\n',
+  it('reads nothing on a site whose robots.txt is over the limit', () => {
+    expect(robotsWithinLimit('User-agent: *\nAllow: /', true)).toBe(refuseAll);
+    expect(robotsWithinLimit(`# ${'x'.repeat(MAX_ROBOTS_BYTES)}`)).toBe(refuseAll);
+    expect(allows(robotsWithinLimit('User-agent: *\nAllow: /', true), 'https://x.test/jobs')).toBe(
+      false,
     );
   });
 

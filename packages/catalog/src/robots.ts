@@ -156,33 +156,17 @@ export function decodeRules(encoded: string): RobotsRule[] | undefined {
 }
 
 /**
- * RFC 9309 §2.5: only the first 500 KiB counts (#370). A file cut there is read up to its last
- * whole line. The group that was open at the cut may have lost rules, and rules interact (the
- * longest match wins, our own group outranks `*`), so no partial reading of it is safe: when
- * that group applies to us, the answer is to read nothing on the site. A cut that lands in
- * another bot's group leaves ours whole. Such files are rare.
+ * #370: the catalog's reading of a robots.txt and the 500 KiB limit (RFC 9309 §2.5). A file
+ * longer than the limit cannot be read with confidence: a group open at the cut, an agent line
+ * just past it, or a later group of ours could each change what applies to us. So the catalog
+ * reads nothing on such a site; such files are rare. (The per-person fetcher reads the first
+ * 500 KiB, as it always has.)
  *
- * `truncated`: a caller that read the raw bytes says whether it cut them, and passes the text
- * with the byte past the limit (so a last line that had ended is seen whole). Without it, the
- * text is measured; re-encoding would count a non-UTF-8 file's replacement characters as 3 bytes
- * each, so a caller that has the bytes always says.
+ * `truncated`: a caller that read the raw bytes says whether more than the limit arrived.
+ * Without it, the text is measured; re-encoding would count a non-UTF-8 file's replacement
+ * characters as 3 bytes each, so a caller that has the bytes always says.
  */
 export function robotsWithinLimit(text: string, truncated?: boolean, token = ROBOTS_TOKEN): string {
-  if (truncated === false) return text;
-  let cut = text;
-  if (truncated === undefined) {
-    const bytes = new TextEncoder().encode(text);
-    if (bytes.length <= MAX_ROBOTS_BYTES) return text;
-    cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES + 1));
-  }
-  // Up to the last whole line (lastIndexOf: a regular expression on a 500 KiB line is quadratic).
-  cut = cut.slice(0, Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1);
-  // No whole line at all: nothing can be read with confidence.
-  if (cut === '') return `User-agent: ${token}\nDisallow: /\n`;
-  const groups = parseRobots(cut);
-  const open = groups.at(-1);
-  const named = groups.some((g) => g.agents.includes(token));
-  const appliesToUs =
-    open !== undefined && (open.agents.includes(token) || (!named && open.agents.includes('*')));
-  return appliesToUs ? `User-agent: ${token}\nDisallow: /\n` : cut;
+  const tooLong = truncated ?? new TextEncoder().encode(text).length > MAX_ROBOTS_BYTES;
+  return tooLong ? `User-agent: ${token}\nDisallow: /\n` : text;
 }

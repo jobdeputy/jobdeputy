@@ -11,6 +11,8 @@ const logger = createLogger('catalog-switches');
 
 /** After a failed read, the next one waits this long (one read at a time, too). */
 export const SWITCHES_RETRY_MS = 30 * 1000;
+/** A read that takes longer has failed: no caller waits on a stuck one. */
+export const SWITCHES_READ_TIMEOUT_MS = 3000;
 
 /**
  * #370: the catalog's switches from SSM, cached like the crawl limits (a change takes effect
@@ -30,14 +32,25 @@ export function cachedCatalogSwitches(
     cached && now() - cached.at < 2 * LIMITS_CACHE_MS ? cached.value : CATALOG_OFF;
   const load = async (): Promise<CatalogSwitches> => {
     let raw: string | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      raw = await read();
+      raw = await Promise.race([
+        read(),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(
+            () => reject(new Error('Timed out reading the catalog switches')),
+            SWITCHES_READ_TIMEOUT_MS,
+          );
+        }),
+      ]);
     } catch (error) {
       logger.error('Could not read the catalog switches; using the last ones read, else all off', {
         error: error as Error,
       });
       retryAt = now() + SWITCHES_RETRY_MS;
       return fallback();
+    } finally {
+      clearTimeout(timer);
     }
     let value = CATALOG_OFF;
     if (raw === undefined) {

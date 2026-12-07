@@ -73,6 +73,21 @@ const DOMAINS = NEVER_READ.flatMap((entry) => entry.domains);
 const BRANDS = ['indeed', 'glassdoor', 'monster', 'ziprecruiter', 'linkedin', 'naukri', 'foundit'];
 /** What may follow the brand: `.com`, a country code, or `.co`/`.com` and a country code. */
 const COUNTRY_SUFFIX = /^(?:com|(?:co|com)\.[a-z]{2}|[a-z]{2})$/;
+/** Two-letter domains sold to anyone, not country sites: another company's `monster.io`. */
+const GENERIC_TWO_LETTER = new Set([
+  'ai',
+  'cc',
+  'co',
+  'fm',
+  'gg',
+  'io',
+  'ly',
+  'me',
+  'sh',
+  'so',
+  'to',
+  'tv',
+]);
 
 /** Whether a host (any case, with or without a trailing dot) is one we never read. */
 export function isNeverRead(host: string): boolean {
@@ -81,6 +96,7 @@ export function isNeverRead(host: string): boolean {
   const labels = h.split('.');
   return BRANDS.some((brand) => {
     const at = labels.lastIndexOf(brand);
-    return at !== -1 && COUNTRY_SUFFIX.test(labels.slice(at + 1).join('.'));
+    const suffix = labels.slice(at + 1).join('.');
+    return at !== -1 && COUNTRY_SUFFIX.test(suffix) && !GENERIC_TWO_LETTER.has(suffix);
   });
 }

@@ -94,6 +94,9 @@ describe('the never-read list (#370)', () => {
       'monster.energy',
       'notindeed.com',
       'monster.ibm.com',
+      'monster.io',
+      'jobs.foundit.ai',
+      'naukri.co',
       'indeed.acme.com',
       'foundit.app',
       'linkedin.dev.io',
@@ -239,19 +242,10 @@ describe('the robots.txt size limit (#370)', () => {
   const STAR = 'User-agent: *\nDisallow: /jobs\n';
   const OURS = 'User-agent: JobDeputyBot\nDisallow: /jobs\n\n';
 
-  it('reads nothing on the site when the cut lands in a group that applies to us', async () => {
+  it('reads nothing on a site whose robots.txt is over the limit, and caches that', async () => {
     for (const answer of [
-      // The * group (no group names us), cut in a long Allow.
       { status: 200, text: sized(STAR, 'Allow: /jobs/public-feed', MAX_ROBOTS_BYTES + 10) },
-      // Cut exactly at the limit (the caller read the bytes and says so).
-      { status: 200, text: sized(STAR, 'Allow: /jobs/feed', MAX_ROBOTS_BYTES), truncated: true },
-      // Our own group, whose rules fell past the limit.
-      {
-        status: 200,
-        text: `${sized(STAR, 'User-agent: JobDeputyBot', MAX_ROBOTS_BYTES)}\nDisallow: /`,
-      },
-      // A whole line at the limit: the group may still go on after it.
-      { status: 200, text: `${sized(STAR, 'Disallow: /x', MAX_ROBOTS_BYTES)}\nAllow: /later` },
+      { status: 200, text: `${OURS}User-agent: googlebot\n`, truncated: true },
     ]) {
       const { cache, items } = memoryCache();
       const page = new URL('https://boards.example.test/about');
@@ -260,14 +254,15 @@ describe('the robots.txt size limit (#370)', () => {
     }
   });
 
-  it("keeps our whole group when the cut lands in another bot's group", async () => {
-    const text = `${OURS}${sized('User-agent: other\n', 'Disallow: /everything-else', MAX_ROBOTS_BYTES + 10)}`;
+  it('reads a file of exactly the limit as it is', async () => {
+    const text = sized(OURS, 'Disallow: /x', MAX_ROBOTS_BYTES);
     const { cache, items } = memoryCache();
     const about = new URL('https://boards.example.test/about');
     await expect(robotsVerdict(about, cache, async () => ({ status: 200, text }))).resolves.toBe(
       'allowed',
     );
-    expect(items.get('boards.example.test')).toBe('D /jobs');
+    // A comment never ends a group: `Disallow: /x` is ours too.
+    expect(items.get('boards.example.test')).toBe('D /jobs\nD /x');
   });
 
   it('never measures a file the caller read whole, whatever its characters re-encode to', async () => {

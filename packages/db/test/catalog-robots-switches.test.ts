@@ -6,6 +6,7 @@ import {
   cachedCatalogSwitches,
   LIMITS_CACHE_MS,
   ROBOTS_TTL_SECONDS,
+  SWITCHES_READ_TIMEOUT_MS,
   SWITCHES_RETRY_MS,
 } from '../src/index.js';
 
@@ -121,6 +122,21 @@ describe('cachedCatalogSwitches (#370)', () => {
     raw = undefined;
     t = LIMITS_CACHE_MS;
     await expect(switches()).resolves.toEqual(CATALOG_OFF);
+  });
+
+  it('treats a read that never finishes as a failed one', async () => {
+    vi.useFakeTimers();
+    try {
+      const switches = cachedCatalogSwitches(
+        () => new Promise<string>(() => {}),
+        () => 0,
+      );
+      const result = switches();
+      await vi.advanceTimersByTimeAsync(SWITCHES_READ_TIMEOUT_MS);
+      await expect(result).resolves.toEqual(CATALOG_OFF);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('shares one read between calls at the same moment', async () => {

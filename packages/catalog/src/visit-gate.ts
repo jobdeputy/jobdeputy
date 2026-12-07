@@ -75,9 +75,8 @@ export interface RobotsCache {
  * read throws `NeverReadError` (the visit worker turns the fetcher's `RefusedHostError` into it),
  * which the visit treats as a skip, never a failure; any other
  * error is a fault and is rethrown. A fetch that read the raw bytes reads at most
- * `MAX_ROBOTS_BYTES + 1` of them, passes all it read as text (the byte past the limit shows
- * whether the last line had ended), and sets `truncated` (more than the limit arrived); without
- * `truncated` the text is measured.
+ * `MAX_ROBOTS_BYTES + 1` of them and sets `truncated` when more than the limit arrived (then
+ * nothing on the site is read); without `truncated` the text is measured.
  */
 export interface RobotsAnswer {
   status: number;
