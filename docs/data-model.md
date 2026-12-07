@@ -350,7 +350,7 @@ Two optional attributes, added when their issues build them. A job without them 
 
 | Attribute | Type | Required | Notes |
 |---|---|---|---|
-| `origin` | S | no | How the job reached the person: `crawl` (today's crawl; also what a missing value means), `pasted` (the person pasted its text, #385) or `agent` (their assistant handed it over, #386). A pasted or handed-over job is never copied into the catalog. |
+| `origin` | S | no | How the job reached the person: `crawl` (today's crawl; also what a missing value means), `catalog` (answered from the catalog with no crawl, #374; it always has `catalogRef`), `pasted` (the person pasted its text, #385) or `agent` (their assistant handed it over, #386). A pasted or handed-over job is never copied into the catalog. |
 | `catalogRef` | M | no | `{boardKey, jobId}`: the catalog job this one is (#374, #385). Set when a pasted link or pasted text matches a catalog job; the person can remove a wrong match. |
 
 ### Example (abridged)
@@ -443,27 +443,29 @@ Built in #236 (the repository, `packages/db/src/grant-repository.ts`; the routes
 
 Designed; the table is created in #369. Shared by everyone, and it holds **no user ID**, so it is not on the account-deletion list (an infra test will check that no catalog table has a `userId` key). How it is used: [flows/catalog.md](flows/catalog.md).
 
-Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, and `workday:<host>/<tenant>/<site>` on Workday's shared host (`wdN.myworkdaysite.com`). It is the value a per-person job carries as `companyKey`, except on that shared host, where `companyKey` keeps its old form without the tenant so that nothing a person has saved changes ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)). A new adapter adds its own prefix. Stream: the new image, to request visits. A Pipe passes an item whose `visit.state` is `queued`. A write that sets `queued` raises `visit.seq` and is conditional: the planner and the API need a `status` we visit (`new`, `ok`, `failing` or `blocked`) and the state to be `idle` (the planner also takes a visit lost for over 48 hours), and a worker continuing its own long visit needs `running` with its own `visitId`. A queued item is otherwise written only by the visit worker (to `running`), so a board that is waiting is not sent again. The worker drops a message whose `visitId` and `seq` are not the item's current ones.
+Key: `boardKey`: `greenhouse:acme`, `lever:eu:acme`, `workday:<host>/<site>`, and `workday:<host>/<tenant>/<site>` on Workday's shared host (`wdN.myworkdaysite.com`). It is the value a per-person job carries as `companyKey`, except on that shared host, where `companyKey` keeps its old form without the tenant so that nothing a person has saved changes ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)). A new adapter adds its own prefix. Stream: the new image, to request visits. A Pipe passes an item whose `visit.state` is `queued`. A write that sets `queued` raises `visit.seq` and is conditional: the planner and the API need a `status` we visit (`new`, `ok`, `failing` or `blocked`; the opt-out script's one `close` visit is the exception) and the state to be `idle` (the planner also takes a visit lost for over 48 hours), and a worker continuing its own long visit needs `running` with its own `visitId`. A queued item is otherwise written only by the visit worker (to `running`), so a board that is waiting is not sent again. The worker drops a message whose `visitId` and `seq` are not the item's current ones.
 
 | Attribute | Notes |
 |---|---|
 | `adapter`, `ref` | Which source adapter reads it, and that adapter's parameters (slug, host, site) |
 | `lane` | The politeness lane, used as the visit queue's message group: the host the adapter calls for this board |
 | `name?`, `homeCountry?`, `employerKey?` | `homeCountry` (ISO 3166 alpha-2) is where most of its jobs are, and picks the visit times. `employerKey` waits for the employer table (section 9) |
-| `status` | `new` (not checked yet), `ok`, `failing`, `blocked` (the site refuses us: tried weekly, its jobs close after 30 days, then tried monthly), `opted_out` (the employer asked us to stop: its jobs close at once, never visited), `paused`, `removed` |
+| `status` | `new` (not checked yet), `ok`, `failing`, `blocked` (the site refuses us: tried weekly, its jobs close after 30 days, then tried monthly), `opted_out` (the employer asked us to stop: one last visit closes its jobs without a request, then it is never visited), `paused`, `removed` |
 | `tier` | `hot`, `daily`, `quiet` or `failing`: how often it is visited |
-| `visit` | `{state, visitId, seq N, reason, queuedAt, cursor?}`; `state` is `idle`, `queued` or `running`; `reason` is `schedule`, `user`, `continue` (a long board: the same `visitId`, the next `seq`) or `details` (descriptions only). Writing `queued` is how a visit is requested |
+| `visit` | `{state, visitId, seq N, reason, queuedAt, cursor?}`; `state` is `idle`, `queued` or `running`; `reason` is `schedule`, `user`, `continue` (a long board: the same `visitId`, the next `seq`), `details` (descriptions only) or `close` (an opted-out board's last visit: no request, closes its open jobs). Writing `queued` is how a visit is requested |
 | `nextVisitAt`, `lastVisitAt?`, `lastCompleteAt?`, `lastChangeAt?` | `lastCompleteAt` is the "last seen" time of all its open jobs, so open jobs are never rewritten to say they are still there (0018) |
 | `etag?`, `listHash?` | The validator from the last complete read, to skip a board that has not changed. Removed while a close is pending |
 | `pendingClose?` | `{visitId, at, count}`: the mass-close guard held a close back. The held-back job IDs are in S3 (`catalog/pending/`), kept until this is cleared; the next full read, at the next wave, closes only the jobs missing from both reads |
 | `failures`, `lastError?` | Failed visits in a row, and the last failure's code |
 | `counts` | Open jobs, in total and per field; and `detailsWanted`, the jobs still waiting for a description, so that an unchanged board is still visited for them |
+| `detailsRequested SS?` | Job IDs whose description a person's search needs though the field is not launched; added by the API, emptied by the visit that fetches them. At most 100 |
 | `discoveredBy`, `discoveredAt` | `seed`, `user`, `list`, `link` or `crawl-index`: how we learned of the board, never who |
 
-Four more item kinds share the table, under their own key prefixes:
+Five more item kinds share the table, under their own key prefixes:
 
 - `ROBOTS#<host>`: a host's robots.txt verdict, with a `ttl` (N, epoch seconds) of 24 hours.
-- `LANE#<host>`: `waitUntil` (after a 429 or 503, nothing is sent to the host before this time), with a `ttl`.
+- `LANE#<host>`: `lastRequestAt` (so the gap between requests holds from one visit to the next) and `waitUntil` (after a 429 or 503, nothing is sent to the host before this time), with a `ttl`.
+- `META#boards`: `count`, the number of boards, raised in the same transaction that adds a board, so the catalog never passes its largest number of boards.
 - `ADAPTER#<id>`: an adapter's visits and format failures for the current hour, and `tripped` when it switched itself off (cleared by a person).
 - `MISSING#<host>`: how many jobs people brought from that site that matched nothing in the catalog (`count`). Only for a host we know (a platform an adapter recognises, or one on the never-read list); every other host is counted in `MISSING#other`, so a person's own domain is never stored here. It shows which platform to add next.
 
@@ -507,7 +509,7 @@ Everything under `users/<userId>/` and `derived/users/<userId>/` goes with accou
 The shared catalog's files (designed, [0034](decisions/0034-shared-catalog-tables-sources-and-fields.md); none exists yet) are under `catalog/`. They hold no user data, so account deletion does not touch them:
 
 ```text
-catalog/descriptions/<boardKey>/<jobId>.txt.gz                           a job's description as cleaned text (launched fields only)
+catalog/descriptions/<boardKey>/<jobId>.txt.gz                           a job's description as cleaned text (launched fields, and any job a person's search keeps)
 catalog/snapshots/v1/<country>/<field>/<family>/<shard>.jsonl.gz         open jobs' summaries, for readers
 catalog/snapshots/v1/<country>/<field>/manifest.json                     families, shards, job counts, each family's sequence number, last update
 catalog/archive/<yyyy-mm>/...                                            summaries of expired jobs, for statistics
@@ -587,4 +589,4 @@ catalog/pending/<boardKey>.json                                          a pendi
 | 2026-12-04 | `documents.tailoring.agent.usedAt`: when the person used an assistant's draft (`POST /me/drafts/{documentId}/use`, in one transaction with the jobs' `materials` (and a résumé's `match`) and the audit `tailoring.draft_used` / `cover_letter.draft_used`); a used draft is the person's (in the default lists, a letter's or answers' source, pruned in the person's window); an assistant's letter draft now also keeps `tailoring.baseETag` and `baseAt` (refused without the file's ETag, as `save_drafts`); the drafts' window claims a version for pruning only while `tailoring.agent.usedAt` doesn't exist | #287 |
 | 2026-12-04 | `usage` `GRANT#<grantId>#AUTO` (auto-apply's clean streak, last reset and pause flag, written in the stage change's transaction) and `AUTO_APPLY_RESET` (the person's last resetting edit); `agent-grants.autoApply` built (`state`, `enabledAt`, `unlockedAt`, `cleanStreak`, `pausedAt`, `pausedReason`, `changedAt`; removed on revoke); audit `grant.auto_apply_changed`, `grant.auto_apply_paused`; crawl limits `autoApplyMinGapSeconds` | #248 |
 | 2026-12-05 | `usage` `GRANT#<grantId>#AUTO#RES#<autoApplyId>` (an automatic application's reservation, 1 hour, `ttl` 7 days) and `GRANT#<grantId>#AUTO#DAY#<date>` (`reserved`, the day's cap); `GRANT#<grantId>#AUTO.pausedReason` adds `reservation_expired`, `late_record`, `auto_mismatch`; `jobs.appliedPacket.confirmedBy` may be `auto`, with `autoApplyId`; `agent-grants.autoApply.rules`; `documents.approvedAt`; audit `tailoring.approved`, `tailoring.unapproved`, and `grant.auto_apply_paused` from agent calls (`client` `mcp`) | #249 |
-| 2026-12-06 | Designed, not built ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)): `catalog-boards` (key `boardKey`; also `ROBOTS#<host>` and `MISSING#<host>` items) and `catalog-jobs` (key `boardKey`, `jobId`) in place of 0018's `companies` and `catalog-jobs`; S3 `catalog/`; `jobs.origin` and `jobs.catalogRef` | #367 |
+| 2026-12-06 | Designed, not built ([0034](decisions/0034-shared-catalog-tables-sources-and-fields.md)): `catalog-boards` (key `boardKey`; also `ROBOTS#<host>`, `LANE#<host>`, `ADAPTER#<id>`, `META#boards` and `MISSING#<host>` items) and `catalog-jobs` (key `boardKey`, `jobId`) in place of 0018's `companies` and `catalog-jobs`; S3 `catalog/` (descriptions, snapshots, archive, visits, pending); `jobs.origin` and `jobs.catalogRef` | #367 |

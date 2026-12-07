@@ -34,11 +34,11 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 
 - `boardKey` is what `boardKey()` builds (`greenhouse:acme`, `lever:eu:acme`, `workday:acme.wd5.myworkdayjobs.com/external`). It is the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix.
 - **One fix before the key is permanent.** Today's Workday key is `workday:<host>/<site>`. On Workday's shared host (`wdN.myworkdaysite.com/recruiting/<tenant>/<site>`) the employer is named only in the path, so two employers could share one key. The catalog's key there is `workday:<host>/<tenant>/<site>`; where the host itself names the employer it is the same as today's. The per-person crawl keeps today's `companyKey` everywhere, because a job's ID, the apply cooldown and the per-company limit are built from it, and changing it would turn a job a person already applied to into a new one. So on a shared-host board the two keys differ, and a person's job and the catalog's job have different IDs there; `catalogRef` links them, and the move onto the catalog in build step 3 settles it.
-- `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog, with the one exception below.
+- `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog, except on Workday's shared host (above).
 - **A board is not a company.** One employer can have several boards, a staffing agency's board lists many employers, and an official feed is not a company at all. The name `companies` stays free for the employer table (data-model section 9).
 - **No user ID in either table.** They are not on the account-deletion list, and an infra test checks that no catalog table has a `userId` key.
 - Both tables are on-demand, encrypted with the AWS-owned key, with no secondary index.
-- `catalog-boards` also holds a few small item kinds under their own key prefixes, none with user data: `ROBOTS#<host>` (a host's robots.txt verdict, kept 24 hours), `LANE#<host>` (when a host asked us to slow down), `ADAPTER#<id>` (an adapter's failure count) and `MISSING#<host>` (section 9).
+- `catalog-boards` also holds a few small item kinds under their own key prefixes, none with user data: `ROBOTS#<host>` (a host's robots.txt verdict, kept 24 hours), `LANE#<host>` (when a host was last called, and when it asked us to slow down), `ADAPTER#<id>` (an adapter's failure count), `META#boards` (how many boards there are) and `MISSING#<host>` (section 9).
 
 ### 2. What we read, and three ways to extend
 
@@ -58,7 +58,7 @@ Every adapter has its own on/off switch in SSM, so a platform is turned off with
 ### 3. What is stored
 
 - **A summary of every job a board lists,** whatever its field. It is cheap, and a field added later starts with its jobs already there.
-- **Descriptions and published snapshots only for launched fields.** IT is the first. Descriptions are the costly part: one request per job on most platforms.
+- **Descriptions and published snapshots only for launched fields.** IT is the first. Descriptions are the costly part: one request per job on most platforms. The one exception: a job that a person's search keeps always gets its description, whatever its field.
 - Recruiters' email addresses and phone numbers are removed from a description before it is stored.
 
 ### 4. Classification, in code
@@ -102,7 +102,7 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 - **Tiers.** 0018 visits every board at every wave. With thousands of boards, how often a board is visited follows how often it changes: every wave if it changed in the last 7 days, once a day if in the last 30, weekly after that. 0018's rules for failing and empty boards stand.
 - **Local time.** 0018's visit times are US Eastern. They are now read in the one time zone its country pack names for the board's home country (US Eastern for the US), and stay US Eastern for a board whose country is not known.
 - **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), or every open job it has, nothing closes until the next full read, at the next wave, also misses the same jobs.
-- **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, and its jobs close after 30 days. A board whose employer asked us to stop is `opted_out`: its jobs close at once, and it is never visited again.
+- **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, its jobs close after 30 days, and it is tried monthly from then on. A board whose employer asked us to stop is `opted_out`: one last visit closes its jobs without a request to the site, and it is never visited again.
 
 ### 9. Jobs people bring themselves
 
@@ -131,7 +131,7 @@ A person may bring a job they found anywhere, by pasting its link or its text, o
 
 ## Consequences
 
-- **New stores:** two tables, and `catalog/` in the cell's bucket (descriptions, snapshots, archive, visit scratch). [data-model.md](../data-model.md) describes them as designed until [#369](https://github.com/jobdeputy/jobdeputy/issues/369) builds them.
+- **New stores:** two tables, and `catalog/` in the cell's bucket (descriptions, snapshots, archive, visit scratch, pending closes). [data-model.md](../data-model.md) describes them as designed until [#369](https://github.com/jobdeputy/jobdeputy/issues/369) builds them.
 - **A new package,** `packages/catalog`, holds the adapters, the packs and the classifier, with no AWS code. Today's five readers move behind the adapter interface ([#368](https://github.com/jobdeputy/jobdeputy/issues/368)); the per-person crawl keeps working through them.
 - **The per-person crawl stays** until build step 3 moves people onto the catalog. The migration 0018 describes is not part of these rounds.
 - **Coverage has a limit.** Jobs posted only on a closed job board are out of reach of the crawler, and India is thin at launch, because its large job boards cannot be read. People bring those jobs themselves.
