@@ -1,4 +1,4 @@
-import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { renderApp } from './render-app.tsx';
 
@@ -12,47 +12,40 @@ describe('App (landing page)', () => {
     ).toBeTruthy();
   });
 
-  it('opens the sign-up drawer from either "Get started free" button', async () => {
+  it('opens the Get started questions from either "Get started free" button (#408)', async () => {
     await renderApp();
     for (const button of screen.getAllByRole('button', { name: 'Get started free' })) {
       fireEvent.click(button);
-      expect(screen.getByRole('dialog', { name: 'Set up your search desk.' })).toBeTruthy();
+      expect(screen.getByRole('dialog', { name: 'Where are you in your search?' })).toBeTruthy();
       fireEvent.click(screen.getByRole('button', { name: 'Close' }));
       expect(screen.queryByRole('dialog')).toBeNull();
     }
   });
 
-  it('opens the sign-in drawer from either "Sign in" button', async () => {
+  it('returns focus to the button that opened the questions, even if the click did not focus it', async () => {
     await renderApp();
-    for (const button of screen.getAllByRole('button', { name: 'Sign in' })) {
-      fireEvent.click(button);
-      expect(screen.getByRole('dialog', { name: 'Welcome back.' })).toBeTruthy();
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-      expect(screen.queryByRole('dialog')).toBeNull();
-    }
-  });
-
-  it('returns focus to the button that opened the drawer, even if the click did not focus it', async () => {
-    await renderApp();
-    // The hero's button, not the header's: Radix alone would not know which one opened it. No
-    // focus() first: Safari and Firefox do not focus a button on click.
-    const heroSignIn = screen.getAllByRole('button', { name: 'Sign in' }).at(-1);
-    if (!heroSignIn) throw new Error('No "Sign in" button.');
-    fireEvent.click(heroSignIn);
+    // The hero's button, not the header's. No focus() first: Safari and Firefox do not focus a
+    // button on click.
+    const heroStart = screen.getAllByRole('button', { name: 'Get started free' }).at(-1);
+    if (!heroStart) throw new Error('No "Get started free" button.');
+    fireEvent.click(heroStart);
     fireEvent.click(screen.getByRole('button', { name: 'Close' }));
-    // Radix moves focus after the dialog unmounts, on the next task.
-    await waitFor(() => expect(document.activeElement).toBe(heroSignIn));
+    await waitFor(() => expect(document.activeElement).toBe(heroStart));
   });
 
-  it('tells assistive technology which dialog the buttons open, and whether it is open', async () => {
+  it('tells assistive technology which dialog Get started opens; Sign in opens none (#408)', async () => {
     await renderApp();
+    const [headerStart] = screen.getAllByRole('button', { name: 'Get started free' });
+    if (!headerStart) throw new Error('No "Get started free" button.');
+    expect(headerStart.getAttribute('aria-haspopup')).toBe('dialog');
+    expect(headerStart.getAttribute('aria-expanded')).toBe('false');
+    fireEvent.click(headerStart);
+    const dialog = screen.getByRole('dialog', { name: 'Where are you in your search?' });
+    expect(headerStart.getAttribute('aria-expanded')).toBe('true');
+    expect(headerStart.getAttribute('aria-controls')).toBe(dialog.id);
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }));
+    // Sign in leaves for managed login: a plain button.
     const [headerSignIn] = screen.getAllByRole('button', { name: 'Sign in' });
-    if (!headerSignIn) throw new Error('No "Sign in" button.');
-    expect(headerSignIn.getAttribute('aria-haspopup')).toBe('dialog');
-    expect(headerSignIn.getAttribute('aria-expanded')).toBe('false');
-    fireEvent.click(headerSignIn);
-    const dialog = screen.getByRole('dialog', { name: 'Welcome back.' });
-    expect(headerSignIn.getAttribute('aria-expanded')).toBe('true');
-    expect(headerSignIn.getAttribute('aria-controls')).toBe(dialog.id);
+    expect(headerSignIn?.getAttribute('aria-haspopup')).toBeNull();
   });
 });

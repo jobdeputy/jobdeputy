@@ -221,6 +221,7 @@ export function GetStarted({
       {/* A full page over the landing, which stays underneath: announced as a modal so the
           landing's own main is out of reach until it closes. */}
       <div
+        id="get-started"
         role="dialog"
         aria-modal="true"
         aria-labelledby="get-started-title"

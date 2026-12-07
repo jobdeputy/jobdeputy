@@ -65,13 +65,14 @@ describe('back from the secure sign-in page (#111)', () => {
     expect(window.location.pathname).toBe('/');
   });
 
-  it('reopens the drawer as it was left: creating an account, when that was cancelled', async () => {
+  it('comes back to Get started’s final step when creating an account was cancelled (#408)', async () => {
     sessionStorage.setItem('jobdeputy.sign-in-mode', 'sign-up');
     returning('?error=access_denied');
     await renderApp(createFakeAuth({ delay: 0 }), {}, undefined, { waitForPage: false });
-    const drawer = await screen.findByRole('dialog');
-    expect(drawer.textContent).toContain('Set up your search desk.');
-    expect(screen.getByRole('button', { name: 'Continue to create account' })).toBeTruthy();
+    const page = await screen.findByRole('dialog');
+    expect(page.textContent).toContain('Your deputy is ready to start.');
+    expect(screen.getByRole('button', { name: 'Create my free account' })).toBeTruthy();
+    expect(screen.getByRole('alert').textContent).toBe('Sign-in didn’t finish. Try again.');
   });
 
   it('says nothing when a sign-in without a page (following the extension) could not sign in (#152)', async () => {
