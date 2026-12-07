@@ -732,7 +732,13 @@ export const en = {
         submit: 'Save and log in',
         done: 'Password changed. Log in with your new password.',
       },
-      deputy: 'Welcome back! I kept looking while you were away.',
+      /** The panda's line on each sign-in screen. */
+      deputy: {
+        'sign-in': 'Welcome back! I kept looking while you were away.',
+        forgot: 'Happens to everyone. Let’s get you back in.',
+        code: 'Check your inbox. The code is on its way.',
+        reset: 'Pick a strong one. I’ll keep your search safe.',
+      },
       /** Under the panda, one after another: what may be waiting. */
       away: [
         {

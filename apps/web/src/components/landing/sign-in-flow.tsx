@@ -19,7 +19,8 @@ import { cn } from '@/lib/utils.ts';
  * Signing in still leaves for managed login (the email offered as `login_hint`); checking a
  * password or sending a code in the app needs Cognito's own calls, a decision still to make.
  */
-type View = 'sign-in' | 'forgot' | 'code' | 'reset';
+export type SignInView = 'sign-in' | 'forgot' | 'code' | 'reset';
+type View = SignInView;
 
 const CODE_LENGTH = 6;
 const RESEND_SECONDS = 30;
@@ -28,9 +29,12 @@ const MIN_PASSWORD = 8;
 export function SignInFlow({
   titleRef,
   onNew,
+  onView,
   failed,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
+  /** Each screen as it opens, so the panda beside it can say his line for it. */
+  onView: (view: SignInView) => void;
   /** New to JobDeputy: to the first question. */
   onNew: () => void;
   failed?: AuthErrorKind;
@@ -55,6 +59,7 @@ export function SignInFlow({
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs again for each new screen.
   useEffect(() => {
     heading.current?.focus();
+    onView(view);
   }, [view]);
   const setHeading = (node: HTMLHeadingElement | null) => {
     heading.current = node;
