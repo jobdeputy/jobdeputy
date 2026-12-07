@@ -2,7 +2,7 @@ import { fill } from '@jobdeputy/shared/text';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
-import { COMPANY_LOGOS } from '@/components/landing/brand-logos.ts';
+import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
@@ -619,8 +619,6 @@ function AccountStep({
     }
   };
 
-  const google = COMPANY_LOGOS.find((logo) => logo.name === 'Google');
-
   return (
     <>
       <div className="grid gap-2">
@@ -663,11 +661,11 @@ function AccountStep({
           onClick={() => leave('google')}
           className="bg-white"
         >
-          {google && (
-            <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
-              <path d={google.path} fill={google.color} />
-            </svg>
-          )}
+          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
+            {GOOGLE_G.map((part) => (
+              <path key={part.color} d={part.path} fill={part.color} />
+            ))}
+          </svg>
           {text.google}
         </Button>
 
