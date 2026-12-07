@@ -425,7 +425,10 @@ export interface ListDiff {
  * Compares a page of the board's list with its stored jobs (steps 3 and 4 of a visit).
  * `stored` holds every job of the board, open and closed, as read in this same visit: a write is
  * always built from that read, because after the time to live deletes a job nothing is left to
- * compare with. `skip` are the IDs earlier pages of this visit already handled.
+ * compare with. `skip` are the IDs earlier pages of this visit already handled. `now` is the
+ * visit's one time, the same for every page and every run of a long visit: two jobs first seen
+ * in one visit must carry one first-seen date, or the later could be taken for the other's
+ * repost.
  */
 export function diffListed(
   listed: readonly ExtractedJob[],
@@ -591,7 +594,10 @@ export interface VisitedBoard {
   nextVisitAt?: string;
   /** Its open jobs, as the board counts them. */
   open?: number;
-  /** The last visit the site answered (a read, a failure, a refusal). */
+  /**
+   * The last visit that counted: a read, a failure, a refusal, or a "not now" that was counted
+   * as a failed visit. The 30-day close reads it as "the visit before".
+   */
   lastVisitAt?: string;
   /** The mass-close guard is holding a close back, for the next full read to settle. */
   pendingClose?: boolean;
@@ -769,7 +775,8 @@ function failed(
 ): BoardResult {
   const at = now.toISOString();
   const country = board.homeCountry;
-  const failures = board.failures + 1;
+  // A count that cannot be read starts again: NaN would never reach `failing`, nor be stored.
+  const failures = (Number.isSafeInteger(board.failures) ? Math.max(0, board.failures) : 0) + 1;
   const status: 'failing' | 'blocked' | undefined =
     end.kind === 'blocked' || board.status === 'blocked'
       ? 'blocked'
@@ -911,8 +918,10 @@ export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date
     const t = iso === undefined ? Number.NaN : Date.parse(iso);
     return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
   };
-  // A gap that is not a number must not become no gap at all, and the back-off must still hold.
-  const gap = Number.isFinite(gapMs) ? Math.max(0, gapMs) : DEFAULT_GAP_MS;
+  // A gap that is not a number, or is below zero, must not become no gap at all; and none is
+  // longer than the longest back-off. The back-off must still hold.
+  const gap =
+    Number.isFinite(gapMs) && gapMs >= 0 ? Math.min(gapMs, BACKOFF.maxMs) : DEFAULT_GAP_MS;
   // A last request in the future (a clock, a bad write) is no reason to wait longer than a gap.
   const last = Math.min(time(lane?.lastRequestAt), now.getTime());
   // Nor is a back-off longer than any we write (a bad write) obeyed past that.

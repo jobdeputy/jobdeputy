@@ -1395,6 +1395,13 @@ describe('the board after a visit (#372)', () => {
     });
   });
 
+  it('starts a count of failures that cannot be read again, never NaN', () => {
+    for (const failures of [Number.NaN, -2, 1.5, undefined as unknown as number]) {
+      const result = boardResult(board({ failures }), { kind: 'failed', code: 'timeout' }, NOW);
+      expect(result.failures, String(failures)).toBe(1);
+    }
+  });
+
   it('retries a board with no change on record at the next wave, not in a week', () => {
     // A new board whose first visit failed.
     const first = boardResult(board({ status: 'new' }), { kind: 'failed', code: 'http_500' }, NOW);
@@ -1704,7 +1711,9 @@ describe('the adapter’s trip and the lane (#372)', () => {
     expect(laneWaitMs({ lastRequestAt: ago(100), waitUntil }, Number.NaN, NOW)).toBe(90_000);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(DEFAULT_GAP_MS - 100);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.POSITIVE_INFINITY, NOW)).toBe(900);
-    expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(0);
+    expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(DEFAULT_GAP_MS - 100);
+    // No gap is longer than the longest back-off.
+    expect(laneWaitMs({ lastRequestAt: NOW.toISOString() }, 1e12, NOW)).toBe(BACKOFF.maxMs);
     // A back-off longer than any we write is obeyed for a day at most.
     expect(laneWaitMs({ waitUntil: '2099-01-01T00:00:00Z' }, 1000, NOW)).toBe(BACKOFF.maxMs);
     // A last request in the future holds the lane for one gap, not for years.
