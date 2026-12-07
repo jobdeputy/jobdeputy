@@ -322,7 +322,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
 
         <div
           key={step}
-          className="grid gap-4 px-5 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7"
+          className="grid gap-4 px-5 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7 [@media(min-width:1024px)_and_(max-height:700px)]:gap-3 [@media(min-width:1024px)_and_(max-height:700px)]:pt-3 [@media(min-width:1024px)_and_(max-height:700px)]:pb-3"
         >
           {/* A save behind an earlier Continue that failed: said on whichever screen is showing. */}
           <SaveFailed shown={saveFailed} onRetry={retry} />
@@ -512,11 +512,13 @@ function Heading({
         ref={titleRef}
         id="get-started-title"
         tabIndex={-1}
-        className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+        className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:700px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
       >
         {title}
       </h1>
-      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg">{line}</p>
+      <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:700px)]:text-base">
+        {line}
+      </p>
     </div>
   );
 }
@@ -692,7 +694,7 @@ function Question({
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+          className="font-display outline-none text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:700px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
         >
           {title}
         </h1>

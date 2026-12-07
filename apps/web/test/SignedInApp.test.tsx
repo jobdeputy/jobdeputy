@@ -11,7 +11,11 @@ import type { Profile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The set-up keeps its answers in sessionStorage: each test starts without them.
+  sessionStorage.clear();
+});
 
 /** A fake account already signed in. */
 async function signedIn() {
@@ -91,6 +95,26 @@ describe('the signed-in app', () => {
     });
   });
 
+  it('opens the next screen while the save is still under way (#408)', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await toStepYou(api);
+    fill('Alex', 'Morgan');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Student or new grad' }));
+    const request = api.request.bind(api);
+    // Every save hangs: Continue must not wait for it.
+    const hanging = vi
+      .spyOn(api, 'request')
+      .mockImplementation((method, path, body) =>
+        method === 'PUT' ? new Promise(() => {}) : request(method, path, body),
+      );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /job titles/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Saving/ })).toBeNull();
+    hanging.mockRestore();
+  });
+
   it('moves on at once, says when the last answers didn’t save, and saves them on Try again (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
     await toStepYou(api);
@@ -111,7 +135,10 @@ describe('the signed-in app', () => {
     failing.mockRestore();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull());
-    expect(await api.request('GET', '/me/profile')).toMatchObject({ searchStatus: 'student' });
+    // The save runs behind: saved once it lands.
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/profile')).toMatchObject({ searchStatus: 'student' }),
+    );
   });
 
   it('saves nothing for a screen skipped (#408)', async () => {
