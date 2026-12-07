@@ -47,6 +47,13 @@ export const NOT_NOW_PATIENCE = 12;
  * host that never answers still does.
  */
 export const NOT_NOW_RETRIES = 3;
+/**
+ * `lastError` of a visit that failed only because the host kept answering "not now". A board
+ * whose 30 days end on it has its jobs closed, as nothing has confirmed them for weeks, but is
+ * not `removed`: it is tried monthly, like a blocked one, so a host that throttled us for a
+ * long time (every board of a platform shares one host) is read again when it stops.
+ */
+export const NOT_NOW_CODE = 'not_now';
 /** A visit works about this long, saves its place and queues itself again. */
 export const VISIT_BUDGET_MS = 100_000;
 
@@ -90,7 +97,9 @@ export function parseVisitMessage(body: string): VisitMessage | undefined {
  * What a message may do with the board's visit as stored:
  * - `take`: its own visit is `queued` (the write to `running` is conditional on the same);
  * - `resume`: its own visit is already `running`. The lane hands out one message at a time, so
- *   this is the same message delivered again after the worker failed: it takes the visit over;
+ *   this is the same message delivered again after the worker failed: it takes the visit over.
+ *   That holds only while a run ends well inside the queue's visibility timeout (15 minutes),
+ *   which the worker's budget and its longest wait for the lane must keep;
  * - `drop`: anything else. An older `seq`, another `visitId`, or an `idle` board: a copy, or a
  *   message that is out of date.
  */
@@ -281,7 +290,7 @@ const MAX_CHAIN = 32;
  * the read that closes the original, or later, when the description step (#381) first stores
  * the text of a posting whose list carries none.
  *
- * `board` is every job of the board by ID, when the caller has it. It is used to pass over a
+ * `board` is every job of the board by ID, open and closed. It is used to pass over a
  * candidate whose own chain of originals leads back to the posting (an expired job listed again
  * while its old reposts are still kept), and to know which originals are open again.
  */
@@ -292,7 +301,7 @@ export function repostedJob(
   >,
   stored: Iterable<CatalogJob>,
   now: Date,
-  board: ReadonlyMap<string, CatalogJob> = new Map(),
+  board: ReadonlyMap<string, CatalogJob>,
 ): CatalogJob | undefined {
   if (posting.descriptionHash === undefined) return undefined;
   const seen = Date.parse(posting.repostSeenAt ?? posting.firstSeenAt);
@@ -640,7 +649,11 @@ export type VisitEnd =
   | ({ kind: 'failed'; code: string } & PartWritten)
   /** The site refuses our user agent, or its robots.txt disallows the board. */
   | ({ kind: 'blocked'; code: string } & PartWritten)
-  /** A 429 or 503, or robots.txt not reachable: not a failure. The lane waits. */
+  /**
+   * A 429 or 503, or robots.txt not reachable, in answer to this visit's own request: not a
+   * failure. The lane waits. A visit that made no request because the lane was already waiting
+   * is `skipped`: the host said nothing about this board.
+   */
   | ({ kind: 'not_now' } & PartWritten)
   /**
    * Nothing was asked of the site in this run: a switch is off, or the board may not be
@@ -682,7 +695,8 @@ export interface BoardResult {
  *   does not move: the held-back jobs were not seen.
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
  *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
- *   has its jobs closed: a failing board is then `removed`, and a blocked one is tried monthly.
+ *   has its jobs closed: a failing board is then `removed`; a blocked one, and one whose host
+ *   has only said "not now", is tried monthly.
  *   Time before it was failing does not count, and a pause of ours cannot close it: the visit
  *   before the one that closes it was at most two weeks earlier.
  * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
@@ -737,7 +751,7 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
       if (before < (unhealthy ? NOT_NOW_RETRIES : NOT_NOW_PATIENCE)) {
         return { ...retry(), notNows: before + 1, ...partWritten(end, at) };
       }
-      const result = failed(board, { ...end, kind: 'failed', code: 'unreachable' }, now);
+      const result = failed(board, { ...end, kind: 'failed', code: NOT_NOW_CODE }, now);
       // A healthy board: nothing else for about a week of visits is a failed visit, and the
       // count stays, so the next one counts too (failing after seven more). A failing or
       // blocked one, this visit's included: its weekly or monthly try and its retries all went
@@ -812,8 +826,11 @@ function failed(
   // Its open jobs now: what this visit wrote before it stopped, else the board's count. A count
   // that is not known may be some: the board then takes the weekly path, and closes.
   const open = end.open ?? board.open;
-  if (longEnough && !gone && status === 'blocked' && open === 0) {
-    // A blocked board whose jobs are closed already: its monthly try, with nothing to close.
+  // Tried monthly once its jobs are closed, never removed: a blocked board, and one whose host
+  // only says "not now".
+  const kept = status === 'blocked' || end.code === NOT_NOW_CODE;
+  if (longEnough && !gone && kept && open === 0) {
+    // Its jobs are closed already: its monthly try, with nothing to close.
     return {
       ...base,
       tier: 'failing',
@@ -827,7 +844,7 @@ function failed(
       ...base,
       ...(open !== 0 ? { lastChangeAt: at } : {}),
     };
-    return status === 'failing'
+    return !kept
       ? {
           ...closing,
           status: 'removed',
@@ -844,7 +861,7 @@ function failed(
       : {
           ...closing,
           tier: 'failing',
-          closeAll: 'board_blocked',
+          closeAll: status === 'blocked' ? 'board_blocked' : 'board_failing',
           validator: null,
           open: 0,
           nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
@@ -918,10 +935,9 @@ export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date
     const t = iso === undefined ? Number.NaN : Date.parse(iso);
     return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
   };
-  // A gap that is not a number, or is below zero, must not become no gap at all; and none is
-  // longer than the longest back-off. The back-off must still hold.
-  const gap =
-    Number.isFinite(gapMs) && gapMs >= 0 ? Math.min(gapMs, BACKOFF.maxMs) : DEFAULT_GAP_MS;
+  // A gap that is not a number above zero must not become no gap at all; and none is longer
+  // than the longest back-off. The back-off must still hold.
+  const gap = Number.isFinite(gapMs) && gapMs > 0 ? Math.min(gapMs, BACKOFF.maxMs) : DEFAULT_GAP_MS;
   // A last request in the future (a clock, a bad write) is no reason to wait longer than a gap.
   const last = Math.min(time(lane?.lastRequestAt), now.getTime());
   // Nor is a back-off longer than any we write (a bad write) obeyed past that.

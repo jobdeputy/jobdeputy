@@ -14,6 +14,7 @@ import {
   isExpired,
   laneWaitMs,
   linkReposts,
+  NOT_NOW_CODE,
   NOT_NOW_PATIENCE,
   overBudget,
   parseVisitMessage,
@@ -863,7 +864,7 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
       firstSeenAt: day(0).toISOString(),
     };
     expect(linkReposts([fresh('1', {}, day(0)), b, c], NOW)).toEqual([]);
-    expect(repostedJob(b, [c], NOW)).toBeUndefined();
+    expect(repostedJob(b, [c], NOW, byId(b, c))).toBeUndefined();
   });
 
   it('passes over a candidate that points back at the posting, and takes the next', () => {
@@ -885,7 +886,7 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
       new Date(NOW.getTime() - DAY),
       'not_listed',
     );
-    expect(repostedJob(five, [two, four], NOW)?.jobId).toBe('job-4');
+    expect(repostedJob(five, [two, four], NOW, byId(five, two, four))?.jobId).toBe('job-4');
     expect(linkReposts([five, two, four], NOW)).toMatchObject([
       { jobId: 'job-5', repostOf: 'job-4' },
     ]);
@@ -934,7 +935,7 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     expect(linkReposts([original, bare], NOW)).toEqual([]);
     const later = new Date(NOW.getTime() + 2 * DAY);
     const withText = { ...bare, descriptionHash: hash as string };
-    expect(repostedJob(withText, [original], later)?.jobId).toBe('job-1');
+    expect(repostedJob(withText, [original], later, byId(original, withText))?.jobId).toBe('job-1');
     expect(linkReposts([original, withText], later)).toHaveLength(1);
   });
 
@@ -950,13 +951,17 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
       descriptionHash: old.descriptionHash as string,
       firstSeenAt: NOW.toISOString(),
     };
-    expect(repostedJob(next, [old], NOW)).toBeUndefined();
-    expect(repostedJob({ ...next, jobId: 'job-1' }, [original], NOW)).toBeUndefined();
-    expect(repostedJob(next, [original], NOW)?.jobId).toBe('job-1');
+    expect(repostedJob(next, [old], NOW, byId(old))).toBeUndefined();
+    expect(
+      repostedJob({ ...next, jobId: 'job-1' }, [original], NOW, byId(original)),
+    ).toBeUndefined();
+    expect(repostedJob(next, [original], NOW, byId(original))?.jobId).toBe('job-1');
     expect(linkReposts([old, fresh('2')], NOW)).toEqual([]);
     // Of two originals, the older.
     const earlier = { ...original, jobId: 'job-0', firstSeenAt: ago(80 * DAY) };
-    expect(repostedJob(next, [original, earlier], NOW)?.jobId).toBe('job-0');
+    expect(repostedJob(next, [original, earlier], NOW, byId(original, earlier))?.jobId).toBe(
+      'job-0',
+    );
   });
 });
 
@@ -1382,9 +1387,9 @@ describe('the board after a visit (#372)', () => {
         failures: 20,
         failingSince: ago(40 * DAY),
         failingFrom: 7,
-        notNows: 30,
+        notNows: 2,
       }),
-      { kind: 'not_now' },
+      { kind: 'failed', code: 'not_found' },
       NOW,
     );
     expect(result).toMatchObject({
@@ -1393,6 +1398,68 @@ describe('the board after a visit (#372)', () => {
       failingFrom: null,
       notNows: null,
     });
+  });
+
+  it('closes the jobs of a board whose host only says "not now", but tries it monthly and never removes it', () => {
+    // Every board of a platform shares one host: weeks of 429 from it must not remove them all.
+    const silent = (over: Partial<VisitedBoard> = {}) =>
+      boardResult(
+        board({
+          status: 'failing',
+          failures: 11,
+          notNows: 3,
+          failingSince: ago(35 * DAY),
+          failingFrom: 7,
+          open: 40,
+          ...over,
+        }),
+        { kind: 'not_now' },
+        NOW,
+      );
+    const closed = silent();
+    expect(closed).toMatchObject({
+      status: 'failing',
+      lastError: NOT_NOW_CODE,
+      closeAll: 'board_failing',
+      open: 0,
+      validator: null,
+      lastChangeAt: NOW.toISOString(),
+      notNows: 0,
+    });
+    expect(Date.parse(closed.nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
+    // Its monthly try, still unanswered: monthly again, with nothing to close.
+    const monthly = silent({ open: 0, lastVisitAt: ago(30 * DAY), failures: 12 });
+    expect(monthly).not.toHaveProperty('closeAll');
+    expect(monthly.status).toBe('failing');
+    expect(Date.parse(monthly.nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
+    // A real failure after that is the board's own: weekly again, and removed when it lasts.
+    const real = boardResult(
+      board({
+        status: 'failing',
+        failures: 12,
+        failingSince: ago(70 * DAY),
+        failingFrom: 7,
+        open: 0,
+        lastVisitAt: ago(30 * DAY),
+      }),
+      { kind: 'failed', code: 'not_found' },
+      NOW,
+    );
+    expect(real).toMatchObject({ status: 'failing', nextVisitAt: '2026-12-15T07:00:00.000Z' });
+    // The host answers again: the read brings the board back.
+    expect(
+      boardResult(
+        board({
+          status: 'failing',
+          failures: 12,
+          notNows: 0,
+          failingSince: ago(70 * DAY),
+          failingFrom: 7,
+        }),
+        { kind: 'read', unchanged: false, changed: true, open: 40, held: 0 },
+        NOW,
+      ),
+    ).toMatchObject({ status: 'ok', failures: 0, open: 40 });
   });
 
   it('starts a count of failures that cannot be read again, never NaN', () => {
@@ -1465,7 +1532,7 @@ describe('the board after a visit (#372)', () => {
       { kind: 'not_now' },
       NOW,
     );
-    expect(result).toMatchObject({ failures: 1, lastError: 'unreachable', tier: 'quiet' });
+    expect(result).toMatchObject({ failures: 1, lastError: NOT_NOW_CODE, tier: 'quiet' });
     // Still only "not now": the count is kept, so the next one counts too.
     expect(result).not.toHaveProperty('notNows');
     const seventh = boardResult(board({ failures: 6, notNows: 18 }), { kind: 'not_now' }, NOW);
@@ -1481,7 +1548,8 @@ describe('the board after a visit (#372)', () => {
       { kind: 'not_now' },
       NOW,
     );
-    expect(gone).toMatchObject({ status: 'removed', closeAll: 'board_failing' });
+    // Its jobs close, as nothing has confirmed them for weeks; the board is kept.
+    expect(gone).toMatchObject({ status: 'failing', closeAll: 'board_failing' });
   });
 
   it('counts visits, not days: time with the catalog off is not the host’s silence', () => {
@@ -1599,7 +1667,7 @@ describe('the board after a visit (#372)', () => {
     // next try has its retries again.
     expect(failing(3)).toMatchObject({
       failures: 9,
-      lastError: 'unreachable',
+      lastError: NOT_NOW_CODE,
       nextVisitAt: '2026-12-15T07:00:00.000Z',
       notNows: 0,
     });
@@ -1712,6 +1780,7 @@ describe('the adapter’s trip and the lane (#372)', () => {
     expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(DEFAULT_GAP_MS - 100);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.POSITIVE_INFINITY, NOW)).toBe(900);
     expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(DEFAULT_GAP_MS - 100);
+    expect(laneWaitMs({ lastRequestAt: ago(100) }, 0, NOW)).toBe(DEFAULT_GAP_MS - 100);
     // No gap is longer than the longest back-off.
     expect(laneWaitMs({ lastRequestAt: NOW.toISOString() }, 1e12, NOW)).toBe(BACKOFF.maxMs);
     // A back-off longer than any we write is obeyed for a day at most.
