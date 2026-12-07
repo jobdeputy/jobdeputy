@@ -337,6 +337,11 @@ describe('execution', () => {
       note: 'cancelled: a newer release replaced it',
     });
 
+    // Without prodSetUp, a rejected hold (prod job skipped) still reads as set up.
+    expect(byId(execution(commit, devOk, rejected).stages, 'approval').note).toBe(
+      'rejected by @maintainer',
+    );
+
     // Not held: the skipped hold job is ignored, and the release went through automatically.
     const notHeld = held(
       job(NAMES.holdJob, 'completed', 'skipped'),

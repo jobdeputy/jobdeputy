@@ -39,7 +39,7 @@ jobs:
       github.event.workflow_run.head_repository.full_name == github.repository
     runs-on: ubuntu-24.04
     environment: dev # dev's deploy role, to read dev's alarms
-    timeout-minutes: 300 # GitHub stops a job at 6 hours
+    timeout-minutes: 360 # the soak, the gate, and up to 110 minutes for a release still in prod
     # The train: one soak at a time; GitHub keeps one waiting and cancels an older waiting one.
     # On the job, not the workflow, so a run whose soak is skipped (a failed Deploy dev) never
     # takes the waiting place from a real release.
@@ -102,8 +102,10 @@ jobs:
           # Until the maintainer redeploys dev's CI/CD stack (decision 0030); never once prod is set up.
           JD_ALARMS_SKIP_ON_ACCESS_DENIED: ${{ steps.prod.outputs.configured != 'true' && '1' || '' }}
         run: pnpm --filter @jobdeputy/smoke-tests alarms
-      # #405: releases block (wait for a person) while JD_PROD_HOLD is set, or after the last
-      # release failed in prod (an automatic rollback). Read after the soak, so it is current.
+      # #405: a release waits for a person while JD_PROD_HOLD is set, or when the last release
+      # didn't pass in prod (an automatic rollback). Decided after the soak and after any release
+      # still in prod ends (scripts/prod-hold.sh), so it is current. A failed read fails the soak,
+      # and nothing deploys.
       - name: Hold for a person?
         id: hold
         if: steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true'
@@ -111,9 +113,21 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           JD_PROD_HOLD: ${{ vars.JD_PROD_HOLD }}
           THIS_RUN: ${{ github.run_id }}
+          REPO: ${{ github.repository }}
         run: |
           why=$(scripts/prod-hold.sh "$THIS_RUN" | tr -d '\n')
-          if [ -n "$why" ]; then echo "::notice title=Held for review::$why"; fi
+          if [ -n "$why" ]; then
+            # A hold only holds if prod-hold has a reviewer (GitHub makes a missing environment
+            # without one): refuse rather than deploy unreviewed.
+            reviewers=$(gh api "repos/$REPO/environments/prod-hold" \
+              --jq '[.protection_rules[]? | select(.type == "required_reviewers")] | length') ||
+              reviewers=0
+            if [ "$reviewers" = 0 ]; then
+              echo "::error title=No reviewer::held ($why), but prod-hold has no required reviewer. Run 06-stage-ci.sh prod."
+              exit 1
+            fi
+            echo "::notice title=Held for review::$why"
+          fi
           echo "why=$why" >> "$GITHUB_OUTPUT"
 
   hold:
@@ -140,7 +154,7 @@ jobs:
     needs: [soak, hold]
     # Not held (hold skipped), or held and approved.
     if: >-
-      !cancelled() && needs.soak.outputs.prod == 'true' &&
+      !cancelled() && needs.soak.result == 'success' && needs.soak.outputs.prod == 'true' &&
       (needs.hold.result == 'success' || needs.hold.result == 'skipped')
     runs-on: ubuntu-24.04
     # Deploys from main only. No required reviewer since #405 (06-stage-ci.sh prod sets none):
@@ -163,16 +177,16 @@ jobs:
           ref: ${{ github.event.workflow_run.head_sha }}
       # #405: with no reviewer, nothing else stops a re-run of an old release (its soak and gate
       # passed long ago) from putting its old build back on prod. Run IDs only grow, so a newer
-      # good prod build (a later release or Rollback) means this run is out of date. To go back to
-      # an older build on purpose, use Rollback.
-      - name: Not older than prod's last good build
+      # release that reached prod means this run is out of date (a Rollback doesn't count: this
+      # release still carries newer code). To go back to an older build on purpose, use Rollback.
+      - name: Not older than a release already in prod
         env:
           GH_TOKEN: ${{ github.token }}
           THIS_RUN: ${{ github.run_id }}
         run: |
-          newest=$(scripts/last-good-release.sh prod)
-          if [ -n "$newest" ] && (( newest > THIS_RUN )); then
-            echo "::error title=Out of date::run $newest holds a newer good prod build; this run doesn't deploy. Use Rollback to go back to an older build."
+          why=$(scripts/prod-hold.sh "$THIS_RUN" --out-of-date)
+          if [ -n "$why" ]; then
+            echo "::error title=Out of date::$why; this run doesn't deploy. Use Rollback to go back to an older build."
             exit 1
           fi
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0

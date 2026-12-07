@@ -187,8 +187,12 @@ export function execution(
   const devJob = job(dev, NAMES.devJob);
   const soakJob = job(prod, NAMES.soak);
   const prodJob = job(prod, NAMES.prodJob);
+  // A skipped prod job means prod isn't set up, unless the hold job ran (#405: rejected or
+  // replaced, which skips the prod job too).
+  const holdRan = gateJob(prod)?.name === NAMES.holdJob;
   const prodSetUp =
-    options.prodSetUp ?? !(prodJob?.status === 'completed' && prodJob.conclusion === 'skipped');
+    options.prodSetUp ??
+    !(prodJob?.status === 'completed' && prodJob.conclusion === 'skipped' && !holdRan);
   const soakMinutes = prodSetUp ? (options.soakMinutes ?? 60) : 0;
   const { title, pr } = splitTitle(commit.message);
 

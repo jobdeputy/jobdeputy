@@ -196,6 +196,11 @@ export function approvalCell(job: Job | undefined, run: Run | undefined): Cell {
   if (job.status === 'completed' && job.conclusion === 'skipped') return at('skip');
   const started = (job.steps ?? []).some((s) => s.status !== 'queued' && s.status !== 'pending');
   if (started) return at('ok');
+  // #405: cancelled before any step with no review: a newer release replaced it, never rejected.
+  const reviewed = (run?.approvals ?? []).some((a) =>
+    a.environments.some((e) => e.name === 'prod' || e.name === 'prod-hold'),
+  );
+  if (job.status === 'completed' && job.conclusion === 'cancelled' && !reviewed) return at('skip');
   if (job.status === 'completed') return at(job.conclusion === 'cancelled' ? 'cancelled' : 'fail');
   return at('running');
 }
