@@ -143,7 +143,7 @@ describe('the catalog tables (#369)', () => {
     ]);
     // An hourly schedule on the shared stacks, no retry; none on personal or PR stacks.
     t.hasResourceProperties('AWS::Events::Rule', {
-      ScheduleExpression: 'cron(5 * * * ? *)',
+      ScheduleExpression: 'cron(5,35 * * * ? *)',
       Targets: [Match.objectLike({ RetryPolicy: { MaximumRetryAttempts: 0 } })],
     });
     const pr = Template.fromStack(

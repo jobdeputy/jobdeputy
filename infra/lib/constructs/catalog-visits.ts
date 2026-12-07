@@ -159,12 +159,13 @@ export class CatalogVisits extends Construct {
       }),
     );
     // Shared stacks only: personal and PR stacks run no schedule (a test runs the planner's code
-    // on its own board through POST /test/catalog-plan). Five past each hour, so a wave on the
-    // hour is queued in its first minutes. No retry: the next hour is the retry; a failed run
-    // alarms.
+    // on its own board through POST /test/catalog-plan). At :05 and :35, so a wave on the hour
+    // (US, UK) or the half hour (India) is queued in its first minutes. No retry, by EventBridge
+    // or by Lambda: the next run is the retry, and a failed run alarms.
+    this.planner.fn.configureAsyncInvoke({ retryAttempts: 0 });
     if (props.alarmTopic) {
       new Rule(this, 'PlannerSchedule', {
-        schedule: Schedule.cron({ minute: '5' }),
+        schedule: Schedule.cron({ minute: '5,35' }),
         targets: [new LambdaFunction(this.planner.fn, { retryAttempts: 0 })],
       });
       new Alarm(this, 'PlannerErrorAlarm', {

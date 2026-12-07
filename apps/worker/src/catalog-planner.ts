@@ -24,12 +24,18 @@ export async function handler() {
     );
   }
   const boards = new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME);
-  const switches = ssmCatalogSwitches(CATALOG_SWITCHES_PARAMETER);
+  // A setting that cannot be read queues nothing (fails closed), and the run then fails, so the
+  // alarm tells someone; a setting that is off or invalid is a choice, and the run succeeds.
+  let readFailed = false;
+  const failed = () => {
+    readFailed = true;
+  };
+  const switches = ssmCatalogSwitches(CATALOG_SWITCHES_PARAMETER, failed);
   const result = await planVisits(
     {
       switches,
       // Fails closed: a setting it cannot read is `paused`.
-      costMode: ssmCostMode(CRAWL_LIMITS_PARAMETER),
+      costMode: ssmCostMode(CRAWL_LIMITS_PARAMETER, failed),
       scan: () => boards.scanBoards(),
       requestVisit: (boardKey, request) => boards.requestVisit(boardKey, request),
       now: () => new Date(),
@@ -37,5 +43,6 @@ export async function handler() {
     (message, detail) => logger.warn(message, detail),
   );
   logger.info('Planned catalog visits', { ...result });
+  if (readFailed) throw new Error('Could not read the catalog switches or the cost mode');
   return result;
 }

@@ -127,3 +127,23 @@ describe('POST /test/catalog-plan, its clean-up (#371 review)', () => {
     expect(res.statusCode).toBe(200);
   });
 });
+
+describe('POST /test/catalog-plan, the caller and the body (#371 review)', () => {
+  it('refuses a token with no caller, and reads a base64 body', async () => {
+    const { d } = deps();
+    const noCaller = {
+      body: JSON.stringify({ case: 'off' }),
+      requestContext: {
+        requestId: 'r',
+        authorizer: { jwt: { claims: { 'cognito:groups': TEST } } },
+      },
+    } as unknown as Parameters<typeof route>[0];
+    expect((await route(noCaller, d)).statusCode).toBe(401);
+    const encoded = {
+      ...event(TEST),
+      body: Buffer.from(JSON.stringify({ case: 'off' })).toString('base64'),
+      isBase64Encoded: true,
+    } as unknown as Parameters<typeof route>[0];
+    expect((await route(encoded, d)).statusCode).toBe(200);
+  });
+});

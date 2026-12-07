@@ -138,10 +138,19 @@ export function strictCostMode(
   };
 }
 
-export function ssmCostMode(parameterName: string): () => Promise<CrawlLimitsConfig['costMode']> {
+/** `onReadFailure`: told of each read that failed (#371: the planner then fails its run). */
+export function ssmCostMode(
+  parameterName: string,
+  onReadFailure: () => void = () => {},
+): () => Promise<CrawlLimitsConfig['costMode']> {
   const ssm = new SSMClient({});
   return strictCostMode(async () => {
-    const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
-    return res.Parameter?.Value;
+    try {
+      const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
+      return res.Parameter?.Value;
+    } catch (error) {
+      onReadFailure();
+      throw error;
+    }
   });
 }

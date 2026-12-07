@@ -9,11 +9,13 @@ import {
 } from '@jobdeputy/db';
 import {
   CATALOG_OFF,
+  callerFromEvent,
   catalogSwitches,
   createLogger,
   groupsFromClaim,
   type HttpResponse,
   json,
+  parseJsonBody,
   problem,
   setRequestKeys,
   TEST_USERS_GROUP,
@@ -51,13 +53,15 @@ export async function route(
 ): Promise<HttpResponse> {
   const requestId = event.requestContext.requestId;
   if (deps.stage !== 'dev') return problem(404, 'Not found', { requestId });
+  // As every route: a token with no caller (or the monitor's) is refused first.
+  if (!callerFromEvent(event)) return problem(401, 'Unauthorized', { requestId });
   const groups = groupsFromClaim(event.requestContext.authorizer?.jwt?.claims?.['cognito:groups']);
   if (!groups.includes(TEST_USERS_GROUP)) {
     return problem(403, 'Forbidden', { code: 'not-a-test-account', requestId });
   }
   let parsed: z.infer<typeof body>;
   try {
-    parsed = body.parse(JSON.parse(event.body ?? ''));
+    parsed = body.parse(parseJsonBody(event.body, event.isBase64Encoded));
   } catch {
     return problem(400, 'Bad request', {
       detail: 'Send {"case": "on" | "off" | "paused" | "closing"}.',

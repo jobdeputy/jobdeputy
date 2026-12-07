@@ -232,6 +232,9 @@ export interface PlanResult {
   failed: number;
 }
 
+const errorText = (error: unknown) =>
+  error instanceof Error ? `${error.name}: ${error.message}` : String(error);
+
 /** Writes at the same time: the table is on demand, and a pass must end well within the hour. */
 const WRITES_AT_ONCE = 10;
 
@@ -264,10 +267,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
       return planned ? [{ board, planned }] : [];
     } catch (error) {
       result.failed++;
-      log('Could not read a board', {
-        boardKey: board.boardKey,
-        error: error instanceof Error ? error.name : String(error),
-      });
+      log('Could not read a board', { boardKey: board.boardKey, error: errorText(error) });
       return [];
     }
   });
@@ -293,15 +293,14 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
         }
       } catch (error) {
         result.failed++;
-        log('Could not queue a visit', {
-          boardKey: board.boardKey,
-          error: error instanceof Error ? error.name : String(error),
-        });
+        log('Could not queue a visit', { boardKey: board.boardKey, error: errorText(error) });
       }
     }
   };
   await Promise.all(Array.from({ length: WRITES_AT_ONCE }, worker));
   if (result.failed > 0) {
+    // The counts first: the run's summary is kept even though it fails.
+    log('Planned catalog visits, with failures', { ...result });
     throw new Error(`Could not read or queue ${result.failed} boards (${due.length} due)`);
   }
   return result;

@@ -81,7 +81,11 @@ export function cachedCatalogSwitches(
   };
 }
 
-export function ssmCatalogSwitches(parameterName: string): () => Promise<CatalogSwitches> {
+/** `onReadFailure`: told of each read that failed (#371: the planner then fails its run). */
+export function ssmCatalogSwitches(
+  parameterName: string,
+  onReadFailure: () => void = () => {},
+): () => Promise<CatalogSwitches> {
   const ssm = new SSMClient({});
   return cachedCatalogSwitches(async () => {
     try {
@@ -90,6 +94,7 @@ export function ssmCatalogSwitches(parameterName: string): () => Promise<Catalog
     } catch (error) {
       // A deleted parameter is a missing setting (all off at once), not a failed read.
       if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
+      onReadFailure();
       throw error;
     }
   });
