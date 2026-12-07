@@ -358,7 +358,26 @@
   animation-delay: 2s;
 }
 
-/* 5 · good morning: the moon is gone and the night's matches are ready. */
+/* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
+/* The sun rises straight up above the Good morning step, then drifts over to land under the card. */
+.hero-film .sun {
+  opacity: 0;
+}
+.hero-film[data-ch="5"] .sun {
+  animation: film-sun 3.4s ease-in-out 0.2s both;
+}
+.hero-film .sun-rays {
+  transform-origin: 556px 236px;
+}
+.hero-film[data-ch="5"] .sun-rays {
+  animation: film-sun-turn 24s linear infinite;
+}
+.hero-film .sun-glow {
+  transform-origin: 556px 236px;
+}
+.hero-film[data-ch="5"] .sun-glow {
+  animation: film-sun-glow 3s ease-in-out infinite;
+}
 .hero-film .morning {
   opacity: 0;
   transform-box: fill-box;
@@ -387,6 +406,9 @@
   }
   .hero-film .chip,
   .hero-film .done,
+  .hero-film .sun,
+  .hero-film .sun-rays,
+  .hero-film .sun-glow,
   .hero-film .drop,
   .hero-film .morning,
   .hero-film .ready,
@@ -394,7 +416,8 @@
     opacity: 1;
   }
   .hero-film .tape,
-  .hero-film .pcheck {
+  .hero-film .pcheck,
+  .hero-film .sun {
     transform: none;
   }
   .hero-film .todo {
@@ -679,6 +702,31 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
+@keyframes film-sun-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+@keyframes film-sun-glow {
+  50% {
+    transform: scale(1.12);
+    opacity: 0.8;
+  }
+}
+@keyframes film-sun {
+  0% {
+    transform: translate(var(--sun-dx, 0px), 150px);
+    opacity: 1;
+  }
+  70% {
+    transform: translate(var(--sun-dx, 0px), 4px);
+    opacity: 1;
+  }
+  100% {
+    transform: none;
+    opacity: 1;
+  }
+}
 @keyframes film-drop {
   0% {
     transform: translate(0, -60px);
@@ -780,22 +828,5 @@
   100% {
     opacity: 1;
     transform: none;
-  }
-}
-
-/* Good morning step: a little sun rises up into the space between its words, then its rays turn. */
-@keyframes label-sun-rise {
-  0% {
-    opacity: 0;
-    transform: translateY(110%);
-  }
-  100% {
-    opacity: 1;
-    transform: none;
-  }
-}
-@keyframes label-sun-turn {
-  to {
-    transform: rotate(360deg);
   }
 }
