@@ -1,5 +1,6 @@
 import type * as React from 'react';
 import { AuthPanel } from '@/components/auth/auth-panel.tsx';
+import { Panda } from '@/components/deputy/panda.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { Sheet, SheetClose, SheetContent } from '@/components/ui/sheet.tsx';
 import { copy } from '@/copy/index.ts';
@@ -65,9 +66,18 @@ export function AuthDrawer({
     <Sheet open={open} onOpenChange={onOpenChange}>
       <SheetContent
         id={DRAWER_ID}
-        className="px-[18px] pt-[60px] pb-8 md:px-10 md:pt-16 md:pb-10"
+        className="isolate flex flex-col px-[18px] pt-[60px] pb-8 md:px-10 md:pt-16 md:pb-10"
         onCloseAutoFocus={onCloseAutoFocus}
       >
+        {/* #408: the landing's soft colour fields behind it, as on the Get started pages. */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 -z-10 overflow-hidden"
+        >
+          <span className="absolute -top-24 -right-20 size-80 rounded-full bg-orange-soft/55 blur-3xl" />
+          <span className="absolute -bottom-28 -left-24 size-80 rounded-full bg-green-soft/50 blur-3xl" />
+          <span className="absolute top-1/2 -right-28 size-64 rounded-full bg-blue-soft/40 blur-3xl" />
+        </div>
         <SheetClose asChild>
           <Button
             variant="outline"
@@ -83,6 +93,17 @@ export function AuthDrawer({
           {...(failed ? { failed } : {})}
           {...(onCreateAccount ? { onCreateAccount } : {})}
         />
+        {/* #408: the deputy, at the foot of the drawer, saying hello. Decorative. */}
+        <div
+          aria-hidden="true"
+          className="mt-auto flex items-end justify-center gap-3 pt-8 [@media(max-height:640px)]:hidden"
+        >
+          <p className="relative mb-16 max-w-[13rem] rounded-3xl border border-line-soft bg-white px-4 py-3 text-center font-display text-lg leading-snug text-ink shadow-panel">
+            {mode === 'sign-up' ? copy.auth.deputy.signUp : copy.auth.deputy.signIn}
+            <span className="absolute top-1/2 -right-2 size-4 -translate-y-1/2 rotate-45 border-t border-r border-line-soft bg-white" />
+          </p>
+          <Panda pose="search" alive className="w-40 shrink-0 -scale-x-100 md:w-44" />
+        </div>
       </SheetContent>
     </Sheet>
   );
