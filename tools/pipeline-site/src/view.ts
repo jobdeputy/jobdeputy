@@ -21,7 +21,7 @@ import {
   type Stage,
   splitTitle,
 } from '@jobdeputy/pipeline-model';
-import type { SiteCommit, Snapshot } from './poller.js';
+import { HOLD_LABEL, type HoldIssue, type SiteCommit, type Snapshot } from './poller.js';
 
 export interface ViewOptions {
   repo: string;
@@ -388,6 +388,36 @@ function historyRow(
  */
 const LIST_HEAD = `<li class="list-head" data-key="head" aria-hidden="true"><span></span><span>Change</span><span class="h-pr">PR</span><span class="h-sha">Commit</span><span class="h-who">Author</span><span>Dev</span><span>Prod</span><span class="h-when">Merged</span></li>`;
 
+/**
+ * #405: whether prod releases are automatic or blocked, with the switch. Blocking opens GitHub's
+ * new-issue form with the release-hold label (only collaborators can label it), and unblocking
+ * opens that issue to close it: both with the visitor's own GitHub sign-in, since the page has
+ * none. Release prod holds every release for a person while such an issue is open.
+ */
+export function releaseControl(repo: string, hold: HoldIssue[] | undefined): string {
+  if (!hold) return '';
+  const base = `https://github.com/${repo}`;
+  const safe = (u: string) => (u.startsWith(`${base}/issues/`) ? u : `${base}/issues`);
+  if (hold.length === 0) {
+    const block = `${base}/issues/new?labels=${HOLD_LABEL}&title=${encodeURIComponent('Hold prod releases: ')}&body=${encodeURIComponent('Why prod releases are blocked, and what unblocks them. Close this issue to unblock.')}`;
+    return `<section class="release-control" aria-label="Prod releases">
+    <span class="rc-state">Prod releases: <strong>automatic</strong> after the soak and dev's alarms</span>
+    <a class="rc-button" href="${esc(block)}" target="_blank" rel="noopener">Block releases</a>
+  </section>`;
+  }
+  const items = hold
+    .map(
+      (i) =>
+        `<a href="${esc(safe(i.html_url))}" target="_blank" rel="noopener">#${i.number} ${esc(i.title)}</a>`,
+    )
+    .join(', ');
+  const first = hold[0] as HoldIssue;
+  return `<section class="release-control blocked" role="status" aria-label="Prod releases">
+    <span class="rc-state"><strong>Prod releases are blocked</strong>: each waits for a person at Hold for review. ${items}</span>
+    <a class="rc-button" href="${esc(safe(first.html_url))}" target="_blank" rel="noopener">Unblock (close #${first.number}${hold.length > 1 ? ` and ${hold.length - 1} more` : ''})</a>
+  </section>`;
+}
+
 export function render(snap: Snapshot, opts: ViewOptions): string {
   const focus = focusCommit(snap);
   const following = !opts.selected || opts.selected === focus?.commit.sha;
@@ -493,6 +523,7 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
     : '<p class="empty-state" id="exec-title">No runs yet.</p>';
 
   return `
+  ${releaseControl(opts.repo, snap.hold)}
   <section class="whats-live" aria-label="What's live">
     <h2>What's live</h2>
     <div class="envs">

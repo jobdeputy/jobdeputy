@@ -28,6 +28,7 @@ permissions:
   contents: read
   id-token: write # GitHub OIDC -> AWS, no stored keys
   actions: read # the triggering run's artifacts, other runs' state, the last good release's
+  issues: read # #405: an open release-hold issue blocks releases
 
 jobs:
   soak:

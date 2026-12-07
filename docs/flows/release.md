@@ -28,7 +28,7 @@ sequenceDiagram
     Soak->>Soak: wait JD_SOAK_MINUTES (60; 0 until prod is set up)
     Soak->>Soak: a rollback on dev since? stop
     Soak->>Soak: none of dev's alarms in ALARM (release gate)
-    Soak->>Soak: held? JD_PROD_HOLD set, or the last release failed in prod (prod-hold.sh)
+    Soak->>Soak: held? a release-hold issue open or JD_PROD_HOLD set, or the last release failed in prod (prod-hold.sh)
     alt held
         Soak->>Maint: Hold for review (prod-hold environment): approve or reject
         Maint-->>Prod: approved (newest held build only)
@@ -56,7 +56,7 @@ sequenceDiagram
 | A stage's good builds | `released-dev` (Deploy dev), `released-prod` (Release prod), and a rollback's (Rollback), each after every check passed | 90 days |
 | Which build is "last good" | `scripts/last-good-release.sh <stage>`: the newest `released-<stage>` of a release run of this repository on `main` (`--list`: the candidates) | |
 | What switches prod on | repository variable `JD_ACCOUNT_PROD_IAD` and secret `JD_ALERT_EMAIL_PROD` (06-stage-ci.sh prod) | |
-| Knobs | `JD_PROD_HOLD` (set: every release waits for a person, #405), `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default jobdeputy.com) | repository variables |
+| Knobs | an open `release-hold` issue or `JD_PROD_HOLD` (every release waits for a person, #405; the page's Block / Unblock), `JD_SOAK_MINUTES` (0 to 240), `JD_PROD_SIGN_IN_DOMAIN` (`off` for prod's first deploy), `JD_PROD_SITE_URL` (default jobdeputy.com) | repository variables |
 
 ## Concurrency
 

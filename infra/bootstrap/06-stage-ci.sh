@@ -89,6 +89,10 @@ JSON
     gh api -X POST "repos/$repo/environments/prod-hold/deployment-branch-policies" \
       -f name=main -f type=branch --silent
   echo "  prod-hold: a held release waits for GitHub user $reviewer"
+  # The pipeline page's Block releases button opens an issue with this label (#405).
+  gh label create release-hold -R "$repo" --force --color B60205 \
+    --description "Open: prod releases wait for a person (close to unblock)" >/dev/null
+  echo "  label: release-hold"
   gh variable set JD_ACCOUNT_PROD_IAD -R "$repo" --body "$iad_account"
   echo "  repository variable: JD_ACCOUNT_PROD_IAD"
   printf '%s' "$ALERT_EMAILS" | gh secret set JD_ALERT_EMAIL_PROD -R "$repo"
