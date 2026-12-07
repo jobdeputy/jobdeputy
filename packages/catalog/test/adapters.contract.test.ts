@@ -78,6 +78,8 @@ interface Case {
   /** `readJob`: a listed job, the request it makes and the answer. None: the list has descriptions. */
   posting?: { job: ListedJob; url: string; body: string; unaddressable: ListedJob[] };
   empty: string;
+  /** Gives a validator: one call reads the list, and the answer changes with every posting. */
+  validates: boolean;
   /** What a feed that changed its format answers. */
   changed: string;
   key: string;
@@ -115,6 +117,7 @@ const CASES: Case[] = [
     },
     empty: '{"jobs":[],"meta":{"total":0}}',
     changed: '{"results":[]}',
+    validates: true,
     key: 'greenhouse:acme',
     host: 'boards-api.greenhouse.io',
     link: 'https://job-boards.greenhouse.io/acme',
@@ -147,6 +150,7 @@ const CASES: Case[] = [
     },
     empty: '[]',
     changed: '{"postings":[]}',
+    validates: false,
     key: 'lever:acme',
     host: 'api.lever.co',
     link: 'https://jobs.lever.co/acme',
@@ -165,6 +169,7 @@ const CASES: Case[] = [
     },
     empty: '{"apiVersion":"1","jobs":[]}',
     changed: '{"apiVersion":"2","postings":[]}',
+    validates: true,
     key: 'ashby:acme',
     host: 'api.ashbyhq.com',
     link: 'https://jobs.ashbyhq.com/acme',
@@ -192,6 +197,7 @@ const CASES: Case[] = [
     },
     empty: '{"name":"Acme","jobs":[]}',
     changed: '{"results":[]}',
+    validates: false,
     key: 'workable:acme',
     host: 'apply.workable.com',
     link: 'https://apply.workable.com/acme/',
@@ -219,11 +225,14 @@ const CASES: Case[] = [
       unaddressable: [
         // Another employer's host, and a link that is not one.
         { jobUrl: `https://other.wd5.myworkdayjobs.com/External/job/${WORKDAY_PATH}` },
+        // The same host, another site.
+        { jobUrl: `https://acme.wd5.myworkdayjobs.com/Other/job/${WORKDAY_PATH}` },
         { jobUrl: 'not a url' },
       ],
     },
     empty: '{"total":0,"jobPostings":[]}',
     changed: '{"jobs":[]}',
+    validates: false,
     key: 'workday:acme.wd5.myworkdayjobs.com/external',
     host: 'acme.wd5.myworkdayjobs.com',
     link: 'https://acme.wd5.myworkdayjobs.com/en-US/External',
@@ -324,6 +333,8 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
     expect(fetch.mock.calls.map(([url]) => url)).toEqual([c.single.url]);
     expect(result.jobs).toHaveLength(1);
     expect(result.validator).toBeUndefined();
+    // One posting is never the whole list: nothing may be closed after it.
+    expect(result.complete).toBe(false);
   });
 
   it('reads one listed job with its description, or says it cannot', async () => {
@@ -359,12 +370,15 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
     expect(result.complete).toBe(true);
   });
 
-  it('answers "unchanged" for the same complete list, only where one call reads it all', async () => {
+  it('answers "unchanged" for the same complete list, only where the answer shows every edit', async () => {
     const fetch = serve({ [c.list.url]: c.list.body });
     const first = await adapter.listJobs(c.ref, {}, ctx(fetch));
     if ('unchanged' in first) throw new Error('A first read is never unchanged');
-    if (c.page !== undefined) {
+    if (!c.validates) {
       expect(first.validator).toBeUndefined();
+      expect(await adapter.listJobs(c.ref, { validator: 'list:x' }, ctx(fetch))).not.toEqual({
+        unchanged: true,
+      });
       return;
     }
     const validator = first.validator;

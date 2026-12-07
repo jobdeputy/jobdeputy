@@ -137,7 +137,11 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
       list = await adapter.listJobs(board, cursor === undefined ? {} : { cursor }, context);
     } catch (error) {
       if (first === undefined) {
-        throw error instanceof FeedFormatError ? unreadable(board, error) : error;
+        if (error instanceof FeedFormatError) throw unreadable(board, error);
+        // A board whose address its adapter may not call: the same answer would come back.
+        if (error instanceof ForeignHostError)
+          throw new FetchError('invalid_url', false, error.message);
+        throw error;
       }
       if (error instanceof Stop) partial = error.reason;
       else if (

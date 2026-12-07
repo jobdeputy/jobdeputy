@@ -43,8 +43,11 @@ interface FeedConfig<A extends Ats> {
   termsUrl: string;
   reviewedOn: string;
   supports: SourceAdapter['supports'];
-  /** One request reads the whole list, so a validator can tell an unchanged board. */
-  oneCall: boolean;
+  /**
+   * One request reads the whole list, and the answer changes whenever a posting does (its
+   * description included), so a validator can tell an unchanged board.
+   */
+  validates: boolean;
   host(ref: RefOf<A>): string;
   catalogKey?(ref: RefOf<A>): string;
   /** The posting a listed job is read from, when the board has an endpoint for one. */
@@ -94,7 +97,8 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
         page.nextOffset !== undefined && page.nextOffset > offset
           ? String(page.nextOffset)
           : undefined;
-      const complete = next === undefined;
+      // A ref that names one posting never reads the whole list, so nothing may be closed after it.
+      const complete = next === undefined && board.job === undefined;
       const result = {
         jobs: page.jobs,
         skipped: page.skipped,
@@ -103,7 +107,7 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
         ...(page.total !== undefined ? { total: page.total } : {}),
       };
       // Only a whole list read in one call has a validator (not one posting, not a paged feed).
-      if (!config.oneCall || board.job !== undefined || !complete) return result;
+      if (!config.validates || !complete) return result;
       const validator = listValidator(response.text);
       return from.validator === validator ? { unchanged: true } : { ...result, validator };
     },
@@ -138,7 +142,8 @@ export const greenhouse = feedAdapter({
   reviewedOn: '2026-09-29',
   // The list goes without descriptions: with them, a large board passes the fetcher's 5 MB.
   supports: { descriptionInList: false, etag: false, postedAt: 'exact' },
-  oneCall: true,
+  // Each posting's `updated_at` moves when it is edited, its description included.
+  validates: true,
   host: () => 'boards-api.greenhouse.io',
   posting: byExternalId,
 });
@@ -150,7 +155,7 @@ export const lever = feedAdapter({
   reviewedOn: '2026-09-29',
   // Paged (50 jobs, about 1 MB, with descriptions), so no "unchanged" shortcut.
   supports: { descriptionInList: true, etag: false, postedAt: 'exact' },
-  oneCall: false,
+  validates: false,
   host: (ref) => (ref.eu ? 'api.eu.lever.co' : 'api.lever.co'),
   posting: byExternalId,
 });
@@ -162,7 +167,8 @@ export const ashby = feedAdapter({
   reviewedOn: '2026-09-29',
   // No endpoint for one posting; its list has the descriptions.
   supports: { descriptionInList: true, etag: false, postedAt: 'exact' },
-  oneCall: true,
+  // The list carries the descriptions themselves.
+  validates: true,
   host: () => 'api.ashbyhq.com',
 });
 
@@ -172,7 +178,9 @@ export const workable = feedAdapter({
   termsUrl: 'https://apply.workable.com/robots.txt',
   reviewedOn: '2026-11-29',
   supports: { descriptionInList: false, etag: false, postedAt: 'date' },
-  oneCall: true,
+  // Read in one call, but its list has no descriptions and no revision of each posting: an
+  // edited description would look unchanged, so no validator.
+  validates: false,
   host: () => 'apply.workable.com',
   posting: byExternalId,
 });
@@ -184,7 +192,7 @@ export const workday = feedAdapter({
   reviewedOn: '2026-09-29',
   // Lists say only "Posted 3 Days Ago"; one posting has its start date.
   supports: { descriptionInList: false, etag: false, postedAt: 'date' },
-  oneCall: false,
+  validates: false,
   host: (ref) => ref.host,
   // On the shared host the tenant is what names the employer (0034). Elsewhere the host does,
   // and the key is today's.
@@ -202,9 +210,13 @@ export const workday = feedAdapter({
       return undefined;
     }
     const found = boardFromUrl(url);
+    const same = (a: string, b: string) => a.toLowerCase() === b.toLowerCase();
+    // The same host, tenant and site: on the shared host, the tenant is what names the employer.
     return found?.ats === 'workday' &&
       found.job !== undefined &&
-      found.host.toLowerCase() === ref.host.toLowerCase()
+      same(found.host, ref.host) &&
+      same(found.tenant, ref.tenant) &&
+      same(found.site, ref.site)
       ? found.job
       : undefined;
   },

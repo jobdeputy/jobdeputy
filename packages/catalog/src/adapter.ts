@@ -51,7 +51,7 @@ export type ListResult =
       skipped: number;
       /** Where the next page starts, when there is one. */
       next?: string;
-      /** This call read the end of the list. */
+      /** This call read the end of the list. Never for a ref that names one posting. */
       complete: boolean;
       /** Saved after a complete read, and sent with the next one. */
       validator?: string;
@@ -124,11 +124,10 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
 }
 
 /**
- * A complete list's validator: a hash of the feed's whole answer. A list without descriptions
- * (Greenhouse, Workable) still carries each posting's own revision (Greenhouse's `updated_at`), so
- * an edit that only changes a description still changes the answer. A change that matters to
- * nobody only costs one comparison; a missed change would keep an old job, so the whole answer
- * counts.
+ * A complete list's validator: a hash of the feed's whole answer. Only for a feed whose answer
+ * changes whenever a posting does: one with the descriptions (Ashby), or with each posting's own
+ * revision (Greenhouse's `updated_at`). A change that matters to nobody only costs one
+ * comparison; a missed change would keep an old job, so the whole answer counts.
  */
 export function listValidator(body: string): string {
   return `list:${createHash('sha256').update(body).digest('hex').slice(0, 32)}`;
