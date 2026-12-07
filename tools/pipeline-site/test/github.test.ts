@@ -69,6 +69,20 @@ describe('GitHubClient', () => {
     expect((await third.get('/list')).data).toEqual([3]);
   });
 
+  it('holds an answer for this visit only when asked not to keep it', async () => {
+    const store = memoryStore();
+    const { fetch, calls } = fakeFetch([ok([1], 'W/"p2"'), notModified(57)]);
+    const client = new GitHubClient({ fetch, store });
+    await client.get('/runs?page=2', { keep: false });
+    expect(store.data.size).toBe(0);
+    // Still answered from its copy on a 304 during the visit.
+    expect(await client.get('/runs?page=2', { keep: false })).toEqual({
+      data: [1],
+      changed: false,
+    });
+    expect(calls[1]?.headers['If-None-Match']).toBe('W/"p2"');
+  });
+
   it('stops at the limit until it resets, without asking again', async () => {
     const limited = new Response('{"message":"API rate limit exceeded"}', {
       status: 403,

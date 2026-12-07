@@ -83,9 +83,14 @@ export class GitHubClient {
 
   /**
    * GET a path. `changed` is false when GitHub answered 304 (our copy is current). Throws
-   * RateLimited when the allowance is used up, and an Error for any other failure.
+   * RateLimited when the allowance is used up, and an Error for any other failure. `keep: false`
+   * holds the answer for this visit only: older pages of runs are large (about 200 kB each) and
+   * would fill localStorage, which the newest lists need.
    */
-  async get<T>(path: string): Promise<{ data: T; changed: boolean }> {
+  async get<T>(
+    path: string,
+    options: { keep?: boolean } = {},
+  ): Promise<{ data: T; changed: boolean }> {
     const budget = this.budgetNow;
     if (budget && budget.remaining <= 0 && this.now() < budget.resetAt) {
       throw new RateLimited(budget.resetAt);
@@ -113,10 +118,12 @@ export class GitHubClient {
     if (etag) {
       const entry = { etag, data };
       this.cache.set(path, entry);
-      try {
-        this.store?.setItem(PREFIX + path, JSON.stringify(entry));
-      } catch {
-        // Storage full or blocked: the in-memory copy still works for this visit.
+      if (options.keep !== false) {
+        try {
+          this.store?.setItem(PREFIX + path, JSON.stringify(entry));
+        } catch {
+          // Storage full or blocked: the in-memory copy still works for this visit.
+        }
       }
     }
     return { data, changed: true };

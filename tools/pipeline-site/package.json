@@ -13,6 +13,7 @@
     "@jobdeputy/pipeline-model": "workspace:*"
   },
   "devDependencies": {
+    "happy-dom": "21.0.4",
     "vite": "8.3.5"
   }
 }

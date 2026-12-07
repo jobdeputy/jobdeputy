@@ -1,16 +1,21 @@
 /**
- * The page, drawn from a snapshot: what's live, the shown commit's execution as stage cards
+ * The page, drawn from a snapshot: what's live, the change picker (search, state filters, a list
+ * that loads older changes at its end), and the shown commit's execution as stage cards
  * (Source → Build → Test: Dev and Soak → Approval → Prod) with each action's state, time and
- * link, and a strip of recent executions. Pure: data in, HTML out. Times that tick (elapsed,
- * countdowns, progress) carry data- attributes that main.ts updates every second.
+ * link. Pure: data in, HTML out. Times that tick (elapsed, countdowns, progress) carry data-
+ * attributes that main.ts updates every second; data-key names the elements patch.ts keeps in
+ * place from one drawing to the next.
  */
 import {
   type Action,
+  active,
   type Execution,
   execution,
   focusCommit,
   type Look,
+  newestBy,
   type Release,
+  releasedSha,
   runLook,
   runsFor,
   type Stage,
@@ -34,6 +39,13 @@ export interface ViewOptions {
   stepsPending?: boolean;
   /** The change picker's filter: words to find, and which states to list. */
   filter?: { query: string; state: ChangeFilter };
+  /**
+   * The end of the list: GitHub has older changes ('more'), they are on their way ('loading'),
+   * the hour's allowance is too low to ask ('limited'), or there are none ('end').
+   */
+  older?: 'more' | 'loading' | 'limited' | 'end';
+  /** The shown commit isn't among the runs read: it is being looked up, or has no run. */
+  lookup?: 'finding' | 'none';
 }
 
 export type ChangeFilter = 'all' | 'running' | 'approval' | 'failed';
@@ -62,14 +74,15 @@ function pending(phase: Phase, what: string): string {
     : `<span class="skeleton-text" aria-busy="true">Loading…</span>`;
 }
 
-function skeletonPipeline(phase: Phase): string {
+function skeletonPipeline(phase: Phase, finding?: string): string {
   const card = (name: string) =>
     `<li class="stage skeleton" aria-hidden="true"><div class="stage-head"><h3>${name}</h3></div><span class="bone"></span><span class="bone short"></span></li>`;
-  const label =
-    phase === 'failed'
+  const label = finding
+    ? `Looking for change ${esc(finding.slice(0, 7))} on GitHub…`
+    : phase === 'failed'
       ? "Couldn't reach GitHub yet; trying again shortly."
       : 'Loading the pipeline from GitHub…';
-  return `<p class="empty-state" id="exec-title" aria-busy="${phase === 'loading'}">${label}</p>
+  return `<p class="empty-state" id="exec-title" aria-busy="${phase === 'loading' || !!finding}">${label}</p>
     <ol class="pipeline skeleton-pipeline">${['Source', 'Build', 'Test', 'Approval', 'Prod'].map(card).join('<li class="arrow" aria-hidden="true"><span></span></li>')}</ol>`;
 }
 
@@ -206,19 +219,33 @@ function actionItem(a: Action, now: number, stageNote?: string): string {
   </li>`;
 }
 
+/**
+ * The tag on the stage a change is at: "Here now" only while it is still moving; a change that
+ * failed or was cancelled "Stopped here"; one whose release ended without reaching prod (a newer
+ * build went instead) "Ended here". A finished release needs no tag, and neither does a change
+ * between its dev run and its release: whether it goes on isn't known until the release is read.
+ */
+function hereTag(s: Stage, ex: Execution): string {
+  const moving =
+    ['running', 'waiting', 'queued'].includes(s.look) || active(ex.dev) || active(ex.prod);
+  if (moving) return 'Here now';
+  if (['fail', 'cancelled', 'rolled'].includes(s.look)) return 'Stopped here';
+  return ex.look !== 'ok' && ex.prod?.status === 'completed' ? 'Ended here' : '';
+}
+
 function stageCard(s: Stage, ex: Execution, now: number, extra = ''): string {
   const here = ex.at === s.id ? ' here' : '';
+  const tag = here ? hereTag(s, ex) : '';
   const label = `${s.name}: ${WORDS[s.look]}${s.note ? `, ${s.note}` : ''}`;
-  return `<li class="stage l-${s.look}${here}" aria-label="${esc(label)}"${ex.at === s.id ? ' aria-current="step"' : ''}>
+  return `<li class="stage l-${s.look}${here}" data-key="stage-${s.id}" aria-label="${esc(label)}"${ex.at === s.id ? ' aria-current="step"' : ''}>
     <div class="stage-head">
       ${icon(s.look)}
       <h3>${esc(s.name)}</h3>
-      ${here ? '<span class="here-tag">Here now</span>' : ''}
       ${timeOf(s, now)}
     </div>
     <p class="stage-state">${WORDS[s.look]}${s.note ? ` · ${esc(s.note)}` : ''}</p>
     <ul class="actions">${s.actions.map((a) => actionItem(a, now, s.note)).join('')}</ul>
-    ${extra}
+    ${extra}${tag ? `<span class="here-tag">${tag}</span>` : ''}
   </li>`;
 }
 
@@ -253,7 +280,7 @@ function pipeline(ex: Execution, now: number): string {
     ${arrow(reached(build))}
     ${stageCard(build, ex, now)}
     ${arrow(reached(dev))}
-    <li class="group l-${testLook}" aria-label="Test: ${WORDS[testLook]}">
+    <li class="group l-${testLook}" data-key="stage-test" aria-label="Test: ${WORDS[testLook]}">
       <div class="group-head"><h3>Test</h3><span>dev, then the soak</span></div>
       <ol class="group-stages">
         ${stageCard(dev, ex, now)}
@@ -332,8 +359,10 @@ function historyRow(
   opts: ViewOptions,
 ): string {
   const { title, pr } = splitTitle(c.message);
+  // A state cell: under its column's heading it says the state in words; on a phone, where the
+  // headings don't fit, it names its column instead (styles.css shows one or the other).
   const pip = (name: string, state: Look) =>
-    `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span>${name}</span></span>`;
+    `<span class="pip l-${state}" title="${name}: ${WORDS[state]}">${icon(state)}<span class="pip-name">${name}</span><span class="pip-word">${state === 'waiting' ? 'Needs approval' : WORDS[state]}</span></span>`;
   const current = c.sha === shown;
   const avatar = safeUrl(c.avatar)
     ? `<img class="avatar" src="${esc(`${safeUrl(c.avatar)}&s=40`)}" alt="" width="20" height="20" loading="lazy">`
@@ -342,16 +371,22 @@ function historyRow(
     newest ? '<span class="tag">Newest</span>' : '',
     current ? '<span class="tag on">Showing</span>' : '',
   ].join('');
-  return `<li><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${title}${pr ? ` (#${pr})` : ''}, ${c.sha.slice(0, 7)}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
+  return `<li data-key="${esc(c.sha)}"><button type="button" class="exec-item${current ? ' current' : ''}" data-sha="${esc(c.sha)}" aria-pressed="${current}" aria-label="${esc(`${title}${pr ? ` (#${pr})` : ''}, ${c.sha.slice(0, 7)}: dev ${WORDS[looks.dev]}, prod ${WORDS[looks.prod]}`)}">
     ${avatar}
     <span class="exec-item-main">
-      <span class="exec-item-title" title="${esc(title)}">${esc(title)}</span>
-      <span class="exec-item-meta">${pr ? `<span class="pr">#${esc(String(pr))}</span>` : ''}<span class="sha">${esc(c.sha.slice(0, 7))}</span>${c.author ? `<span>${esc(c.author)}</span>` : ''}${tags}</span>
+      <span class="exec-item-head"><span class="exec-item-title" title="${esc(title)}">${esc(title)}</span>${tags ? `<span class="tags">${tags}</span>` : ''}</span>
+      <span class="exec-item-meta"><span class="pr">${pr ? `#${esc(String(pr))}` : ''}</span><span class="sha">${esc(c.sha.slice(0, 7))}</span><span class="who">${esc(c.author ?? '')}</span></span>
     </span>
     <span class="pips">${pip('Dev', looks.dev)}${pip('Prod', looks.prod)}</span>
     ${c.date ? `<time data-ago="${Date.parse(c.date)}">${ago(c.date, opts.now)}</time>` : '<time></time>'}
   </button></li>`;
 }
+
+/**
+ * The list's column headings: said once, so the rows needn't repeat them. For the eye only: each
+ * row's label already says its Dev and Prod states.
+ */
+const LIST_HEAD = `<li class="list-head" data-key="head" aria-hidden="true"><span></span><span>Change</span><span class="h-pr">PR</span><span class="h-sha">Commit</span><span class="h-who">Author</span><span>Dev</span><span>Prod</span><span class="h-when">Merged</span></li>`;
 
 export function render(snap: Snapshot, opts: ViewOptions): string {
   const focus = focusCommit(snap);
@@ -372,16 +407,28 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   const phase: Phase = opts.phase ?? 'ready';
   const stepsPending = !!ex && !!opts.stepsPending;
   const lookOpts = prodSetUp !== undefined ? { prodSetUp } : {};
+  // A linked change from further back than the list reaches goes below the list's end, so the
+  // list never reads as if nothing happened in between.
+  const apart = new Set(snap.detached ?? []);
+  // Each commit's runs, matched once for the whole list (it grows as older changes load).
+  const devOf = newestBy(snap.devRuns, (r) => r.head_sha);
+  const prodOf = newestBy(snap.prodRuns, (r) => releasedSha(r, snap.devRuns));
+  // How far back the dev runs go. A release from before that (read for a linked older change)
+  // doesn't list its change yet: its Dev would read "not started" when it only isn't loaded.
+  const reach = snap.devRuns
+    .filter((r) => !apart.has(r.head_sha))
+    .reduce((oldest, r) => Math.min(oldest, Date.parse(r.created_at)), Number.POSITIVE_INFINITY);
   const recent = snap.commits
-    .filter((c) => {
-      const r = runsFor(c.sha, snap);
-      return r.dev || r.prod;
-    })
-    .slice(0, 20)
-    .map((c, i) => {
-      const r = runsFor(c.sha, snap);
-      return { c, newest: i === 0, looks: runLook(r.dev, r.prod, lookOpts) };
-    });
+    .filter(
+      (c) =>
+        devOf.has(c.sha) ||
+        (prodOf.has(c.sha) && !(Number.isFinite(reach) && Date.parse(c.date ?? '') < reach)),
+    )
+    .map((c, i) => ({
+      c,
+      newest: i === 0,
+      looks: runLook(devOf.get(c.sha), prodOf.get(c.sha), lookOpts),
+    }));
   const filter = opts.filter ?? { query: '', state: 'all' as ChangeFilter };
   const words = filter.query.trim().toLowerCase().split(/\s+/).filter(Boolean);
   const listed = recent.filter(({ c, looks }) => {
@@ -392,6 +439,35 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   });
   const count = (state: ChangeFilter) =>
     recent.filter(({ looks }) => inFilter(state, looks.dev, looks.prod)).length;
+  const row = ({ c, looks, newest }: (typeof recent)[number]) =>
+    historyRow(c, looks, sha, newest, stripOpts);
+  const inList = listed.filter(({ c }) => !apart.has(c.sha));
+  const beyond = listed.filter(({ c }) => apart.has(c.sha));
+  const filtered = words.length > 0 || filter.state !== 'all';
+  const canGrow = opts.older === 'more' || opts.older === 'loading' || opts.older === 'limited';
+  const none = `<li class="empty-state" data-key="none">No change matches${
+    canGrow ? ` in the ${recent.length} loaded so far` : ''
+  }.</li>`;
+  const end =
+    opts.older === 'more'
+      ? '<button type="button" class="older" data-older>Load older changes</button>'
+      : opts.older === 'loading'
+        ? '<button type="button" class="older" data-older disabled aria-busy="true">Loading older changes…</button>'
+        : opts.older === 'limited'
+          ? "<span>Older changes can load once GitHub's hourly limit resets.</span>"
+          : opts.older === 'end' && recent.length > 0 && !filtered
+            ? "<span>That's every change so far.</span>"
+            : '';
+  const rows =
+    recent.length === 0 && phase !== 'ready'
+      ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(3)
+      : `${listed.length === 0 ? none : `${LIST_HEAD}${inList.map(row).join('')}`}${
+          end ? `<li class="list-end" data-key="end">${end}</li>` : ''
+        }${
+          beyond.length > 0
+            ? `<li class="list-gap" data-key="gap">Further back</li>${beyond.map(row).join('')}`
+            : ''
+        }`;
   const picker = `<section class="history" aria-labelledby="history-title">
     <div class="picker-bar">
       <h2 id="history-title">Changes</h2>
@@ -401,16 +477,20 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
           `<button type="button" class="filter${filter.state === key ? ' on' : ''}" data-filter="${key}" aria-pressed="${filter.state === key}">${label}<span class="n">${count(key)}</span></button>`,
       ).join('')}</div>
     </div>
-    <ol class="history-list">${
-      recent.length === 0 && phase !== 'ready'
-        ? '<li class="exec-item skeleton" aria-hidden="true"></li>'.repeat(3)
-        : listed.length === 0
-          ? '<li class="empty-state">No change matches.</li>'
-          : listed
-              .map(({ c, looks, newest }) => historyRow(c, looks, sha, newest, stripOpts))
-              .join('')
-    }</ol>
+    <ol class="history-list" aria-label="Changes, newest first">${rows}</ol>
   </section>`;
+  const linked = opts.selected && /^[0-9a-f]{40}$/.test(opts.selected) ? opts.selected : undefined;
+  // A link to a commit the pipeline never ran (or one that couldn't be looked up yet).
+  const unknown = linked
+    ? `<div class="empty-state unknown" id="exec-title">
+        <p>${
+          opts.lookup === 'none'
+            ? `The pipeline has no run for commit <span class="sha">${linked.slice(0, 7)}</span>: it isn't a merge to main, or it is from before the pipeline.`
+            : `Change <span class="sha">${linked.slice(0, 7)}</span> isn't loaded yet.`
+        }</p>
+        <p><a href="https://github.com/${esc(opts.repo)}/commit/${linked}" target="_blank" rel="noopener">Open the commit in GitHub</a> <button type="button" class="follow" data-follow>Follow the newest</button></p>
+      </div>`
+    : '<p class="empty-state" id="exec-title">No runs yet.</p>';
 
   return `
   <section class="whats-live" aria-label="What's live">
@@ -422,13 +502,15 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
     </div>
   </section>
   ${picker}
-  <section class="exec${stepsPending ? ' steps-pending' : ''}" aria-labelledby="exec-title" aria-busy="${stepsPending || (!ex && phase === 'loading')}">
+  <section class="exec${stepsPending ? ' steps-pending' : ''}" aria-labelledby="exec-title" aria-busy="${stepsPending || (!ex && (phase === 'loading' || opts.lookup === 'finding'))}">
     ${
       ex && commit
         ? `${commitHead(ex, commit, opts, following)}${stepsPending ? '<p class="steps-note" role="status">Loading steps…</p>' : ''}${pipeline(ex, opts.now)}`
-        : phase === 'ready'
-          ? '<p class="empty-state" id="exec-title">No runs yet.</p>'
-          : skeletonPipeline(phase)
+        : opts.lookup === 'finding'
+          ? skeletonPipeline(phase, linked)
+          : phase === 'ready'
+            ? unknown
+            : skeletonPipeline(phase)
     }
   </section>
 `;

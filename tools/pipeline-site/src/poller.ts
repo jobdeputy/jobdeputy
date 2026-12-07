@@ -5,6 +5,11 @@
  * live after a run ends, and otherwise the next of the three workflows' run lists in turn.
  * Completed runs' jobs never change, so they are fetched once and kept (with their ETags) in
  * localStorage across visits.
+ *
+ * Only the newest page of runs is polled. Older changes are read when asked for: `older()` reads
+ * the next page back (the picker's "Load older changes"), and a link to a change from before the
+ * pages read so far is found by its commit, and its release by when it started (`find`). Runs
+ * stay once read, so the list never loses a row while someone looks at it.
  */
 import {
   type Approval,
@@ -50,6 +55,14 @@ export interface SiteCommit extends Commit {
 }
 
 export type Workflow = 'dev' | 'prod' | 'rollback';
+/** The workflows whose runs page back in time (rollbacks are few: their newest page is enough). */
+export type Paged = 'dev' | 'prod';
+const PAGED: Paged[] = ['dev', 'prod'];
+
+interface RunList {
+  total_count?: number;
+  workflow_runs: ApiRun[];
+}
 
 export const WORKFLOWS: Record<Workflow, { file: string; name: string; perPage: number }> = {
   dev: { file: 'deploy-dev.yml', name: 'Deploy dev', perPage: 15 },
@@ -59,6 +72,10 @@ export const WORKFLOWS: Record<Workflow, { file: string; name: string; perPage: 
 
 export type Need =
   | { kind: 'runs'; workflow: Workflow }
+  /** The dev run of a commit that isn't among the runs read so far (a link to an older change). */
+  | { kind: 'find'; sha: string }
+  /** One run again: it hadn't ended when last read, and is no longer in the newest page. */
+  | { kind: 'run'; workflow: Paged; runId: number }
   | { kind: 'jobs'; runId: number }
   | { kind: 'approvals'; runId: number }
   | { kind: 'commits' }
@@ -70,6 +87,18 @@ export interface Snapshot {
   prodRuns: Run[];
   rollbacks: Run[];
   live: { dev?: Release; prod?: Release };
+  /**
+   * Commits whose run was read on its own, from further back than the pages read so far: the
+   * changes between the list's last row and these aren't loaded.
+   */
+  detached?: string[];
+}
+
+/** Two lists of runs as one, newest first; a run in both is taken from `next`. */
+function merged(had: ApiRun[], next: ApiRun[]): ApiRun[] {
+  const byId = new Map(had.map((r) => [r.id, r]));
+  for (const r of next) byId.set(r.id, r);
+  return [...byId.values()].sort((a, b) => b.created_at.localeCompare(a.created_at) || b.id - a.id);
 }
 
 const ROTATION: Workflow[] = ['dev', 'prod', 'dev', 'prod', 'rollback'];
@@ -96,6 +125,21 @@ export class Poller {
   private fetched = new Set<string>();
   private turn = 0;
   private rotation = 0;
+  /** The newest page's run ids as last read: a run outside it changes only if read on its own. */
+  private fresh: Record<Paged, Set<number>> = { dev: new Set(), prod: new Set() };
+  /** The turn a run outside the newest page was last read again on. */
+  private rechecked = new Map<number, number>();
+  /** No runs older than the ones read: GitHub's last page has been reached. */
+  private ended: Record<Paged, boolean> = { dev: false, prod: false };
+  /**
+   * Runs read on their own for a linked older change (`find`: its dev run, and the releases
+   * started in the hours after it) that the pages read so far haven't reached yet.
+   */
+  private pinned = new Set<number>();
+  /** Commits looked up that have no dev run. */
+  private runless = new Set<string>();
+  /** The commits being looked up right now. */
+  private seeking = new Set<string>();
   /** The commit the page shows; undefined follows the newest commit with a run. */
   selected: string | undefined;
 
@@ -118,6 +162,93 @@ export class Poller {
   private runsPath(w: Workflow): string {
     const { file, perPage } = WORKFLOWS[w];
     return `/repos/${this.repo}/actions/workflows/${file}/runs?branch=main&exclude_pull_requests=true&per_page=${perPage}`;
+  }
+
+  /** The runs the pages read so far cover (not the ones `find` read on their own). */
+  private paged(w: Paged): ApiRun[] {
+    return (this.runs[w] ?? []).filter((r) => !this.pinned.has(r.id));
+  }
+
+  /** When the oldest run the pages cover was created ('' before any is read). */
+  private reach(w: Paged): string {
+    return this.paged(w).at(-1)?.created_at ?? '';
+  }
+
+  /** Read a workflow's next page back in time, and add it to the runs. */
+  private async page(w: Paged): Promise<void> {
+    const { perPage } = WORKFLOWS[w];
+    const before = this.paged(w).length;
+    // Counted from what is here, so runs started since the last page overlap rather than leave
+    // a gap. A full page of runs already here (merges not polled yet moved the pages along) is
+    // not the end: read on. Only a short page, or GitHub's count, says there are no more.
+    let page = Math.floor(before / perPage) + 1;
+    for (let tries = 0; tries < 3; tries += 1, page += 1) {
+      const { data } = await this.client.get<RunList>(`${this.runsPath(w)}&page=${page}`, {
+        keep: false,
+      });
+      for (const r of data.workflow_runs) this.pinned.delete(r.id);
+      this.runs[w] = merged(this.runs[w] ?? [], data.workflow_runs);
+      const now = this.paged(w).length;
+      this.ended[w] =
+        data.workflow_runs.length < perPage ||
+        (data.total_count !== undefined && now >= data.total_count);
+      if (this.ended[w] || now > before) return;
+    }
+  }
+
+  /** The releases read don't go back as far as the dev runs: some changes' Prod isn't known. */
+  private releasesBehind(): boolean {
+    return !this.ended.prod && this.reach('prod') > this.reach('dev');
+  }
+
+  /** The newest changes have been read (so the list has an end to say something about). */
+  listed(): boolean {
+    return this.fetched.has('runs:dev');
+  }
+
+  /** Whether GitHub has changes older than the ones listed (or their releases still to read). */
+  hasOlder(): boolean {
+    return this.listed() && (!this.ended.dev || this.releasesBehind());
+  }
+
+  /**
+   * The next page of older changes: their dev runs (which carry their commits), and releases
+   * back to the same time, so an older change's Prod isn't shown as not started. If reading the
+   * releases fails, `hasOlder` stays true and the next call reads them.
+   */
+  async older(): Promise<void> {
+    if (!this.hasOlder()) return;
+    if (!this.ended.dev) await this.page('dev');
+    for (let i = 0; i < 3 && this.releasesBehind(); i += 1) await this.page('prod');
+  }
+
+  /** Where a commit's lookup is: under way, or done with no run found. */
+  lookup(sha: string | undefined): 'finding' | 'none' | undefined {
+    if (!sha) return undefined;
+    return this.seeking.has(sha) ? 'finding' : this.runless.has(sha) ? 'none' : undefined;
+  }
+
+  /** The shown commit has no dev run among those read, and hasn't been looked up yet. */
+  private unread(): string | undefined {
+    const sha = this.selected;
+    if (!sha || !/^[0-9a-f]{40}$/.test(sha)) return undefined;
+    if (!this.fetched.has('runs:dev') || this.runless.has(sha) || this.seeking.has(sha)) {
+      return undefined;
+    }
+    return (this.runs.dev ?? []).some((r) => r.head_sha === sha) ? undefined : sha;
+  }
+
+  /** A run outside the newest page that hadn't ended when last read; each at most every 6th turn. */
+  private unsettled(): { workflow: Paged; runId: number } | undefined {
+    for (const workflow of PAGED) {
+      if (!this.fetched.has(`runs:${workflow}`)) continue;
+      for (const r of this.runs[workflow] ?? []) {
+        if (r.status === 'completed' || this.fresh[workflow].has(r.id)) continue;
+        const last = this.rechecked.get(r.id);
+        if (last === undefined || this.turn - last >= 6) return { workflow, runId: r.id };
+      }
+    }
+    return undefined;
   }
 
   private commitsPath(): string {
@@ -208,7 +339,10 @@ export class Poller {
       commits.push(out);
     }
     commits.sort((a, b) => (b.date ?? '').localeCompare(a.date ?? ''));
-    return { commits, devRuns, prodRuns, rollbacks, live };
+    const detached = (this.runs.dev ?? [])
+      .filter((r) => this.pinned.has(r.id))
+      .map((r) => r.head_sha);
+    return { commits, devRuns, prodRuns, rollbacks, live, detached };
   }
 
   /** The runs of the commit on show: the selected one, else the newest with a run. */
@@ -235,7 +369,9 @@ export class Poller {
 
   /** Every list the page needs has been read once on this visit. */
   ready(): boolean {
-    return this.needs().every((n) => n.kind === 'jobs' || n.kind === 'approvals');
+    return this.needs().every(
+      (n) => n.kind !== 'runs' && n.kind !== 'commits' && n.kind !== 'live',
+    );
   }
 
   /** Everything worth asking for now, most useful first. */
@@ -248,6 +384,8 @@ export class Poller {
     for (const stage of ['dev', 'prod'] as const) {
       if (!this.fetched.has(`live:${stage}`) || this.liveStale) out.push({ kind: 'live', stage });
     }
+    const unread = this.unread();
+    if (unread) out.push({ kind: 'find', sha: unread });
     const snap = this.snapshot();
     for (const run of this.shownRuns(snap)) {
       const had = this.jobs.get(run.id);
@@ -267,16 +405,26 @@ export class Poller {
     if (this.fetched.has('commits') && newest && !shas.has(newest.head_sha)) {
       out.push({ kind: 'commits' });
     }
+    const unsettled = this.unsettled();
+    if (unsettled) out.push({ kind: 'run', ...unsettled });
     return out;
   }
 
-  /** The request for this tick: alternate between what's needed and the next run list. */
+  /**
+   * The request for this tick: alternate between what's needed and the next run list. A run to
+   * read again on its own never takes the shown change's turn (its steps would stop moving
+   * when several old runs are unfinished): it goes when nothing else is needed, and otherwise
+   * takes every third of the run lists' turns.
+   */
   next(): Need {
     const needs = this.needs();
     const missing = needs.find((n) => n.kind === 'runs' || n.kind === 'commits');
     if (missing) return missing;
     this.turn += 1;
-    if (needs.length > 0 && this.turn % 2 === 1) return needs[0] as Need;
+    const again = needs.find((n) => n.kind === 'run');
+    const first = needs.find((n) => n.kind !== 'run') ?? again;
+    if (first && this.turn % 2 === 1) return first;
+    if (again && this.turn % 6 === 0) return again;
     const workflow = ROTATION[this.rotation % ROTATION.length] as Workflow;
     this.rotation += 1;
     return { kind: 'runs', workflow };
@@ -286,18 +434,92 @@ export class Poller {
   async fetch(need: Need): Promise<boolean> {
     switch (need.kind) {
       case 'runs': {
-        const { data, changed } = await this.client.get<{ workflow_runs: ApiRun[] }>(
-          this.runsPath(need.workflow),
-        );
-        const first = !this.fetched.has(`runs:${need.workflow}`);
-        this.fetched.add(`runs:${need.workflow}`);
-        this.runs[need.workflow] = data.workflow_runs;
+        const w = need.workflow;
+        const { data, changed } = await this.client.get<RunList>(this.runsPath(w));
+        const first = !this.fetched.has(`runs:${w}`);
+        this.fetched.add(`runs:${w}`);
+        const had = this.runs[w] ?? [];
+        const ids = new Set(data.workflow_runs.map((r) => r.id));
+        for (const id of ids) this.pinned.delete(id);
+        if (w === 'rollback') this.runs[w] = data.workflow_runs;
+        else if (!first && had.some((r) => ids.has(r.id))) {
+          // The usual tick: the newest page again. Runs read earlier stay, so a row never
+          // drops off the list (or leaves a gap before older pages) as new merges arrive.
+          this.runs[w] = merged(had, data.workflow_runs);
+          this.fresh[w] = ids;
+        } else {
+          // The visit's first answer, or one with nothing we know (the tab slept for days):
+          // start again from this page, keeping only a run a link asked for.
+          this.runs[w] = merged(
+            had.filter((r) => this.pinned.has(r.id)),
+            data.workflow_runs,
+          );
+          this.fresh[w] = ids;
+          this.ended[w] =
+            data.workflow_runs.length < WORKFLOWS[w].perPage ||
+            (data.total_count !== undefined && data.workflow_runs.length >= data.total_count);
+        }
         // A run that was going and has ended may have changed what's live.
         for (const r of data.workflow_runs) {
           if (r.status !== 'completed') this.liveWatch.add(r.id);
           else if (this.liveWatch.delete(r.id)) this.liveStale = true;
         }
         return changed || first;
+      }
+      case 'find': {
+        this.seeking.add(need.sha);
+        try {
+          const filter = 'branch=main&exclude_pull_requests=true';
+          const { data } = await this.client.get<RunList>(
+            `/repos/${this.repo}/actions/workflows/${WORKFLOWS.dev.file}/runs?${filter}&head_sha=${need.sha}&per_page=1`,
+            { keep: false },
+          );
+          const run = data.workflow_runs[0];
+          if (!run) {
+            this.runless.add(need.sha);
+            return true;
+          }
+          // Its release starts when its dev run ends (the soak and the approval wait inside the
+          // release), so the few releases started from then until six hours on hold it, however
+          // far back the change is. Asked for only when the pages read so far don't reach it.
+          let releases: ApiRun[] = [];
+          if (run.created_at < this.reach('prod') && !this.ended.prod) {
+            const until = new Date(Date.parse(run.updated_at) + 6 * 3_600_000);
+            const window = `${run.created_at}..${until.toISOString().replace(/\.\d+Z$/, 'Z')}`;
+            const found = await this.client.get<RunList>(
+              `/repos/${this.repo}/actions/workflows/${WORKFLOWS.prod.file}/runs?${filter}&created=${window}&per_page=30`,
+              { keep: false },
+            );
+            releases = found.data.workflow_runs;
+          }
+          // Both answers are in: only now does the change join the runs, so a lookup that
+          // failed halfway is asked again rather than leaving its Prod as "not started".
+          // From before the pages read, it stays apart from the list until they reach it. (A
+          // run newer than those, a merge since the last check, simply joins the list.)
+          if (run.created_at < this.reach('dev')) this.pinned.add(run.id);
+          this.runs.dev = merged(this.runs.dev ?? [], [run]);
+          const reach = this.reach('prod');
+          const have = new Set((this.runs.prod ?? []).map((r) => r.id));
+          for (const r of releases) {
+            if (!have.has(r.id) && r.created_at < reach) this.pinned.add(r.id);
+          }
+          this.runs.prod = merged(this.runs.prod ?? [], releases);
+          return true;
+        } finally {
+          this.seeking.delete(need.sha);
+        }
+      }
+      case 'run': {
+        this.rechecked.set(need.runId, this.turn);
+        const { data, changed } = await this.client.get<ApiRun>(
+          `/repos/${this.repo}/actions/runs/${need.runId}`,
+          { keep: false },
+        );
+        const had = (this.runs[need.workflow] ?? []).find((r) => r.id === need.runId);
+        // It ended since it was last read: what's live may have changed.
+        if (had?.status !== 'completed' && data.status === 'completed') this.liveStale = true;
+        this.runs[need.workflow] = merged(this.runs[need.workflow] ?? [], [data]);
+        return changed;
       }
       case 'jobs': {
         const run = [...(this.runs.dev ?? []), ...(this.runs.prod ?? [])].find(
@@ -330,13 +552,18 @@ export class Poller {
     }
   }
 
-  /** The first load: everything missing at once, then the shown runs' jobs. */
+  /**
+   * The first load: every list at once, then the shown commit's run if a link names one from
+   * before those lists, then the shown runs' jobs.
+   */
   async load(): Promise<void> {
     await Promise.all(
       this.needs()
-        .filter((n) => n.kind !== 'jobs')
+        .filter((n) => n.kind === 'runs' || n.kind === 'commits' || n.kind === 'live')
         .map((n) => this.fetch(n)),
     );
+    const find = this.needs().find((n) => n.kind === 'find');
+    if (find) await this.fetch(find);
     await Promise.all(
       this.needs()
         .filter((n) => n.kind === 'jobs')
@@ -344,7 +571,7 @@ export class Poller {
     );
   }
 
-  /** One tick: one request. */
+  /** One tick: one request (two, once, to find a linked older change and its release). */
   async tick(): Promise<boolean> {
     return this.fetch(this.next());
   }
