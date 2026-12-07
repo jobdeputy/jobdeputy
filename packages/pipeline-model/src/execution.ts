@@ -241,6 +241,16 @@ export function execution(
 
   // The approval: the prod job waits for it before any step, so a started step means approved.
   const approved = (prodJob?.steps ?? []).some((s) => stepState(s) !== 'none');
+  // #405: with no reviewer, a prod job cancelled before any step was replaced by a newer release
+  // (or stopped by hand), never rejected: skipped, not failed. A rejection has a prod review.
+  const prodReviewed = (prod?.approvals ?? []).some((a) =>
+    a.environments.some((e) => e.name === 'prod'),
+  );
+  const replaced =
+    !approved &&
+    prodJob?.status === 'completed' &&
+    prodJob.conclusion === 'cancelled' &&
+    !prodReviewed;
   const approvalLook: Look = !prodSetUp
     ? 'none'
     : prodJob?.status === 'waiting'
@@ -248,7 +258,7 @@ export function execution(
       : approved
         ? 'ok'
         : prodJob?.status === 'completed'
-          ? prodJob.conclusion === 'skipped'
+          ? prodJob.conclusion === 'skipped' || replaced
             ? 'skip'
             : 'fail'
           : 'none';
@@ -259,7 +269,7 @@ export function execution(
   const reviewer = review?.user?.login;
   // #405: prod has no required reviewer, so a release that went through with its reviews read and
   // none for prod was approved automatically (by the soak and dev's alarm gate).
-  const automatic = approvalLook === 'ok' && prod?.approvals !== undefined && !review;
+  const automatic = approvalLook === 'ok' && prod?.approvals !== undefined && !prodReviewed;
   const approvalAction: Action = {
     id: 'approve',
     name: 'Approval',
@@ -271,11 +281,13 @@ export function execution(
         ? { note: `approved by @${reviewer}` }
         : automatic
           ? { note: 'automatic' }
-          : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
-            ? { note: `rejected by @${reviewer}` }
-            : approvalLook === 'fail'
-              ? { note: 'rejected or cancelled' }
-              : {}),
+          : replaced
+            ? { note: 'cancelled: a newer release replaced it' }
+            : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
+              ? { note: `rejected by @${reviewer}` }
+              : approvalLook === 'fail'
+                ? { note: 'rejected or cancelled' }
+                : {}),
   };
   if (reviewer && approvalAction.note?.includes(`@${reviewer}`)) {
     approvalAction.by = {

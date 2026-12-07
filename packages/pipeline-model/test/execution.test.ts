@@ -261,6 +261,21 @@ describe('execution', () => {
     expect(stage(auto([])).note).toBe('automatic');
     // Before the reviews are read, nothing is guessed.
     expect(stage(auto(undefined)).note).toBeUndefined();
+
+    // Cancelled before any step (a newer release took its place): skipped, not rejected.
+    const cancelled = run({
+      id: 14,
+      head_sha: B,
+      display_title: `Release prod: x (${A})`,
+      status: 'completed',
+      conclusion: 'cancelled',
+      jobs: [job(NAMES.soak, 'completed', 'success'), job(NAMES.prodJob, 'completed', 'cancelled')],
+      approvals: [],
+    });
+    expect(stage(cancelled)).toMatchObject({
+      look: 'skip',
+      note: 'cancelled: a newer release replaced it',
+    });
   });
 
   it('waits for the approval, and the prod stage stays not started', () => {

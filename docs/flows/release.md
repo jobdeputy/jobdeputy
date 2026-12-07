@@ -11,7 +11,7 @@ sequenceDiagram
     participant Build as Deploy dev: build
     participant Dev as Deploy dev: deploy
     participant Soak as Release prod: soak
-    participant Maint as Maintainer
+    participant Maint as Maintainer (alert email)
     participant Prod as Release prod: prod
     participant Art as Run artifacts
 

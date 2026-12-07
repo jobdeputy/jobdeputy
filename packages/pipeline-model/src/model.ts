@@ -175,7 +175,7 @@ export function jobCell(job: Job | undefined): Cell {
   };
 }
 
-/** The prod job waits on the maintainer's approval before any step: started means approved. */
+/** The prod job waits for any approval (none since #405) before any step: started means approved. */
 export function approvalCell(job: Job | undefined, run: Run | undefined): Cell {
   if (!job) return { state: 'none' };
   const url = run?.html_url ?? job.html_url ?? undefined;
