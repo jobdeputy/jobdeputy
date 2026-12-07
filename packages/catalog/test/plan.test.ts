@@ -416,3 +416,21 @@ describe('review round 7 (#371)', () => {
     expect(() => plannedVisit(board({ lane: 'Upper.Example.com' }), ctx())).toThrow(RangeError);
   });
 });
+
+describe('review round 10 (#371)', () => {
+  it('looks at the status first: a board that may not be visited is never reported for its lane or counts', () => {
+    const lost = { state: 'queued' as const, seq: 1, queuedAt: ago(LOST_VISIT_MS + 1) };
+    const noCounts = {
+      status: 'opted_out',
+      counts: undefined as unknown as PlannerBoard['counts'],
+    };
+    expect(
+      plannedVisit(board({ status: 'removed', lane: 'Upper.Example.com' }), ctx()),
+    ).toBeUndefined();
+    expect(plannedVisit(board(noCounts), ctx())).toBeUndefined();
+    expect(plannedVisit(board({ ...noCounts, visit: lost }), ctx())).toEqual({
+      reason: 'release',
+      lost: true,
+    });
+  });
+});

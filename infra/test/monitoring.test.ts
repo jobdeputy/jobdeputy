@@ -48,8 +48,6 @@ describe('monitoring (T13)', () => {
       'ApiServerErrorAlarm',
       // #371: the catalog planner (twice an hour) failed.
       'CatalogVisitsPlannerErrorAlarm',
-      // #371: a visit has waited a day in its lane (it expires at 47 hours).
-      'CatalogVisitsVisitAgeAlarm',
       'LlmMonitoringRejectedOutputsAlarm',
       'LlmMonitoringTimeoutsAlarm',
       'QueueHealthCheckerErrorAlarm',
@@ -227,21 +225,16 @@ describe('monitoring (T13)', () => {
 });
 
 describe('the catalog visit queue (#371 review)', () => {
-  it('alarms on the oldest message waiting a day, on the shared stacks', () => {
+  it('has no alarm on waiting messages until a worker reads it (#372)', () => {
+    // With no reader, the first queued visit would hold such an alarm on and block releases.
     for (const [stage, name] of [
       ['dev', 'jobdeputy-dev-iad'],
       ['prod', 'jobdeputy-prod-iad'],
     ] as const) {
-      const alarms = Object.entries(
+      const sqsAlarms = Object.values(
         stack(stage, name).findResources('AWS::CloudWatch::Alarm'),
-      ).filter(([id]) => id.startsWith('CatalogVisitsVisitAgeAlarm'));
-      expect(alarms, stage).toHaveLength(1);
-      expect(alarms[0]?.[1].Properties).toMatchObject({
-        MetricName: 'ApproximateAgeOfOldestMessage',
-        Namespace: 'AWS/SQS',
-        Statistic: 'Maximum',
-        Threshold: 24 * 60 * 60,
-      });
+      ).filter((a) => a.Properties.Namespace === 'AWS/SQS');
+      expect(sqsAlarms, stage).toEqual([]);
     }
   });
 });

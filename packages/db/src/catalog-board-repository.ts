@@ -444,7 +444,8 @@ export class CatalogBoardRepository {
       // Never passed by the visit Pipe (its filter lists the real ones).
       discoveredBy: 'test',
       discoveredAt: now,
-      // Removed by the route; should that fail (a timeout), it expires within a day anyway.
+      // Removed by the route; should that fail (a timeout), DynamoDB removes it some time after
+      // this hour (within about two days).
       ttl: Math.floor(this.now().getTime() / 1000) + 60 * 60,
       schemaVersion: 1,
     };

@@ -99,6 +99,10 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
     if (!lost) return undefined;
   }
   const release = lost ? ({ reason: 'release', lost } as const) : undefined;
+  // A board that may not be visited at all is never queued, whatever else its row holds: only
+  // its lost visit is released.
+  const closing = board.status === 'opted_out' && (board.counts?.open ?? 0) > 0;
+  if (!closing && !SCHEDULED.has(board.status)) return release;
   // The lane becomes the queue's message group: one SQS refuses would fail in the Pipe on every
   // try, so such a board is never queued; the pass counts and logs it. A release goes back to
   // `idle` and never reaches the Pipe, so a lost visit is released even so.
@@ -117,10 +121,8 @@ function queueable(
   now: number,
   lost: boolean,
 ): PlannedVisit | undefined {
-  if (board.status === 'opted_out') {
-    return board.counts.open > 0 ? { reason: 'close', lost } : undefined;
-  }
-  if (!SCHEDULED.has(board.status)) return undefined;
+  // Its one visit, whatever the switches say: the closing one.
+  if (board.status === 'opted_out') return { reason: 'close', lost };
   const blocked = visitBlockedBy(
     ctx.switches,
     ctx.costMode,
