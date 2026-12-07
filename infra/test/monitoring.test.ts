@@ -225,6 +225,20 @@ describe('monitoring (T13)', () => {
 });
 
 describe('the catalog visit queue (#371 review)', () => {
+  it('alarms on the planner only after two failed runs in a row', () => {
+    const alarms = Object.entries(
+      stack('dev', 'jobdeputy-dev-iad').findResources('AWS::CloudWatch::Alarm'),
+    ).filter(([id]) => id.startsWith('CatalogVisitsPlannerErrorAlarm'));
+    expect(alarms).toHaveLength(1);
+    expect(alarms[0]?.[1].Properties).toMatchObject({
+      MetricName: 'Errors',
+      Period: 30 * 60,
+      EvaluationPeriods: 2,
+      DatapointsToAlarm: 2,
+      TreatMissingData: 'notBreaching',
+    });
+  });
+
   it('has no alarm on waiting messages until a worker reads it (#372)', () => {
     // With no reader, the first queued visit would hold such an alarm on and block releases.
     for (const [stage, name] of [

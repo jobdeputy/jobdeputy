@@ -87,7 +87,7 @@ This alarm notifies through the same topic, so if the topic itself is broken (it
 
 `…CatalogVisitsPlannerErrorAlarm…`
 
-**Meaning:** a run of the catalog planner (twice an hour, shared stacks) failed: it could not read its settings, or could not write some visits. The next run tries again. What the logs say and what to do: [catalog.md](catalog.md#the-planner).
+**Meaning:** two runs in a row of the catalog planner (twice an hour, shared stacks) failed: it could not read its settings, or could not write some visits. One failed run does not alarm, as the next run is its retry. What the logs say and what to do: [catalog.md](catalog.md#the-planner).
 
 ## Test-data reaper failed or found leftovers (dev only)
 

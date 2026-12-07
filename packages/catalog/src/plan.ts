@@ -1,4 +1,5 @@
 import {
+  CATALOG_ADAPTER_IDS,
   CATALOG_BOARD_STATUSES,
   CATALOG_PIPED_DISCOVERED_BY,
   type CatalogSwitches,
@@ -82,6 +83,7 @@ export const isLane: (lane: unknown) => boolean = isCatalogLane;
 
 const STATUSES: ReadonlySet<string> = new Set(CATALOG_BOARD_STATUSES);
 const PIPED: ReadonlySet<string> = new Set(CATALOG_PIPED_DISCOVERED_BY);
+const ADAPTER_IDS: ReadonlySet<string> = new Set(CATALOG_ADAPTER_IDS);
 
 const before = (iso: string | undefined, at: number) => {
   const t = iso === undefined ? Number.NaN : Date.parse(iso);
@@ -135,6 +137,12 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
   if (!isLane(board.lane)) {
     if (release) return release;
     throw new RangeError(`Not a lane: ${String(board.lane).slice(0, 140)}`);
+  }
+  // Likewise an adapter that does not exist (missing, misspelt): it would otherwise read as one
+  // that is merely switched off, and never be visited.
+  if (!ADAPTER_IDS.has(board.adapter)) {
+    if (release) return release;
+    throw new RangeError(`Not an adapter: ${String(board.adapter).slice(0, 40)}`);
   }
   // Likewise a board the Pipe's filter would drop (no `discoveredBy`, or one it does not list):
   // queued, it would wait for a message that is never sent.

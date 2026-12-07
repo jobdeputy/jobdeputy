@@ -187,10 +187,13 @@ export class CatalogVisits extends Construct {
       });
       new Alarm(this, 'PlannerErrorAlarm', {
         alarmDescription:
-          'The catalog planner failed (some visits were not queued). See docs/runbooks/catalog.md.',
-        metric: this.planner.fn.metricErrors({ period: Duration.hours(1) }),
+          'The catalog planner failed twice in a row (some visits were not queued). See docs/runbooks/catalog.md.',
+        // Two runs in a row (one per half hour, at :05 and :35): the next run is the retry, so
+        // one slow settings read never alarms, and never fails a release's alarm watch.
+        metric: this.planner.fn.metricErrors({ period: Duration.minutes(30) }),
         threshold: 1,
-        evaluationPeriods: 1,
+        evaluationPeriods: 2,
+        datapointsToAlarm: 2,
         comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
         treatMissingData: TreatMissingData.NOT_BREACHING,
       }).addAlarmAction(new SnsAction(props.alarmTopic));

@@ -75,7 +75,8 @@ describe('which boards the planner queues (#371)', () => {
     expect(plannedVisit(board(), ctx({ switches: CATALOG_OFF }))).toBeUndefined();
     expect(plannedVisit(board(), ctx({ costMode: 'paused' }))).toBeUndefined();
     expect(plannedVisit(board({ adapter: 'lever' }), ctx())).toBeUndefined();
-    expect(plannedVisit(board({ adapter: 'made-up' }), ctx())).toBeUndefined();
+    // An adapter that does not exist is not "off": the row is reported (review round 14).
+    expect(() => plannedVisit(board({ adapter: 'made-up' }), ctx())).toThrow(RangeError);
     expect(plannedVisit(board(), ctx({ tripped: new Set(['greenhouse']) }))).toBeUndefined();
     // Low-cost mode still visits; only paused stops.
     expect(plannedVisit(board(), ctx({ costMode: 'low-cost' }))).toBeDefined();
@@ -560,5 +561,15 @@ describe('review round 13 (#371)', () => {
     expect(visitTimeZone('UK')).toBe('Europe/London');
     expect(visitTimeZone(' in ')).toBe('Asia/Kolkata');
     expect(visitTimeZone('toString')).toBe('America/New_York');
+  });
+});
+
+describe('review round 14 (#371)', () => {
+  it('reports a board whose adapter does not exist, rather than reading it as switched off', () => {
+    for (const adapter of ['Greenhouse', '', undefined]) {
+      expect(() => plannedVisit(board({ adapter: adapter as string }), ctx())).toThrow(RangeError);
+    }
+    // A real adapter that is switched off is a choice: not queued, not reported.
+    expect(plannedVisit(board({ adapter: 'lever' }), ctx())).toBeUndefined();
   });
 });
