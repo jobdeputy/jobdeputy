@@ -92,6 +92,15 @@ personal data.
   spend block stays). Role creation stays allowed because deploys need it, so it can still act
   through roles it creates, inside dev. Prod is a separate account it cannot reach. Rotate the key
   by hand; deactivate it if a session misbehaves.
+- **Two code-scanning alerts on workflows are accepted, not fixed** (reviewed 2026-12-07):
+  - *Artifact poisoning* in `release-prod.yml` (the prod deploy downloads the assembly its
+    triggering run built). That run is CI on a push to `main` in this repository only (the job
+    checks the branch, the repository and success), so the artifact comes from reviewed, merged code;
+    a pull request or a fork cannot produce it.
+  - *Cache poisoning* in `screenshot-baselines.yml` (it runs a pull request's code with the pnpm
+    cache). It runs only for a same-repository pull request given the `update-screenshots` label,
+    with read-only contents and no credentials kept, and only restores caches; GitHub keeps a pull
+    request's caches apart from `main`'s.
 
 ## Open
 

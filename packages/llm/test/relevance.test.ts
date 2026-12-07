@@ -331,6 +331,13 @@ describe('unbackedNames (#170)', () => {
   const own = new TermIndex('Discord\nSan Francisco');
   const names = (reason: string) => unbackedNames(reason, job, person, own);
 
+  it('stays fast on a reason built to slow its word split down', () => {
+    const started = performance.now();
+    // A word whose long run of dots doesn't end it: the trailing-run check fails at every dot.
+    expect(names(`PyTorch fits a${'.'.repeat(50_000)}x`)).toEqual(['PyTorch']);
+    expect(performance.now() - started).toBeLessThan(200);
+  });
+
   it('finds the job’s skills a reason credits the person with', () => {
     expect(names('Python and ML frameworks (e.g., PyTorch, JAX) are directly relevant.')).toEqual([
       'ML',
