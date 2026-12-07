@@ -196,7 +196,7 @@ export function App() {
   const publicPage = isPublicPage(path);
   useFinishBoot(user !== undefined || publicPage);
 
-  if (publicPage) return <PublicPage path={path} />;
+  if (publicPage) return <PublicPage path={path} signedOut={user === null} />;
   if (user === undefined) return null;
   if (user) return <SignedInApp email={user} onSignedOut={() => setUser(null)} />;
   return <Landing {...(failed ? { failed } : {})} />;
@@ -356,8 +356,7 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 function Landing({ failed }: { failed?: AuthErrorKind }) {
   // #408: Log in and Get started free go straight to managed login (sign-in and sign-up). One
   // that can't start, or comes back unfinished, says why in a bar at the top, with Try again.
-  const [problem, setProblem] = useState<AuthErrorKind | undefined>(failed);
-  const signIn = useAuth().signIn;
+  const { problem, auth, bar } = useSignInButtons(failed);
   // #152: signed in to the extension more recently than signed out here: the site follows,
   // never while a failed sign-in is being said.
   useFollowExtensionSignIn(problem !== undefined);
@@ -373,15 +372,6 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
     return () => cancelAnimationFrame(frame);
   }, []);
   const main = useRef<HTMLElement>(null);
-  const go = (mode: SignInMode) => {
-    rememberSignInMode(mode);
-    signIn(mode).catch((error: unknown) => {
-      setProblem(error instanceof AuthError ? error.kind : 'unknown');
-    });
-  };
-
-  const auth: AuthControl = { openAuth: go };
-
   return (
     <>
       {/* The header takes its height; the main area (and the hero in it) fills the rest. Page
@@ -414,34 +404,57 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
       <SiteFooter newTab sections />
-      {problem && (
-        <SignInProblem
-          kind={problem}
-          onRetry={() => {
-            setProblem(undefined);
-            go(lastSignInMode());
-          }}
-          onDismiss={() => setProblem(undefined)}
-        />
-      )}
+      {bar}
     </>
   );
 }
 
+/**
+ * #408: Log in and Get started free, on the landing and the public pages: straight to managed
+ * login. One that can't start, or comes back unfinished, says why in a bar, with Try again.
+ */
+function useSignInButtons(failed?: AuthErrorKind) {
+  const [problem, setProblem] = useState<AuthErrorKind | undefined>(failed);
+  const signIn = useAuth().signIn;
+  const go = (mode: SignInMode) => {
+    rememberSignInMode(mode);
+    signIn(mode).catch((error: unknown) => {
+      setProblem(error instanceof AuthError ? error.kind : 'unknown');
+    });
+  };
+  const auth: AuthControl = { openAuth: go };
+  const bar = problem ? (
+    <SignInProblem
+      kind={problem}
+      onRetry={() => {
+        setProblem(undefined);
+        go(lastSignInMode());
+      }}
+      onDismiss={() => setProblem(undefined)}
+    />
+  ) : null;
+  return { problem, auth, bar };
+}
+
 /** #304: a public page (privacy, terms, help) in its frame. */
-function PublicPage({ path }: { path: string }) {
+function PublicPage({ path, signedOut }: { path: string; signedOut: boolean }) {
   const page = publicPageAt(path);
-  return page === PRIVACY_PATH ? (
-    <PublicLayout title={copy.privacyPage.tabTitle}>
-      <PrivacyPage />
-    </PublicLayout>
-  ) : page === TERMS_PATH ? (
-    <PublicLayout title={copy.termsPage.tabTitle}>
-      <TermsPage />
-    </PublicLayout>
-  ) : (
-    <PublicLayout title={copy.helpPage.tabTitle}>
-      <HelpPage />
-    </PublicLayout>
+  // #408: the landing's header, its section links opening the home page there; signed out, Log
+  // in and Get started free; signed in (or not known yet), Open JobDeputy.
+  const { auth, bar } = useSignInButtons();
+  const header = <SiteHeader away {...(signedOut ? { auth } : {})} />;
+  const [title, body] =
+    page === PRIVACY_PATH
+      ? [copy.privacyPage.tabTitle, <PrivacyPage key="privacy" />]
+      : page === TERMS_PATH
+        ? [copy.termsPage.tabTitle, <TermsPage key="terms" />]
+        : [copy.helpPage.tabTitle, <HelpPage key="help" />];
+  return (
+    <>
+      <PublicLayout title={title} header={header}>
+        {body}
+      </PublicLayout>
+      {bar}
+    </>
   );
 }

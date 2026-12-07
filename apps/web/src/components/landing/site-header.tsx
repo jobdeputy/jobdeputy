@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
+import { buttonVariants } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
+import { followLink } from '@/lib/router.ts';
 import { cn } from '@/lib/utils.ts';
 import { AuthButton, type AuthControl } from './auth-button.tsx';
 
@@ -14,11 +16,20 @@ const SECTIONS = ['integrations', 'features'] as const;
  * "Sign in" here; the hero right below offers "Get started free". At least --header-height tall,
  * it grows and wraps to a second row when enlarged text no longer fits on one.
  */
-export function SiteHeader({ auth }: { auth: AuthControl }) {
+export function SiteHeader({
+  auth,
+  away = false,
+}: {
+  /** Log in and Get started free; without it (#408: signed in, on a public page), Open JobDeputy. */
+  auth?: AuthControl;
+  /** #408: on another page (privacy, terms, help): the links open the home page there. */
+  away?: boolean;
+}) {
   const header = useRef<HTMLElement>(null);
   useHeaderOffset(header);
   const scrolled = useScrolled();
-  const inView = useSectionInView();
+  const seen = useSectionInView();
+  const inView = away ? undefined : seen;
   return (
     <header
       ref={header}
@@ -30,7 +41,7 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
     >
       <a
         href="/"
-        onClick={backToTop}
+        onClick={away ? (event) => followLink(event, '/') : backToTop}
         className="group inline-flex min-h-11 min-w-0 items-center gap-2 rounded-[15px] py-0.5 pe-2.5 transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid"
       >
         <BrandMark />
@@ -44,7 +55,7 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
         {SECTIONS.map((id) => (
           <a
             key={id}
-            href={`#${id}`}
+            href={away ? `/#${id}` : `#${id}`}
             aria-current={inView === id ? 'location' : undefined}
             className={cn(
               'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
@@ -56,12 +67,20 @@ export function SiteHeader({ auth }: { auth: AuthControl }) {
         ))}
       </nav>
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
-        <AuthButton control={auth} mode="sign-in" variant="outline">
-          {copy.landing.signIn}
-        </AuthButton>
-        <AuthButton control={auth} mode="sign-up" className="hidden md:inline-flex">
-          {copy.landing.getStarted}
-        </AuthButton>
+        {auth ? (
+          <>
+            <AuthButton control={auth} mode="sign-in" variant="outline">
+              {copy.landing.signIn}
+            </AuthButton>
+            <AuthButton control={auth} mode="sign-up" className="hidden md:inline-flex">
+              {copy.landing.getStarted}
+            </AuthButton>
+          </>
+        ) : (
+          <a href="/" onClick={(event) => followLink(event, '/')} className={buttonVariants()}>
+            {copy.publicPages.open}
+          </a>
+        )}
       </div>
     </header>
   );
