@@ -360,23 +360,22 @@
 
 /* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
 .hero-film .sun {
-  transform: translate(0, 70px);
+  transform: scale(0);
+  transform-box: fill-box;
+  transform-origin: center;
   opacity: 0;
 }
 .hero-film[data-ch="5"] .sun {
-  animation: film-sun 3s ease-out 0.1s both;
+  animation: film-sun 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) 0.2s both;
 }
-.hero-film .dawn {
-  opacity: 0;
-}
-.hero-film[data-ch="5"] .dawn {
-  animation: film-dawn 2.4s ease-out both;
+.hero-film .sun-rays {
+  transform-origin: 584px 262px;
 }
 .hero-film[data-ch="5"] .sun-rays {
-  animation: film-sun-beams 4s ease-in-out 1.5s infinite;
+  animation: film-sun-turn 24s linear infinite;
 }
 .hero-film .sun-glow {
-  transform-origin: 566px 338px;
+  transform-origin: 584px 262px;
 }
 .hero-film[data-ch="5"] .sun-glow {
   animation: film-sun-glow 3s ease-in-out infinite;
@@ -412,7 +411,6 @@
   .hero-film .sun,
   .hero-film .sun-rays,
   .hero-film .sun-glow,
-  .hero-film .dawn,
   .hero-film .drop,
   .hero-film .morning,
   .hero-film .ready,
@@ -706,14 +704,9 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
-@keyframes film-sun-beams {
-  50% {
-    opacity: 0.55;
-  }
-}
-@keyframes film-dawn {
+@keyframes film-sun-turn {
   to {
-    opacity: 1;
+    transform: rotate(360deg);
   }
 }
 @keyframes film-sun-glow {
@@ -724,7 +717,7 @@
 }
 @keyframes film-sun {
   to {
-    transform: translate(0, 0);
+    transform: scale(1);
     opacity: 1;
   }
 }
