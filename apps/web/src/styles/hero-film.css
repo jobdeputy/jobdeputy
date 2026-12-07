@@ -358,28 +358,7 @@
   animation-delay: 2s;
 }
 
-/* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
-.hero-film .sun {
-  transform: translate(0, 46px) scale(0.6);
-  transform-box: fill-box;
-  transform-origin: center;
-  opacity: 0;
-}
-.hero-film[data-ch="5"] .sun {
-  animation: film-sun 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) 0.9s both;
-}
-.hero-film .sun-rays {
-  transform-origin: 586px 92px;
-}
-.hero-film[data-ch="5"] .sun-rays {
-  animation: film-sun-turn 24s linear infinite;
-}
-.hero-film .sun-glow {
-  transform-origin: 586px 92px;
-}
-.hero-film[data-ch="5"] .sun-glow {
-  animation: film-sun-glow 3s ease-in-out infinite;
-}
+/* 5 · good morning: the moon is gone and the night's matches are ready. */
 .hero-film .morning {
   opacity: 0;
   transform-box: fill-box;
@@ -408,9 +387,6 @@
   }
   .hero-film .chip,
   .hero-film .done,
-  .hero-film .sun,
-  .hero-film .sun-rays,
-  .hero-film .sun-glow,
   .hero-film .drop,
   .hero-film .morning,
   .hero-film .ready,
@@ -418,8 +394,7 @@
     opacity: 1;
   }
   .hero-film .tape,
-  .hero-film .pcheck,
-  .hero-film .sun {
+  .hero-film .pcheck {
     transform: none;
   }
   .hero-film .todo {
@@ -704,23 +679,6 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
-@keyframes film-sun-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
-@keyframes film-sun-glow {
-  50% {
-    transform: scale(1.12);
-    opacity: 0.8;
-  }
-}
-@keyframes film-sun {
-  to {
-    transform: none;
-    opacity: 1;
-  }
-}
 @keyframes film-drop {
   0% {
     transform: translate(0, -60px);
@@ -822,5 +780,22 @@
   100% {
     opacity: 1;
     transform: none;
+  }
+}
+
+/* The little sun above the Good morning label: pops up with an overshoot, then its rays turn. */
+@keyframes label-sun-pop {
+  0% {
+    opacity: 0;
+    transform: translateY(10px) scale(0);
+  }
+  100% {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes label-sun-turn {
+  to {
+    transform: rotate(360deg);
   }
 }
