@@ -715,7 +715,7 @@
 }
 @keyframes film-sun {
   from {
-    transform: translate(0, 160px);
+    transform: translate(0, 230px);
     opacity: 1;
   }
   to {
