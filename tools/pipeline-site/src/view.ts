@@ -233,17 +233,26 @@ function hereTag(s: Stage, ex: Execution): string {
   return ex.look !== 'ok' && ex.prod?.status === 'completed' ? 'Ended here' : '';
 }
 
-function stageCard(s: Stage, ex: Execution, now: number, extra = ''): string {
+function stageCard(
+  s: Stage,
+  ex: Execution,
+  now: number,
+  extra = '',
+  /** #405: the Approval stage while releases are blocked: its state reads "Blocked". */
+  blocked = '',
+): string {
   const here = ex.at === s.id ? ' here' : '';
   const tag = here ? hereTag(s, ex) : '';
-  const label = `${s.name}: ${WORDS[s.look]}${s.note ? `, ${s.note}` : ''}`;
-  return `<li class="stage l-${s.look}${here}" data-key="stage-${s.id}" aria-label="${esc(label)}"${ex.at === s.id ? ' aria-current="step"' : ''}>
+  const state = blocked ? 'Blocked' : WORDS[s.look];
+  const note = blocked || s.note;
+  const label = `${s.name}: ${state}${note ? `, ${note}` : ''}`;
+  return `<li class="stage l-${s.look}${here}${blocked ? ' blocked' : ''}" data-key="stage-${s.id}" aria-label="${esc(label)}"${ex.at === s.id ? ' aria-current="step"' : ''}>
     <div class="stage-head">
       ${icon(s.look)}
       <h3>${esc(s.name)}</h3>
       ${timeOf(s, now)}
     </div>
-    <p class="stage-state">${WORDS[s.look]}${s.note ? ` · ${esc(s.note)}` : ''}</p>
+    <p class="stage-state">${state}${note ? ` · ${esc(note)}` : ''}</p>
     <ul class="actions">${s.actions.map((a) => actionItem(a, now, s.note)).join('')}</ul>
     ${extra}${tag ? `<span class="here-tag">${tag}</span>` : ''}
   </li>`;
@@ -252,7 +261,21 @@ function stageCard(s: Stage, ex: Execution, now: number, extra = ''): string {
 const arrow = (lit: boolean, down = false) =>
   `<li class="arrow${down ? ' down' : ''}${lit ? ' lit' : ''}" aria-hidden="true"><span></span></li>`;
 
-function pipeline(ex: Execution, now: number): string {
+/**
+ * #405: what the Approval card says while releases are blocked (an open release-hold issue), for
+ * a change that hasn't passed its approval yet: which issue, and the way to unblock it.
+ */
+function blockedNote(repo: string, hold: HoldIssue[]): string {
+  const first = hold[0] as HoldIssue;
+  const base = `https://github.com/${repo}/issues`;
+  const url = first.html_url.toLowerCase().startsWith(`${base}/`.toLowerCase())
+    ? first.html_url
+    : base;
+  return `<p class="blocked-note">Releases are blocked by <a href="${esc(url)}" target="_blank" rel="noopener">#${first.number} ${esc(first.title)}</a>${hold.length > 1 ? ` and ${hold.length - 1} more` : ''}. A release waits here for a person until it is closed.</p>
+    <a class="unblock" href="${esc(url)}" target="_blank" rel="noopener">Unblock (close #${first.number})</a>`;
+}
+
+function pipeline(ex: Execution, now: number, repo = '', hold: HoldIssue[] = []): string {
   const [source, build, dev, soak, approval, prod] = ex.stages as [
     Stage,
     Stage,
@@ -261,10 +284,15 @@ function pipeline(ex: Execution, now: number): string {
     Stage,
     Stage,
   ];
+  // #405: a held release waits at the hold job: approve deploys it, reject blocks it.
   const approve =
     approval.look === 'waiting' && safeUrl(ex.prod?.html_url)
-      ? `<a class="approve" href="${esc(safeUrl(ex.prod?.html_url) as string)}" target="_blank" rel="noopener">Approve in GitHub</a>`
+      ? `<a class="approve" href="${esc(safeUrl(ex.prod?.html_url) as string)}" target="_blank" rel="noopener">Review in GitHub: approve or reject</a>`
       : '';
+  // Blocked: an open release-hold issue, for a change not past its approval (or not yet there).
+  const undecided = ['none', 'queued', 'running', 'waiting'].includes(approval.look);
+  const blocked = ex.prodSetUp && hold.length > 0 && undecided;
+  const first = hold[0];
   const reached = (s: Stage) => s.look !== 'none' && s.look !== 'skip';
   const testLook: Look = [dev.look, soak.look].includes('running')
     ? 'running'
@@ -289,7 +317,13 @@ function pipeline(ex: Execution, now: number): string {
       </ol>
     </li>
     ${arrow(reached(approval))}
-    ${stageCard(approval, ex, now, approve)}
+    ${stageCard(
+      approval,
+      ex,
+      now,
+      `${approve}${blocked ? blockedNote(repo, hold) : ''}`,
+      blocked && first ? `releases held by #${first.number}` : '',
+    )}
     ${arrow(reached(prod))}
     ${stageCard(prod, ex, now)}
   </ol>`;
@@ -537,7 +571,7 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   <section class="exec${stepsPending ? ' steps-pending' : ''}" aria-labelledby="exec-title" aria-busy="${stepsPending || (!ex && (phase === 'loading' || opts.lookup === 'finding'))}">
     ${
       ex && commit
-        ? `${commitHead(ex, commit, opts, following)}${stepsPending ? '<p class="steps-note" role="status">Loading steps…</p>' : ''}${pipeline(ex, opts.now)}`
+        ? `${commitHead(ex, commit, opts, following)}${stepsPending ? '<p class="steps-note" role="status">Loading steps…</p>' : ''}${pipeline(ex, opts.now, opts.repo, snap.hold ?? [])}`
         : opts.lookup === 'finding'
           ? skeletonPipeline(phase, linked)
           : phase === 'ready'

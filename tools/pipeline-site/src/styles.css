@@ -660,6 +660,38 @@ h2 {
   filter: brightness(1.08);
 }
 
+/* #405: the Approval card while releases are blocked. */
+.stage.blocked {
+  border-color: var(--danger);
+  background: var(--danger-soft);
+}
+.stage.blocked .stage-state {
+  color: var(--danger);
+  font-weight: 700;
+}
+.blocked-note {
+  margin: 8px 0 0;
+  font-size: 0.9em;
+}
+.blocked-note a {
+  color: inherit;
+}
+.unblock {
+  display: block;
+  margin-top: 6px;
+  text-align: center;
+  font-weight: 700;
+  text-decoration: none;
+  color: #fff;
+  background: var(--danger);
+  border-radius: 12px;
+  padding: 10px 12px;
+  box-shadow: var(--shadow-control);
+}
+.unblock:hover {
+  filter: brightness(1.08);
+}
+
 /* The Test group: a dashed frame around Dev and Soak. */
 .group {
   display: flex;

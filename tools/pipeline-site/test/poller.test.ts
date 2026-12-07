@@ -287,6 +287,20 @@ describe('Poller', () => {
     expect(blocked).toContain('#7 Hold: &#60;b&#62;incident&#60;/b&#62;');
     expect(blocked).toContain(`href="https://github.com/${REPO}/issues/7"`);
     expect(blocked).toContain('>Unblock (close #7)</a>');
+    // The pipeline's Approval card says Blocked too, with the issue and the way out, for a change
+    // not past its approval.
+    expect(blocked).toMatch(
+      /class="stage l-none blocked"[^>]*aria-label="Approval: Blocked, releases held by #7"/,
+    );
+    expect(blocked).toContain('<p class="stage-state">Blocked · releases held by #7</p>');
+    expect(blocked).toContain('class="unblock" href="https://github.com/' + REPO + '/issues/7"');
+    // Once closed it's gone.
+    expect(render(poller.snapshot(), { repo: REPO, selected: A, now: NOW })).toContain(
+      'class="unblock"',
+    );
+    state.holds = [];
+    for (let i = 0; i < 12 && poller.snapshot().hold?.length; i += 1) await poller.tick();
+    expect(page()).not.toContain('class="unblock"');
   });
 
   it("doesn't fetch a finished run's jobs again", async () => {
