@@ -1,0 +1,118 @@
+import { Template } from 'aws-cdk-lib/assertions';
+import { describe, expect, it } from 'vitest';
+import { buildApp } from '../lib/build-app.js';
+
+/**
+ * #369 (0034): the shared job catalog's two tables. They hold public postings only: no user ID,
+ * not on the account-deletion list, and no role that can touch them can touch user data.
+ */
+const app = buildApp({ stage: 'dev', env: {} });
+const t = Template.fromStack(app.node.findChild('jobdeputy-dev-iad') as never);
+
+type Resource = { Properties: Record<string, unknown> };
+const tables = t.findResources('AWS::DynamoDB::Table') as Record<string, Resource>;
+const keysOf = (r: Resource) =>
+  r.Properties.KeySchema as { AttributeName: string; KeyType: 'HASH' | 'RANGE' }[];
+const catalogIds = Object.keys(tables).filter((id) => id.startsWith('Catalog'));
+const userIds = Object.entries(tables)
+  .filter(([, r]) => keysOf(r).some((k) => k.KeyType === 'HASH' && k.AttributeName === 'userId'))
+  .map(([id]) => id);
+
+describe('the catalog tables (#369)', () => {
+  it('are the two tables 0034 describes, with their keys, streams and time to live', () => {
+    expect(catalogIds.sort()).toEqual([
+      expect.stringMatching(/^CatalogBoardsTable/),
+      expect.stringMatching(/^CatalogJobsTable/),
+    ]);
+    t.hasResourceProperties('AWS::DynamoDB::Table', {
+      TableName: 'jobdeputy-dev-iad-catalog-boards',
+      KeySchema: [{ AttributeName: 'boardKey', KeyType: 'HASH' }],
+      BillingMode: 'PAY_PER_REQUEST',
+      StreamSpecification: { StreamViewType: 'NEW_IMAGE' },
+      TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+    });
+    t.hasResourceProperties('AWS::DynamoDB::Table', {
+      TableName: 'jobdeputy-dev-iad-catalog-jobs',
+      KeySchema: [
+        { AttributeName: 'boardKey', KeyType: 'HASH' },
+        { AttributeName: 'jobId', KeyType: 'RANGE' },
+      ],
+      BillingMode: 'PAY_PER_REQUEST',
+      StreamSpecification: { StreamViewType: 'NEW_AND_OLD_IMAGES' },
+      TimeToLiveSpecification: { AttributeName: 'ttl', Enabled: true },
+    });
+  });
+
+  it('have no user ID, no index, no backups and no key of their own (AWS-owned encryption)', () => {
+    for (const id of catalogIds) {
+      const props = tables[id]?.Properties ?? {};
+      expect(keysOf(tables[id] as Resource).map((k) => k.AttributeName)).not.toContain('userId');
+      expect(props.GlobalSecondaryIndexes).toBeUndefined();
+      expect(props.LocalSecondaryIndexes).toBeUndefined();
+      expect(props.PointInTimeRecoverySpecification).toBeUndefined();
+      expect(props.SSESpecification).toBeUndefined();
+    }
+  });
+
+  it('are not on the account-deletion list', () => {
+    const lists = Object.values(t.findResources('AWS::Lambda::Function'))
+      .map((f) => f.Properties.Environment?.Variables?.USER_TABLES)
+      .filter((v) => v !== undefined)
+      .map((v) => JSON.stringify(v));
+    expect(lists.length).toBeGreaterThan(0);
+    for (const listed of lists) for (const id of catalogIds) expect(listed).not.toContain(id);
+  });
+
+  it('share no role with user data, and no role may touch them yet', () => {
+    // Every policy document in the stack: policies, managed policies, and roles' inline ones.
+    const documents = [
+      ...Object.entries(t.findResources('AWS::IAM::Policy')).map(([id, p]) => ({
+        id,
+        doc: p.Properties.PolicyDocument,
+      })),
+      ...Object.entries(t.findResources('AWS::IAM::ManagedPolicy')).map(([id, p]) => ({
+        id,
+        doc: p.Properties.PolicyDocument,
+      })),
+      ...Object.entries(t.findResources('AWS::IAM::Role')).flatMap(([id, r]) =>
+        ((r.Properties.Policies ?? []) as { PolicyDocument: unknown }[]).map((p, i) => ({
+          id: `${id}#${i}`,
+          doc: p.PolicyDocument,
+        })),
+      ),
+    ].map(({ id, doc }) => ({ id, text: JSON.stringify(doc) }));
+    expect(documents.length).toBeGreaterThan(10);
+    // A grant names a table by its logical ID, by its name, or by a table ARN with a wildcard.
+    const wildTable = /:table\/[^"]*\*/;
+    const reachesCatalog = (text: string) =>
+      catalogIds.some((id) => text.includes(id)) || /-catalog-(boards|jobs)/.test(text);
+    // Or DynamoDB actions on every resource (`"Resource": "*"`).
+    const dynamoOnAll = (doc: string) =>
+      (JSON.parse(doc).Statement as { Action: unknown; Resource: unknown }[]).some(
+        (st) =>
+          JSON.stringify(st.Action).includes('dynamodb:') &&
+          [st.Resource].flat().some((r) => r === '*'),
+      );
+    // Or every action, or a statement by exclusion (NotAction, NotResource).
+    const broad = (doc: string) =>
+      (JSON.parse(doc).Statement as Record<string, unknown>[]).some(
+        (st) =>
+          'NotAction' in st || 'NotResource' in st || [st.Action].flat().some((a) => a === '*'),
+      );
+    // A table ARN built with Fn::Join: its parts read as one string.
+    const joined = (text: string) => text.replaceAll('","', '');
+    const touching = documents.filter(
+      (d) =>
+        reachesCatalog(d.text) ||
+        wildTable.test(joined(d.text)) ||
+        dynamoOnAll(d.text) ||
+        broad(d.text),
+    );
+    for (const d of touching) {
+      for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
+    }
+    // Nothing reads or writes the catalog yet (#371, #372 add the first roles), and no role
+    // grants a table wildcard that would reach it.
+    expect(touching.map((d) => d.id)).toEqual([]);
+  });
+});

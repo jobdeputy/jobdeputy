@@ -1,0 +1,176 @@
+import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { cancelledAt } from './client.js';
+import { transactWrite } from './transact.js';
+
+/**
+ * #369 (0034, data-model section 19): the boards the shared catalog visits, in `catalog-boards`
+ * (key `boardKey`). Public data only: no user ID, and who brought a board is never stored. The
+ * visit-state writes (queue, take, continue, finish) come with the planner and the visit worker
+ * (#371, #372).
+ */
+
+export type BoardStatus = 'new' | 'ok' | 'failing' | 'blocked' | 'opted_out' | 'paused' | 'removed';
+export type BoardTier = 'hot' | 'daily' | 'quiet' | 'failing';
+export type VisitState = 'idle' | 'queued' | 'running';
+export type VisitReason = 'schedule' | 'user' | 'details' | 'reclassify' | 'close';
+
+export interface BoardVisit {
+  state: VisitState;
+  /** Raised by every write that sets `queued`; a message for another `seq` is out of date. */
+  seq: number;
+  visitId?: string;
+  reason?: VisitReason;
+  queuedAt?: string;
+  /** Where a long visit continues. */
+  cursor?: string;
+}
+
+export interface CatalogBoard {
+  boardKey: string;
+  /** The source adapter that reads it (`greenhouse`, `workday`). */
+  adapter: string;
+  /** That adapter's parameters (slug, host, tenant, site). */
+  ref: Record<string, unknown>;
+  /** The host its requests go to: the visit queue's message group. */
+  lane: string;
+  name?: string;
+  /** ISO 3166-1 alpha-2: picks the visit times. */
+  homeCountry?: string;
+  status: BoardStatus;
+  tier: BoardTier;
+  visit: BoardVisit;
+  nextVisitAt: string;
+  lastVisitAt?: string;
+  lastCompleteAt?: string;
+  lastChangeAt?: string;
+  failures: number;
+  lastError?: string;
+  counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
+  /** The validator from the last complete read (one of the two). */
+  etag?: string;
+  listHash?: string;
+  /** The mass-close guard held a close back; its job IDs are in `catalog/pending/`. */
+  pendingClose?: { visitId: string; at: string; count: number };
+  /** Job IDs whose description a person's search needs (a string set; read as sorted). */
+  detailsRequested?: string[];
+  detailsQueuedAt?: string;
+  revivedAt?: string;
+  employerKey?: string;
+  /** How we learned of it, never who. */
+  discoveredBy: 'seed' | 'list' | 'user';
+  discoveredAt: string;
+  schemaVersion: 1;
+}
+
+export type NewBoard = Pick<
+  CatalogBoard,
+  'boardKey' | 'adapter' | 'ref' | 'lane' | 'discoveredBy' | 'name' | 'homeCountry'
+>;
+
+/** The item that counts the boards, so the catalog never passes its largest number. */
+export const BOARD_COUNT_KEY = 'META#boards';
+
+/**
+ * A board's key, as `boardKey()` in `@jobdeputy/catalog` makes it: lowercase, so one employer
+ * never gets two boards, and never with `#`, which marks the table's other item kinds.
+ */
+const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}]{1,500}$/u;
+const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
+
+export class CatalogBoardRepository {
+  constructor(
+    private readonly client: DynamoDBDocumentClient,
+    private readonly table: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Adds a board if it is not there, and counts it, in one transaction. `exists` when the board
+   * is already there (nothing is reset or counted twice); `full` when the catalog already holds
+   * `maxBoards` (0 adds none, even to an empty catalog). A new board is due at once, so the next
+   * planner run visits it. Every add counts on the one `META#boards` item: adds at the same moment
+   * conflict, are retried, and past the retries throw ConcurrentUpdateError, so a script adding
+   * many boards adds them one at a time.
+   */
+  async addBoard(input: NewBoard, maxBoards: number): Promise<'added' | 'exists' | 'full'> {
+    if (!isBoardKey(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
+    if (!Number.isInteger(maxBoards) || maxBoards < 0)
+      throw new RangeError(`Bad cap: ${maxBoards}`);
+    const now = this.now().toISOString();
+    // Field by field, never a spread: nothing else a caller holds (a user ID) reaches this table.
+    const board: CatalogBoard = {
+      boardKey: input.boardKey,
+      adapter: input.adapter,
+      ref: input.ref,
+      lane: input.lane,
+      discoveredBy: input.discoveredBy,
+      ...(input.name !== undefined ? { name: input.name } : {}),
+      ...(input.homeCountry !== undefined ? { homeCountry: input.homeCountry } : {}),
+      status: 'new',
+      tier: 'daily',
+      visit: { state: 'idle', seq: 0 },
+      nextVisitAt: now,
+      failures: 0,
+      counts: { open: 0, detailsWanted: 0 },
+      discoveredAt: now,
+      schemaVersion: 1,
+    };
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Put: {
+              TableName: this.table,
+              Item: board,
+              ConditionExpression: 'attribute_not_exists(boardKey)',
+            },
+          },
+          {
+            Update: {
+              TableName: this.table,
+              Key: { boardKey: BOARD_COUNT_KEY },
+              UpdateExpression:
+                'SET #count = if_not_exists(#count, :zero) + :one, updatedAt = :now, schemaVersion = :one',
+              // Before the first board there is no count: the cap must still leave room.
+              ConditionExpression:
+                '(attribute_not_exists(#count) AND :max > :zero) OR #count < :max',
+              ExpressionAttributeNames: { '#count': 'count' },
+              ExpressionAttributeValues: { ':zero': 0, ':one': 1, ':max': maxBoards, ':now': now },
+            },
+          },
+        ],
+      });
+      return 'added';
+    } catch (error) {
+      if (cancelledAt(error, 0)) return 'exists';
+      if (cancelledAt(error, 1)) return 'full';
+      throw error;
+    }
+  }
+
+  /** A board, or none. Never one of the table's other item kinds. */
+  async getBoard(boardKey: string): Promise<CatalogBoard | undefined> {
+    if (!isBoardKey(boardKey)) return undefined;
+    const { Item } = await this.client.send(
+      new GetCommand({ TableName: this.table, Key: { boardKey }, ConsistentRead: true }),
+    );
+    if (!Item) return undefined;
+    const requested = Item.detailsRequested;
+    return {
+      ...Item,
+      ...(requested instanceof Set ? { detailsRequested: [...requested].map(String).sort() } : {}),
+    } as CatalogBoard;
+  }
+
+  /** How many boards the catalog holds. */
+  async boardCount(): Promise<number> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey: BOARD_COUNT_KEY },
+        ConsistentRead: true,
+      }),
+    );
+    return typeof Item?.count === 'number' ? Item.count : 0;
+  }
+}

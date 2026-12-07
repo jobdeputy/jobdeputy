@@ -1,0 +1,257 @@
+import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  BOARD_COUNT_KEY,
+  CatalogBoardRepository,
+  type CatalogJob,
+  CatalogJobRepository,
+} from '../src/index.js';
+
+const NOW = new Date('2026-12-06T09:00:00.000Z');
+
+// biome-ignore lint/suspicious/noExplicitAny: commands are inspected as plain objects.
+type Cmd = { input: any; constructor: { name: string } };
+function client(handler: (cmd: Cmd) => unknown = () => ({})) {
+  const send = vi.fn(async (cmd: Cmd) => handler(cmd));
+  return { send, client: { send } as unknown as DynamoDBDocumentClient };
+}
+
+function cancelled(codes: string[]): Error {
+  const e = new Error('cancelled') as Error & { CancellationReasons: { Code: string }[] };
+  e.name = 'TransactionCanceledException';
+  e.CancellationReasons = codes.map((Code) => ({ Code }));
+  return e;
+}
+
+const BOARD = {
+  boardKey: 'greenhouse:acme',
+  adapter: 'greenhouse',
+  ref: { family: 'greenhouse', slug: 'acme' },
+  lane: 'boards-api.greenhouse.io',
+  discoveredBy: 'seed' as const,
+};
+
+describe('CatalogBoardRepository (#369)', () => {
+  it('adds a new, idle board that is due at once, and counts it in the same transaction', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    await expect(repo.addBoard(BOARD, 500)).resolves.toBe('added');
+    expect(send).toHaveBeenCalledTimes(1);
+    const [put, count] = send.mock.calls[0]?.[0].input.TransactItems ?? [];
+    expect(put.Put).toMatchObject({
+      TableName: 'boards',
+      ConditionExpression: 'attribute_not_exists(boardKey)',
+      Item: {
+        ...BOARD,
+        status: 'new',
+        tier: 'daily',
+        visit: { state: 'idle', seq: 0 },
+        nextVisitAt: NOW.toISOString(),
+        discoveredAt: NOW.toISOString(),
+        failures: 0,
+        counts: { open: 0, detailsWanted: 0 },
+        schemaVersion: 1,
+      },
+    });
+    expect(count.Update).toMatchObject({
+      TableName: 'boards',
+      Key: { boardKey: BOARD_COUNT_KEY },
+      ConditionExpression: '(attribute_not_exists(#count) AND :max > :zero) OR #count < :max',
+      ExpressionAttributeValues: { ':max': 500 },
+    });
+  });
+
+  it('writes only the board fields, whatever else the object holds', async () => {
+    const { send, client: c } = client();
+    const held = { ...BOARD, userId: 'u-1', email: 'x' };
+    await new CatalogBoardRepository(c, 'boards', () => NOW).addBoard(held, 500);
+    const item = send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item;
+    expect(item.userId).toBeUndefined();
+    expect(item.email).toBeUndefined();
+  });
+
+  it('answers exists for a board already there, and full at the largest number of boards', async () => {
+    const exists = new CatalogBoardRepository(
+      client(() => {
+        throw cancelled(['ConditionalCheckFailed', 'None']);
+      }).client,
+      'boards',
+    );
+    await expect(exists.addBoard(BOARD, 500)).resolves.toBe('exists');
+    const full = new CatalogBoardRepository(
+      client(() => {
+        throw cancelled(['None', 'ConditionalCheckFailed']);
+      }).client,
+      'boards',
+    );
+    await expect(full.addBoard(BOARD, 500)).resolves.toBe('full');
+    const broken = new CatalogBoardRepository(
+      client(() => {
+        throw new Error('network');
+      }).client,
+      'boards',
+    );
+    await expect(broken.addBoard(BOARD, 500)).rejects.toThrow('network');
+  });
+
+  it('refuses a key that is not a board key, so no other item kind is written or read as one', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    for (const boardKey of [
+      BOARD_COUNT_KEY,
+      'ROBOTS#example.com',
+      'acme',
+      'Greenhouse:acme',
+      'greenhouse:Acme',
+      'workday:acme.wd1.myworkdayjobs.com/Ëxternal',
+      'greenhouse:ac\u0000me',
+      '',
+    ]) {
+      await expect(repo.addBoard({ ...BOARD, boardKey }, 500)).rejects.toThrow(RangeError);
+      await expect(repo.getBoard(boardKey)).resolves.toBeUndefined();
+    }
+    expect(send).not.toHaveBeenCalled();
+    // Workday's keys have slashes; Lever's EU boards a second colon.
+    for (const boardKey of ['workday:acme.wd1.myworkdayjobs.com/external', 'lever:eu:acme']) {
+      await expect(repo.addBoard({ ...BOARD, boardKey }, 500)).resolves.toBe('added');
+    }
+  });
+
+  it('refuses a cap that is no count', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    for (const cap of [-1, 1.5, Number.NaN]) {
+      await expect(repo.addBoard(BOARD, cap)).rejects.toThrow(RangeError);
+    }
+    expect(send).not.toHaveBeenCalled();
+  });
+
+  it('reads a board consistently, and the board count (0 before the first board)', async () => {
+    const { send, client: c } = client((cmd) =>
+      cmd.input.Key.boardKey === BOARD_COUNT_KEY ? {} : { Item: { boardKey: 'greenhouse:acme' } },
+    );
+    const repo = new CatalogBoardRepository(c, 'boards');
+    await expect(repo.getBoard('greenhouse:acme')).resolves.toEqual({
+      boardKey: 'greenhouse:acme',
+    });
+    expect(send.mock.calls[0]?.[0].input.ConsistentRead).toBe(true);
+    await expect(repo.boardCount()).resolves.toBe(0);
+    const withSet = new CatalogBoardRepository(
+      client(() => ({
+        Item: { boardKey: 'greenhouse:acme', detailsRequested: new Set(['b', 'a']) },
+      })).client,
+      'boards',
+    );
+    await expect(withSet.getBoard('greenhouse:acme')).resolves.toEqual({
+      boardKey: 'greenhouse:acme',
+      detailsRequested: ['a', 'b'],
+    });
+    expect(send.mock.calls[1]?.[0].input.ConsistentRead).toBe(true);
+    const counted = new CatalogBoardRepository(client(() => ({ Item: { count: 7 } })).client, 'b');
+    await expect(counted.boardCount()).resolves.toBe(7);
+  });
+});
+
+const JOB: CatalogJob = {
+  boardKey: 'greenhouse:acme',
+  jobId: 'ats:greenhouse:acme:123',
+  title: 'Software Engineer',
+  jobUrl: 'https://boards.greenhouse.io/acme/jobs/123',
+  externalId: '123',
+  contentHash: 'abc',
+  locations: [{ text: 'Austin, TX', country: 'US' }],
+  countries: ['US', 'CA'],
+  field: 'it',
+  occ: { onet: '15-1252.00', method: 'title', confidence: 0.9 },
+  classifierVersion: 1,
+  firstSeenAt: NOW.toISOString(),
+  changedAt: NOW.toISOString(),
+  rev: 1,
+  dupKey: 'acme|software engineer|austin',
+  detail: { state: 'wanted' },
+  source: { adapter: 'greenhouse' },
+  schemaVersion: 1,
+};
+
+describe('CatalogJobRepository (#369)', () => {
+  it('writes a job only when it is new or its rev is higher, with countries as a string set', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogJobRepository(c, 'jobs');
+    await expect(repo.saveJob({ ...JOB, remoteCountries: [] })).resolves.toBe('written');
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input.ConditionExpression).toBe('attribute_not_exists(jobId) OR #rev < :rev');
+    expect(input.ExpressionAttributeValues).toEqual({ ':rev': 1 });
+    expect(input.Item.countries).toEqual(new Set(['US', 'CA']));
+    // No empty set in DynamoDB: an empty list is no attribute.
+    expect('remoteCountries' in input.Item).toBe(false);
+  });
+
+  it('answers stale for a replayed or older write, and rethrows anything else', async () => {
+    const failed = new Error('conditional');
+    failed.name = 'ConditionalCheckFailedException';
+    const stale = new CatalogJobRepository(
+      client(() => {
+        throw failed;
+      }).client,
+      'jobs',
+    );
+    await expect(stale.saveJob(JOB)).resolves.toBe('stale');
+    const broken = new CatalogJobRepository(
+      client(() => {
+        throw new Error('throttled');
+      }).client,
+      'jobs',
+    );
+    await expect(broken.saveJob(JOB)).rejects.toThrow('throttled');
+  });
+
+  it('refuses a rev that is not a positive whole number, and a ttl on an open job', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogJobRepository(c, 'jobs');
+    for (const rev of [0, -1, 1.5, Number.NaN]) {
+      await expect(repo.saveJob({ ...JOB, rev })).rejects.toThrow(RangeError);
+    }
+    // A ttl exactly when the job is closed: an open job never expires.
+    await expect(repo.saveJob({ ...JOB, ttl: 1 })).rejects.toThrow(RangeError);
+    await expect(repo.saveJob({ ...JOB, closedAt: NOW.toISOString() })).rejects.toThrow(RangeError);
+    const closed = { ...JOB, closedAt: NOW.toISOString() };
+    const at = NOW.getTime() / 1000;
+    for (const ttl of [at, at + 31 * 86_400, (at + 86_400) * 1000, at + 0.5]) {
+      await expect(repo.saveJob({ ...closed, ttl })).rejects.toThrow(RangeError);
+    }
+    // A job of another board is never written into this board's partition.
+    await expect(repo.saveJob({ ...JOB, jobId: 'ats:greenhouse:other:1' })).rejects.toThrow(
+      RangeError,
+    );
+    expect(send).not.toHaveBeenCalled();
+    await expect(repo.saveJob({ ...closed, ttl: at + 14 * 86_400 })).resolves.toBe('written');
+  });
+
+  it('reads a job back with its sets as sorted arrays', async () => {
+    const { client: c } = client(() => ({
+      Item: { ...JOB, countries: new Set(['US', 'CA']), remoteCountries: new Set(['IN']) },
+    }));
+    const job = await new CatalogJobRepository(c, 'jobs').getJob(JOB.boardKey, JOB.jobId);
+    expect(job?.countries).toEqual(['CA', 'US']);
+    expect(job?.remoteCountries).toEqual(['IN']);
+    const none = new CatalogJobRepository(client(() => ({})).client, 'jobs');
+    await expect(none.getJob(JOB.boardKey, 'x')).resolves.toBeUndefined();
+  });
+
+  it("reads every open job of a board across DynamoDB's pages, consistently", async () => {
+    const { send, client: c } = client((cmd) =>
+      cmd.input.ExclusiveStartKey
+        ? { Items: [{ ...JOB, jobId: 'b' }] }
+        : { Items: [{ ...JOB, jobId: 'a' }], LastEvaluatedKey: { boardKey: 'x', jobId: 'a' } },
+    );
+    const jobs = await new CatalogJobRepository(c, 'jobs').openJobs('greenhouse:acme');
+    expect(jobs.map((j) => j.jobId)).toEqual(['a', 'b']);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({
+      KeyConditionExpression: 'boardKey = :board',
+      FilterExpression: 'attribute_not_exists(closedAt)',
+      ConsistentRead: true,
+    });
+    expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'x', jobId: 'a' });
+  });
+});

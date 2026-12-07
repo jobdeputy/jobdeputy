@@ -11,6 +11,8 @@ export * from './applied-versions.js';
 export * from './audit-repository.js';
 export * from './auto-apply-repository.js';
 export * from './base-version.js';
+export * from './catalog-board-repository.js';
+export * from './catalog-job-repository.js';
 export * from './client.js';
 export * from './company-applications-repository.js';
 export * from './company-limit-repository.js';

@@ -48,6 +48,13 @@ describe('documents (T05c)', () => {
             TagFilters: [{ Key: 'retention', Value: 'crawl-page' }],
             Status: 'Enabled',
           }),
+          // #369: a long catalog visit's place expires after 2 days; nothing else in catalog/.
+          Match.objectLike({
+            Id: 'ExpireCatalogVisits',
+            ExpirationInDays: 2,
+            Prefix: 'catalog/visits/',
+            Status: 'Enabled',
+          }),
         ],
       },
     });
