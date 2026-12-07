@@ -2573,7 +2573,7 @@ export const en = {
   },
   /** #304: the public pages' frame (privacy, help), the same signed in or not. */
   publicPages: {
-    open: 'Open JobDeputy',
+    open: 'Go to my dashboard',
   },
   /**
    * #304: the public help page (`/help`), what the store listings link to. Claude's steps and

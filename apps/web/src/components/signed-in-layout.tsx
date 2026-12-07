@@ -80,14 +80,17 @@ function SlimFooter() {
       >
         <a href={PRIVACY_PATH} target="_blank" rel="noreferrer" className={link}>
           {text.privacy}
+          <span className="sr-only"> {text.newTabHint}</span>
         </a>
         <span aria-hidden="true">·</span>
         <a href={TERMS_PATH} target="_blank" rel="noreferrer" className={link}>
           {text.terms}
+          <span className="sr-only"> {text.newTabHint}</span>
         </a>
         <span aria-hidden="true">·</span>
         <a href={HELP_PATH} target="_blank" rel="noreferrer" className={link}>
           {text.help}
+          <span className="sr-only"> {text.newTabHint}</span>
         </a>
         <span aria-hidden="true">·</span>
         <a href={`mailto:${copy.support.email}`} className={link}>

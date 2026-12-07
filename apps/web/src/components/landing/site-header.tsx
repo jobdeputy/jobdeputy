@@ -20,7 +20,7 @@ export function SiteHeader({
   auth,
   away = false,
 }: {
-  /** Log in and Get started free; without it (#408: signed in, on a public page), Open JobDeputy. */
+  /** Log in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
   auth?: AuthControl;
   /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
   away?: boolean;

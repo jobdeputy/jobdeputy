@@ -70,7 +70,7 @@ describe('the public pages (#304)', () => {
   it('opens the app from a public page without reloading', async () => {
     window.history.replaceState(null, '', '/privacy');
     await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
-    fireEvent.click(await screen.findByRole('link', { name: 'Open JobDeputy' }));
+    fireEvent.click(await screen.findByRole('link', { name: 'Go to my dashboard' }));
     expect(window.location.pathname).toBe('/');
     expect((await screen.findByRole('heading', { level: 1 })).textContent).not.toBe(
       'Privacy policy.',

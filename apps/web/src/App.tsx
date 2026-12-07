@@ -440,7 +440,7 @@ function useSignInButtons(failed?: AuthErrorKind) {
 function PublicPage({ path, signedOut }: { path: string; signedOut: boolean }) {
   const page = publicPageAt(path);
   // #408: the landing's header, its section links opening the home page there; signed out, Log
-  // in and Get started free; signed in (or not known yet), Open JobDeputy.
+  // in and Get started free; signed in (or not known yet), Go to my dashboard.
   const { auth, bar } = useSignInButtons();
   const header = <SiteHeader away {...(signedOut ? { auth } : {})} />;
   const [title, body] =
