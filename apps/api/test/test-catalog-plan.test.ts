@@ -28,12 +28,14 @@ function deps(stage = 'dev') {
         async (
           boardKey: string,
           over: Pick<CatalogBoard, 'status' | 'counts'>,
-          _options?: { piped?: boolean },
+          options?: { piped?: boolean },
         ) => {
           boards.set(boardKey, {
             boardKey,
             adapter: 'greenhouse',
             lane: 'x.example.test',
+            // As the real write.
+            discoveredBy: options?.piped ? 'seed' : 'test',
             visit: { state: 'idle', seq: 0 },
             nextVisitAt: new Date(0).toISOString(),
             ...over,

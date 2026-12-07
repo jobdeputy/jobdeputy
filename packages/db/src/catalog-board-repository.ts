@@ -7,7 +7,12 @@ import {
   ScanCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { type CATALOG_BOARD_STATUSES, isCatalogLane, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import {
+  type CATALOG_BOARD_STATUSES,
+  CATALOG_PIPED_DISCOVERED_BY,
+  isCatalogLane,
+  TEST_BOARD_PREFIX,
+} from '@jobdeputy/shared';
 import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
 
@@ -70,7 +75,7 @@ export interface CatalogBoard {
   revivedAt?: string;
   employerKey?: string;
   /** How we learned of it, never who; `test` only for the dev test route's boards. */
-  discoveredBy: 'seed' | 'list' | 'user' | 'test';
+  discoveredBy: (typeof CATALOG_PIPED_DISCOVERED_BY)[number] | 'test';
   discoveredAt: string;
   schemaVersion: 1;
 }
@@ -88,6 +93,7 @@ export type ScannedBoard = Pick<
   | 'detailsRequested'
   | 'detailsQueuedAt'
   | 'closeQueuedAt'
+  | 'discoveredBy'
 >;
 
 /** The table's other item kinds (data-model section 19). */
@@ -96,7 +102,7 @@ const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING)#/;
 /** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
 const PLANNER_PROJECTION = {
   ProjectionExpression:
-    'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
+    'boardKey, adapter, lane, discoveredBy, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
   ExpressionAttributeNames: { '#status': 'status' },
 };
 
@@ -191,6 +197,10 @@ export class CatalogBoardRepository {
     }
     // A host, and the visit queue's message group (`isCatalogLane`, shared with the planner).
     if (!isCatalogLane(input.lane)) throw new RangeError(`Not a lane: ${input.lane}`);
+    // Only what the visit Pipe passes: any other board would be queued and never visited.
+    if (!(CATALOG_PIPED_DISCOVERED_BY as readonly string[]).includes(input.discoveredBy)) {
+      throw new RangeError(`Not a way to discover a board: ${String(input.discoveredBy)}`);
+    }
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
     const now = this.now().toISOString();

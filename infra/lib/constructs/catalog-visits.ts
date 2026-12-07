@@ -1,4 +1,4 @@
-import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { CATALOG_PIPED_DISCOVERED_BY, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
@@ -135,7 +135,7 @@ export class CatalogVisits extends Construct {
                 dynamodb: {
                   NewImage: {
                     visit: { M: { state: { S: ['queued'] } } },
-                    discoveredBy: { S: ['seed', 'list', 'user'] },
+                    discoveredBy: { S: [...CATALOG_PIPED_DISCOVERED_BY] },
                   },
                 },
               }),

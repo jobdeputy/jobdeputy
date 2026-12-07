@@ -128,7 +128,8 @@ export function strictCostMode(
     try {
       const json: unknown = JSON.parse(raw ?? '');
       if (typeof json === 'object' && json !== null && !Array.isArray(json)) {
-        const mode = (json as { costMode?: unknown }).costMode ?? 'normal';
+        // Absent is `normal`, as in the limits' own schema; a null is a broken setting.
+        const mode = 'costMode' in json ? (json as { costMode: unknown }).costMode : 'normal';
         if ((COST_MODES as readonly unknown[]).includes(mode)) {
           return mode as CrawlLimitsConfig['costMode'];
         }

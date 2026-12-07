@@ -209,6 +209,14 @@ describe('telling the planner a read failed (#371 review)', () => {
     await cachedCatalogSwitches(async () => undefined, Date.now, quiet)();
     await strictCostMode(async () => '{"costMode":"paused"}', quiet)();
     expect(quiet).not.toHaveBeenCalled();
+    // A null cost mode is a broken setting, not an absent one.
+    const nulled = vi.fn();
+    await expect(strictCostMode(async () => '{"costMode": null}', nulled)()).resolves.toBe(
+      'paused',
+    );
+    expect(nulled).toHaveBeenCalledTimes(1);
+    await expect(strictCostMode(async () => '{}', nulled)()).resolves.toBe('normal');
+    expect(nulled).toHaveBeenCalledTimes(1);
     // A missing or broken setting is as bad as a failed read.
     const broken = vi.fn();
     await strictCostMode(async () => undefined, broken)();

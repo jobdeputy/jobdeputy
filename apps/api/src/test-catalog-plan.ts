@@ -120,6 +120,8 @@ export async function route(
         requestVisit: (key, request) => deps.boards.requestVisit(key, request),
         releaseVisit: (key, seen) => deps.boards.releaseVisit(key, seen),
         now: () => new Date(),
+        // Its boards are `discoveredBy: test`, which the scheduled planner never queues.
+        testBoards: true,
       });
       passes.push(result.queued);
     }
@@ -157,8 +159,10 @@ function messageTaker(queueUrl: string): NonNullable<TestCatalogPlanDeps['takeMe
           QueueUrl: queueUrl,
           MaxNumberOfMessages: 10,
           WaitTimeSeconds: 5,
-          // Anything not a test board's is received once a call at most (the wait is shorter),
-          // and is back on the queue soon after: a call never uses up a real visit's tries.
+          // Anything not a test board's is received once a call at most (the wait is shorter)
+          // and is back on the queue soon after. Each receive still counts towards the queue's
+          // three tries: this case is for stacks with no real visits, and goes when the visit
+          // worker (#372) reads these queues and proves the Pipe itself.
           VisibilityTimeout: 30,
           MessageSystemAttributeNames: ['MessageGroupId'],
         }),

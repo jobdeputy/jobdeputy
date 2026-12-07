@@ -1,5 +1,6 @@
 import {
   CATALOG_BOARD_STATUSES,
+  CATALOG_PIPED_DISCOVERED_BY,
   type CatalogSwitches,
   type CostMode,
   isCatalogLane,
@@ -26,6 +27,8 @@ export const CLOSE_EVERY_MS = DAY_MS;
 export interface PlannerBoard {
   adapter: string;
   lane: string;
+  /** How the board was discovered: the visit Pipe passes only some (`CATALOG_PIPED_DISCOVERED_BY`). */
+  discoveredBy: string;
   status: string;
   visit: {
     state: 'idle' | 'queued' | 'running';
@@ -48,6 +51,8 @@ export interface PlanContext {
   /** Adapters whose `ADAPTER#<id>` item says they switched themselves off. */
   tripped: ReadonlySet<string>;
   now: Date;
+  /** The dev test route's own pass: its boards (`discoveredBy: test`) are queued too. */
+  testBoards?: boolean;
 }
 
 /** Why a visit is queued. */
@@ -76,6 +81,7 @@ const VISIT_STATES = new Set(['idle', 'queued', 'running']);
 export const isLane: (lane: unknown) => boolean = isCatalogLane;
 
 const STATUSES: ReadonlySet<string> = new Set(CATALOG_BOARD_STATUSES);
+const PIPED: ReadonlySet<string> = new Set(CATALOG_PIPED_DISCOVERED_BY);
 
 const before = (iso: string | undefined, at: number) => {
   const t = iso === undefined ? Number.NaN : Date.parse(iso);
@@ -130,6 +136,15 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
     if (release) return release;
     throw new RangeError(`Not a lane: ${String(board.lane).slice(0, 140)}`);
   }
+  // Likewise a board the Pipe's filter would drop (no `discoveredBy`, or one it does not list):
+  // queued, it would wait for a message that is never sent.
+  const piped = PIPED.has(board.discoveredBy) || (ctx.testBoards && board.discoveredBy === 'test');
+  if (!piped) {
+    if (release) return release;
+    throw new RangeError(
+      `Not passed by the visit Pipe: ${String(board.discoveredBy).slice(0, 40)}`,
+    );
+  }
   // A lost visit that cannot be queued again now (the board may not be visited, is blocked, or
   // is not due) goes back to `idle`: a board is never held waiting for good.
   return queueable(board, ctx, now, lost) ?? release;
@@ -175,8 +190,11 @@ export const VISIT_TIME_ZONES: Readonly<Record<string, string>> = Object.freeze(
 const DEFAULT_ZONE = 'America/New_York';
 
 export function visitTimeZone(country: string | undefined): string {
-  return country !== undefined && Object.hasOwn(VISIT_TIME_ZONES, country)
-    ? (VISIT_TIME_ZONES[country] ?? DEFAULT_ZONE)
+  // As a seed list may write it: `gb`, or `UK` for `GB`.
+  const upper = typeof country === 'string' ? country.trim().toUpperCase() : undefined;
+  const code = upper === 'UK' ? 'GB' : upper;
+  return code !== undefined && Object.hasOwn(VISIT_TIME_ZONES, code)
+    ? (VISIT_TIME_ZONES[code] ?? DEFAULT_ZONE)
     : DEFAULT_ZONE;
 }
 
@@ -298,6 +316,8 @@ export interface PlanDeps<B extends PlannerBoard & { boardKey: string }> {
   /** Sets a lost visit back to `idle`; undefined when the board changed since the scan. */
   releaseVisit: (boardKey: string, seen: B['visit']) => Promise<unknown>;
   now: () => Date;
+  /** Only the dev test route: its own boards (`discoveredBy: test`) are queued too. */
+  testBoards?: boolean;
 }
 
 export interface PlanResult {
@@ -344,7 +364,13 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
     deps.costMode(),
     deps.scan(),
   ]);
-  const ctx: PlanContext = { switches, costMode, tripped, now: deps.now() };
+  const ctx: PlanContext = {
+    switches,
+    costMode,
+    tripped,
+    now: deps.now(),
+    ...(deps.testBoards ? { testBoards: true } : {}),
+  };
   const result: PlanResult = {
     boards: boards.length,
     queued: { schedule: 0, details: 0, close: 0 },

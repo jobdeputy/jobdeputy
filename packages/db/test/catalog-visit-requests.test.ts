@@ -48,7 +48,7 @@ describe('the planner pass over catalog-boards (#371)', () => {
     expect(send).toHaveBeenCalledTimes(2);
     const projection = {
       ProjectionExpression:
-        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
+        'boardKey, adapter, lane, discoveredBy, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
       ExpressionAttributeNames: { '#status': 'status' },
     };
     expect(send.mock.calls[0]?.[0].input).toEqual({ TableName: 'boards', ...projection });
@@ -241,7 +241,7 @@ describe('one board as the planner sees it (#371 review)', () => {
       Key: { boardKey: 'greenhouse:jd-test-1' },
       ConsistentRead: true,
       ProjectionExpression:
-        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
+        'boardKey, adapter, lane, discoveredBy, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, closeQueuedAt, tripped',
     });
     expect(board).toEqual({
       boardKey: 'greenhouse:jd-test-1',
@@ -337,5 +337,24 @@ describe('a test board for the Pipe check (#371 review)', () => {
       ref: { ats: 'greenhouse', slug: 'jd-test-abc' },
       ttl: expect.any(Number),
     });
+  });
+});
+
+describe('how a board was discovered (#371 review)', () => {
+  it('refuses a new board the visit Pipe would never pass', async () => {
+    const { send, client: c } = client();
+    await expect(
+      new CatalogBoardRepository(c, 'boards').addBoard(
+        {
+          boardKey: 'greenhouse:acme',
+          adapter: 'greenhouse',
+          ref: {},
+          lane: 'boards-api.greenhouse.io',
+          discoveredBy: 'import' as 'seed',
+        },
+        10,
+      ),
+    ).rejects.toThrow(RangeError);
+    expect(send).not.toHaveBeenCalled();
   });
 });

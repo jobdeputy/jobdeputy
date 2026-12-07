@@ -28,6 +28,7 @@ const ctx = (over: Partial<PlanContext> = {}): PlanContext => ({
 const board = (over: Partial<PlannerBoard> = {}): PlannerBoard => ({
   adapter: 'greenhouse',
   lane: 'boards-api.greenhouse.io',
+  discoveredBy: 'seed',
   status: 'ok',
   visit: { state: 'idle', seq: 3 },
   nextVisitAt: '2026-12-08T20:00:00.000Z',
@@ -524,5 +525,40 @@ describe('review round 12 (#371)', () => {
     expect(closing(ago(CLOSE_EVERY_MS + 1))).toEqual({ reason: 'close', lost: false });
     // A time that cannot be read never holds the closing visit back.
     expect(closing('soon')).toEqual({ reason: 'close', lost: false });
+  });
+});
+
+describe('review round 13 (#371)', () => {
+  it('reports a board the visit Pipe would drop, and still releases its lost visit', () => {
+    for (const discoveredBy of ['test', 'Seed', '', undefined]) {
+      const dropped = board({ discoveredBy: discoveredBy as string });
+      expect(() => plannedVisit(dropped, ctx()), String(discoveredBy)).toThrow(RangeError);
+    }
+    for (const discoveredBy of ['seed', 'list', 'user']) {
+      expect(plannedVisit(board({ discoveredBy }), ctx())).toEqual({
+        reason: 'schedule',
+        lost: false,
+      });
+    }
+    const lost = { state: 'queued' as const, seq: 1, queuedAt: ago(LOST_VISIT_MS + 1) };
+    expect(plannedVisit(board({ discoveredBy: 'test', visit: lost }), ctx())).toEqual({
+      reason: 'release',
+      lost: true,
+    });
+    // Only the dev test route's own pass queues its boards.
+    expect(plannedVisit(board({ discoveredBy: 'test' }), ctx({ testBoards: true }))).toEqual({
+      reason: 'schedule',
+      lost: false,
+    });
+    expect(() => plannedVisit(board({ discoveredBy: '' }), ctx({ testBoards: true }))).toThrow(
+      RangeError,
+    );
+  });
+
+  it('reads a country code as a seed list may write it', () => {
+    expect(visitTimeZone('gb')).toBe('Europe/London');
+    expect(visitTimeZone('UK')).toBe('Europe/London');
+    expect(visitTimeZone(' in ')).toBe('Asia/Kolkata');
+    expect(visitTimeZone('toString')).toBe('America/New_York');
   });
 });

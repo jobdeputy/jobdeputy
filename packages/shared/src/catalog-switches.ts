@@ -69,3 +69,10 @@ export const CATALOG_BOARD_STATUSES = [
   'paused',
   'removed',
 ] as const;
+
+/**
+ * #371: how a real board was discovered. The visit Pipe passes only these (its filter lists
+ * them, so the dev test route's `test` boards never reach the visit queue), and the planner
+ * queues only these: a board the Pipe would drop is reported, never left waiting.
+ */
+export const CATALOG_PIPED_DISCOVERED_BY = ['seed', 'list', 'user'] as const;
