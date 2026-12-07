@@ -1,10 +1,11 @@
 # 0018: A shared job catalog, scheduled visits, and matching
 
-- **Status:** Accepted (design; it is built in its own milestone)
+- **Status:** Accepted (design; amended by [0034](0034-shared-catalog-tables-sources-and-fields.md), which makes it buildable: Rounds 7 to 12)
 - **Date:** 2026-11-26
 - **Task:** long-run job discovery discussion (milestone issue to follow)
 - **Amends:** [0006](0006-data-model.md) (new tables `companies` and `catalog-jobs`; the `jobs` table keeps the user's own state), [0009](0009-llm-architecture-and-own-keys.md) (AI choices by tier), [0016](0016-applications-are-job-stages.md) (Matches' 30-day window counts from when a job was first seen)
 - **Builds on:** [0017](0017-one-prod-region-for-all-countries.md) (one prod Region, so one catalog)
+- **Amended by:** [0034](0034-shared-catalog-tables-sources-and-fields.md) (2026-12-06): the `companies` table below is `catalog-boards` and the key attribute `companyKey` is `boardKey`; snapshots are per country, field and job family, not one per country; more platforms than the five, each behind a source adapter; a staged size of 500, 5,000, then 22,500 boards; every job is classified by field, family and level in code; a board is visited as often as it changes (tiers), at the times below read in its home country's local time. 0034 also adds to the close rules (a mass-close guard, and separate `blocked` and `opted_out` states), lets a board that a person pastes join only after that person's crawl has read it, stores `expiresAt` as `ttl`, and collapses snapshot duplicates only across boards until the employer table exists. Where the two differ, 0034 holds. Writing only what changed, closing only after a complete visit, job age, matching, and free and premium stand as written here.
 
 ## Context
 

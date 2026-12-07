@@ -1,6 +1,6 @@
 # 0003: Serverless AWS stack, async backbone, and CI/CD
 
-- **Status:** Accepted
+- **Status:** Accepted; amended by [0034](0034-shared-catalog-tables-sources-and-fields.md) (one exception to stream → Pipe → queue: the shared catalog's publisher reads its table's stream directly)
 - **Date:** 2026-09-27
 - **Task:** t02
 
