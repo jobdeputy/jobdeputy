@@ -98,7 +98,7 @@ export function AuthDrawer({
           aria-hidden="true"
           className="mt-auto flex items-end justify-center gap-3 pt-8 [@media(max-height:700px)]:hidden"
         >
-          <p className="relative mb-24 max-w-[11rem] rounded-3xl border border-line-soft bg-white px-3.5 py-2.5 text-center font-display text-[0.9375rem] leading-snug text-ink shadow-panel">
+          <p className="relative mb-24 max-w-[11rem] rounded-3xl border border-line-soft bg-white px-3.5 py-2.5 text-center font-display text-[0.9375rem] leading-snug text-balance text-ink shadow-panel">
             {mode === 'sign-up' ? copy.auth.deputy.signUp : copy.auth.deputy.signIn}
             <span className="absolute top-1/2 -right-2 size-4 -translate-y-1/2 rotate-45 border-t border-r border-line-soft bg-white" />
           </p>

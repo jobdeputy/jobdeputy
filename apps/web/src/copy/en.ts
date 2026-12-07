@@ -790,7 +790,8 @@ export const en = {
   auth: {
     /** #408: the panda at the foot of the sign-in drawer. */
     deputy: {
-      signIn: 'Welcome back! I kept looking while you were away.',
+      // A no-break space keeps "I" with the next word, never alone at a line's end.
+      signIn: 'Welcome back! I kept looking while you were away.',
       signUp: 'Hi! I’m your deputy. Let’s find your next job.',
     },
     close: 'Close',
