@@ -2545,9 +2545,9 @@ export const en = {
       title: 'Product',
       label: 'Product',
       links: [
+        { id: 'integrations', name: 'Integrations' },
         { id: 'features', name: 'Features' },
         { id: 'how-it-works', name: 'How it works' },
-        { id: 'integrations', name: 'Integrations' },
         { id: 'faq', name: 'FAQ' },
       ],
     },

@@ -22,14 +22,13 @@ export function SiteHeader({
 }: {
   /** Log in and Get started free; without it (#408: signed in, on a public page), Open JobDeputy. */
   auth?: AuthControl;
-  /** #408: on another page (privacy, terms, help): the links open the home page there. */
+  /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
   away?: boolean;
 }) {
   const header = useRef<HTMLElement>(null);
   useHeaderOffset(header);
   const scrolled = useScrolled();
-  const seen = useSectionInView();
-  const inView = away ? undefined : seen;
+  const inView = useSectionInView();
   return (
     <header
       ref={header}
@@ -46,26 +45,31 @@ export function SiteHeader({
       >
         <BrandMark />
       </a>
-      {/* From laptops up: links to the page's sections (phones keep the bar to the brand and
+      {/* #408: not on the public pages, which keep to the brand and signing in. */}
+      {!away && (
+        <>
+          {/* From laptops up: links to the page's sections (phones keep the bar to the brand and
           sign-in). Plain anchors: the address stays `/`, so the app's router is not involved. */}
-      <nav
-        aria-label={copy.landing.nav.label}
-        className="mx-auto hidden items-center gap-1 lg:flex"
-      >
-        {SECTIONS.map((id) => (
-          <a
-            key={id}
-            href={away ? `/#${id}` : `#${id}`}
-            aria-current={inView === id ? 'location' : undefined}
-            className={cn(
-              'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
-              inView === id ? 'text-green-ink' : 'text-ink-soft hover:text-ink',
-            )}
+          <nav
+            aria-label={copy.landing.nav.label}
+            className="mx-auto hidden items-center gap-1 lg:flex"
           >
-            {copy.landing.nav[id]}
-          </a>
-        ))}
-      </nav>
+            {SECTIONS.map((id) => (
+              <a
+                key={id}
+                href={`#${id}`}
+                aria-current={inView === id ? 'location' : undefined}
+                className={cn(
+                  'inline-flex min-h-11 items-center rounded-[15px] px-4 text-[0.9375rem] font-bold transition-colors duration-180 hover:bg-surface focus-visible:outline-2 focus-visible:outline-offset-3 focus-visible:outline-ring focus-visible:outline-solid',
+                  inView === id ? 'text-green-ink' : 'text-ink-soft hover:text-ink',
+                )}
+              >
+                {copy.landing.nav[id]}
+              </a>
+            ))}
+          </nav>
+        </>
+      )}
       <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-2 md:gap-3.5">
         {auth ? (
           <>
