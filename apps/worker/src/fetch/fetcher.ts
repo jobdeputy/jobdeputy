@@ -201,6 +201,12 @@ export interface FetcherOptions {
   dispatcher?: Dispatcher;
   limits?: FetchLimits;
   now?: () => number;
+  /**
+   * #370: hosts never to call, checked on every hop, redirects and robots.txt included. The
+   * catalog's visits pass `isNeverRead`, so a board that redirects to a host we never read
+   * stops there; the per-person crawl passes nothing.
+   */
+  refuseHost?: (host: string) => boolean;
 }
 
 let sharedDispatcher: Dispatcher | undefined;
@@ -254,6 +260,9 @@ export function createFetcher(options: FetcherOptions = {}) {
     let request = init;
     const redirects: string[] = [];
     for (;;) {
+      if (options.refuseHost?.(url.hostname)) {
+        throw new FetchError('unsafe_redirect', false, `Refused host ${url.hostname}`);
+      }
       await beforeEach(url);
       const response = await send(url, request, deadline);
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };

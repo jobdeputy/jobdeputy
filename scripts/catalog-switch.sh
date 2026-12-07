@@ -45,7 +45,10 @@ echo "$current" | jq -e 'type == "object"' >/dev/null || {
 echo "Before: $(echo "$current" | jq -c "$path // false")"
 next=$(echo "$current" | jq -c "$path = $value")
 # A setting the readers would refuse switches the whole catalog off: say so before writing.
-echo "$next" | jq -e '(keys - ["enabled", "adapters", "maxBoards", "launched"]) == []' >/dev/null ||
+echo "$next" | jq -e '
+  ((keys - ["enabled", "adapters", "maxBoards", "launched"]) == [])
+  and ([(.adapters // {})[] | (keys - ["enabled", "minGapMs"]) == []] | all)
+  and (((.launched // {}) | keys) - ["fields", "countries"] == [])' >/dev/null ||
   echo "Warning: the setting has an unknown field, so the catalog reads as off (docs/runbooks/catalog.md)" >&2
 run_aws ssm put-parameter --name "$name" --value "$next" --overwrite >/dev/null
 after=$(run_aws ssm get-parameter --name "$name" --query Parameter.Value --output text)

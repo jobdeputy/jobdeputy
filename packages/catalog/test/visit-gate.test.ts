@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { CATALOG_OFF, type CatalogSwitches, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { ForeignHostError, hostChecked } from '../src/adapter.js';
+import { ForeignHostError, hostChecked, NeverReadError } from '../src/adapter.js';
 import { isNeverRead, NEVER_READ } from '../src/never-read.js';
 import { ADAPTERS, adapterById } from '../src/registry.js';
 import { MAX_ROBOTS_BYTES } from '../src/robots.js';
@@ -112,6 +112,8 @@ describe('the never-read list (#370)', () => {
   it('is refused before any request, even when an adapter declares the host', async () => {
     const fetch = vi.fn();
     const checked = hostChecked({ id: 'bad', hosts: [/^www\.linkedin\.com$/] }, fetch);
+    await expect(checked('https://www.linkedin.com/jobs')).rejects.toThrow(NeverReadError);
+    // A policy, not a bug: still a ForeignHostError for callers that only know that one.
     await expect(checked('https://www.linkedin.com/jobs')).rejects.toThrow(ForeignHostError);
     expect(fetch).not.toHaveBeenCalled();
   });

@@ -1,7 +1,8 @@
 /**
  * #370 (0034, docs/flows/catalog.md "We never read"): hosts whose terms or robots.txt forbid
  * reading them, or that put a challenge in front of a bot. Refused before any request, whatever
- * an adapter or a board row says. A host matches its domain and every subdomain.
+ * an adapter or a board row says: in every adapter's host check (`NeverReadError`), and on every
+ * redirect by the visit's fetcher (`refuseHost`). A host matches its domain and subdomains.
  */
 export const NEVER_READ: readonly { domains: readonly string[]; why: string }[] = [
   { domains: ['linkedin.com'], why: 'terms' },

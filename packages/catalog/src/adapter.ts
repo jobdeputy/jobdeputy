@@ -105,6 +105,14 @@ export class ForeignHostError extends Error {
 }
 
 /**
+ * #370: the host is on the never-read list: a policy, not a bug. A visit skips the board, as
+ * `visitBlockedBy`'s `never_read` does; it never counts against the adapter.
+ */
+export class NeverReadError extends ForeignHostError {
+  override name = 'NeverReadError';
+}
+
+/**
  * `ctx.fetch`, refusing any host the adapter does not declare before a request is made, so a bad
  * board row cannot point a request elsewhere. Where a declared host redirects is the safe
  * fetcher's to check (public addresses only, robots.txt), as for every crawl.
@@ -126,7 +134,10 @@ export function hostChecked(adapter: Pick<SourceAdapter, 'id' | 'hosts'>, fetch:
       !adapter.hosts.some((pattern) => pattern.test(host)) ||
       isNeverRead(host)
     ) {
-      return Promise.reject(new ForeignHostError(`${adapter.id} may not call ${host}`));
+      const error = isNeverRead(host)
+        ? new NeverReadError(`${host} is never read`)
+        : new ForeignHostError(`${adapter.id} may not call ${host}`);
+      return Promise.reject(error);
     }
     return fetch(url, options);
   };

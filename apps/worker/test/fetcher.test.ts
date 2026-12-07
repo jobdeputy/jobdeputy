@@ -212,6 +212,25 @@ describe('createFetcher: robots.txt', () => {
 });
 
 describe('createFetcher: redirects', () => {
+  it('#370: refuses a host it is told to, on a redirect, before any request to it', async () => {
+    newAgent();
+    agent.disableNetConnect();
+    const site = agent.get(SITE);
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/jobs' }).reply(301, '', {
+      headers: { location: 'https://de.indeed.com/jobs' },
+    });
+    // No interceptor for the refused host: a request to it would fail the test differently.
+    const fetcher = createFetcher({
+      dispatcher: agent,
+      now: () => NOW,
+      refuseHost: (host) => host.endsWith('indeed.com'),
+    });
+    const error = await failureOf(fetcher.fetch(`${SITE}/jobs`));
+    expect(error.code).toBe('unsafe_redirect');
+    expect(error.message).toContain('de.indeed.com');
+  });
+
   it('follows relative and absolute redirects and reports them', async () => {
     const { fetcher, site } = setup();
     site.intercept({ path: '/jobs' }).reply(301, '', { headers: { location: '/careers' } });

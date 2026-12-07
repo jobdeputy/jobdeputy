@@ -123,14 +123,15 @@ describe('the catalog tables (#369)', () => {
     const params = Object.entries(t.findResources('AWS::SSM::Parameter')).filter(([k]) =>
       k.startsWith('CatalogSwitches'),
     );
-    // The stack-wide tags aside (every resource has them).
-    const { Tags: _tags, ...props } = params[0]?.[1].Properties ?? {};
+    // The stack-wide tags too: a new tag is a change, so it would rewrite the value as well.
+    const props = params[0]?.[1].Properties ?? {};
     expect(params).toHaveLength(1);
     expect([props]).toEqual([
       {
         Name: '/jobdeputy/jobdeputy-dev-iad/catalog-switches',
         Type: 'String',
         Value: '{"enabled":false}',
+        Tags: { cell: 'iad', project: 'jobdeputy', stage: 'dev' },
       },
     ]);
     expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).enabled).toBe(false);
