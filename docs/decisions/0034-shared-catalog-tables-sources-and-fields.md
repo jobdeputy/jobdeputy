@@ -33,7 +33,7 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 | `catalog-jobs` | `boardKey`, `jobId` | One item per posting: a summary of about 1 KB. It keeps the name 0018 gave it; its partition key is renamed from `companyKey` to `boardKey`. |
 
 - `boardKey` is what `boardKey()` builds (`greenhouse:acme`, `lever:eu:acme`, `workday:acme.wd5.myworkdayjobs.com/external`). It is the same value a per-person job carries as `companyKey`. A new adapter adds its own prefix.
-- **One fix before the key is permanent.** Today's Workday key is `workday:<host>/<site>`. On Workday's shared host (`wdN.myworkdaysite.com/recruiting/<tenant>/<site>`) the employer is named only in the path, so two employers could share one key. The catalog's key there is `workday:<host>/<tenant>/<site>`; where the host itself names the employer it is the same as today's. The per-person crawl keeps today's `companyKey` everywhere, because a job's ID, the apply cooldown and the per-company limit are built from it, and changing it would turn a job a person already applied to into a new one. So on a shared-host board the two keys differ, and a person's job and the catalog's job have different IDs there; `catalogRef` links them, and the move onto the catalog in build step 3 settles it.
+- **One fix before the key is permanent.** Today's Workday key is `workday:<host>/<site>`. On Workday's shared host (`wdN.myworkdaysite.com/recruiting/<tenant>/<site>`) the employer is named only in the path, so two employers could share one key. The catalog's key there is `workday:<host>/<tenant>/<site>`; where the host itself names the employer it is the same as today's. The per-person crawl keeps today's `companyKey` everywhere, because a job's ID, the apply cooldown and the per-company limit are built from it, and changing it would turn a job a person already applied to into a new one. So on a shared-host board the two keys differ, and a person's job and the catalog's job have different IDs there; `catalogRef` links them, and the move onto the catalog in build step 3 settles it. The per-person key's own flaw on that host (two employers, one key) is tracked in [#400](https://github.com/jobdeputy/jobdeputy/issues/400).
 - `jobId` keeps today's rule: the hash of `ats:<boardKey>:<posting ID>` first ([data-model.md](../data-model.md) section 8). So a job has the same ID in a person's `jobs` and in the catalog, except on Workday's shared host (above).
 - **A board is not a company.** One employer can have several boards, a staffing agency's board lists many employers, and an official feed is not a company at all. The name `companies` stays free for the employer table (data-model section 9).
 - **No user ID in either table.** They are not on the account-deletion list, and an infra test checks that no catalog table has a `userId` key.
@@ -42,7 +42,7 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 
 ### 2. What we read, and three ways to extend
 
-**Sources.** We read employers' own boards, and official APIs whose terms allow storing jobs. We never read a job board whose terms or robots.txt forbid it, such as LinkedIn or Indeed. The crawler's rules in [0007](0007-crawler.md) apply unchanged: robots.txt, the honest `JobDeputyBot` user agent, no logins, no proxies, no challenge solving. A site that blocks us is marked `blocked`.
+**Sources.** We read employers' own boards, and official APIs whose terms allow storing jobs. We never read a job board whose terms or robots.txt forbid it, such as LinkedIn or Indeed. The crawler's rules in [0007](0007-crawler.md) apply unchanged: robots.txt, the honest `JobDeputyBot` user agent, no logins, no proxies, no challenge solving. A site that blocks us is marked `blocked`. The user agent links to a public page that says what the crawler reads and how an employer asks us to stop ([#384](https://github.com/jobdeputy/jobdeputy/issues/384)).
 
 **Extending** never changes a table:
 
@@ -102,7 +102,7 @@ The catalog holds UK and Indian jobs from the first day. Letting people in the U
 - **Tiers.** 0018 visits every board at every wave. With thousands of boards, how often a board is visited follows how often it changes: every wave if it changed in the last 7 days, once a day if in the last 30, weekly after that. 0018's rules for failing and empty boards stand.
 - **Local time.** 0018's visit times are US Eastern. They are now read in the one time zone its country pack names for the board's home country (US Eastern for the US), and stay US Eastern for a board whose country is not known.
 - **A mass-close guard.** If a complete visit would close more than 30% of a board's open jobs (and at least 5), or every open job it has, nothing closes until the next full read, at the next wave, also misses the same jobs.
-- **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, its jobs close after 30 days, and it is tried monthly from then on. A board whose employer asked us to stop is `opted_out`: one last visit closes its jobs without a request to the site, and it is never visited again.
+- **Blocked is not opted out.** A board whose site refuses us is `blocked`: it is tried weekly, its jobs close after 30 days, and it is tried monthly from then on. A board whose employer asked us to stop is `opted_out`: one last visit closes its jobs without a request to the site, and it is never visited again. A pasted link starts a visit only for a `new` or `ok` board, so it cannot make us try a failing or blocked site more often.
 
 ### 9. Jobs people bring themselves
 
@@ -111,13 +111,13 @@ A person may bring a job they found anywhere, by pasting its link or its text, o
 - **A link is checked against the catalog first.** If the catalog has the job or the board, nothing is crawled again. A new board on a supported platform joins the catalog only after a person's own crawl has read it successfully, within that person's crawl limits.
 - **A job on a site we do not read** is never fetched by us. The person pastes its text. It is stored in their own `jobs` data (`origin`), is never copied into the catalog, and is deleted with their account.
 - When a brought job matches a catalog job, the person's item points at it (`catalogRef`).
-- When it matches nothing, we count the site it came from in `MISSING#<host>`, and only for a site we know; any other host is counted as "other", so a person's own domain never reaches a shared table. The count shows which platform to add next.
+- When it matches nothing, we count the site it came from in `MISSING#<host>`, and only for a site on a list we keep in code (the hosts we read, the never-read list, and known hiring platforms we have no adapter for yet); any other host is counted as "other", so a person's own domain never reaches a shared table. The count shows which platform to add next.
 - We build nothing that collects jobs from other sites in bulk or in the background.
 
 ### 10. Not now
 
 - **Shared reports from assistants** about a job (closed, duplicate, scam). Our own visits already notice closed jobs, and shared reports need abuse rules first.
-- **The employer table** (data-model section 9). Duplicates inside a snapshot collapse by employer name, title and city until it exists.
+- **The employer table** (data-model section 9). Until it exists, a snapshot collapses two jobs only when they are on different boards with the same employer name, title, city and description; two jobs on one board are never collapsed.
 - **Embeddings for titles the tables miss.** That is an AI call, and would be its own decision.
 
 ## Why

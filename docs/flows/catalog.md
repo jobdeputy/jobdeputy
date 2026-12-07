@@ -125,11 +125,11 @@ Each platform's terms and robots.txt are reviewed before its adapter is switched
 
 **Requesting a visit.** A visit is requested by writing `visit.state = queued` on the board's item. The table's stream and a Pipe hand it to the queue, as every async request in this repo does. The planner and a person's pasted link use the same path. Three writes may set `queued`, each with its own condition:
 
-- **The planner or the API starts a visit** (a new `visitId`): the board must be `idle`, so a board still waiting in a long lane is not queued a second time, and its `status` must be one we visit (`new`, `ok`, `failing` or `blocked`).
+- **The planner or the API starts a visit** (a new `visitId`): the board must be `idle`, so a board still waiting in a long lane is not queued a second time. The planner queues a board whose `status` is `new`, `ok`, `failing` or `blocked`. The API queues only a `new` or `ok` board, so a pasted link never makes us try a failing or blocked site more often than its schedule; a visit asked for this way counts against that person's daily crawl limit.
 - **The worker continues its own long visit** (the same `visitId`): the board must be `running` with that `visitId`.
 - **The planner takes back a lost visit** (a new `visitId`): the visit has been `queued` or `running` for over 48 hours.
 
-Each of these raises the visit's `seq`, and the worker drops a message whose `visitId` and `seq` are not the board's current ones.
+Each of these raises the visit's `seq`. The worker takes a visit with a conditional write from `queued` to `running` for that `visitId` and `seq`. So a message that is out of date, or a second copy of one (the Pipe sends an item again when something else on it is written while it waits), finds nothing to take and is dropped.
 
 **Planner.** It runs every hour, scans `catalog-boards`, and queues the idle boards whose `nextVisitAt` has passed. It skips a board whose adapter is switched off. It queues nothing when the catalog is switched off or the cost mode is `paused`. A waiting board is left alone however long its lane is; only a visit that has been `queued` or `running` for over 48 hours counts as lost and may be queued again (a failed message normally goes to the dead-letter queue, which alarms).
 
@@ -146,7 +146,7 @@ Each of these raises the visit's `seq`, and the worker drops a message whose `vi
 
 **What a visit does:**
 
-1. Checks the catalog's switch, the cost mode, the adapter's switch, the board's `status`, and the host's robots.txt. The robots.txt rules are the fetcher's, unchanged: a robots.txt that answers 429 or 5xx, or cannot be reached, means "not allowed" for this visit, and a 404 means there are no rules. The verdict is cached 24 hours. A visit that finds the catalog or its adapter off, the cost mode `paused`, or a board we no longer visit, ends without a request: the board goes back to `idle`, and its next visit moves to the next wave.
+1. Checks the catalog's switch, the cost mode, the adapter's switch, the board's `status`, and the host's robots.txt. The robots.txt rules are the fetcher's, unchanged: a clear answer is cached 24 hours (the rules, or "no rules" for a 4xx other than 429). A robots.txt that answers 429 or 5xx, or cannot be reached, means "not now": it is not cached, the lane waits as after any 429, and the board's visit does not count as failed. A visit that finds the catalog or its adapter off, the cost mode `paused`, or a `paused` or `removed` board, ends without a request: the board goes back to `idle`, and its next visit moves to the next wave. A visit that finds the board `opted_out` makes no request and closes the board's open jobs (see Who may do what).
 2. Asks the board for its list, sending the saved validator. "Unchanged" skips to step 6; with no description waiting, the visit is then one request and one write.
 3. Normalizes and classifies each job, then compares with the board's open jobs in `catalog-jobs`.
 4. Writes only the differences: a new job, a changed job, a reopened job. A job listed again and unchanged is not written.
@@ -184,7 +184,7 @@ It runs inside the visit worker, in a few milliseconds a job, with no network ca
 
 ## Descriptions
 
-- Only for launched fields, and only for new or changed jobs, with one exception: a job that a person's search keeps always gets its text. If the catalog has no description for it (another field, or a title the classifier missed), the API adds the job's ID to the board's `detailsRequested` set and asks for a visit; the visit worker fetches it in the board's lane. The API never writes to `catalog-jobs`.
+- Only for launched fields, and only for new or changed jobs, with one exception: a job that a person's search keeps always gets its text. If the catalog has no description for it (another field, or a title the classifier missed), the API adds the job's ID to the board's `detailsRequested` set, whatever the board's visit state. The planner queues an idle board with requests waiting at its next hourly run, and the visit worker fetches them in the board's lane. The API never writes to `catalog-jobs`.
 - Lever and Ashby give the description with the list. Greenhouse, Workday, Workable and sitemap platforms need one request per job. (Greenhouse can send descriptions with its list, but a large board's list then passes the fetcher's 5 MB limit, so we list without them, as the crawl does today.) Those are fetched by the visit itself, after the list is compared, so they share the board's lane and gap; a board with many continues across runs like any long board.
 - A description that could not be fetched stays wanted, and the board counts how many are waiting. A later visit fetches them even when the list is unchanged.
 - Launching a new field marks its stored jobs as wanting a description and queues their boards with `reason: details`: a visit that fetches descriptions and reads no list.
@@ -200,9 +200,9 @@ No reader queries `catalog-jobs` by country or field.
 - **Kept current from the stream.** The publisher reads the table's stream in batches. For each file a batch touches, it reads the file, applies the changes, and writes it back on condition that the file has not changed (S3 `If-Match`). Each job's `rev` makes a replay harmless.
 - **Why the stream directly:** order matters (a job opens, then closes), and a stream keeps each job's changes in order. This is the one exception to stream → Pipe → queue, recorded in 0034.
 - A job open to several countries is in each country's file. A job with no known country is not published, and is counted.
-- Duplicates inside a file (one role on two boards of one employer) collapse by employer, cleaned title and city.
+- Duplicates inside a file collapse only when two jobs are on different boards of one employer and have the same cleaned title, city and description. Two jobs on one board are never collapsed: a large employer posts many different roles under one title in one city. The employer's name comes from the board, since most feeds do not carry it.
 - **Repair.** Once a week every file is rebuilt from a full read of the table and compared with the stream-built file, job by job. A job counts as different only when the file's `rev` is behind the table's for a change more than an hour old, so a wave that is running does not raise the alarm. A real difference is an alarm, and the rebuilt file replaces the old one.
-- **Expiry.** When a closed job's time to live deletes it, the publisher sees the delete on the stream and writes its summary to the archive. It removes the description from S3 only after reading the table and finding no item for that job, because a posting that is listed again reuses the same path. The weekly repair also checks that every job marked as having a description still has its file, and marks it wanted again if not.
+- **Expiry.** When a closed job's time to live deletes it, the publisher sees the delete on the stream and writes its summary to the archive. It removes the description from S3 only after reading the table and finding no item for that job, because a posting that is listed again reuses the same path. The weekly repair also checks that every job marked as having a description still has its file, and asks for it again through the board's `detailsRequested` if not.
 
 **The contract for build step 3:** read the manifest, load the files for the person's country and job families, and filter in memory. Each country, field and family has one sequence number, kept in the manifest. Each job's line records the sequence at which the job entered that family, and keeps it when the job moves to another shard or when the weekly repair rebuilds a file. A person's marker is the manifest's sequence when they last read it, and "new since your last fetch" is every line with a higher one. It is not a comparison of clock times: a job reaches a file some time after it was first seen, and a time marker would miss it. The rule the publisher must keep: a line never becomes readable with a number that a reader could already hold as a marker. The plan is to write the shard files first and then raise the manifest's number with a conditional write, which is the family's commit point; a publisher that loses that write stamps its lines again with the next number. [#382](https://github.com/jobdeputy/jobdeputy/issues/382) settles this and tests two publishers on one family. One job is one `GetItem`; its text is one S3 read.
 
@@ -212,14 +212,14 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 
 | The person gives us | What we do |
 |---|---|
-| A link to a job or board the catalog already has | Answer from the catalog. Nothing is crawled. (A board not visited in the last 12 hours gets a visit queued, as in 0018.) |
-| A link to a board the catalog holds but does not visit | `removed` (it failed for 30 days): the link sets it back to `new`, and it is read again. `opted_out`, `paused`, or its adapter switched off: nothing reads it by any path; we say so and ask for the job's text |
+| A link to a job or board the catalog already has | Answer from the catalog. Nothing is crawled. (A `new` or `ok` board not visited in the last 12 hours gets a visit queued, as in 0018.) |
+| A link to a board the catalog holds but does not visit | `removed` (it failed for 30 days): the link sets it back to `new`, at most once in 30 days for a board, and it is read again. `opted_out`, `paused`, or its adapter switched off: nothing reads it by any path; we say so and ask for the job's text |
 | A link to a board on a supported platform that is new to us | Today's per-person crawl reads it, within that person's daily crawl limits. If the read succeeds and finds jobs, the crawl worker adds the board to `catalog-boards` as `new`, in one transaction with the catalog's board count, which refuses the write once the catalog holds its largest number of boards. So only a board that really answered joins, and nobody can fill the catalog with made-up addresses. Who pasted it is never stored there |
 | A link to an employer's own page on another platform | Today's per-person crawl. The job stays private to that person |
 | A link to a site on the never-read list | No request is made. We say so and ask for the job's text |
 | The job's text, pasted, or handed over by their assistant | Stored privately. We look for the same job in the catalog by employer, title and place. If it is there, the person's item points at it. If not, the pasted text is what rating and tailoring work from |
 
-- When a brought job matches nothing, we count the site it came from, never the person, and only when the site is one we know: a platform some adapter recognises, or a host on the never-read list. Any other host is counted as "other", so a person's own or private domain is never written to a shared table. The count shows which platform to add next.
+- When a brought job matches nothing, we count the site it came from, never the person, and only when the site is on a list we keep in code: the hosts our adapters read, the never-read list, and the hiring platforms we know but have no adapter for yet (iCIMS, Teamtailor and the like). Any other host is counted as "other", so a person's own or private domain is never written to a shared table. The count shows which platform to add next.
 - We build nothing that collects jobs from other sites in bulk or in the background: one job at a time, started by the person.
 
 ## Countries
@@ -235,10 +235,11 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 
 - **Planner:** reads `catalog-boards` and writes visit requests on it. Nothing else.
 - **Visit worker:** reads and writes the two catalog tables and `catalog/` in S3. No access to any table keyed by `userId`.
-- **Publisher:** reads the stream; writes the snapshots and the archive; deletes an expired job's description.
+- **Publisher:** reads the stream and `catalog-jobs`; writes the snapshots and the archive; deletes an expired job's description; adds a job ID to a board's `detailsRequested` when the repair finds a description file missing.
 - **API and MCP functions:** read the catalog. On `catalog-boards` they write only a visit request (which may set a `removed` board back to `new`), a job ID in `detailsRequested`, and a missing-site count. They never write to `catalog-jobs`.
 - **Crawl worker (per person):** adds a board row, with the board count, after it read a new board successfully. Nothing else in the catalog.
-- **An employer who asks us to stop:** the maintainer runs a script from the catalog runbook. It sets the board to `opted_out` and queues one last visit with `reason: close`. That visit makes no request to the site: it closes every open job of the board. After it, the board is never queued again.
+- **An employer who asks us to stop:** the maintainer runs a script from the catalog runbook, which sets the board to `opted_out` whatever its visit state. The planner queues an opted-out board that still has open jobs (`reason: close`), and a visit already waiting or running finds the status at its next check. Either way that visit makes no request to the site and closes every open job of the board, within about an hour. After that the board is never queued again. The crawler's public page ([#384](https://github.com/jobdeputy/jobdeputy/issues/384)) tells an employer how to ask.
+- **Maintainer scripts** (the runbook: a stage's first boards, an opt-out, launching a field, a reclassify run): they run with the maintainer's own role and write only `catalog-boards` (board rows, a status, visit requests). Jobs are rewritten only by the visit worker, in a visit.
 
 ## Failure modes
 
@@ -254,7 +255,7 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 | The publisher fails in the middle of a batch | The batch is retried; conditional writes and `rev` keep the files correct; the weekly rebuild repairs the rest |
 | Two publishers write one file | The second write is refused and retried on the new file |
 | The cost mode is set to `paused` (by hand, as [0005](../decisions/0005-pre-launch-cost-guardrails.md) says) | The planner queues nothing, and a visit already waiting ends without a request, because every visit checks the mode first |
-| A job closes and is posted again with a new ID | It points at the old job and keeps its first-seen date (0018) |
+| A job closes and is posted again with a new ID | It points at the old job and keeps its first-seen date (0018), for as long as the old job is kept: see the open question on the repost window |
 | A pasted job matches the wrong catalog job | The person sees the match and can remove it. The pasted text is kept either way |
 
 ## Tests and monitoring
@@ -276,6 +277,8 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 | Does each feed still answer "unchanged" from AWS as it did in our tests (Greenhouse, Lever, Ashby)? The stage costs assume it | #375 |
 | Does every lane drain between two waves? All Greenhouse, Lever, Ashby and Workable boards share one host each, at one request a second, descriptions included; the largest Workday boards have thousands of descriptions. A rough estimate for Greenhouse at stage 3 is 2 to 3 hours a wave, but it is not measured. If a lane cannot drain, more than one request at a time to a host needs its own decision, since 0018 says never two at once | Measured in the dev run before each stage ([#389](https://github.com/jobdeputy/jobdeputy/issues/389), [#390](https://github.com/jobdeputy/jobdeputy/issues/390)) and in [#381](https://github.com/jobdeputy/jobdeputy/issues/381) |
 | One employer with several boards (the cooldown and the jobs-per-company limit) | The employer table, with build step 3 |
+| A brought job's item: which of today's required `jobs` attributes a `catalog`, `pasted` or `agent` job carries, how `jobId` is built for pasted text, and whether `schemaVersion` goes up | [#374](https://github.com/jobdeputy/jobdeputy/issues/374) and [#385](https://github.com/jobdeputy/jobdeputy/issues/385), each in its own research step |
+| The repost window. 0018 matches a repost for 60 days but keeps a closed job for 14. Either a small marker (title, place, description hash, first-seen date) is kept for 60 days, or the window becomes 14 days | [#372](https://github.com/jobdeputy/jobdeputy/issues/372) |
 
 ## Rounds
 
