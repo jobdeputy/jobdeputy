@@ -116,13 +116,22 @@ jobs:
           BRANCH: ${{ github.head_ref }}
           THIS_RUN: ${{ github.run_id }}
         run: |
-          # The newest finished Web run of this PR before this one (cancelled runs say nothing).
+          # The newest finished Web run of this PR before this one. Cancelled, or not a failure:
+          # nothing to put first, and the full suite runs.
           run=$(gh run list -R "$REPO" --workflow web.yml --branch "$BRANCH" --event pull_request \
             --status completed --limit 20 --json databaseId,conclusion \
             | jq -r --argjson me "$THIS_RUN" \
-              '[.[] | select(.databaseId != $me and .conclusion != "cancelled")][0] // empty | "\(.databaseId) \(.conclusion)"')
+              '[.[] | select(.databaseId != $me)][0] // empty | "\(.databaseId) \(.conclusion)"')
           echo "Previous run: ${run:-none}"
           if [ -z "$run" ] || [ "${run#* }" != "failure" ]; then
+            echo "count=0" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Every browser-test part failed or was cancelled (none passed): putting "the failures"
+          # first would be the whole suite twice, so skip straight to the full suite.
+          passed=$(gh run view "${run%% *}" -R "$REPO" --json jobs \
+            | jq '[.jobs[] | select(.name | startswith("Browser tests (")) | select(.conclusion == "success")] | length')
+          if [ "$passed" = "0" ]; then
+            echo "No browser-test part passed last time: the full suite runs instead."
             echo "count=0" >> "$GITHUB_OUTPUT"; exit 0
           fi
           mkdir -p "$RUNNER_TEMP/last-runs"
