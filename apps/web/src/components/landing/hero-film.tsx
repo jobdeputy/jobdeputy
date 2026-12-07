@@ -196,15 +196,23 @@ function Defs() {
   return (
     <defs>
       {/* The morning sun: a hot white core through yellow to the glow's soft edge. */}
-      <radialGradient id="film-sun-core" cx="0.42" cy="0.4" r="0.6">
+      <radialGradient id="film-sun-core" cx="0.45" cy="0.42" r="0.6">
         <stop offset="0" stopColor="var(--color-white)" />
-        <stop offset="0.35" stopColor="var(--color-sun-soft)" />
+        <stop offset="0.45" stopColor="var(--color-sun-soft)" />
         <stop offset="1" stopColor="var(--color-sun)" />
       </radialGradient>
       <radialGradient id="film-sun-glow">
-        <stop offset="0.4" stopColor="var(--color-sun)" stopOpacity="0.5" />
+        <stop offset="0.5" stopColor="var(--color-sun)" stopOpacity="0.55" />
+        <stop offset="1" stopColor="var(--color-sun)" stopOpacity="0" />
+      </radialGradient>
+      <radialGradient id="film-sun-haze">
+        <stop offset="0" stopColor="var(--color-sun-soft)" stopOpacity="0.9" />
+        <stop offset="0.6" stopColor="var(--color-sun-soft)" stopOpacity="0.35" />
         <stop offset="1" stopColor="var(--color-sun-soft)" stopOpacity="0" />
       </radialGradient>
+      <filter id="film-sun-soft" x="-20%" y="-20%" width="140%" height="140%">
+        <feGaussianBlur stdDeviation="0.9" />
+      </filter>
       <filter id="film-blur" x="-60%" y="-60%" width="220%" height="220%">
         <feGaussianBlur stdDeviation="26" />
       </filter>
@@ -751,33 +759,17 @@ function MatchCard({ index }: { index: number }) {
   );
 }
 
-/** The sun's rays, every 30°, long and short in turn. */
-const SUN_RAYS = [0, 30, 60, 90, 120, 150, 180, 210, 240, 270, 300, 330];
-
 /** 5 · Good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
 function Morning() {
   const { keepsGoing } = copy.landing.film;
   return (
     <g>
       <g className="sun">
-        {/* A warm yellow glow, slow-turning rays, and a glowing core, rising from below the frame to settle under the good-morning card. */}
-        <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
-        <g className="sun-rays">
-          {SUN_RAYS.map((angle, index) => (
-            <line
-              key={angle}
-              x1="556"
-              y1={index % 2 ? 196 : 192}
-              x2="556"
-              y2={index % 2 ? 184 : 174}
-              transform={`rotate(${angle} 556 236)`}
-              className="stroke-sun"
-              strokeWidth="4.5"
-              strokeLinecap="round"
-            />
-          ))}
-        </g>
-        <circle cx="556" cy="236" r="28" fill="url(#film-sun-core)" />
+        {/* A soft morning sun, no cartoon rays: a wide haze, a warm halo, and a glowing disc with a
+            softened edge. It rises from below the frame and settles a little under the card. */}
+        <circle cx="556" cy="266" r="92" fill="url(#film-sun-haze)" className="sun-glow" />
+        <circle cx="556" cy="266" r="44" fill="url(#film-sun-glow)" />
+        <circle cx="556" cy="266" r="24" fill="url(#film-sun-core)" filter="url(#film-sun-soft)" />
       </g>
       <g className="ready">
         {DROPS.map((dot, index) => (

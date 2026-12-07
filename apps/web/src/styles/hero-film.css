@@ -366,14 +366,8 @@
 .hero-film[data-ch="5"] .sun {
   animation: film-sun 3.2s cubic-bezier(0.4, 0, 0.2, 1) 0.2s both;
 }
-.hero-film .sun-rays {
-  transform-origin: 556px 236px;
-}
-.hero-film[data-ch="5"] .sun-rays {
-  animation: film-sun-turn 24s linear infinite;
-}
 .hero-film .sun-glow {
-  transform-origin: 556px 236px;
+  transform-origin: 556px 266px;
 }
 .hero-film[data-ch="5"] .sun-glow {
   animation: film-sun-glow 3s ease-in-out infinite;
@@ -407,7 +401,6 @@
   .hero-film .chip,
   .hero-film .done,
   .hero-film .sun,
-  .hero-film .sun-rays,
   .hero-film .sun-glow,
   .hero-film .drop,
   .hero-film .morning,
@@ -702,11 +695,6 @@
     transform: translate(var(--dx), var(--dy));
   }
 }
-@keyframes film-sun-turn {
-  to {
-    transform: rotate(360deg);
-  }
-}
 @keyframes film-sun-glow {
   50% {
     transform: scale(1.12);
@@ -715,7 +703,7 @@
 }
 @keyframes film-sun {
   from {
-    transform: translate(0, 230px);
+    transform: translate(0, 210px);
     opacity: 1;
   }
   to {
