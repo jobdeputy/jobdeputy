@@ -14,8 +14,14 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const CLOSED_JOB_DAYS = 14;
 /** A repost is matched against a job closed at most this long ago: as long as one is kept. */
 export const REPOST_WINDOW_MS = CLOSED_JOB_DAYS * DAY_MS;
-/** A board failing or blocked this long has its jobs closed without a list read. */
+/** A board failing or blocked this long has its jobs closed without a list read... */
 export const BOARD_GONE_MS = 30 * DAY_MS;
+/**
+ * ...once this many visits have failed since it became so (weekly visits make five in 30 days).
+ * Days alone would count a pause: a board that failed, then was not visited for six weeks
+ * because the catalog or its adapter was off, must not be closed by its first visit back.
+ */
+export const BOARD_GONE_VISITS = 4;
 /**
  * This many visits in a row may end "not now" and count nothing: about a week of waves (two on a
  * weekday, one at a weekend). Each one after that counts as a failed visit.
@@ -196,59 +202,55 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
 }
 
 /**
- * The job a new posting reposts (0018; the window is how long a closed job is kept, decided in
+ * The job a posting reposts (0018; the window is how long a closed job is kept, decided in
  * #372): a job of the same board, closed within 14 days, with the same `dupKey` and the same
  * description. Without both description hashes nothing is called a repost. The oldest match
- * wins, so a chain of reposts keeps pointing at the first. `listedIds` are the jobs the list
- * names (this page and the earlier ones): a closed job the board lists again is reopened, so it
- * is another opening of the role, never the original of a repost.
+ * wins, so a chain of reposts keeps pointing at the first.
  */
 export function repostedJob(
-  listed: Pick<CatalogJob, 'jobId' | 'dupKey' | 'descriptionHash'>,
+  posting: Pick<CatalogJob, 'jobId' | 'dupKey' | 'descriptionHash'>,
   stored: Iterable<CatalogJob>,
   now: Date,
-  listedIds: ReadonlySet<string> = new Set(),
 ): CatalogJob | undefined {
-  if (listed.descriptionHash === undefined) return undefined;
+  if (posting.descriptionHash === undefined) return undefined;
   let found: CatalogJob | undefined;
   for (const job of stored) {
-    if (job.jobId === listed.jobId || listedIds.has(job.jobId)) continue;
+    if (job.jobId === posting.jobId) continue;
     if (job.closedAt === undefined || isExpired(job, now)) continue;
     const closed = Date.parse(job.closedAt);
     if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
-    if (job.dupKey !== listed.dupKey || job.descriptionHash !== listed.descriptionHash) continue;
+    if (job.dupKey !== posting.dupKey || job.descriptionHash !== posting.descriptionHash) continue;
     if (found === undefined || job.firstSeenAt < found.firstSeenAt) found = job;
   }
   return found;
 }
 
 /**
- * The other order of a repost: the employer takes a job down and posts it again between two
- * visits. The new posting is then written while its original is still open, and `repostedJob`
- * finds nothing. This runs after the complete read, when the jobs the board no longer lists
- * close: an open job first seen since `since` (the start of this visit, or of the one that held
- * the close back) that shares its `dupKey` and description with one of `closing` is returned
- * rewritten, pointing at it and with its first-seen date. Two openings of one role that were
- * both listed before are not touched: only a job that appeared as the other went.
+ * Reposts are linked once, after a complete read has written and closed everything, never while
+ * a page is compared: only then is it known which jobs are closed. A closed job a later page
+ * lists again is reopened, and a job taken down and posted again between two visits is still
+ * open while its new posting is compared.
+ *
+ * `jobs` is every job of the board as it is after this visit's writes and closes. An open job
+ * first seen since `since` (the board's last complete read before this one; every job when it
+ * has none) that reposts a closed one is returned rewritten: it points at that job and takes
+ * its first-seen date. Two openings of one role that were both listed before are not touched:
+ * only a job that appeared since.
  */
 export function linkReposts(
-  open: Iterable<CatalogJob>,
-  closing: readonly CatalogJob[],
-  since: Date,
+  jobs: readonly CatalogJob[],
+  since: Date | undefined,
   now: Date,
 ): CatalogJob[] {
-  const going = new Set(closing.map((job) => job.jobId));
+  const closed = jobs.filter((job) => job.closedAt !== undefined);
+  if (closed.length === 0) return [];
+  const from = since?.getTime() ?? Number.NEGATIVE_INFINITY;
   const linked: CatalogJob[] = [];
-  for (const job of open) {
-    if (going.has(job.jobId) || job.closedAt !== undefined || job.repostOf !== undefined) continue;
-    if (job.descriptionHash === undefined) continue;
+  for (const job of jobs) {
+    if (job.closedAt !== undefined || job.repostOf !== undefined) continue;
     const seen = Date.parse(job.firstSeenAt);
-    if (Number.isNaN(seen) || seen < since.getTime()) continue;
-    let original: CatalogJob | undefined;
-    for (const old of closing) {
-      if (old.dupKey !== job.dupKey || old.descriptionHash !== job.descriptionHash) continue;
-      if (original === undefined || old.firstSeenAt < original.firstSeenAt) original = old;
-    }
+    if (Number.isNaN(seen) || seen < from) continue;
+    const original = repostedJob(job, closed, now);
     if (original === undefined) continue;
     linked.push({
       ...job,
@@ -291,8 +293,6 @@ export function diffListed(
   const at = now.toISOString();
   const diff: ListDiff = { writes: [], unchanged: 0, seen: [] };
   const done = new Set<string>();
-  // Every job the list names, as far as this page knows (a later page's are not known yet).
-  const named = new Set([...skip, ...listed.map((job) => job.jobId)]);
   for (const job of listed) {
     if (done.has(job.jobId)) continue;
     done.add(job.jobId);
@@ -303,16 +303,15 @@ export function diffListed(
     const old = stored.get(job.jobId);
 
     if (old === undefined || isExpired(old, now)) {
-      const repost = repostedJob(next, stored.values(), now, named);
       diff.writes.push({
         kind: 'new',
         job: {
           ...next,
-          firstSeenAt: repost?.firstSeenAt ?? at,
+          // Whether it reposts a closed job is settled after the complete read (`linkReposts`).
+          firstSeenAt: at,
           changedAt: at,
           // Above an expired item that DynamoDB has not deleted yet, so the write still lands.
           rev: (old?.rev ?? 0) + 1,
-          ...(repost ? { repostOf: repost.repostOf ?? repost.jobId } : {}),
           detail: { state: wanted ? 'wanted' : 'not_needed' },
         },
       });
@@ -370,10 +369,14 @@ export function diffListed(
 
 export type CloseReason = 'not_listed' | 'board_opted_out' | 'board_failing' | 'board_blocked';
 
-/** A job closed now: `closedAt`, and a time to live 14 days later. */
+/**
+ * A job closed now: `closedAt`, and a time to live 14 days later. A description still waited
+ * for is no longer wanted (the posting is gone); reopening the job decides again.
+ */
 export function closedJob(job: CatalogJob, now: Date, reason: CloseReason): CatalogJob {
   return {
     ...job,
+    ...(job.detail.state === 'wanted' ? { detail: { state: 'not_needed' as const } } : {}),
     closedAt: now.toISOString(),
     closedReason: reason,
     ttl: Math.floor(now.getTime() / 1000) + CLOSED_JOB_DAYS * 86_400,
@@ -430,10 +433,22 @@ export interface VisitedBoard {
   failures: number;
   homeCountry?: string;
   lastChangeAt?: string;
-  /** When it became `failing` or `blocked`: the 30 days are counted from here. */
+  /** The stored one: a visit the site did not answer never moves it earlier. */
+  nextVisitAt?: string;
+  /** When it became `failing` or `blocked`, and its `failures` then: the 30 days and the failed
+   * visits are counted from here. */
   failingSince?: string;
+  failingFrom?: number;
   /** Visits in a row that ended "not now" (cleared by any other answer from the host). */
   notNows?: number;
+}
+
+/** What a visit that did not reach the end of the list had already written. */
+interface PartWritten {
+  /** It wrote jobs before it stopped (an earlier page, or an earlier run of a long board). */
+  changed?: boolean;
+  /** Open jobs now: given when it wrote any, so the board's count stays true. */
+  open?: number;
 }
 
 /** How a visit ended. */
@@ -452,18 +467,11 @@ export type VisitEnd =
       validator?: string;
     }
   /** The visit failed: a fault of the site or of the feed's format. `code` is `lastError`. */
-  | {
-      kind: 'failed';
-      code: string;
-      /** It wrote jobs before it failed. */
-      changed?: boolean;
-      /** Open jobs now: given when it wrote any, so the board's count stays true. */
-      open?: number;
-    }
+  | ({ kind: 'failed'; code: string } & PartWritten)
   /** The site refuses our user agent, or its robots.txt disallows the board. */
-  | { kind: 'blocked'; code: string }
+  | ({ kind: 'blocked'; code: string } & PartWritten)
   /** A 429 or 503, or robots.txt not reachable: not a failure. The lane waits. */
-  | { kind: 'not_now' }
+  | ({ kind: 'not_now' } & PartWritten)
   /** Nothing was asked of the site: a switch is off, or the board may not be visited. */
   | { kind: 'skipped' }
   /** An opted-out board's closing visit: its open jobs closed, no request. */
@@ -486,6 +494,7 @@ export interface BoardResult {
   open?: number;
   /** `null` removes it. Absent: as it is. */
   failingSince?: string | null;
+  failingFrom?: number | null;
   notNows?: number | null;
   /** Close every open job of the board without a list read, for this reason. */
   closeAll?: CloseReason;
@@ -495,23 +504,31 @@ export interface BoardResult {
  * Step 7 of a visit: the board's result, tier and next visit, from how the visit ended.
  *
  * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed.
- *   With a close held back it is visited again at the next wave, and its validator is forgotten
- *   so that visit reads the full list.
+ *   With a close held back it is visited again at the next wave, its validator is forgotten so
+ *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
+ *   does not move: the held-back jobs were not seen.
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
- *   `failing` or `blocked` for 30 days (`failingSince`: time before that, with the catalog off
- *   or the board simply not due, does not count) has its jobs closed: a failing board is then
- *   `removed`, and a blocked one is tried monthly. A failed visit that already wrote jobs
- *   forgets the validator, so the next visit reads the full list.
+ *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
+ *   has its jobs closed: a failing board is then `removed`, and a blocked one is tried monthly.
+ *   Neither time before it was failing nor a pause after counts.
  * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
  *   week of waves) each further one counts as a failed visit, so a site that is gone does not
  *   keep its jobs open for ever. Visits are counted, not days: time with the catalog off is not
  *   the host's silence.
  * - A skipped visit counts nothing.
+ *
+ * A visit that stopped before the end of the list may have written jobs already. Its result then
+ * carries the open count and the change, and forgets the validator, so the next visit reads the
+ * full list.
  */
 export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): BoardResult {
   const at = now.toISOString();
   const country = board.homeCountry;
-  const soon = () => nextWave(new Date(now.getTime() + 1), country).toISOString();
+  const wave = nextWave(new Date(now.getTime() + 1), country);
+  // The site did not answer, or was not asked: the next wave, but never earlier than the board
+  // was due (a description visit that gets a 429 must not bring the list visit forward).
+  const retry = (): BoardResult =>
+    Date.parse(board.nextVisitAt ?? '') > wave.getTime() ? {} : { nextVisitAt: wave.toISOString() };
 
   switch (end.kind) {
     case 'read': {
@@ -520,33 +537,33 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         { status: 'ok', failures: 0, ...(lastChangeAt ? { lastChangeAt } : {}) },
         now,
       );
+      const held = end.held > 0;
       return {
         status: 'ok',
         tier,
         failures: 0,
         lastError: null,
         failingSince: null,
+        failingFrom: null,
         notNows: null,
-        nextVisitAt: end.held > 0 ? soon() : nextVisitAt(tier, now, country).toISOString(),
+        nextVisitAt: (held ? wave : nextVisitAt(tier, now, country)).toISOString(),
         lastVisitAt: at,
         // "Unchanged" confirms every open job is still listed, as a complete read does.
-        lastCompleteAt: at,
+        ...(held ? {} : { lastCompleteAt: at }),
         ...(end.changed ? { lastChangeAt: at } : {}),
         // Unchanged: the saved validator stays. A pending close forgets it.
-        ...(end.held > 0
-          ? { validator: null }
-          : end.unchanged
-            ? {}
-            : { validator: end.validator ?? null }),
+        ...(held ? { validator: null } : end.unchanged ? {} : { validator: end.validator ?? null }),
         open: end.open,
       };
     }
     case 'not_now': {
       const before = Number.isSafeInteger(board.notNows) ? Math.max(0, board.notNows ?? 0) : 0;
-      if (before < NOT_NOW_PATIENCE) return { nextVisitAt: soon(), notNows: before + 1 };
+      if (before < NOT_NOW_PATIENCE) {
+        return { ...retry(), notNows: before + 1, ...partWritten(end, at) };
+      }
       // Nothing else for about a week of visits: a failed visit, with the failing rules (weekly
       // from the seventh, then closed). The count stays, so the next one counts too.
-      return failed(board, { kind: 'failed', code: 'unreachable' }, now);
+      return failed(board, { ...end, kind: 'failed', code: 'unreachable' }, now);
     }
     case 'failed':
     case 'blocked': {
@@ -555,10 +572,19 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
       return { ...result, notNows: null };
     }
     case 'skipped':
-      return { nextVisitAt: soon() };
+      return retry();
     case 'closed_out':
       return { lastVisitAt: at, lastChangeAt: at, validator: null, open: 0 };
   }
+}
+
+/** What a visit that stopped early had already written, for the board. */
+function partWritten(end: PartWritten, at: string): BoardResult {
+  return {
+    // The saved validator no longer describes the table.
+    ...(end.changed ? { lastChangeAt: at, validator: null } : {}),
+    ...(end.open !== undefined ? { open: end.open } : {}),
+  };
 }
 
 function failed(
@@ -575,26 +601,30 @@ function failed(
       : failures >= FAILING_AFTER
         ? 'failing'
         : undefined;
-  const wrote = end.kind === 'failed' && end.changed === true;
-  // Counted from the visit that first made it failing or blocked. A time left on a board that
-  // was `ok` or revived since (`new`) is not this spell's, and is replaced.
-  // One that cannot be read as a time is replaced too, or the 30 days would never end.
-  const stored =
-    board.status === 'failing' || board.status === 'blocked'
-      ? Date.parse(board.failingSince ?? '')
-      : Number.NaN;
-  const since = Number.isNaN(stored) ? undefined : stored;
+  // Counted from the visit that first made it failing or blocked. What is left on a board that
+  // was `ok` or revived since (`new`) is not this spell's, and what cannot be read would never
+  // let the 30 days end: both are replaced.
+  const was = board.status === 'failing' || board.status === 'blocked';
+  const since = was ? Date.parse(board.failingSince ?? '') : Number.NaN;
+  const from = board.failingFrom;
+  const spell =
+    !Number.isNaN(since) && from !== undefined && Number.isSafeInteger(from) && from <= failures
+      ? { forMs: now.getTime() - since, visits: failures - from + 1 }
+      : undefined;
   const base: BoardResult = {
     ...(status ? { status } : {}),
     failures,
     lastError: end.code,
     lastVisitAt: at,
-    ...(wrote ? { lastChangeAt: at, validator: null } : {}),
-    ...(end.kind === 'failed' && end.open !== undefined ? { open: end.open } : {}),
-    ...(status && since === undefined ? { failingSince: at } : {}),
+    ...partWritten(end, at),
+    ...(status && spell === undefined ? { failingSince: at, failingFrom: failures } : {}),
   };
-  const failingFor = status === undefined || since === undefined ? 0 : now.getTime() - since;
-  if (failingFor >= BOARD_GONE_MS) {
+  const gone =
+    status !== undefined &&
+    spell !== undefined &&
+    spell.forMs >= BOARD_GONE_MS &&
+    spell.visits >= BOARD_GONE_VISITS;
+  if (gone) {
     // Its jobs close without a list read, so the saved validator no longer describes them.
     return status === 'failing'
       ? {
@@ -606,6 +636,7 @@ function failed(
           open: 0,
           // A removed board that a person's link revives starts again from nothing.
           failingSince: null,
+          failingFrom: null,
           notNows: null,
         }
       : {
