@@ -702,6 +702,31 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     expect(linkReposts([a, b, written], new Date(NOW.getTime() + DAY))).toEqual([]);
   });
 
+  it('takes the oldest date it can really have, of several closed originals', () => {
+    // A is open (first seen 60 days ago). C1 is closed and still points at A, with A's date;
+    // it was itself first seen 8 days ago. C0 is another closed original, first seen 20 days
+    // ago. A new posting takes C0's date: the oldest that is not an open job's.
+    const a = fresh('1', {}, new Date(NOW.getTime() - 60 * DAY));
+    const c1: CatalogJob = {
+      ...closedJob(
+        fresh('2', {}, new Date(NOW.getTime() - 8 * DAY)),
+        new Date(NOW.getTime() - DAY),
+        'not_listed',
+      ),
+      repostOf: 'job-1',
+      repostSeenAt: ago(8 * DAY),
+      firstSeenAt: a.firstSeenAt,
+    };
+    const c0 = closedJob(
+      fresh('0', {}, new Date(NOW.getTime() - 20 * DAY)),
+      new Date(NOW.getTime() - DAY),
+      'not_listed',
+    );
+    expect(linkReposts([a, c0, c1, fresh('9')], NOW)).toMatchObject([
+      { jobId: 'job-9', repostOf: 'job-0', firstSeenAt: ago(20 * DAY) },
+    ]);
+  });
+
   it('goes by when a candidate was really first seen, not the date it borrowed', () => {
     // A open since day 0; B first seen day 1; C first seen day 2, closed on day 3 while it
     // still pointed at A and carried A's day-0 date. B is older than C: not its repost.
@@ -1144,8 +1169,22 @@ describe('the board after a visit (#372)', () => {
     // Its jobs closed a month ago: monthly again, and nothing to close.
     expect(monthly(0)).not.toHaveProperty('closeAll');
     expect(Date.parse(monthly(0).nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
-    // A count that was not given is none.
-    expect(monthly()).toEqual(monthly(0));
+    // A count that is not known may be some: weekly, so the board closes; and jobs this visit
+    // wrote before it was refused are jobs.
+    expect(monthly().nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
+    const wrote = boardResult(
+      board({
+        status: 'blocked',
+        failures: 6,
+        failingSince: ago(70 * DAY),
+        failingFrom: 1,
+        lastVisitAt: ago(30 * DAY),
+        open: 0,
+      }),
+      { kind: 'blocked', code: 'blocked_user_agent', changed: true, open: 40 },
+      NOW,
+    );
+    expect(wrote).toMatchObject({ open: 40, nextVisitAt: '2026-12-15T07:00:00.000Z' });
     // Jobs still open and the last try a month ago (a pause): tried again in a week, then closed.
     expect(monthly(40)).not.toHaveProperty('closeAll');
     expect(monthly(40).nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
@@ -1441,8 +1480,16 @@ describe('the board after a visit (#372)', () => {
     expect(blocked(0)).toEqual({ nextVisitAt: '2026-12-08T20:00:00.000Z', notNows: 1 });
     expect(blocked(3)).toMatchObject({ status: 'blocked', failures: 7, notNows: 0 });
     expect(Date.parse(blocked(3).nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
-    // A board that became failing through "not now" alone keeps counting from where it was.
+    // A count left over from before it was failing: counted, and the retries start again.
     expect(failing(19)).toMatchObject({ failures: 9, notNows: 0 });
+    // The visit that makes a healthy board failing through "not now" alone starts them too, so
+    // its first weekly try is retried like any other.
+    const turned = boardResult(board({ failures: 6, notNows: 12 }), { kind: 'not_now' }, NOW);
+    expect(turned).toMatchObject({ status: 'failing', failures: 7, notNows: 0 });
+    // A healthy board that is not failing yet keeps its count, so the next one counts too.
+    expect(
+      boardResult(board({ failures: 2, notNows: 12 }), { kind: 'not_now' }, NOW),
+    ).not.toHaveProperty('notNows');
   });
 
   it('records the close of a gone board’s jobs as a change, when it had any', () => {

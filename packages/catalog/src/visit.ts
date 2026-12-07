@@ -278,10 +278,18 @@ export function repostedJob(
   >,
   stored: Iterable<CatalogJob>,
   now: Date,
+  /** Whether a job of the board is open now. Without it, no candidate's original is. */
+  isOpen: (jobId: string) => boolean = () => false,
 ): CatalogJob | undefined {
   if (posting.descriptionHash === undefined) return undefined;
   const seen = Date.parse(posting.repostSeenAt ?? posting.firstSeenAt);
   if (Number.isNaN(seen)) return undefined;
+  // The first-seen date a posting linked to this candidate would take: the candidate's, which
+  // on a repost is its original's; but its own when that original is open again.
+  const dateOf = (job: CatalogJob) =>
+    job.repostOf !== undefined && isOpen(job.repostOf)
+      ? (job.repostSeenAt ?? job.firstSeenAt)
+      : job.firstSeenAt;
   let found: CatalogJob | undefined;
   for (const job of stored) {
     // Not itself, and not its own repost (a chain that would lead back to it).
@@ -295,7 +303,7 @@ export function repostedJob(
     // original's date; when it was really first seen is its own.
     if (!(Date.parse(job.repostSeenAt ?? job.firstSeenAt) < seen)) continue;
     if (job.dupKey !== posting.dupKey || job.descriptionHash !== posting.descriptionHash) continue;
-    if (found === undefined || job.firstSeenAt < found.firstSeenAt) found = job;
+    if (found === undefined || dateOf(job) < dateOf(found)) found = job;
   }
   return found;
 }
@@ -325,6 +333,10 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
     if (same) same.push(job);
     else closed.set(job.dupKey, [job]);
   }
+  const isOpen = (jobId: string) => {
+    const job = byId.get(jobId);
+    return job !== undefined && job.closedAt === undefined;
+  };
   const rewritten: CatalogJob[] = [];
   for (const job of jobs) {
     if (job.closedAt !== undefined) continue;
@@ -337,13 +349,12 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
       next = { ...own, firstSeenAt: repostSeenAt ?? job.firstSeenAt };
     }
     // Linked in the same pass that unlinked it, so a job is written once, with its final date.
-    const original = repostedJob(next, closed.get(next.dupKey) ?? [], now);
+    const original = repostedJob(next, closed.get(next.dupKey) ?? [], now, isOpen);
     if (original !== undefined) {
       // The first of a chain; but when that one is open again (the closed match still points
       // at it), the closed match itself, with its own date. A link to an open job would be
       // undone at the next read and made again at the one after.
-      const chained = original.repostOf === undefined ? undefined : byId.get(original.repostOf);
-      const reopened = chained !== undefined && chained.closedAt === undefined;
+      const reopened = original.repostOf !== undefined && isOpen(original.repostOf);
       next = {
         ...next,
         repostOf: reopened ? original.jobId : (original.repostOf ?? original.jobId),
@@ -682,9 +693,11 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
       const result = failed(board, { ...end, kind: 'failed', code: 'unreachable' }, now);
       // A healthy board: nothing else for about a week of visits is a failed visit, and the
       // count stays, so the next one counts too (failing after seven more). A failing or
-      // blocked one: its weekly or monthly try and its retries all went unanswered, which is
-      // that try failed; the next try has its retries again.
-      return unhealthy && result.status !== 'removed' ? { ...result, notNows: 0 } : result;
+      // blocked one, this visit's included: its weekly or monthly try and its retries all went
+      // unanswered, which is that try failed; the next try has its retries again.
+      return result.status === 'failing' || result.status === 'blocked'
+        ? { ...result, notNows: 0 }
+        : result;
     }
     case 'failed':
     case 'blocked': {
@@ -748,7 +761,10 @@ function failed(
   // Tried not long before this visit too: the first failed visit after a pause closes nothing.
   const lastTry = now.getTime() - Date.parse(board.lastVisitAt ?? '');
   const gone = longEnough && lastTry <= BOARD_GONE_LAST_TRY_MS;
-  if (longEnough && !gone && status === 'blocked' && (board.open ?? 0) === 0) {
+  // Its open jobs now: what this visit wrote before it stopped, else the board's count. A count
+  // that is not known may be some: the board then takes the weekly path, and closes.
+  const open = end.open ?? board.open;
+  if (longEnough && !gone && status === 'blocked' && open === 0) {
     // A blocked board whose jobs are closed already: its monthly try, with nothing to close.
     return {
       ...base,
@@ -761,7 +777,7 @@ function failed(
     // Closing them is a change to the board (not when it has none left to close).
     const closing: BoardResult = {
       ...base,
-      ...((board.open ?? 0) > 0 ? { lastChangeAt: at } : {}),
+      ...((open ?? 0) > 0 ? { lastChangeAt: at } : {}),
     };
     return status === 'failing'
       ? {
