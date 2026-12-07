@@ -170,7 +170,15 @@ function countriesOf(job: ExtractedJob): string[] {
 /** Everything of a stored job that the listing decides (not its lifecycle). */
 type Posting = Omit<
   CatalogJob,
-  'firstSeenAt' | 'changedAt' | 'rev' | 'closedAt' | 'closedReason' | 'ttl' | 'repostOf' | 'detail'
+  | 'firstSeenAt'
+  | 'changedAt'
+  | 'rev'
+  | 'closedAt'
+  | 'closedReason'
+  | 'ttl'
+  | 'repostOf'
+  | 'repostSeenAt'
+  | 'detail'
 >;
 
 function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting {
@@ -228,9 +236,9 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
 /**
  * The job a posting reposts (0018; the window is how long a closed job is kept, decided in
  * #372): a job of the same board, closed within 14 days, with the same `dupKey` and the same
- * description, that the posting appeared in place of (first seen no more than three days before
- * it closed). Without both description hashes nothing is called a repost. The oldest match
- * wins, so a chain of reposts keeps pointing at the first.
+ * description, that the posting appeared in place of: the job was seen first, and the posting no
+ * more than three days before the job closed. Without both description hashes nothing is called
+ * a repost. The oldest match wins, so a chain of reposts keeps pointing at the first.
  *
  * The rule looks only at the two jobs, so it gives the same answer whenever it is asked: after
  * the read that closes the original, or later, when the description step (#381) first stores
@@ -251,6 +259,9 @@ export function repostedJob(
     const closed = Date.parse(job.closedAt);
     if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
     if (seen < closed - REPOST_OVERLAP_MS) continue;
+    // The original came first: an older posting is never the repost of a newer one, and of two
+    // first seen together neither is.
+    if (!(Date.parse(job.firstSeenAt) < seen)) continue;
     if (job.dupKey !== posting.dupKey || job.descriptionHash !== posting.descriptionHash) continue;
     if (found === undefined || job.firstSeenAt < found.firstSeenAt) found = job;
   }
@@ -263,33 +274,55 @@ export function repostedJob(
  * again is reopened, and a job taken down and posted again between two visits is still open
  * while its new posting is compared.
  *
- * `jobs` is every job of the board as it is after this visit's writes and closes. Each open job
- * that reposts a closed one is returned rewritten: it points at that job and takes its
- * first-seen date. A job is linked once (one with a `repostOf` is left alone).
+ * `jobs` is every job of the board as it is after this visit's writes and closes. Returned,
+ * rewritten:
+ * - each open job that reposts a closed one: it points at that job and takes its first-seen
+ *   date, keeping its own in `repostSeenAt`. A job is linked once;
+ * - each open repost whose original is open again (a feed that left a job out of one read, or an
+ *   employer who put the first posting back): they are two openings, so the link goes and the
+ *   job has its own first-seen date back.
  */
 export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[] {
+  const at = now.toISOString();
+  const byId = new Map<string, CatalogJob>();
   const closed = new Map<string, CatalogJob[]>();
   for (const job of jobs) {
+    byId.set(job.jobId, job);
     if (job.closedAt === undefined) continue;
     const same = closed.get(job.dupKey);
     if (same) same.push(job);
     else closed.set(job.dupKey, [job]);
   }
-  if (closed.size === 0) return [];
-  const linked: CatalogJob[] = [];
+  const rewritten: CatalogJob[] = [];
   for (const job of jobs) {
-    if (job.closedAt !== undefined || job.repostOf !== undefined) continue;
+    if (job.closedAt !== undefined) continue;
+    if (job.repostOf !== undefined) {
+      const original = byId.get(job.repostOf);
+      // An original the table no longer has (expired) stays this job's original.
+      if (original === undefined || original.closedAt !== undefined) continue;
+      const { repostOf: _, repostSeenAt, ...own } = job;
+      rewritten.push({
+        ...own,
+        firstSeenAt: repostSeenAt ?? job.firstSeenAt,
+        changedAt: at,
+        rev: job.rev + 1,
+      });
+      continue;
+    }
     const original = repostedJob(job, closed.get(job.dupKey) ?? [], now);
-    if (original === undefined) continue;
-    linked.push({
+    const first = original?.repostOf ?? original?.jobId;
+    // Never its own repost (a chain that leads back to it).
+    if (original === undefined || first === undefined || first === job.jobId) continue;
+    rewritten.push({
       ...job,
-      repostOf: original.repostOf ?? original.jobId,
+      repostOf: first,
+      repostSeenAt: job.firstSeenAt,
       firstSeenAt: original.firstSeenAt,
-      changedAt: now.toISOString(),
+      changedAt: at,
       rev: job.rev + 1,
     });
   }
-  return linked;
+  return rewritten;
 }
 
 export interface JobWrite {
@@ -385,6 +418,7 @@ export function diffListed(
         changedAt: at,
         rev: old.rev + 1,
         ...(old.repostOf ? { repostOf: old.repostOf } : {}),
+        ...(old.repostOf && old.repostSeenAt ? { repostSeenAt: old.repostSeenAt } : {}),
         detail,
       },
     });
@@ -464,6 +498,8 @@ export interface VisitedBoard {
   lastChangeAt?: string;
   /** The stored one: a visit the site did not answer never moves it earlier. */
   nextVisitAt?: string;
+  /** Its open jobs, as the board counts them. */
+  open?: number;
   /** When it became `failing` or `blocked`, and its `failures` then: the 30 days and the failed
    * visits are counted from here. */
   failingSince?: string;
@@ -546,7 +582,7 @@ export interface BoardResult {
  *   Neither time before it was failing nor a pause after counts.
  * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
  *   week of waves) each further one counts as a failed visit, so a site that is gone does not
- *   keep its jobs open for ever. Visits are counted, not days: time with the catalog off is not
+ *   keep its jobs open for ever. For a board already failing or blocked it counts at once. Visits are counted, not days: time with the catalog off is not
  *   the host's silence.
  * - A skipped visit counts nothing.
  *
@@ -591,7 +627,10 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
     }
     case 'not_now': {
       const before = Number.isSafeInteger(board.notNows) ? Math.max(0, board.notNows ?? 0) : 0;
-      if (before < NOT_NOW_PATIENCE) {
+      // A board already failing or blocked gets no such patience: its weekly or monthly try that
+      // is not answered is one more failed try, on the same schedule, not a try at every wave.
+      const unhealthy = board.status === 'failing' || board.status === 'blocked';
+      if (before < NOT_NOW_PATIENCE && !unhealthy) {
         return { ...retry(), notNows: before + 1, ...partWritten(end, at) };
       }
       // Nothing else for about a week of visits: a failed visit, with the failing rules (weekly
@@ -659,9 +698,14 @@ function failed(
     spell.visits >= BOARD_GONE_VISITS;
   if (gone) {
     // Its jobs close without a list read, so the saved validator no longer describes them.
+    // Closing them is a change to the board (not when it has none left to close).
+    const closing: BoardResult = {
+      ...base,
+      ...((board.open ?? 0) > 0 ? { lastChangeAt: at } : {}),
+    };
     return status === 'failing'
       ? {
-          ...base,
+          ...closing,
           status: 'removed',
           tier: 'failing',
           closeAll: 'board_failing',
@@ -673,7 +717,7 @@ function failed(
           notNows: null,
         }
       : {
-          ...base,
+          ...closing,
           tier: 'failing',
           closeAll: 'board_blocked',
           validator: null,

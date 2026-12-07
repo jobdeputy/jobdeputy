@@ -51,7 +51,10 @@ export interface CatalogJob {
   closedReason?: string;
   /** Epoch seconds, 14 days after `closedAt`; removed when the job reopens. */
   ttl?: number;
+  /** The job this one reposts (0018); `firstSeenAt` is then that job's. */
   repostOf?: string;
+  /** On a repost: when it was itself first seen, to restore if the two are unlinked. */
+  repostSeenAt?: string;
   dupKey: string;
   descriptionHash?: string;
   detail: { state: 'wanted' | 'fetched' | 'not_needed' };
