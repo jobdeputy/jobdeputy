@@ -99,12 +99,18 @@ export function StepResume({
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
         <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
-          <Button variant="outline" onClick={onBack} aria-disabled={form?.busy || undefined}>
+          <Button
+            variant="outline"
+            className="lg:min-h-12 lg:px-6 lg:text-base"
+            onClick={onBack}
+            aria-disabled={form?.busy || undefined}
+          >
             {copy.setUp.back}
           </Button>
           <span className="flex-1" />
           <Button
             variant={canContinue ? 'default' : 'outline'}
+            className="lg:min-h-12 lg:px-6 lg:text-base"
             onClick={onDone}
             aria-disabled={form?.busy || undefined}
           >

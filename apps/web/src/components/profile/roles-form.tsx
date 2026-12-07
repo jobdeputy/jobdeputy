@@ -464,11 +464,22 @@ export function RolesForm({
       </p>
       {place.flow ? (
         <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-          <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
+          <Button
+            type="button"
+            variant="outline"
+            className="lg:min-h-12 lg:px-6 lg:text-base"
+            onClick={onCancel}
+            disabled={pending}
+          >
             {place.cancel}
           </Button>
           <span className="flex-1" />
-          <Button type="submit" pending={pending} pendingLabel={copy.setUp.saving}>
+          <Button
+            type="submit"
+            className="lg:min-h-12 lg:px-6 lg:text-base"
+            pending={pending}
+            pendingLabel={copy.setUp.saving}
+          >
             {place.submit}
           </Button>
         </div>

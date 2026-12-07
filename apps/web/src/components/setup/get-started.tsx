@@ -418,7 +418,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         <div className="flex h-[8.5rem] items-end">
           <p
             key={speech}
-            className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-start font-display text-xl leading-snug text-balance text-ink shadow-panel motion-safe:animate-fade-in"
+            className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-start font-display text-lg leading-snug text-balance text-ink shadow-panel motion-safe:animate-fade-in"
           >
             {speech}
             <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
@@ -463,7 +463,7 @@ function Heading({
       >
         {title}
       </h1>
-      <p className="text-sm text-muted-foreground sm:text-base">{line}</p>
+      <p className="text-sm text-muted-foreground sm:text-base lg:text-lg">{line}</p>
     </div>
   );
 }
@@ -488,18 +488,31 @@ function Footer({
   return (
     <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
       {onBack && (
-        <Button type="button" variant="outline" onClick={onBack} disabled={pending}>
+        <Button
+          type="button"
+          variant="outline"
+          className="lg:min-h-12 lg:px-6 lg:text-base"
+          onClick={onBack}
+          disabled={pending}
+        >
           {text.back}
         </Button>
       )}
       <span className="flex-1" />
       {onSkip && (
-        <Button type="button" variant="outline" onClick={onSkip} disabled={pending}>
+        <Button
+          type="button"
+          variant="outline"
+          className="lg:min-h-12 lg:px-6 lg:text-base"
+          onClick={onSkip}
+          disabled={pending}
+        >
           {text.skip}
         </Button>
       )}
       <Button
         type={submit ? 'submit' : 'button'}
+        className="lg:min-h-12 lg:px-6 lg:text-base"
         {...(submit ? {} : { onClick: onNext })}
         pending={pending}
         pendingLabel={copy.setUp.saving}
@@ -627,7 +640,7 @@ function Question({
         >
           {title}
         </h1>
-        <p className="text-sm text-muted-foreground sm:text-base">
+        <p className="text-sm text-muted-foreground sm:text-base lg:text-lg">
           {line}
           {hint ? ` ${hint}` : ''}
         </p>
@@ -640,7 +653,7 @@ function Question({
 function Group({ label, children }: { label: string; children: ReactNode }) {
   return (
     <fieldset className="grid gap-3 [@media(max-height:780px)]:gap-2">
-      <legend className="mb-3 [@media(max-height:780px)]:mb-2 text-sm font-semibold text-ink">
+      <legend className="mb-3 [@media(max-height:780px)]:mb-2 text-sm font-semibold text-ink lg:text-base">
         {label}
       </legend>
       {children}
@@ -716,7 +729,7 @@ function Chip({
       aria-pressed={pressed}
       onClick={onClick}
       className={cn(
-        'inline-flex min-h-11 max-sm:min-h-9 max-sm:px-3 max-sm:text-sm [@media(max-height:780px)]:min-h-10 items-center gap-2 rounded-full border px-4 text-[0.9375rem] font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
+        'inline-flex min-h-11 max-sm:min-h-9 max-sm:px-3 max-sm:text-sm [@media(max-height:780px)]:min-h-10 items-center gap-2 rounded-full border px-4 text-[0.9375rem] lg:min-h-12 lg:px-5 lg:text-base font-semibold transition-colors focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring motion-reduce:transition-none',
         pressed
           ? 'border-green-ink bg-green-soft text-ink'
           : 'border-line-strong bg-white text-ink hover:bg-paper-deep',
@@ -864,7 +877,7 @@ function Tick({
   return (
     <label
       htmlFor={id}
-      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink"
+      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base"
     >
       <input
         id={id}
@@ -1019,7 +1032,7 @@ function CityPicker({
   };
   return (
     <div className="grid gap-2">
-      <label htmlFor="get-started-city" className="text-sm font-semibold text-ink">
+      <label htmlFor="get-started-city" className="text-sm font-semibold text-ink lg:text-base">
         {text.cityLabel}
       </label>
       <div className="relative">
