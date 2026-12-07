@@ -24,9 +24,14 @@ import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.t
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
-import { PrivacyPage } from '@/components/public/privacy-page.tsx';
+import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
 import { PublicLayout } from '@/components/public/public-layout.tsx';
-import { isPublicPage, PRIVACY_PATH, publicPageAt } from '@/components/public/public-paths.ts';
+import {
+  isPublicPage,
+  PRIVACY_PATH,
+  publicPageAt,
+  TERMS_PATH,
+} from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
 import { AiPage } from '@/components/settings/ai-page.tsx';
@@ -252,6 +257,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
       onSignedOut={signedOut}
       // The consent page marks no page in the nav (it has no place there).
       nav={pages ? <AppNav path={consent ? path : page.path} admin={admin} /> : undefined}
+      report={!settingUp}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
@@ -410,11 +416,16 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
   );
 }
 
-/** #304: a public page (privacy, help) in its frame. */
+/** #304: a public page (privacy, terms, help) in its frame. */
 function PublicPage({ path }: { path: string }) {
-  return publicPageAt(path) === PRIVACY_PATH ? (
+  const page = publicPageAt(path);
+  return page === PRIVACY_PATH ? (
     <PublicLayout title={copy.privacyPage.tabTitle}>
       <PrivacyPage />
+    </PublicLayout>
+  ) : page === TERMS_PATH ? (
+    <PublicLayout title={copy.termsPage.tabTitle}>
+      <TermsPage />
     </PublicLayout>
   ) : (
     <PublicLayout title={copy.helpPage.tabTitle}>

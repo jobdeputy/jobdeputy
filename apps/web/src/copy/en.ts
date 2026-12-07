@@ -2559,6 +2559,7 @@ export const en = {
     },
     help: 'Help',
     privacy: 'Privacy policy',
+    terms: 'Terms',
     contact: 'Contact',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
@@ -2676,6 +2677,156 @@ export const en = {
    * Every statement must stay true of the code: docs/data-model.md, docs/security.md, and
    * decisions 0009, 0017, 0020, 0027.
    */
+  /**
+   * #408: the terms of service (`/terms`), in the privacy policy's shape. A first, standard draft:
+   * a legal text the maintainer approves before launch; change it only with that approval. Blocks
+   * may say {email} (the support address), {operator} and {privacy} (a link to the policy).
+   */
+  termsPage: {
+    eyebrow: 'Terms',
+    title: 'Terms of service.',
+    intro:
+      'The rules for using JobDeputy: what we do, what you agree to, and what we can’t promise.',
+    tabTitle: 'Terms of service',
+    updated: 'Effective {date}',
+    date: 'December 7, 2026',
+    sectionsLabel: 'Terms of service sections',
+    readMore: 'Read more',
+    /** The {privacy} link in a block. */
+    privacyLabel: 'privacy policy',
+    lead: [
+      'These terms are an agreement between you and JobDeputy, {operator}. They cover jobdeputy.com, our MCP server and our browser extension (together, the “Services”). By creating an account or using the Services, you agree to them. If you don’t agree, please don’t use the Services.',
+      'How we handle your personal information is explained in our {privacy}, which is part of these terms.',
+    ],
+    summaryTitle: 'In short',
+    summary: [
+      'JobDeputy is free. It finds jobs for you and helps you apply, but you decide: nothing is sent to an employer until you click Submit.',
+      'Check everything before you send it. Tailored résumés, cover letters and answers are drafts made with AI, and can be wrong.',
+      'Be honest, use JobDeputy only for your own job search, and follow the rules of the sites you apply on.',
+      'We can’t promise interviews, offers, or that the Services will always be available.',
+      'You can delete your account at any time.',
+    ],
+    sections: [
+      {
+        id: 'who',
+        title: 'Who can use JobDeputy?',
+        summary:
+          'Anyone 18 or older (or the age of majority where you live) who is looking for work for themselves.',
+        details: [
+          'You must be able to make a binding agreement where you live. If you use the Services for an organization, you confirm you may accept these terms for it.',
+          'While JobDeputy is in a private beta, sign-up may be by invitation only.',
+        ],
+      },
+      {
+        id: 'account',
+        title: 'Your account',
+        summary:
+          'Keep your sign-in safe, give true information, and tell us at {email} if you think someone else is using your account.',
+        details: [
+          'You are responsible for what happens under your account, including what an assistant you connect does with the permissions you gave it.',
+          'One account per person. Don’t share your account or create one for someone else.',
+        ],
+      },
+      {
+        id: 'what',
+        title: 'What JobDeputy does, and what you decide',
+        summary:
+          'We search the careers pages you point us to, rate how well each job fits you, and prepare tailored résumés, cover letters and answers. You review them and you click Submit.',
+        details: [
+          'JobDeputy never submits an application on its own. The browser extension can fill in a form, but you check it and send it yourself.',
+          'Drafts made with AI can contain mistakes. You are responsible for what you send to an employer, so read it first.',
+          'Fit scores and ATS match scores are estimates to help you choose. They don’t predict what an employer will decide.',
+        ],
+      },
+      {
+        id: 'content',
+        title: 'Your content',
+        summary:
+          'What you give us (your profile, résumés and answers) stays yours. You let us use it only to run the Services for you.',
+        details: [
+          'You give JobDeputy permission to store, process and transform your content (for example, to tailor a résumé) only to provide the Services to you, as described in our {privacy}.',
+          'You confirm you have the right to use what you upload, and that it is true. Don’t upload other people’s personal information without their permission.',
+        ],
+      },
+      {
+        id: 'keys',
+        title: 'Your own AI key and connected assistants',
+        summary:
+          'If you add your own AI key, its provider’s terms and charges apply to you. We use it only for tasks you start.',
+        details: [
+          'You are responsible for any costs your AI provider charges for your key. You can remove the key at any time.',
+          'An assistant you connect can do only what you allowed it to. You can disconnect it at any time.',
+        ],
+      },
+      {
+        id: 'use',
+        title: 'Fair use',
+        summary:
+          'Use JobDeputy honestly and only for your own job search. Don’t misuse it or the sites it reads.',
+        details: [
+          {
+            items: [
+              'Don’t give false information to employers, or apply in someone else’s name.',
+              'Don’t use the Services to send spam, mass applications you haven’t reviewed, or anything unlawful.',
+              'Don’t try to break, overload, or get around the limits of the Services, or reach data that isn’t yours.',
+              'Follow the terms of the job sites and careers pages you use.',
+            ],
+          },
+          'We may limit or suspend an account that breaks these rules, and will tell you why where we can.',
+        ],
+      },
+      {
+        id: 'others',
+        title: 'Other websites',
+        summary:
+          'Job listings and application forms belong to employers and job sites. We don’t control them and aren’t responsible for them.',
+        details: [
+          'A listing may be out of date, closed, or wrong. Employers make their own decisions about applications.',
+        ],
+      },
+      {
+        id: 'free',
+        title: 'A free service, provided as it is',
+        summary:
+          'JobDeputy is free and open source. We work hard to keep it running well, but provide it “as is”, without guarantees.',
+        details: [
+          'We don’t promise that the Services will always be available, free of errors, or that you will get an interview or a job.',
+          'We may change, pause or stop parts of the Services. If we stop them altogether, we’ll tell you first where we can, so you can download or delete your data.',
+        ],
+      },
+      {
+        id: 'liability',
+        title: 'Limits on our responsibility',
+        summary:
+          'As far as the law allows, we aren’t responsible for indirect losses, such as a missed job opportunity.',
+        details: [
+          'Nothing in these terms limits responsibility that the law doesn’t allow us to limit, or your rights as a consumer where you live.',
+        ],
+      },
+      {
+        id: 'ending',
+        title: 'Ending your account',
+        summary:
+          'You can delete your account at any time by writing to {email}. Your data is then deleted, as our {privacy} explains.',
+        details: ['We may end an account that seriously or repeatedly breaks these terms.'],
+      },
+      {
+        id: 'changes',
+        title: 'Changes to these terms',
+        summary:
+          'If we change these terms, we’ll update the date above and, for important changes, tell you before they apply.',
+        details: [
+          'If you keep using the Services after a change applies, you accept the new terms. If you don’t accept them, you can delete your account.',
+        ],
+      },
+      {
+        id: 'contact',
+        title: 'Questions?',
+        summary: 'Write to us at {email}.',
+        details: [],
+      },
+    ],
+  },
   privacyPage: {
     eyebrow: 'Privacy',
     title: 'Privacy policy.',

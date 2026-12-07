@@ -15,8 +15,11 @@ export function SignedInLayout({
   email,
   onSignedOut,
   nav,
+  report = true,
   children,
 }: {
+  /** #408: Report a problem, hidden during the set-up (the footer's address is there). */
+  report?: boolean;
   /** Who is signed in: the tier is theirs (#153). */
   email: string;
   onSignedOut: () => void;
@@ -36,8 +39,8 @@ export function SignedInLayout({
         <div className="ms-auto flex min-w-0 flex-wrap items-center justify-end-safe gap-x-4 gap-y-1">
           <span ref={setAside} className="contents" />
           <PremiumBadge email={email} className="hidden md:inline-flex" />
-          {/* #164: always reachable once signed in. */}
-          <ReportProblem />
+          {/* #164: reachable on every page of the app (not in the set-up, #408). */}
+          {report && <ReportProblem />}
           <SignOutButton onSignedOut={onSignedOut} messageClassName="basis-full text-end" />
         </div>
       </header>

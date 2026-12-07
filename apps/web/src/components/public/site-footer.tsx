@@ -2,7 +2,7 @@ import { fill } from '@jobdeputy/shared/text';
 import type { ReactNode } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { backToTop } from '@/components/landing/site-header.tsx';
-import { HELP_PATH, PRIVACY_PATH } from '@/components/public/public-paths.ts';
+import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { copy } from '@/copy/index.ts';
 import { followLink } from '@/lib/router.ts';
 
@@ -75,6 +75,9 @@ export function SiteFooter({
         <nav aria-label={text.label} className="flex flex-wrap items-center gap-x-6">
           <FooterLink href={PRIVACY_PATH} app={!newTab} newTab={newTab}>
             {text.privacy}
+          </FooterLink>
+          <FooterLink href={TERMS_PATH} app={!newTab} newTab={newTab}>
+            {text.terms}
           </FooterLink>
           <FooterLink href={HELP_PATH} app={!newTab} newTab={newTab}>
             {text.help}
