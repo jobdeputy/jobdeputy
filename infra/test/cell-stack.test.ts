@@ -1267,6 +1267,55 @@ describe('HTTP API (T04)', () => {
     expect(openRouteThrottle('prod', 'POST /mcp/other')).toEqual({ rate: 2, burst: 4 });
   });
 
+  it('bounds what the open routes can hold of the account’s Lambda concurrency (#209)', () => {
+    // A token bucket admits at most burst + rate × T requests in any T seconds, so the open routes
+    // can keep at most Σ(burst + rate × timeout) runs of their functions in flight, even if every
+    // run hangs to its timeout. The gateway, not a reservation (guards.ts forbids those), is what
+    // keeps an anonymous flood off the other functions' share: it must stay well under the 1,000
+    // concurrent executions docs/runbooks/prod-launch.md has prod's account request. AWS applies
+    // throttles on a best-effort basis (targets, not ceilings), hence the wide margin.
+    const ACCOUNT_CONCURRENCY = 1000;
+    const worstCase = (template: Template): number => {
+      const [stage] = Object.values(template.findResources('AWS::ApiGatewayV2::Stage')).filter(
+        (r) => r.Properties.StageName === '$default',
+      );
+      const settings = stage?.Properties.RouteSettings as Record<
+        string,
+        { ThrottlingRateLimit: number; ThrottlingBurstLimit: number }
+      >;
+      // The app's API only (dev's test site is an API of its own, with its own stage).
+      const api = JSON.stringify(stage?.Properties.ApiId);
+      const routes = Object.values(template.findResources('AWS::ApiGatewayV2::Route')).filter(
+        (r) =>
+          JSON.stringify(r.Properties.ApiId) === api && r.Properties.AuthorizationType !== 'JWT',
+      );
+      const integrations = template.findResources('AWS::ApiGatewayV2::Integration');
+      const functions = template.findResources('AWS::Lambda::Function');
+      expect(routes.map((r) => r.Properties.RouteKey).sort()).toEqual(MCP_OPEN_ROUTES);
+      return routes.reduce((total, route) => {
+        const key = route.Properties.RouteKey as string;
+        const limit = settings[key];
+        // Target: integrations/<integration>; the integration's URI: the function's ARN.
+        const integrationId = JSON.stringify(route.Properties.Target).match(
+          /"Ref":"([A-Za-z0-9]+)"/,
+        )?.[1];
+        const fnId = integrations[integrationId ?? '']?.Properties.IntegrationUri['Fn::GetAtt'][0];
+        const timeout = functions[fnId]?.Properties.Timeout;
+        expect(limit, key).toBeDefined();
+        expect(typeof timeout, key).toBe('number');
+        if (!limit) return total;
+        return total + limit.ThrottlingBurstLimit + limit.ThrottlingRateLimit * timeout;
+      }, 0);
+    };
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    // Today: prod 38 + 19 × 15 s = 323, dev 10 + 5 × 15 s = 85.
+    expect(worstCase(prod)).toBe(323);
+    expect(worstCase(t)).toBe(85);
+    expect(worstCase(prod)).toBeLessThanOrEqual(0.4 * ACCOUNT_CONCURRENCY);
+  });
+
   it('runs Node 22 on ARM64', () => {
     t.hasResourceProperties('AWS::Lambda::Function', {
       Runtime: 'nodejs22.x',

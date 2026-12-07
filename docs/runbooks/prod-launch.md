@@ -55,7 +55,7 @@ This happens once per account and Region. The deploy role uses the bootstrap's r
 
 Two account limits to check now, in the prod account's console (Service Quotas, `us-east-1`):
 
-- **Lambda concurrent executions.** A new account can start at 10. Prod's MCP routes take requests without a token (the MCP server checks its own tokens), so a flood could use all 10 and every function would return 503 ([security.md](../security.md), #168). Request 1,000; it's free. If it is still 10 at the first release, the checks after the deploy can fail.
+- **Lambda concurrent executions.** A new account can start at 10. Prod's MCP routes take requests without a token (the MCP server checks its own tokens), so a flood could use all 10 and every function would return 503 ([security.md](../security.md), #168). Request 1,000; it's free. At 1,000, the MCP routes' own limits hold the MCP function to at most 323 runs at once (#209), so it needs no reserved concurrency. If it is still 10 at the first release, the checks after the deploy can fail.
 - **CloudFront.** A brand-new account is sometimes refused CloudFront until AWS verifies it ("Your account must be verified before you can add new CloudFront resources"). If the first deploy fails on `jobdeputy-prod-web` with that message, open an AWS Support case (Account and billing, free), then release again.
 
 ### Agents' access: read-only (prod account)
@@ -170,4 +170,3 @@ Sign out and in again: the **Admin** page lists the invites and sends new ones f
 - **Google sign-in in prod:** the Google OAuth client for `auth.jobdeputy.com`, then `scripts/google-sign-in.sh` for `jobdeputy-prod-iad`, then `googleSignIn: true` in `WEB_SITES.prod` ([0025](../decisions/0025-google-sign-in-secret-in-ssm.md)).
 - **Assistants on prod:** every platform connects to prod (#306), then the directory listings (#244, #307).
 - **Prod's budget**, before real users (step 2).
-- **The MCP function's reserved concurrency**, once the quota is raised (#168).
