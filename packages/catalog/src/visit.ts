@@ -34,6 +34,13 @@ export const BOARD_GONE_VISITS = 4;
  * weekday, one at a weekend). Each one after that counts as a failed visit.
  */
 export const NOT_NOW_PATIENCE = 12;
+/**
+ * A board already failing or blocked is tried weekly or monthly. A try that ends "not now" is
+ * made again at the next wave, up to this many times; the one after counts as that try failed.
+ * So a host busy with our own traffic at one wave does not cost the board a failed visit, and a
+ * host that never answers still does.
+ */
+export const NOT_NOW_RETRIES = 3;
 /** A visit works about this long, saves its place and queues itself again. */
 export const VISIT_BUDGET_MS = 100_000;
 
@@ -310,14 +317,22 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
       continue;
     }
     const original = repostedJob(job, closed.get(job.dupKey) ?? [], now);
-    const first = original?.repostOf ?? original?.jobId;
+    if (original === undefined) continue;
+    // The first of a chain; but when that one is open again (the closed match still points at
+    // it), the closed match itself, with its own date. A link to an open job would be undone at
+    // the next read and made again at the one after.
+    const chained = original.repostOf === undefined ? undefined : byId.get(original.repostOf);
+    const reopened = chained !== undefined && chained.closedAt === undefined;
+    const first = reopened ? original.jobId : (original.repostOf ?? original.jobId);
     // Never its own repost (a chain that leads back to it).
-    if (original === undefined || first === undefined || first === job.jobId) continue;
+    if (first === job.jobId || original.repostOf === job.jobId) continue;
     rewritten.push({
       ...job,
       repostOf: first,
       repostSeenAt: job.firstSeenAt,
-      firstSeenAt: original.firstSeenAt,
+      firstSeenAt: reopened
+        ? (original.repostSeenAt ?? original.firstSeenAt)
+        : original.firstSeenAt,
       changedAt: at,
       rev: job.rev + 1,
     });
@@ -395,10 +410,16 @@ export function diffListed(
         : next.contentHash !== old.contentHash;
     // A description already fetched (for a launched field, or because a person's search keeps
     // the job) stays for unchanged text, whatever the field; for changed text it is fetched
-    // again. One never fetched is wanted only for a launched field.
+    // again. One still waited for stays waited for, through any number of writes. One never
+    // asked for is wanted only for a launched field.
     const had = old.detail.state === 'fetched';
+    const waiting = old.detail.state === 'wanted';
     const detail: CatalogJob['detail'] =
-      had && !newText ? old.detail : wanted || had ? { state: 'wanted' } : { state: 'not_needed' };
+      had && !newText
+        ? old.detail
+        : wanted || had || waiting
+          ? { state: 'wanted' }
+          : { state: 'not_needed' };
     diff.writes.push({
       kind: reopened ? 'reopened' : 'changed',
       job: {
@@ -433,13 +454,13 @@ export function diffListed(
 export type CloseReason = 'not_listed' | 'board_opted_out' | 'board_failing' | 'board_blocked';
 
 /**
- * A job closed now: `closedAt`, and a time to live 14 days later. A description still waited
- * for is no longer wanted (the posting is gone); reopening the job decides again.
+ * A job closed now: `closedAt`, and a time to live 14 days later. Its `detail` stays as it is,
+ * so a description still waited for is fetched if the job reopens; the description step and the
+ * board's count of waiting descriptions look at open jobs only.
  */
 export function closedJob(job: CatalogJob, now: Date, reason: CloseReason): CatalogJob {
   return {
     ...job,
-    ...(job.detail.state === 'wanted' ? { detail: { state: 'not_needed' as const } } : {}),
     closedAt: now.toISOString(),
     closedReason: reason,
     ttl: Math.floor(now.getTime() / 1000) + CLOSED_JOB_DAYS * 86_400,
@@ -582,7 +603,8 @@ export interface BoardResult {
  *   Neither time before it was failing nor a pause after counts.
  * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
  *   week of waves) each further one counts as a failed visit, so a site that is gone does not
- *   keep its jobs open for ever. For a board already failing or blocked it counts at once. Visits are counted, not days: time with the catalog off is not
+ *   keep its jobs open for ever. A failing or blocked board's weekly or monthly try that ends
+ *   so is made again at the next three waves; unanswered every time, it is one failed try. Visits are counted, not days: time with the catalog off is not
  *   the host's silence.
  * - A skipped visit counts nothing.
  *
@@ -627,15 +649,16 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
     }
     case 'not_now': {
       const before = Number.isSafeInteger(board.notNows) ? Math.max(0, board.notNows ?? 0) : 0;
-      // A board already failing or blocked gets no such patience: its weekly or monthly try that
-      // is not answered is one more failed try, on the same schedule, not a try at every wave.
       const unhealthy = board.status === 'failing' || board.status === 'blocked';
-      if (before < NOT_NOW_PATIENCE && !unhealthy) {
+      if (before < (unhealthy ? NOT_NOW_RETRIES : NOT_NOW_PATIENCE)) {
         return { ...retry(), notNows: before + 1, ...partWritten(end, at) };
       }
-      // Nothing else for about a week of visits: a failed visit, with the failing rules (weekly
-      // from the seventh, then closed). The count stays, so the next one counts too.
-      return failed(board, { ...end, kind: 'failed', code: 'unreachable' }, now);
+      const result = failed(board, { ...end, kind: 'failed', code: 'unreachable' }, now);
+      // A healthy board: nothing else for about a week of visits is a failed visit, and the
+      // count stays, so the next one counts too (failing after seven more). A failing or
+      // blocked one: its weekly or monthly try and its retries all went unanswered, which is
+      // that try failed; the next try has its retries again.
+      return unhealthy && result.status !== 'removed' ? { ...result, notNows: 0 } : result;
     }
     case 'failed':
     case 'blocked': {
@@ -730,10 +753,10 @@ function failed(
     { status: status ?? board.status, failures, ...(lastChangeAt ? { lastChangeAt } : {}) },
     now,
   );
-  // A board with no change on record has no tier to go by (a new one's first visit, above all):
-  // it is tried at the next wave, not in a week, until it is failing.
+  // A new board has no tier to go by yet: until it has been read once (or is failing) it is
+  // tried at the next wave, not in a week.
   const next =
-    status === undefined && lastChangeAt === undefined
+    status === undefined && board.status === 'new'
       ? nextWave(new Date(now.getTime() + 1), country)
       : nextVisitAt(tier, now, country);
   // A visit the board was not due for (a person's link, a description) that fails does not push
@@ -787,7 +810,9 @@ export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date
     const t = iso === undefined ? Number.NaN : Date.parse(iso);
     return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
   };
-  const free = Math.max(time(lane?.waitUntil), time(lane?.lastRequestAt) + gapMs);
+  // A gap that is not a number is no gap: the back-off must still hold.
+  const gap = Number.isFinite(gapMs) ? Math.max(0, gapMs) : 0;
+  const free = Math.max(time(lane?.waitUntil), time(lane?.lastRequestAt) + gap);
   return Math.max(0, free - now.getTime());
 }
 

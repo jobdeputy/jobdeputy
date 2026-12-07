@@ -309,6 +309,33 @@ describe('comparing the list with the stored jobs (#372)', () => {
     expect(rewritten.writes[0]?.job).not.toHaveProperty('facets');
   });
 
+  it('keeps a description that is still waited for wanted, through any number of writes', () => {
+    // Fetched for a person (the field is not launched); its title changed, so it is wanted
+    // again; the fetch failed; then the job is written for another reason.
+    const waiting = storedFrom(listed('1'), {
+      detail: { state: 'wanted' },
+      descriptionHash: descriptionHash('The old text.'),
+    });
+    const moved = diffListed(
+      [listed('1', { jobUrl: 'https://boards.greenhouse.io/acme/jobs/1-moved' })],
+      byId(waiting),
+      SOURCE,
+      NOW,
+    );
+    expect(moved.writes[0]).toMatchObject({
+      kind: 'changed',
+      job: { detail: { state: 'wanted' } },
+    });
+    // Closed and listed again: still waited for.
+    const closed = closedJob(waiting, new Date(NOW.getTime() - DAY), 'not_listed');
+    const reopened = diffListed([listed('1')], byId(closed), SOURCE, NOW);
+    expect(reopened.writes[0]?.job.detail).toEqual({ state: 'wanted' });
+    // One never asked for, in a field that is not launched, is still not needed.
+    const never = storedFrom(listed('1'));
+    const retitled = diffListed([listed('1', { title: 'Engineer' })], byId(never), SOURCE, NOW);
+    expect(retitled.writes[0]?.job.detail).toEqual({ state: 'not_needed' });
+  });
+
   it('fetches the description again when a list without descriptions shows the job changed', () => {
     const options = { wantsDescription: () => true };
     // As the description step leaves it: fetched, with the text's hash.
@@ -578,6 +605,29 @@ describe('a repost (#372: within the 14 days a closed job is kept)', () => {
     expect(linkReposts([reopenedA, loop], NOW)).toEqual([]);
   });
 
+  it('links to the closed posting itself when the first of its chain is open again, and stays so', () => {
+    // A is open again; B is closed and still points at A; C is a new posting of the same role.
+    const a = fresh('1', {}, new Date(NOW.getTime() - 20 * DAY));
+    const b: CatalogJob = {
+      ...closedJob(
+        fresh('2', {}, new Date(NOW.getTime() - 6 * DAY)),
+        new Date(NOW.getTime() - DAY),
+        'not_listed',
+      ),
+      repostOf: 'job-1',
+      repostSeenAt: ago(6 * DAY),
+      firstSeenAt: a.firstSeenAt,
+    };
+    const c = fresh('3');
+    const [linked, ...rest] = linkReposts([a, b, c], NOW) as [CatalogJob];
+    expect(rest).toEqual([]);
+    // Not at A, which is open: at B, with B's own first-seen date.
+    expect(linked).toMatchObject({ jobId: 'job-3', repostOf: 'job-2', firstSeenAt: ago(6 * DAY) });
+    // The next reads change nothing: no link made and undone at every wave.
+    const later = new Date(NOW.getTime() + DAY);
+    expect(linkReposts([a, b, linked], later)).toEqual([]);
+  });
+
   it('unlinks a repost whose original is open again, and gives it back its own first-seen date', () => {
     // A has been open for months; B, a second opening, is posted; the feed leaves A out of one
     // read, so A closes and B is linked to it. Then A is listed again.
@@ -660,13 +710,12 @@ describe('closing what the board no longer lists (#372)', () => {
       rev: 3,
       firstSeenAt: open.firstSeenAt,
     });
-    // A description still waited for is not wanted for a posting that is gone; a fetched one stays.
-    expect(closedJob({ ...open, detail: { state: 'wanted' } }, NOW, 'not_listed').detail).toEqual({
-      state: 'not_needed',
-    });
-    expect(closedJob({ ...open, detail: { state: 'fetched' } }, NOW, 'not_listed').detail).toEqual({
-      state: 'fetched',
-    });
+    // Whether its description is waited for or fetched stays as it is, for when it reopens.
+    for (const state of ['wanted', 'fetched', 'not_needed'] as const) {
+      expect(closedJob({ ...open, detail: { state } }, NOW, 'not_listed').detail).toEqual({
+        state,
+      });
+    }
   });
 
   it('closes the few jobs a complete read no longer lists', () => {
@@ -1019,6 +1068,9 @@ describe('the board after a visit (#372)', () => {
       NOW,
     );
     expect(seventh.nextVisitAt).toBe('2026-12-15T07:00:00.000Z');
+    // A board read for months that never had a job is not new: weekly, as its tier says.
+    const empty = boardResult(board({ status: 'ok' }), { kind: 'failed', code: 'http_500' }, NOW);
+    expect(empty).toMatchObject({ tier: 'quiet', nextVisitAt: '2026-12-15T07:00:00.000Z' });
     // A board that last changed long ago keeps its weekly visit.
     const quiet = boardResult(
       board({ lastChangeAt: ago(60 * DAY) }),
@@ -1162,22 +1214,52 @@ describe('the board after a visit (#372)', () => {
     }
   });
 
-  it('has no patience with "not now" from a board already failing or blocked: its schedule stays', () => {
-    // A blocked board's monthly try, and its robots.txt answers 503.
-    const blocked = boardResult(
-      board({ status: 'blocked', failures: 6, failingSince: ago(70 * DAY), failingFrom: 1 }),
-      { kind: 'not_now' },
-      NOW,
-    );
-    expect(blocked).toMatchObject({ status: 'blocked', failures: 7, lastError: 'unreachable' });
-    expect(Date.parse(blocked.nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
-    // A failing board's weekly try.
-    const failing = boardResult(
-      board({ status: 'failing', failures: 8, failingSince: ago(9 * DAY), failingFrom: 7 }),
-      { kind: 'not_now' },
-      NOW,
-    );
-    expect(failing).toMatchObject({ failures: 9, nextVisitAt: '2026-12-15T07:00:00.000Z' });
+  it('tries a failing or blocked board’s unanswered try again at the next three waves, then counts it failed', () => {
+    const failing = (notNows: number) =>
+      boardResult(
+        board({
+          status: 'failing',
+          failures: 8,
+          failingSince: ago(9 * DAY),
+          failingFrom: 7,
+          notNows,
+        }),
+        { kind: 'not_now' },
+        NOW,
+      );
+    // Its weekly try met a 429 (our own traffic at that wave, perhaps): no failed visit.
+    for (const before of [0, 1, 2]) {
+      expect(failing(before)).toEqual({
+        nextVisitAt: '2026-12-08T20:00:00.000Z',
+        notNows: before + 1,
+      });
+    }
+    // Unanswered every time: that try failed, the board is back on its weekly visit, and the
+    // next try has its retries again.
+    expect(failing(3)).toMatchObject({
+      failures: 9,
+      lastError: 'unreachable',
+      nextVisitAt: '2026-12-15T07:00:00.000Z',
+      notNows: 0,
+    });
+    // A blocked board's monthly try, the same.
+    const blocked = (notNows: number) =>
+      boardResult(
+        board({
+          status: 'blocked',
+          failures: 6,
+          failingSince: ago(70 * DAY),
+          failingFrom: 1,
+          notNows,
+        }),
+        { kind: 'not_now' },
+        NOW,
+      );
+    expect(blocked(0)).toEqual({ nextVisitAt: '2026-12-08T20:00:00.000Z', notNows: 1 });
+    expect(blocked(3)).toMatchObject({ status: 'blocked', failures: 7, notNows: 0 });
+    expect(Date.parse(blocked(3).nextVisitAt as string) - NOW.getTime()).toBeGreaterThan(29 * DAY);
+    // A board that became failing through "not now" alone keeps counting from where it was.
+    expect(failing(19)).toMatchObject({ failures: 9, notNows: 0 });
   });
 
   it('records the close of a gone board’s jobs as a change, when it had any', () => {
@@ -1245,6 +1327,10 @@ describe('the adapter’s trip and the lane (#372)', () => {
     const waitUntil = new Date(NOW.getTime() + 90_000).toISOString();
     expect(laneWaitMs({ lastRequestAt: ago(400), waitUntil }, 1000, NOW)).toBe(90_000);
     expect(laneWaitMs({ waitUntil: ago(1) }, 1000, NOW)).toBe(0);
+    // A gap that is not a number is no gap, and the back-off still holds.
+    expect(laneWaitMs({ lastRequestAt: ago(100), waitUntil }, Number.NaN, NOW)).toBe(90_000);
+    expect(laneWaitMs({ lastRequestAt: ago(100) }, Number.NaN, NOW)).toBe(0);
+    expect(laneWaitMs({ lastRequestAt: ago(100) }, -5, NOW)).toBe(0);
     // A time that cannot be read holds nothing up.
     expect(laneWaitMs({ lastRequestAt: 'soon', waitUntil: 'later' }, 1000, NOW)).toBe(0);
   });
