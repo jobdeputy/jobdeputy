@@ -917,17 +917,6 @@ function Inbox() {
           <span className="text-sm leading-snug text-muted-foreground">{item.text}</span>
         </span>
       </div>
-      <span className="flex justify-center gap-1.5">
-        {items.map((entry, index) => (
-          <span
-            key={entry.from}
-            className={cn(
-              'h-1.5 rounded-full transition-all duration-300 motion-reduce:transition-none',
-              index === shown ? 'w-5 bg-green' : 'w-1.5 bg-line-strong',
-            )}
-          />
-        ))}
-      </span>
     </div>
   );
 }
