@@ -91,7 +91,8 @@ const GENERIC_TWO_LETTER = new Set([
 
 /** Whether a host (any case, with or without a trailing dot) is one we never read. */
 export function isNeverRead(host: string): boolean {
-  const h = host.toLowerCase().replace(/\.+$/, '');
+  let h = host.toLowerCase();
+  while (h.endsWith('.')) h = h.slice(0, -1);
   if (DOMAINS.some((d) => h === d || h.endsWith(`.${d}`))) return true;
   const labels = h.split('.');
   return BRANDS.some((brand) => {

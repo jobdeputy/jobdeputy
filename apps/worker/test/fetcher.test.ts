@@ -225,7 +225,7 @@ describe('createFetcher: redirects', () => {
     const fetcher = createFetcher({
       dispatcher: agent,
       now: () => NOW,
-      refuseHost: (host) => host.endsWith('indeed.com'),
+      refuseHost: (host) => host === 'de.indeed.com',
     });
     const error = await failureOf(fetcher.fetch(`${SITE}/jobs`));
     expect(error).toBeInstanceOf(RefusedHostError);
@@ -243,7 +243,7 @@ describe('createFetcher: redirects', () => {
     const fetcher = createFetcher({
       dispatcher: agent,
       now: () => NOW,
-      refuseHost: (host) => host.endsWith('linkedin.com'),
+      refuseHost: (host) => host === 'www.linkedin.com',
     });
     const error = await failureOf(fetcher.fetch(`${SITE}/jobs`));
     expect(error).toBeInstanceOf(RefusedHostError);

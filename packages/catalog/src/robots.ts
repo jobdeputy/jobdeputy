@@ -41,7 +41,9 @@ export function parseRobots(text: string): Group[] {
   let collectingAgents = false;
 
   for (const raw of text.split(/\r\n|\r|\n/)) {
-    const line = raw.replace(/#.*$/, '').trim();
+    // Up to a `#` (indexOf, not a regular expression: the file is untrusted).
+    const hash = raw.indexOf('#');
+    const line = (hash === -1 ? raw : raw.slice(0, hash)).trim();
     const colon = line.indexOf(':');
     if (colon <= 0) continue;
     const key = line.slice(0, colon).trim().toLowerCase();
