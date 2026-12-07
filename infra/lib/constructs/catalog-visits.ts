@@ -1,3 +1,4 @@
+import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
@@ -120,19 +121,20 @@ export class CatalogVisits extends Construct {
           maximumRetryAttempts: 2,
           deadLetterConfig: { arn: this.pipeDeadLetterQueue.queueArn },
         },
-        // Only a board whose visit is queued; the other item kinds have no `visit`. Not the dev
-        // test route's own boards: the route checks the write, and the queue stays empty (so its
-        // backlog check stays quiet) while the catalog is off.
+        // Only a board whose visit is queued; the other item kinds have no `visit`. Only real
+        // boards (`discoveredBy` seed, list or user), never the dev test route's (`test`): the
+        // route checks the write, and the queue stays empty (so its backlog check stays quiet)
+        // while the catalog is off. A list of values: Pipes take no `anything-but` prefix.
         filterCriteria: {
           filters: [
             {
               pattern: JSON.stringify({
                 eventName: ['INSERT', 'MODIFY'],
                 dynamodb: {
-                  Keys: {
-                    boardKey: { S: [{ 'anything-but': { prefix: 'greenhouse:jd-test-' } }] },
+                  NewImage: {
+                    visit: { M: { state: { S: ['queued'] } } },
+                    discoveredBy: { S: ['seed', 'list', 'user'] },
                   },
-                  NewImage: { visit: { M: { state: { S: ['queued'] } } } },
                 },
               }),
             },
@@ -145,7 +147,7 @@ export class CatalogVisits extends Construct {
         sqsQueueParameters: { messageGroupId: '$.dynamodb.NewImage.lane.S' },
         // IDs only.
         inputTemplate:
-          '{"boardKey": "<$.dynamodb.Keys.boardKey.S>", "visitId": "<$.dynamodb.NewImage.visit.M.visitId.S>", "seq": "<$.dynamodb.NewImage.visit.M.seq.N>"}',
+          '{"boardKey": "<$.dynamodb.Keys.boardKey.S>", "visitId": "<$.dynamodb.NewImage.visit.M.visitId.S>", "seq": <$.dynamodb.NewImage.visit.M.seq.N>}',
       },
     });
     pipe.node.addDependency(role);
@@ -215,7 +217,7 @@ export class CatalogVisits extends Construct {
           ],
           resources: [props.boards.tableArn],
           conditions: {
-            'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['greenhouse:jd-test-*'] },
+            'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [`${TEST_BOARD_PREFIX}*`] },
           },
         }),
       );

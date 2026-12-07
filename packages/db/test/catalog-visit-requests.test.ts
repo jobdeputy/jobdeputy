@@ -298,3 +298,24 @@ describe('releasing a lost visit (#371 review)', () => {
     expect(send).not.toHaveBeenCalled();
   });
 });
+
+describe('the dev test route’s boards (#371 review)', () => {
+  it('are marked `test`, which the visit Pipe never passes, under the shared prefix only', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards');
+    await repo.putTestBoard('greenhouse:jd-test-abc', {
+      status: 'ok',
+      counts: { open: 1, detailsWanted: 0 },
+    });
+    expect(send.mock.calls[0]?.[0].input.Item).toMatchObject({
+      boardKey: 'greenhouse:jd-test-abc',
+      discoveredBy: 'test',
+      lane: 'abc.example.test',
+      visit: { state: 'idle', seq: 0 },
+    });
+    await expect(
+      repo.putTestBoard('greenhouse:acme', { status: 'ok', counts: { open: 1, detailsWanted: 0 } }),
+    ).rejects.toThrow(RangeError);
+    await expect(repo.deleteTestBoard('greenhouse:acme')).rejects.toThrow(RangeError);
+  });
+});

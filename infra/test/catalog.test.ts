@@ -182,10 +182,10 @@ describe('the catalog tables (#369)', () => {
               Pattern: JSON.stringify({
                 eventName: ['INSERT', 'MODIFY'],
                 dynamodb: {
-                  Keys: {
-                    boardKey: { S: [{ 'anything-but': { prefix: 'greenhouse:jd-test-' } }] },
+                  NewImage: {
+                    visit: { M: { state: { S: ['queued'] } } },
+                    discoveredBy: { S: ['seed', 'list', 'user'] },
                   },
-                  NewImage: { visit: { M: { state: { S: ['queued'] } } } },
                 },
               }),
             },
@@ -195,7 +195,7 @@ describe('the catalog tables (#369)', () => {
       TargetParameters: {
         SqsQueueParameters: { MessageGroupId: '$.dynamodb.NewImage.lane.S' },
         InputTemplate:
-          '{"boardKey": "<$.dynamodb.Keys.boardKey.S>", "visitId": "<$.dynamodb.NewImage.visit.M.visitId.S>", "seq": "<$.dynamodb.NewImage.visit.M.seq.N>"}',
+          '{"boardKey": "<$.dynamodb.Keys.boardKey.S>", "visitId": "<$.dynamodb.NewImage.visit.M.visitId.S>", "seq": <$.dynamodb.NewImage.visit.M.seq.N>}',
       },
     });
   });

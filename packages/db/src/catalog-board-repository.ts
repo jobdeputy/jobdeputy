@@ -7,6 +7,7 @@ import {
   ScanCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
+import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
 
@@ -66,8 +67,8 @@ export interface CatalogBoard {
   detailsQueuedAt?: string;
   revivedAt?: string;
   employerKey?: string;
-  /** How we learned of it, never who. */
-  discoveredBy: 'seed' | 'list' | 'user';
+  /** How we learned of it, never who; `test` only for the dev test route's boards. */
+  discoveredBy: 'seed' | 'list' | 'user' | 'test';
   discoveredAt: string;
   schemaVersion: 1;
 }
@@ -126,14 +127,11 @@ export interface VisitRequest {
 
 export type NewBoard = Pick<
   CatalogBoard,
-  'boardKey' | 'adapter' | 'ref' | 'lane' | 'discoveredBy' | 'name' | 'homeCountry'
->;
+  'boardKey' | 'adapter' | 'ref' | 'lane' | 'name' | 'homeCountry'
+> & { discoveredBy: Exclude<CatalogBoard['discoveredBy'], 'test'> };
 
-/**
- * #371: the boards the dev-only `POST /test/catalog-plan` makes and removes. No other board can
- * be written or deleted that way, and they are never counted in `META#boards`.
- */
-export const TEST_BOARD_PREFIX = 'greenhouse:jd-test-';
+/** #371: the dev test route's boards (`@jobdeputy/shared`), re-exported for its callers. */
+export { TEST_BOARD_PREFIX };
 
 /** The item that counts the boards, so the catalog never passes its largest number. */
 export const BOARD_COUNT_KEY = 'META#boards';
@@ -443,7 +441,8 @@ export class CatalogBoardRepository {
       nextVisitAt: now,
       failures: 0,
       counts: over.counts,
-      discoveredBy: 'seed',
+      // Never passed by the visit Pipe (its filter lists the real ones).
+      discoveredBy: 'test',
       discoveredAt: now,
       schemaVersion: 1,
     };

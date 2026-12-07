@@ -6,6 +6,7 @@ import {
   ssmCostMode,
 } from '@jobdeputy/db';
 import { createLogger } from '@jobdeputy/shared';
+import type { Context } from 'aws-lambda';
 
 const logger = createLogger('catalog-planner');
 
@@ -15,7 +16,8 @@ const logger = createLogger('catalog-planner');
  * to the visit queue in the board's lane. It reads the switches and the cost mode on every run
  * (fails closed), so a stopped catalog queues nothing but an opted-out board's closing visit.
  */
-export async function handler() {
+export async function handler(_event: unknown, context: Context) {
+  logger.addContext(context);
   const { CATALOG_BOARDS_TABLE_NAME, CATALOG_SWITCHES_PARAMETER, CRAWL_LIMITS_PARAMETER } =
     process.env;
   if (!CATALOG_BOARDS_TABLE_NAME || !CATALOG_SWITCHES_PARAMETER || !CRAWL_LIMITS_PARAMETER) {
