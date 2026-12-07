@@ -23,12 +23,29 @@ const PLACE: RolesFormPlace = {
  * checked chip. Continue saves the list as target roles (`/me/roles`): the roles dropped are
  * removed, then the new ones added (`profile/roles-form.tsx`, shared with the Profile page).
  */
-export function StepRoles({ onSaved, onBack }: { onSaved: () => void; onBack: () => void }) {
+export function StepRoles({
+  onSaved,
+  onBack,
+  intro = true,
+  labelledBy = PLACE.labelledBy,
+}: {
+  onSaved: () => void;
+  onBack: () => void;
+  /** #408: false where the screen shows its own title (the set-up flow), named `labelledBy`. */
+  intro?: boolean;
+  labelledBy?: string;
+}) {
   const text = copy.setUp.roles;
   const roles = useRoles();
   return (
     <>
-      <StepIntro eyebrow={text.eyebrow} title={text.title} intro={fill(text.intro, { max: MAX })} />
+      {intro && (
+        <StepIntro
+          eyebrow={text.eyebrow}
+          title={text.title}
+          intro={fill(text.intro, { max: MAX })}
+        />
+      )}
       <QueryRegion
         query={roles}
         skeleton={{ kind: 'block', rows: 3 }}
@@ -42,7 +59,18 @@ export function StepRoles({ onSaved, onBack }: { onSaved: () => void; onBack: ()
           />
         }
       >
-        {(saved) => <RolesForm saved={saved} place={PLACE} onSaved={onSaved} onCancel={onBack} />}
+        {(saved) => (
+          <RolesForm
+            saved={saved}
+            place={
+              intro
+                ? { ...PLACE, labelledBy }
+                : { ...PLACE, labelledBy, size: 'default', flow: true }
+            }
+            onSaved={onSaved}
+            onCancel={onBack}
+          />
+        )}
       </QueryRegion>
     </>
   );

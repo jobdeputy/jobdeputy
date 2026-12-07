@@ -578,26 +578,49 @@ export const en = {
     /** Read out as a progress bar passes each quarter: "Uploading résumé, 50%". */
     progressMilestone: '{label}, {percent}',
   },
-  /** #408: a new account's questions, asked right after creating it, before the set-up. */
+  /**
+   * #408: a new account's set-up, right after creating it: the name first, then the questions,
+   * the job titles, the résumé, and the terms, one screen each.
+   */
   getStarted: {
-    title: 'Tell your deputy about your search',
-    step: 'Question {n} of {total}',
+    step: 'Step {n} of {total}',
     back: 'Back',
     skip: 'Skip',
     next: 'Continue',
     finish: 'Continue',
     pickOne: 'Pick one.',
     pickAny: 'Pick all that fit.',
-    /** What the deputy says beside each question, one per screen. */
-    deputy: [
-      'Welcome! A few quick taps and I can start looking for you.',
-      'Which kinds of roles should I go after?',
-      'I’ll skip roles that are too junior or too senior.',
-      'Remote, office, or a bit of both? I’ll stick to it.',
-      'Pick a city, or skip it and I’ll look everywhere.',
-      'This decides which roles I can apply to for you.',
-      'Last step, then I start looking.',
-    ],
+    /**
+     * What the deputy says beside each screen. `{name}` is the first name, from the first
+     * screen on.
+     */
+    deputy: {
+      name: 'Hi! I’m your deputy. What should I call you?',
+      status: 'Nice to meet you, {name}! Where are you in your search?',
+      roles: 'Which job titles should I search for, {name}?',
+      level: 'I’ll skip roles that are too junior or too senior.',
+      work: 'Remote, office, or a bit of both? I’ll stick to it.',
+      place: 'Pick a city, or skip it and I’ll look everywhere.',
+      right: 'This decides which roles I can apply to for you, {name}.',
+      resume: 'Add your résumé and I’ll tailor it for every role.',
+      resumeWorking: 'Reading your résumé…',
+      resumeReady: 'Got it, {name}. That’s a strong start.',
+      terms: 'Last step, {name}, then I start looking.',
+    },
+    name: {
+      title: 'First, what should I call you?',
+      line: 'Your name goes on the applications I prepare. You can change it later in Profile.',
+      firstName: 'First name',
+      lastName: 'Last name',
+    },
+    roles: {
+      title: 'Which job titles should I look for?',
+      line: 'Add up to {max}. Type one, or pick from the list.',
+    },
+    resume: {
+      title: 'Add your résumé',
+      line: 'A PDF or Word file. I tailor it for each role; you approve every change.',
+    },
     status: {
       title: 'Where are you in your search?',
       line: 'So your deputy knows how hard to push.',
@@ -607,20 +630,6 @@ export const en = {
         exploring: 'Just exploring',
         student: 'Student or new grad',
         switching: 'Changing careers',
-      },
-    },
-    fields: {
-      title: 'What kind of roles?',
-      line: 'Your deputy starts with these. You can name exact titles later.',
-      options: {
-        software: 'Software engineering',
-        data: 'Data and AI',
-        design: 'Design',
-        product: 'Product',
-        marketing: 'Marketing',
-        sales: 'Sales',
-        operations: 'Operations',
-        other: 'Something else',
       },
     },
     level: {
@@ -687,7 +696,6 @@ export const en = {
       title: 'Can you work in {country}?',
       /** The countries as the title says them. */
       countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
-      titleAny: 'Can you work where you’re applying?',
       line: 'Roles that can’t sponsor a visa are kept out when you need one.',
       options: {
         US: {
@@ -708,26 +716,19 @@ export const en = {
           visa: 'On an employment visa',
           sponsor: 'I’ll need a work visa',
         },
-        any: {
-          citizen: 'Citizen',
-          resident: 'Permanent resident',
-          visa: 'On a work visa',
-          sponsor: 'I’ll need sponsorship',
-        },
       },
     },
     place: {
-      title: 'Where, and for what pay?',
+      title: 'Where in {country}, and for what pay?',
+      /** The account's country as the title says it. */
+      countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
       line: 'Both are optional. Skip if you are not sure yet.',
-      countryLabel: 'Country',
-      countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
       cityLabel: 'City (optional)',
       cityHint: {
         US: 'Search, e.g. Seattle',
         GB: 'Search, e.g. Manchester',
         IN: 'Search, e.g. Bengaluru',
       },
-      cityFirst: 'Pick a country first',
       /** Each country's tech hubs, for the city list; `also` holds other names it is found by. */
       hubs: {
         US: [

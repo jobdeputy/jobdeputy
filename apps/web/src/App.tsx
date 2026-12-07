@@ -14,11 +14,6 @@ import {
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
 import type { AuthControl } from '@/components/landing/auth-button.tsx';
-import {
-  GetStarted,
-  questionsAsked,
-  rememberQuestionsAsked,
-} from '@/components/landing/get-started.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
@@ -37,7 +32,7 @@ import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
 import { AiPage } from '@/components/settings/ai-page.tsx';
 import { ConnectPage } from '@/components/settings/connect-page.tsx';
 import { ConsentPage } from '@/components/settings/consent-page.tsx';
-import { SetUp, type SetUpStep } from '@/components/setup/set-up.tsx';
+import { GetStarted } from '@/components/setup/get-started.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
@@ -211,11 +206,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // #324: the Admin page's place in the nav (the API refuses anyone else itself).
   const admin = useIsAdmin(email);
   const queryClient = useQueryClient();
-  // The set-up is entered when the person has no profile yet, and then stays until it is done,
-  // even once its first step has saved one. Null: not entered (or done).
-  const [setUpStep, setSetUpStep] = useState<SetUpStep | 'done' | null>(null);
-  // #408: a new account's questions come first, once (then the set-up).
-  const [asked, setAsked] = useState(questionsAsked);
+  // #408: the set-up is entered when the person has no profile yet, and then stays until it is
+  // done, even once its first screen has saved one.
+  const [setUp, setSetUp] = useState<'on' | 'done' | null>(null);
   const signedOut = () => {
     queryClient.clear();
     // #164: what a report would attach was this person's (every way out: the button, the
@@ -235,12 +228,15 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   const path = usePath();
   // #238: an assistant's consent link is answered first, even before the set-up.
   const consent = path === CONSENT_PAGE_PATH;
-  const step =
-    consent || setUpStep === 'done'
-      ? null
-      : (setUpStep ?? (profile.data !== undefined && !hasProfile(profile.data) ? 'welcome' : null));
+  const settingUp =
+    !consent &&
+    setUp !== 'done' &&
+    (setUp === 'on' || (profile.data !== undefined && !hasProfile(profile.data)));
+  useEffect(() => {
+    if (settingUp && setUp === null) setSetUp('on');
+  }, [settingUp, setUp]);
   // The app's pages, once the profile is read and the set-up is done.
-  const pages = !step && profile.data !== undefined;
+  const pages = !settingUp && profile.data !== undefined;
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
@@ -270,23 +266,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         {(data) =>
           consent ? (
             <ConsentPage email={email} onSignedOut={signedOut} />
-          ) : step === 'welcome' && setUpStep === null && !asked ? (
-            <GetStarted
-              onDone={() => {
-                rememberQuestionsAsked();
-                setAsked(true);
-              }}
-            />
-          ) : step ? (
-            <SetUp
-              // A new step is a new form, started from what is saved.
-              key={step}
-              email={email}
-              step={step}
-              profile={data}
-              onNext={() => setSetUpStep(SET_UP_NEXT[step])}
-              onBack={() => setSetUpStep(SET_UP_BACK[step])}
-            />
+          ) : settingUp ? (
+            <GetStarted profile={data} onDone={() => setSetUp('done')} />
           ) : page === HOME_PAGE ? (
             <JobsArea path={tab.path} />
           ) : page.path === '/resumes' ? (
@@ -327,20 +308,6 @@ function usePageAddress(pages: boolean, path: string, label: string) {
     };
   }, [pages, label]);
 }
-
-/** The set-up's order (#33); the last step saved ends it. */
-const SET_UP_NEXT: Record<SetUpStep, SetUpStep | 'done'> = {
-  welcome: 'you',
-  you: 'roles',
-  roles: 'resume',
-  resume: 'done',
-};
-const SET_UP_BACK: Record<SetUpStep, SetUpStep> = {
-  welcome: 'welcome',
-  you: 'welcome',
-  roles: 'you',
-  resume: 'roles',
-};
 
 /**
  * The profile could not be read: say so, and offer to try again (Sign out is in the header, so an

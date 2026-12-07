@@ -24,6 +24,8 @@ export type RolesFormPlace = {
   cancel: string;
   /** The set-up's large buttons, or the Profile page's. */
   size: 'lg' | 'default';
+  /** #408: the set-up flow's footer: Back on the left, the save on the right, over a line. */
+  flow?: boolean;
   /** `{max}`, `{count}`, `{extra}`: more chosen than fit, and the button that saves. */
   tooMany: string;
   /** The roles changed elsewhere, shown here now. */
@@ -459,20 +461,37 @@ export function RolesForm({
       >
         {refusal}
       </p>
-      <div className="flex flex-wrap items-center gap-3">
-        <Button type="submit" size={place.size} pending={pending} pendingLabel={copy.setUp.saving}>
-          {place.submit}
-        </Button>
-        <Button
-          type="button"
-          variant="outline"
-          size={place.size}
-          onClick={onCancel}
-          disabled={pending}
-        >
-          {place.cancel}
-        </Button>
-      </div>
+      {place.flow ? (
+        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
+          <Button type="button" variant="outline" onClick={onCancel} disabled={pending}>
+            {place.cancel}
+          </Button>
+          <span className="flex-1" />
+          <Button type="submit" pending={pending} pendingLabel={copy.setUp.saving}>
+            {place.submit}
+          </Button>
+        </div>
+      ) : (
+        <div className="flex flex-wrap items-center gap-3">
+          <Button
+            type="submit"
+            size={place.size}
+            pending={pending}
+            pendingLabel={copy.setUp.saving}
+          >
+            {place.submit}
+          </Button>
+          <Button
+            type="button"
+            variant="outline"
+            size={place.size}
+            onClick={onCancel}
+            disabled={pending}
+          >
+            {place.cancel}
+          </Button>
+        </div>
+      )}
     </form>
   );
 }

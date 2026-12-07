@@ -1,32 +1,27 @@
+import { MAX_ROLES } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
-import { BrandMark } from '@/components/brand-mark.tsx';
+import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
+import { cityField, nameFields, putCity } from '@/components/profile/fields.ts';
+import { COUNTRY, type FormSpec, useProfileForm } from '@/components/profile/profile-form.tsx';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
+import type { Profile } from '@/lib/api/profile.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
+import { type ResumeMood, StepResume } from './step-resume.tsx';
+import { StepRoles } from './step-roles.tsx';
 
 /**
- * #408: a new account's questions, right after creating it: six full-page screens of options to
- * tap (where the search is, the kind of roles, the level, how to work, where and for what pay,
- * the right to work there), each skippable, then the terms. The answers are kept in this tab
- * (`sessionStorage`) for the set-up to save to the profile.
+ * #408: a new account's set-up, in one flow of screens (see `GetStarted`). The name, job titles,
+ * city and résumé are saved to the profile as they are given; the other answers are kept in this
+ * tab (`sessionStorage`) until the profile has fields for them.
  */
 
 export const STATUSES = ['active', 'open', 'exploring', 'student', 'switching'] as const;
-export const FIELDS = [
-  'software',
-  'data',
-  'design',
-  'product',
-  'marketing',
-  'sales',
-  'operations',
-  'other',
-] as const;
 export const LEVELS = [
   'intern',
   'junior',
@@ -39,9 +34,10 @@ export const LEVELS = [
 ] as const;
 export const SETUPS = ['remote', 'hybrid', 'onsite'] as const;
 export const TYPES = ['full_time', 'part_time', 'contract', 'internship'] as const;
+/** The countries JobDeputy serves; an account is in one of them. */
 export const COUNTRIES = ['US', 'GB', 'IN'] as const;
 /**
- * #408: whether they can work in the chosen country, as the profile's work authorization takes
+ * #408: whether they can work in the account's country, as the profile's work authorization takes
  * it (`authorized`, `needsSponsorship`).
  */
 export const RIGHTS = ['citizen', 'resident', 'visa', 'sponsor'] as const;
@@ -66,11 +62,9 @@ const PAY: Record<Country, { currency: string; locale: string; floors: number[] 
 
 export type GetStartedAnswers = {
   status?: (typeof STATUSES)[number] | undefined;
-  fields: (typeof FIELDS)[number][];
   levels: (typeof LEVELS)[number][];
   setups: (typeof SETUPS)[number][];
   types: (typeof TYPES)[number][];
-  country?: Country | undefined;
   city?: string | undefined;
   right?: (typeof RIGHTS)[number] | undefined;
   /** A yearly floor in the country's currency. */
@@ -80,30 +74,8 @@ export type GetStartedAnswers = {
   agreedAt?: string | undefined;
 };
 
-const EMPTY: GetStartedAnswers = { fields: [], levels: [], setups: [], types: [] };
+const EMPTY: GetStartedAnswers = { levels: [], setups: [], types: [] };
 const STORE = 'jobdeputy.getStarted';
-/** Set once the questions are answered (or skipped) in this browser, so they are asked once. */
-const ASKED = 'jobdeputy.getStarted.asked';
-
-export function questionsAsked(): boolean {
-  try {
-    return localStorage.getItem(ASKED) === '1';
-  } catch {
-    return false;
-  }
-}
-
-export function rememberQuestionsAsked() {
-  try {
-    localStorage.setItem(ASKED, '1');
-  } catch {
-    // Storage blocked: they may be asked again in another session, which does no harm.
-  }
-}
-const STEPS = 6;
-/** The deputy's pose beside each question. */
-const POSES: PandaPose[] = ['setup', 'search', 'setup', 'pending', 'search', 'setup', 'magic'];
-
 /** The answers this tab gave before signing up, if any. */
 export function storedAnswers(): GetStartedAnswers | undefined {
   try {
@@ -131,16 +103,72 @@ function keep(answers: GetStartedAnswers) {
   }
 }
 
+/** The set-up's screens, in order (#408). */
+const FLOW = [
+  'name',
+  'status',
+  'roles',
+  'level',
+  'work',
+  'place',
+  'right',
+  'resume',
+  'terms',
+] as const;
+type FlowStep = (typeof FLOW)[number];
+
+/** The deputy's pose beside each screen. */
+const POSES: Record<FlowStep, PandaPose> = {
+  name: 'setup',
+  status: 'setup',
+  roles: 'search',
+  level: 'setup',
+  work: 'pending',
+  place: 'search',
+  right: 'setup',
+  resume: 'apply',
+  terms: 'magic',
+};
+
+/** The account's country (#408): every account is in the US for now, so its cities and visas. */
+const ACCOUNT_COUNTRY = COUNTRY as Country;
+
+/** The first name and last name, saved to the profile from the first screen. */
+const nameSpec: FormSpec<'firstName' | 'lastName'> = {
+  fields: { firstName: nameFields.firstName, lastName: nameFields.lastName },
+  apply(body, answers) {
+    body.firstName = answers.firstName;
+    body.lastName = answers.lastName;
+    putCity(body, ((body.location as { city?: string } | undefined)?.city ?? '') as string);
+  },
+  savedMeanwhile: copy.setUp.errors.savedMeanwhile,
+  changedElsewhere: copy.setUp.errors.changedElsewhere,
+};
+
+/** The city, saved to the profile's location from the place screen. */
+const citySpec: FormSpec<'city'> = {
+  fields: { city: cityField },
+  apply(body, answers) {
+    putCity(body, answers.city);
+  },
+  savedMeanwhile: copy.setUp.errors.savedMeanwhile,
+  changedElsewhere: copy.setUp.errors.changedElsewhere,
+};
+
 /**
- * #408: a new account's first pages, right after creating it on managed login: six questions,
- * one at a time (Back, Skip and Continue at the foot), then the terms and job-tip emails. `onDone`
- * goes on to the set-up.
+ * #408: a new account's set-up, right after creating it on managed login, one screen at a time in
+ * one card beside the deputy: the name (saved, and from then on the deputy uses it), where the
+ * search is, the job titles (saved), the level, how to work, the city in the account's country
+ * (saved) and the pay, the right to work there, the résumé (uploaded and checked), then the terms.
+ * `onDone` opens the app.
  */
-export function GetStarted({ onDone }: { onDone: () => void }) {
+export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () => void }) {
   const text = copy.getStarted;
-  // 1 to STEPS the questions; STEPS + 1 the terms.
-  const [step, setStep] = useState(1);
+  const [index, setIndex] = useState(0);
+  const step: FlowStep = FLOW[index] ?? 'name';
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
+  const [mood, setMood] = useState<ResumeMood>('idle');
+  const firstName = typeof profile.firstName === 'string' ? profile.firstName : '';
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
   const [watching, setWatching] = useState(false);
   const lookAway = useRef<number | undefined>(undefined);
@@ -182,263 +210,389 @@ export function GetStarted({ onDone }: { onDone: () => void }) {
     setAnswers(next);
     keep(next);
   };
-  // Each new question starts at the top, with the focus on its title for screen readers.
+  // Each new screen starts at the top, with the focus on its title for screen readers.
   const title = useRef<HTMLHeadingElement>(null);
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again for each new question.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs again for each new screen.
   useEffect(() => {
     window.scrollTo({ top: 0 });
     title.current?.focus();
-  }, [step]);
-  // After the fifth question: the account page (step 6), with the answers kept for after sign-up.
-  const forward = () => {
+  }, [index]);
+  const next = () => {
     keep(answers);
-    setStep(step + 1);
+    setIndex((current) => Math.min(current + 1, FLOW.length - 1));
   };
-  const asking = step <= STEPS;
+  const back = () => setIndex((current) => Math.max(current - 1, 0));
+  const country = ACCOUNT_COUNTRY;
+  const said = (line: string) => fill(line, { name: firstName });
+  const speech =
+    step === 'resume' && mood === 'working'
+      ? text.deputy.resumeWorking
+      : step === 'resume' && mood === 'ready'
+        ? said(text.deputy.resumeReady)
+        : said(text.deputy[step]);
+  const pose: PandaPose = step === 'resume' && mood === 'working' ? 'pending' : POSES[step];
+  const footer = (
+    <Footer
+      onBack={index > 0 ? back : undefined}
+      onSkip={next}
+      onNext={next}
+      nextLabel={text.next}
+    />
+  );
 
   return (
-    <div className="fixed inset-0 z-50 isolate overflow-x-clip overflow-y-auto overscroll-none bg-paper">
-      {/* The hero's soft brand shapes, so the questions feel like the same place. */}
-      <div aria-hidden="true" className="pointer-events-none fixed inset-0 -z-10">
-        <div className="absolute -top-40 -right-32 size-[34rem] rounded-full bg-orange-soft/55 blur-3xl" />
-        <div className="absolute -bottom-48 -left-40 size-[36rem] rounded-full bg-green-soft/50 blur-3xl" />
-        <div className="absolute top-1/3 left-1/2 size-[22rem] rounded-full bg-blue-soft/35 blur-3xl" />
+    <section
+      aria-labelledby="get-started-title"
+      className="grid gap-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-center lg:gap-16"
+    >
+      {/* On phones and tablets the deputy sits small beside his words, above the card. */}
+      <div aria-hidden="true" className="flex items-center gap-4 lg:hidden">
+        <Panda pose={pose} className="w-[84px] shrink-0 -scale-x-100" />
+        <p className="relative rounded-2xl border border-line-soft bg-white px-4 py-3 font-display text-lg leading-snug text-ink shadow-panel">
+          {speech}
+        </p>
       </div>
-      {/* A full page over the landing, which stays underneath: announced as a modal so the
-          landing's own main is out of reach until it closes. */}
-      <div
-        id="get-started"
-        role="dialog"
-        aria-modal="true"
-        aria-labelledby="get-started-title"
-        className="mx-auto flex min-h-dvh w-full max-w-[72rem] flex-col"
-      >
-        <div className="flex items-center justify-between gap-4 px-5 pt-5 sm:px-8 sm:pt-7 [@media(max-height:780px)]:pt-3 [@media(max-height:780px)]:sm:pt-4">
-          <span className="flex items-center gap-2.5 text-ink">
-            <BrandMark />
-          </span>
-        </div>
 
-        <div className="grid flex-1 items-center gap-10 px-0 py-6 [@media(max-height:780px)]:py-2 sm:px-8 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:gap-16 lg:py-10 [@media(max-height:780px)]:lg:py-3">
-          <div className="flex min-h-full flex-col sm:min-h-0 sm:rounded-[28px] sm:border sm:border-line-soft sm:bg-white/85 sm:shadow-panel sm:backdrop-blur">
-            {step >= 1 && (
-              <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-9 [@media(max-height:780px)]:sm:pt-6">
-                <p className="text-sm font-semibold text-muted-foreground">
-                  {asking
-                    ? fill(text.step, { n: String(step), total: String(STEPS) })
-                    : text.account.done}
-                </p>
-                <div aria-hidden="true" className="flex gap-1.5">
-                  {Array.from({ length: STEPS }, (_, index) => (
-                    <span
-                      // biome-ignore lint/suspicious/noArrayIndexKey: the steps are fixed and never reorder.
-                      key={index}
-                      className={cn(
-                        'h-1.5 flex-1 rounded-full transition-colors duration-500 motion-reduce:transition-none',
-                        index < step ? 'bg-green' : 'bg-line',
-                      )}
-                    />
-                  ))}
-                </div>
-              </div>
-            )}
-
-            <div
-              key={step}
-              className="grid gap-6 px-5 py-7 motion-safe:animate-fade-in sm:px-9 [@media(max-height:780px)]:gap-4 [@media(max-height:780px)]:py-4"
-            >
-              {step === 1 && (
-                <Question
-                  titleRef={title}
-                  title={text.status.title}
-                  line={text.status.line}
-                  hint={text.pickOne}
-                >
-                  <Options
-                    values={STATUSES}
-                    labels={text.status.options}
-                    chosen={answers.status ? [answers.status] : []}
-                    onToggle={(value) =>
-                      update({ status: answers.status === value ? undefined : value })
-                    }
-                  />
-                </Question>
-              )}
-              {step === 2 && (
-                <Question
-                  titleRef={title}
-                  title={text.fields.title}
-                  line={text.fields.line}
-                  hint={text.pickAny}
-                >
-                  <Options
-                    values={FIELDS}
-                    labels={text.fields.options}
-                    chosen={answers.fields}
-                    onToggle={(value) => update({ fields: toggled(answers.fields, value) })}
-                  />
-                </Question>
-              )}
-              {step === 3 && (
-                <Question
-                  titleRef={title}
-                  title={text.level.title}
-                  line={text.level.line}
-                  hint={text.pickAny}
-                >
-                  <Options
-                    values={LEVELS}
-                    labels={text.level.options}
-                    chosen={answers.levels}
-                    onToggle={(value) => update({ levels: toggled(answers.levels, value) })}
-                  />
-                </Question>
-              )}
-              {step === 4 && (
-                <Question
-                  titleRef={title}
-                  title={text.work.title}
-                  line={text.work.line}
-                  hint={text.pickAny}
-                >
-                  <Group label={text.work.setupLabel}>
-                    <Options
-                      values={SETUPS}
-                      labels={text.work.setup}
-                      chosen={answers.setups}
-                      onToggle={(value) => update({ setups: toggled(answers.setups, value) })}
-                    />
-                  </Group>
-                  <Group label={text.work.typeLabel}>
-                    <Options
-                      values={TYPES}
-                      labels={text.work.types}
-                      chosen={answers.types}
-                      onToggle={(value) => update({ types: toggled(answers.types, value) })}
-                    />
-                  </Group>
-                </Question>
-              )}
-              {step === STEPS + 1 && (
-                <AccountStep
-                  answers={answers}
-                  titleRef={title}
-                  onChange={update}
-                  onDone={() => {
-                    keep(answers);
-                    onDone();
-                  }}
-                />
-              )}
-              {step === 6 && (
-                <Question
-                  titleRef={title}
-                  title={
-                    answers.country
-                      ? fill(text.rights.title, {
-                          country: text.rights.countriesIn[answers.country],
-                        })
-                      : text.rights.titleAny
-                  }
-                  line={text.rights.line}
-                  hint={text.pickOne}
-                >
-                  <Options
-                    values={RIGHTS}
-                    labels={text.rights.options[answers.country ?? 'any']}
-                    chosen={answers.right ? [answers.right] : []}
-                    onToggle={(value) =>
-                      update({ right: answers.right === value ? undefined : value })
-                    }
-                  />
-                </Question>
-              )}
-              {step === 5 && (
-                <Question titleRef={title} title={text.place.title} line={text.place.line}>
-                  <Group label={text.place.countryLabel}>
-                    <Options
-                      values={COUNTRIES}
-                      labels={text.place.countries}
-                      chosen={answers.country ? [answers.country] : []}
-                      onToggle={(value) =>
-                        update({
-                          country: answers.country === value ? undefined : value,
-                          minPay: undefined,
-                          city: undefined,
-                          right: undefined,
-                        })
-                      }
-                    />
-                  </Group>
-                  <CityPicker
-                    country={answers.country}
-                    value={answers.city ?? ''}
-                    onChange={(city) => update({ city: city || undefined })}
-                  />
-                  {answers.country && (
-                    <Group label={text.place.payLabel}>
-                      <PayOptions
-                        country={answers.country}
-                        chosen={answers.minPay}
-                        onChoose={(minPay) => update({ minPay })}
-                      />
-                    </Group>
-                  )}
-                </Question>
-              )}
-            </div>
-
-            {asking && (
-              <div className="sticky bottom-0 mt-auto flex flex-wrap items-center gap-3 border-t border-line-soft bg-paper/90 px-5 py-4 backdrop-blur [@media(max-height:780px)]:py-3 sm:static sm:rounded-b-[28px] sm:bg-transparent sm:px-9 sm:py-6 [@media(max-height:780px)]:sm:py-4 sm:backdrop-blur-none">
-                {step > 1 && (
-                  <Button variant="outline" onClick={() => setStep(step - 1)}>
-                    {text.back}
-                  </Button>
+      <div className="flex flex-col rounded-[28px] border border-line-soft bg-white/90 shadow-panel">
+        <div className="grid gap-2 px-5 pt-6 sm:px-9 sm:pt-9">
+          <p className="text-sm font-semibold text-muted-foreground">
+            {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
+          </p>
+          <div aria-hidden="true" className="flex gap-1.5">
+            {FLOW.map((name, at) => (
+              <span
+                key={name}
+                className={cn(
+                  'h-1.5 flex-1 rounded-full transition-colors duration-500 motion-reduce:transition-none',
+                  at <= index ? 'bg-green' : 'bg-line',
                 )}
-                <span className="flex-1" />
-                {asking && (
-                  <>
-                    <Button variant="outline" onClick={forward}>
-                      {text.skip}
-                    </Button>
-                    <Button onClick={forward}>{step === STEPS ? text.finish : text.next}</Button>
-                  </>
-                )}
-              </div>
-            )}
-          </div>
-
-          {/* Beside the question from laptops up: the deputy, saying why it asks. */}
-          <div aria-hidden="true" className="hidden flex-col items-center gap-2 lg:flex">
-            {/* Fixed-height slots above and below him, so a longer line or a new card never
-                moves the panda. */}
-            <div className="flex h-[8.5rem] items-end">
-              <p
-                key={step}
-                className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
-              >
-                {text.deputy[step - 1]}
-                <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
-              </p>
-            </div>
-            <div ref={deputy} className="w-[min(100%,20rem)]">
-              <Panda
-                pose={POSES[step - 1] ?? 'setup'}
-                alive
-                className="w-full -scale-x-100"
-                // The pointer when there is one; else at the card (+x is the screen's left) while
-                // the person picks, and straight ahead otherwise.
-                look={gaze ?? (watching ? [12, 2] : [0, 0])}
               />
-            </div>
-            {/* The final step: what the address is for, a recruiter's reply arriving. */}
-            <div className="flex h-[6.5rem] w-[min(100%,21rem)] items-start justify-center">
-              {step === STEPS + 1 && <Inbox items={text.account.inbox} />}
-            </div>
+            ))}
           </div>
         </div>
+
+        <div
+          key={step}
+          className="grid gap-6 px-5 pt-7 pb-6 motion-safe:animate-fade-in sm:px-9 sm:pb-9"
+        >
+          {step === 'name' && <NameStep titleRef={title} profile={profile} onSaved={next} />}
+          {step === 'status' && (
+            <>
+              <Question
+                titleRef={title}
+                title={text.status.title}
+                line={text.status.line}
+                hint={text.pickOne}
+              >
+                <Options
+                  values={STATUSES}
+                  labels={text.status.options}
+                  chosen={answers.status ? [answers.status] : []}
+                  onToggle={(value) =>
+                    update({ status: answers.status === value ? undefined : value })
+                  }
+                />
+              </Question>
+              {footer}
+            </>
+          )}
+          {step === 'roles' && (
+            <>
+              <Heading
+                titleRef={title}
+                title={text.roles.title}
+                line={fill(text.roles.line, { max: String(MAX_ROLES) })}
+              />
+              <StepRoles
+                intro={false}
+                labelledBy="get-started-title"
+                onSaved={next}
+                onBack={back}
+              />
+            </>
+          )}
+          {step === 'level' && (
+            <>
+              <Question
+                titleRef={title}
+                title={text.level.title}
+                line={text.level.line}
+                hint={text.pickAny}
+              >
+                <Options
+                  values={LEVELS}
+                  labels={text.level.options}
+                  chosen={answers.levels}
+                  onToggle={(value) => update({ levels: toggled(answers.levels, value) })}
+                />
+              </Question>
+              {footer}
+            </>
+          )}
+          {step === 'work' && (
+            <>
+              <Question
+                titleRef={title}
+                title={text.work.title}
+                line={text.work.line}
+                hint={text.pickAny}
+              >
+                <Group label={text.work.setupLabel}>
+                  <Options
+                    values={SETUPS}
+                    labels={text.work.setup}
+                    chosen={answers.setups}
+                    onToggle={(value) => update({ setups: toggled(answers.setups, value) })}
+                  />
+                </Group>
+                <Group label={text.work.typeLabel}>
+                  <Options
+                    values={TYPES}
+                    labels={text.work.types}
+                    chosen={answers.types}
+                    onToggle={(value) => update({ types: toggled(answers.types, value) })}
+                  />
+                </Group>
+              </Question>
+              {footer}
+            </>
+          )}
+          {step === 'place' && (
+            <PlaceStep
+              titleRef={title}
+              profile={profile}
+              country={country}
+              minPay={answers.minPay}
+              onPay={(minPay) => update({ minPay })}
+              onBack={back}
+              onNext={next}
+            />
+          )}
+          {step === 'right' && (
+            <>
+              <Question
+                titleRef={title}
+                title={fill(text.rights.title, { country: text.rights.countriesIn[country] })}
+                line={text.rights.line}
+                hint={text.pickOne}
+              >
+                <Options
+                  values={RIGHTS}
+                  labels={text.rights.options[country]}
+                  chosen={answers.right ? [answers.right] : []}
+                  onToggle={(value) =>
+                    update({ right: answers.right === value ? undefined : value })
+                  }
+                />
+              </Question>
+              {footer}
+            </>
+          )}
+          {step === 'resume' && (
+            <>
+              <Heading titleRef={title} title={text.resume.title} line={text.resume.line} />
+              <StepResume intro={false} onDone={next} onBack={back} onMood={setMood} />
+            </>
+          )}
+          {step === 'terms' && (
+            <AccountStep
+              answers={answers}
+              titleRef={title}
+              onChange={update}
+              onBack={back}
+              onDone={() => {
+                keep(answers);
+                onDone();
+              }}
+            />
+          )}
+        </div>
       </div>
+
+      {/* Beside the card from laptops up: the deputy, saying why he asks. */}
+      <div aria-hidden="true" className="hidden flex-col items-center gap-2 lg:flex">
+        {/* A fixed-height slot above him, so a longer line never moves the panda. */}
+        <div className="flex h-[8.5rem] items-end">
+          <p
+            key={speech}
+            className="relative w-[18rem] rounded-3xl border border-line-soft bg-white px-5 py-4 text-center font-display text-xl leading-snug text-ink shadow-panel motion-safe:animate-fade-in"
+          >
+            {speech}
+            <span className="absolute -bottom-2 left-1/2 size-4 -translate-x-1/2 rotate-45 border-r border-b border-line-soft bg-white" />
+          </p>
+        </div>
+        <div ref={deputy} className="w-[min(100%,20rem)]">
+          <Panda
+            pose={pose}
+            alive
+            className="w-full -scale-x-100"
+            // The pointer when there is one; else at the card (+x is the screen's left) while
+            // the person picks, and straight ahead otherwise.
+            look={gaze ?? (watching ? [12, 2] : [0, 0])}
+          />
+        </div>
+        {/* The terms: what a reachable inbox brings, a recruiter's reply arriving. */}
+        <div className="flex h-[6.5rem] w-[min(100%,21rem)] items-start justify-center">
+          {step === 'terms' && <Inbox items={text.account.inbox} />}
+        </div>
+      </div>
+    </section>
+  );
+}
+
+/** A screen's title and line, for the screens whose form is shared with the Profile page. */
+function Heading({
+  titleRef,
+  title,
+  line,
+}: {
+  titleRef: Ref<HTMLHeadingElement>;
+  title: string;
+  line: string;
+}) {
+  return (
+    <div className="grid gap-2">
+      <h1
+        ref={titleRef}
+        id="get-started-title"
+        tabIndex={-1}
+        className="font-display outline-none text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink"
+      >
+        {title}
+      </h1>
+      <p className="text-base text-muted-foreground">{line}</p>
     </div>
+  );
+}
+
+/** Back on the left; Skip and Continue on the right. Continue submits when it is a form's. */
+function Footer({
+  onBack,
+  onSkip,
+  onNext,
+  nextLabel,
+  submit = false,
+  pending = false,
+}: {
+  onBack?: (() => void) | undefined;
+  onSkip?: (() => void) | undefined;
+  onNext?: () => void;
+  nextLabel: string;
+  submit?: boolean;
+  pending?: boolean;
+}) {
+  const text = copy.getStarted;
+  return (
+    <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
+      {onBack && (
+        <Button type="button" variant="outline" onClick={onBack} disabled={pending}>
+          {text.back}
+        </Button>
+      )}
+      <span className="flex-1" />
+      {onSkip && (
+        <Button type="button" variant="outline" onClick={onSkip} disabled={pending}>
+          {text.skip}
+        </Button>
+      )}
+      <Button
+        type={submit ? 'submit' : 'button'}
+        {...(submit ? {} : { onClick: onNext })}
+        pending={pending}
+        pendingLabel={copy.setUp.saving}
+      >
+        {nextLabel}
+      </Button>
+    </div>
+  );
+}
+
+/** The first screen: the first and last name, saved to the profile (the API needs both). */
+function NameStep({
+  titleRef,
+  profile,
+  onSaved,
+}: {
+  titleRef: Ref<HTMLHeadingElement>;
+  profile: Profile;
+  onSaved: () => void;
+}) {
+  const text = copy.getStarted.name;
+  const { bind, pending, form, messages } = useProfileForm({ spec: nameSpec, profile, onSaved });
+  return (
+    <>
+      <Heading titleRef={titleRef} title={text.title} line={text.line} />
+      <form
+        {...form}
+        aria-labelledby="get-started-title"
+        className={cn('grid gap-5', form.className)}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={text.firstName} autoComplete="given-name" {...bind('firstName')} />
+          <Field label={text.lastName} autoComplete="family-name" {...bind('lastName')} />
+        </div>
+        {messages}
+        <Footer submit pending={pending} nextLabel={copy.getStarted.next} />
+      </form>
+    </>
+  );
+}
+
+/** The city in the account's country (saved to the profile's location) and the pay floor. */
+function PlaceStep({
+  titleRef,
+  profile,
+  country,
+  minPay,
+  onPay,
+  onBack,
+  onNext,
+}: {
+  titleRef: Ref<HTMLHeadingElement>;
+  profile: Profile;
+  country: Country;
+  minPay: number | undefined;
+  onPay: (minPay: number | undefined) => void;
+  onBack: () => void;
+  onNext: () => void;
+}) {
+  const text = copy.getStarted.place;
+  const { bind, pending, form, messages } = useProfileForm({
+    spec: citySpec,
+    profile,
+    onSaved: onNext,
+  });
+  const city = bind('city');
+  return (
+    <>
+      <Heading
+        titleRef={titleRef}
+        title={fill(text.title, { country: text.countriesIn[country] })}
+        line={text.line}
+      />
+      <form
+        {...form}
+        aria-labelledby="get-started-title"
+        className={cn('grid gap-5', form.className)}
+      >
+        <CityPicker
+          country={country}
+          value={city.value}
+          onChange={(value) => city.onChange({ target: { value } })}
+        />
+        <Group label={text.payLabel}>
+          <PayOptions country={country} chosen={minPay} onChoose={onPay} />
+        </Group>
+        {messages}
+        <Footer
+          submit
+          pending={pending}
+          onBack={onBack}
+          onSkip={onNext}
+          nextLabel={copy.getStarted.next}
+        />
+      </form>
+    </>
   );
 }
 
@@ -591,11 +745,13 @@ function AccountStep({
   answers,
   titleRef,
   onChange,
+  onBack,
   onDone,
 }: {
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
   onChange: (change: Partial<GetStartedAnswers>) => void;
+  onBack: () => void;
   onDone: () => void;
 }) {
   const text = copy.getStarted.account;
@@ -682,9 +838,7 @@ function AccountStep({
           </Tick>
         </div>
 
-        <Button type="submit" size="lg">
-          {text.submit}
-        </Button>
+        <Footer submit onBack={onBack} nextLabel={text.submit} />
       </form>
     </>
   );
@@ -838,16 +992,14 @@ function CityPicker({
   value,
   onChange,
 }: {
-  country: Country | undefined;
+  country: Country;
   value: string;
   onChange: (city: string) => void;
 }) {
   const text = copy.getStarted.place;
   const [open, setOpen] = useState(false);
   const [active, setActive] = useState(0);
-  const hubs: readonly { name: string; also?: readonly string[] }[] = country
-    ? text.hubs[country]
-    : [];
+  const hubs: readonly { name: string; also?: readonly string[] }[] = text.hubs[country];
   const query = value.trim().toLowerCase();
   const matches = hubs.filter(
     (hub) =>
@@ -857,7 +1009,7 @@ function CityPicker({
         return lower.startsWith(query) || lower.split(/[\s,()-]+/).some((w) => w.startsWith(query));
       }),
   );
-  const shown = open && country !== undefined && matches.length > 0;
+  const shown = open && matches.length > 0;
   const pick = (name: string) => {
     onChange(name);
     setOpen(false);
@@ -877,10 +1029,9 @@ function CityPicker({
           aria-expanded={shown}
           aria-controls="get-started-city-list"
           aria-activedescendant={shown ? `get-started-city-${active}` : undefined}
-          disabled={!country}
           value={value}
           maxLength={100}
-          placeholder={country ? text.cityHint[country] : text.cityFirst}
+          placeholder={text.cityHint[country]}
           onFocus={() => setOpen(true)}
           onBlur={() => setOpen(false)}
           onChange={(event) => {

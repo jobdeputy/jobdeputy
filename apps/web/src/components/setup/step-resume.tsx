@@ -43,7 +43,10 @@ export function StepResume({
   onBack,
   onMood,
   checkEvery,
+  intro = true,
 }: {
+  /** #408: false where the screen shows its own title (the set-up flow). */
+  intro?: boolean;
   onDone: () => void;
   onBack: () => void;
   onMood: (mood: ResumeMood) => void;
@@ -61,7 +64,7 @@ export function StepResume({
   const canContinue = form?.canContinue ?? false;
   return (
     <>
-      <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      {intro && <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />}
       <QueryRegion
         query={documents}
         skeleton={{ kind: 'block', rows: 2 }}
@@ -77,20 +80,38 @@ export function StepResume({
       >
         {(saved) => <ResumeForm saved={saved} onState={setForm} checkEvery={checkEvery} />}
       </QueryRegion>
-      <div className="flex flex-wrap items-center gap-3">
-        {/* Waiting while busy (aria-disabled: presses are ignored, focus stays). */}
-        <Button size="lg" onClick={onDone} aria-disabled={form?.busy || undefined}>
-          {canContinue ? copy.setUp.continue : text.skip}
-        </Button>
-        <Button
-          variant="outline"
-          size="lg"
-          onClick={onBack}
-          aria-disabled={form?.busy || undefined}
-        >
-          {copy.setUp.back}
-        </Button>
-      </div>
+      {intro ? (
+        <div className="flex flex-wrap items-center gap-3">
+          {/* Waiting while busy (aria-disabled: presses are ignored, focus stays). */}
+          <Button size="lg" onClick={onDone} aria-disabled={form?.busy || undefined}>
+            {canContinue ? copy.setUp.continue : text.skip}
+          </Button>
+          <Button
+            variant="outline"
+            size="lg"
+            onClick={onBack}
+            aria-disabled={form?.busy || undefined}
+          >
+            {copy.setUp.back}
+          </Button>
+        </div>
+      ) : (
+        // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
+        // résumé is in, on the right.
+        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
+          <Button variant="outline" onClick={onBack} aria-disabled={form?.busy || undefined}>
+            {copy.setUp.back}
+          </Button>
+          <span className="flex-1" />
+          <Button
+            variant={canContinue ? 'default' : 'outline'}
+            onClick={onDone}
+            aria-disabled={form?.busy || undefined}
+          >
+            {canContinue ? copy.setUp.continue : text.skip}
+          </Button>
+        </div>
+      )}
     </>
   );
 }
