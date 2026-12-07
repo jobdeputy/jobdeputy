@@ -381,6 +381,25 @@ export function GetStarted({ onClose }: { onClose: () => void }) {
                 look={gaze ?? (watching ? [12, 2] : [0, 0])}
               />
             </div>
+            {/* The final step: what the address is for, a recruiter's reply arriving. */}
+            {step === STEPS + 1 && (
+              <div className="-mt-6 flex w-[min(100%,21rem)] items-start gap-3 rounded-2xl border border-line-soft bg-white p-4 shadow-panel motion-safe:animate-[hero-pop_0.8s_cubic-bezier(0.34,1.56,0.64,1)_0.6s_both]">
+                <span className="grid size-9 shrink-0 place-items-center rounded-full bg-blue-soft text-ink">
+                  <MailIcon className="size-4.5" />
+                </span>
+                <span className="grid gap-0.5 text-left">
+                  <span className="flex items-center gap-2 text-xs font-bold text-ink">
+                    {text.account.replyFrom}
+                    <span className="rounded-full bg-green-soft px-2 py-px text-[0.6875rem] text-ink">
+                      {text.account.replyTag}
+                    </span>
+                  </span>
+                  <span className="text-sm leading-snug text-muted-foreground">
+                    {text.account.reply}
+                  </span>
+                </span>
+              </div>
+            )}
           </div>
         </div>
       </div>
@@ -609,9 +628,12 @@ function AccountStep({
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display text-[clamp(1.75rem,5vw,2.25rem)] leading-[1.1] tracking-[-0.03em] text-balance text-ink outline-none"
+          className="font-display text-[clamp(1.75rem,5vw,2.375rem)] leading-[1.08] tracking-[-0.035em] text-balance text-ink outline-none"
         >
-          {text.title}
+          {text.title}{' '}
+          <span className="bg-[linear-gradient(90deg,var(--color-green-ink),color-mix(in_oklab,var(--color-orange),var(--color-ink)_22%))] bg-clip-text text-transparent">
+            {text.titleAccent}
+          </span>
         </h1>
         <p className="text-base text-muted-foreground [@media(max-height:700px)]:hidden">
           {text.line}
@@ -665,22 +687,27 @@ function AccountStep({
         >
           <label className="grid gap-1.5">
             <span className="text-sm font-semibold text-ink">{text.emailLabel}</span>
-            <input
-              id="get-started-email"
-              type="email"
-              autoComplete="email"
-              inputMode="email"
-              value={email}
-              maxLength={254}
-              placeholder={text.emailHint}
-              aria-invalid={problem?.field === 'email' || undefined}
-              aria-describedby={problem?.field === 'email' ? 'get-started-email-error' : undefined}
-              onChange={(event) => {
-                setEmail(event.target.value);
-                if (problem?.field === 'email') setProblem(null);
-              }}
-              className="min-h-11 rounded-xl border border-line-strong bg-white px-4 text-base text-ink placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-danger-ink [@media(max-height:780px)]:min-h-10"
-            />
+            <span className="relative grid">
+              <MailIcon className="pointer-events-none absolute top-1/2 left-4 size-5 -translate-y-1/2 text-muted-foreground" />
+              <input
+                id="get-started-email"
+                type="email"
+                autoComplete="email"
+                inputMode="email"
+                value={email}
+                maxLength={254}
+                placeholder={text.emailHint}
+                aria-invalid={problem?.field === 'email' || undefined}
+                aria-describedby={
+                  problem?.field === 'email' ? 'get-started-email-error' : undefined
+                }
+                onChange={(event) => {
+                  setEmail(event.target.value);
+                  if (problem?.field === 'email') setProblem(null);
+                }}
+                className="min-h-12 rounded-2xl border border-line-strong bg-white ps-12 pe-4 text-base text-ink shadow-[inset_0_1px_2px_rgba(27,26,24,0.04)] placeholder:text-muted-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring aria-invalid:border-danger-ink [@media(max-height:780px)]:min-h-10"
+              />
+            </span>
             {problem?.field === 'email' && (
               <span id="get-started-email-error" className="text-sm font-semibold text-danger-ink">
                 {problem.text}
@@ -688,7 +715,7 @@ function AccountStep({
             )}
           </label>
 
-          <div className="grid gap-2">
+          <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
             <Tick
               id="get-started-terms"
               checked={agreed}
@@ -747,6 +774,10 @@ function AccountStep({
         </form>
       </div>
 
+      <p className="flex items-center justify-center gap-1.5 text-center text-xs font-semibold text-muted-foreground [@media(max-height:860px)]:max-sm:hidden [@media(max-height:700px)]:hidden">
+        <LockIcon className="size-3.5" />
+        {text.secure}
+      </p>
       <p className="text-center text-sm text-muted-foreground">
         {text.haveAccount}{' '}
         <button
@@ -788,9 +819,73 @@ function Tick({
         aria-invalid={invalid || undefined}
         aria-describedby={invalid ? `${id}-error` : undefined}
         onChange={(event) => onChange(event.target.checked)}
-        className="mt-px size-5 shrink-0 cursor-pointer accent-[var(--color-green-ink)]"
+        className="peer sr-only"
       />
+      <span
+        aria-hidden="true"
+        className={cn(
+          'mt-px grid size-5 shrink-0 place-items-center rounded-md border-2 transition-colors peer-focus-visible:outline-2 peer-focus-visible:outline-offset-2 peer-focus-visible:outline-ring motion-reduce:transition-none',
+          checked ? 'border-green-ink bg-green-ink text-white' : 'border-line-strong bg-white',
+          invalid && !checked && 'border-danger-ink',
+        )}
+      >
+        {checked && (
+          <svg aria-hidden="true" viewBox="0 0 16 16" className="size-3.5">
+            <path
+              d="M3.5 8.5l3 3 6-7"
+              className="stroke-current"
+              strokeWidth="2.5"
+              fill="none"
+              strokeLinecap="round"
+              strokeLinejoin="round"
+            />
+          </svg>
+        )}
+      </span>
       <span>{children}</span>
     </label>
+  );
+}
+
+function MailIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
+      <rect
+        x="3"
+        y="5.5"
+        width="18"
+        height="13"
+        rx="2.5"
+        className="fill-none stroke-current"
+        strokeWidth="1.8"
+      />
+      <path
+        d="M4 7.5l8 5.5 8-5.5"
+        className="fill-none stroke-current"
+        strokeWidth="1.8"
+        strokeLinejoin="round"
+      />
+    </svg>
+  );
+}
+
+function LockIcon({ className }: { className?: string }) {
+  return (
+    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
+      <rect
+        x="5"
+        y="10.5"
+        width="14"
+        height="10"
+        rx="2.5"
+        className="fill-none stroke-current"
+        strokeWidth="2"
+      />
+      <path
+        d="M8.5 10.5V8a3.5 3.5 0 0 1 7 0v2.5"
+        className="fill-none stroke-current"
+        strokeWidth="2"
+      />
+    </svg>
   );
 }

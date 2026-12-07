@@ -592,7 +592,7 @@ export const en = {
       'I’ll skip roles that are too junior or too senior.',
       'Remote, office, or a bit of both? I’ll stick to it.',
       'Last one. Then I get to work.',
-      'Last thing: where should replies go?',
+      'Let’s go! I’ll start the moment you’re in.',
     ],
     status: {
       title: 'Where are you in your search?',
@@ -649,7 +649,8 @@ export const en = {
     /** The page after the fifth question: what the deputy will look for, and the way to sign up. */
     account: {
       done: 'Final step',
-      title: 'Where can recruiters reach you?',
+      title: 'Where can recruiters',
+      titleAccent: 'reach you?',
       line: 'Recruiters reply to the email on your applications. Use the one you check.',
       google: 'Continue with Google',
       or: 'or',
@@ -665,6 +666,10 @@ export const en = {
       submit: 'Create my free account',
       haveAccount: 'Already have an account?',
       signIn: 'Sign in',
+      secure: 'Secure sign-up. Free to start. You click Submit, always.',
+      replyFrom: 'A recruiter replied',
+      replyTag: 'New',
+      reply: '“Loved your application. Free for a quick call this week?”',
     },
     place: {
       title: 'Where, and for what pay?',
