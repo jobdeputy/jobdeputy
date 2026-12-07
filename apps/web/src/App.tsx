@@ -414,8 +414,9 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
       </div>
       {/* #304: under the first screen, so the hero still fills it. Outside the wrapper on
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
-          only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
-      <SiteFooter newTab sections />
+          only once the footer is reached. Privacy, Terms and Help open here, without a reload
+          (#408: a new tab flashed the browser's own blank page first). */}
+      <SiteFooter sections />
       {bar}
     </>
   );

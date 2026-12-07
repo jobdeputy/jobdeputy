@@ -2,7 +2,7 @@ import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
+import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
@@ -134,20 +134,47 @@ const POSES: Record<FlowStep, PandaPose> = {
   terms: 'magic',
 };
 
-/** The account's country (#408): every account is in the US for now, so its cities and visas. */
-const ACCOUNT_COUNTRY = COUNTRY as Country;
+/** A country the set-up knows (its cities, pay and visas), or undefined. */
+function knownCountry(value: unknown): Country | undefined {
+  return COUNTRIES.find((country) => country === value);
+}
 
-/** The first name and last name, saved to the profile from the first screen. */
-const nameSpec: FormSpec<'firstName' | 'lastName'> = {
-  fields: { firstName: nameFields.firstName, lastName: nameFields.lastName },
-  apply(body, answers) {
-    body.firstName = answers.firstName;
-    body.lastName = answers.lastName;
-    putCity(body, ((body.location as { city?: string } | undefined)?.city ?? '') as string);
-  },
-  savedMeanwhile: copy.setUp.errors.savedMeanwhile,
-  changedElsewhere: copy.setUp.errors.changedElsewhere,
-};
+/**
+ * #408: the country picked first on the name screen: the profile's when it has one, else a guess
+ * from the browser (its language's region, then its time zone), else the US.
+ */
+function firstCountry(profile: Profile): Country {
+  const saved = knownCountry((profile.location as { country?: unknown } | undefined)?.country);
+  if (saved) return saved;
+  try {
+    const region = new Intl.Locale(navigator.language).maximize().region;
+    const byLanguage = knownCountry(region === 'UK' ? 'GB' : region);
+    if (byLanguage && byLanguage !== 'US') return byLanguage;
+    const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
+    if (zone === 'Europe/London') return 'GB';
+    if (zone === 'Asia/Kolkata' || zone === 'Asia/Calcutta') return 'IN';
+    return byLanguage ?? (COUNTRY as Country);
+  } catch {
+    return COUNTRY as Country;
+  }
+}
+
+/** The first name, last name and country, saved to the profile from the first screen. */
+function nameSpec(country: Country): FormSpec<'firstName' | 'lastName'> {
+  return {
+    fields: { firstName: nameFields.firstName, lastName: nameFields.lastName },
+    apply(body, answers) {
+      body.firstName = answers.firstName;
+      body.lastName = answers.lastName;
+      const place = { ...((body.location ?? {}) as Record<string, unknown>) };
+      // A new country: the city saved for the old one no longer applies.
+      if (place.country !== country) delete place.city;
+      body.location = { ...place, country };
+    },
+    savedMeanwhile: copy.setUp.errors.savedMeanwhile,
+    changedElsewhere: copy.setUp.errors.changedElsewhere,
+  };
+}
 
 /** The city, saved to the profile's location from the place screen. */
 const citySpec: FormSpec<'city'> = {
@@ -263,7 +290,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   };
   const saveFailed = failed !== null;
   const back = () => setIndex((current) => Math.max(current - 1, 0));
-  const country = ACCOUNT_COUNTRY;
+  const [country, setCountry] = useState<Country>(() => firstCountry(profile));
   const said = (line: string) => fill(line, { name: firstName });
   const speech =
     step === 'resume' && mood === 'working'
@@ -326,7 +353,15 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         >
           {/* A save behind an earlier Continue that failed: said on whichever screen is showing. */}
           <SaveFailed shown={saveFailed} onRetry={retry} />
-          {step === 'name' && <NameStep titleRef={title} profile={profile} onSaved={next} />}
+          {step === 'name' && (
+            <NameStep
+              titleRef={title}
+              profile={profile}
+              country={country}
+              onCountry={setCountry}
+              onSaved={next}
+            />
+          )}
           {step === 'status' && (
             <>
               <Question
@@ -582,14 +617,22 @@ function Footer({
 function NameStep({
   titleRef,
   profile,
+  country,
+  onCountry,
   onSaved,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
   profile: Profile;
+  country: Country;
+  onCountry: (country: Country) => void;
   onSaved: () => void;
 }) {
   const text = copy.getStarted.name;
-  const { bind, pending, form, messages } = useProfileForm({ spec: nameSpec, profile, onSaved });
+  const { bind, pending, form, messages } = useProfileForm({
+    spec: useMemo(() => nameSpec(country), [country]),
+    profile,
+    onSaved,
+  });
   return (
     <>
       <Heading titleRef={titleRef} title={text.title} line={text.line} />
@@ -602,6 +645,15 @@ function NameStep({
           <Field label={text.firstName} autoComplete="given-name" {...bind('firstName')} />
           <Field label={text.lastName} autoComplete="family-name" {...bind('lastName')} />
         </div>
+        {/* The country decides the cities, pay and visa questions that follow (0017). */}
+        <Group label={text.countryLabel}>
+          <Options
+            values={COUNTRIES}
+            labels={text.countries}
+            chosen={[country]}
+            onToggle={onCountry}
+          />
+        </Group>
         {messages}
         <Footer submit pending={pending} nextLabel={copy.getStarted.next} />
       </form>
