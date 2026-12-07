@@ -429,7 +429,7 @@ export class CatalogBoardRepository {
       throw new RangeError(`Not a test board: ${boardKey}`);
     }
     const now = this.now().toISOString();
-    const board: CatalogBoard = {
+    const board: CatalogBoard & { ttl: number } = {
       boardKey,
       adapter: 'greenhouse',
       ref: { family: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
@@ -444,6 +444,8 @@ export class CatalogBoardRepository {
       // Never passed by the visit Pipe (its filter lists the real ones).
       discoveredBy: 'test',
       discoveredAt: now,
+      // Removed by the route; should that fail (a timeout), it expires within a day anyway.
+      ttl: Math.floor(this.now().getTime() / 1000) + 60 * 60,
       schemaVersion: 1,
     };
     await this.client.send(

@@ -312,6 +312,7 @@ describe('the dev test route’s boards (#371 review)', () => {
       discoveredBy: 'test',
       lane: 'abc.example.test',
       visit: { state: 'idle', seq: 0 },
+      ttl: expect.any(Number),
     });
     await expect(
       repo.putTestBoard('greenhouse:acme', { status: 'ok', counts: { open: 1, detailsWanted: 0 } }),

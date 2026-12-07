@@ -48,6 +48,8 @@ describe('monitoring (T13)', () => {
       'ApiServerErrorAlarm',
       // #371: the catalog planner (twice an hour) failed.
       'CatalogVisitsPlannerErrorAlarm',
+      // #371: a visit has waited a day in its lane (it expires at 47 hours).
+      'CatalogVisitsVisitAgeAlarm',
       'LlmMonitoringRejectedOutputsAlarm',
       'LlmMonitoringTimeoutsAlarm',
       'QueueHealthCheckerErrorAlarm',
@@ -90,8 +92,6 @@ describe('monitoring (T13)', () => {
     ]);
     expect(backlogs).toEqual([
       ['account-deletions', 60 * 60],
-      // #371: a day, well before a visit message expires (47 hours).
-      ['catalog-visits', 24 * 60 * 60],
       ['crawls', 15 * 60],
       ['document-scans', 30 * 60],
       ['relevance', 30 * 60],
@@ -222,6 +222,26 @@ describe('monitoring (T13)', () => {
       expect(statements.map((statement) => statement.Action)).toEqual(['ssm:GetParameter']);
       const parameters = Object.values(prod.findResources('AWS::SSM::Parameter'));
       expect(JSON.stringify(parameters), cell).not.toContain('sign-up-invites');
+    }
+  });
+});
+
+describe('the catalog visit queue (#371 review)', () => {
+  it('alarms on the oldest message waiting a day, on the shared stacks', () => {
+    for (const [stage, name] of [
+      ['dev', 'jobdeputy-dev-iad'],
+      ['prod', 'jobdeputy-prod-iad'],
+    ] as const) {
+      const alarms = Object.entries(
+        stack(stage, name).findResources('AWS::CloudWatch::Alarm'),
+      ).filter(([id]) => id.startsWith('CatalogVisitsVisitAgeAlarm'));
+      expect(alarms, stage).toHaveLength(1);
+      expect(alarms[0]?.[1].Properties).toMatchObject({
+        MetricName: 'ApproximateAgeOfOldestMessage',
+        Namespace: 'AWS/SQS',
+        Statistic: 'Maximum',
+        Threshold: 24 * 60 * 60,
+      });
     }
   });
 });

@@ -79,10 +79,9 @@ export class CatalogVisits extends Construct {
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
     });
-    // A message expires after 47 hours without reaching a dead-letter queue, so a lane holding
-    // more work than that would starve its last boards: alarm when one waits a day. Until the
-    // visit worker reads the queue (#372), that also tells whoever switched the catalog on.
-    props.health?.watch(name, this.queue, this.deadLetterQueue, Duration.hours(24));
+    // Dead letters only: the health check's backlog times how long the queue has held anything,
+    // and this one is rarely empty once the catalog runs. A message's own age is alarmed below.
+    props.health?.watch(name, this.queue, this.deadLetterQueue);
     props.health?.watch(`${name}-pipe`, this.pipeDeadLetterQueue, this.pipeDeadLetterQueue);
 
     // Inline on the role, as in AsyncPipeline (#61): the Pipe validates its queues at creation.
@@ -183,6 +182,22 @@ export class CatalogVisits extends Construct {
         schedule: Schedule.cron({ minute: '5,35' }),
         targets: [new LambdaFunction(this.planner.fn, { retryAttempts: 0 })],
       });
+      // A message expires after 47 hours without reaching a dead-letter queue, so a lane holding
+      // more work than that would starve its last boards: alarm when the oldest has waited a
+      // day. Until the visit worker reads the queue (#372), that also tells whoever switched the
+      // catalog on.
+      new Alarm(this, 'VisitAgeAlarm', {
+        alarmDescription:
+          'A catalog visit has waited a day in its lane (it expires at 47 hours). See docs/runbooks/catalog.md.',
+        metric: this.queue.metricApproximateAgeOfOldestMessage({
+          period: Duration.hours(1),
+          statistic: 'Maximum',
+        }),
+        threshold: Duration.hours(24).toSeconds(),
+        evaluationPeriods: 1,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      }).addAlarmAction(new SnsAction(props.alarmTopic));
       new Alarm(this, 'PlannerErrorAlarm', {
         alarmDescription:
           'The catalog planner failed (some visits were not queued). See docs/runbooks/catalog.md.',
