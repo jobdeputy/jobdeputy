@@ -1,4 +1,5 @@
 import { fill } from '@jobdeputy/shared/text';
+import { useQuery } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
@@ -14,6 +15,7 @@ import {
   type SignInMode,
   useAuth,
 } from '@/lib/auth/index.ts';
+import { readGoogleSignIn } from '@/lib/config.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
@@ -648,6 +650,7 @@ function AccountStep({
     text: string;
   } | null>(failed ? { field: 'auth', text: copy.auth.errors[failed] } : null);
   const waiting = useDelayedPending(pending !== null);
+  const google = useGoogleSignIn();
   const agreed = answers.agreedAt !== undefined;
 
   useEffect(() => {
@@ -718,28 +721,35 @@ function AccountStep({
       </p>
 
       <div className="grid gap-3">
-        <Button
-          variant="outline"
-          size="lg"
-          pending={pending === 'google'}
-          pendingLabel={text.pending}
-          disabled={pending !== null && pending !== 'google'}
-          onClick={() => leave('google')}
-          className="bg-white"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
-            {GOOGLE_G.map((part) => (
-              <path key={part.color} d={part.path} fill={part.color} />
-            ))}
-          </svg>
-          {text.google}
-        </Button>
+        {google && (
+          <>
+            <Button
+              variant="outline"
+              size="lg"
+              pending={pending === 'google'}
+              pendingLabel={text.pending}
+              disabled={pending !== null && pending !== 'google'}
+              onClick={() => leave('google')}
+              className="bg-white"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
+                {GOOGLE_G.map((part) => (
+                  <path key={part.color} d={part.path} fill={part.color} />
+                ))}
+              </svg>
+              {text.google}
+            </Button>
 
-        <div aria-hidden="true" className="flex items-center gap-3 text-sm text-muted-foreground">
-          <span className="h-px flex-1 bg-line" />
-          {text.or}
-          <span className="h-px flex-1 bg-line" />
-        </div>
+            <div
+              aria-hidden="true"
+              className="flex items-center gap-3 text-sm text-muted-foreground"
+            >
+              <span className="h-px flex-1 bg-line" />
+              {text.or}
+              <span className="h-px flex-1 bg-line" />
+            </div>
+          </>
+        )}
 
         <form
           noValidate
@@ -1178,4 +1188,18 @@ function CityPicker({
       </div>
     </div>
   );
+}
+
+/**
+ * #408: whether this site signs in with Google; hidden until known, and wherever it is off, so
+ * the button never leads to a dead end.
+ */
+export function useGoogleSignIn(): boolean {
+  const google = useQuery({
+    queryKey: ['google-sign-in'],
+    queryFn: readGoogleSignIn,
+    staleTime: Infinity,
+    retry: false,
+  });
+  return google.data === true;
 }

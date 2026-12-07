@@ -11,6 +11,8 @@ export interface Config {
   readonly apiUrl?: string;
   /** #111: managed login's host (auth.<site>), where people sign in; a bare host name. */
   readonly authDomain?: string;
+  /** #408: Google is on managed login, so Continue with Google may show. */
+  readonly google?: boolean;
   /** #54 PR D: the browser extensions this cell trusts, which Auto apply may hand a job to. */
   readonly extensionIds?: readonly string[];
   /** #122: the MCP server and its public OAuth client, for the Connect page (shared stacks). */
@@ -44,6 +46,15 @@ export async function readMcpConnect(): Promise<McpConnect | null> {
   return (await readConfig())?.mcp ?? null;
 }
 
+/**
+ * #408: whether this site signs in with Google (its cell turned it on, decision 0025). The test
+ * build (`--mode e2e`) says yes, so its screens show the button.
+ */
+export async function readGoogleSignIn(): Promise<boolean> {
+  if (import.meta.env.MODE === 'e2e') return true;
+  return (await readConfig())?.google === true;
+}
+
 const CONFIG_URL = '/config.json';
 
 /**
@@ -67,6 +78,7 @@ export async function readConfig(): Promise<Config | null> {
       userPoolClientId: config.userPoolClientId,
       ...(typeof config.apiUrl === 'string' ? { apiUrl: config.apiUrl } : {}),
       ...(typeof config.authDomain === 'string' ? { authDomain: config.authDomain } : {}),
+      ...(config.google === true && typeof config.authDomain === 'string' ? { google: true } : {}),
       ...(Array.isArray(config.extensionIds)
         ? {
             extensionIds: config.extensionIds.filter(

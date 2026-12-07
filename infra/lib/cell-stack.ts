@@ -1350,6 +1350,11 @@ export class CellStack extends Stack {
           ...(auth.signInUrl && auth.webCallbackUrls.length > 0
             ? { authDomain: Fn.select(2, Fn.split('/', auth.signInUrl)) }
             : {}),
+          // #408: Google is on managed login (decision 0025), so the web app may show its own
+          // Continue with Google; without it the button stays hidden, never a dead end.
+          ...(auth.google && auth.signInUrl && auth.webCallbackUrls.length > 0
+            ? { google: true }
+            : {}),
           // #54 PR D: the extensions the web app may hand a job to (Auto apply): the ones this
           // cell trusts, and only where it has the extension's sign-in.
           ...(auth.extension ? { extensionIds: [...trustedExtensionIds] } : {}),

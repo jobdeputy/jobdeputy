@@ -1,6 +1,12 @@
 import { type Ref, useEffect, useState } from 'react';
 import { GOOGLE_G } from '@/components/landing/brand-logos.ts';
-import { EMAIL, LockIcon, MailIcon, STILL_HERE_MS } from '@/components/landing/get-started.tsx';
+import {
+  EMAIL,
+  LockIcon,
+  MailIcon,
+  STILL_HERE_MS,
+  useGoogleSignIn,
+} from '@/components/landing/get-started.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
 import { AuthError, type AuthErrorKind, rememberSignInMode, useAuth } from '@/lib/auth/index.ts';
@@ -31,6 +37,7 @@ export function SignInFlow({
     failed ? { field: 'auth', text: copy.auth.errors[failed] } : null,
   );
   const waiting = useDelayedPending(pending !== null);
+  const google = useGoogleSignIn();
 
   // Back from managed login with the browser's Back button: the buttons work again.
   useEffect(() => {
@@ -99,27 +106,34 @@ export function SignInFlow({
         {problem?.field === 'auth' ? problem.text : ''}
       </p>
       <div className="grid gap-3">
-        <Button
-          variant="outline"
-          size="lg"
-          pending={pending === 'google'}
-          pendingLabel={text.pending}
-          disabled={pending !== null && pending !== 'google'}
-          onClick={() => leave('google')}
-          className="bg-white"
-        >
-          <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
-            {GOOGLE_G.map((part) => (
-              <path key={part.color} d={part.path} fill={part.color} />
-            ))}
-          </svg>
-          {copy.getStarted.account.google}
-        </Button>
-        <div aria-hidden="true" className="flex items-center gap-3 text-sm text-muted-foreground">
-          <span className="h-px flex-1 bg-line" />
-          {copy.getStarted.account.or}
-          <span className="h-px flex-1 bg-line" />
-        </div>
+        {google && (
+          <>
+            <Button
+              variant="outline"
+              size="lg"
+              pending={pending === 'google'}
+              pendingLabel={text.pending}
+              disabled={pending !== null && pending !== 'google'}
+              onClick={() => leave('google')}
+              className="bg-white"
+            >
+              <svg aria-hidden="true" viewBox="0 0 24 24" className="size-5">
+                {GOOGLE_G.map((part) => (
+                  <path key={part.color} d={part.path} fill={part.color} />
+                ))}
+              </svg>
+              {copy.getStarted.account.google}
+            </Button>
+            <div
+              aria-hidden="true"
+              className="flex items-center gap-3 text-sm text-muted-foreground"
+            >
+              <span className="h-px flex-1 bg-line" />
+              {copy.getStarted.account.or}
+              <span className="h-px flex-1 bg-line" />
+            </div>
+          </>
+        )}
         <form
           noValidate
           className="grid gap-3"
