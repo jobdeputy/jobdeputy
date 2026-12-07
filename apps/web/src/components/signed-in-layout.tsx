@@ -7,6 +7,7 @@ import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ReportProblem } from '@/components/report-problem.tsx';
 import { copy } from '@/copy/index.ts';
+import { cn } from '@/lib/utils.ts';
 
 /**
  * The frame of every signed-in page (#33): a plain header (the brand, what the page puts there
@@ -36,7 +37,15 @@ export function SignedInLayout({
   const [aside, setAside] = useState<HTMLElement | null>(null);
   return (
     <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background">
-      <header className="flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 border-b border-line-soft bg-header-surface px-[17px] py-1.5 sm:px-[clamp(21px,4vw,55px)]">
+      <header
+        className={cn(
+          'flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-header-surface px-[17px] py-1.5',
+          // #408: in the set-up, the home page's floating, frosted header (the brand and Sign out).
+          report
+            ? 'border-b border-line-soft sm:px-[clamp(21px,4vw,55px)]'
+            : 'mx-3 mt-3 rounded-[36px] border border-line-soft shadow-[0_10px_30px_rgba(55,48,36,0.08)] backdrop-blur-[18px] backdrop-saturate-180 sm:mx-6 sm:px-6',
+        )}
+      >
         <span className="inline-flex min-h-11 min-w-0 items-center gap-2 py-0.5 pe-2.5">
           {/* Phones: Premium under the wordmark, where the tagline is hidden (one header row). */}
           <BrandMark below={<PremiumBadge email={email} className="min-h-5 px-2" />} />

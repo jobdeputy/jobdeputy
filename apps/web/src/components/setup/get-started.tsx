@@ -257,7 +257,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
       </div>
 
       <div className="flex flex-col rounded-[28px] border border-line-soft bg-white/90 shadow-panel">
-        <div className="grid gap-2 px-5 pt-4 sm:px-9 sm:pt-7">
+        <div className="grid gap-2 px-5 pt-3 sm:px-9 sm:pt-7">
           <p className="text-sm font-semibold text-muted-foreground">
             {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
           </p>
@@ -276,7 +276,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
 
         <div
           key={step}
-          className="grid gap-4 px-5 pt-4 pb-5 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7"
+          className="grid gap-4 px-5 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7"
         >
           {step === 'name' && <NameStep titleRef={title} profile={profile} onSaved={next} />}
           {step === 'status' && (
