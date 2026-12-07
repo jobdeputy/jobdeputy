@@ -40,7 +40,7 @@ export async function handler() {
       requestVisit: (boardKey, request) => boards.requestVisit(boardKey, request),
       now: () => new Date(),
     },
-    (message, detail) => logger.warn(message, detail),
+    (message, detail) => logger.error(message, detail),
   );
   logger.info('Planned catalog visits', { ...result });
   if (readFailed) throw new Error('Could not read the catalog switches or the cost mode');

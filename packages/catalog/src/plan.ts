@@ -237,6 +237,12 @@ export interface PlanResult {
   lost: number;
   /** Changed between the scan and the write: left for the next run. */
   changed: number;
+  /**
+   * Board rows the rules cannot read (no `visit`, a lane SQS would refuse). Logged on every run;
+   * they do not fail it, so one bad row never holds the alarm on and hides a real failure.
+   */
+  unreadable: number;
+  /** Writes that failed: the run then fails. */
   failed: number;
 }
 
@@ -247,9 +253,10 @@ const errorText = (error: unknown) =>
 const WRITES_AT_ONCE = 10;
 
 /**
- * One planner pass: every board the rules queue gets its conditional write. A board that cannot
- * be read, or a write that fails for another reason, is counted, the rest go on, and the pass
- * then throws, so the run shows as failed (and alarms on the shared stacks).
+ * One planner pass: every board the rules queue gets its conditional write. A board row that
+ * cannot be read is counted and logged; a write that fails for another reason is counted, the
+ * rest go on, and the pass then throws, so the run shows as failed (and alarms on the shared
+ * stacks).
  */
 export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   deps: PlanDeps<B>,
@@ -266,6 +273,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
     queued: { schedule: 0, details: 0, close: 0 },
     lost: 0,
     changed: 0,
+    unreadable: 0,
     failed: 0,
   };
   // A row that cannot be read (a script wrote it wrong) is counted and logged; the rest go on.
@@ -274,7 +282,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
       const planned = plannedVisit(board, ctx);
       return planned ? [{ board, planned }] : [];
     } catch (error) {
-      result.failed++;
+      result.unreadable++;
       log('Could not read a board', { boardKey: board.boardKey, error: errorText(error) });
       return [];
     }
@@ -309,7 +317,7 @@ export async function planVisits<B extends PlannerBoard & { boardKey: string }>(
   if (result.failed > 0) {
     // The counts first: the run's summary is kept even though it fails.
     log('Planned catalog visits, with failures', { ...result });
-    throw new Error(`Could not read or queue ${result.failed} boards (${due.length} due)`);
+    throw new Error(`Could not queue ${result.failed} of ${due.length} visits`);
   }
   return result;
 }

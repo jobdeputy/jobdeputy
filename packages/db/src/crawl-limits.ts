@@ -94,7 +94,7 @@ export const COST_MODE_READ_TIMEOUT_MS = 3000;
 
 /**
  * #371: the cost mode for a reader that must fail closed (the catalog planner, which runs once an
- * hour and so nearly always starts with nothing read yet). `paused` unless the setting was read
+ * half hour and so nearly always starts with nothing read yet). `paused` unless the setting was read
  * and its `costMode` is valid; a setting with no `costMode` is `normal`, as for every reader.
  * Not cached: each call reads.
  */
@@ -147,7 +147,13 @@ export function ssmCostMode(
 ): () => Promise<CrawlLimitsConfig['costMode']> {
   const ssm = new SSMClient({});
   return strictCostMode(async () => {
-    const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
-    return res.Parameter?.Value;
+    try {
+      const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
+      return res.Parameter?.Value;
+    } catch (error) {
+      // As for the switches: a deleted parameter is a missing setting (paused), not a failed read.
+      if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
+      throw error;
+    }
   }, onReadFailure);
 }

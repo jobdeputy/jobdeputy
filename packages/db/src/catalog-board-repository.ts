@@ -86,6 +86,27 @@ export type ScannedBoard = Pick<
   | 'detailsQueuedAt'
 >;
 
+/** The attributes the planner reads (and `tripped`, on `ADAPTER#` items). */
+const PLANNER_PROJECTION = {
+  ProjectionExpression:
+    'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+  ExpressionAttributeNames: { '#status': 'status' },
+};
+
+/**
+ * A scanned item as the planner needs it. Of `detailsRequested` (up to 100 IDs) only whether any
+ * wait matters to it, so one ID is kept: 100,000 boards then fit in the planner's memory.
+ */
+function plannerView(item: Record<string, unknown>): ScannedBoard {
+  const { tripped: _, detailsRequested: requested, ...rest } = item;
+  const first =
+    requested instanceof Set ? [...requested].map(String).sort().slice(0, 1) : undefined;
+  return {
+    ...rest,
+    ...(first !== undefined && first.length > 0 ? { detailsRequested: first } : {}),
+  } as ScannedBoard;
+}
+
 /** What a planner pass reads from the table: the boards, and the adapters that tripped. */
 export interface BoardScan {
   boards: ScannedBoard[];
@@ -226,7 +247,7 @@ export class CatalogBoardRepository {
   /**
    * Every board, and the adapters whose `ADAPTER#<id>` item says `tripped`, in one scan of the
    * table (eventually consistent: the write that queues a visit checks again). Only what the
-   * planner reads is fetched, so a large catalog fits in memory. The other item kinds (`ROBOTS#`,
+   * planner reads is kept, so a large catalog fits in memory. The other item kinds (`ROBOTS#`,
    * `LANE#`, `META#`) and the dev test route's boards (`TEST_BOARD_PREFIX`) are skipped.
    */
   async scanBoards(): Promise<BoardScan> {
@@ -237,9 +258,7 @@ export class CatalogBoardRepository {
       const page = await this.client.send(
         new ScanCommand({
           TableName: this.table,
-          ProjectionExpression:
-            'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
-          ExpressionAttributeNames: { '#status': 'status' },
+          ...PLANNER_PROJECTION,
           ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
         }),
       );
@@ -249,17 +268,28 @@ export class CatalogBoardRepository {
         if (key.startsWith('ADAPTER#')) {
           if (item.tripped) tripped.add(key.slice('ADAPTER#'.length));
         } else if (isBoardKey(key) && !key.startsWith(TEST_BOARD_PREFIX)) {
-          const requested = item.detailsRequested;
-          boards.push({
-            ...item,
-            ...(requested instanceof Set
-              ? { detailsRequested: [...requested].map(String).sort() }
-              : {}),
-          } as ScannedBoard);
+          boards.push(plannerView(item));
         }
       }
     } while (start !== undefined);
     return { boards, tripped };
+  }
+
+  /**
+   * #371: one board as the planner's scan sees it (the same projection, read the same way), so
+   * the dev test route plans exactly what the scheduled planner would.
+   */
+  async plannerBoard(boardKey: string): Promise<ScannedBoard | undefined> {
+    if (!isBoardKey(boardKey)) return undefined;
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey },
+        ConsistentRead: true,
+        ...PLANNER_PROJECTION,
+      }),
+    );
+    return Item ? plannerView(Item) : undefined;
   }
 
   /**

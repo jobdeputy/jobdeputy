@@ -209,6 +209,7 @@ describe('a planner pass (#371)', () => {
       queued: { schedule: 2, details: 0, close: 1 },
       lost: 1,
       changed: 1,
+      unreadable: 0,
       failed: 0,
     });
     expect(
@@ -246,7 +247,7 @@ describe('a planner pass (#371)', () => {
         return {};
       }),
     });
-    await expect(planVisits(d)).rejects.toThrow('Could not read or queue 1 boards (4 due)');
+    await expect(planVisits(d)).rejects.toThrow('Could not queue 1 of 4 visits');
     expect(d.requestVisit).toHaveBeenCalledTimes(4);
   });
 });
@@ -272,7 +273,7 @@ describe('review round 1 (#371)', () => {
     }
   });
 
-  it('skips a board row it cannot read, plans the rest, and fails the run', async () => {
+  it('skips and reports a board row it cannot read, plans the rest, and succeeds', async () => {
     const broken = {
       boardKey: 'greenhouse:broken',
       adapter: 'greenhouse',
@@ -281,21 +282,20 @@ describe('review round 1 (#371)', () => {
     };
     const requestVisit = vi.fn(async () => ({}));
     const log = vi.fn();
-    await expect(
-      planVisits(
-        {
-          switches: async () => ON,
-          costMode: async () => 'normal',
-          scan: async () => ({
-            boards: [broken, { ...board(), boardKey: 'greenhouse:fine' }],
-            tripped: new Set(),
-          }),
-          requestVisit,
-          now: () => NOW,
-        },
-        log,
-      ),
-    ).rejects.toThrow('Could not read or queue 1 boards (1 due)');
+    const result = await planVisits(
+      {
+        switches: async () => ON,
+        costMode: async () => 'normal',
+        scan: async () => ({
+          boards: [broken, { ...board(), boardKey: 'greenhouse:fine' }],
+          tripped: new Set(),
+        }),
+        requestVisit,
+        now: () => NOW,
+      },
+      log,
+    );
+    expect(result).toMatchObject({ unreadable: 1, failed: 0, queued: { schedule: 1 } });
     expect(requestVisit).toHaveBeenCalledWith('greenhouse:fine', expect.anything());
     expect(log).toHaveBeenCalledWith(
       'Could not read a board',

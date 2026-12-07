@@ -61,9 +61,10 @@ export class CatalogVisits extends Construct {
       queueName: `${name}.fifo`,
       fifo: true,
       contentBasedDeduplication: true,
-      // A lane can hold many boards; a visit waits until its lane reaches it (48 hours at most,
-      // then the planner takes it back). Longer than that is kept for a person to look at.
-      retentionPeriod: Duration.days(4),
+      // A visit waits until its lane reaches it. Kept 47 hours, just under the 48 after which the
+      // planner takes a visit back as lost: by then its first message is gone, so the lane never
+      // holds two live messages for one board.
+      retentionPeriod: Duration.hours(47),
       // The worker's own timeout comes with #372; until then nothing receives.
       visibilityTimeout: Duration.minutes(15),
       encryption: QueueEncryption.SQS_MANAGED,
@@ -143,6 +144,8 @@ export class CatalogVisits extends Construct {
     this.planner = new AppFunction(this, 'Planner', {
       entry: 'apps/worker/src/catalog-planner.ts',
       timeout: Duration.minutes(5),
+      // 100,000 boards (the largest `maxBoards`) of a few hundred bytes each, with room to spare.
+      memorySize: 512,
       removalPolicy: props.removalPolicy,
       environment: {
         CATALOG_BOARDS_TABLE_NAME: props.boards.tableName,
@@ -191,14 +194,20 @@ export class CatalogVisits extends Construct {
           })
         : undefined;
     if (this.testRoute) {
-      props.boards.grant(
-        this.testRoute.fn,
-        'dynamodb:GetItem',
-        'dynamodb:PutItem',
-        'dynamodb:UpdateItem',
-        'dynamodb:DeleteItem',
-        // The scheduled planner's scan, so the test covers its projection too.
-        'dynamodb:Scan',
+      // Its own boards only, enforced by IAM as well as by the code.
+      this.testRoute.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: [
+            'dynamodb:GetItem',
+            'dynamodb:PutItem',
+            'dynamodb:UpdateItem',
+            'dynamodb:DeleteItem',
+          ],
+          resources: [props.boards.tableArn],
+          conditions: {
+            'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': ['greenhouse:jd-test-*'] },
+          },
+        }),
       );
     }
   }

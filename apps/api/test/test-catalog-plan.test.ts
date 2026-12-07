@@ -40,7 +40,7 @@ function deps(stage = 'dev') {
         boards.delete(boardKey);
       }),
       getBoard: vi.fn(async (boardKey: string) => boards.get(boardKey)),
-      scanBoards: vi.fn(async () => ({ boards: [] as CatalogBoard[], tripped: new Set<string>() })),
+      plannerBoard: vi.fn(async (boardKey: string) => boards.get(boardKey)),
       requestVisit: vi.fn(
         async (boardKey: string, request: { reason: string; seen: BoardVisit }) => {
           const board = boards.get(boardKey);
@@ -76,7 +76,6 @@ describe('POST /test/catalog-plan (#371)', () => {
         { schedule: 1, details: 0, close: 0 },
         { schedule: 0, details: 0, close: 0 },
       ],
-      scanned: { boards: 0, ownBoardSkipped: true },
       visit: { state: 'queued', seq: 1, reason: 'schedule' },
     });
     const key = d.boards.putTestBoard.mock.calls[0]?.[0];
@@ -115,7 +114,7 @@ describe('POST /test/catalog-plan (#371)', () => {
     const { d, boards } = deps();
     d.boards.requestVisit.mockRejectedValue(new Error('throttled'));
     await expect(route(event(TEST, { case: 'on' }), d)).rejects.toThrow(
-      'Could not read or queue 1 boards (1 due)',
+      'Could not queue 1 of 1 visits',
     );
     expect(boards.size).toBe(0);
   });

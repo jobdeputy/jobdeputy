@@ -22,7 +22,6 @@ const plan = async (c: 'on' | 'off' | 'paused' | 'closing') => {
   expect(res.status).toBe(200);
   return res.body as {
     passes: { schedule: number; details: number; close: number }[];
-    scanned: { boards: number; ownBoardSkipped: boolean };
     visit: { state: string; seq: number; reason: string | null };
   };
 };
@@ -33,8 +32,6 @@ describe('the catalog planner (deployed, #371)', () => {
     const result = await plan('on');
     expect(result.passes).toEqual([{ ...NONE, schedule: 1 }, NONE]);
     expect(result.visit).toEqual({ state: 'queued', seq: 1, reason: 'schedule' });
-    // The scheduled planner's own scan works on the real table, and skips the test's board.
-    expect(result.scanned.ownBoardSkipped).toBe(true);
   });
 
   it('queues nothing when the catalog is off or the cost mode is paused', async () => {

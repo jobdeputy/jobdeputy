@@ -52,7 +52,9 @@ describe('the planner pass over catalog-boards (#371)', () => {
       ExclusiveStartKey: { boardKey: 'x' },
     });
     expect(boards.map((b) => b.boardKey)).toEqual(['greenhouse:acme', 'lever:globex']);
-    expect(boards[0]?.detailsRequested).toEqual(['a', 'b']);
+    // Only whether descriptions wait matters to the planner: one ID is kept.
+    expect(boards[0]?.detailsRequested).toEqual(['a']);
+    expect(boards[1]).not.toHaveProperty('detailsRequested');
     expect([...tripped]).toEqual(['workday']);
   });
 });
@@ -210,5 +212,31 @@ describe('board keys safe in the visit message (#371 review)', () => {
       ).rejects.toThrow(RangeError);
     }
     expect(send).not.toHaveBeenCalled();
+  });
+});
+
+describe('one board as the planner sees it (#371 review)', () => {
+  it('reads it with the scan’s own projection', async () => {
+    const { send, client: c } = client(() => ({
+      Item: {
+        boardKey: 'greenhouse:jd-test-1',
+        lane: 'x.example.test',
+        detailsRequested: new Set(['z', 'y']),
+      },
+    }));
+    const board = await new CatalogBoardRepository(c, 'boards').plannerBoard(
+      'greenhouse:jd-test-1',
+    );
+    expect(send.mock.calls[0]?.[0].input).toMatchObject({
+      Key: { boardKey: 'greenhouse:jd-test-1' },
+      ConsistentRead: true,
+      ProjectionExpression:
+        'boardKey, adapter, lane, #status, visit, nextVisitAt, counts, detailsRequested, detailsQueuedAt, tripped',
+    });
+    expect(board).toEqual({
+      boardKey: 'greenhouse:jd-test-1',
+      lane: 'x.example.test',
+      detailsRequested: ['y'],
+    });
   });
 });

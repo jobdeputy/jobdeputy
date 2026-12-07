@@ -2,9 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { planVisits } from '@jobdeputy/catalog';
 import {
   type BoardVisit,
-  type CatalogBoard,
   CatalogBoardRepository,
   documentClient,
+  type ScannedBoard,
   TEST_BOARD_PREFIX,
 } from '@jobdeputy/db';
 import {
@@ -33,7 +33,7 @@ export interface TestCatalogPlanDeps {
   stage: string;
   boards: Pick<
     CatalogBoardRepository,
-    'putTestBoard' | 'deleteTestBoard' | 'getBoard' | 'requestVisit' | 'scanBoards'
+    'putTestBoard' | 'deleteTestBoard' | 'getBoard' | 'requestVisit' | 'plannerBoard'
   >;
 }
 
@@ -77,13 +77,14 @@ export async function route(
   try {
     const passes = [];
     for (let i = 0; i < 2; i++) {
-      const result = await planVisits<CatalogBoard>({
+      const result = await planVisits<ScannedBoard>({
         // `paused`: the catalog on, the cost mode paused. `closing`: the catalog off, and the
         // opted-out board's closing visit is queued anyway.
         switches: async () => (parsed.case === 'on' || parsed.case === 'paused' ? ON : CATALOG_OFF),
         costMode: async () => (parsed.case === 'paused' ? 'paused' : 'normal'),
+        // Its own board, read with the scheduled planner's own projection.
         scan: async () => {
-          const board = await deps.boards.getBoard(boardKey);
+          const board = await deps.boards.plannerBoard(boardKey);
           return { boards: board ? [board] : [], tripped: new Set<string>() };
         },
         requestVisit: (key, request) => deps.boards.requestVisit(key, request),
@@ -92,16 +93,9 @@ export async function route(
       passes.push(result.queued);
     }
     const visit: BoardVisit | undefined = (await deps.boards.getBoard(boardKey))?.visit;
-    // The scheduled planner's own read (its projection) against the real table; it skips test
-    // boards, so only whether it works is reported.
-    const scan = await deps.boards.scanBoards();
     logger.info('Test planner passes', { boardKey, case: parsed.case, passes });
     return json(200, {
       passes,
-      scanned: {
-        boards: scan.boards.length,
-        ownBoardSkipped: !scan.boards.some((b) => b.boardKey === boardKey),
-      },
       visit: visit && { state: visit.state, seq: visit.seq, reason: visit.reason ?? null },
     });
   } finally {
