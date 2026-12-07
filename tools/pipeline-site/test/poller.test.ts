@@ -17,6 +17,8 @@ function fakeGitHub(state: {
   jobs: Record<number, unknown[]>;
   commits: ApiCommit[];
   approvals?: Record<number, unknown[]>;
+  /** Paths GitHub answers with a 500 (a failure partway through). */
+  fail?: ((path: string) => boolean) | undefined;
 }) {
   let remaining = 60;
   const paths: string[] = [];
@@ -36,7 +38,14 @@ function fakeGitHub(state: {
     const wf = path.match(/workflows\/([\w-]+)\.yml/)?.[1] ?? '';
     const query = new URLSearchParams(path.split('?')[1] ?? '');
     const sha = query.get('head_sha');
-    const list = (state.runs[wf] ?? []).filter((r) => !sha || r.head_sha === sha);
+    // created=<from>..<to>: the runs started in that time.
+    const [from, to] = (query.get('created') ?? '..').split('..');
+    const list = (state.runs[wf] ?? []).filter(
+      (r) =>
+        (!sha || r.head_sha === sha) &&
+        (!from || r.created_at >= from) &&
+        (!to || r.created_at <= to),
+    );
     const per = Number(query.get('per_page') ?? 30);
     const page = Number(query.get('page') ?? 1);
     return { total_count: list.length, workflow_runs: list.slice((page - 1) * per, page * per) };
@@ -51,6 +60,7 @@ function fakeGitHub(state: {
       'x-ratelimit-reset': String(NOW / 1000 + 3600),
     };
     if (remaining < 0) return new Response('{}', { status: 403, headers });
+    if (state.fail?.(path)) return new Response('{}', { status: 500, headers });
     const text = JSON.stringify(body(path));
     const etag = `W/"${text.length}-${[...text].reduce((h, c) => (h * 31 + c.charCodeAt(0)) | 0, 7)}"`;
     const sent = (init?.headers as Record<string, string> | undefined)?.['If-None-Match'];
@@ -142,6 +152,7 @@ function longHistory() {
       rollback: [] as ApiRun[],
     } as Record<string, ApiRun[]>,
     jobs: {} as Record<number, unknown[]>,
+    fail: undefined as ((path: string) => boolean) | undefined,
   };
   const gh = fakeGitHub(state);
   const kept = new Map<string, string>();
@@ -370,8 +381,13 @@ describe('Poller', () => {
     const lookups = () => gh.paths.filter((p) => p.includes('head_sha='));
     expect(lookups()).toHaveLength(1);
     expect(lookups()[0]).toContain(`head_sha=${shaOf(4)}`);
-    // Its release started after it: releases are read back to then.
-    expect(pages()).toEqual(['release-prod 2']);
+    // Its release started when its dev run ended: the releases started from then on are read,
+    // in one request however far back the change is, not page by page.
+    const windows = gh.paths.filter((p) => p.includes('created='));
+    expect(windows).toHaveLength(1);
+    expect(windows[0]).toContain(`release-prod.yml/runs?`);
+    expect(windows[0]).toContain(`created=${mergedAt(4)}..`);
+    expect(pages()).toEqual([]);
     const snap = poller.snapshot();
     expect(snap.detached).toEqual([shaOf(4)]);
     expect(poller.shownRuns(snap).map((r) => r.id)).toEqual([4, 1004]);
@@ -384,12 +400,69 @@ describe('Poller', () => {
     expect(html).toMatch(/data-older[\s\S]*Further back[\s\S]*Change 4/);
     expect(html).toContain('<h1 id="exec-title">Change 4</h1>');
 
-    // Once the pages reach it, it is a row like any other.
+    // Once the pages reach it, it is a row like any other. The releases read for it don't count
+    // as pages read: the releases between are still read, back to the dev runs.
     await poller.older();
+    expect(pages()).toEqual(['deploy-dev 2', 'release-prod 2']);
     expect(poller.snapshot().detached).toEqual([shaOf(4)]);
     await poller.older();
     expect(poller.snapshot().detached).toEqual([]);
     expect(lookups()).toHaveLength(1);
+  });
+
+  it('asks again when a lookup failed halfway, rather than showing no release', async () => {
+    const { state, poller } = longHistory();
+    poller.selected = shaOf(4);
+    state.fail = (path) => path.includes('created=');
+    await expect(poller.load()).rejects.toThrow('GitHub answered 500');
+    // Its dev run was found, but not its release: it isn't shown half-read.
+    expect(poller.shownRuns()).toEqual([]);
+    expect(poller.lookup(shaOf(4))).toBeUndefined();
+    const find = poller.needs().find((n) => n.kind === 'find');
+    expect(find).toEqual({ kind: 'find', sha: shaOf(4) });
+    state.fail = undefined;
+    await poller.fetch(find as NonNullable<typeof find>);
+    expect(poller.shownRuns().map((r) => r.id)).toEqual([4, 1004]);
+  });
+
+  it('reads on past a page of runs it already has, instead of calling it the end', async () => {
+    const { state, poller, pages } = longHistory();
+    await poller.load();
+    await poller.older(); // 40..11
+    // 14 merges arrive and are polled; a 15th hasn't been polled yet.
+    state.runs['deploy-dev'] = [
+      ...down(54, 41).map((n) => devRun(n)),
+      ...(state.runs['deploy-dev'] ?? []),
+    ];
+    await poller.fetch({ kind: 'runs', workflow: 'dev' });
+    state.runs['deploy-dev'] = [devRun(55), ...(state.runs['deploy-dev'] ?? [])];
+    expect(poller.snapshot().devRuns).toHaveLength(44);
+    // Page 3 is now runs 25..11, all here already: the next page has the older ones.
+    await poller.older();
+    expect(pages().filter((p) => p.startsWith('deploy-dev'))).toEqual([
+      'deploy-dev 2',
+      'deploy-dev 3',
+      'deploy-dev 4',
+    ]);
+    expect(poller.snapshot().devRuns.at(-1)?.id).toBe(1);
+    expect(poller.hasOlder()).toBe(false);
+  });
+
+  it("keeps the shown change's steps moving while several old runs are unfinished", async () => {
+    const { state, gh, poller } = longHistory();
+    const going = new Set([40, 20, 19, 18]);
+    state.runs['deploy-dev'] = down(40, 1).map((n) =>
+      devRun(n, going.has(n) ? 'in_progress' : 'completed'),
+    );
+    await poller.load();
+    await poller.older();
+    const from = gh.paths.length;
+    for (let i = 0; i < 12; i += 1) await poller.tick();
+    const sent = gh.paths.slice(from);
+    // Every other tick is the shown run's jobs; the old runs take turns in what is left.
+    expect(sent.filter((p) => p.includes('/runs/40/jobs'))).toHaveLength(6);
+    expect(sent.filter((p) => /\/actions\/runs\/(20|19|18)$/.test(p))).toHaveLength(2);
+    expect(sent.filter((p) => p.includes('/workflows/'))).toHaveLength(4);
   });
 
   it('adds a linked change merged since the last check to the list, not apart from it', async () => {
@@ -454,6 +527,8 @@ describe('Poller', () => {
     state.runs['deploy-dev'] = down(40, 1).map((n) => devRun(n));
     await poller.fetch(again);
     expect(poller.snapshot().devRuns.find((r) => r.id === 20)?.status).toBe('completed');
+    // It ended: what's live is read again, as when a run in the newest page ends.
+    expect(poller.needs()).toContainEqual({ kind: 'live', stage: 'prod' });
     for (let i = 0; i < 12; i += 1) await poller.tick();
     expect(poller.needs().some((n) => n.kind === 'run')).toBe(false);
   });
@@ -547,6 +622,23 @@ describe('the page', () => {
     const failed = render(poller.snapshot(), base);
     expect(failed).toContain('<span class="here-tag">Stopped here</span>');
     expect(failed).not.toContain('Here now');
+
+    // Dev done, its release not read yet: no tag, it may well be going on to the soak.
+    state.runs['deploy-dev'] = [apiRun(2, B), apiRun(1, A)];
+    state.jobs[2] = [buildJob('completed')];
+    await poller.fetch({ kind: 'runs', workflow: 'dev' });
+    await poller.fetch({ kind: 'jobs', runId: 2 });
+    expect(render(poller.snapshot(), base)).not.toContain('here-tag');
+    // Its release ended without going to prod (a newer build went instead): it ended here.
+    state.runs['release-prod'] = [
+      apiRun(9, B, 'completed', {
+        conclusion: 'skipped',
+        display_title: `Release prod: x (${B})`,
+        created_at: '2026-12-05T09:11:00Z',
+      }),
+    ];
+    await poller.fetch({ kind: 'runs', workflow: 'prod' });
+    expect(render(poller.snapshot(), base)).toContain('<span class="here-tag">Ended here</span>');
   });
 
   it('says "Loading…" until GitHub answers, and "No runs yet" only when it really has none', () => {

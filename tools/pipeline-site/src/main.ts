@@ -71,8 +71,12 @@ let loadFailed = false;
 /** The reader pressed Refresh and the answer isn't back yet. */
 let refreshing = false;
 let olderBusy = false;
-/** The change whose row the list last scrolled to, so it does so once per change shown. */
-let revealed: string | undefined;
+/**
+ * The reader chose a change (a row, a link, the first load) whose row hasn't been scrolled into
+ * sight yet. A poll that moves the followed change to a new merge never sets it: the list stays
+ * where the reader left it.
+ */
+let toReveal = true;
 /** Until when a scroll of the list is the page's own (showing a row), not the reader's. */
 let ownScrollUntil = 0;
 const filter: { query: string; state: ChangeFilter } = { query: '', state: 'all' };
@@ -83,7 +87,9 @@ function low(reserve: number): boolean {
 }
 
 function olderState(): ViewOptions['older'] {
-  if (!poller.ready()) return undefined;
+  // From the first load on: not `ready()`, which is false again for a few ticks whenever a run
+  // ends or a merge arrives, and the button must not come and go.
+  if (!poller.listed()) return undefined;
   if (olderBusy) return 'loading';
   if (!poller.hasOlder()) return 'end';
   return low(RESERVE) ? 'limited' : 'more';
@@ -121,11 +127,12 @@ function draw(): void {
       ...(lookup ? { lookup } : {}),
     }),
   );
+  // A redraw can shorten the list (a search, a filter), which moves its scroll: not the reader's.
+  ownScrollUntil = Math.max(ownScrollUntil, Date.now() + 200);
   const shown = app.querySelector<HTMLElement>('.exec-item.current');
-  const sha = shown?.dataset.sha;
-  if (sha !== revealed) {
-    revealed = sha;
-    if (shown) reveal(shown);
+  if (toReveal && shown) {
+    toReveal = false;
+    reveal(shown);
   }
 }
 
@@ -210,6 +217,7 @@ function onError(err: unknown): void {
  */
 function show(sha: string | undefined): void {
   poller.selected = sha;
+  toReveal = true;
   draw();
   void fill();
 }
@@ -266,6 +274,7 @@ app.addEventListener(
   (event) => {
     const list = event.target as HTMLElement;
     if (!list.classList?.contains('history-list') || Date.now() < ownScrollUntil) return;
+    if (list.scrollHeight <= list.clientHeight) return; // nothing to scroll: not a reader's scroll
     if (list.scrollHeight - list.scrollTop - list.clientHeight > 48) return;
     if (!low(AUTO_RESERVE)) void loadOlder();
   },

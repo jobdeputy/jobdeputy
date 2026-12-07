@@ -221,15 +221,16 @@ function actionItem(a: Action, now: number, stageNote?: string): string {
 
 /**
  * The tag on the stage a change is at: "Here now" only while it is still moving; a change that
- * failed or was cancelled "Stopped here", one that was passed over "Ended here", and a finished
- * release needs no tag.
+ * failed or was cancelled "Stopped here"; one whose release ended without reaching prod (a newer
+ * build went instead) "Ended here". A finished release needs no tag, and neither does a change
+ * between its dev run and its release: whether it goes on isn't known until the release is read.
  */
 function hereTag(s: Stage, ex: Execution): string {
   const moving =
     ['running', 'waiting', 'queued'].includes(s.look) || active(ex.dev) || active(ex.prod);
   if (moving) return 'Here now';
   if (['fail', 'cancelled', 'rolled'].includes(s.look)) return 'Stopped here';
-  return ex.look === 'ok' ? '' : 'Ended here';
+  return ex.look !== 'ok' && ex.prod?.status === 'completed' ? 'Ended here' : '';
 }
 
 function stageCard(s: Stage, ex: Execution, now: number, extra = ''): string {
