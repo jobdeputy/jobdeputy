@@ -70,6 +70,9 @@ export class Documents extends Construct {
           tagFilters: { [CRAWL_PAGE_RETENTION_TAG.key]: CRAWL_PAGE_RETENTION_TAG.value },
           expiration: Duration.days(CRAWL_PAGE_RETENTION_DAYS),
         },
+        // #369 (0034): a long catalog visit's place is a working copy, gone after 2 days. The
+        // rest of `catalog/` (descriptions, snapshots, archive, pending closes) has no expiry.
+        { id: 'ExpireCatalogVisits', prefix: 'catalog/visits/', expiration: Duration.days(2) },
       ],
       // Résumé uploads come straight from the browser (a presigned POST), from the site only.
       ...(props.siteOrigin

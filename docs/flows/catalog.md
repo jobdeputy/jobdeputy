@@ -306,3 +306,4 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 
 - [#367](https://github.com/jobdeputy/jobdeputy/issues/367): this page and decision 0034.
 - [#368](https://github.com/jobdeputy/jobdeputy/issues/368): the `@jobdeputy/catalog` package (`packages/catalog`) with the interface above, the five feed adapters, the registry, and one contract test suite they all pass on recorded answers. The per-person crawl reads boards and postings through the adapters; what it reads and saves is unchanged. Nothing writes to the catalog yet.
+- [#369](https://github.com/jobdeputy/jobdeputy/issues/369): the `catalog-boards` and `catalog-jobs` tables (keys, streams and time to live as [data-model.md](../data-model.md) sections 19 and 20 say; no backups), their repositories in `packages/db`, and the 2-day expiry of `catalog/visits/`. Infra tests check that neither table has a user ID or is on the deletion list, and that no role can reach them yet.

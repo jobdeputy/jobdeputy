@@ -399,6 +399,28 @@ export class CellStack extends Stack {
       { table: reportsTable, sortKey: 'reportId' },
       { table: agentGrantsTable, sortKey: 'sk' },
     ];
+    // #369 (0034): the shared job catalog. Public postings only, no user ID, so neither table is
+    // on the deletion list (an infra test checks). No backups: the next visits rebuild them, and
+    // the backup charge would grow with their size. Nothing reads or writes them yet.
+    const catalogBoardsTable = new Table(this, 'CatalogBoardsTable', {
+      tableName: `${id}-catalog-boards`,
+      partitionKey: { name: 'boardKey', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      // A board written `queued` is a visit request (#371); ROBOTS# and LANE# items expire.
+      stream: StreamViewType.NEW_IMAGE,
+      timeToLiveAttribute: 'ttl',
+      removalPolicy,
+    });
+    const catalogJobsTable = new Table(this, 'CatalogJobsTable', {
+      tableName: `${id}-catalog-jobs`,
+      partitionKey: { name: 'boardKey', type: AttributeType.STRING },
+      sortKey: { name: 'jobId', type: AttributeType.STRING },
+      billingMode: BillingMode.PAY_PER_REQUEST,
+      // The publisher (#382) reads both images; a closed job expires 14 days after closing.
+      stream: StreamViewType.NEW_AND_OLD_IMAGES,
+      timeToLiveAttribute: 'ttl',
+      removalPolicy,
+    });
     const documents = new Documents(this, 'Documents', {
       namePrefix: id,
       table: documentsTable,
@@ -1890,6 +1912,9 @@ export class CellStack extends Stack {
     new CfnOutput(this, 'ApiUrl', { value: apiUrl });
     new CfnOutput(this, 'UserPoolId', { value: auth.userPool.userPoolId });
     new CfnOutput(this, 'DocumentsBucketName', { value: documents.bucket.bucketName });
+    // #369: for the catalog's workers and tests to come.
+    new CfnOutput(this, 'CatalogBoardsTableName', { value: catalogBoardsTable.tableName });
+    new CfnOutput(this, 'CatalogJobsTableName', { value: catalogJobsTable.tableName });
     // #54 PR C: the extension's host for downloads; PR C2 writes it into its build
     // (scripts/extension-config.mjs).
     new CfnOutput(this, 'DocumentsOrigin', { value: documentsOrigin });

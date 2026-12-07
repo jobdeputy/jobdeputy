@@ -1,0 +1,139 @@
+import { type DynamoDBDocumentClient, GetCommand } from '@aws-sdk/lib-dynamodb';
+import { cancelledAt } from './client.js';
+import { transactWrite } from './transact.js';
+
+/**
+ * #369 (0034, data-model section 19): the boards the shared catalog visits, in `catalog-boards`
+ * (key `boardKey`). Public data only: no user ID, and who brought a board is never stored. The
+ * visit-state writes (queue, take, continue, finish) come with the planner and the visit worker
+ * (#371, #372).
+ */
+
+export type BoardStatus = 'new' | 'ok' | 'failing' | 'blocked' | 'opted_out' | 'paused' | 'removed';
+export type BoardTier = 'hot' | 'daily' | 'quiet' | 'failing';
+export type VisitState = 'idle' | 'queued' | 'running';
+export type VisitReason = 'schedule' | 'user' | 'details' | 'reclassify' | 'close';
+
+export interface BoardVisit {
+  state: VisitState;
+  /** Raised by every write that sets `queued`; a message for another `seq` is out of date. */
+  seq: number;
+  visitId?: string;
+  reason?: VisitReason;
+  queuedAt?: string;
+  /** Where a long visit continues. */
+  cursor?: string;
+}
+
+export interface CatalogBoard {
+  boardKey: string;
+  /** The source adapter that reads it (`greenhouse`, `workday`). */
+  adapter: string;
+  /** That adapter's parameters (slug, host, tenant, site). */
+  ref: Record<string, unknown>;
+  /** The host its requests go to: the visit queue's message group. */
+  lane: string;
+  name?: string;
+  /** ISO 3166-1 alpha-2: picks the visit times. */
+  homeCountry?: string;
+  status: BoardStatus;
+  tier: BoardTier;
+  visit: BoardVisit;
+  nextVisitAt: string;
+  lastVisitAt?: string;
+  lastCompleteAt?: string;
+  lastChangeAt?: string;
+  failures: number;
+  lastError?: string;
+  counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
+  /** How we learned of it, never who. */
+  discoveredBy: 'seed' | 'list' | 'user';
+  discoveredAt: string;
+  schemaVersion: 1;
+}
+
+export type NewBoard = Pick<
+  CatalogBoard,
+  'boardKey' | 'adapter' | 'ref' | 'lane' | 'discoveredBy' | 'name' | 'homeCountry'
+>;
+
+/** The item that counts the boards, so the catalog never passes its largest number. */
+export const BOARD_COUNT_KEY = 'META#boards';
+
+/** A board's key never has `#`: that marks the table's other item kinds (`ROBOTS#`, `META#`). */
+const BOARD_KEY = /^[a-z0-9]+:[^#\s]{1,500}$/;
+
+export class CatalogBoardRepository {
+  constructor(
+    private readonly client: DynamoDBDocumentClient,
+    private readonly table: string,
+    private readonly now: () => Date = () => new Date(),
+  ) {}
+
+  /**
+   * Adds a board if it is not there, and counts it, in one transaction. `exists` when the board
+   * is already there (nothing is reset or counted twice); `full` when the catalog already holds
+   * `maxBoards`. A new board is due at once, so the next planner run visits it.
+   */
+  async addBoard(input: NewBoard, maxBoards: number): Promise<'added' | 'exists' | 'full'> {
+    if (!BOARD_KEY.test(input.boardKey)) throw new RangeError(`Not a board key: ${input.boardKey}`);
+    const now = this.now().toISOString();
+    const board: CatalogBoard = {
+      ...input,
+      status: 'new',
+      tier: 'daily',
+      visit: { state: 'idle', seq: 0 },
+      nextVisitAt: now,
+      failures: 0,
+      counts: { open: 0, detailsWanted: 0 },
+      discoveredAt: now,
+      schemaVersion: 1,
+    };
+    try {
+      await transactWrite(this.client, {
+        TransactItems: [
+          {
+            Put: {
+              TableName: this.table,
+              Item: board,
+              ConditionExpression: 'attribute_not_exists(boardKey)',
+            },
+          },
+          {
+            Update: {
+              TableName: this.table,
+              Key: { boardKey: BOARD_COUNT_KEY },
+              UpdateExpression:
+                'SET #count = if_not_exists(#count, :zero) + :one, updatedAt = :now, schemaVersion = :one',
+              ConditionExpression: 'attribute_not_exists(#count) OR #count < :max',
+              ExpressionAttributeNames: { '#count': 'count' },
+              ExpressionAttributeValues: { ':zero': 0, ':one': 1, ':max': maxBoards, ':now': now },
+            },
+          },
+        ],
+      });
+      return 'added';
+    } catch (error) {
+      if (cancelledAt(error, 0)) return 'exists';
+      if (cancelledAt(error, 1)) return 'full';
+      throw error;
+    }
+  }
+
+  /** A board, or none. Never one of the table's other item kinds. */
+  async getBoard(boardKey: string): Promise<CatalogBoard | undefined> {
+    if (!BOARD_KEY.test(boardKey)) return undefined;
+    const { Item } = await this.client.send(
+      new GetCommand({ TableName: this.table, Key: { boardKey }, ConsistentRead: true }),
+    );
+    return Item as CatalogBoard | undefined;
+  }
+
+  /** How many boards the catalog holds. */
+  async boardCount(): Promise<number> {
+    const { Item } = await this.client.send(
+      new GetCommand({ TableName: this.table, Key: { boardKey: BOARD_COUNT_KEY } }),
+    );
+    return typeof Item?.count === 'number' ? Item.count : 0;
+  }
+}
