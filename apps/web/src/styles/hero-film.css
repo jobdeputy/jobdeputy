@@ -814,15 +814,14 @@
 }
 
 /* The hero line's highlighted words pop up with a small overshoot, then stay for the rest of the
-   2.5 s loop. */
+   2.5 s loop. Opacity stays at 1 so the words are always readable (and pass the contrast check
+   whenever it samples them). */
 @keyframes hero-pop {
   0% {
-    opacity: 0;
     transform: translateY(0.4em) scale(0.6);
   }
   28%,
   100% {
-    opacity: 1;
     transform: none;
   }
 }
