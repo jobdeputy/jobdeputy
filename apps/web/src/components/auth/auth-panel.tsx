@@ -28,10 +28,13 @@ export const STILL_HERE_MS = 15_000;
 export function AuthPanel({
   start,
   failed,
+  onCreateAccount,
 }: {
   start: SignInMode;
   /** Why the last sign-in did not finish, when the drawer opens for that. */
   failed?: AuthErrorKind;
+  /** #408: where "Create an account" leads instead (the landing's Get started questions). */
+  onCreateAccount?: () => void;
 }) {
   const auth = useAuth();
   const [mode, setMode] = useState<SignInMode>(start);
@@ -118,6 +121,10 @@ export function AuthPanel({
           <LinkButton
             off={pending}
             onClick={() => {
+              if (mode === 'sign-in' && onCreateAccount) {
+                onCreateAccount();
+                return;
+              }
               setMode(mode === 'sign-in' ? 'sign-up' : 'sign-in');
               setRefusal(null);
             }}

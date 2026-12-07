@@ -49,6 +49,7 @@ export function AuthDrawer({
   onOpenChange,
   onCloseAutoFocus,
   failed,
+  onCreateAccount,
 }: {
   mode: AuthMode;
   open: boolean;
@@ -57,6 +58,8 @@ export function AuthDrawer({
   onCloseAutoFocus: (event: Event) => void;
   /** The last sign-in came back unfinished: the drawer says why. */
   failed?: AuthErrorKind;
+  /** #408: "Create an account" opens the Get started questions instead. */
+  onCreateAccount?: () => void;
 }) {
   return (
     <Sheet open={open} onOpenChange={onOpenChange}>
@@ -75,7 +78,11 @@ export function AuthDrawer({
             <span aria-hidden="true">×</span>
           </Button>
         </SheetClose>
-        <AuthPanel start={mode} {...(failed ? { failed } : {})} />
+        <AuthPanel
+          start={mode}
+          {...(failed ? { failed } : {})}
+          {...(onCreateAccount ? { onCreateAccount } : {})}
+        />
       </SheetContent>
     </Sheet>
   );

@@ -444,6 +444,10 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
         mode="sign-in"
         open={drawerOpen}
         onOpenChange={setDrawerOpen}
+        onCreateAccount={() => {
+          setDrawerOpen(false);
+          setEntry('questions');
+        }}
         {...(signInProblem ? { failed: signInProblem } : {})}
         onCloseAutoFocus={(event) => {
           event.preventDefault();
