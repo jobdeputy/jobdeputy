@@ -106,7 +106,8 @@ export function robotsRules(robotsTxt: string, token = ROBOTS_TOKEN): RobotsRule
   const groups = parseRobots(robotsTxt);
   const ours = groups.filter((g) => g.agents.includes(token));
   const applicable = ours.length > 0 ? ours : groups.filter((g) => g.agents.includes('*'));
-  return applicable.flatMap((g) => g.rules);
+  // The groups that apply are merged; their rules together are capped too.
+  return applicable.flatMap((g) => g.rules).slice(0, MAX_RULES);
 }
 
 /**
@@ -159,16 +160,30 @@ export function decodeRules(encoded: string): RobotsRule[] {
  * dropped too: a `User-agent: JobDeputyBot` whose rules the cut removed would otherwise be an
  * empty group of ours that outranks the `*` group's rules.
  */
-export function robotsWithinLimit(text: string, truncated: boolean): string {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= MAX_ROBOTS_BYTES && !truncated) return text;
-  let cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES));
-  const next = bytes[MAX_ROBOTS_BYTES];
-  if (next !== 0x0a && next !== 0x0d) {
-    // The last line is cut. After the last line break (lastIndexOf: a regular expression on a
-    // 500 KiB line is quadratic).
+export function robotsWithinLimit(text: string, truncated?: boolean): string {
+  // Whether the file was cut is known from its raw bytes, so a caller that read them says so;
+  // re-encoding the text would count a non-UTF-8 file's replacement characters as 3 bytes each.
+  if (truncated === false) return text;
+  let cut = text;
+  let lastLineCut: boolean;
+  if (truncated === true) {
+    // The text is what the first 500 KiB decoded to: the last line is whole only if it ended.
+    const end = text.at(-1);
+    lastLineCut = end !== '\n' && end !== '\r';
+  } else {
+    const bytes = new TextEncoder().encode(text);
+    if (bytes.length <= MAX_ROBOTS_BYTES) return text;
+    cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES));
+    const next = bytes[MAX_ROBOTS_BYTES];
+    lastLineCut = next !== 0x0a && next !== 0x0d;
+  }
+  if (lastLineCut) {
+    // After the last line break (lastIndexOf: a regular expression on a 500 KiB line is
+    // quadratic). A Disallow cut inside a character (it ends in U+FFFD) is no prefix of the
+    // site's rule, so it is dropped as well.
     const start = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1;
-    if (!/^\s*disallow\s*:/i.test(cut.slice(start))) cut = cut.slice(0, start);
+    const last = cut.slice(start);
+    if (!/^\s*disallow\s*:/i.test(last) || last.endsWith('\uFFFD')) cut = cut.slice(0, start);
   }
   const lines = cut.split(/\r\n|\r|\n/);
   let last = lines.length - 1;

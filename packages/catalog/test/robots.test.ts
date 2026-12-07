@@ -5,6 +5,7 @@ import {
   parseRobots,
   robotsAllows,
   robotsRules,
+  robotsWithinLimit,
   ruleMatches,
   rulesAllow,
 } from '../src/robots.js';
@@ -181,5 +182,35 @@ describe('robots.txt edge cases (#370 review)', () => {
     const text = `User-agent: *\n${many}\n\nUser-agent: JobDeputyBot\nDisallow: /`;
     expect(robotsRules(text)).toEqual([{ allow: false, path: '/' }]);
     expect(allows(text, 'https://x.test/jobs')).toBe(false);
+  });
+});
+
+describe('robotsWithinLimit (#370 review)', () => {
+  it('leaves a file the caller read whole alone, whatever its characters re-encode to', () => {
+    // A Latin-1 file decodes to many U+FFFD (3 bytes each): never measured again.
+    const text = `User-agent: *\n# ${'\uFFFD'.repeat(200_000)}\nDisallow: /`;
+    expect(robotsWithinLimit(text, false)).toBe(text);
+    expect(robotsRules(robotsWithinLimit(text, false))).toEqual([{ allow: false, path: '/' }]);
+  });
+
+  it('keeps a cut file whose last line had ended, and drops a Disallow cut inside a character', () => {
+    expect(robotsWithinLimit('User-agent: *\nAllow: /jobs\n', true)).toBe(
+      'User-agent: *\nAllow: /jobs',
+    );
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nAllow: /jo', true)).toBe(
+      'User-agent: *\nDisallow: /a',
+    );
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nDisallow: /jobs\uFFFD', true)).toBe(
+      'User-agent: *\nDisallow: /a',
+    );
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nDisallow: /jo', true)).toBe(
+      'User-agent: *\nDisallow: /a\nDisallow: /jo',
+    );
+  });
+
+  it('caps the merged rules of the groups that apply', () => {
+    const group = (n: number) =>
+      `User-agent: *\n${Array.from({ length: n }, (_, i) => `Disallow: /g${n}-${i}`).join('\n')}`;
+    expect(robotsRules(`${group(9_000)}\n\n${group(9_001)}`)).toHaveLength(10_000);
   });
 });

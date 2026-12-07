@@ -71,8 +71,10 @@ export interface RobotsCache {
  * What `https://<host>/robots.txt` answered, after the redirects the fetcher follows. One it
  * cannot follow to the end (too many, unsafe, or to a login page) is answered with its last 3xx
  * status, never thrown: RFC 9309 counts it as unavailable, so no rules. A host that cannot be
- * reached (network, timeout) throws `RobotsUnreachable`; any other error is a fault and is
- * rethrown. The body may arrive cut at `MAX_ROBOTS_BYTES`: then `truncated` says so.
+ * reached (network, timeout) throws `RobotsUnreachable`; one that redirects to a host we never
+ * read throws `NeverReadError`, which the visit treats as a skip, never a failure; any other
+ * error is a fault and is rethrown. A fetch that read the raw bytes cuts them at
+ * `MAX_ROBOTS_BYTES` and sets `truncated` (true or false); without it the text is measured.
  */
 export interface RobotsAnswer {
   status: number;
@@ -124,7 +126,7 @@ export async function robotsVerdict(
   if (answer.status === 429 || answer.status >= 500) return 'not_now';
   const rules =
     answer.status >= 200 && answer.status < 300
-      ? robotsRules(robotsWithinLimit(answer.text, answer.truncated === true))
+      ? robotsRules(robotsWithinLimit(answer.text, answer.truncated))
       : [];
   const encoded = encodeRules(rules);
   if (encoded.length <= MAX_CACHED_RULES) {

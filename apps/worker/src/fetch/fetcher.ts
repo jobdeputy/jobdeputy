@@ -203,7 +203,7 @@ function checkUrl(raw: string, isRedirect: boolean): URL {
 export class RefusedHostError extends FetchError {
   override name = 'RefusedHostError';
   constructor(host: string) {
-    super('blocked_address', false, `Refused host ${host}`);
+    super('unsafe_redirect', false, `Refused host ${host}`);
   }
 }
 
@@ -323,6 +323,7 @@ export function createFetcher(options: FetcherOptions = {}) {
       // (allow). Blocked addresses, timeouts, and outages still fail the fetch.
       if (
         error instanceof FetchError &&
+        !(error instanceof RefusedHostError) &&
         ['too_many_redirects', 'unsafe_redirect', 'login_required'].includes(error.code)
       ) {
         return '';
@@ -342,13 +343,15 @@ export function createFetcher(options: FetcherOptions = {}) {
       await response.body?.cancel();
       return '';
     }
-    const body = await readBody(response, MAX_ROBOTS_BYTES, true).catch((error: unknown) => {
+    // One byte past the limit, to know whether the file was really cut.
+    const read = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
       throw classifyNetworkError(error, deadline);
     });
     // A robots.txt reached through a redirect still governs the site we asked about. #370: a file
     // that filled the limit may have been cut mid-line; the catalog's trimming applies.
-    const text = new TextDecoder('utf-8').decode(body);
-    return robotsWithinLimit(text, body.length >= MAX_ROBOTS_BYTES);
+    // The byte past the limit stays in: it tells the trimming whether the last line had ended.
+    const text = new TextDecoder('utf-8').decode(read);
+    return robotsWithinLimit(text, read.length > MAX_ROBOTS_BYTES);
   }
 
   async function checkRobots(url: URL, deadline: AbortSignal): Promise<void> {

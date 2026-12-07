@@ -229,7 +229,7 @@ describe('createFetcher: redirects', () => {
     });
     const error = await failureOf(fetcher.fetch(`${SITE}/jobs`));
     expect(error).toBeInstanceOf(RefusedHostError);
-    expect(error.code).toBe('blocked_address');
+    expect(error.code).toBe('unsafe_redirect');
     expect(error.message).toContain('de.indeed.com');
   });
 
