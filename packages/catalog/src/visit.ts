@@ -14,6 +14,13 @@ const DAY_MS = 24 * 60 * 60 * 1000;
 export const CLOSED_JOB_DAYS = 14;
 /** A repost is matched against a job closed at most this long ago: as long as one is kept. */
 export const REPOST_WINDOW_MS = CLOSED_JOB_DAYS * DAY_MS;
+/**
+ * A repost appears as its original goes: it was first seen no more than this long before the
+ * original closed. The original closes at the first complete read that misses it, which a held
+ * close or a busy host can put a few waves after the new posting was read. Two openings of one
+ * role that were listed side by side for longer are two jobs, not a repost.
+ */
+export const REPOST_OVERLAP_MS = 3 * DAY_MS;
 /** A board failing or blocked this long has its jobs closed without a list read... */
 export const BOARD_GONE_MS = 30 * DAY_MS;
 /**
@@ -140,6 +147,21 @@ export function dupKey(employer: string, title: string, city: string | undefined
   return [cleaned(employer), cleaned(title), cleaned(city ?? '')].join('|');
 }
 
+/** The first of these that still says something once cleaned (a name of "" or "-" does not). */
+const firstNamed = (...names: (string | undefined)[]) =>
+  names.find((name) => name !== undefined && cleaned(name) !== '') ?? '';
+
+/**
+ * A job's one city for its `dupKey`: of all its places, the first in the alphabet, so the order
+ * a feed happens to list them in changes nothing.
+ */
+function keyCity(job: ExtractedJob): string | undefined {
+  return job.locations
+    .map((place) => cleaned(place.city ?? place.text))
+    .filter((city) => city !== '')
+    .sort()[0];
+}
+
 /** The countries a job is in, from its places: sorted, each once. */
 function countriesOf(job: ExtractedJob): string[] {
   return [...new Set(job.locations.flatMap((l) => (l.country ? [l.country] : [])))].sort();
@@ -153,7 +175,8 @@ type Posting = Omit<
 
 function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting {
   const countries = countriesOf(job);
-  const employer = source.employer ?? job.companyName ?? source.boardKey;
+  // The board's name, else the listing's company, else the board's key: never nothing.
+  const employer = firstNamed(source.employer, job.companyName, source.boardKey);
   const classification = (options.classify ?? (() => UNCLASSIFIED))(job);
   return {
     boardKey: source.boardKey,
@@ -171,7 +194,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     locations: job.locations,
     ...(countries.length > 0 ? { countries } : {}),
     ...classification,
-    dupKey: dupKey(employer, job.title, job.locations[0]?.city ?? job.locations[0]?.text),
+    dupKey: dupKey(employer, job.title, keyCity(job)),
     // The hash only, never the text: it shows a changed description and a repost. The text is
     // stored with the description step (#381).
     ...(job.description ? { descriptionHash: descriptionHash(job.description) } : {}),
@@ -187,7 +210,8 @@ export const isExpired = (job: Pick<CatalogJob, 'ttl'>, now: Date) =>
 /**
  * Whether the listing differs from the stored job in what a reader sees. `postedAt` alone is
  * not a change: some feeds give it as "3 days ago", which moves every day. A list without
- * descriptions says nothing about the stored description.
+ * descriptions says nothing about the stored description: an edit to the text alone, with the
+ * same title, places and links, is not seen on such a board (a known limit, in catalog.md).
  */
 function differs(stored: CatalogJob, listed: Posting): boolean {
   return (
@@ -204,21 +228,29 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
 /**
  * The job a posting reposts (0018; the window is how long a closed job is kept, decided in
  * #372): a job of the same board, closed within 14 days, with the same `dupKey` and the same
- * description. Without both description hashes nothing is called a repost. The oldest match
+ * description, that the posting appeared in place of (first seen no more than three days before
+ * it closed). Without both description hashes nothing is called a repost. The oldest match
  * wins, so a chain of reposts keeps pointing at the first.
+ *
+ * The rule looks only at the two jobs, so it gives the same answer whenever it is asked: after
+ * the read that closes the original, or later, when the description step (#381) first stores
+ * the text of a posting whose list carries none.
  */
 export function repostedJob(
-  posting: Pick<CatalogJob, 'jobId' | 'dupKey' | 'descriptionHash'>,
+  posting: Pick<CatalogJob, 'jobId' | 'dupKey' | 'descriptionHash' | 'firstSeenAt'>,
   stored: Iterable<CatalogJob>,
   now: Date,
 ): CatalogJob | undefined {
   if (posting.descriptionHash === undefined) return undefined;
+  const seen = Date.parse(posting.firstSeenAt);
+  if (Number.isNaN(seen)) return undefined;
   let found: CatalogJob | undefined;
   for (const job of stored) {
     if (job.jobId === posting.jobId) continue;
     if (job.closedAt === undefined || isExpired(job, now)) continue;
     const closed = Date.parse(job.closedAt);
     if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
+    if (seen < closed - REPOST_OVERLAP_MS) continue;
     if (job.dupKey !== posting.dupKey || job.descriptionHash !== posting.descriptionHash) continue;
     if (found === undefined || job.firstSeenAt < found.firstSeenAt) found = job;
   }
@@ -226,31 +258,28 @@ export function repostedJob(
 }
 
 /**
- * Reposts are linked once, after a complete read has written and closed everything, never while
- * a page is compared: only then is it known which jobs are closed. A closed job a later page
- * lists again is reopened, and a job taken down and posted again between two visits is still
- * open while its new posting is compared.
+ * Reposts are linked once a complete read has written and closed everything, never while a page
+ * is compared: only then is it known which jobs are closed. A closed job a later page lists
+ * again is reopened, and a job taken down and posted again between two visits is still open
+ * while its new posting is compared.
  *
- * `jobs` is every job of the board as it is after this visit's writes and closes. An open job
- * first seen since `since` (the board's last complete read before this one; every job when it
- * has none) that reposts a closed one is returned rewritten: it points at that job and takes
- * its first-seen date. Two openings of one role that were both listed before are not touched:
- * only a job that appeared since.
+ * `jobs` is every job of the board as it is after this visit's writes and closes. Each open job
+ * that reposts a closed one is returned rewritten: it points at that job and takes its
+ * first-seen date. A job is linked once (one with a `repostOf` is left alone).
  */
-export function linkReposts(
-  jobs: readonly CatalogJob[],
-  since: Date | undefined,
-  now: Date,
-): CatalogJob[] {
-  const closed = jobs.filter((job) => job.closedAt !== undefined);
-  if (closed.length === 0) return [];
-  const from = since?.getTime() ?? Number.NEGATIVE_INFINITY;
+export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[] {
+  const closed = new Map<string, CatalogJob[]>();
+  for (const job of jobs) {
+    if (job.closedAt === undefined) continue;
+    const same = closed.get(job.dupKey);
+    if (same) same.push(job);
+    else closed.set(job.dupKey, [job]);
+  }
+  if (closed.size === 0) return [];
   const linked: CatalogJob[] = [];
   for (const job of jobs) {
     if (job.closedAt !== undefined || job.repostOf !== undefined) continue;
-    const seen = Date.parse(job.firstSeenAt);
-    if (Number.isNaN(seen) || seen < from) continue;
-    const original = repostedJob(job, closed, now);
+    const original = repostedJob(job, closed.get(job.dupKey) ?? [], now);
     if (original === undefined) continue;
     linked.push({
       ...job,
@@ -451,7 +480,11 @@ interface PartWritten {
   open?: number;
 }
 
-/** How a visit ended. */
+/**
+ * How a visit to read the board's list ended. A visit that only fetches descriptions (#381) or
+ * classifies again (#380) reads no list: it is not a `read`, and a description that could not
+ * be fetched is that job's, not a failed visit of the board.
+ */
 export type VisitEnd =
   /** The list was read to its end (or answered "unchanged"). */
   | {
@@ -659,7 +692,11 @@ function failed(
     status === undefined && lastChangeAt === undefined
       ? nextWave(new Date(now.getTime() + 1), country)
       : nextVisitAt(tier, now, country);
-  return { ...base, tier, nextVisitAt: next.toISOString() };
+  // A visit the board was not due for (a person's link, a description) that fails does not push
+  // the board's own list visit later: what is stored, still ahead and sooner, stays.
+  const due = Date.parse(board.nextVisitAt ?? '');
+  const keep = due > now.getTime() && due < next.getTime();
+  return { ...base, tier, ...(keep ? {} : { nextVisitAt: next.toISOString() }) };
 }
 
 // ---------------------------------------------------------------------------------------------
