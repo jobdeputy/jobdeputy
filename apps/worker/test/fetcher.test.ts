@@ -11,6 +11,7 @@ import {
   FetchError,
   type FetchLimits,
   parseRetryAfter,
+  RefusedHostError,
   USER_AGENT,
 } from '../src/fetch/fetcher.js';
 
@@ -227,8 +228,25 @@ describe('createFetcher: redirects', () => {
       refuseHost: (host) => host.endsWith('indeed.com'),
     });
     const error = await failureOf(fetcher.fetch(`${SITE}/jobs`));
-    expect(error.code).toBe('unsafe_redirect');
+    expect(error).toBeInstanceOf(RefusedHostError);
+    expect(error.code).toBe('blocked_address');
     expect(error.message).toContain('de.indeed.com');
+  });
+
+  it('#370: never reads a robots.txt that redirects to a refused host as "no rules"', async () => {
+    newAgent();
+    agent.disableNetConnect();
+    agent
+      .get(SITE)
+      .intercept({ path: '/robots.txt' })
+      .reply(301, '', { headers: { location: 'https://www.linkedin.com/robots.txt' } });
+    const fetcher = createFetcher({
+      dispatcher: agent,
+      now: () => NOW,
+      refuseHost: (host) => host.endsWith('linkedin.com'),
+    });
+    const error = await failureOf(fetcher.fetch(`${SITE}/jobs`));
+    expect(error).toBeInstanceOf(RefusedHostError);
   });
 
   it('follows relative and absolute redirects and reports them', async () => {

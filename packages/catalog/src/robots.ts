@@ -150,3 +150,28 @@ export function decodeRules(encoded: string): RobotsRule[] {
     return [{ allow: kind === 'A', path }];
   });
 }
+
+/**
+ * RFC 9309 §2.5: only the first 500 KiB counts (#370). When the file was cut there (`truncated`,
+ * or longer than the limit), its last line may be cut too, unless the next byte ends it. A cut
+ * `Allow` would allow more than the site meant (`Allow: /jobs/rss` read as `Allow: /j`), so it is
+ * dropped; a cut `Disallow` only refuses more, so it is kept. Whatever follows the last rule is
+ * dropped too: a `User-agent: JobDeputyBot` whose rules the cut removed would otherwise be an
+ * empty group of ours that outranks the `*` group's rules.
+ */
+export function robotsWithinLimit(text: string, truncated: boolean): string {
+  const bytes = new TextEncoder().encode(text);
+  if (bytes.length <= MAX_ROBOTS_BYTES && !truncated) return text;
+  let cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES));
+  const next = bytes[MAX_ROBOTS_BYTES];
+  if (next !== 0x0a && next !== 0x0d) {
+    // The last line is cut. After the last line break (lastIndexOf: a regular expression on a
+    // 500 KiB line is quadratic).
+    const start = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1;
+    if (!/^\s*disallow\s*:/i.test(cut.slice(start))) cut = cut.slice(0, start);
+  }
+  const lines = cut.split(/\r\n|\r|\n/);
+  let last = lines.length - 1;
+  while (last >= 0 && !/^\s*(?:allow|disallow)\s*:/i.test(lines[last] ?? '')) last -= 1;
+  return lines.slice(0, last + 1).join('\n');
+}

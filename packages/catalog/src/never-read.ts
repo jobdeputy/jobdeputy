@@ -71,7 +71,8 @@ const DOMAINS = NEVER_READ.flatMap((entry) => entry.domains);
  * `glassdoor.com.br`, `de.indeed.com`), not only those listed above.
  */
 const BRANDS = ['indeed', 'glassdoor', 'monster', 'ziprecruiter', 'linkedin', 'naukri', 'foundit'];
-const COUNTRY_SUFFIX = /^(?:[a-z]{2,3}\.)?[a-z]{2,3}$/;
+/** What may follow the brand: `.com`, a country code, or `.co`/`.com` and a country code. */
+const COUNTRY_SUFFIX = /^(?:com|(?:co|com)\.[a-z]{2}|[a-z]{2})$/;
 
 /** Whether a host (any case, with or without a trailing dot) is one we never read. */
 export function isNeverRead(host: string): boolean {

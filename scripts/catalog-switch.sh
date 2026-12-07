@@ -50,6 +50,7 @@ echo "$next" | jq -e '
   and ([(.adapters // {})[] | (keys - ["enabled", "minGapMs"]) == []] | all)
   and (((.launched // {}) | keys) - ["fields", "countries"] == [])' >/dev/null ||
   echo "Warning: the setting has an unknown field, so the catalog reads as off (docs/runbooks/catalog.md)" >&2
+echo "Field names checked only: check the values with get-parameter (a wrong one switches the catalog off)."
 run_aws ssm put-parameter --name "$name" --value "$next" --overwrite >/dev/null
 after=$(run_aws ssm get-parameter --name "$name" --query Parameter.Value --output text)
 echo "After: $(echo "$after" | jq -c "$path")  (in effect within 5 minutes)"

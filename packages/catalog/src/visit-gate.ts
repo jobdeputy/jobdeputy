@@ -1,7 +1,7 @@
 import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
 import type { SourceAdapter } from './adapter.js';
 import { isNeverRead } from './never-read.js';
-import { decodeRules, encodeRules, MAX_ROBOTS_BYTES, robotsRules, rulesAllow } from './robots.js';
+import { decodeRules, encodeRules, robotsRules, robotsWithinLimit, rulesAllow } from './robots.js';
 
 /**
  * #370 (docs/flows/catalog.md, "What a visit does", step 1): what a visit checks before its
@@ -124,7 +124,7 @@ export async function robotsVerdict(
   if (answer.status === 429 || answer.status >= 500) return 'not_now';
   const rules =
     answer.status >= 200 && answer.status < 300
-      ? robotsRules(withinLimit(answer.text, answer.truncated === true))
+      ? robotsRules(robotsWithinLimit(answer.text, answer.truncated === true))
       : [];
   const encoded = encodeRules(rules);
   if (encoded.length <= MAX_CACHED_RULES) {
@@ -133,24 +133,4 @@ export async function robotsVerdict(
       .catch(() => undefined);
   }
   return rulesAllow(rules, url) ? 'allowed' : 'disallowed';
-}
-
-/**
- * RFC 9309 §2.5: only the first 500 KiB counts. When the file was cut, its last line may be
- * cut too, unless the next byte ends it. A cut `Allow` would allow more than the site meant
- * (`Allow: /jobs/rss` read as `Allow: /j`), so it is dropped; a cut `Disallow` only refuses
- * more, so it is kept.
- */
-function withinLimit(text: string, truncated: boolean): string {
-  const bytes = new TextEncoder().encode(text);
-  if (bytes.length <= MAX_ROBOTS_BYTES && !truncated) return text;
-  const kept = bytes.subarray(0, MAX_ROBOTS_BYTES);
-  const cut = new TextDecoder('utf-8').decode(kept);
-  const next = bytes[MAX_ROBOTS_BYTES];
-  // The next byte is a line break: the last line is whole.
-  if (next === 0x0a || next === 0x0d) return cut;
-  // After the last line break (lastIndexOf: a regular expression here is quadratic).
-  const start = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1;
-  const last = cut.slice(start);
-  return /^\s*disallow\s*:/i.test(last) ? cut : cut.slice(0, start);
 }

@@ -93,6 +93,10 @@ describe('the never-read list (#370)', () => {
       'indeed.example.test',
       'monster.energy',
       'notindeed.com',
+      'monster.ibm.com',
+      'indeed.acme.com',
+      'foundit.app',
+      'linkedin.dev.io',
     ]) {
       expect(isNeverRead(host), host).toBe(false);
     }
@@ -258,6 +262,15 @@ describe('the robots.txt size limit (#370)', () => {
       await robotsVerdict(JOBS, cache, async () => answer);
       expect(items.get('boards.example.test')).toBe('D /jobs');
     }
+  });
+
+  it('drops our own group when the limit cut its rules off, so the * rules still hold', async () => {
+    const text = `${sized(RULES, 'User-agent: JobDeputyBot', MAX_ROBOTS_BYTES)}\nDisallow: /`;
+    const { cache, items } = memoryCache();
+    await expect(robotsVerdict(JOBS, cache, async () => ({ status: 200, text }))).resolves.toBe(
+      'disallowed',
+    );
+    expect(items.get('boards.example.test')).toBe('D /jobs');
   });
 
   it('keeps a whole last line, and a cut Disallow (it only refuses more)', async () => {
