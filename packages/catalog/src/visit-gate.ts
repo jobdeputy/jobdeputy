@@ -72,7 +72,8 @@ export interface RobotsCache {
  * cannot follow to the end (too many, unsafe, or to a login page) is answered with its last 3xx
  * status, never thrown: RFC 9309 counts it as unavailable, so no rules. A host that cannot be
  * reached (network, timeout) throws `RobotsUnreachable`; one that redirects to a host we never
- * read throws `NeverReadError`, which the visit treats as a skip, never a failure; any other
+ * read throws `NeverReadError` (the visit worker turns the fetcher's `RefusedHostError` into it),
+ * which the visit treats as a skip, never a failure; any other
  * error is a fault and is rethrown. A fetch that read the raw bytes cuts them at
  * `MAX_ROBOTS_BYTES` and sets `truncated` (true or false); without it the text is measured.
  */
@@ -111,7 +112,9 @@ export async function robotsVerdict(
   const cached = await Promise.resolve()
     .then(() => cache.get(host))
     .catch(() => undefined);
-  if (cached !== undefined) return rulesAllow(decodeRules(cached), url) ? 'allowed' : 'disallowed';
+  // A damaged entry is a miss: robots.txt is read again.
+  const cachedRules = cached === undefined ? undefined : decodeRules(cached);
+  if (cachedRules !== undefined) return rulesAllow(cachedRules, url) ? 'allowed' : 'disallowed';
 
   let answer: RobotsAnswer;
   try {

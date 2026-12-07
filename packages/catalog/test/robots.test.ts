@@ -161,12 +161,14 @@ describe('the rules that apply to us, and their encoding (#370)', () => {
     expect(encoded).toBe('A /jobs$\nD /\nD /a%20b');
     expect(decodeRules(encoded)).toEqual(rules);
     for (const url of ['https://x.test/jobs', 'https://x.test/jobs/1', 'https://x.test/']) {
-      expect(rulesAllow(decodeRules(encoded), new URL(url))).toBe(robotsAllows(text, new URL(url)));
+      expect(rulesAllow(decodeRules(encoded) ?? [], new URL(url))).toBe(
+        robotsAllows(text, new URL(url)),
+      );
     }
     expect(encodeRules([])).toBe('');
     expect(decodeRules('')).toEqual([]);
-    // A damaged line is dropped, never read as a rule.
-    expect(decodeRules('X /a\nD\nA /b')).toEqual([{ allow: true, path: '/b' }]);
+    // A damaged line makes the whole entry untrusted.
+    expect(decodeRules('X /a\nD\nA /b')).toBeUndefined();
   });
 });
 
@@ -190,21 +192,29 @@ describe('robotsWithinLimit (#370 review)', () => {
     // A Latin-1 file decodes to many U+FFFD (3 bytes each): never measured again.
     const text = `User-agent: *\n# ${'\uFFFD'.repeat(200_000)}\nDisallow: /`;
     expect(robotsWithinLimit(text, false)).toBe(text);
-    expect(robotsRules(robotsWithinLimit(text, false))).toEqual([{ allow: false, path: '/' }]);
   });
 
-  it('keeps a cut file whose last line had ended, and drops a Disallow cut inside a character', () => {
-    expect(robotsWithinLimit('User-agent: *\nAllow: /jobs\n', true)).toBe(
-      'User-agent: *\nAllow: /jobs',
+  it('refuses everything when the open group at the cut applies to us', () => {
+    const refuseAll = 'User-agent: jobdeputybot\nDisallow: /\n';
+    expect(robotsWithinLimit('User-agent: *\nAllow: /jobs\nDisallow: /jo', true)).toBe(refuseAll);
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\n', true)).toBe(refuseAll);
+    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nUser-agent: JobDeputyBot\n', true)).toBe(
+      refuseAll,
     );
-    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nAllow: /jo', true)).toBe(
-      'User-agent: *\nDisallow: /a',
+    // Cut as `Disallow:` (empty) under our agent line: still refused.
+    expect(robotsWithinLimit('User-agent: JobDeputyBot\nAllow: /jobs\nDisallow:', true)).toBe(
+      refuseAll,
     );
-    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nDisallow: /jobs\uFFFD', true)).toBe(
-      'User-agent: *\nDisallow: /a',
-    );
-    expect(robotsWithinLimit('User-agent: *\nDisallow: /a\nDisallow: /jo', true)).toBe(
-      'User-agent: *\nDisallow: /a\nDisallow: /jo',
+    expect(
+      allows(robotsWithinLimit('User-agent: *\nAllow: /jobs\n', true), 'https://x.test/jobs'),
+    ).toBe(false);
+  });
+
+  it("keeps the text up to its last whole line when the cut is in another bot's group", () => {
+    const text =
+      'User-agent: JobDeputyBot\nDisallow: /a\n\nUser-agent: other\nDisallow: /b\nAllow: /c';
+    expect(robotsWithinLimit(text, true)).toBe(
+      'User-agent: JobDeputyBot\nDisallow: /a\n\nUser-agent: other\nDisallow: /b\n',
     );
   });
 

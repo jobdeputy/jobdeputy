@@ -142,51 +142,45 @@ export function encodeRules(rules: readonly RobotsRule[]): string {
   return rules.map((r) => `${r.allow ? 'A' : 'D'} ${r.path}`).join('\n');
 }
 
-export function decodeRules(encoded: string): RobotsRule[] {
+/** The rules, or undefined when any line is damaged: then the cache entry is not trusted. */
+export function decodeRules(encoded: string): RobotsRule[] | undefined {
   if (encoded === '') return [];
-  return encoded.split('\n').flatMap((line) => {
+  const rules: RobotsRule[] = [];
+  for (const line of encoded.split('\n')) {
     const kind = line[0];
     const path = line.slice(2);
-    if ((kind !== 'A' && kind !== 'D') || line[1] !== ' ' || path === '') return [];
-    return [{ allow: kind === 'A', path }];
-  });
+    if ((kind !== 'A' && kind !== 'D') || line[1] !== ' ' || path === '') return undefined;
+    rules.push({ allow: kind === 'A', path });
+  }
+  return rules;
 }
 
 /**
- * RFC 9309 §2.5: only the first 500 KiB counts (#370). When the file was cut there (`truncated`,
- * or longer than the limit), its last line may be cut too, unless the next byte ends it. A cut
- * `Allow` would allow more than the site meant (`Allow: /jobs/rss` read as `Allow: /j`), so it is
- * dropped; a cut `Disallow` only refuses more, so it is kept. Whatever follows the last rule is
- * dropped too: a `User-agent: JobDeputyBot` whose rules the cut removed would otherwise be an
- * empty group of ours that outranks the `*` group's rules.
+ * RFC 9309 §2.5: only the first 500 KiB counts (#370). A file cut there is read up to its last
+ * whole line. The group that was open at the cut may have lost rules, and rules interact (the
+ * longest match wins, our own group outranks `*`), so no partial reading of it is safe: when
+ * that group applies to us, the answer is to read nothing on the site. A cut that lands in
+ * another bot's group leaves ours whole. Such files are rare.
+ *
+ * `truncated`: a caller that read the raw bytes says whether it cut them, and passes the text
+ * with the byte past the limit (so a last line that had ended is seen whole). Without it, the
+ * text is measured; re-encoding would count a non-UTF-8 file's replacement characters as 3 bytes
+ * each, so a caller that has the bytes always says.
  */
-export function robotsWithinLimit(text: string, truncated?: boolean): string {
-  // Whether the file was cut is known from its raw bytes, so a caller that read them says so;
-  // re-encoding the text would count a non-UTF-8 file's replacement characters as 3 bytes each.
+export function robotsWithinLimit(text: string, truncated?: boolean, token = ROBOTS_TOKEN): string {
   if (truncated === false) return text;
   let cut = text;
-  let lastLineCut: boolean;
-  if (truncated === true) {
-    // The text is what the first 500 KiB decoded to: the last line is whole only if it ended.
-    const end = text.at(-1);
-    lastLineCut = end !== '\n' && end !== '\r';
-  } else {
+  if (truncated === undefined) {
     const bytes = new TextEncoder().encode(text);
     if (bytes.length <= MAX_ROBOTS_BYTES) return text;
-    cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES));
-    const next = bytes[MAX_ROBOTS_BYTES];
-    lastLineCut = next !== 0x0a && next !== 0x0d;
+    cut = new TextDecoder('utf-8').decode(bytes.subarray(0, MAX_ROBOTS_BYTES + 1));
   }
-  if (lastLineCut) {
-    // After the last line break (lastIndexOf: a regular expression on a 500 KiB line is
-    // quadratic). A Disallow cut inside a character (it ends in U+FFFD) is no prefix of the
-    // site's rule, so it is dropped as well.
-    const start = Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1;
-    const last = cut.slice(start);
-    if (!/^\s*disallow\s*:/i.test(last) || last.endsWith('\uFFFD')) cut = cut.slice(0, start);
-  }
-  const lines = cut.split(/\r\n|\r|\n/);
-  let last = lines.length - 1;
-  while (last >= 0 && !/^\s*(?:allow|disallow)\s*:/i.test(lines[last] ?? '')) last -= 1;
-  return lines.slice(0, last + 1).join('\n');
+  // Up to the last whole line (lastIndexOf: a regular expression on a 500 KiB line is quadratic).
+  cut = cut.slice(0, Math.max(cut.lastIndexOf('\n'), cut.lastIndexOf('\r')) + 1);
+  const groups = parseRobots(cut);
+  const open = groups.at(-1);
+  const named = groups.some((g) => g.agents.includes(token));
+  const appliesToUs =
+    open !== undefined && (open.agents.includes(token) || (!named && open.agents.includes('*')));
+  return appliesToUs ? `User-agent: ${token}\nDisallow: /\n` : cut;
 }

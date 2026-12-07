@@ -233,56 +233,61 @@ describe('the robots.txt verdict (#370)', () => {
 });
 
 describe('the robots.txt size limit (#370)', () => {
-  it('reads only the first 500 KiB, in bytes, and drops a line the limit cut', async () => {
-    const head = 'User-agent: *\nDisallow: /jobs\n';
-    const pad = `# ${'é'.repeat(300_000)}\n`; // 600,000 bytes, 300,000 characters
-    const text = `${head}${pad}Allow: /jobs/rss\n`;
-    expect(text.length).toBeLessThan(MAX_ROBOTS_BYTES);
-    const { cache, items } = memoryCache();
-    const rss = new URL('https://boards.example.test/jobs/rss');
-    await expect(robotsVerdict(rss, cache, async () => ({ status: 200, text }))).resolves.toBe(
-      'disallowed',
-    );
-    expect(items.get('boards.example.test')).toBe('D /jobs');
-  });
-
   // A file of exactly `size` bytes: the rules, a comment to pad it, then `tail`.
   const sized = (rules: string, tail: string, size: number) =>
     `${rules}# ${'x'.repeat(size - rules.length - tail.length - 3)}\n${tail}`;
-  const RULES = 'User-agent: *\nDisallow: /jobs\n';
+  const STAR = 'User-agent: *\nDisallow: /jobs\n';
+  const OURS = 'User-agent: JobDeputyBot\nDisallow: /jobs\n\n';
 
-  it('never obeys an Allow the limit cut in half, longer or cut at the limit', async () => {
-    const long = sized(RULES, 'Allow: /jobs/public-feed', MAX_ROBOTS_BYTES + 10);
-    const atLimit = sized(RULES, 'Allow: /jobs/public-feed', MAX_ROBOTS_BYTES);
+  it('reads nothing on the site when the cut lands in a group that applies to us', async () => {
     for (const answer of [
-      { status: 200, text: long },
-      { status: 200, text: atLimit, truncated: true },
+      // The * group (no group names us), cut in a long Allow.
+      { status: 200, text: sized(STAR, 'Allow: /jobs/public-feed', MAX_ROBOTS_BYTES + 10) },
+      // Cut exactly at the limit (the caller read the bytes and says so).
+      { status: 200, text: sized(STAR, 'Allow: /jobs/feed', MAX_ROBOTS_BYTES), truncated: true },
+      // Our own group, whose rules fell past the limit.
+      {
+        status: 200,
+        text: `${sized(STAR, 'User-agent: JobDeputyBot', MAX_ROBOTS_BYTES)}\nDisallow: /`,
+      },
+      // A whole line at the limit: the group may still go on after it.
+      { status: 200, text: `${sized(STAR, 'Disallow: /x', MAX_ROBOTS_BYTES)}\nAllow: /later` },
     ]) {
       const { cache, items } = memoryCache();
-      await robotsVerdict(JOBS, cache, async () => answer);
-      expect(items.get('boards.example.test')).toBe('D /jobs');
+      const page = new URL('https://boards.example.test/about');
+      await expect(robotsVerdict(page, cache, async () => answer)).resolves.toBe('disallowed');
+      expect(items.get('boards.example.test')).toBe('D /');
     }
   });
 
-  it('drops our own group when the limit cut its rules off, so the * rules still hold', async () => {
-    const text = `${sized(RULES, 'User-agent: JobDeputyBot', MAX_ROBOTS_BYTES)}\nDisallow: /`;
+  it("keeps our whole group when the cut lands in another bot's group", async () => {
+    const text = `${OURS}${sized('User-agent: other\n', 'Disallow: /everything-else', MAX_ROBOTS_BYTES + 10)}`;
     const { cache, items } = memoryCache();
-    await expect(robotsVerdict(JOBS, cache, async () => ({ status: 200, text }))).resolves.toBe(
-      'disallowed',
+    const about = new URL('https://boards.example.test/about');
+    await expect(robotsVerdict(about, cache, async () => ({ status: 200, text }))).resolves.toBe(
+      'allowed',
     );
     expect(items.get('boards.example.test')).toBe('D /jobs');
   });
 
-  it('keeps a whole last line, and a cut Disallow (it only refuses more)', async () => {
-    const whole = `${sized(RULES, 'Disallow: /x', MAX_ROBOTS_BYTES)}\nAllow: /later`;
+  it('never measures a file the caller read whole, whatever its characters re-encode to', async () => {
+    const text = `${OURS}# ${'\uFFFD'.repeat(200_000)}`;
     const { cache, items } = memoryCache();
-    await robotsVerdict(JOBS, cache, async () => ({ status: 200, text: whole }));
-    expect(items.get('boards.example.test')).toBe('D /jobs\nD /x');
-    const cutDisallow = sized(RULES, 'Disallow: /jobs-internal-area', MAX_ROBOTS_BYTES + 10);
-    const { cache: c2, items: i2 } = memoryCache();
-    await robotsVerdict(JOBS, c2, async () => ({ status: 200, text: cutDisallow }));
-    // The last 10 bytes were cut: `Disallow: /jobs-int`, which refuses more, never less.
-    expect(i2.get('boards.example.test')).toBe('D /jobs\nD /jobs-int');
+    const about = new URL('https://boards.example.test/about');
+    const answer = { status: 200, text, truncated: false };
+    await expect(robotsVerdict(about, cache, async () => answer)).resolves.toBe('allowed');
+    expect(items.get('boards.example.test')).toBe('D /jobs');
+  });
+
+  it('reads a damaged cache entry as a miss', async () => {
+    const { cache, items } = memoryCache({ 'boards.example.test': 'D /private\nD' });
+    const fetchRobots = vi.fn(async () => ({
+      status: 200,
+      text: 'User-agent: *\nDisallow: /jobs',
+    }));
+    await expect(robotsVerdict(JOBS, cache, fetchRobots)).resolves.toBe('disallowed');
+    expect(fetchRobots).toHaveBeenCalled();
+    expect(items.get('boards.example.test')).toBe('D /jobs');
   });
 });
 

@@ -63,7 +63,7 @@ When over 20% of an adapter's visits fail on a changed format in an hour (at lea
 ## robots.txt and the sites we never read
 
 - Before its first request, a visit checks the host's robots.txt for `JobDeputyBot`. The rules that apply to us are kept for 24 hours in a `ROBOTS#<host>` item of `catalog-boards`, and a site's change shows within that time. To make a visit read a changed robots.txt at once, delete the item.
-- A robots.txt that answers 429 or 5xx, or cannot be reached, means "not now". It is not kept, and the visit is not counted as failed. Any other answer that is not a file (a 4xx, redirects that cannot be followed to the end) means no rules, as for the per-person crawl. Only the first 500 KiB of a file counts.
+- A robots.txt that answers 429 or 5xx, or cannot be reached, means "not now". It is not kept, and the visit is not counted as failed. Any other answer that is not a file (a 4xx, redirects that cannot be followed to the end) means no rules, as for the per-person crawl. Only the first 500 KiB of a file counts; if the cut lands inside a group that applies to `JobDeputyBot` (or to `*` when no group names us), nothing on that site is read, since the rest of that group is unknown.
 - The hosts we never read are a list in code, `packages/catalog/src/never-read.ts`: LinkedIn, Indeed, Glassdoor, Dice, ZipRecruiter, Monster, Naukri, foundit, Internshala, Wellfound, SmartRecruiters' API, UKG, NEOGOV and Civil Service Jobs. A request to one is refused before it is made, whatever an adapter or a board says, and so is a redirect to one. Removing a host needs a pull request with the platform's written permission (#394) and a review of its terms.
 
 ## Maintainer scripts

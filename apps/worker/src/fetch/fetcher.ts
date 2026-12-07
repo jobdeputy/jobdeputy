@@ -198,7 +198,8 @@ function checkUrl(raw: string, isRedirect: boolean): URL {
 
 /**
  * #370: a host the fetcher was told never to call (`refuseHost`), on any hop. A policy, not a
- * broken site: the catalog skips the board and never counts it against the adapter.
+ * broken site: the catalog skips the board and never counts it against the adapter. Its code is
+ * `unsafe_redirect` (what a person would see), so check `instanceof` before the code.
  */
 export class RefusedHostError extends FetchError {
   override name = 'RefusedHostError';
