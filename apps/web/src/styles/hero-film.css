@@ -360,7 +360,7 @@
 
 /* 5 · good morning: the moon is gone, the sun comes up, and the night's matches are ready. */
 .hero-film .sun {
-  transform: translate(0, -56px) scale(0.3);
+  transform: translate(0, 46px) scale(0.6);
   transform-box: fill-box;
   transform-origin: center;
   opacity: 0;
@@ -369,13 +369,13 @@
   animation: film-sun 0.9s cubic-bezier(0.34, 1.56, 0.64, 1) 0.9s both;
 }
 .hero-film .sun-rays {
-  transform-origin: 556px 236px;
+  transform-origin: 586px 92px;
 }
 .hero-film[data-ch="5"] .sun-rays {
   animation: film-sun-turn 24s linear infinite;
 }
 .hero-film .sun-glow {
-  transform-origin: 556px 236px;
+  transform-origin: 586px 92px;
 }
 .hero-film[data-ch="5"] .sun-glow {
   animation: film-sun-glow 3s ease-in-out infinite;
