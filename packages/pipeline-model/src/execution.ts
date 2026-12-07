@@ -5,9 +5,11 @@
  * it is due to end, so a view can count down. The issue's diagram and the live site both draw this.
  */
 import {
+  type Approval,
   type Commit,
   combine,
   fromConclusion,
+  gateJob,
   type Job,
   NAMES,
   newestBy,
@@ -24,7 +26,7 @@ import {
 /**
  * A state, plus "queued" (a job or run waiting for its turn: concurrency or a free runner, never
  * a person) and "rolled" (prod was rolled back to the last good build). "waiting" means only one
- * thing: a release waiting for the maintainer's approval on the prod environment.
+ * thing: a release waiting for a reviewer's approval on the prod environment (none since #405).
  */
 export type Look =
   | 'ok'
@@ -38,6 +40,9 @@ export type Look =
   | 'rolled';
 
 const QUEUED = new Set(['queued', 'pending', 'waiting', 'requested']);
+
+/** The environments a person approves a release in: prod (until #405) and prod-hold (#405). */
+const GATE_ENVIRONMENTS = new Set(['prod', 'prod-hold']);
 
 export interface Action {
   id: string;
@@ -182,8 +187,12 @@ export function execution(
   const devJob = job(dev, NAMES.devJob);
   const soakJob = job(prod, NAMES.soak);
   const prodJob = job(prod, NAMES.prodJob);
+  // A skipped prod job means prod isn't set up, unless the hold job ran (#405: rejected or
+  // replaced, which skips the prod job too).
+  const holdRan = gateJob(prod)?.name === NAMES.holdJob;
   const prodSetUp =
-    options.prodSetUp ?? !(prodJob?.status === 'completed' && prodJob.conclusion === 'skipped');
+    options.prodSetUp ??
+    !(prodJob?.status === 'completed' && prodJob.conclusion === 'skipped' && !holdRan);
   const soakMinutes = prodSetUp ? (options.soakMinutes ?? 60) : 0;
   const { title, pr } = splitTitle(commit.message);
 
@@ -239,38 +248,54 @@ export function execution(
   ]);
   if (queued(prod, soakJob)) soakStage.look = 'queued';
 
-  // The approval: the prod job waits for it before any step, so a started step means approved.
-  const approved = (prodJob?.steps ?? []).some((s) => stepState(s) !== 'none');
+  // The approval: the gate job (the hold job when held, #405; else the prod job) waits for it
+  // before any step, so a started step means approved.
+  const gate = gateJob(prod);
+  const held = gate !== undefined && gate.name === NAMES.holdJob;
+  const approved = (gate?.steps ?? []).some((s) => stepState(s) !== 'none');
+  const gateReview = (a: Approval) => a.environments.some((e) => GATE_ENVIRONMENTS.has(e.name));
+  // #405: a gate job cancelled before any step with no review was replaced by a newer release
+  // (or stopped by hand), never rejected: skipped, not failed. A rejection has a review.
+  const reviewed = (prod?.approvals ?? []).some(gateReview);
+  const replaced =
+    !approved && gate?.status === 'completed' && gate.conclusion === 'cancelled' && !reviewed;
   const approvalLook: Look = !prodSetUp
     ? 'none'
-    : prodJob?.status === 'waiting'
+    : gate?.status === 'waiting'
       ? 'waiting'
       : approved
         ? 'ok'
-        : prodJob?.status === 'completed'
-          ? prodJob.conclusion === 'skipped'
+        : gate?.status === 'completed'
+          ? gate.conclusion === 'skipped' || replaced
             ? 'skip'
             : 'fail'
           : 'none';
-  // Who reviewed it, once the run's reviews are read: the newest review of the prod environment.
-  const review = [...(prod?.approvals ?? [])]
-    .reverse()
-    .find((a) => a.user?.login && a.environments.some((e) => e.name === 'prod'));
+  // Who reviewed it, once the run's reviews are read: the newest review of a gate environment.
+  const review = [...(prod?.approvals ?? [])].reverse().find((a) => a.user?.login && gateReview(a));
   const reviewer = review?.user?.login;
+  // #405: a release that wasn't held went through with no review: approved automatically (by the
+  // soak and dev's alarm gate). Said once its reviews are read.
+  const automatic = approvalLook === 'ok' && !held && prod?.approvals !== undefined && !reviewed;
   const approvalAction: Action = {
     id: 'approve',
-    name: 'Maintainer approves',
+    name: 'Approval',
     look: approvalLook,
     ...(prod ? { url: prod.html_url } : {}),
     ...(!prodSetUp
       ? { note: 'prod not set up yet' }
       : approvalLook === 'ok' && reviewer && review?.state === 'approved'
         ? { note: `approved by @${reviewer}` }
-        : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
-          ? { note: `rejected by @${reviewer}` }
-          : approvalLook === 'fail'
-            ? { note: 'rejected or cancelled' }
-            : {}),
+        : automatic
+          ? { note: 'automatic' }
+          : approvalLook === 'waiting' && held
+            ? { note: 'held: waiting for a person' }
+            : replaced
+              ? { note: 'cancelled: a newer release replaced it' }
+              : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
+                ? { note: `rejected by @${reviewer}` }
+                : approvalLook === 'fail'
+                  ? { note: 'rejected or cancelled' }
+                  : {}),
   };
   if (reviewer && approvalAction.note?.includes(`@${reviewer}`)) {
     approvalAction.by = {
@@ -378,6 +403,8 @@ export function runLook(
   let prodLook: Look;
   const prodJob = prod?.jobs.find((j) => j.name === NAMES.prodJob);
   if (options.prodSetUp === false) prodLook = 'skip';
+  else if (gateJob(prod)?.status === 'waiting')
+    prodLook = 'waiting'; // #405: held for a person
   else if (prodJob) {
     prodLook =
       QUEUED.has(prodJob.status) && prodJob.status !== 'waiting'

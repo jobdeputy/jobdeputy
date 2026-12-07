@@ -1,6 +1,6 @@
 # 0030: Release path: one build, dev, a soak, approval, prod, and rollback to the last good build
 
-- **Status:** Accepted
+- **Status:** Accepted (amended 2026-12-06, #405: prod releases need no approval unless held, or after a failure in prod)
 - **Date:** 2026-12-05
 - **Task:** #169
 
@@ -32,12 +32,14 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
    - Until `JD_ACCOUNT_PROD_IAD` is set, nothing about prod runs.
    - `JD_PROD_SIGN_IN_DOMAIN=off` synthesizes prod for its first deploy (0021, #305).
 2. **Dev** deploys its assembly, then runs the checks after a deploy and the integration tests. Only then does it keep the build as `released-dev` (90 days).
-3. **Release prod** (`release-prod.yml`) is its own workflow, started when Deploy dev passes on `main`, so a release waiting for approval never holds dev's concurrency group.
+3. **Release prod** (`release-prod.yml`) is its own workflow, started when Deploy dev passes on `main`, so a release soaking or waiting for prod never holds dev's concurrency group.
    - **Soak:** dev runs the build for `JD_SOAK_MINUTES` (default **60**; 0 to 240). It was 120 until 2026-12-05: dev has almost no traffic, so the second hour proved little.
    - **A release train (2026-12-05):** one soak at a time (the soak job's concurrency group `release-soak`). A newer build's release waits instead of cancelling the soak in progress, and GitHub keeps only the newest waiting one, which contains the others. Until then a newer deploy stopped the release in progress ("superseded"), so every merge restarted the clock and a busy day could ship nothing. The release in progress still ships when dev moved on to a newer build: that build contains it, so dev staying quiet speaks for both.
    - **Rolled back:** if a Rollback ran on dev during the soak, the release stops without failing (`scripts/release-rolled-back.sh`).
    - **Gate:** otherwise none of dev's alarms may be in ALARM, however old.
-   - **Approval:** the prod environment's required reviewer, the maintainer, approves each release. Prod's group keeps one waiting run, so the newest build waits and older ones are cancelled.
+   - **Approval:** automatic since 2026-12-06 (#405, the maintainer's call): the prod environment has no required reviewer, so a release that passes the soak and dev's alarm gate deploys at once. Until then the maintainer approved each release.
+   - **Hold (#405):** a release waits for a person at the **Hold for review** job (the `prod-hold` environment: the maintainer as required reviewer, no secrets) when the repository variable `JD_PROD_HOLD` is set (the switch to block releases), or when the last release that reached prod failed there (a failed deploy, or a failed check and the automatic rollback). Approve deploys it; Reject blocks it. The next release that passes in prod ends the hold after a failure. `scripts/prod-hold.sh` decides, after the soak. Only the newest held release waits.
+   - **Out of date (#405):** the prod job refuses to deploy when a newer good prod build exists, so a re-run of an old release can't put an old build back. Prod's group keeps one waiting run, so the newest build waits and older ones are cancelled.
    - **Prod:** deploys only prod's US cell and web stacks from the same Deploy dev run's assembly (`jobdeputy-prod-iad*`, `jobdeputy-prod-web*`; the assembly also holds `bom` and `lhr`, which 0017 leaves undeployed).
    - **After the deploy:** the smoke checks, the monitor checks (never skipped in prod), and **60 minutes** of watching prod's alarms. Only then is it kept as `released-prod`.
    - **Sessions:** the deploy role's sessions last an hour, so the job assumes it again before the checks, before the second half of the watch, and before a rollback.
@@ -48,7 +50,7 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
 5. **Rollback:**
    - **Automatic** in prod: if a check or an alarm fails after a successful deploy, the job redeploys the newest `released-prod` from an earlier run, checks it, and fails, saying so.
    - A failed deploy is rolled back by CloudFormation itself, so no rollback runs then.
-   - **By hand:** the **Rollback** workflow, for dev or prod (prod needs the approval too), deploys a named run's good build. There is no default: the newest good build is usually the one running. `scripts/last-good-release.sh <stage> --list` lists the candidates. After its checks pass, a rollback keeps its build as the newest `released-<stage>`, so the next automatic rollback returns to it, not to the build it took off.
+   - **By hand:** the **Rollback** workflow, for dev or prod, deploys a named run's good build. There is no default: the newest good build is usually the one running. `scripts/last-good-release.sh <stage> --list` lists the candidates. After its checks pass, a rollback keeps its build as the newest `released-<stage>`, so the next automatic rollback returns to it, not to the build it took off.
    - **Only our builds:** a build counts as good only if its run is this repository's, on `main`, from Deploy dev, Release prod or Rollback. A fork's pull request can upload an artifact named `released-prod`.
    - It works only if every change stays backward compatible for one release: no attribute renamed or removed in the release that stops writing it (`docs/data-model.md`'s change log).
 6. **Rights:** the deploy roles may read their own stack's alarms (`cloudwatch:DescribeAlarms`), nothing else new. The grant is on `alarm:*` in the stage's own account: IAM checks a list by name prefix against `alarm:*`, so `alarm:<stack>-*` was always denied (corrected 2026-12-05, after the first release gate failed).
@@ -65,10 +67,10 @@ The research on #169 (2026-11-29) set out the choices. Prod's own checks are alr
 ## Consequences
 
 - Dev now exercises every piece of prod's path except the approval: build once, deploy from an artifact, the checks, the alarm gate (through Release prod with no soak), the kept build and the Rollback workflow (`stage: dev`).
-- A release soaks for an hour, then waits for approval. Merges during a soak ship together in the next release, which soaks right after.
+- A release soaks for an hour, then, if dev's alarms are quiet, deploys prod (no approval since #405) unless releases are held or the last one failed in prod. Merges during a soak ship together in the next release, which soaks right after.
 - **Maintainer steps:**
   - `06-stage-ci.sh dev` redeploys dev's CI/CD stack with the alarm read; then remove the dev skip from Deploy dev and Rollback.
-  - When prod's account exists (#305), `06-stage-ci.sh prod` creates prod's CI/CD stack, the approval and the repository variable and secret that switch prod on.
+  - When prod's account exists (#305), `06-stage-ci.sh prod` creates prod's CI/CD stack, the prod environment and the repository variable and secret that switch prod on.
 - **Later:**
   - A scheduled check between deploys (before public launch).
   - Raise the soak to 24 hours once real traffic makes it prove something.

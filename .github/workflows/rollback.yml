@@ -27,7 +27,7 @@ jobs:
   rollback:
     name: Roll back ${{ inputs.stage }}-iad
     runs-on: ubuntu-24.04
-    # The stage's own environment: deploys only from main; prod also needs the maintainer.
+    # The stage's own environment: deploys only from main.
     environment: ${{ inputs.stage }}
     timeout-minutes: 60
     # Never beside a deploy of the same stage.

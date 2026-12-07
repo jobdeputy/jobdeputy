@@ -3,7 +3,7 @@ name: Deploy dev
 # #169 (decision 0030): build once, deploy that build everywhere. The build job synthesizes dev's
 # and (once prod is set up) prod's cloud assemblies from one checkout, one web build and one set
 # of Lambda bundles. Dev deploys its assembly here; Release prod (release-prod.yml) deploys prod's
-# from this run after the soak and the maintainer's approval. Neither stage synthesizes again.
+# from this run after the soak and dev's alarm gate. Neither stage synthesizes again.
 
 on:
   push:
@@ -45,7 +45,7 @@ jobs:
           JD_ALERT_EMAIL: ${{ secrets.JD_ALERT_EMAIL }}
         run: pnpm exec cdk synth --all -c stage=dev --quiet -o ../assembly/dev
       # Prod is synthesized only once 06-stage-ci.sh prod has set its account (a repository
-      # variable: the build can't read the prod environment's secrets without its approval).
+      # variable: the build job isn't in the prod environment, so it can't read its secrets).
       - name: Is prod set up?
         id: prod
         env:
