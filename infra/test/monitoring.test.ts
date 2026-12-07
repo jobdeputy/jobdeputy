@@ -90,6 +90,8 @@ describe('monitoring (T13)', () => {
     ]);
     expect(backlogs).toEqual([
       ['account-deletions', 60 * 60],
+      // #371: a day, well before a visit message expires (47 hours).
+      ['catalog-visits', 24 * 60 * 60],
       ['crawls', 15 * 60],
       ['document-scans', 30 * 60],
       ['relevance', 30 * 60],

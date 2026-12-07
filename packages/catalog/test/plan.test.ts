@@ -392,3 +392,27 @@ describe('review round 6 (#371)', () => {
     expect(plannedVisit(lost(), ctx())).toEqual({ reason: 'schedule', lost: true });
   });
 });
+
+describe('review round 7 (#371)', () => {
+  it('reports a row whose visit has no state or seq, never writes it', () => {
+    for (const visit of [
+      undefined,
+      { state: 'idle' },
+      { state: 'waiting', seq: 1 },
+      { state: 'idle', seq: 1.5 },
+    ]) {
+      expect(() => plannedVisit(board({ visit: visit as PlannerBoard['visit'] }), ctx())).toThrow(
+        RangeError,
+      );
+    }
+  });
+
+  it('releases a lost visit even when the board’s lane could never be queued', () => {
+    const lost = { state: 'queued' as const, seq: 1, queuedAt: ago(LOST_VISIT_MS + 1) };
+    expect(plannedVisit(board({ lane: 'Upper.Example.com', visit: lost }), ctx())).toEqual({
+      reason: 'release',
+      lost: true,
+    });
+    expect(() => plannedVisit(board({ lane: 'Upper.Example.com' }), ctx())).toThrow(RangeError);
+  });
+});

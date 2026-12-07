@@ -61,6 +61,8 @@ const SCHEDULED = new Set(['new', 'ok', 'failing', 'blocked']);
 /** Statuses whose waiting description requests may queue a `details` visit. */
 const DETAILS = new Set(['new', 'ok']);
 
+const VISIT_STATES = new Set(['idle', 'queued', 'running']);
+
 /** A lane is a lowercase host of at most 128 characters: SQS's limit for a message group. */
 export const isLane = (lane: unknown): boolean =>
   typeof lane === 'string' && /^[a-z0-9.-]{1,128}$/.test(lane);
@@ -78,9 +80,11 @@ const before = (iso: string | undefined, at: number) => {
  * adapter's switch and trip, and the never-read list.
  */
 export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisit | undefined {
-  // The lane becomes the queue's message group: one SQS refuses would fail in the Pipe on every
-  // try. The pass counts and logs it instead.
-  if (!isLane(board.lane)) throw new RangeError(`Not a lane: ${String(board.lane).slice(0, 140)}`);
+  // A visit the writes cannot condition on (no state or `seq`) is reported, never written.
+  const visit = board.visit as Partial<PlannerBoard['visit']> | undefined;
+  if (!visit || !VISIT_STATES.has(String(visit.state)) || !Number.isInteger(visit.seq)) {
+    throw new RangeError('Not a visit');
+  }
   const now = ctx.now.getTime();
   let lost = false;
   if (board.visit.state !== 'idle') {
@@ -94,9 +98,17 @@ export function plannedVisit(board: PlannerBoard, ctx: PlanContext): PlannedVisi
     lost = before(since, now - LOST_VISIT_MS) ?? true;
     if (!lost) return undefined;
   }
+  const release = lost ? ({ reason: 'release', lost } as const) : undefined;
+  // The lane becomes the queue's message group: one SQS refuses would fail in the Pipe on every
+  // try, so such a board is never queued; the pass counts and logs it. A release goes back to
+  // `idle` and never reaches the Pipe, so a lost visit is released even so.
+  if (!isLane(board.lane)) {
+    if (release) return release;
+    throw new RangeError(`Not a lane: ${String(board.lane).slice(0, 140)}`);
+  }
   // A lost visit that cannot be queued again now (the board may not be visited, is blocked, or
   // is not due) goes back to `idle`: a board is never held waiting for good.
-  return queueable(board, ctx, now, lost) ?? (lost ? { reason: 'release', lost } : undefined);
+  return queueable(board, ctx, now, lost) ?? release;
 }
 
 function queueable(

@@ -62,8 +62,9 @@ export class CatalogVisits extends Construct {
       fifo: true,
       contentBasedDeduplication: true,
       // A visit waits until its lane reaches it. Kept 47 hours, just under the 48 after which the
-      // planner takes a visit back as lost: by then its first message is gone, so the lane never
-      // holds two live messages for one board.
+      // planner takes a visit back as lost, so the message the planner queued is gone by then.
+      // A copy sent by a later write to the waiting board may outlive it; the worker drops it (an
+      // old `seq` takes nothing).
       retentionPeriod: Duration.hours(47),
       // The worker's own timeout comes with #372; until then nothing receives.
       visibilityTimeout: Duration.minutes(15),
@@ -77,8 +78,10 @@ export class CatalogVisits extends Construct {
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
     });
-    // No backlog check yet: nothing receives until the visit worker (#372).
-    props.health?.watch(name, this.queue, this.deadLetterQueue);
+    // A message expires after 47 hours without reaching a dead-letter queue, so a lane holding
+    // more work than that would starve its last boards: alarm when one waits a day. Until the
+    // visit worker reads the queue (#372), that also tells whoever switched the catalog on.
+    props.health?.watch(name, this.queue, this.deadLetterQueue, Duration.hours(24));
     props.health?.watch(`${name}-pipe`, this.pipeDeadLetterQueue, this.pipeDeadLetterQueue);
 
     // Inline on the role, as in AsyncPipeline (#61): the Pipe validates its queues at creation.
@@ -117,13 +120,20 @@ export class CatalogVisits extends Construct {
           maximumRetryAttempts: 2,
           deadLetterConfig: { arn: this.pipeDeadLetterQueue.queueArn },
         },
-        // Only a board whose visit is queued; the other item kinds have no `visit`.
+        // Only a board whose visit is queued; the other item kinds have no `visit`. Not the dev
+        // test route's own boards: the route checks the write, and the queue stays empty (so its
+        // backlog check stays quiet) while the catalog is off.
         filterCriteria: {
           filters: [
             {
               pattern: JSON.stringify({
                 eventName: ['INSERT', 'MODIFY'],
-                dynamodb: { NewImage: { visit: { M: { state: { S: ['queued'] } } } } },
+                dynamodb: {
+                  Keys: {
+                    boardKey: { S: [{ 'anything-but': { prefix: 'greenhouse:jd-test-' } }] },
+                  },
+                  NewImage: { visit: { M: { state: { S: ['queued'] } } } },
+                },
               }),
             },
           ],

@@ -48,9 +48,8 @@ const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enab
  * #371: POST /test/catalog-plan proves the planner's rules and its conditional write against
  * the real table, with no schedule and no change to the stack's own switches. It makes a board
  * of its own (`greenhouse:jd-test-…`, its own lane), runs two planner passes over it with the
- * catalog on, off or paused, reads back its visit, and removes it. A pass that queues the board
- * sends a real message to the visit queue (no worker reads it until #372; the worker will find
- * no board and drop it). Dev only, for the test-users group only.
+ * catalog on, off or paused, reads back its visit, and removes it. The Pipe skips these
+ * boards, so no message reaches the visit queue. Dev only, for the test-users group only.
  */
 export async function route(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,

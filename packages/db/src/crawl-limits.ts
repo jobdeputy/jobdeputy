@@ -153,7 +153,7 @@ export function ssmCostMode(
       const res = await ssm.send(new GetParameterCommand({ Name: parameterName }));
       return res.Parameter?.Value;
     } catch (error) {
-      // As for the switches: a deleted parameter is a missing setting (paused), not a failed read.
+      // A deleted parameter is a missing setting: paused, and (below) reported as one.
       if (error instanceof Error && error.name === 'ParameterNotFound') return undefined;
       throw error;
     }

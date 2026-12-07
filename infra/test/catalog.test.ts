@@ -181,7 +181,12 @@ describe('the catalog tables (#369)', () => {
             {
               Pattern: JSON.stringify({
                 eventName: ['INSERT', 'MODIFY'],
-                dynamodb: { NewImage: { visit: { M: { state: { S: ['queued'] } } } } },
+                dynamodb: {
+                  Keys: {
+                    boardKey: { S: [{ 'anything-but': { prefix: 'greenhouse:jd-test-' } }] },
+                  },
+                  NewImage: { visit: { M: { state: { S: ['queued'] } } } },
+                },
               }),
             },
           ],

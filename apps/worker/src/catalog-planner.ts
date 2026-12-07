@@ -25,7 +25,8 @@ export async function handler() {
   }
   const boards = new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME);
   // A setting that cannot be read queues nothing (fails closed), and the run then fails, so the
-  // alarm tells someone; a setting that is off or invalid is a choice, and the run succeeds.
+  // alarm tells someone. Switches that are missing or invalid read as off, a choice: the run
+  // succeeds. Crawl limits that are missing or broken fail it, like a failed read.
   let readFailed = false;
   const failed = () => {
     readFailed = true;
