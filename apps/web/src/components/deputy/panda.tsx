@@ -104,11 +104,14 @@ export function Panda({
   className,
   pose = 'setup',
   alive = false,
+  look: lookAt,
 }: {
   className?: string;
   pose?: PandaPose;
   /** While the landing story plays: he breathes and, now and then, blinks. */
   alive?: boolean;
+  /** Where the eyes look, in px, instead of the pose's own (#408: towards the question). */
+  look?: [number, number];
 }) {
   // Unique per instance: a second panda on the page must not borrow this one's clip paths.
   const id = useId();
@@ -124,7 +127,7 @@ export function Panda({
   // A blink closes each eye to a tenth of its height, about its centre, for 180ms.
   const eyeClass = 'origin-center [transform-box:fill-box]';
   const look: CSSProperties = {
-    transform: `translate(${current.look[0]}px, ${current.look[1]}px)`,
+    transform: `translate(${(lookAt ?? current.look)[0]}px, ${(lookAt ?? current.look)[1]}px)`,
   };
   return (
     <svg ref={art} className={className} viewBox="0 0 420 420" aria-hidden="true" focusable="false">

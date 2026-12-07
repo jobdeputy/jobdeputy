@@ -321,6 +321,8 @@ export function GetStarted({ onClose, onDone }: { onClose: () => void; onDone: (
               pose={POSES[step - 1] ?? 'setup'}
               alive
               className="w-[min(100%,20rem)] -scale-x-100"
+              // Mirrored, so +x looks to the screen's left: at the question card.
+              look={[10, 2]}
             />
           </div>
         </div>
