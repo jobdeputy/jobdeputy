@@ -244,7 +244,7 @@ function stageCard(
   const here = ex.at === s.id ? ' here' : '';
   const tag = here ? hereTag(s, ex) : '';
   const state = blocked ? 'Blocked' : WORDS[s.look];
-  const note = blocked || s.note;
+  const note = [blocked, s.note].filter(Boolean).join(' · ');
   const label = `${s.name}: ${state}${note ? `, ${note}` : ''}`;
   return `<li class="stage l-${s.look}${here}${blocked ? ' blocked' : ''}" data-key="stage-${s.id}" aria-label="${esc(label)}"${ex.at === s.id ? ' aria-current="step"' : ''}>
     <div class="stage-head">
@@ -272,10 +272,17 @@ function blockedNote(repo: string, hold: HoldIssue[]): string {
     ? first.html_url
     : base;
   return `<p class="blocked-note">Releases are blocked by <a href="${esc(url)}" target="_blank" rel="noopener">#${first.number} ${esc(first.title)}</a>${hold.length > 1 ? ` and ${hold.length - 1} more` : ''}. A release waits here for a person until it is closed.</p>
-    <a class="unblock" href="${esc(url)}" target="_blank" rel="noopener">Unblock (close #${first.number})</a>`;
+    <a class="unblock" href="${esc(url)}" target="_blank" rel="noopener">Unblock (close #${first.number}${hold.length > 1 ? ` and ${hold.length - 1} more` : ''})</a>`;
 }
 
-function pipeline(ex: Execution, now: number, repo = '', hold: HoldIssue[] = []): string {
+function pipeline(
+  ex: Execution,
+  now: number,
+  repo = '',
+  hold: HoldIssue[] = [],
+  /** The newest change: one with no release yet can still get one. */
+  newest = false,
+): string {
   const [source, build, dev, soak, approval, prod] = ex.stages as [
     Stage,
     Stage,
@@ -289,9 +296,15 @@ function pipeline(ex: Execution, now: number, repo = '', hold: HoldIssue[] = [])
     approval.look === 'waiting' && safeUrl(ex.prod?.html_url)
       ? `<a class="approve" href="${esc(safeUrl(ex.prod?.html_url) as string)}" target="_blank" rel="noopener">Review in GitHub: approve or reject</a>`
       : '';
-  // Blocked: an open release-hold issue, for a change not past its approval (or not yet there).
+  // Blocked: an open release-hold issue, for a change that can still reach its approval: its
+  // release is under way and not past the approval, or (no release yet) it is the newest change
+  // and dev hasn't stopped. Never for a change that failed or that a newer release replaced.
   const undecided = ['none', 'queued', 'running', 'waiting'].includes(approval.look);
-  const blocked = ex.prodSetUp && hold.length > 0 && undecided;
+  const stopped = (l: Look) => ['fail', 'cancelled', 'skip', 'rolled'].includes(l);
+  const reachable = ex.prod
+    ? ex.prod.status !== 'completed'
+    : newest && !stopped(build.look) && !stopped(dev.look);
+  const blocked = ex.prodSetUp && hold.length > 0 && undecided && reachable;
   const first = hold[0];
   const reached = (s: Stage) => s.look !== 'none' && s.look !== 'skip';
   const testLook: Look = [dev.look, soak.look].includes('running')
@@ -571,7 +584,7 @@ export function render(snap: Snapshot, opts: ViewOptions): string {
   <section class="exec${stepsPending ? ' steps-pending' : ''}" aria-labelledby="exec-title" aria-busy="${stepsPending || (!ex && (phase === 'loading' || opts.lookup === 'finding'))}">
     ${
       ex && commit
-        ? `${commitHead(ex, commit, opts, following)}${stepsPending ? '<p class="steps-note" role="status">Loading steps…</p>' : ''}${pipeline(ex, opts.now, opts.repo, snap.hold ?? [])}`
+        ? `${commitHead(ex, commit, opts, following)}${stepsPending ? '<p class="steps-note" role="status">Loading steps…</p>' : ''}${pipeline(ex, opts.now, opts.repo, snap.hold ?? [], commit.sha === focus?.commit.sha)}`
         : opts.lookup === 'finding'
           ? skeletonPipeline(phase, linked)
           : phase === 'ready'
