@@ -760,8 +760,8 @@ function Morning() {
   return (
     <g>
       <g className="sun">
-        {/* Drawn at 556,236 and shown 80% size, settling at 524,266: centred under the card. */}
-        <g transform="translate(524 266) scale(0.8) translate(-556 -236)">
+        {/* Drawn at 556,236 and shown at 75%, settling at 482,282: under the gap between the card's "GOOD" and "MORNING". */}
+        <g transform="translate(482 282) scale(0.75) translate(-556 -236)">
           {/* A warm yellow glow, slow-turning rays, and a glowing core, rising straight up from the bottom to settle centred under the good-morning card. */}
           <circle cx="556" cy="236" r="66" fill="url(#film-sun-glow)" className="sun-glow" />
           <g className="sun-rays">
