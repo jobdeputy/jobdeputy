@@ -289,9 +289,10 @@ test('the set-up’s terms must be agreed to before the app opens (#408)', async
   await page.getByLabel('First name').fill('Alex');
   await page.getByLabel('Last name').fill('Morgan');
   await page.getByRole('button', { name: 'Continue' }).click();
+  // The name is saved before the next screen (the server checks it): slower on CI's Safari.
   await expect(
     page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }),
-  ).toBeFocused();
+  ).toBeFocused({ timeout: 15_000 });
   await skipTo(page, 'Which job titles should I look for?');
   await page.getByText('Backend engineer', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();

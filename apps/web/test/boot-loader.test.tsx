@@ -220,7 +220,8 @@ describe('useFinishBoot', () => {
     // Real timers: the page waits for its session check before it can end the boot.
     vi.useRealTimers();
     await renderApp(undefined, { container: root() });
-    expect(loader()).toBeNull();
+    // Ended by an effect just after the page renders.
+    await vi.waitFor(() => expect(loader()).toBeNull());
   });
 });
 
