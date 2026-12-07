@@ -3,8 +3,10 @@ import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
+import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ReportProblem } from '@/components/report-problem.tsx';
+import { copy } from '@/copy/index.ts';
 
 /**
  * The frame of every signed-in page (#33): a plain header (the brand, what the page puts there
@@ -18,7 +20,10 @@ export function SignedInLayout({
   report = true,
   children,
 }: {
-  /** #408: Report a problem, hidden during the set-up (the footer's address is there). */
+  /**
+   * #408: false during the set-up: Report a problem hidden, and a one-line footer (Privacy, Terms,
+   * Help, the support address) in place of the full one.
+   */
   report?: boolean;
   /** Who is signed in: the tier is theirs (#153). */
   email: string;
@@ -58,7 +63,37 @@ export function SignedInLayout({
       </div>
       {/* #304: Help, Privacy and Contact, under every signed-in page; new tabs, so a set-up step
           or a half-filled form is never lost. */}
-      <SiteFooter newTab />
+      {report ? <SiteFooter newTab /> : <SlimFooter />}
     </div>
+  );
+}
+
+/** #408: the set-up's footer: one quiet line of links, each in a new tab so no step is lost. */
+function SlimFooter() {
+  const text = copy.footer;
+  const link = 'rounded-sm underline-offset-4 hover:text-ink hover:underline';
+  return (
+    <footer className="px-4 pt-2 pb-6 text-center text-xs text-muted-foreground">
+      <nav
+        aria-label={text.label}
+        className="flex flex-wrap items-center justify-center gap-x-2 gap-y-1"
+      >
+        <a href={PRIVACY_PATH} target="_blank" rel="noreferrer" className={link}>
+          {text.privacy}
+        </a>
+        <span aria-hidden="true">·</span>
+        <a href={TERMS_PATH} target="_blank" rel="noreferrer" className={link}>
+          {text.terms}
+        </a>
+        <span aria-hidden="true">·</span>
+        <a href={HELP_PATH} target="_blank" rel="noreferrer" className={link}>
+          {text.help}
+        </a>
+        <span aria-hidden="true">·</span>
+        <a href={`mailto:${copy.support.email}`} className={link}>
+          {copy.support.email}
+        </a>
+      </nav>
+    </footer>
   );
 }
