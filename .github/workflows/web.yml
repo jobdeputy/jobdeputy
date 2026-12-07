@@ -365,8 +365,13 @@ jobs:
     # Only after the tests pass (no screenshots otherwise), and only for same-repo PRs by people:
     # a fork's or Dependabot's token cannot write. This job writes but never installs or runs
     # dependency code; anyone who can push a branch here already has write access to the repo.
+    # The tests' result is checked by name, not by the implicit success(): after "Re-run failed
+    # jobs" fixes one flaky shard, the implicit check still skipped this job, so the required
+    # gate stayed red until the whole workflow ran again.
     if: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ !cancelled()
+      && needs.browser-tests.result == 'success'
+      && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-24.04
