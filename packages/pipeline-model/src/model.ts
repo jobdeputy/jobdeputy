@@ -84,6 +84,8 @@ export const NAMES = {
   devChecks: ['Checks after the deploy', 'Integration tests against dev-iad'],
   soak: "Soak in dev, then dev's alarms",
   prodJob: 'Deploy prod-iad',
+  /** #405: runs only when a release is held; a person approves it in prod-hold. */
+  holdJob: 'Hold for review',
   prodDeploy: ['Deploy prod'],
   prodWatch: [
     'Checks after the deploy',
@@ -175,7 +177,17 @@ export function jobCell(job: Job | undefined): Cell {
   };
 }
 
-/** The prod job waits for any approval (none since #405) before any step: started means approved. */
+/**
+ * The job a person approves before any of its steps, so started means approved: the hold job when
+ * the release was held (#405), else the prod job (whose reviewer #405 removed).
+ */
+export function gateJob(run: Run | undefined): Job | undefined {
+  const hold = run?.jobs.find((j) => j.name === NAMES.holdJob);
+  if (hold && hold.conclusion !== 'skipped') return hold;
+  return run?.jobs.find((j) => j.name === NAMES.prodJob);
+}
+
+/** The approval cell, from `gateJob`. */
 export function approvalCell(job: Job | undefined, run: Run | undefined): Cell {
   if (!job) return { state: 'none' };
   const url = run?.html_url ?? job.html_url ?? undefined;
@@ -258,7 +270,7 @@ export function rows(input: PipelineInput): Row[] {
         stepsCell(devJob, NAMES.devDeploy, devJob?.status === 'completed'),
         stepsCell(devJob, NAMES.devChecks, devJob?.status === 'completed'),
         jobCell(job(p, NAMES.soak)),
-        approvalCell(prodJob, p),
+        approvalCell(gateJob(p), p),
         stepsCell(prodJob, NAMES.prodDeploy, prodJob?.status === 'completed'),
         stepsCell(prodJob, NAMES.prodWatch, prodJob?.status === 'completed'),
       ],

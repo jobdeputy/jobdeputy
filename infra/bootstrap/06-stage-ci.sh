@@ -77,6 +77,18 @@ if [ "$stage" = prod ]; then
  "reviewers": []}
 JSON
   echo "  prod: releases deploy after the soak and dev's alarm gate, with no approval"
+  # #405: a held release (JD_PROD_HOLD set, or the last release failed in prod) waits for the
+  # maintainer (whoever runs this) in prod-hold, an environment with no secrets.
+  reviewer=$(gh api user --jq .id)
+  gh api -X PUT "repos/$repo/environments/prod-hold" --silent --input - <<JSON
+{"deployment_branch_policy": {"protected_branches": false, "custom_branch_policies": true},
+ "reviewers": [{"type": "User", "id": $reviewer}], "prevent_self_review": false}
+JSON
+  gh api "repos/$repo/environments/prod-hold/deployment-branch-policies" \
+    --jq '.branch_policies[].name' | grep -qx main ||
+    gh api -X POST "repos/$repo/environments/prod-hold/deployment-branch-policies" \
+      -f name=main -f type=branch --silent
+  echo "  prod-hold: a held release waits for GitHub user $reviewer"
   gh variable set JD_ACCOUNT_PROD_IAD -R "$repo" --body "$iad_account"
   echo "  repository variable: JD_ACCOUNT_PROD_IAD"
   printf '%s' "$ALERT_EMAILS" | gh secret set JD_ALERT_EMAIL_PROD -R "$repo"

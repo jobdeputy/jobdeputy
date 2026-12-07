@@ -278,6 +278,76 @@ describe('execution', () => {
     });
   });
 
+  it('shows a held release at the hold job: waiting, approved, rejected, replaced (#405)', () => {
+    const held = (
+      hold: Job,
+      prodJob: Job,
+      approvals?: Run['approvals'],
+      status = 'completed',
+    ): Run =>
+      run({
+        id: 15,
+        head_sha: B,
+        display_title: `Release prod: x (${A})`,
+        status,
+        conclusion: status === 'completed' ? 'success' : null,
+        jobs: [job(NAMES.soak, 'completed', 'success'), hold, prodJob],
+        ...(approvals ? { approvals } : {}),
+      });
+    const stage = (r: Run) =>
+      byId(execution(commit, devOk, r, { prodSetUp: true }).stages, 'approval');
+    const holdReview = (state: string) => [
+      { state, user: { login: 'maintainer' }, environments: [{ name: 'prod-hold' }] },
+    ];
+
+    const waiting = held(
+      job(NAMES.holdJob, 'waiting', null),
+      job(NAMES.prodJob, 'pending', null),
+      undefined,
+      'waiting',
+    );
+    expect(stage(waiting)).toMatchObject({ look: 'waiting', note: 'held: waiting for a person' });
+    expect(runLook(undefined, waiting, { prodSetUp: true }).prod).toBe('waiting');
+
+    const approved = held(
+      job(NAMES.holdJob, 'completed', 'success', [
+        step('Approved by a person', 2, 'success', 1, 1),
+      ]),
+      job(NAMES.prodJob, 'completed', 'success', [
+        step(NAMES.prodDeploy[0], 3, 'success', 140, 142),
+      ]),
+      holdReview('approved'),
+    );
+    expect(stage(approved)).toMatchObject({ look: 'ok', note: 'approved by @maintainer' });
+
+    const rejected = held(
+      job(NAMES.holdJob, 'completed', 'failure'),
+      job(NAMES.prodJob, 'completed', 'skipped'),
+      holdReview('rejected'),
+    );
+    expect(stage(rejected)).toMatchObject({ look: 'fail', note: 'rejected by @maintainer' });
+
+    const replaced = held(
+      job(NAMES.holdJob, 'completed', 'cancelled'),
+      job(NAMES.prodJob, 'completed', 'skipped'),
+      [],
+    );
+    expect(stage(replaced)).toMatchObject({
+      look: 'skip',
+      note: 'cancelled: a newer release replaced it',
+    });
+
+    // Not held: the skipped hold job is ignored, and the release went through automatically.
+    const notHeld = held(
+      job(NAMES.holdJob, 'completed', 'skipped'),
+      job(NAMES.prodJob, 'completed', 'success', [
+        step(NAMES.prodDeploy[0], 3, 'success', 140, 142),
+      ]),
+      [],
+    );
+    expect(stage(notHeld)).toMatchObject({ look: 'ok', note: 'automatic' });
+  });
+
   it('waits for the approval, and the prod stage stays not started', () => {
     const waiting = run({
       id: 12,

@@ -5,9 +5,11 @@
  * it is due to end, so a view can count down. The issue's diagram and the live site both draw this.
  */
 import {
+  type Approval,
   type Commit,
   combine,
   fromConclusion,
+  gateJob,
   type Job,
   NAMES,
   newestBy,
@@ -38,6 +40,9 @@ export type Look =
   | 'rolled';
 
 const QUEUED = new Set(['queued', 'pending', 'waiting', 'requested']);
+
+/** The environments a person approves a release in: prod (until #405) and prod-hold (#405). */
+const GATE_ENVIRONMENTS = new Set(['prod', 'prod-hold']);
 
 export interface Action {
   id: string;
@@ -239,37 +244,34 @@ export function execution(
   ]);
   if (queued(prod, soakJob)) soakStage.look = 'queued';
 
-  // The approval: the prod job waits for it before any step, so a started step means approved.
-  const approved = (prodJob?.steps ?? []).some((s) => stepState(s) !== 'none');
-  // #405: with no reviewer, a prod job cancelled before any step was replaced by a newer release
-  // (or stopped by hand), never rejected: skipped, not failed. A rejection has a prod review.
-  const prodReviewed = (prod?.approvals ?? []).some((a) =>
-    a.environments.some((e) => e.name === 'prod'),
-  );
+  // The approval: the gate job (the hold job when held, #405; else the prod job) waits for it
+  // before any step, so a started step means approved.
+  const gate = gateJob(prod);
+  const held = gate !== undefined && gate.name === NAMES.holdJob;
+  const approved = (gate?.steps ?? []).some((s) => stepState(s) !== 'none');
+  const gateReview = (a: Approval) => a.environments.some((e) => GATE_ENVIRONMENTS.has(e.name));
+  // #405: a gate job cancelled before any step with no review was replaced by a newer release
+  // (or stopped by hand), never rejected: skipped, not failed. A rejection has a review.
+  const reviewed = (prod?.approvals ?? []).some(gateReview);
   const replaced =
-    !approved &&
-    prodJob?.status === 'completed' &&
-    prodJob.conclusion === 'cancelled' &&
-    !prodReviewed;
+    !approved && gate?.status === 'completed' && gate.conclusion === 'cancelled' && !reviewed;
   const approvalLook: Look = !prodSetUp
     ? 'none'
-    : prodJob?.status === 'waiting'
+    : gate?.status === 'waiting'
       ? 'waiting'
       : approved
         ? 'ok'
-        : prodJob?.status === 'completed'
-          ? prodJob.conclusion === 'skipped' || replaced
+        : gate?.status === 'completed'
+          ? gate.conclusion === 'skipped' || replaced
             ? 'skip'
             : 'fail'
           : 'none';
-  // Who reviewed it, once the run's reviews are read: the newest review of the prod environment.
-  const review = [...(prod?.approvals ?? [])]
-    .reverse()
-    .find((a) => a.user?.login && a.environments.some((e) => e.name === 'prod'));
+  // Who reviewed it, once the run's reviews are read: the newest review of a gate environment.
+  const review = [...(prod?.approvals ?? [])].reverse().find((a) => a.user?.login && gateReview(a));
   const reviewer = review?.user?.login;
-  // #405: prod has no required reviewer, so a release that went through with its reviews read and
-  // none for prod was approved automatically (by the soak and dev's alarm gate).
-  const automatic = approvalLook === 'ok' && prod?.approvals !== undefined && !prodReviewed;
+  // #405: a release that wasn't held went through with no review: approved automatically (by the
+  // soak and dev's alarm gate). Said once its reviews are read.
+  const automatic = approvalLook === 'ok' && !held && prod?.approvals !== undefined && !reviewed;
   const approvalAction: Action = {
     id: 'approve',
     name: 'Approval',
@@ -281,13 +283,15 @@ export function execution(
         ? { note: `approved by @${reviewer}` }
         : automatic
           ? { note: 'automatic' }
-          : replaced
-            ? { note: 'cancelled: a newer release replaced it' }
-            : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
-              ? { note: `rejected by @${reviewer}` }
-              : approvalLook === 'fail'
-                ? { note: 'rejected or cancelled' }
-                : {}),
+          : approvalLook === 'waiting' && held
+            ? { note: 'held: waiting for a person' }
+            : replaced
+              ? { note: 'cancelled: a newer release replaced it' }
+              : approvalLook === 'fail' && reviewer && review?.state === 'rejected'
+                ? { note: `rejected by @${reviewer}` }
+                : approvalLook === 'fail'
+                  ? { note: 'rejected or cancelled' }
+                  : {}),
   };
   if (reviewer && approvalAction.note?.includes(`@${reviewer}`)) {
     approvalAction.by = {
@@ -395,6 +399,8 @@ export function runLook(
   let prodLook: Look;
   const prodJob = prod?.jobs.find((j) => j.name === NAMES.prodJob);
   if (options.prodSetUp === false) prodLook = 'skip';
+  else if (gateJob(prod)?.status === 'waiting')
+    prodLook = 'waiting'; // #405: held for a person
   else if (prodJob) {
     prodLook =
       QUEUED.has(prodJob.status) && prodJob.status !== 'waiting'

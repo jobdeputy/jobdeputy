@@ -111,7 +111,7 @@ ALERT_EMAILS=you@example.com infra/bootstrap/06-stage-ci.sh prod
 This step:
 
 - Deploys `jobdeputy-cicd-prod-iad`, prod's deploy role. It may deploy prod's stacks, read its outputs and alarms, read the monitor's password and sign in as the monitor ([0029](../decisions/0029-monitor-account-after-each-deploy.md)). Unlike dev's, it can't create, reset or delete users, or send to the queues: prod runs no integration tests.
-- Creates the GitHub environment **prod**: deploys from `main` only, with no required reviewer (#405: a release deploys once the soak and dev's alarm gate pass).
+- Creates the GitHub environment **prod**: deploys from `main` only, with no required reviewer (#405: a release deploys once the soak and dev's alarm gate pass), and **prod-hold**, where you approve a held release ([release.md](release.md)).
 - Sets the repository variable `JD_ACCOUNT_PROD_IAD` and the secret `JD_ALERT_EMAIL_PROD`. **This switches prod on:** from the next Deploy dev, the build makes prod's assembly too, and Release prod runs after the soak.
 
 Optional, for the first release only: `gh variable set JD_SOAK_MINUTES --body 0` skips the 1-hour soak. Delete it afterwards.

@@ -89,7 +89,7 @@ export function render(input: PipelineInput): string {
     MARKER,
     '## Release pipeline',
     '',
-    `Every merge to main is built once, deployed to dev and tested, soaked, checked against dev's alarms, then the same build goes to prod (no approval since #405), watched for 60 minutes and rolled back on failure ([0030](https://github.com/${input.repo}/blob/main/docs/decisions/0030-release-path-dev-soak-prod.md)). A workflow rewrites this issue after every run; don't edit it by hand.`,
+    `Every merge to main is built once, deployed to dev and tested, soaked, checked against dev's alarms, then the same build goes to prod (no approval since #405, unless releases are held or the last one failed in prod), watched for 60 minutes and rolled back on failure ([0030](https://github.com/${input.repo}/blob/main/docs/decisions/0030-release-path-dev-soak-prod.md)). A workflow rewrites this issue after every run; don't edit it by hand.`,
     '',
     `**▶ [Watch it live](${SITE_URL})**: the same pipeline, updating as it runs.`,
     '',

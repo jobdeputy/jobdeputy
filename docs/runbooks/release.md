@@ -2,12 +2,18 @@
 
 How a build reaches prod is in [flows/release.md](../flows/release.md) (decision [0030](../decisions/0030-release-path-dev-soak-prod.md)). This page is what to do when a step stops.
 
-## Releases need no approval (#405)
+## Releases need no approval, unless held (#405)
 
-Since 2026-12-06 a release deploys prod on its own once the soak passed and dev's alarms are quiet: the prod environment has no required reviewer. The job deploys, checks, and watches prod for 60 minutes, and rolls back by itself on a failure.
+Since 2026-12-06 a release deploys prod on its own once the soak passed and dev's alarms are quiet. The job deploys, checks, and watches prod for 60 minutes, and rolls back by itself on a failure.
 
-- **Hold releases for a while:** add yourself back as a required reviewer (Settings → Environments → **prod** → *Required reviewers*). Releases then wait at *Deploy prod-iad* → **Review deployments**. Remove it again to go back to automatic. Re-running `06-stage-ci.sh prod` also removes it.
-- **Stop one release now:** cancel its Release prod run before the soak ends.
+A release is **held** (waits at the *Hold for review* job for you) when:
+
+- **You block releases:** `gh variable set JD_PROD_HOLD -R jobdeputy/jobdeputy --body "<why>"`. Every release waits until you delete it (`gh variable delete JD_PROD_HOLD -R jobdeputy/jobdeputy`). A release already past its soak isn't held: cancel its run.
+- **The last release failed in prod** (a failed deploy, or a failed check or alarm and the automatic rollback). The next release waits for you; once one passes in prod, releases are automatic again.
+
+To decide: Actions → **Release prod** → the run waiting at *Hold for review* → **Review deployments** → **prod-hold**. **Approve and deploy** ships it; **Reject** blocks it (the next merge's release is held again while the reason stands). Only the newest held release waits; a newer one cancels it.
+
+- **Stop one release now:** cancel its Release prod run.
 
 Only the newest release waits for its turn; an older one is cancelled when a newer one queues. That is expected.
 
@@ -41,6 +47,7 @@ It refuses a run that holds no good build of this repository. Then it deploys th
 1. **Dev's alarm and monitor reads:** `ALERT_EMAILS=… infra/bootstrap/06-stage-ci.sh dev` redeploys dev's CI/CD stack (`cloudwatch:DescribeAlarms` on the account's alarms, read only; #305: `ssm:GetParameter` on its monitor's password). Then remove `skip-on-access-denied: '1'` from Deploy dev and Rollback, and the dev skip from Release prod's gate.
 2. **Prod (#305):** the whole order is in [prod-launch.md](prod-launch.md). Its `06-stage-ci.sh prod` sets:
    - the prod environment: deploys from `main` only, no required reviewer (#405);
+   - the prod-hold environment: you approve a held release (#405);
    - `JD_ACCOUNT_PROD_IAD`, which switches prod's synth and release on;
    - `JD_ALERT_EMAIL_PROD`.
 

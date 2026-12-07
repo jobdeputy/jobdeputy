@@ -10,7 +10,9 @@ run-name: "Release prod: ${{ github.event.workflow_run.display_title }} (${{ git
 #      A release train (2026-12-05): one soak at a time. A newer build's release waits for the
 #      soak in progress instead of cancelling it, and of the builds waiting only the newest soaks
 #      next (it contains the others). So a busy day still ships every hour or so.
-#   2. Prod: deploys (no approval since #405: the prod environment has no required reviewer)
+#   2. Prod: deploys with no approval (#405), unless held: while the repository variable
+#      JD_PROD_HOLD is set, or after the last release failed in prod (an automatic rollback), the
+#      release waits at "Hold for review" for a person (scripts/prod-hold.sh). Then it deploys
 #      prod's assembly from that Deploy dev run, runs the same checks as dev, and watches
 #      prod's alarms for 60 minutes. A failed check after the deploy redeploys the last good build.
 # Its own workflow, not a job in Deploy dev: a release soaking or waiting for prod must never hold
@@ -46,6 +48,7 @@ jobs:
       cancel-in-progress: false
     outputs:
       prod: ${{ steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true' }}
+      hold: ${{ steps.hold.outputs.why }}
     steps:
       - name: Is prod set up?
         id: prod
@@ -99,14 +102,49 @@ jobs:
           # Until the maintainer redeploys dev's CI/CD stack (decision 0030); never once prod is set up.
           JD_ALARMS_SKIP_ON_ACCESS_DENIED: ${{ steps.prod.outputs.configured != 'true' && '1' || '' }}
         run: pnpm --filter @jobdeputy/smoke-tests alarms
+      # #405: releases block (wait for a person) while JD_PROD_HOLD is set, or after the last
+      # release failed in prod (an automatic rollback). Read after the soak, so it is current.
+      - name: Hold for a person?
+        id: hold
+        if: steps.prod.outputs.configured == 'true' && steps.current.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          JD_PROD_HOLD: ${{ vars.JD_PROD_HOLD }}
+          THIS_RUN: ${{ github.run_id }}
+        run: |
+          why=$(scripts/prod-hold.sh "$THIS_RUN" | tr -d '\n')
+          if [ -n "$why" ]; then echo "::notice title=Held for review::$why"; fi
+          echo "why=$why" >> "$GITHUB_OUTPUT"
+
+  hold:
+    name: Hold for review
+    needs: soak
+    if: needs.soak.outputs.prod == 'true' && needs.soak.outputs.hold != ''
+    runs-on: ubuntu-24.04
+    # #405: the prod-hold environment's required reviewer (06-stage-ci.sh prod sets it); it holds
+    # no secrets. Approve to deploy this release, Reject to block it.
+    environment: prod-hold
+    timeout-minutes: 5
+    # Only the newest held release waits: a newer one replaces it (it contains it).
+    concurrency:
+      group: prod-hold
+      cancel-in-progress: true
+    steps:
+      - name: Approved by a person
+        env:
+          WHY: ${{ needs.soak.outputs.hold }}
+        run: echo "Held because $WHY; a person approved it."
 
   prod:
     name: Deploy prod-iad
-    needs: soak
-    if: needs.soak.outputs.prod == 'true'
+    needs: [soak, hold]
+    # Not held (hold skipped), or held and approved.
+    if: >-
+      !cancelled() && needs.soak.outputs.prod == 'true' &&
+      (needs.hold.result == 'success' || needs.hold.result == 'skipped')
     runs-on: ubuntu-24.04
     # Deploys from main only. No required reviewer since #405 (06-stage-ci.sh prod sets none):
-    # the soak and dev's alarm gate are the approval.
+    # the soak and dev's alarm gate are the approval, and the hold job above when it runs.
     environment: prod
     # Deploy (~20 min), checks, a 60-minute watch, and room for a rollback and its checks.
     timeout-minutes: 200
