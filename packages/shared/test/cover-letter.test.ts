@@ -7,6 +7,7 @@ import {
   letterText,
   TAILORING_ERRORS,
 } from '../src/index.js';
+import { companyNames } from '../src/letter-checks.js';
 
 const letter = {
   contact: { name: 'Sam Example', links: [] },
@@ -60,5 +61,18 @@ describe('cover letters (#51 PR D)', () => {
     expect(input.safeParse({ jobId: 'a'.repeat(32) }).success).toBe(true);
     expect(input.safeParse({ jobId: 'a'.repeat(32), aiSource: 'stub' }).success).toBe(false);
     expect(input.safeParse({ jobId: 'x' }).success).toBe(false);
+  });
+});
+
+describe('companyNames', () => {
+  it('leaves out legal endings and the company word', () => {
+    expect(companyNames('Acme, Inc.')).toEqual(['Acme, Inc.', 'Acme']);
+    expect(companyNames('Bain & Company')).toEqual(['Bain & Company', 'Bain']);
+  });
+
+  it('stays fast on a name built to slow its endings check down', () => {
+    const started = performance.now();
+    companyNames(`Acme${' ,&'.repeat(20_000)}x`);
+    expect(performance.now() - started).toBeLessThan(200);
   });
 });

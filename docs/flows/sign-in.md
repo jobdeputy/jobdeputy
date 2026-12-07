@@ -12,7 +12,7 @@ sequenceDiagram
   participant A as Web app<br/>(dev.jobdeputy.com)
   participant S as localStorage
   participant L as Managed login<br/>(auth.dev.jobdeputy.com)
-  A->>A: drawer: "Continue to sign in" / "Continue to create account"
+  A->>A: Log in / Get started free
   A->>S: PKCE verifier, state (Amplify)
   A->>L: /oauth2/authorize (sign in) or /signup (new account)<br/>code, PKCE S256, scope openid email aws.cognito.signin.user.admin
   Note over L: sign in, create an account, confirm the email,<br/>reset a password: all on this page.<br/>Its session cookie also lets the extension in.
@@ -24,9 +24,10 @@ sequenceDiagram
 ```
 
 - `config.json` (from the site's cell) names the pool, the web client and `authDomain`; the site's CSP lets the app call that origin (token, revoke).
+- **Log in and Get started free (#408):** both go straight to managed login, sign-in and sign-up, with nothing of ours in between. One that can't start, or comes back unfinished, says why in a bar on the landing, with Try again (the same way in) and Dismiss. Our pages never hold an email or password: managed login asks for both, and keeps passwords, codes, resets and Google. A new account then goes through its set-up (`components/setup/get-started.tsx`): its name first, then the questions, the job titles, the city in its account's country, the résumé, and last the terms (with a link to `/terms`) and job-tip emails. Report a problem is hidden meanwhile; Sign out stays.
 - Finishing waits for Amplify's own word that the code exchange is done (its Hub), up to 60 s, then lets the session say: a session read alone waits only 5 minutes after leaving, too short for a new account's email code. With no exchange under way (Amplify's `inflightOAuth` mark: Back or Forward to an old return address, or one the browser's back-forward cache cancelled) the session says at once; an error with no code fails at once. Anyone already signed in stays signed in whatever the return says.
 - A session left from before that blocks a new sign-in is forgotten here only (no `/logout`, which would race the page's own leaving).
-- A sign-in that comes back unfinished (`?error=`, or no sign-in to finish) reopens the drawer as it was left (sign in or create an account, kept in sessionStorage) saying so. Back from the sign-in page brings the landing page back with its button ready.
+- A sign-in that comes back unfinished (`?error=`, or no sign-in to finish) shows the bar saying so; Try again goes the same way in (log in or create an account, kept in sessionStorage). Back from the sign-in page brings the landing page back with its button ready.
 - Back from the callback is a fresh page load: focus starts at the top, as on any load.
 - **The page asked for (#180):** opened signed out at one of the app's pages (a job's link, `/matches/<jobId>`), its address (path, query and fragment) is kept in sessionStorage (`jobdeputy.return-to`) before the landing takes the address to `/`; a reload of the landing keeps it, a signed-in load or one at another address forgets it, and a sign-in that finishes lands there, once. Only an app page's path is kept (`isAppPage`); when followed, it is checked again: one leading slash, no `//` or `\`, the same origin, and an app page, so no other site's address can come back from it (no open redirect).
 - The person's email comes from the ID token (`email` scope); managed login gives no login ID.
@@ -68,7 +69,7 @@ sequenceDiagram
 
 ## Signing out
 
-Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. The extension's sign-out ends managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)). The site then forgets its tokens (revoking its refresh token) and goes through managed login's `/logout`, back to the site's home. This browser only: the person's other devices stay signed in. Signing in to the extension signs the site in too (#152): while signed out, the site asks the extension (on focus, and every 10 s while in view), and when its `signedInAt` is newer than the site's own last sign-out and last sign-in, signs in without a page (`prompt=none`; each extension sign-in followed once, by any tab, one tab at a time; never while the sign-in drawer is open; a way back that can't sign in is said nowhere). Signing out in the extension signs the site out too, the next time the site asks the extension (on focus, and every 10 s while in view, `useFollowExtensionSignOut`). After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
+Sign out first tells the extension (`site-signed-out`, #120), so it signs itself out too. The extension's sign-out ends managed login's shared session ([0022](../decisions/0022-shared-sign-in-lasts-as-long-as-the-tokens.md)). The site then forgets its tokens (revoking its refresh token) and goes through managed login's `/logout`, back to the site's home. This browser only: the person's other devices stay signed in. Signing in to the extension signs the site in too (#152): while signed out, the site asks the extension (on focus, and every 10 s while in view), and when its `signedInAt` is newer than the site's own last sign-out and last sign-in, signs in without a page (`prompt=none`; each extension sign-in followed once, by any tab, one tab at a time; a way back that can't sign in is said nowhere). Signing out in the extension signs the site out too, the next time the site asks the extension (on focus, and every 10 s while in view, `useFollowExtensionSignOut`). After a sign-in finishes, the site tells the extension (`site-signed-in`), which signs itself in without a window.
 
 ## The extension follows
 

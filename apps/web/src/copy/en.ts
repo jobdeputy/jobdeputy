@@ -18,7 +18,9 @@ export const en = {
     /** The words in `body` shown in a pill. */
     bodyHighlight: 'dream job',
     getStarted: 'Get started free',
-    signIn: 'Sign in',
+    signIn: 'Log in',
+    /** #408: a log-in or sign-up that didn't finish (sign-in-problem.tsx). */
+    signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
     /**
      * The hero's film (hero-film.tsx): four chapters, each with its button name, what the deputy
      * says, and his status; then the words drawn inside it (decorative: the label says it all).
@@ -576,28 +578,216 @@ export const en = {
     /** Read out as a progress bar passes each quarter: "Uploading résumé, 50%". */
     progressMilestone: '{label}, {percent}',
   },
+  /**
+   * #408: a new account's set-up, right after creating it: the name first, then the questions,
+   * the job titles, the résumé, and the terms, one screen each.
+   */
+  getStarted: {
+    /** #408: a screen's answers didn't save (Continue tries again). */
+    saveFailed: 'That didn’t save. Check your connection, then press Continue again.',
+    step: 'Step {n} of {total}',
+    back: 'Back',
+    skip: 'Skip',
+    next: 'Continue',
+    finish: 'Continue',
+    pickOne: 'Pick one.',
+    pickAny: 'Pick all that fit.',
+    /**
+     * What the deputy says beside each screen. `{name}` is the first name, from the first
+     * screen on.
+     */
+    deputy: {
+      name: 'Hi! I’m your deputy. What should I call you?',
+      status: 'Nice to meet you, {name}! Where are you in your search?',
+      roles: 'Which job titles should I search for, {name}?',
+      level: 'I’ll skip roles that are too junior or too senior.',
+      work: 'Remote, office, or a bit of both? I’ll stick to it.',
+      place: 'Pick a city, or skip it and I’ll look everywhere.',
+      right: 'This decides which roles I can apply to for you, {name}.',
+      resume: 'Add your résumé and I’ll tailor it for every role.',
+      resumeWorking: 'Reading your résumé…',
+      resumeReady: 'Got it, {name}. That’s a strong start.',
+      terms: 'Last step, {name}, then I start looking.',
+    },
+    name: {
+      title: 'First, what should I call you?',
+      line: 'Your name goes on the applications I prepare. You can change it later in Profile.',
+      firstName: 'First name',
+      lastName: 'Last name',
+    },
+    roles: {
+      title: 'Which job titles should I look for?',
+      line: 'Add up to {max}. Type one, or pick from the list.',
+    },
+    resume: {
+      title: 'Add your résumé',
+      line: 'A PDF or Word file. I tailor it for each role; you approve every change.',
+    },
+    status: {
+      title: 'Where are you in your search?',
+      line: 'So your deputy knows how hard to push.',
+      options: {
+        active: 'Actively looking',
+        open: 'Open to offers',
+        exploring: 'Just exploring',
+        student: 'Student or new grad',
+        switching: 'Changing careers',
+      },
+    },
+    level: {
+      title: 'What level are you aiming for?',
+      line: 'Roles above and below this are kept out.',
+      options: {
+        intern: 'Intern',
+        junior: 'Junior',
+        mid: 'Mid-level',
+        senior: 'Senior',
+        lead: 'Lead',
+        principal: 'Principal',
+        manager: 'Manager',
+        director: 'Director',
+      },
+    },
+    work: {
+      title: 'How do you want to work?',
+      line: 'Pick where and how.',
+      setupLabel: 'Where',
+      typeLabel: 'How',
+      setup: { remote: 'Remote', hybrid: 'Hybrid', onsite: 'On-site' },
+      types: {
+        full_time: 'Full-time',
+        part_time: 'Part-time',
+        contract: 'Contract',
+        internship: 'Internship',
+      },
+    },
+    /** The page after the fifth question: what the deputy will look for, and the way to sign up. */
+    account: {
+      done: 'Final step',
+      title: 'Your deputy is',
+      titleAccent: 'ready to start.',
+      line: 'Agree to the terms, and choose whether we email you tips.',
+      termsBefore: 'I agree to the ',
+      terms: 'Terms of Service',
+      termsAnd: 'and',
+      privacy: 'Privacy Policy',
+      termsNeeded: 'Tick the box to agree to the terms before you continue.',
+      news: 'Email me job-search tips and JobDeputy news. Optional, and you can stop any time.',
+      submit: 'Start my search',
+      /** Under the panda, one after another: what a reachable inbox brings. */
+      inbox: [
+        {
+          from: 'A recruiter replied',
+          tag: 'New',
+          text: '“Loved your application. Free for a quick call this week?”',
+        },
+        {
+          from: 'Interview invite',
+          tag: 'Tue, 10:00',
+          text: 'Video call with the hiring team, 45 minutes.',
+        },
+        {
+          from: 'You’re shortlisted',
+          tag: 'Next round',
+          text: '“You’re one of our final 3. Can you meet the team?”',
+        },
+      ],
+    },
+    /** #408: after the place, whether they can work there (the profile's work authorization). */
+    rights: {
+      title: 'Can you work in {country}?',
+      /** The countries as the title says them. */
+      countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
+      line: 'Roles that can’t sponsor a visa are kept out when you need one.',
+      options: {
+        US: {
+          citizen: 'US citizen',
+          resident: 'Green card holder',
+          visa: 'On a work visa (H-1B, OPT…)',
+          sponsor: 'I’ll need sponsorship',
+        },
+        GB: {
+          citizen: 'British or Irish citizen',
+          resident: 'Settled status or ILR',
+          visa: 'On a work visa (Skilled Worker…)',
+          sponsor: 'I’ll need sponsorship',
+        },
+        IN: {
+          citizen: 'Indian citizen',
+          resident: 'OCI card holder',
+          visa: 'On an employment visa',
+          sponsor: 'I’ll need a work visa',
+        },
+      },
+    },
+    place: {
+      title: 'Where in {country}, and for what pay?',
+      /** The account's country as the title says it. */
+      countriesIn: { US: 'the US', GB: 'the UK', IN: 'India' },
+      line: 'Both are optional. Skip if you are not sure yet.',
+      cityLabel: 'City (optional)',
+      cityHint: {
+        US: 'Search, e.g. Seattle',
+        GB: 'Search, e.g. Manchester',
+        IN: 'Search, e.g. Bengaluru',
+      },
+      /** Each country's tech hubs, for the city list; `also` holds other names it is found by. */
+      hubs: {
+        US: [
+          { name: 'New York, NY' },
+          { name: 'San Francisco, CA', also: ['SF', 'Bay Area'] },
+          { name: 'San Jose, CA', also: ['Silicon Valley'] },
+          { name: 'Seattle, WA' },
+          { name: 'Austin, TX' },
+          { name: 'Boston, MA' },
+          { name: 'Los Angeles, CA', also: ['LA'] },
+          { name: 'Chicago, IL' },
+          { name: 'Denver, CO' },
+          { name: 'Atlanta, GA' },
+          { name: 'Washington, DC', also: ['DC'] },
+          { name: 'Dallas, TX' },
+          { name: 'Raleigh, NC', also: ['Research Triangle'] },
+          { name: 'San Diego, CA' },
+          { name: 'Miami, FL' },
+        ],
+        GB: [
+          { name: 'London' },
+          { name: 'Manchester' },
+          { name: 'Edinburgh' },
+          { name: 'Cambridge' },
+          { name: 'Oxford' },
+          { name: 'Bristol' },
+          { name: 'Birmingham' },
+          { name: 'Leeds' },
+          { name: 'Glasgow' },
+          { name: 'Belfast' },
+          { name: 'Reading' },
+          { name: 'Newcastle' },
+        ],
+        IN: [
+          { name: 'Bengaluru', also: ['Bangalore'] },
+          { name: 'Hyderabad' },
+          { name: 'Pune' },
+          { name: 'Chennai', also: ['Madras'] },
+          { name: 'Mumbai', also: ['Bombay'] },
+          { name: 'Delhi NCR', also: ['New Delhi'] },
+          { name: 'Gurugram', also: ['Gurgaon'] },
+          { name: 'Noida' },
+          { name: 'Kolkata', also: ['Calcutta'] },
+          { name: 'Ahmedabad' },
+          { name: 'Kochi', also: ['Cochin'] },
+          { name: 'Thiruvananthapuram', also: ['Trivandrum'] },
+          { name: 'Coimbatore' },
+          { name: 'Jaipur' },
+          { name: 'Chandigarh' },
+          { name: 'Indore' },
+        ],
+      },
+      payLabel: 'Lowest yearly pay you would take',
+      payAny: 'Any',
+    },
+  },
   auth: {
-    close: 'Close',
-    signIn: {
-      kicker: 'Secure sign-in',
-      title: 'Welcome back.',
-      subtitle: 'Your searches, saved roles, and next steps are right where you left them.',
-      submit: 'Continue to sign in',
-      pending: 'Opening sign-in…',
-      /** #111: under the button, what it opens. */
-      note: 'Opens JobDeputy’s secure sign-in page, where you can also reset a forgotten password. It signs in the browser extension too.',
-      switch: 'New here? Create an account',
-    },
-    signUp: {
-      kicker: 'Create account',
-      title: 'Set up your search desk.',
-      subtitle:
-        'Start with secure access. Your profile, résumés, and search preferences come next.',
-      submit: 'Continue to create account',
-      pending: 'Opening sign-up…',
-      note: 'Opens JobDeputy’s secure sign-in page to create your account. It signs in the browser extension too.',
-      switch: 'Have an account? Sign in',
-    },
     /** Above the button, or under Sign out. */
     errors: {
       'sign-in-failed': 'Sign-in didn’t finish. Try again.',
@@ -2357,9 +2547,9 @@ export const en = {
       title: 'Product',
       label: 'Product',
       links: [
+        { id: 'integrations', name: 'Integrations' },
         { id: 'features', name: 'Features' },
         { id: 'how-it-works', name: 'How it works' },
-        { id: 'integrations', name: 'Integrations' },
         { id: 'faq', name: 'FAQ' },
       ],
     },
@@ -2371,7 +2561,7 @@ export const en = {
     },
     help: 'Help',
     privacy: 'Privacy policy',
-    contact: 'Contact',
+    terms: 'Terms',
     /** The bottom bar's left side: the year is filled in when the page is shown. */
     copyright: '© {year} JobDeputy. All rights reserved.',
     /** The bottom bar's right side: the social logos (logos only for now, no links yet). */
@@ -2380,14 +2570,12 @@ export const en = {
       linkedin: 'JobDeputy on LinkedIn',
       instagram: 'JobDeputy on Instagram',
     },
-    /** Read after Contact's name (a mailto: link). */
-    contactHint: '(email)',
     /** Read after Help's and Privacy's names from inside the app. */
     newTabHint: '(opens in a new tab)',
   },
   /** #304: the public pages' frame (privacy, help), the same signed in or not. */
   publicPages: {
-    open: 'Open JobDeputy',
+    open: 'Go to my dashboard',
   },
   /**
    * #304: the public help page (`/help`), what the store listings link to. Claude's steps and
@@ -2488,6 +2676,157 @@ export const en = {
    * Every statement must stay true of the code: docs/data-model.md, docs/security.md, and
    * decisions 0009, 0017, 0020, 0027.
    */
+  /**
+   * #408: the terms of service (`/terms`), in the privacy policy's shape. A first, standard draft:
+   * a legal text the maintainer approves before launch; change it only with that approval. Blocks
+   * may say {email} (the support address) and {privacy} (a link to the policy). The operator is
+   * named only in the privacy policy's "Who are we?" (the maintainer's call, 2026-12-07).
+   */
+  termsPage: {
+    eyebrow: 'Terms',
+    title: 'Terms of service.',
+    intro:
+      'The rules for using JobDeputy: what we do, what you agree to, and what we can’t promise.',
+    tabTitle: 'Terms of service',
+    updated: 'Effective {date}',
+    date: 'December 7, 2026',
+    sectionsLabel: 'Terms of service sections',
+    readMore: 'Read more',
+    /** The {privacy} link in a block. */
+    privacyLabel: 'privacy policy',
+    lead: [
+      'These terms are an agreement between you and JobDeputy (“we”, the JobDeputy team). They cover jobdeputy.com, our MCP server and our browser extension (together, the “Services”). By creating an account or using the Services, you agree to them. If you don’t agree, please don’t use the Services.',
+      'Who runs JobDeputy, and how we handle your personal information, is explained in our {privacy}, which is part of these terms.',
+    ],
+    summaryTitle: 'In short',
+    summary: [
+      'JobDeputy is free. It finds jobs for you and helps you apply, but you decide: nothing is sent to an employer until you click Submit.',
+      'Check everything before you send it. Tailored résumés, cover letters and answers are drafts made with AI, and can be wrong.',
+      'Be honest, use JobDeputy only for your own job search, and follow the rules of the sites you apply on.',
+      'We can’t promise interviews, offers, or that the Services will always be available.',
+      'You can delete your account at any time.',
+    ],
+    sections: [
+      {
+        id: 'who',
+        title: 'Who can use JobDeputy?',
+        summary:
+          'Anyone 18 or older (or the age of majority where you live) who is looking for work for themselves.',
+        details: [
+          'You must be able to make a binding agreement where you live. If you use the Services for an organization, you confirm you may accept these terms for it.',
+          'While JobDeputy is in a private beta, sign-up may be by invitation only.',
+        ],
+      },
+      {
+        id: 'account',
+        title: 'Your account',
+        summary:
+          'Keep your sign-in safe, give true information, and tell us at {email} if you think someone else is using your account.',
+        details: [
+          'You are responsible for what happens under your account, including what an assistant you connect does with the permissions you gave it.',
+          'One account per person. Don’t share your account or create one for someone else.',
+        ],
+      },
+      {
+        id: 'what',
+        title: 'What JobDeputy does, and what you decide',
+        summary:
+          'We search the careers pages you point us to, rate how well each job fits you, and prepare tailored résumés, cover letters and answers. You review them and you click Submit.',
+        details: [
+          'JobDeputy never submits an application on its own. The browser extension can fill in a form, but you check it and send it yourself.',
+          'Drafts made with AI can contain mistakes. You are responsible for what you send to an employer, so read it first.',
+          'Fit scores and ATS match scores are estimates to help you choose. They don’t predict what an employer will decide.',
+        ],
+      },
+      {
+        id: 'content',
+        title: 'Your content',
+        summary:
+          'What you give us (your profile, résumés and answers) stays yours. You let us use it only to run the Services for you.',
+        details: [
+          'You give JobDeputy permission to store, process and transform your content (for example, to tailor a résumé) only to provide the Services to you, as described in our {privacy}.',
+          'You confirm you have the right to use what you upload, and that it is true. Don’t upload other people’s personal information without their permission.',
+        ],
+      },
+      {
+        id: 'keys',
+        title: 'Your own AI key and connected assistants',
+        summary:
+          'If you add your own AI key, its provider’s terms and charges apply to you. We use it only for tasks you start.',
+        details: [
+          'You are responsible for any costs your AI provider charges for your key. You can remove the key at any time.',
+          'An assistant you connect can do only what you allowed it to. You can disconnect it at any time.',
+        ],
+      },
+      {
+        id: 'use',
+        title: 'Fair use',
+        summary:
+          'Use JobDeputy honestly and only for your own job search. Don’t misuse it or the sites it reads.',
+        details: [
+          {
+            items: [
+              'Don’t give false information to employers, or apply in someone else’s name.',
+              'Don’t use the Services to send spam, mass applications you haven’t reviewed, or anything unlawful.',
+              'Don’t try to break, overload, or get around the limits of the Services, or reach data that isn’t yours.',
+              'Follow the terms of the job sites and careers pages you use.',
+            ],
+          },
+          'We may limit or suspend an account that breaks these rules, and will tell you why where we can.',
+        ],
+      },
+      {
+        id: 'others',
+        title: 'Other websites',
+        summary:
+          'Job listings and application forms belong to employers and job sites. We don’t control them and aren’t responsible for them.',
+        details: [
+          'A listing may be out of date, closed, or wrong. Employers make their own decisions about applications.',
+        ],
+      },
+      {
+        id: 'free',
+        title: 'A free service, provided as it is',
+        summary:
+          'JobDeputy is free and open source. We work hard to keep it running well, but provide it “as is”, without guarantees.',
+        details: [
+          'We don’t promise that the Services will always be available, free of errors, or that you will get an interview or a job.',
+          'We may change, pause or stop parts of the Services. If we stop them altogether, we’ll tell you first where we can, so you can download or delete your data.',
+        ],
+      },
+      {
+        id: 'liability',
+        title: 'Limits on our responsibility',
+        summary:
+          'As far as the law allows, we aren’t responsible for indirect losses, such as a missed job opportunity.',
+        details: [
+          'Nothing in these terms limits responsibility that the law doesn’t allow us to limit, or your rights as a consumer where you live.',
+        ],
+      },
+      {
+        id: 'ending',
+        title: 'Ending your account',
+        summary:
+          'You can delete your account at any time by writing to {email}. Your data is then deleted, as our {privacy} explains.',
+        details: ['We may end an account that seriously or repeatedly breaks these terms.'],
+      },
+      {
+        id: 'changes',
+        title: 'Changes to these terms',
+        summary:
+          'If we change these terms, we’ll update the date above and, for important changes, tell you before they apply.',
+        details: [
+          'If you keep using the Services after a change applies, you accept the new terms. If you don’t accept them, you can delete your account.',
+        ],
+      },
+      {
+        id: 'contact',
+        title: 'Questions?',
+        summary: 'Write to us at {email}.',
+        details: [],
+      },
+    ],
+  },
   privacyPage: {
     eyebrow: 'Privacy',
     title: 'Privacy policy.',
@@ -2531,7 +2870,7 @@ export const en = {
         id: 'who',
         title: 'Who are we?',
         summary:
-          'JobDeputy is {operator}, who decide how your data is used. Write to us at {email}.',
+          'JobDeputy (“we”, the JobDeputy team) is {operator}, who decide how your data is used. Write to us at {email}.',
         details: [
           'JobDeputy is a personal, open-source project, built so anyone can use it. It makes no money: there is nothing to buy, no ads, and we don’t ask for funding or donations. If that changes, we will update this policy first.',
           'The project’s maintainers are listed {maintainers}.',
@@ -2547,6 +2886,7 @@ export const en = {
             items: [
               'Your account: your email address, and your password or the Google account you sign in with. From Google we take only your email address and an ID for your Google account.',
               'Your profile: your name, contact details, location, links, experience, skills and languages, and your answers to common application questions (such as work authorization, notice period and expected salary). We never ask for or keep your current salary, government ID numbers, or bank or card details.',
+              'Your set-up choices: where you are in your search, which version of our terms you agreed to and when, and whether you want job-search tips by email.',
               'Voluntary self-identification answers (such as gender, race, veteran and disability status), only if you give them. They are encrypted, used only to fill those same questions on applications, and never sent to an AI model or shown to an assistant.',
               'Your résumés, the tailored résumés and cover letters made from them, and answer drafts.',
               'The careers pages you ask us to search, the jobs found there, how well each fits you, and your applications and their stages.',

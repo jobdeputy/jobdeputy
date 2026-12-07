@@ -134,6 +134,45 @@ describe('profile', () => {
     for (const k of ['userId', 'sk', 'type', 'schemaVersion']) expect(body).not.toHaveProperty(k);
   });
 
+  it('stamps when the terms were agreed to, once per version, and refuses a stamp sent (#408)', async () => {
+    const d = deps();
+    const agree = (version: number, termsVersion: string) =>
+      route(
+        event(
+          'PUT /me/profile',
+          json({ version, firstName: 'Ada', lastName: 'L', termsVersion, marketingEmails: false }),
+        ),
+        d,
+      );
+    expect((await agree(0, '2026-12-07')).statusCode).toBe(200);
+    const first = d.profiles.save.mock.calls[0]?.[1] as { termsAcceptedAt?: string };
+    expect(first).toMatchObject({ termsVersion: '2026-12-07', marketingEmails: false });
+    expect(first.termsAcceptedAt).toMatch(/^\d{4}-\d{2}-\d{2}T/);
+    // Saved again with the same version: the first time stays.
+    d.profiles.get.mockResolvedValueOnce({
+      termsVersion: '2026-12-07',
+      termsAcceptedAt: '2026-12-07T10:00:00.000Z',
+    });
+    await agree(1, '2026-12-07');
+    expect(d.profiles.save.mock.calls[1]?.[1]).toMatchObject({
+      termsAcceptedAt: '2026-12-07T10:00:00.000Z',
+    });
+    // The time is the server's: one sent is refused.
+    const sent = await route(
+      event(
+        'PUT /me/profile',
+        json({
+          version: 2,
+          firstName: 'A',
+          lastName: 'B',
+          termsAcceptedAt: '2020-01-01T00:00:00Z',
+        }),
+      ),
+      d,
+    );
+    expect(sent.statusCode).toBe(400);
+  });
+
   it('returns 409 on a version conflict', async () => {
     const d = deps();
     d.profiles.save.mockRejectedValueOnce(new VersionConflictError(3));

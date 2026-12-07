@@ -13,32 +13,45 @@ import {
 } from '@/components/app-shell.tsx';
 import { JobsArea } from '@/components/jobs/jobs-area.tsx';
 import { tabAt } from '@/components/jobs/tabs.ts';
-import { type AuthControl, AuthDrawer, type AuthMode } from '@/components/landing/auth-drawer.tsx';
+import type { AuthControl } from '@/components/landing/auth-button.tsx';
 import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
 import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
+import { SignInProblem } from '@/components/landing/sign-in-problem.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
-import { PrivacyPage } from '@/components/public/privacy-page.tsx';
+import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
 import { PublicLayout } from '@/components/public/public-layout.tsx';
-import { isPublicPage, PRIVACY_PATH, publicPageAt } from '@/components/public/public-paths.ts';
+import {
+  isPublicPage,
+  PRIVACY_PATH,
+  publicPageAt,
+  TERMS_PATH,
+} from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ResumesPage } from '@/components/resumes/resumes-page.tsx';
 import { AiPage } from '@/components/settings/ai-page.tsx';
 import { ConnectPage } from '@/components/settings/connect-page.tsx';
 import { ConsentPage } from '@/components/settings/consent-page.tsx';
-import { SetUp, type SetUpStep } from '@/components/setup/set-up.tsx';
+import { GetStarted } from '@/components/setup/get-started.tsx';
 import { SignedInLayout } from '@/components/signed-in-layout.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { QueryRegion } from '@/components/ui/query-region.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { useIsAdmin } from '@/lib/api/admin.ts';
 import { hasProfile, useProfile } from '@/lib/api/profile.ts';
-import { AuthError, type AuthErrorKind, lastSignInMode, useAuth } from '@/lib/auth/index.ts';
+import {
+  AuthError,
+  type AuthErrorKind,
+  lastSignInMode,
+  rememberSignInMode,
+  type SignInMode,
+  useAuth,
+} from '@/lib/auth/index.ts';
 import { forgetReturnTo, rememberReturnTo, takeReturnTo } from '@/lib/auth/return-to.ts';
 import { useFinishBoot } from '@/lib/boot-loader.ts';
 import { useExtensionLink } from '@/lib/extension.ts';
@@ -50,6 +63,7 @@ import {
 } from '@/lib/extension-sign-out.ts';
 import { clearReportContext } from '@/lib/report-context.ts';
 import { navigate, usePath } from '@/lib/router.ts';
+import { cn } from '@/lib/utils.ts';
 
 /**
  * The app: the public landing page (the story of what the deputy does, and the way in), or, for a
@@ -182,7 +196,9 @@ export function App() {
   const publicPage = isPublicPage(path);
   useFinishBoot(user !== undefined || publicPage);
 
-  if (publicPage) return <PublicPage path={path} />;
+  if (publicPage) {
+    return <PublicPage path={path} who={user === undefined ? 'unknown' : user ? 'in' : 'out'} />;
+  }
   if (user === undefined) return null;
   if (user) return <SignedInApp email={user} onSignedOut={() => setUser(null)} />;
   return <Landing {...(failed ? { failed } : {})} />;
@@ -198,9 +214,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   // #324: the Admin page's place in the nav (the API refuses anyone else itself).
   const admin = useIsAdmin(email);
   const queryClient = useQueryClient();
-  // The set-up is entered when the person has no profile yet, and then stays until it is done,
-  // even once its first step has saved one. Null: not entered (or done).
-  const [setUpStep, setSetUpStep] = useState<SetUpStep | 'done' | null>(null);
+  // #408: the set-up is entered when the person has no profile yet, and then stays until it is
+  // done, even once its first screen has saved one.
+  const [setUp, setSetUp] = useState<'on' | 'done' | null>(null);
   const signedOut = () => {
     queryClient.clear();
     // #164: what a report would attach was this person's (every way out: the button, the
@@ -220,12 +236,15 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   const path = usePath();
   // #238: an assistant's consent link is answered first, even before the set-up.
   const consent = path === CONSENT_PAGE_PATH;
-  const step =
-    consent || setUpStep === 'done'
-      ? null
-      : (setUpStep ?? (profile.data !== undefined && !hasProfile(profile.data) ? 'welcome' : null));
+  const settingUp =
+    !consent &&
+    setUp !== 'done' &&
+    (setUp === 'on' || (profile.data !== undefined && !hasProfile(profile.data)));
+  useEffect(() => {
+    if (settingUp && setUp === null) setSetUp('on');
+  }, [settingUp, setUp]);
   // The app's pages, once the profile is read and the set-up is done.
-  const pages = !step && profile.data !== undefined;
+  const pages = !settingUp && profile.data !== undefined;
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
@@ -241,6 +260,7 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
       onSignedOut={signedOut}
       // The consent page marks no page in the nav (it has no place there).
       nav={pages ? <AppNav path={consent ? path : page.path} admin={admin} /> : undefined}
+      report={!settingUp}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
@@ -250,21 +270,16 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         skeleton={{ kind: 'block', rows: 4 }}
         label={copy.profile.loading}
         error={<ProfileFailed onRetry={() => profile.refetch()} />}
-        className="mx-auto w-full max-w-[1120px] px-[17px] py-8 sm:px-[clamp(21px,4vw,55px)] md:py-14"
+        className={cn(
+          'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
+          settingUp ? 'pt-2 pb-3 sm:py-5 lg:self-center lg:py-2' : 'py-8 md:py-14',
+        )}
       >
         {(data) =>
           consent ? (
             <ConsentPage email={email} onSignedOut={signedOut} />
-          ) : step ? (
-            <SetUp
-              // A new step is a new form, started from what is saved.
-              key={step}
-              email={email}
-              step={step}
-              profile={data}
-              onNext={() => setSetUpStep(SET_UP_NEXT[step])}
-              onBack={() => setSetUpStep(SET_UP_BACK[step])}
-            />
+          ) : settingUp ? (
+            <GetStarted profile={data} onDone={() => setSetUp('done')} />
           ) : page === HOME_PAGE ? (
             <JobsArea path={tab.path} />
           ) : page.path === '/resumes' ? (
@@ -306,20 +321,6 @@ function usePageAddress(pages: boolean, path: string, label: string) {
   }, [pages, label]);
 }
 
-/** The set-up's order (#33); the last step saved ends it. */
-const SET_UP_NEXT: Record<SetUpStep, SetUpStep | 'done'> = {
-  welcome: 'you',
-  you: 'roles',
-  roles: 'resume',
-  resume: 'done',
-};
-const SET_UP_BACK: Record<SetUpStep, SetUpStep> = {
-  welcome: 'welcome',
-  you: 'welcome',
-  roles: 'you',
-  resume: 'roles',
-};
-
 /**
  * The profile could not be read: say so, and offer to try again (Sign out is in the header, so an
  * account that can no longer be read never traps its person). The section takes focus each time
@@ -355,31 +356,24 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
-  // A sign-in that came back unfinished opens the drawer as it was left, saying so.
-  const [authMode, setAuthMode] = useState<AuthMode>(() => (failed ? lastSignInMode() : 'sign-up'));
-  const [authOpen, setAuthOpen] = useState(failed !== undefined);
-  // Said only the first time the drawer opens.
-  const [failure, setFailure] = useState(failed);
+  // #408: Log in and Get started free go straight to managed login (sign-in and sign-up). One
+  // that can't start, or comes back unfinished, says why in a bar at the top, with Try again.
+  const { problem, auth, bar } = useSignInButtons(failed);
   // #152: signed in to the extension more recently than signed out here: the site follows,
-  // never while the person is using the drawer (where a failed sign-in is said).
-  useFollowExtensionSignIn(authOpen);
+  // never while a failed sign-in is being said.
+  useFollowExtensionSignIn(problem !== undefined);
   // The landing page is at /: after signing out, or opening a signed-in page's address while
   // signed out, the address says so.
-  useEffect(() => navigate('/', { replace: true }), []);
-  // Four buttons open the drawer; focus returns to whichever one did.
-  const opener = useRef<HTMLElement | null>(null);
+  // #408: a section asked for from another page's footer (`/#faq`) is scrolled to once the page
+  // is up; only a landing section's id is followed.
+  useEffect(() => {
+    const id = window.location.hash.slice(1);
+    navigate('/', { replace: true });
+    if (!/^[a-z-]+$/.test(id)) return;
+    const frame = requestAnimationFrame(() => document.getElementById(id)?.scrollIntoView());
+    return () => cancelAnimationFrame(frame);
+  }, []);
   const main = useRef<HTMLElement>(null);
-
-  const auth: AuthControl = {
-    open: authOpen,
-    openAuth(mode, button) {
-      opener.current = button;
-      setAuthMode(mode);
-      setFailure(undefined);
-      setAuthOpen(true);
-    },
-  };
-
   return (
     <>
       {/* The header takes its height; the main area (and the hero in it) fills the rest. Page
@@ -412,30 +406,59 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
           only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
       <SiteFooter newTab sections />
-      <AuthDrawer
-        mode={authMode}
-        open={authOpen}
-        onOpenChange={setAuthOpen}
-        {...(failure ? { failed: failure } : {})}
-        onCloseAutoFocus={(event) => {
-          // Opened by itself (a sign-in that did not finish): focus goes to the page's main part.
-          event.preventDefault();
-          (opener.current ?? main.current)?.focus();
-        }}
-      />
+      {bar}
     </>
   );
 }
 
-/** #304: a public page (privacy, help) in its frame. */
-function PublicPage({ path }: { path: string }) {
-  return publicPageAt(path) === PRIVACY_PATH ? (
-    <PublicLayout title={copy.privacyPage.tabTitle}>
-      <PrivacyPage />
-    </PublicLayout>
-  ) : (
-    <PublicLayout title={copy.helpPage.tabTitle}>
-      <HelpPage />
-    </PublicLayout>
+/**
+ * #408: Log in and Get started free, on the landing and the public pages: straight to managed
+ * login. One that can't start, or comes back unfinished, says why in a bar, with Try again.
+ */
+function useSignInButtons(failed?: AuthErrorKind) {
+  const [problem, setProblem] = useState<AuthErrorKind | undefined>(failed);
+  const signIn = useAuth().signIn;
+  const go = (mode: SignInMode) => {
+    rememberSignInMode(mode);
+    signIn(mode).catch((error: unknown) => {
+      setProblem(error instanceof AuthError ? error.kind : 'unknown');
+    });
+  };
+  const auth: AuthControl = { openAuth: go };
+  const bar = problem ? (
+    <SignInProblem
+      kind={problem}
+      onRetry={() => {
+        setProblem(undefined);
+        go(lastSignInMode());
+      }}
+      onDismiss={() => setProblem(undefined)}
+    />
+  ) : null;
+  return { problem, auth, bar };
+}
+
+/** #304: a public page (privacy, terms, help) in its frame. */
+function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown' }) {
+  const page = publicPageAt(path);
+  // #408: the landing's header, its section links opening the home page there; signed out, Log
+  // in and Get started free; signed in, Go to my dashboard; nothing while that isn't known yet.
+  const { auth, bar } = useSignInButtons();
+  const header = (
+    <SiteHeader away {...(who === 'out' ? { auth } : {})} actions={who !== 'unknown'} />
+  );
+  const [title, body] =
+    page === PRIVACY_PATH
+      ? [copy.privacyPage.tabTitle, <PrivacyPage key="privacy" />]
+      : page === TERMS_PATH
+        ? [copy.termsPage.tabTitle, <TermsPage key="terms" />]
+        : [copy.helpPage.tabTitle, <HelpPage key="help" />];
+  return (
+    <>
+      <PublicLayout title={title} header={header}>
+        {body}
+      </PublicLayout>
+      {bar}
+    </>
   );
 }

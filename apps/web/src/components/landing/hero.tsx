@@ -1,7 +1,7 @@
 import { Fragment, useEffect, useRef, useState } from 'react';
 import { copy } from '@/copy/index.ts';
 import { cn } from '@/lib/utils.ts';
-import { AuthButton, type AuthControl } from './auth-drawer.tsx';
+import { AuthButton, type AuthControl } from './auth-button.tsx';
 import { HeroFilm } from './hero-film.tsx';
 
 /**

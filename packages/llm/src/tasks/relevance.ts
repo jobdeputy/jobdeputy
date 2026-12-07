@@ -223,7 +223,8 @@ export function unbackedNames(
   const words: { word: string; starts: boolean }[] = [];
   let starts = true;
   for (const raw of reason.split(/[\s,;()/"“”]+/)) {
-    const word = raw.replace(/^[^A-Za-z0-9]+|[.!?:'’]+$/g, '');
+    // The trailing run is matched from its start only (the lookbehind): linear on a long run.
+    const word = raw.replace(/^[^A-Za-z0-9]+|(?<![.!?:'’])[.!?:'’]+$/g, '');
     if (word) words.push({ word, starts });
     starts = /[.!?:]['’"”)]*$/.test(raw) || (starts && !word);
   }

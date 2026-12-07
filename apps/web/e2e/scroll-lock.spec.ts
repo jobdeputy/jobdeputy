@@ -1,5 +1,4 @@
 import { expect, type Page, test } from '@playwright/test';
-import { openHome } from './checks.ts';
 
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
@@ -13,18 +12,51 @@ import { openHome } from './checks.ts';
 // which is where a page could shift as its scrollbar goes.
 test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 
-/** Makes the open page tall enough to scroll everywhere, then opens its sign-in drawer. */
-async function openDrawerOnTallPage(page: Page) {
-  await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
-  const width = await bodyWidth(page);
+/**
+ * #408: the landing opens no drawer any more, so the test logs in (the test build's sign-in is
+ * back at once), finishes the set-up and opens Report a problem, a Radix sheet. Makes
+ * the page tall enough to scroll everywhere first, and returns the body's width before the lock.
+ */
+async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>) {
+  await page.goto('/');
   await page
-    .getByRole('button', { name: 'Sign in', exact: true })
+    .getByRole('button', { name: 'Log in', exact: true })
     .filter({ visible: true })
     .first()
     .click();
-  await expect(page.getByRole('dialog', { name: 'Welcome back.' })).toBeVisible();
+  // Report a problem waits for the app: through the set-up first, every optional screen skipped.
+  await page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }).waitFor();
+  await page.getByLabel('First name').fill('Alex');
+  await page.getByLabel('Last name').fill('Morgan');
+  await page.getByRole('button', { name: 'Continue' }).click();
+  await page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }).waitFor();
+  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByRole('button', { name: 'Continue' }).click();
+  for (const next of [/How do you want/, /Where in/, /Can you work/, 'Add your résumé']) {
+    await page.getByRole('button', { name: 'Skip', exact: true }).click();
+    await page.getByRole('heading', { level: 1, name: next }).waitFor();
+  }
+  await page.getByRole('button', { name: 'Skip for now' }).click();
+  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+  // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
+  // reach it in Firefox; the label's middle is a link).
+  await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
+  await page.keyboard.press('Space');
+  await expect(page.getByRole('checkbox', { name: /I agree to the/ })).toBeChecked();
+  await page.getByRole('button', { name: 'Start my search' }).click();
+  await page.getByRole('heading', { level: 1, name: 'The best jobs at each company.' }).waitFor();
+  await page.evaluate(() => document.body.style.setProperty('min-height', '300vh'));
+  const width = await bodyWidth(page);
+  await beforeOpen?.();
+  await page.getByRole('button', { name: 'Report a problem' }).click();
+  await expect(page.getByRole('dialog', { name: 'Report a problem' })).toBeVisible();
   return width;
 }
+
+// #408: each test walks the nine set-up screens before the drawer opens, past the default 30 s on
+// a loaded WebKit runner (iPhone); a hang still fails.
+test.describe.configure({ timeout: 90_000 });
 
 /** The body's width: it grows by the scrollbar's width if the lock does not keep its place. */
 function bodyWidth(page: Page) {
@@ -40,7 +72,7 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
   page,
 }, testInfo) => {
   await page.route(
-    (url) => url.pathname === '/',
+    (url) => url.pathname === '/' || url.pathname === '/auth/callback',
     async (route) => {
       const response = await route.fetch();
       await route.fulfill({
@@ -60,9 +92,10 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
   });
   const refusals = () =>
     page.evaluate(() => Number(document.documentElement.dataset.styleRefusals ?? 0));
-  await openHome(page);
-  const refusedBefore = await refusals();
-  const width = await openDrawerOnTallPage(page);
+  let refusedBefore = 0;
+  const width = await openDrawerOnTallPage(page, async () => {
+    refusedBefore = await refusals();
+  });
   // The CSP refused Radix's <style> as the drawer opened, and the page is locked anyway…
   await expect.poll(refusals).toBeGreaterThan(refusedBefore);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
@@ -84,7 +117,6 @@ test('under the site’s CSP, an open drawer keeps the page behind it still', as
 test('without a CSP, Radix’s own style keeps the page still, and ours stands aside', async ({
   page,
 }) => {
-  await openHome(page);
   const width = await openDrawerOnTallPage(page);
   await expect(page.locator('body')).toHaveCSS('overflow', 'hidden');
   await expect(page.locator('body')).not.toHaveAttribute('data-scroll-gap');

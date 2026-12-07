@@ -287,6 +287,79 @@ describe('Poller', () => {
     expect(blocked).toContain('#7 Hold: &#60;b&#62;incident&#60;/b&#62;');
     expect(blocked).toContain(`href="https://github.com/${REPO}/issues/7"`);
     expect(blocked).toContain('>Unblock (close #7)</a>');
+    // The pipeline's Approval card says Blocked too, with the issue and the way out, for a change
+    // that can still reach its approval: here B, the newest, still in dev.
+    const newest = render(poller.snapshot(), { repo: REPO, selected: B, now: NOW });
+    expect(newest).toMatch(
+      /class="stage l-none blocked"[^>]*aria-label="Approval: Blocked, releases held by #7"/,
+    );
+    expect(newest).toContain('<p class="stage-state">Blocked · releases held by #7</p>');
+    expect(newest).toContain(`class="unblock" href="https://github.com/${REPO}/issues/7"`);
+    // Not for A: an older change with no release never reaches the approval.
+    expect(blocked).not.toContain('class="unblock"');
+    // B's release, held and waiting: Blocked, still saying it waits, with Review and Unblock.
+    const release = (
+      status: string,
+      holdJob: Record<string, unknown>,
+      prodJob: Record<string, unknown>,
+    ) => {
+      const snap = poller.snapshot();
+      const done = status === 'completed';
+      return {
+        ...snap,
+        prodRuns: [
+          {
+            id: 3,
+            run_number: 3,
+            head_sha: B,
+            display_title: `Release prod: x (${B})`,
+            status,
+            conclusion: done ? 'success' : null,
+            html_url: `https://github.com/${REPO}/actions/runs/3`,
+            created_at: '2026-12-05T09:30:00Z',
+            updated_at: '2026-12-05T10:30:00Z',
+            jobs: [
+              { ...buildJob('completed'), name: NAMES.soak },
+              { ...buildJob('completed'), name: NAMES.holdJob, ...holdJob },
+              { ...buildJob('completed'), name: NAMES.prodJob, ...prodJob },
+            ],
+          },
+        ],
+      } as typeof snap;
+    };
+    const held = render(
+      release(
+        'waiting',
+        { status: 'waiting', conclusion: null, steps: [] },
+        { status: 'pending', conclusion: null, steps: [] },
+      ),
+      { repo: REPO, selected: B, prodSetUp: true, now: NOW },
+    );
+    expect(held).toContain(
+      '<p class="stage-state">Blocked · releases held by #7 · held: waiting for a person</p>',
+    );
+    expect(held).toContain('>Review in GitHub: approve or reject</a>');
+    expect(held).toContain('class="unblock"');
+    // Past its approval (shipped): no block shown on it.
+    const shipped = render(
+      release(
+        'completed',
+        { conclusion: 'skipped', steps: [] },
+        {
+          steps: [
+            { name: NAMES.prodDeploy[0], number: 3, status: 'completed', conclusion: 'success' },
+          ],
+        },
+      ),
+      { repo: REPO, selected: B, prodSetUp: true, now: NOW },
+    );
+    expect(shipped).not.toContain('class="unblock"');
+    // Once the issue is closed, the block is gone.
+    state.holds = [];
+    for (let i = 0; i < 12 && poller.snapshot().hold?.length; i += 1) await poller.tick();
+    expect(render(poller.snapshot(), { repo: REPO, selected: B, now: NOW })).not.toContain(
+      'class="unblock"',
+    );
   });
 
   it("doesn't fetch a finished run's jobs again", async () => {
