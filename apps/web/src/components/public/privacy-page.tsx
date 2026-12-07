@@ -1,22 +1,34 @@
 import type { ReactNode } from 'react';
 import { PageIntro } from '@/components/page-intro.tsx';
+import { PRIVACY_PATH } from '@/components/public/public-paths.ts';
 import { QuestionList, TEXT_LINK_CLASS } from '@/components/public/question-list.tsx';
 import { SECTION_TITLE_CLASS } from '@/components/section.tsx';
 import { copy, fill } from '@/copy/index.ts';
 
+/** A legal page's words: the privacy policy's, or the terms of service's (the same shape). */
+type PolicyText = typeof copy.privacyPage | typeof copy.termsPage;
+
 /**
- * A block's text with its links: `{email}` becomes a mailto link to the support address and
- * `{maintainers}` a link to the project's contributors; `{operator}` is plain text.
+ * A block's text with its links: `{email}` becomes a mailto link to the support address,
+ * `{maintainers}` a link to the project's contributors, and `{privacy}` a link to the privacy
+ * policy; `{operator}` is plain text.
  */
 function withLinks(block: string): ReactNode[] {
   const text = copy.privacyPage;
   const filled = fill(block, { operator: text.operator });
-  return filled.split(/(\{email\}|\{maintainers\})/).map((part, index) => {
+  return filled.split(/(\{email\}|\{maintainers\}|\{privacy\})/).map((part, index) => {
     const key = `${index}-${part}`;
     if (part === '{email}') {
       return (
         <a key={key} href={`mailto:${copy.support.email}`} className={TEXT_LINK_CLASS}>
           {copy.support.email}
+        </a>
+      );
+    }
+    if (part === '{privacy}') {
+      return (
+        <a key={key} href={PRIVACY_PATH} className={TEXT_LINK_CLASS}>
+          {copy.termsPage.privacyLabel}
         </a>
       );
     }
@@ -37,7 +49,7 @@ function withLinks(block: string): ReactNode[] {
   });
 }
 
-type Block = (typeof copy.privacyPage.sections)[number]['details'][number];
+type Block = PolicyText['sections'][number]['details'][number];
 
 /** One paragraph, or one bulleted list. */
 function PolicyBlock({ block }: { block: Block }) {
@@ -63,10 +75,19 @@ const blockKey = (block: Block) => (typeof block === 'string' ? block : block.it
  * details folded under "Read more".
  */
 export function PrivacyPage() {
-  const text = copy.privacyPage;
+  return <PolicyPage text={copy.privacyPage} id="privacy" />;
+}
+
+/** #408: the terms of service (`/terms`), laid out as the privacy policy is. */
+export function TermsPage() {
+  return <PolicyPage text={copy.termsPage} id="terms" />;
+}
+
+/** A legal page: its date, what it covers, "In short", then its sections as a QuestionList. */
+function PolicyPage({ text, id }: { text: PolicyText; id: string }) {
   return (
     <>
-      <PageIntro id="privacy-title" eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
+      <PageIntro id={`${id}-title`} eyebrow={text.eyebrow} title={text.title} intro={text.intro} />
       <p className="m-0 text-sm text-muted-foreground italic">
         {fill(text.updated, { date: text.date })}
       </p>
@@ -78,10 +99,10 @@ export function PrivacyPage() {
         ))}
       </div>
       <section
-        aria-labelledby="privacy-summary-title"
+        aria-labelledby={`${id}-summary-title`}
         className="grid max-w-[68ch] gap-3 rounded-2xl border border-line bg-surface-strong p-5 text-[0.9375rem] leading-relaxed sm:p-6"
       >
-        <h2 id="privacy-summary-title" className={SECTION_TITLE_CLASS}>
+        <h2 id={`${id}-summary-title`} className={SECTION_TITLE_CLASS}>
           {text.summaryTitle}
         </h2>
         <ul className="m-0 grid list-disc gap-2 ps-5">
@@ -94,7 +115,7 @@ export function PrivacyPage() {
         label={text.sectionsLabel}
         readMore={text.readMore}
         questions={text.sections.map((section) => ({
-          id: `privacy-${section.id}`,
+          id: `${id}-${section.id}`,
           title: section.title,
           summary: <p className="m-0">{withLinks(section.summary)}</p>,
           details:

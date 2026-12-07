@@ -12,7 +12,9 @@ for (const screen of SCREENS) {
     // Some screens walk a whole flow first (find jobs, tailor, apply): about 20 s alone on
     // WebKit, so the default 30 s timed out on a loaded CI runner (2026-11-28). Generous, as
     // the unit tests' limits are (#126): a passing screen is no slower, a hang still fails.
-    test.setTimeout(60_000);
+    // #408: the app's screens now walk the nine set-up screens first; search-premium passed 60 s
+    // on a loaded Firefox runner, so a flow gets 120 s.
+    test.setTimeout(screen.steps ? 120_000 : 60_000);
     await showScreen(page, screen);
     // #121: a job's sheet scrolls on its own over a page that can't; a full-page shot would show
     // only its first screen. The window grows to the sheet's height, so the proof shows all of it.

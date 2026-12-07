@@ -207,9 +207,22 @@ export async function route(event: Event, deps: ProfileDeps): Promise<HttpRespon
         if (!input.ok) return input.res;
         const { version, ...fields } = input.data;
         const email = await deps.emailOf(caller.username);
+        // #408: when the terms were agreed to is the server's to say: stamped the first time a
+        // version is given, kept while it stays the same, dropped with it.
+        const before = fields.termsVersion ? await deps.profiles.get(userId) : undefined;
+        const termsAcceptedAt = !fields.termsVersion
+          ? undefined
+          : before?.termsVersion === fields.termsVersion && before.termsAcceptedAt
+            ? before.termsAcceptedAt
+            : new Date().toISOString();
         const saved = await deps.profiles.save(
           userId,
-          { ...fields, ...(email ? { email } : {}), homeCell: deps.cell },
+          {
+            ...fields,
+            ...(email ? { email } : {}),
+            ...(termsAcceptedAt ? { termsAcceptedAt } : {}),
+            homeCell: deps.cell,
+          },
           version,
           deps.audit('profile.saved', { type: 'profile', id: 'PROFILE' }, 'Profile saved', {
             version: version + 1,

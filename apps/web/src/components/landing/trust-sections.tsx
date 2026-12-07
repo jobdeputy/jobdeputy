@@ -1,5 +1,5 @@
 import { copy } from '@/copy/index.ts';
-import { AuthButton, type AuthControl } from './auth-drawer.tsx';
+import { AuthButton, type AuthControl } from './auth-button.tsx';
 import { SectionHeading } from './section-heading.tsx';
 
 /** Common questions, each opening its answer in place (native disclosure, keyboard included). */

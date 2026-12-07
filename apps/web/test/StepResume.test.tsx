@@ -102,34 +102,37 @@ function item() {
 
 // Generous: some tests wait on the step's checks (on a 50 ms beat here).
 describe('Set it up, step 3: résumé', { timeout: 30_000 }, () => {
-  it('comes after step 2, uploads a résumé, and ends the set-up', async () => {
+  it('comes in the set-up after the right to work, uploads a résumé, then the terms (#408)', async () => {
     const auth = createFakeAuth({ delay: 0, signedInAs: 'new@example.com' });
     const api = createFakeApi({ delay: 0, checkMs: 0 });
     await renderApp(auth, {}, api);
-    fireEvent.click(await screen.findByRole('button', { name: 'Let’s start' }));
     await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' });
     fireEvent.change(screen.getByLabelText('First name'), { target: { value: 'Alex' } });
     fireEvent.change(screen.getByLabelText('Last name'), { target: { value: 'Morgan' } });
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     await screen.findByLabelText('Job title');
-    fireEvent.click(screen.getByRole('checkbox', { name: 'Backend engineer' }));
+    fireEvent.click(await screen.findByText('Backend engineer'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    const title = await screen.findByRole('heading', { level: 1, name: 'Add your résumé.' });
-    expect(screen.getByRole('banner').textContent).toContain('Step 3 of 3');
+    for (const step of [/level/, /How do you want/, /Where in/, /Can you work/]) {
+      await screen.findByRole('heading', { level: 1, name: step });
+      fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
+    }
+    const title = await screen.findByRole('heading', { level: 1, name: 'Add your résumé' });
+    expect(screen.getByText('Step 8 of 9')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(title));
-    expect(screen.getByText('I check every file first.')).toBeTruthy();
     await screen.findByRole('button', { name: 'Choose a file' });
     pick(pdf());
     await waitFor(() => expect(item().getByText('Ready')).toBeTruthy());
     // Pleased with it, beside the step.
-    expect(await screen.findByText('I’ll tailor from this one.')).toBeTruthy();
+    expect(
+      (await screen.findAllByText('Got it, Alex. That’s a strong start.')).length,
+    ).toBeGreaterThan(0);
     expect(item().getByText('PDF · 180 kB')).toBeTruthy();
     await waitFor(() => expect(statusText()).toContain('Alex_Morgan_Resume.pdf is ready.'));
     fireEvent.click(await screen.findByRole('button', { name: 'Continue' }));
-    // The set-up done, the app opens on Job matches (#49).
-    expect(
-      await screen.findByRole('heading', { level: 1, name: 'The best jobs at each company.' }),
-    ).toBeTruthy();
+    expect(await screen.findByRole('heading', { level: 1, name: /ready to start/ })).toBeTruthy();
     expect((await documents(api)).map((each) => each.status)).toEqual(['ready']);
   });
 
