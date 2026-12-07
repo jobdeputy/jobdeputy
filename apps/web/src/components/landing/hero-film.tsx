@@ -50,7 +50,7 @@ export function HeroFilm({
 
   return (
     <figure className={cn('relative m-0 flex flex-col items-center', className)}>
-      <div className="aspect-video w-[min(100%,920px,calc((100dvh-var(--header-offset,var(--header-height))-var(--hero-text,10rem)-9.75rem)*16/9))] min-w-[min(100%,320px)]">
+      <div className="aspect-video w-[min(100%,1240px,calc((100dvh-var(--header-offset,var(--header-height))-var(--hero-text,10rem)-9.75rem)*16/9))] min-w-[min(100%,320px)]">
         <svg
           viewBox="0 0 640 360"
           role="img"
