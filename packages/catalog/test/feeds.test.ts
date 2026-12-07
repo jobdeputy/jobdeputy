@@ -1,13 +1,13 @@
 import { readFileSync } from 'node:fs';
 import { atsJobKey, jobIdOf } from '@jobdeputy/shared/job-id';
 import { describe, expect, it } from 'vitest';
-import type { Board } from '../src/jobs/boards.js';
-import { FeedFormatError, parseFeed, workdayPostedAt } from '../src/jobs/feeds.js';
-import { hashId } from '../src/jobs/job.js';
+import type { Board } from '../src/boards.js';
+import { FeedFormatError, parseFeed, workdayPostedAt } from '../src/feeds.js';
+import { hashId } from '../src/job.js';
 
 const NOW = new Date('2026-09-29T12:00:00Z');
 const fixture = (name: string) =>
-  readFileSync(new URL(`./fixtures/jobs/${name}`, import.meta.url), 'utf8');
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
 
 const greenhouse: Board = { ats: 'greenhouse', slug: 'acme' };
 const lever: Board = { ats: 'lever', slug: 'acme', eu: false };

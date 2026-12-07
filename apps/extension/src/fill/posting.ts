@@ -2,7 +2,7 @@ import { atsJobKey, jobIdOf } from '@jobdeputy/shared/job-id';
 
 /**
  * #54 PR C: the Greenhouse posting a page is the application form of, from its address alone, as
- * the crawl names it (apps/worker/src/jobs/boards.ts): `/acme/jobs/123`, or the form a company
+ * the crawl names it (packages/catalog/src/boards.ts): `/acme/jobs/123`, or the form a company
  * site embeds, `/embed/job_app?for=acme&token=123`. Only `job-boards.greenhouse.io`: the older
  * `boards.greenhouse.io` addresses redirect there (decision 0020).
  */

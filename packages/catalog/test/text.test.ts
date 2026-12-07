@@ -11,8 +11,8 @@ import {
   safeUrl,
   salaryFrom,
   workplaceFrom,
-} from '../src/jobs/job.js';
-import { decodeEntities, htmlToText, oneLine, truncate } from '../src/jobs/text.js';
+} from '../src/job.js';
+import { decodeEntities, htmlToText, oneLine, truncate } from '../src/text.js';
 
 const NOW = new Date('2026-09-29T12:00:00Z');
 const context = {

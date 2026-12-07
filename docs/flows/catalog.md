@@ -69,7 +69,7 @@ Platforms differ, so each one gets an **adapter**: one file that knows how to re
 | Sitemap, then job pages | Read the site's list of job pages, then each new page's schema.org `JobPosting` data. One shared reader; a platform adds only its address pattern | Later: iCIMS, JazzHR, Phenom, SAP SuccessFactors, an employer's own site |
 | Official API with a key | Ask for one stable slice (one agency), and follow the API's paging and limits | Later: USAJOBS, NHS Jobs |
 
-The interface every adapter implements:
+The interface every adapter implements (`packages/catalog/src/adapter.ts`, built in [#368](https://github.com/jobdeputy/jobdeputy/issues/368)):
 
 ```ts
 interface SourceAdapter {
@@ -77,21 +77,29 @@ interface SourceAdapter {
   family: 'feed' | 'sitemap' | 'api';  // a paged feed is still 'feed': listJobs returns a cursor
   hosts: RegExp[];                     // the only hosts it may call
   policy: { minGapMs: number; termsUrl: string; reviewedOn: string };
+  supports: { descriptionInList: boolean; etag: boolean; postedAt: 'exact' | 'date' | 'none' };
   boardFromUrl(url: URL): BoardRef | undefined;
   boardKey(ref: BoardRef): string;     // the catalog's key. The per-person crawl keeps `boardKey()` in boards.ts for
                                        // its `companyKey`; the two differ only on Workday's shared host (0034)
   host(ref: BoardRef): string;         // the lane: the host this board's requests go to
-  // `validator` is the ETag or list hash saved from the last complete read.
-  listJobs(ref: BoardRef, from?: { cursor?: string; validator?: string }): Promise<
+  // `validator` is the list hash (or, later, the ETag) saved from the last complete read.
+  listJobs(ref: BoardRef, from: { cursor?: string; validator?: string }, ctx: AdapterContext): Promise<
     | { unchanged: true }
-    | { jobs: RawJob[]; next?: string; complete: boolean; validator?: string }
+    | { jobs: ExtractedJob[]; skipped: number; next?: string; complete: boolean; validator?: string; total?: number }
   >;
   // When the list has no description. It takes the job as listed, not only its ID:
   // Workday reads a posting by its path, and a sitemap platform by its page address.
-  readJob?(ref: BoardRef, job: { jobUrl: string; externalId?: string }): Promise<RawJob>;
-  supports: { descriptionInList: boolean; etag: boolean; postedAt: 'exact' | 'date' | 'none' };
+  readJob?(ref: BoardRef, job: { jobUrl: string; externalId?: string }, ctx: AdapterContext): Promise<ExtractedJob | undefined>;
 }
+
+// The caller's safe fetcher, and the key job IDs are built from (the adapter's boardKey() by default).
+interface AdapterContext { fetch: AdapterFetch; now: Date; companyKey?: string }
 ```
+
+- **An adapter never fetches by itself.** It uses the context's `fetch`, which is the worker's safe fetcher, and refuses any host it does not declare before a request is made.
+- **Jobs come back finished:** checked, bounded and keyed (`ExtractedJob`), built with `ctx.companyKey`. The per-person crawl passes today's `boardKey()`, so no person's `jobId` changes.
+- **The validator is a hash of the jobs read** (each job's ID and content), only for a feed read in one call (Greenhouse, Ashby, Workable). The fetcher sends no conditional requests yet, so `etag` is `false` everywhere; [#375](https://github.com/jobdeputy/jobdeputy/issues/375) checks the real answers from AWS. A paged feed (Lever, Workday) gives no validator.
+- **A ref that names one posting** (`job`) makes `listJobs` read only that posting, as a link to one posting does today.
 
 - **Per platform:** the hosts, the gap between requests, whether it answers "unchanged", whether descriptions come with the list, how it knows a read was complete, and its terms page with the date we reviewed it.
 - **The same for every platform:** the schedule, the queue, the comparison with what we hold, closing jobs, classifying, storing and publishing.
@@ -296,4 +304,5 @@ Our crawler reads only sources that allow it. A person may still bring any job t
 
 ## What is built
 
-Nothing yet. [#367](https://github.com/jobdeputy/jobdeputy/issues/367) added this page and decision 0034.
+- [#367](https://github.com/jobdeputy/jobdeputy/issues/367): this page and decision 0034.
+- [#368](https://github.com/jobdeputy/jobdeputy/issues/368): the `@jobdeputy/catalog` package (`packages/catalog`) with the interface above, the five feed adapters, the registry, and one contract test suite they all pass on recorded answers. The per-person crawl reads boards and postings through the adapters; what it reads and saves is unchanged. Nothing writes to the catalog yet.

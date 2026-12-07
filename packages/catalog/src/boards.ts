@@ -45,8 +45,8 @@ const WORKABLE_SHORTCODE = /^[A-Za-z0-9]{4,20}$/;
 const WORKABLE_RESERVED = new Set(['j', 'api', 'static', 'assets']);
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
-const WORKDAY_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
-const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
+export const WORKDAY_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
+export const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
 const WORKDAY_JOB_SEGMENT = /^[A-Za-z0-9][A-Za-z0-9._~,()'-]{0,199}$/;
 
 const match = (pattern: RegExp, value: string | undefined | null) =>

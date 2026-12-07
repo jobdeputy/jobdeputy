@@ -1,0 +1,420 @@
+import { readFileSync } from 'node:fs';
+import { describe, expect, it, vi } from 'vitest';
+import {
+  ADAPTERS,
+  type AdapterContext,
+  type AdapterFetch,
+  adapterById,
+  adapterFor,
+  adapterForUrl,
+  ashby,
+  type BoardRef,
+  boardKey,
+  FeedFormatError,
+  ForeignHostError,
+  greenhouse,
+  hostChecked,
+  type ListedJob,
+  lever,
+  type SourceAdapter,
+  workable,
+  workday,
+} from '../src/index.js';
+
+/**
+ * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
+ * a list, paging, one posting, a changed format, and an empty board. A new adapter adds one
+ * case here.
+ */
+
+const NOW = new Date('2026-12-06T12:00:00Z');
+const fixture = (name: string) =>
+  readFileSync(new URL(`./fixtures/${name}`, import.meta.url), 'utf8');
+
+/** A fetch that answers only the given URLs, and records every request. */
+function serve(answers: Record<string, string>) {
+  const fetch = vi.fn<AdapterFetch>(async (url) => {
+    const text = answers[url];
+    if (text === undefined) throw new Error(`Unexpected request: ${url}`);
+    return { url, text };
+  });
+  return fetch;
+}
+
+const ctx = (fetch: AdapterFetch, over: Partial<AdapterContext> = {}): AdapterContext => ({
+  fetch,
+  now: NOW,
+  ...over,
+});
+
+const leverOne = JSON.parse(fixture('lever-page.json'))[0];
+/** A full Lever page (50 jobs), so a next page follows. */
+const leverFull = JSON.stringify(
+  Array.from({ length: 50 }, (_, i) => ({
+    ...leverOne,
+    id: `6ed76ce8-4156-4b60-b120-${String(i).padStart(12, '0')}`,
+  })),
+);
+const workdayOne = JSON.parse(fixture('workday-list.json')).jobPostings[0];
+/** A full Workday page (20 of 45 jobs), so a next page follows. */
+const workdayFull = JSON.stringify({
+  total: 45,
+  jobPostings: Array.from({ length: 20 }, (_, i) => ({
+    ...workdayOne,
+    externalPath: `/job/US-CA-Santa-Clara/Engineer_JR30000${String(i).padStart(2, '0')}`,
+  })),
+});
+
+interface Case {
+  adapter: SourceAdapter;
+  /** A whole board. */
+  ref: BoardRef;
+  /** The board's list: its first request and the recorded answer. */
+  list: { url: string; body: string };
+  /** A full page and where the next one starts; none for a feed read in one call. */
+  page?: { body: string; next: string; nextUrl: string };
+  /** A link to one posting: the request it makes and the answer. */
+  single: { ref: BoardRef; url: string; body: string };
+  /** `readJob`: a listed job, the request it makes and the answer. None: the list has descriptions. */
+  posting?: { job: ListedJob; url: string; body: string; unaddressable: ListedJob[] };
+  empty: string;
+  /** What a feed that changed its format answers. */
+  changed: string;
+  key: string;
+  host: string;
+  /** A link on the board's public site. */
+  link: string;
+}
+
+const LEVER = '6ed76ce8-4156-4b60-b120-403538bd0001';
+const ASHBY_JOB = '34413f8d-26bf-4bbc-8ade-eb309a0e0001';
+const WORKDAY_PATH = 'IN-Bengaluru/Firmware-Engineer_JR2000002';
+const WORKDAY_API = 'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External';
+
+const CASES: Case[] = [
+  {
+    adapter: greenhouse,
+    ref: { ats: 'greenhouse', slug: 'acme' },
+    list: {
+      url: 'https://boards-api.greenhouse.io/v1/boards/acme/jobs',
+      body: fixture('greenhouse-list.json'),
+    },
+    single: {
+      ref: { ats: 'greenhouse', slug: 'acme', job: '4001001' },
+      url: 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/4001001',
+      body: fixture('greenhouse-job.json'),
+    },
+    posting: {
+      job: { jobUrl: 'https://job-boards.greenhouse.io/acme/jobs/4001001', externalId: '4001001' },
+      url: 'https://boards-api.greenhouse.io/v1/boards/acme/jobs/4001001',
+      body: fixture('greenhouse-job.json'),
+      unaddressable: [{ jobUrl: 'https://job-boards.greenhouse.io/acme/jobs/4001001' }],
+    },
+    empty: '{"jobs":[],"meta":{"total":0}}',
+    changed: '{"results":[]}',
+    key: 'greenhouse:acme',
+    host: 'boards-api.greenhouse.io',
+    link: 'https://job-boards.greenhouse.io/acme',
+  },
+  {
+    adapter: lever,
+    ref: { ats: 'lever', slug: 'acme', eu: false },
+    list: {
+      url: 'https://api.lever.co/v0/postings/acme?mode=json&limit=50&skip=0',
+      body: fixture('lever-page.json'),
+    },
+    page: {
+      body: leverFull,
+      next: '50',
+      nextUrl: 'https://api.lever.co/v0/postings/acme?mode=json&limit=50&skip=50',
+    },
+    single: {
+      ref: { ats: 'lever', slug: 'acme', eu: false, job: LEVER },
+      url: `https://api.lever.co/v0/postings/acme/${LEVER}?mode=json`,
+      body: JSON.stringify(leverOne),
+    },
+    posting: {
+      job: { jobUrl: `https://jobs.lever.co/acme/${LEVER}`, externalId: LEVER },
+      url: `https://api.lever.co/v0/postings/acme/${LEVER}?mode=json`,
+      body: JSON.stringify(leverOne),
+      unaddressable: [{ jobUrl: `https://jobs.lever.co/acme/${LEVER}` }],
+    },
+    empty: '[]',
+    changed: '{"postings":[]}',
+    key: 'lever:acme',
+    host: 'api.lever.co',
+    link: 'https://jobs.lever.co/acme',
+  },
+  {
+    adapter: ashby,
+    ref: { ats: 'ashby', slug: 'acme' },
+    list: {
+      url: 'https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true',
+      body: fixture('ashby-board.json'),
+    },
+    single: {
+      ref: { ats: 'ashby', slug: 'acme', job: ASHBY_JOB },
+      url: 'https://api.ashbyhq.com/posting-api/job-board/acme?includeCompensation=true',
+      body: fixture('ashby-board.json'),
+    },
+    empty: '{"apiVersion":"1","jobs":[]}',
+    changed: '{"apiVersion":"2","postings":[]}',
+    key: 'ashby:acme',
+    host: 'api.ashbyhq.com',
+    link: 'https://jobs.ashbyhq.com/acme',
+  },
+  {
+    adapter: workable,
+    ref: { ats: 'workable', slug: 'acme' },
+    list: {
+      url: 'https://apply.workable.com/api/v1/widget/accounts/acme',
+      body: fixture('workable-board.json'),
+    },
+    single: {
+      ref: { ats: 'workable', slug: 'acme', job: 'A1B2C3D4E5' },
+      url: 'https://apply.workable.com/api/v2/accounts/acme/jobs/A1B2C3D4E5',
+      body: fixture('workable-job.json'),
+    },
+    posting: {
+      job: { jobUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/', externalId: 'A1B2C3D4E5' },
+      url: 'https://apply.workable.com/api/v2/accounts/acme/jobs/A1B2C3D4E5',
+      body: fixture('workable-job.json'),
+      unaddressable: [{ jobUrl: 'https://apply.workable.com/acme/j/A1B2C3D4E5/' }],
+    },
+    empty: '{"name":"Acme","jobs":[]}',
+    changed: '{"results":[]}',
+    key: 'workable:acme',
+    host: 'apply.workable.com',
+    link: 'https://apply.workable.com/acme/',
+  },
+  {
+    adapter: workday,
+    ref: { ats: 'workday', host: 'acme.wd5.myworkdayjobs.com', tenant: 'acme', site: 'External' },
+    list: { url: `${WORKDAY_API}/jobs`, body: fixture('workday-list.json') },
+    page: { body: workdayFull, next: '20', nextUrl: `${WORKDAY_API}/jobs` },
+    single: {
+      ref: {
+        ats: 'workday',
+        host: 'acme.wd5.myworkdayjobs.com',
+        tenant: 'acme',
+        site: 'External',
+        job: WORKDAY_PATH,
+      },
+      url: `${WORKDAY_API}/job/IN-Bengaluru/Firmware-Engineer_JR2000002`,
+      body: fixture('workday-job.json'),
+    },
+    posting: {
+      job: { jobUrl: `https://acme.wd5.myworkdayjobs.com/External/job/${WORKDAY_PATH}` },
+      url: `${WORKDAY_API}/job/IN-Bengaluru/Firmware-Engineer_JR2000002`,
+      body: fixture('workday-job.json'),
+      unaddressable: [
+        // Another employer's host, and a link that is not one.
+        { jobUrl: `https://other.wd5.myworkdayjobs.com/External/job/${WORKDAY_PATH}` },
+        { jobUrl: 'not a url' },
+      ],
+    },
+    empty: '{"total":0,"jobPostings":[]}',
+    changed: '{"jobs":[]}',
+    key: 'workday:acme.wd5.myworkdayjobs.com/external',
+    host: 'acme.wd5.myworkdayjobs.com',
+    link: 'https://acme.wd5.myworkdayjobs.com/en-US/External',
+  },
+];
+
+describe('the registry', () => {
+  it('has every adapter once, and each case here', () => {
+    const ids = ADAPTERS.map((a) => a.id);
+    expect(new Set(ids).size).toBe(ids.length);
+    expect(CASES.map((c) => c.adapter.id).sort()).toEqual([...ids].sort());
+    for (const adapter of ADAPTERS) expect(adapterById(adapter.id)).toBe(adapter);
+    expect(adapterById('smartrecruiters')).toBeUndefined();
+  });
+});
+
+describe.each(CASES)('$adapter.id adapter', (c) => {
+  const { adapter } = c;
+
+  it('declares its family, a gap, and where its terms are', () => {
+    expect(adapter.family).toBe('feed');
+    expect(adapter.policy.minGapMs).toBeGreaterThanOrEqual(1_000);
+    expect(adapter.policy.termsUrl).toMatch(/^https:\/\//);
+    expect(adapter.policy.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // A list without descriptions needs a way to read one posting.
+    if (!adapter.supports.descriptionInList) expect(adapter.readJob).toBeDefined();
+  });
+
+  it('knows its own links, the board key and the lane', () => {
+    expect(adapter.boardFromUrl(new URL(c.link))).toMatchObject(c.ref);
+    expect(adapterForUrl(new URL(c.link))).toEqual({
+      adapter,
+      ref: expect.objectContaining(c.ref),
+    });
+    expect(adapterFor(c.ref)).toBe(adapter);
+    expect(adapter.boardKey(c.ref)).toBe(c.key);
+    expect(adapter.host(c.ref)).toBe(c.host);
+    expect(adapter.hosts.some((h) => h.test(adapter.host(c.ref)))).toBe(true);
+    for (const other of CASES.filter((o) => o.adapter !== adapter)) {
+      expect(adapter.boardFromUrl(new URL(other.link))).toBeUndefined();
+      expect(() => adapter.boardKey(other.ref)).toThrow(TypeError);
+    }
+  });
+
+  it('reads a list: its jobs, keyed by the board, and the end of the list', async () => {
+    const fetch = serve({ [c.list.url]: c.list.body });
+    const result = await adapter.listJobs(c.ref, {}, ctx(fetch));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expect(fetch).toHaveBeenCalledTimes(1);
+    expect(fetch.mock.calls[0]?.[0]).toBe(c.list.url);
+    expect(result.jobs.length).toBeGreaterThan(0);
+    expect(result.complete).toBe(true);
+    expect(result.next).toBeUndefined();
+    for (const job of result.jobs) {
+      expect(job.method).toBe('ats_feed');
+      expect(job.title).not.toBe('');
+      // A listing without a posting ID is keyed by its link instead (0008).
+      if (job.externalId !== undefined)
+        expect(job.dedupeKey.startsWith(`ats:${c.key}:`)).toBe(true);
+    }
+  });
+
+  it("builds job IDs from the caller's key when it gives one (the per-person crawl)", async () => {
+    const fetch = serve({ [c.list.url]: c.list.body });
+    const result = await adapter.listJobs(c.ref, {}, ctx(fetch, { companyKey: 'legacy:key' }));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    const keyed = result.jobs.filter((job) => job.externalId !== undefined);
+    expect(keyed.length).toBeGreaterThan(0);
+    for (const job of keyed) expect(job.dedupeKey.startsWith('ats:legacy:key:')).toBe(true);
+  });
+
+  // A feed read in one call (Greenhouse, Ashby, Workable) has no pages: the list test above
+  // shows it never gives a cursor.
+  it.skipIf(c.page === undefined)(
+    'pages: a full page gives the next cursor, and the cursor is where the next read starts',
+    async () => {
+      if (c.page === undefined) return;
+      const first = await adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.page.body })));
+      if ('unchanged' in first) throw new Error('A paged feed is never unchanged');
+      expect(first.next).toBe(c.page.next);
+      expect(first.complete).toBe(false);
+      expect(first.validator).toBeUndefined();
+      const fetch = serve({ [c.page.nextUrl]: c.empty });
+      const next = await adapter.listJobs(c.ref, { cursor: c.page.next }, ctx(fetch));
+      if ('unchanged' in next) throw new Error('A paged feed is never unchanged');
+      expect(fetch.mock.calls[0]?.[0]).toBe(c.page.nextUrl);
+      expect(next.complete).toBe(true);
+      await expect(adapter.listJobs(c.ref, { cursor: 'x' }, ctx(fetch))).rejects.toThrow(
+        RangeError,
+      );
+    },
+  );
+
+  it('reads one posting when a link names one', async () => {
+    const fetch = serve({ [c.single.url]: c.single.body });
+    const result = await adapter.listJobs(c.single.ref, {}, ctx(fetch));
+    if ('unchanged' in result) throw new Error('One posting is never unchanged');
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([c.single.url]);
+    expect(result.jobs).toHaveLength(1);
+    expect(result.validator).toBeUndefined();
+  });
+
+  it('reads one listed job with its description, or says it cannot', async () => {
+    if (c.posting === undefined) {
+      expect(adapter.readJob).toBeUndefined();
+      expect(adapter.supports.descriptionInList).toBe(true);
+      return;
+    }
+    const readJob = adapter.readJob;
+    if (readJob === undefined) throw new Error('readJob is missing');
+    const fetch = serve({ [c.posting.url]: c.posting.body });
+    const job = await readJob(c.ref, c.posting.job, ctx(fetch));
+    expect(fetch.mock.calls.map(([url]) => url)).toEqual([c.posting.url]);
+    expect(job?.description).toBeTruthy();
+    for (const listed of c.posting.unaddressable) {
+      const none = serve({});
+      expect(await readJob(c.ref, listed, ctx(none))).toBeUndefined();
+      expect(none).not.toHaveBeenCalled();
+    }
+  });
+
+  it('fails as a whole on a feed that changed its format', async () => {
+    const fetch = serve({ [c.list.url]: c.changed });
+    await expect(adapter.listJobs(c.ref, {}, ctx(fetch))).rejects.toThrow(FeedFormatError);
+    const broken = serve({ [c.list.url]: 'not json' });
+    await expect(adapter.listJobs(c.ref, {}, ctx(broken))).rejects.toThrow(FeedFormatError);
+  });
+
+  it('reads an empty board as complete, with no jobs', async () => {
+    const result = await adapter.listJobs(c.ref, {}, ctx(serve({ [c.list.url]: c.empty })));
+    if ('unchanged' in result) throw new Error('A first read is never unchanged');
+    expect(result.jobs).toEqual([]);
+    expect(result.complete).toBe(true);
+  });
+
+  it('answers "unchanged" for the same complete list, only where one call reads it all', async () => {
+    const fetch = serve({ [c.list.url]: c.list.body });
+    const first = await adapter.listJobs(c.ref, {}, ctx(fetch));
+    if ('unchanged' in first) throw new Error('A first read is never unchanged');
+    if (c.page !== undefined) {
+      expect(first.validator).toBeUndefined();
+      return;
+    }
+    const validator = first.validator;
+    if (validator === undefined) throw new Error('A complete list has a validator');
+    expect(validator).toMatch(/^list:[0-9a-f]{32}$/);
+    const again = await adapter.listJobs(c.ref, { validator }, ctx(fetch));
+    expect(again).toEqual({ unchanged: true });
+    // Another list (an empty one here) is not unchanged, and gives its own validator.
+    const other = await adapter.listJobs(
+      c.ref,
+      { validator },
+      ctx(serve({ [c.list.url]: c.empty })),
+    );
+    if ('unchanged' in other) throw new Error('A changed list is not unchanged');
+    expect(other.validator).not.toBe(validator);
+  });
+});
+
+describe('host checks', () => {
+  it('refuses a host the adapter does not declare, before any request', async () => {
+    const fetch = serve({});
+    const ref: BoardRef = { ats: 'workday', host: 'internal.example', tenant: 'acme', site: 'X' };
+    await expect(workday.listJobs(ref, {}, ctx(fetch))).rejects.toThrow(ForeignHostError);
+    const checked = hostChecked(greenhouse, fetch);
+    await expect(checked('https://example.com/feed')).rejects.toThrow(ForeignHostError);
+    expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('lets each declared host through', async () => {
+    const fetch = serve({ 'https://api.eu.lever.co/v0/postings/acme?mode=json': '[]' });
+    await expect(
+      hostChecked(lever, fetch)('https://api.eu.lever.co/v0/postings/acme?mode=json'),
+    ).resolves.toMatchObject({ text: '[]' });
+  });
+});
+
+describe("Workday's catalog key (0034)", () => {
+  const shared: BoardRef = {
+    ats: 'workday',
+    host: 'wd3.myworkdaysite.com',
+    tenant: 'Acme',
+    site: 'External',
+  };
+
+  it('adds the tenant on the shared host, where it is what names the employer', () => {
+    expect(workday.boardKey(shared)).toBe('workday:wd3.myworkdaysite.com/acme/external');
+    expect(workday.boardKey({ ...shared, tenant: 'globex' })).not.toBe(workday.boardKey(shared));
+    expect(workday.host(shared)).toBe('wd3.myworkdaysite.com');
+  });
+
+  it("keeps today's key where the host names the employer, and never changes boardKey()", () => {
+    const own: BoardRef = {
+      ats: 'workday',
+      host: 'acme.wd5.myworkdayjobs.com',
+      tenant: 'acme',
+      site: 'External',
+    };
+    expect(workday.boardKey(own)).toBe(boardKey(own));
+    // The per-person key on the shared host is today's, without the tenant (#400).
+    expect(boardKey(shared)).toBe('workday:wd3.myworkdaysite.com/external');
+  });
+});

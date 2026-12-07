@@ -1,6 +1,7 @@
 import { BatchProcessor, EventType, processPartialResponse } from '@aws-lambda-powertools/batch';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
+import type { Board } from '@jobdeputy/catalog';
 import {
   AccountRepository,
   type AuditInput,
@@ -31,7 +32,6 @@ import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 import { ulid } from 'ulid';
 import { withDeadline } from './deadline.js';
 import { createFetcher, FetchError, type FetchedPage } from './fetch/fetcher.js';
-import type { Board } from './jobs/boards.js';
 import { type FetchFn, readJobs } from './jobs/crawl-jobs.js';
 import { type DescriptionReading, readDescriptions } from './jobs/descriptions.js';
 import { advanceList, type ListRunDeps, type ListRunSummary, runList } from './lists/list-run.js';

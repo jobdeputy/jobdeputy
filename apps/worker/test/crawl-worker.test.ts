@@ -598,7 +598,11 @@ describe('crawl worker: relevance and the company limit (T08c)', () => {
 
 describe('crawl worker: descriptions (T08d3)', () => {
   const fixture = (name: string) =>
-    readFileSync(new URL(`./fixtures/jobs/${name}`, import.meta.url), 'utf8');
+    // The board feeds' recorded answers live with their readers, in @jobdeputy/catalog.
+    readFileSync(
+      new URL(`../../../packages/catalog/test/fixtures/${name}`, import.meta.url),
+      'utf8',
+    );
   const json = (url: string, body: string) =>
     page({ url, contentType: 'application/json', body: new TextEncoder().encode(body) });
   const LIST = 'https://boards-api.greenhouse.io/v1/boards/acme/jobs';

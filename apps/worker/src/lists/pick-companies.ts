@@ -1,5 +1,5 @@
+import { type Board, boardFromUrl, boardKey } from '@jobdeputy/catalog';
 import { parseCrawlUrl } from '@jobdeputy/shared';
-import { type Board, boardFromUrl, boardKey } from '../jobs/boards.js';
 import { countryInText, type FilterProfile, filterJob } from '../relevance/code-filter.js';
 import type { ListRow } from './parse.js';
 

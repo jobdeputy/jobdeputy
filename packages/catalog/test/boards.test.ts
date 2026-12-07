@@ -6,7 +6,7 @@ import {
   boardKey,
   FEED_PAGE_SIZE,
   feedRequest,
-} from '../src/jobs/boards.js';
+} from '../src/boards.js';
 
 const board = (url: string) => boardFromUrl(new URL(url));
 

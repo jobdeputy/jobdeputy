@@ -1,6 +1,6 @@
 /**
  * A job's ID (decision 0006): the first 32 hex digits of the SHA-256 of its dedupe key. The crawl
- * worker makes it (apps/worker/src/jobs/job.ts); #54's extension works it out from the posting's
+ * worker makes it (packages/catalog/src/job.ts); #54's extension works it out from the posting's
  * address, to find the job's cover letter without asking the web app.
  */
 

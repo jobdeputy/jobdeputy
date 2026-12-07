@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
+import { hashId } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
-import { hashId } from '../src/jobs/job.js';
 import {
   findJobPostings,
   jobsFromSchemaOrg,

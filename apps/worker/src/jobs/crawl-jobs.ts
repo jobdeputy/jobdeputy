@@ -1,3 +1,14 @@
+import {
+  type AdapterFetch,
+  adapterFor,
+  type Board,
+  boardKey,
+  contentHash,
+  descriptionHash,
+  type ExtractedJob,
+  FeedFormatError,
+  type ListResult,
+} from '@jobdeputy/catalog';
 import type { CrawlExtraction, JobPosting, PartialReason } from '@jobdeputy/db';
 import { looksLikeJavaScriptShell } from '../fetch/detect.js';
 import {
@@ -7,9 +18,6 @@ import {
   type FetchedPage,
   type FetchOptions,
 } from '../fetch/fetcher.js';
-import { type Board, boardKey, feedRequest } from './boards.js';
-import { FeedFormatError, type FeedPage, parseFeed } from './feeds.js';
-import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
 import { boardForUrl, readPage } from './read-page.js';
 
 /** 0008: limits for reading one crawl's jobs. */
@@ -104,25 +112,28 @@ function unreadable(board: Board, error: FeedFormatError): FetchError {
 }
 
 /**
- * Reads a board's feed, following its pages (Lever, Workday) within the limits. The first
- * page must succeed; a later one that fails or stops only makes the crawl partial.
+ * Reads a board's feed through its source adapter, following its pages (Lever, Workday)
+ * within the limits. The first page must succeed; a later one that fails or stops only makes
+ * the crawl partial. Job IDs keep today's `boardKey()` (0034).
  */
 async function readBoard(board: Board, paced: Pacer, now: Date) {
+  const adapter = adapterFor(board);
   const byId = new Map<string, ExtractedJob>();
   let first: FetchedPage | undefined;
+  let last: FetchedPage | undefined;
   let skipped = 0;
   let partial: PartialReason | undefined;
-  let offset = 0;
+  let cursor: string | undefined;
+  const fetch: AdapterFetch = async (url, options) => {
+    const page = await paced.fetch(url, options?.json !== undefined ? { json: options.json } : {});
+    last = page;
+    return { url: page.url, text: decodeBody(page) };
+  };
+  const context = { fetch, now, companyKey: boardKey(board) };
   for (;;) {
-    const request = feedRequest(board, offset);
-    let page: FetchedPage;
-    let feed: FeedPage;
+    let list: ListResult;
     try {
-      page = await paced.fetch(
-        request.url,
-        request.json !== undefined ? { json: request.json } : {},
-      );
-      feed = parseFeed(board, decodeBody(page), offset, now);
+      list = await adapter.listJobs(board, cursor === undefined ? {} : { cursor }, context);
     } catch (error) {
       if (first === undefined) {
         throw error instanceof FeedFormatError ? unreadable(board, error) : error;
@@ -133,16 +144,19 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
       else throw error;
       break;
     }
+    // No validator is sent, so a list always comes back, read from a response.
+    const page: FetchedPage | undefined = last;
+    if ('unchanged' in list || page === undefined) throw new Error('A feed read without a list');
     first ??= page;
-    skipped += feed.skipped;
-    for (const job of feed.jobs) if (!byId.has(job.jobId)) byId.set(job.jobId, job);
-    // Stop paging at a full crawl, a last page, or a feed that does not move forward.
+    skipped += list.skipped;
+    for (const job of list.jobs) if (!byId.has(job.jobId)) byId.set(job.jobId, job);
+    // Stop paging at a full crawl or a last page (the adapter ends a feed that does not move).
     if (byId.size >= CRAWL_LIMITS.maxJobs) {
-      if (byId.size > CRAWL_LIMITS.maxJobs || feed.nextOffset !== undefined) partial = 'max_jobs';
+      if (byId.size > CRAWL_LIMITS.maxJobs || list.next !== undefined) partial = 'max_jobs';
       break;
     }
-    if (feed.nextOffset === undefined || feed.nextOffset <= offset) break;
-    offset = feed.nextOffset;
+    if (list.next === undefined) break;
+    cursor = list.next;
   }
   return { page: first, jobs: [...byId.values()], skipped, partial };
 }
