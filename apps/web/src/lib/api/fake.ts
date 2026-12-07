@@ -49,6 +49,7 @@ import {
   MAX_ROLES,
   MAX_SKILLS,
   profileInput,
+  searchInput,
 } from '@jobdeputy/shared/profile';
 import {
   entryBytes,
@@ -545,8 +546,15 @@ export function createFakeApi({
         const current = typeof saved?.version === 'number' ? saved.version : 0;
         if (version !== current) throw new ApiError('conflict', { status: 409, code: 'conflict' });
         const now = new Date().toISOString();
+        // #408: as the API, when the terms were agreed to is stamped here.
+        const termsAcceptedAt = !fields.termsVersion
+          ? undefined
+          : saved?.termsVersion === fields.termsVersion && saved?.termsAcceptedAt
+            ? saved.termsAcceptedAt
+            : new Date().toISOString();
         const next = {
           ...fields,
+          ...(termsAcceptedAt ? { termsAcceptedAt } : {}),
           version: current + 1,
           email: me,
           homeCell: 'iad',
@@ -851,6 +859,33 @@ export function createFakeApi({
             return stored as T;
           }
           const next = { version: stored.version + 1, entries };
+          answers.set(key, next);
+          return next as T;
+        }
+      }
+      if (path === '/me/preferences/search') {
+        // #408: as the API: one item, versioned, replaced whole; defaults before any save.
+        const key = `${me} ${path}`;
+        const stored = answers.get(key);
+        if (method === 'GET') {
+          return (stored ?? {
+            version: 0,
+            locations: [],
+            workplace: [],
+            employmentTypes: [],
+            seniority: [],
+            excludeKeywords: [],
+          }) as T;
+        }
+        if (method === 'PUT') {
+          const checked = searchInput.safeParse(body);
+          if (!checked.success) throw refused(checked.error.issues);
+          const { version, ...fields } = checked.data;
+          const current = typeof stored?.version === 'number' ? stored.version : 0;
+          if (version !== current) {
+            throw new ApiError('conflict', { status: 409, code: 'conflict' });
+          }
+          const next = { ...fields, version: current + 1 };
           answers.set(key, next);
           return next as T;
         }

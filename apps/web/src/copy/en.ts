@@ -583,6 +583,8 @@ export const en = {
    * the job titles, the résumé, and the terms, one screen each.
    */
   getStarted: {
+    /** #408: a screen's answers didn't save (Continue tries again). */
+    saveFailed: 'That didn’t save. Check your connection, then press Continue again.',
     step: 'Step {n} of {total}',
     back: 'Back',
     skip: 'Skip',

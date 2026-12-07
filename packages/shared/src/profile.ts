@@ -49,6 +49,9 @@ export const SENIORITY = [
 ] as const;
 
 /** A profile's skills: at most this many, each at most SKILL_MAX characters. */
+/** #408: where a person is in their search (the set-up's second screen). */
+export const SEARCH_STATUSES = ['active', 'open', 'exploring', 'student', 'switching'] as const;
+
 export const MAX_SKILLS = 100;
 export const SKILL_MAX = 60;
 
@@ -101,6 +104,15 @@ export const profileInput = z.strictObject({
     })
     .default({ other: [] }),
   timezone: z.string().max(64).refine(isTimeZone, 'Unknown time zone').optional(),
+  /** #408: where the person is in their search, from the set-up. */
+  searchStatus: z.enum(SEARCH_STATUSES).optional(),
+  /** #408: job-search tips and JobDeputy news by email (optional; off unless chosen). */
+  marketingEmails: z.boolean().optional(),
+  /**
+   * #408: the terms of service agreed to, as their effective date (yyyy-mm-dd). The server stamps
+   * when (`termsAcceptedAt`) the first time each version is given.
+   */
+  termsVersion: z.iso.date().optional(),
 });
 
 export type ProfileInput = z.infer<typeof profileInput>;

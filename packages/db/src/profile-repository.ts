@@ -6,8 +6,15 @@ import { type GrantGuardItem, withGrantGuard } from './grant-repository.js';
 import { transactWrite } from './transact.js';
 import { getItem, putVersioned, VersionConflictError, type Versioned } from './versioned.js';
 
-/** `users` → `PROFILE` (docs/data-model.md). `email` and `homeCell` are set by the server. */
-export type ProfileFields = Omit<ProfileInput, 'version'> & { email?: string; homeCell: string };
+/**
+ * `users` → `PROFILE` (docs/data-model.md). `email`, `homeCell` and `termsAcceptedAt` (#408: when
+ * `termsVersion` was agreed to, ISO time) are set by the server.
+ */
+export type ProfileFields = Omit<ProfileInput, 'version'> & {
+  email?: string;
+  homeCell: string;
+  termsAcceptedAt?: string;
+};
 export type Profile = Versioned<ProfileFields>;
 
 export class ProfileRepository {

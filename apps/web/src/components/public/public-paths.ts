@@ -5,6 +5,11 @@
 export const PRIVACY_PATH = '/privacy';
 /** #408: the terms of service. */
 export const TERMS_PATH = '/terms';
+/**
+ * #408: the terms' version, their effective date, saved with a person's agreement. Change it with
+ * copy.termsPage.date when the terms change, so the next agreement is to the new ones.
+ */
+export const TERMS_VERSION = '2026-12-07';
 export const HELP_PATH = '/help';
 
 /** Whether `path` is a public page (a trailing slash too: a pasted link may carry one). */

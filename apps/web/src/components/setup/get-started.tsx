@@ -1,14 +1,18 @@
-import { MAX_ROLES } from '@jobdeputy/shared/profile';
+import { applicantInput } from '@jobdeputy/shared/applicant';
+import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
+import { useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
 import { cityField, nameFields, putCity } from '@/components/profile/fields.ts';
 import { COUNTRY, type FormSpec, useProfileForm } from '@/components/profile/profile-form.tsx';
-import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
+import { PRIVACY_PATH, TERMS_PATH, TERMS_VERSION } from '@/components/public/public-paths.ts';
 import { Button } from '@/components/ui/button.tsx';
 import { copy } from '@/copy/index.ts';
+import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
+import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
@@ -16,9 +20,9 @@ import { type ResumeMood, StepResume } from './step-resume.tsx';
 import { StepRoles } from './step-roles.tsx';
 
 /**
- * #408: a new account's set-up, in one flow of screens (see `GetStarted`). The name, job titles,
- * city and résumé are saved to the profile as they are given; the other answers are kept in this
- * tab (`sessionStorage`) until the profile has fields for them.
+ * #408: a new account's set-up, in one flow of screens (see `GetStarted`). Each screen's answers
+ * are saved when the person presses Continue (`useSaveAnswers`), through the APIs the app already
+ * has; until then they are kept in this tab (`sessionStorage`), so a reload doesn't lose them.
  */
 
 export const STATUSES = ['active', 'open', 'exploring', 'student', 'switching'] as const;
@@ -221,6 +225,25 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     keep(answers);
     setIndex((current) => Math.min(current + 1, FLOW.length - 1));
   };
+  // Each screen's answers are saved when the person presses Continue (Skip saves nothing): to the
+  // profile, the search preferences job matching reads, or the applicant answers.
+  const save = useSaveAnswers();
+  const [saving, setSaving] = useState(false);
+  const [saveFailed, setSaveFailed] = useState(false);
+  const saveThen = async (step: FlowStep, after: () => void) => {
+    setSaving(true);
+    setSaveFailed(false);
+    try {
+      await save(step, answers, country);
+      after();
+    } catch {
+      setSaveFailed(true);
+    } finally {
+      setSaving(false);
+    }
+  };
+  // biome-ignore lint/correctness/useExhaustiveDependencies: cleared on each new screen.
+  useEffect(() => setSaveFailed(false), [index]);
   const back = () => setIndex((current) => Math.max(current - 1, 0));
   const country = ACCOUNT_COUNTRY;
   const said = (line: string) => fill(line, { name: firstName });
@@ -232,12 +255,16 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         : said(text.deputy[step]);
   const pose: PandaPose = step === 'resume' && mood === 'working' ? 'pending' : POSES[step];
   const footer = (
-    <Footer
-      onBack={index > 0 ? back : undefined}
-      onSkip={next}
-      onNext={next}
-      nextLabel={text.next}
-    />
+    <>
+      <SaveFailed shown={saveFailed} />
+      <Footer
+        onBack={index > 0 ? back : undefined}
+        onSkip={next}
+        onNext={() => void saveThen(step, next)}
+        nextLabel={text.next}
+        pending={saving}
+      />
+    </>
   );
 
   return (
@@ -368,7 +395,9 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               minPay={answers.minPay}
               onPay={(minPay) => update({ minPay })}
               onBack={back}
-              onNext={next}
+              onSkip={next}
+              onSaved={() => void saveThen('place', next)}
+              saveFailed={saveFailed}
             />
           )}
           {step === 'right' && (
@@ -403,10 +432,14 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               titleRef={title}
               onChange={update}
               onBack={back}
-              onDone={() => {
-                keep(answers);
-                onDone();
-              }}
+              saving={saving}
+              saveFailed={saveFailed}
+              onDone={() =>
+                void saveThen('terms', () => {
+                  forgetAnswers();
+                  onDone();
+                })
+              }
             />
           )}
         </div>
@@ -562,7 +595,9 @@ function PlaceStep({
   minPay,
   onPay,
   onBack,
-  onNext,
+  onSkip,
+  onSaved,
+  saveFailed,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
   profile: Profile;
@@ -570,13 +605,16 @@ function PlaceStep({
   minPay: number | undefined;
   onPay: (minPay: number | undefined) => void;
   onBack: () => void;
-  onNext: () => void;
+  onSkip: () => void;
+  /** The city is saved: now the pay (to the search preferences). */
+  onSaved: () => void;
+  saveFailed: boolean;
 }) {
   const text = copy.getStarted.place;
   const { bind, pending, form, messages } = useProfileForm({
     spec: citySpec,
     profile,
-    onSaved: onNext,
+    onSaved,
   });
   const city = bind('city');
   return (
@@ -600,11 +638,12 @@ function PlaceStep({
           <PayOptions country={country} chosen={minPay} onChoose={onPay} />
         </Group>
         {messages}
+        <SaveFailed shown={saveFailed} />
         <Footer
           submit
           pending={pending}
           onBack={onBack}
-          onSkip={onNext}
+          onSkip={onSkip}
           nextLabel={copy.getStarted.next}
         />
       </form>
@@ -763,12 +802,16 @@ function AccountStep({
   onChange,
   onBack,
   onDone,
+  saving,
+  saveFailed,
 }: {
   answers: GetStartedAnswers;
   titleRef: Ref<HTMLHeadingElement>;
   onChange: (change: Partial<GetStartedAnswers>) => void;
   onBack: () => void;
   onDone: () => void;
+  saving: boolean;
+  saveFailed: boolean;
 }) {
   const text = copy.getStarted.account;
   const [termsMissing, setTermsMissing] = useState(false);
@@ -854,7 +897,8 @@ function AccountStep({
           </Tick>
         </div>
 
-        <Footer submit onBack={onBack} nextLabel={text.submit} />
+        <SaveFailed shown={saveFailed} />
+        <Footer submit onBack={onBack} nextLabel={text.submit} pending={saving} />
       </form>
     </>
   );
@@ -1128,4 +1172,102 @@ function CityPicker({
       </div>
     </div>
   );
+}
+
+/** #408: a save that failed, said where the buttons are; Continue tries again. */
+function SaveFailed({ shown }: { shown: boolean }) {
+  return (
+    <p role="alert" className={cn('text-sm font-semibold text-danger-ink', !shown && 'sr-only')}>
+      {shown ? copy.getStarted.saveFailed : ''}
+    </p>
+  );
+}
+
+type Saved = Record<string, unknown> & { version: number };
+
+/**
+ * #408: saves one screen's answers where they belong, through the APIs the app already has:
+ * the search status and the terms to the profile (`PUT /me/profile`), the level, how to work and
+ * the pay to the search preferences job matching reads (`PUT /me/preferences/search`), and the
+ * right to work to the applicant answers (`PUT /me/applicant`). Each reads the saved item fresh,
+ * changes only its own fields, and saves it whole at that version; a conflict (saved elsewhere
+ * meanwhile) is read and tried once more.
+ */
+function useSaveAnswers() {
+  const api = useApi();
+  const queries = useQueryClient();
+  const put = async (
+    path: '/me/profile' | '/me/preferences/search' | '/me/applicant',
+    key: readonly string[],
+    keys: readonly string[],
+    change: (body: Record<string, unknown>) => void,
+  ) => {
+    for (let attempt = 0; ; attempt += 1) {
+      const current = await queries.fetchQuery({
+        queryKey: key,
+        queryFn: () => api.request<Saved>('GET', path),
+        staleTime: 0,
+      });
+      const body: Record<string, unknown> = Object.fromEntries(
+        Object.entries(structuredClone(current)).filter(([name]) => keys.includes(name)),
+      );
+      change(body);
+      body.version = current.version;
+      try {
+        queries.setQueryData(key, await api.request<Saved>('PUT', path, body));
+        return;
+      } catch (error) {
+        if (attempt > 0 || !(error instanceof ApiError) || error.kind !== 'conflict') throw error;
+      }
+    }
+  };
+  const profileKeys = profileInput.keyof().options;
+  const searchKeys = searchInput.keyof().options;
+  const applicantKeys = applicantInput.keyof().options;
+  return async (step: FlowStep, answers: GetStartedAnswers, country: Country) => {
+    switch (step) {
+      case 'status':
+        return put('/me/profile', ['profile'], profileKeys, (body) => {
+          if (answers.status) body.searchStatus = answers.status;
+          else delete body.searchStatus;
+        });
+      case 'level':
+        return put('/me/preferences/search', SEARCH_KEY, searchKeys, (body) => {
+          body.seniority = answers.levels;
+        });
+      case 'work':
+        return put('/me/preferences/search', SEARCH_KEY, searchKeys, (body) => {
+          body.workplace = answers.setups;
+          body.employmentTypes = answers.types;
+        });
+      case 'place':
+        return put('/me/preferences/search', SEARCH_KEY, searchKeys, (body) => {
+          if (answers.minPay === undefined) delete body.minSalary;
+          else {
+            body.minSalary = {
+              amount: answers.minPay,
+              currency: PAY[country].currency,
+              period: 'year',
+            };
+          }
+        });
+      case 'right': {
+        if (!answers.right) return;
+        const right = answers.right;
+        return put('/me/applicant', APPLICANT_KEY, applicantKeys, (body) => {
+          const others = (
+            (body.workAuthorization as { country: string }[] | undefined) ?? []
+          ).filter((entry) => entry.country !== country);
+          body.workAuthorization = [...others, { country, ...RIGHT_AUTHORIZATION[right] }];
+        });
+      }
+      case 'terms':
+        return put('/me/profile', ['profile'], profileKeys, (body) => {
+          body.termsVersion = TERMS_VERSION;
+          body.marketingEmails = answers.marketing === true;
+        });
+      default:
+        return;
+    }
+  };
 }
