@@ -10,6 +10,7 @@ import { copy, fill } from '@/copy/index.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
+import { useTypingPlaceholder } from '@/lib/use-typing-placeholder.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** A role's title as the API checks it (trimmed, 1 to 120 characters). */
@@ -61,7 +62,10 @@ export function RolesForm({
   // Every chip: titles of the person's own first (saved or typed), then the picks.
   const [chips, setChips] = useState(() => withChips(text.picks, before.current));
   const [chosen, setChosen] = useState(before.current);
+  // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
+  const [typing, setTyping] = useState(true);
   const [draft, setDraft] = useState('');
+  const typed = useTypingPlaceholder(text.picks, Boolean(place.flow) && typing && draft === '');
   const [error, setError] = useState<string | null>(null);
   // What is wrong with the list itself (more chosen than fit), shown under it.
   const [listError, setListError] = useState<string | null>(null);
@@ -389,7 +393,9 @@ export function RolesForm({
         error={error}
         value={draft}
         list={listId}
-        placeholder={text.placeholder}
+        placeholder={place.flow ? typed : text.placeholder}
+        onFocus={() => setTyping(false)}
+        onBlur={() => setTyping(true)}
         autoComplete="off"
         autoCapitalize="sentences"
         enterKeyHint="done"
@@ -429,9 +435,12 @@ export function RolesForm({
         className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
       >
         <legend className="mb-2 p-0 text-[0.8125rem] font-[680] tracking-[0.01em]">
-          {text.chosen}{' '}
+          {/* Trial: in the set-up, the list's name is read out only (the screen's title says it). */}
+          <span className={place.flow ? 'sr-only' : undefined}>{text.chosen} </span>
           {/* Beside the list, not in the field's hint: an error there would hide it. */}
-          <span className="font-[500] text-muted-foreground">· {count}</span>
+          <span className="font-[500] text-muted-foreground">
+            {place.flow ? count : `· ${count}`}
+          </span>
         </legend>
         {chips.map((title) => (
           <Chip
