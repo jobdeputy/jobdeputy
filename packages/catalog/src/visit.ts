@@ -1,0 +1,979 @@
+import type { CatalogJob } from '@jobdeputy/shared';
+import { contentHash, descriptionHash, type ExtractedJob } from './job.js';
+import { type BoardTier, boardTier, FAILING_AFTER, nextVisitAt, nextWave } from './plan.js';
+
+/**
+ * #372 (docs/flows/catalog.md, "Visits"): the rules of one visit to a board, as plain functions.
+ * No AWS and no network here: the visit worker reads the board's list and its stored jobs, asks
+ * these what to write, and writes it.
+ */
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/** A closed job is kept this long (its `ttl`), then DynamoDB deletes it. */
+export const CLOSED_JOB_DAYS = 14;
+/** A repost is matched against a job closed at most this long ago: as long as one is kept. */
+export const REPOST_WINDOW_MS = CLOSED_JOB_DAYS * DAY_MS;
+/**
+ * A repost appears as its original goes: it was first seen no more than this long before the
+ * original closed. The original closes at the first complete read that misses it, which a held
+ * close or a busy host can put a few waves after the new posting was read. Two openings of one
+ * role that were listed side by side for longer are two jobs, not a repost.
+ */
+export const REPOST_OVERLAP_MS = 3 * DAY_MS;
+/** A board failing or blocked this long has its jobs closed without a list read... */
+export const BOARD_GONE_MS = 30 * DAY_MS;
+/**
+ * ...once this many visits have failed since it became so (weekly visits make five in 30 days).
+ * Days alone would count a pause: a board that failed, then was not visited for six weeks
+ * because the catalog or its adapter was off, must not be closed by its first visit back.
+ */
+export const BOARD_GONE_VISITS = 4;
+/**
+ * ...and the visit before this one was no longer ago than this (two weekly visits). A pause of
+ * ours can come at any point of the 30 days: the first failed visit back never closes a board,
+ * the next one a week later may.
+ */
+export const BOARD_GONE_LAST_TRY_MS = 14 * DAY_MS;
+/**
+ * This many visits in a row may end "not now" and count nothing: about a week of waves (two on a
+ * weekday, one at a weekend). Each one after that counts as a failed visit.
+ */
+export const NOT_NOW_PATIENCE = 12;
+/**
+ * A board already failing or blocked is tried weekly or monthly. A try that ends "not now" is
+ * made again at the next wave, up to this many times; the one after counts as that try failed.
+ * So a host busy with our own traffic at one wave does not cost the board a failed visit, and a
+ * host that never answers still does.
+ */
+export const NOT_NOW_RETRIES = 3;
+/**
+ * `lastError` of a visit that failed only because the host kept answering "not now". A board
+ * whose 30 days end on it has its jobs closed, as nothing has confirmed them for weeks, but is
+ * not `removed`: it is tried monthly, like a blocked one, so a host that throttled us for a
+ * long time (every board of a platform shares one host) is read again when it stops.
+ */
+export const NOT_NOW_CODE = 'not_now';
+/** A visit works about this long, saves its place and queues itself again. */
+export const VISIT_BUDGET_MS = 100_000;
+
+// ---------------------------------------------------------------------------------------------
+// The message, and whether it may take the visit
+// ---------------------------------------------------------------------------------------------
+
+export interface VisitMessage {
+  boardKey: string;
+  visitId: string;
+  seq: number;
+}
+
+/**
+ * The visit queue's message. The Pipe copies the stream's number as text, so `seq` arrives as a
+ * string of digits (`"1"`, checked on a deployed stack in #371); a number is taken too.
+ * `undefined` for anything else: such a message can never take a visit.
+ */
+export function parseVisitMessage(body: string): VisitMessage | undefined {
+  let data: unknown;
+  try {
+    data = JSON.parse(body);
+  } catch {
+    return undefined;
+  }
+  if (typeof data !== 'object' || data === null || Array.isArray(data)) return undefined;
+  const { boardKey, visitId, seq: raw } = data as Record<string, unknown>;
+  if (typeof boardKey !== 'string' || boardKey === '') return undefined;
+  if (typeof visitId !== 'string' || visitId === '') return undefined;
+  const seq =
+    typeof raw === 'number'
+      ? raw
+      : typeof raw === 'string' && /^\d{1,15}$/.test(raw)
+        ? Number(raw)
+        : Number.NaN;
+  if (!Number.isSafeInteger(seq) || seq < 1) return undefined;
+  return { boardKey, visitId, seq };
+}
+
+/**
+ * What a message may do with the board's visit as stored:
+ * - `take`: its own visit is `queued` (the write to `running` is conditional on the same);
+ * - `resume`: its own visit is already `running`. The lane hands out one message at a time, so
+ *   this is the same message delivered again after the worker failed: it takes the visit over.
+ *   That holds only while a run ends well inside the queue's visibility timeout (15 minutes),
+ *   which the worker's budget and its longest wait for the lane must keep;
+ * - `drop`: anything else. An older `seq`, another `visitId`, or an `idle` board: a copy, or a
+ *   message that is out of date.
+ */
+export type TakeDecision = 'take' | 'resume' | 'drop';
+
+export function takeDecision(
+  visit: { state: string; visitId?: string; seq: number } | undefined,
+  message: VisitMessage,
+): TakeDecision {
+  if (visit === undefined) return 'drop';
+  if (visit.visitId !== message.visitId || visit.seq !== message.seq) return 'drop';
+  if (visit.state === 'queued') return 'take';
+  if (visit.state === 'running') return 'resume';
+  return 'drop';
+}
+
+// ---------------------------------------------------------------------------------------------
+// A listed job as stored
+// ---------------------------------------------------------------------------------------------
+
+/** What the classifier says of a job (#376 to #380); until it is wired, `UNCLASSIFIED`. */
+export type Classification = Pick<
+  CatalogJob,
+  'field' | 'family' | 'occ' | 'level' | 'grade' | 'facets' | 'classifierVersion'
+>;
+
+export const UNCLASSIFIED: Classification = Object.freeze({
+  field: 'unclassified',
+  occ: Object.freeze({ method: 'none', confidence: 0 }),
+  classifierVersion: 0,
+});
+
+export interface JobSource {
+  boardKey: string;
+  /** The adapter that read it. */
+  adapter: string;
+  /** The board's employer name: most feeds do not carry it. */
+  employer?: string;
+  /** For a source that requires a visible credit. */
+  credit?: string;
+}
+
+export interface DiffOptions {
+  /** #380 wires the classifier here. */
+  classify?: (job: ExtractedJob) => Classification;
+  /** Whether a job of this field in these countries gets its description (a launched field). */
+  wantsDescription?: (field: string, countries: readonly string[]) => boolean;
+}
+
+/**
+ * Lowercase letters (with their marks) and digits of any script, single spaces; `+` and `#`
+ * stay, so "C++", "C#" and "C" are three titles.
+ */
+const cleaned = (text: string) =>
+  text
+    .normalize('NFKC')
+    .toLowerCase()
+    .replace(/[^\p{L}\p{M}\p{N}+#]+/gu, ' ')
+    .trim();
+
+/**
+ * What two postings of one job share (data-model section 20): the board's employer name, the
+ * cleaned title and the city. A repost shares it with the job it reposts; a snapshot collapses
+ * two jobs only when they share it across boards.
+ */
+export function dupKey(employer: string, title: string, city: string | undefined): string {
+  return [cleaned(employer), cleaned(title), cleaned(city ?? '')].join('|');
+}
+
+/** The first of these that still says something once cleaned (a name of "" or "-" does not). */
+const firstNamed = (...names: (string | undefined)[]) =>
+  names.find((name) => name !== undefined && cleaned(name) !== '') ?? '';
+
+/**
+ * A job's one city for its `dupKey`: of all its places, the first in the alphabet, so the order
+ * a feed happens to list them in changes nothing.
+ */
+function keyCity(job: ExtractedJob): string | undefined {
+  return (
+    job.locations
+      // A city that says nothing once cleaned ("-") gives way to the place's text.
+      .map((place) => cleaned(place.city ?? '') || cleaned(place.text))
+      .filter((city) => city !== '')
+      .sort()[0]
+  );
+}
+
+/** A job's places by their text, whatever order the feed listed them in. */
+const inOrder = (places: ExtractedJob['locations']) =>
+  [...places].sort((a, b) => (a.text < b.text ? -1 : a.text > b.text ? 1 : 0));
+
+/** The countries a job is in, from its places: sorted, each once. */
+function countriesOf(job: ExtractedJob): string[] {
+  return [...new Set(job.locations.flatMap((l) => (l.country ? [l.country] : [])))].sort();
+}
+
+/** Everything of a stored job that the listing decides (not its lifecycle). */
+type Posting = Omit<
+  CatalogJob,
+  | 'firstSeenAt'
+  | 'changedAt'
+  | 'rev'
+  | 'closedAt'
+  | 'closedReason'
+  | 'ttl'
+  | 'repostOf'
+  | 'repostSeenAt'
+  | 'detail'
+>;
+
+function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Posting {
+  const countries = countriesOf(job);
+  // The board's name, else the listing's company, else the board's key: never nothing.
+  const employer = firstNamed(source.employer, job.companyName, source.boardKey);
+  const classification = (options.classify ?? (() => UNCLASSIFIED))(job);
+  return {
+    boardKey: source.boardKey,
+    jobId: job.jobId,
+    title: job.title,
+    jobUrl: job.jobUrl,
+    ...(job.applyUrl ? { applyUrl: job.applyUrl } : {}),
+    ...(job.companyName ? { companyName: job.companyName } : {}),
+    ...(job.externalId ? { externalId: job.externalId } : {}),
+    ...(job.workplace ? { workplace: job.workplace } : {}),
+    ...(job.employmentType ? { employmentType: job.employmentType } : {}),
+    ...(job.salary ? { salary: job.salary } : {}),
+    ...(job.postedAt ? { postedAt: job.postedAt } : {}),
+    // Hashed with the places in one order, so a feed that lists them in another order at the
+    // next read has not changed the job. They are stored in the order the feed gave. (A job
+    // with more places than are kept, 20, is cut in feed order before it reaches here: on a
+    // feed that reorders them, such a job can still read as changed. A known limit.)
+    contentHash: contentHash({ ...job, locations: inOrder(job.locations) }),
+    locations: job.locations,
+    ...(countries.length > 0 ? { countries } : {}),
+    ...classification,
+    dupKey: dupKey(employer, job.title, keyCity(job)),
+    // The hash only, never the text: it shows a changed description and a repost. The text is
+    // stored with the description step (#381).
+    ...(job.description ? { descriptionHash: descriptionHash(job.description) } : {}),
+    source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
+    schemaVersion: 1,
+  };
+}
+
+/** A stored job the time to live has passed: DynamoDB deletes late, so it reads as gone. */
+export const isExpired = (job: Pick<CatalogJob, 'ttl'>, now: Date) =>
+  job.ttl !== undefined && job.ttl * 1000 <= now.getTime();
+
+/**
+ * Whether the listing differs from the stored job in what a reader sees. `postedAt` alone is
+ * not a change: some feeds give it as "3 days ago", which moves every day. A list without
+ * descriptions says nothing about the stored description: an edit to the text alone, with the
+ * same title, places and links, is not seen on such a board (a known limit, in catalog.md).
+ */
+function differs(stored: CatalogJob, listed: Posting): boolean {
+  return (
+    stored.contentHash !== listed.contentHash ||
+    stored.jobUrl !== listed.jobUrl ||
+    stored.externalId !== listed.externalId ||
+    // The board was named since: the job gets the key its later postings will have.
+    stored.dupKey !== listed.dupKey ||
+    // A credit the source requires, added or corrected since.
+    stored.source.adapter !== listed.source.adapter ||
+    stored.source.credit !== listed.source.credit ||
+    (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
+    (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
+  );
+}
+
+/**
+ * The role a `dupKey` names: its title and city, without the employer. Within one board that is
+ * what two postings of a job share, even when the board was given its name in between (which
+ * changes the employer part of every later key).
+ */
+const roleOf = (key: string) => key.slice(key.indexOf('|') + 1);
+
+/** The longest chain of reposts that is followed (each link is at least a visit apart). */
+const MAX_CHAIN = 32;
+
+/**
+ * The job a posting reposts (0018; the window is how long a closed job is kept, decided in
+ * #372): a job of the same board, closed within 14 days, with the same title and city and the
+ * same description, that the posting appeared in place of: the job was seen first, and the
+ * posting no more than three days before the job closed. Without both description hashes
+ * nothing is called a repost. Of several, the one whose first-seen date is oldest.
+ *
+ * The rule looks only at the two jobs, so it gives the same answer whenever it is asked: after
+ * the read that closes the original, or later, when the description step (#381) first stores
+ * the text of a posting whose list carries none.
+ *
+ * `board` is every job of the board by ID, open and closed. It is used to pass over a
+ * candidate whose own chain of originals leads back to the posting (an expired job listed again
+ * while its old reposts are still kept), and to know which originals are open again.
+ */
+export function repostedJob(
+  posting: Pick<
+    CatalogJob,
+    'jobId' | 'dupKey' | 'descriptionHash' | 'firstSeenAt' | 'repostSeenAt'
+  >,
+  stored: Iterable<CatalogJob>,
+  now: Date,
+  board: ReadonlyMap<string, CatalogJob>,
+): CatalogJob | undefined {
+  if (posting.descriptionHash === undefined) return undefined;
+  const seen = Date.parse(posting.repostSeenAt ?? posting.firstSeenAt);
+  if (Number.isNaN(seen)) return undefined;
+  const role = roleOf(posting.dupKey);
+  const leadsBack = (job: CatalogJob) => {
+    let at: CatalogJob | undefined = job;
+    for (let step = 0; at !== undefined && step < MAX_CHAIN; step++) {
+      if (at.repostOf === undefined) return false;
+      if (at.repostOf === posting.jobId) return true;
+      at = board.get(at.repostOf);
+    }
+    // Longer than any real chain: not followed, so not linked.
+    return at !== undefined;
+  };
+  let found: CatalogJob | undefined;
+  for (const job of stored) {
+    if (job.jobId === posting.jobId) continue;
+    if (job.closedAt === undefined || isExpired(job, now)) continue;
+    const closed = Date.parse(job.closedAt);
+    if (Number.isNaN(closed) || now.getTime() - closed > REPOST_WINDOW_MS) continue;
+    if (seen < closed - REPOST_OVERLAP_MS) continue;
+    // The original came first: an older posting is never the repost of a newer one, and of two
+    // first seen together neither is. A candidate that is itself a repost carries its
+    // original's date; when it was really first seen is its own.
+    if (!(Date.parse(job.repostSeenAt ?? job.firstSeenAt) < seen)) continue;
+    if (roleOf(job.dupKey) !== role || job.descriptionHash !== posting.descriptionHash) continue;
+    // Never, by any number of steps, its own repost.
+    if (leadsBack(job)) continue;
+    if (found === undefined || originalDate(job, board) < originalDate(found, board)) found = job;
+  }
+  return found;
+}
+
+/** Whether a job of the board is open now (one the table no longer has is not). */
+const isOpenIn = (board: ReadonlyMap<string, CatalogJob>, jobId: string | undefined) => {
+  const job = jobId === undefined ? undefined : board.get(jobId);
+  return job !== undefined && job.closedAt === undefined;
+};
+
+/**
+ * The first-seen date a posting linked to this closed job takes: the job's, which on a repost
+ * is its original's; but the job's own when that original is open again (the two were unlinked,
+ * or would be).
+ */
+const originalDate = (job: CatalogJob, board: ReadonlyMap<string, CatalogJob>) =>
+  isOpenIn(board, job.repostOf) ? (job.repostSeenAt ?? job.firstSeenAt) : job.firstSeenAt;
+
+/**
+ * Reposts are linked once a complete read has written and closed everything, never while a page
+ * is compared: only then is it known which jobs are closed. A closed job a later page lists
+ * again is reopened, and a job taken down and posted again between two visits is still open
+ * while its new posting is compared.
+ *
+ * `jobs` is every job of the board as it is after this visit's writes and closes. Returned,
+ * rewritten once each:
+ * - an open job that reposts a closed one: it points at that job (at the first of its chain,
+ *   unless that one is open again) and takes its first-seen date, keeping its own in
+ *   `repostSeenAt`. A link, once made, stays through later edits of the job;
+ * - an open repost whose original is open again (a feed that left a job out of one read, or an
+ *   employer who put the first posting back): they are two openings, so the link goes and the
+ *   job has its own first-seen date back, or is linked to another closed job it reposts.
+ */
+export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[] {
+  const at = now.toISOString();
+  // The board as the pass leaves it so far: every decision is made against the links as they
+  // are by then, so two links made in one pass cannot close a loop, and a second pass over the
+  // result changes nothing.
+  const byId = new Map<string, CatalogJob>();
+  const closed = new Map<string, CatalogJob[]>();
+  for (const job of jobs) {
+    byId.set(job.jobId, job);
+    if (job.closedAt === undefined) continue;
+    const same = closed.get(roleOf(job.dupKey));
+    if (same) same.push(job);
+    else closed.set(roleOf(job.dupKey), [job]);
+  }
+  const open = jobs.filter((job) => job.closedAt === undefined);
+  // First every link that goes: an original that is closed, or that the table no longer has
+  // (expired), stays.
+  for (const job of open) {
+    if (job.repostOf === undefined || !isOpenIn(byId, job.repostOf)) continue;
+    const { repostOf: _, repostSeenAt, ...own } = job;
+    byId.set(job.jobId, { ...own, firstSeenAt: repostSeenAt ?? job.firstSeenAt });
+  }
+  // Then every link that is made, each seen by the ones after it.
+  for (const job of open) {
+    const current = byId.get(job.jobId) ?? job;
+    if (current.repostOf !== undefined) continue;
+    const original = repostedJob(current, closed.get(roleOf(current.dupKey)) ?? [], now, byId);
+    if (original === undefined) continue;
+    // The first of a chain; but when that one is open again (the closed match still points at
+    // it), the closed match itself. A link to an open job would be undone at the next read and
+    // made again at the one after.
+    const first = isOpenIn(byId, original.repostOf)
+      ? original.jobId
+      : (original.repostOf ?? original.jobId);
+    byId.set(job.jobId, {
+      ...current,
+      repostOf: first,
+      repostSeenAt: current.firstSeenAt,
+      firstSeenAt: originalDate(original, byId),
+    });
+  }
+  // A job is written once, with its final link and date.
+  const rewritten: CatalogJob[] = [];
+  for (const job of open) {
+    const next = byId.get(job.jobId);
+    if (next !== undefined && next !== job) {
+      rewritten.push({ ...next, changedAt: at, rev: job.rev + 1 });
+    }
+  }
+  return rewritten;
+}
+
+export interface JobWrite {
+  kind: 'new' | 'changed' | 'reopened';
+  job: CatalogJob;
+}
+
+export interface ListDiff {
+  /** Only the differences; a job listed again and unchanged is not written. */
+  writes: JobWrite[];
+  unchanged: number;
+  /** The IDs this list named, for the close rule. */
+  seen: string[];
+}
+
+/**
+ * Compares a page of the board's list with its stored jobs (steps 3 and 4 of a visit).
+ * `stored` holds every job of the board, open and closed, as read in this same visit: a write is
+ * always built from that read, because after the time to live deletes a job nothing is left to
+ * compare with. `skip` are the IDs earlier pages of this visit already handled. `now` is the
+ * visit's one time, the same for every page and every run of a long visit: two jobs first seen
+ * in one visit must carry one first-seen date, or the later could be taken for the other's
+ * repost.
+ */
+export function diffListed(
+  listed: readonly ExtractedJob[],
+  stored: ReadonlyMap<string, CatalogJob>,
+  source: JobSource,
+  now: Date,
+  options: DiffOptions = {},
+  skip: ReadonlySet<string> = new Set(),
+): ListDiff {
+  const at = now.toISOString();
+  const diff: ListDiff = { writes: [], unchanged: 0, seen: [] };
+  const done = new Set<string>();
+  for (const job of listed) {
+    if (done.has(job.jobId)) continue;
+    done.add(job.jobId);
+    diff.seen.push(job.jobId);
+    if (skip.has(job.jobId)) continue;
+    const next = posting(job, source, options);
+    const wanted = options.wantsDescription?.(next.field, next.countries ?? []) ?? false;
+    const old = stored.get(job.jobId);
+
+    if (old === undefined || isExpired(old, now)) {
+      diff.writes.push({
+        kind: 'new',
+        job: {
+          ...next,
+          // Whether it reposts a closed job is settled after the complete read (`linkReposts`).
+          firstSeenAt: at,
+          changedAt: at,
+          // Above an expired item that DynamoDB has not deleted yet, so the write still lands.
+          rev: (old?.rev ?? 0) + 1,
+          detail: { state: wanted ? 'wanted' : 'not_needed' },
+        },
+      });
+      continue;
+    }
+
+    const reopened = old.closedAt !== undefined;
+    const changed = differs(old, next);
+    if (!reopened && !changed) {
+      diff.unchanged++;
+      continue;
+    }
+    // Whether the text may have changed: a list that carries it says. One that does not cannot,
+    // so a change to what a reader sees (`contentHash`) counts as one: descriptions are fetched
+    // for new or changed jobs. A new link, key or country alone fetches nothing again.
+    const newText =
+      next.descriptionHash !== undefined
+        ? next.descriptionHash !== old.descriptionHash
+        : next.contentHash !== old.contentHash;
+    // A description already fetched (for a launched field, or because a person's search keeps
+    // the job) stays for unchanged text, whatever the field; for changed text it is fetched
+    // again. One still waited for stays waited for, through any number of writes. One never
+    // asked for is wanted only for a launched field.
+    const had = old.detail.state === 'fetched';
+    const waiting = old.detail.state === 'wanted';
+    const detail: CatalogJob['detail'] =
+      had && !newText
+        ? old.detail
+        : wanted || had || waiting
+          ? { state: 'wanted' }
+          : { state: 'not_needed' };
+    diff.writes.push({
+      kind: reopened ? 'reopened' : 'changed',
+      job: {
+        ...next,
+        // A list without descriptions keeps the hash of the text fetched earlier, while that
+        // text is still taken to be the job's: a job that changed has no known text until it
+        // is fetched again, and must not be matched (as a repost, as a duplicate) by the old.
+        ...(next.descriptionHash === undefined && old.descriptionHash !== undefined && !newText
+          ? { descriptionHash: old.descriptionHash }
+          : {}),
+        // What the description step read from the text stays while the text does.
+        ...(next.facets === undefined && old.facets !== undefined && !newText
+          ? { facets: old.facets }
+          : {}),
+        ...(next.remoteCountries === undefined && old.remoteCountries !== undefined && !newText
+          ? { remoteCountries: old.remoteCountries }
+          : {}),
+        firstSeenAt: old.firstSeenAt,
+        changedAt: at,
+        rev: old.rev + 1,
+        ...(old.repostOf ? { repostOf: old.repostOf } : {}),
+        ...(old.repostOf && old.repostSeenAt ? { repostSeenAt: old.repostSeenAt } : {}),
+        detail,
+      },
+    });
+  }
+  return diff;
+}
+
+// ---------------------------------------------------------------------------------------------
+// Closing
+// ---------------------------------------------------------------------------------------------
+
+export type CloseReason = 'not_listed' | 'board_opted_out' | 'board_failing' | 'board_blocked';
+
+/**
+ * A job closed now: `closedAt`, and a time to live 14 days later. Its `detail` stays as it is,
+ * so a description still waited for is fetched if the job reopens; the description step and the
+ * board's count of waiting descriptions look at open jobs only.
+ */
+export function closedJob(job: CatalogJob, now: Date, reason: CloseReason): CatalogJob {
+  return {
+    ...job,
+    closedAt: now.toISOString(),
+    closedReason: reason,
+    ttl: Math.floor(now.getTime() / 1000) + CLOSED_JOB_DAYS * 86_400,
+    changedAt: now.toISOString(),
+    rev: job.rev + 1,
+  };
+}
+
+/** The mass-close guard: more than this share of a board's open jobs, and at least this many. */
+export const MASS_CLOSE = Object.freeze({ share: 0.3, atLeast: 5 });
+
+export interface ClosePlan {
+  /** Close now. */
+  close: string[];
+  /** Held back: nothing of these closes until the next visit's full read agrees. */
+  hold: string[];
+}
+
+/**
+ * Step 5 of a visit, after a **complete** read only: which of the open jobs the board no longer
+ * lists close now.
+ *
+ * - `open`: the IDs of the board's open jobs before this visit; `seen`: every ID the read named.
+ * - `held`: the IDs an earlier visit held back (a pending close), or undefined when there is no
+ *   pending close or its list is gone (the guard then starts again from this read).
+ *
+ * A held-back job that is still missing closes. Anything else this read misses goes through the
+ * guard: if it is more than 30% of the open jobs left (and at least 5), or every one of them,
+ * nothing more closes yet. A broken feed that returns an empty list once cannot empty a board.
+ */
+export function closePlan(
+  open: readonly string[],
+  seen: ReadonlySet<string>,
+  held?: ReadonlySet<string>,
+): ClosePlan {
+  const missing = open.filter((id) => !seen.has(id));
+  const settled = held === undefined ? [] : missing.filter((id) => held.has(id));
+  const rest = held === undefined ? missing : missing.filter((id) => !held.has(id));
+  const left = open.length - settled.length;
+  const guarded =
+    rest.length > 0 &&
+    (rest.length === left ||
+      (rest.length >= MASS_CLOSE.atLeast && rest.length > MASS_CLOSE.share * left));
+  return guarded ? { close: settled, hold: rest } : { close: [...settled, ...rest], hold: [] };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The board's result
+// ---------------------------------------------------------------------------------------------
+
+/** What the rules read of a board. */
+export interface VisitedBoard {
+  status: string;
+  failures: number;
+  homeCountry?: string;
+  lastChangeAt?: string;
+  /** The stored one: a visit the site did not answer never moves it earlier. */
+  nextVisitAt?: string;
+  /** Its open jobs, as the board counts them. */
+  open?: number;
+  /**
+   * The last visit that counted: a read, a failure, a refusal, or a "not now" that was counted
+   * as a failed visit. The 30-day close reads it as "the visit before".
+   */
+  lastVisitAt?: string;
+  /** The mass-close guard is holding a close back, for the next full read to settle. */
+  pendingClose?: boolean;
+  /** When it became `failing` or `blocked`, and its `failures` then: the 30 days and the failed
+   * visits are counted from here. */
+  failingSince?: string;
+  failingFrom?: number;
+  /** Visits in a row that ended "not now" (cleared by any other answer from the host). */
+  notNows?: number;
+}
+
+/** What a visit that did not reach the end of the list had already written. */
+interface PartWritten {
+  /** It wrote jobs before it stopped (an earlier page, or an earlier run of a long board). */
+  changed?: boolean;
+  /** Open jobs now: given when it wrote any, so the board's count stays true. */
+  open?: number;
+}
+
+/**
+ * How a visit to read the board's list ended. A visit that only fetches descriptions (#381) or
+ * classifies again (#380) reads no list: it is not a `read`, and a description that could not
+ * be fetched is that job's, not a failed visit of the board.
+ */
+export type VisitEnd =
+  /** The list was read to its end (or answered "unchanged"). */
+  | {
+      kind: 'read';
+      unchanged: boolean;
+      /** A job was written or closed. */
+      changed: boolean;
+      /** Open jobs after the visit. */
+      open: number;
+      /** Jobs the mass-close guard holds back (a pending close). */
+      held: number;
+      /** From this complete read, to send with the next one. */
+      validator?: string;
+    }
+  /** The visit failed: a fault of the site or of the feed's format. `code` is `lastError`. */
+  | ({ kind: 'failed'; code: string } & PartWritten)
+  /** The site refuses our user agent, or its robots.txt disallows the board. */
+  | ({ kind: 'blocked'; code: string } & PartWritten)
+  /**
+   * A 429 or 503, or robots.txt not reachable, in answer to this visit's own request: not a
+   * failure. The lane waits. A visit that made no request because the lane was already waiting
+   * is `skipped`: the host said nothing about this board.
+   */
+  | ({ kind: 'not_now' } & PartWritten)
+  /**
+   * Nothing was asked of the site in this run: a switch is off, or the board may not be
+   * visited. An earlier run of the same long visit may have written jobs all the same.
+   */
+  | ({ kind: 'skipped' } & PartWritten)
+  /** An opted-out board's closing visit: its open jobs closed, no request. */
+  | { kind: 'closed_out' };
+
+export interface BoardResult {
+  /** A proposal: the write never replaces `opted_out`, `paused` or `removed`. Absent: as it is. */
+  status?: 'ok' | 'failing' | 'blocked' | 'removed';
+  tier?: BoardTier;
+  failures?: number;
+  /** `null` removes it. */
+  lastError?: string | null;
+  nextVisitAt?: string;
+  lastVisitAt?: string;
+  lastCompleteAt?: string;
+  lastChangeAt?: string;
+  /** The validator to keep; `null` forgets the saved one. Absent: as it is. */
+  validator?: string | null;
+  /** Open jobs after the visit. Absent: as it is. */
+  open?: number;
+  /** `null` removes it. Absent: as it is. */
+  failingSince?: string | null;
+  failingFrom?: number | null;
+  notNows?: number | null;
+  /** Close every open job of the board without a list read, for this reason. */
+  closeAll?: CloseReason;
+}
+
+/**
+ * Step 7 of a visit: the board's result, tier and next visit, from how the visit ended.
+ *
+ * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed.
+ *   With a close held back it is visited again at the next wave, its validator is forgotten so
+ *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
+ *   does not move: the held-back jobs were not seen.
+ * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
+ *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
+ *   has its jobs closed: a failing board is then `removed`; a blocked one, and one whose host
+ *   has only said "not now", is tried monthly.
+ *   Time before it was failing does not count, and a pause of ours cannot close it: the visit
+ *   before the one that closes it was at most two weeks earlier.
+ * - "Not now" counts nothing and the next wave tries again; but after twelve in a row (about a
+ *   week of waves) each further one counts as a failed visit, so a site that is gone does not
+ *   keep its jobs open for ever. Visits are counted, not days: time with the catalog off is not
+ *   the host's silence. A failing or blocked board's weekly or monthly try that ends so is made
+ *   again at the next three waves; unanswered every time, it is one failed try.
+ * - A skipped visit counts nothing.
+ *
+ * A visit that stopped before the end of the list may have written jobs already. Its result then
+ * carries the open count and the change, and forgets the validator, so the next visit reads the
+ * full list.
+ */
+export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): BoardResult {
+  const at = now.toISOString();
+  const country = board.homeCountry;
+  const wave = nextWave(new Date(now.getTime() + 1), country);
+  // The site did not answer, or was not asked: the next wave, but never earlier than the board
+  // was due (a description visit that gets a 429 must not bring the list visit forward).
+  const retry = (): BoardResult =>
+    Date.parse(board.nextVisitAt ?? '') > wave.getTime() ? {} : { nextVisitAt: wave.toISOString() };
+
+  switch (end.kind) {
+    case 'read': {
+      const lastChangeAt = end.changed ? at : board.lastChangeAt;
+      const tier = boardTier(
+        { status: 'ok', failures: 0, ...(lastChangeAt ? { lastChangeAt } : {}) },
+        now,
+      );
+      const held = end.held > 0;
+      return {
+        status: 'ok',
+        tier,
+        failures: 0,
+        lastError: null,
+        failingSince: null,
+        failingFrom: null,
+        notNows: null,
+        nextVisitAt: (held ? wave : nextVisitAt(tier, now, country)).toISOString(),
+        lastVisitAt: at,
+        // "Unchanged" confirms every open job is still listed, as a complete read does.
+        ...(held ? {} : { lastCompleteAt: at }),
+        ...(end.changed ? { lastChangeAt: at } : {}),
+        // Unchanged: the saved validator stays. A pending close forgets it.
+        ...(held ? { validator: null } : end.unchanged ? {} : { validator: end.validator ?? null }),
+        open: end.open,
+      };
+    }
+    case 'not_now': {
+      const before = Number.isSafeInteger(board.notNows) ? Math.max(0, board.notNows ?? 0) : 0;
+      const unhealthy = board.status === 'failing' || board.status === 'blocked';
+      if (before < (unhealthy ? NOT_NOW_RETRIES : NOT_NOW_PATIENCE)) {
+        return { ...retry(), notNows: before + 1, ...partWritten(end, at) };
+      }
+      const result = failed(board, { ...end, kind: 'failed', code: NOT_NOW_CODE }, now);
+      // A healthy board: nothing else for about a week of visits is a failed visit, and the
+      // count stays, so the next one counts too (failing after seven more). A failing or
+      // blocked one, this visit's included: its weekly or monthly try and its retries all went
+      // unanswered, which is that try failed; the next try has its retries again.
+      return result.status === 'failing' || result.status === 'blocked'
+        ? { ...result, notNows: 0 }
+        : result;
+    }
+    case 'failed':
+    case 'blocked': {
+      const result = failed(board, end, now);
+      // The host answered: it is no longer only "not now".
+      return { ...result, notNows: null };
+    }
+    case 'skipped':
+      return { ...retry(), ...partWritten(end, at) };
+    case 'closed_out':
+      return { lastVisitAt: at, lastChangeAt: at, validator: null, open: 0 };
+  }
+}
+
+/** What a visit that stopped early had already written, for the board. */
+function partWritten(end: PartWritten, at: string): BoardResult {
+  return {
+    // The saved validator no longer describes the table.
+    ...(end.changed ? { lastChangeAt: at, validator: null } : {}),
+    ...(end.open !== undefined ? { open: end.open } : {}),
+  };
+}
+
+function failed(
+  board: VisitedBoard,
+  end: Extract<VisitEnd, { kind: 'failed' | 'blocked' }>,
+  now: Date,
+): BoardResult {
+  const at = now.toISOString();
+  const country = board.homeCountry;
+  // A count that cannot be read starts again: NaN would never reach `failing`, nor be stored.
+  const failures = (Number.isSafeInteger(board.failures) ? Math.max(0, board.failures) : 0) + 1;
+  const status: 'failing' | 'blocked' | undefined =
+    end.kind === 'blocked' || board.status === 'blocked'
+      ? 'blocked'
+      : failures >= FAILING_AFTER
+        ? 'failing'
+        : undefined;
+  // Counted from the visit that first made it failing or blocked. What is left on a board that
+  // was `ok` or revived since (`new`) is not this spell's, and what cannot be read would never
+  // let the 30 days end: both are replaced.
+  const was = board.status === 'failing' || board.status === 'blocked';
+  const since = was ? Date.parse(board.failingSince ?? '') : Number.NaN;
+  const from = board.failingFrom;
+  const spell =
+    !Number.isNaN(since) && from !== undefined && Number.isSafeInteger(from) && from <= failures
+      ? { forMs: now.getTime() - since, visits: failures - from + 1 }
+      : undefined;
+  const base: BoardResult = {
+    ...(status ? { status } : {}),
+    failures,
+    lastError: end.code,
+    lastVisitAt: at,
+    ...partWritten(end, at),
+    ...(status && spell === undefined ? { failingSince: at, failingFrom: failures } : {}),
+  };
+  const longEnough =
+    status !== undefined &&
+    spell !== undefined &&
+    spell.forMs >= BOARD_GONE_MS &&
+    spell.visits >= BOARD_GONE_VISITS;
+  // Tried not long before this visit too: the first failed visit after a pause closes nothing.
+  const lastTry = now.getTime() - Date.parse(board.lastVisitAt ?? '');
+  const gone = longEnough && lastTry <= BOARD_GONE_LAST_TRY_MS;
+  // Its open jobs now: what this visit wrote before it stopped, else the board's count. A count
+  // that is not known may be some: the board then takes the weekly path, and closes.
+  const open = end.open ?? board.open;
+  // Tried monthly once its jobs are closed, never removed: a blocked board, and one whose host
+  // only says "not now".
+  const kept = status === 'blocked' || end.code === NOT_NOW_CODE;
+  if (longEnough && !gone && kept && open === 0) {
+    // Its jobs are closed already: its monthly try, with nothing to close.
+    return {
+      ...base,
+      tier: 'failing',
+      nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
+    };
+  }
+  if (gone) {
+    // Its jobs close without a list read, so the saved validator no longer describes them.
+    // Closing them is a change to the board (not when it has none left to close).
+    const closing: BoardResult = {
+      ...base,
+      ...(open !== 0 ? { lastChangeAt: at } : {}),
+    };
+    return !kept
+      ? {
+          ...closing,
+          status: 'removed',
+          tier: 'failing',
+          closeAll: 'board_failing',
+          validator: null,
+          open: 0,
+          // A removed board that a person's link revives starts this count again. (`failures`
+          // and `lastError` stay, to show why it was removed; reviving it resets them.)
+          failingSince: null,
+          failingFrom: null,
+          notNows: null,
+        }
+      : {
+          ...closing,
+          tier: 'failing',
+          closeAll: status === 'blocked' ? 'board_blocked' : 'board_failing',
+          validator: null,
+          open: 0,
+          nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
+        };
+  }
+  const lastChangeAt = base.lastChangeAt ?? board.lastChangeAt;
+  const tier = boardTier(
+    { status: status ?? board.status, failures, ...(lastChangeAt ? { lastChangeAt } : {}) },
+    now,
+  );
+  // A new board has no tier to go by yet: until it has been read once (or is failing) it is
+  // tried at the next wave, not in a week.
+  // The same while a close is held back: the next full read settles it, and should not wait a
+  // week for one failed visit.
+  const next =
+    status === undefined && (board.status === 'new' || board.pendingClose === true)
+      ? nextWave(new Date(now.getTime() + 1), country)
+      : nextVisitAt(tier, now, country);
+  // A visit the board was not due for (a person's link, a description) that fails does not push
+  // the board's own list visit later: what is stored, still ahead and sooner, stays. Not for a
+  // board that is failing or blocked: a site that refuses us is tried weekly, no sooner.
+  const due = Date.parse(board.nextVisitAt ?? '');
+  const keep = status === undefined && due > now.getTime() && due < next.getTime();
+  return { ...base, tier, ...(keep ? {} : { nextVisitAt: next.toISOString() }) };
+}
+
+// ---------------------------------------------------------------------------------------------
+// The adapter's trip, and the lane
+// ---------------------------------------------------------------------------------------------
+
+/** An adapter's visits in the current hour (`ADAPTER#<id>`). */
+export interface AdapterHour {
+  visits: number;
+  /** Visits that failed on the feed's format. */
+  formatFailures: number;
+  /** The boards those failures were on. */
+  failedBoards: number;
+}
+
+export const ADAPTER_TRIP = Object.freeze({ share: 0.2, failures: 20, boards: 5 });
+
+/**
+ * The changed-format guard: over 20% of an adapter's visits failed on its format in the hour,
+ * and they are at least 20 visits on at least 5 boards. The adapter then switches itself off
+ * until a person clears it. One odd board cannot switch a platform off.
+ */
+export function adapterTrips(hour: AdapterHour): boolean {
+  return (
+    hour.formatFailures >= ADAPTER_TRIP.failures &&
+    hour.failedBoards >= ADAPTER_TRIP.boards &&
+    hour.formatFailures > ADAPTER_TRIP.share * hour.visits
+  );
+}
+
+/** The gap between two requests to one host when an adapter's own cannot be read. */
+export const DEFAULT_GAP_MS = 1000;
+
+/** A host's lane (`LANE#<host>`): when it was last called, and until when nothing is sent. */
+export interface LaneState {
+  lastRequestAt?: string;
+  waitUntil?: string;
+}
+
+/**
+ * How long to wait before the next request to the lane's host: until its back-off has passed,
+ * and until the adapter's gap since the last request has. The gap holds from one visit to the
+ * next, so many short visits still make one request a gap, not one after another.
+ */
+export function laneWaitMs(lane: LaneState | undefined, gapMs: number, now: Date): number {
+  const time = (iso: string | undefined) => {
+    const t = iso === undefined ? Number.NaN : Date.parse(iso);
+    return Number.isNaN(t) ? Number.NEGATIVE_INFINITY : t;
+  };
+  // A gap that is not a number above zero must not become no gap at all; and none is longer
+  // than the longest back-off. The back-off must still hold.
+  const gap = Number.isFinite(gapMs) && gapMs > 0 ? Math.min(gapMs, BACKOFF.maxMs) : DEFAULT_GAP_MS;
+  // A last request in the future (a clock, a bad write) is no reason to wait longer than a gap.
+  const last = Math.min(time(lane?.lastRequestAt), now.getTime());
+  // Nor is a back-off longer than any we write (a bad write) obeyed past that.
+  const until = Math.min(time(lane?.waitUntil), now.getTime() + BACKOFF.maxMs);
+  const free = Math.max(until, last + gap);
+  return Math.max(0, free - now.getTime());
+}
+
+export const BACKOFF = Object.freeze({
+  /** With no usable `Retry-After`. */
+  defaultMs: 15 * 60 * 1000,
+  minMs: 60 * 1000,
+  /** A day: a longer wait is asked for again at the next try, so we still never push harder. */
+  maxMs: 24 * 60 * 60 * 1000,
+});
+
+/**
+ * After a 429 or 503: the time before which nothing is sent to the host. The site's
+ * `Retry-After` (seconds, or a date) is obeyed, from one minute up to a day; without one,
+ * fifteen minutes.
+ */
+export function backoffUntil(now: Date, retryAfter?: string | null): Date {
+  let waitMs: number = BACKOFF.defaultMs;
+  const value = retryAfter?.trim();
+  if (value) {
+    // Any number is seconds, however long or with a fraction. A date is an HTTP date, which
+    // starts with the day of the week: `Date.parse` alone reads "+120" or "-5" as years.
+    if (/^\d+(\.\d+)?$/.test(value)) waitMs = Number(value) * 1000;
+    else if (/^(mon|tue|wed|thu|fri|sat|sun)/i.test(value)) {
+      const date = Date.parse(value);
+      if (!Number.isNaN(date)) waitMs = date - now.getTime();
+    }
+  }
+  return new Date(now.getTime() + Math.min(BACKOFF.maxMs, Math.max(BACKOFF.minMs, waitMs)));
+}
+
+/** Whether a visit that started at `startedMs` should save its place and queue itself again. */
+export const overBudget = (startedMs: number, nowMs: number) =>
+  nowMs - startedMs >= VISIT_BUDGET_MS;

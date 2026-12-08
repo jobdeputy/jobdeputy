@@ -13,4 +13,5 @@ export * from './plan.js';
 export * from './registry.js';
 export * from './robots.js';
 export * from './text.js';
+export * from './visit.js';
 export * from './visit-gate.js';
