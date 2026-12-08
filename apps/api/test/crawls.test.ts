@@ -1,5 +1,7 @@
+import { hashId } from '@jobdeputy/catalog';
 import {
   ActiveCrawlError,
+  type CatalogBoard,
   ConcurrentUpdateError,
   type Crawl,
   type CrawlSettings,
@@ -13,6 +15,8 @@ import {
 import {
   type AiKeyStatus,
   type AiSource,
+  CATALOG_OFF,
+  catalogSwitches,
   DEFAULT_CRAWL_LIMITS,
   DEFAULT_PREMIUM_LIMITS,
   STALE_LIST_MS,
@@ -20,6 +24,7 @@ import {
 import type { APIGatewayProxyEventV2, APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { route as auditRoute } from '../src/audit.js';
+import type { CatalogDeps } from '../src/catalog-first.js';
 import {
   type CrawlsDeps,
   crawlView,
@@ -1271,5 +1276,172 @@ describe('startCrawl from an MCP client (#122)', () => {
       sourceId: SOURCE,
       client: 'web',
     });
+  });
+});
+
+describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () => {
+  const NOW_ISO = new Date(NOW).toISOString();
+  const JOB = 'https://boards.greenhouse.io/acme/jobs/4012345';
+  const ON = catalogSwitches.parse({
+    enabled: true,
+    adapters: { greenhouse: { enabled: true } },
+    maxBoards: 10,
+  });
+  const board = (over: Partial<CatalogBoard> = {}): CatalogBoard =>
+    ({
+      boardKey: 'greenhouse:acme',
+      status: 'ok',
+      visit: { state: 'idle', seq: 4 },
+      lastVisitAt: NOW_ISO,
+      lastCompleteAt: NOW_ISO,
+      ...over,
+    }) as CatalogBoard;
+  function withCatalog(found: CatalogBoard | undefined, over: Partial<CatalogDeps> = {}) {
+    const all = deps();
+    const catalog: CatalogDeps = {
+      switches: vi.fn(async () => ON),
+      board: vi.fn(async () => found),
+      hasJob: vi.fn(async () => true),
+      tripped: vi.fn(async () => false),
+      requestVisit: vi.fn(async () => ({})),
+      ...over,
+    };
+    all.d.catalog = catalog;
+    return { ...all, catalog };
+  }
+  const sent = (repo: ReturnType<typeof deps>['repo']) =>
+    vi.mocked(repo.request).mock.calls[0]?.[0];
+
+  it('refuses a never-read site with no request, even with the catalog off or absent', async () => {
+    const { d, repo } = deps();
+    const res = await route(post('https://www.indeed.com/viewjob?jk=abc'), d);
+    expect(repo.getSource).not.toHaveBeenCalled();
+    expect(res.statusCode).toBe(422);
+    expect(body(res).code).toBe('never_read');
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('answers a job the catalog holds from the catalog, as a counted crawl', async () => {
+    const { d, repo, catalog } = withCatalog(board());
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(sent(repo)?.catalog).toEqual({
+      boardKey: 'greenhouse:acme',
+      jobId: hashId('ats:greenhouse:acme:4012345'),
+    });
+    expect(sent(repo)?.dailyLimit).toBe(20);
+    expect(catalog.requestVisit).not.toHaveBeenCalled();
+  });
+
+  it("queues a new board's first visit after the crawl is counted, never before", async () => {
+    const { d, repo, catalog } = withCatalog(board({ status: 'new' }));
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(sent(repo)?.catalog).toBeUndefined();
+    expect(catalog.requestVisit).toHaveBeenCalledWith('greenhouse:acme', 'first', 4);
+    const { d: limited, repo: r2, catalog: c2 } = withCatalog(board({ status: 'new' }));
+    vi.mocked(r2.request).mockRejectedValue(new DailyLimitError());
+    expect((await route(post(JOB), limited)).statusCode).toBe(429);
+    expect(c2.requestVisit).not.toHaveBeenCalled();
+  });
+
+  it('refuses an opted-out board (409 not_read) and reads nothing', async () => {
+    const { d, repo } = withCatalog(board({ status: 'opted_out' }));
+    const res = await route(post(JOB), d);
+    expect(res.statusCode).toBe(409);
+    expect(body(res).code).toBe('not_read');
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('leaves the crawl unchanged while the catalog is off, reading only the board', async () => {
+    const { d, repo, catalog } = withCatalog(board(), {
+      switches: vi.fn(async () => CATALOG_OFF),
+    });
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(sent(repo)?.catalog).toBeUndefined();
+    expect(catalog.hasJob).not.toHaveBeenCalled();
+    expect(catalog.tripped).not.toHaveBeenCalled();
+  });
+
+  it("keeps an employer's opt-out while the catalog is off", async () => {
+    const { d, repo } = withCatalog(board({ status: 'opted_out' }), {
+      switches: vi.fn(async () => CATALOG_OFF),
+    });
+    expect((await route(post(JOB), d)).statusCode).toBe(409);
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the switches cannot be read, never crawling on a guess', async () => {
+    const { d, repo } = withCatalog(board({ status: 'blocked' }), {
+      switches: vi.fn(async () => {
+        throw new Error('The catalog switches could not be read');
+      }),
+    });
+    const res = await route(post(JOB), d);
+    expect(res.statusCode).toBe(503);
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('answers the running crawl of the page when the catalog cannot be read', async () => {
+    const { d, repo } = withCatalog(board(), {
+      board: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    });
+    vi.mocked(repo.getSource).mockResolvedValue({ activeCrawlId: C1 } as Source);
+    vi.mocked(repo.getCrawl).mockResolvedValue(crawl({ status: 'running' }));
+    const res = await route(post(JOB), d);
+    expect(res.statusCode).toBe(200);
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('asks no visit where the catalog may only be read (the MCP server)', async () => {
+    const { d, catalog } = withCatalog(board({ status: 'new' }));
+    const spy = catalog.requestVisit;
+    delete catalog.requestVisit;
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(spy).not.toHaveBeenCalled();
+  });
+
+  it('answers 503 when the catalog cannot be read, rather than reading the site', async () => {
+    const { d, repo } = withCatalog(board(), {
+      board: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    });
+    const res = await route(post(JOB), d);
+    expect(res.statusCode).toBe(503);
+    expect(repo.request).not.toHaveBeenCalled();
+  });
+
+  it('refuses a blocked board before counting a crawl, and an unseen job asks for another page', async () => {
+    const { d, repo } = withCatalog(board({ status: 'blocked' }));
+    const held = await route(post(JOB), d);
+    expect(held.statusCode).toBe(409);
+    expect(body(held).code).toBe('not_read');
+    expect(repo.request).not.toHaveBeenCalled();
+    const { d: d2, repo: r2 } = withCatalog(board({ status: 'failing' }), {
+      hasJob: vi.fn(async () => false),
+    });
+    const res = await route(post(JOB), d2);
+    expect(res.statusCode).toBe(409);
+    expect(body(res).code).toBe('not_seen');
+    expect(r2.request).not.toHaveBeenCalled();
+  });
+
+  it("never asks a visit for the dev test route's boards", async () => {
+    const { d, catalog } = withCatalog(board({ boardKey: 'greenhouse:jd-test-1', status: 'new' }));
+    const res = await route(post('https://boards.greenhouse.io/jd-test-1'), d);
+    expect(res.statusCode).toBe(202);
+    expect(catalog.requestVisit).not.toHaveBeenCalled();
+  });
+
+  it('a failed visit request never fails the paste', async () => {
+    const stale = new Date(NOW - 13 * 3_600_000).toISOString();
+    const { d, catalog } = withCatalog(board({ lastVisitAt: stale }), {
+      requestVisit: vi.fn(async () => {
+        throw new Error('boom');
+      }),
+    });
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(catalog.requestVisit).toHaveBeenCalledWith('greenhouse:acme', 'refresh', 4);
   });
 });

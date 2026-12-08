@@ -24,8 +24,9 @@ import {
   processRecord,
   RETRY_BACKOFF_SECONDS,
   RetryLaterError,
+  refusedHost,
 } from '../src/crawl-worker.js';
-import { FetchError, type FetchedPage } from '../src/fetch/fetcher.js';
+import { FetchError, type FetchedPage, RefusedHostError } from '../src/fetch/fetcher.js';
 import type { FetchFn } from '../src/jobs/crawl-jobs.js';
 import { type FitInputs, SHOWN_ATTEMPTS } from '../src/relevance/fit.js';
 
@@ -167,6 +168,14 @@ describe('crawl worker: success', () => {
     expect(state.result?.bytes).toBeGreaterThan(0);
   });
 
+  it('reads no site for a board the catalog holds as failing or blocked (#374)', async () => {
+    const { state, deps, fetch } = setup();
+    Object.assign(state, { catalog: { boardKey: 'greenhouse:acme', held: true } });
+    expect(await processRecord(record(), deps)).toBe('failed');
+    expect(fetch).not.toHaveBeenCalled();
+    expect(state.error?.code).toBe('not_read');
+  });
+
   it('stores JSON data feeds as they are', async () => {
     const { state, deps } = setup(async () =>
       page({ contentType: 'application/json', body: new TextEncoder().encode('{}') }),
@@ -232,6 +241,16 @@ describe('crawl worker: failures that end the crawl at once', () => {
     expect(crawlErrorFrom(new FetchError('http_error', true, 'HTTP 502'))).toEqual({
       code: 'http_error',
       message: `${CRAWL_ERRORS.http_error} (HTTP 502)`,
+    });
+    // #374: LinkedIn stays login_required (the fetcher's own check), other never-read hosts refused.
+    expect(refusedHost('www.linkedin.com')).toBe(false);
+    expect(refusedHost('lnkd.in')).toBe(false);
+    expect(refusedHost('www.indeed.com')).toBe(true);
+    expect(refusedHost('careers.acme.com')).toBe(false);
+    // #374: a hop to a never-read site says so.
+    expect(crawlErrorFrom(new RefusedHostError('www.indeed.com'))).toEqual({
+      code: 'never_read',
+      message: CRAWL_ERRORS.never_read,
     });
     expect(crawlErrorFrom(new FetchError('blocked', false))).toEqual({
       code: 'blocked',

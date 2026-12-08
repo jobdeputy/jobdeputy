@@ -1,3 +1,4 @@
+import { isNeverRead } from '@jobdeputy/catalog';
 import {
   type AuditInput,
   type Crawl,
@@ -173,7 +174,8 @@ async function queueNext(list: Crawl, deps: ListRunDeps, config: CrawlLimitsConf
   const company = companies[list.queuedCount ?? 0];
   if (!company) return;
   const checked = parseCrawlUrl(company.url);
-  if (!checked.ok) {
+  // #374: a site on the never-read list is never crawled, from a list either.
+  if (!checked.ok || isNeverRead(checked.url.hostname)) {
     // A board link we would refuse to crawl: a site we cannot read, not a busy one.
     await deps.lists.skipCompany(list, 'skipped');
     return;

@@ -308,6 +308,23 @@ describe('advanceList (#50)', () => {
     expect(list().status).toBe('succeeded');
   });
 
+  it('skips a company on a never-read site, never queueing its crawl (#374)', async () => {
+    const { deps, list } = setup({ companies: 1 });
+    Object.assign(list(), {
+      queuedCount: 0,
+      list: {
+        rows: 1,
+        matched: 1,
+        companiesMatched: 1,
+        skipped: 0,
+        companies: [{ name: 'Indeed', url: 'https://www.indeed.com/cmp/acme/jobs', matches: 1 }],
+      },
+    });
+    await advanceList(USER, LIST, deps);
+    expect(list().list).toMatchObject({ skipped: 1 });
+    expect(deps.lists.queueCompany).not.toHaveBeenCalled();
+  });
+
   it('does nothing for a list that ended (stale) or is not a list', async () => {
     const { deps, list, end } = setup({ companies: 4 });
     await runList(list(), deps);

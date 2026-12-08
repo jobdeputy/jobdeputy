@@ -91,6 +91,23 @@ import { Tailoring } from './constructs/tailoring.js';
 import { aiKeysKeyParameter } from './keys-stack.js';
 import { testUsersParameters } from './test-users-stack.js';
 
+/** #374: what a pasted link's visit request (`requestUserVisit`) writes or checks on a board. */
+const CATALOG_USER_VISIT_ATTRIBUTES = [
+  'boardKey',
+  'visit',
+  'status',
+  'lastVisitAt',
+  'revivedAt',
+  'nextVisitAt',
+  'failures',
+  'tier',
+  'lastError',
+  'failingSince',
+  'failingFrom',
+  'notNows',
+  'etag',
+  'listHash',
+] as const;
 export interface CellStackProps extends StackProps {
   readonly stage: StageName;
   readonly cell: CellId;
@@ -403,7 +420,7 @@ export class CellStack extends Stack {
     ];
     // #369 (0034): the shared job catalog. Public postings only, no user ID, so neither table is
     // on the deletion list (an infra test checks). No backups: the next visits rebuild them, and
-    // the backup charge would grow with their size. Nothing reads or writes them yet.
+    // the backup charge would grow with their size. #374: the crawl API reads them.
     const catalogBoardsTable = new Table(this, 'CatalogBoardsTable', {
       tableName: `${id}-catalog-boards`,
       partitionKey: { name: 'boardKey', type: AttributeType.STRING },
@@ -953,8 +970,32 @@ export class CellStack extends Stack {
         PREFERENCES_TABLE_NAME: preferencesTable.tableName,
         CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
         ...aiKeys.env,
+        // #374: a pasted link checks the catalog first.
+        CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
+        CATALOG_JOBS_TABLE_NAME: catalogJobsTable.tableName,
+        CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
       },
     });
+    // #374 (docs/flows/catalog.md, "Who may do what"): the API reads the catalog, and on
+    // catalog-boards writes only a pasted link's visit request (`requestUserVisit`). Never
+    // catalog-jobs, and nothing about the person (only the board's own attributes).
+    catalogBoardsTable.grant(crawlsApi.fn, 'dynamodb:GetItem');
+    // Only the attributes `requestUserVisit` writes or checks. `status` is among them (its
+    // conditions read it, and a revive sets `removed` back to `new`): the method's conditions,
+    // not IAM, keep it from touching an opt-out. Never counts, `discoveredBy`, or an adapter's trip.
+    crawlsApi.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [catalogBoardsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': [...CATALOG_USER_VISIT_ATTRIBUTES],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
+    catalogJobsTable.grant(crawlsApi.fn, 'dynamodb:GetItem');
     // T08b2: a key chosen for a crawl must exist and not be invalid (its status only, #122:
     // the same status-only read as the MCP server's, which shares these deps).
     aiKeys.grantStatusRead(crawlsApi.fn);
@@ -963,8 +1004,12 @@ export class CellStack extends Stack {
     usageTable.grant(crawlsApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
     // The user's own limit (CRAWL_SETTINGS), saved with its audit entry.
     preferencesTable.grant(crawlsApi.fn, 'dynamodb:GetItem', 'dynamodb:PutItem');
+    // #374: and the catalog's switches.
     crawlsApi.fn.addToRolePolicy(
-      new PolicyStatement({ actions: ['ssm:GetParameter'], resources: [crawlLimits.parameterArn] }),
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [crawlLimits.parameterArn, catalogSwitches.parameterArn],
+      }),
     );
     sourcesTable.grant(crawlsApi.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
     // UpdateItem: ending a stale crawl before replacing it.
@@ -1721,6 +1766,12 @@ export class CellStack extends Stack {
           DOCUMENTS_TABLE_NAME: documentsTable.tableName,
           DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
           CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
+          // #374: find_jobs checks the shared catalog first, as the searches API does, but only
+          // reads it (no visit request).
+          CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
+          CATALOG_JOBS_TABLE_NAME: catalogJobsTable.tableName,
+          CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
+          CATALOG_READ_ONLY: 'true',
           AGENT_GRANTS_TABLE_NAME: agentGrantsTable.tableName,
           // #237: which agent platform each client is (one grant per person per platform):
           // the MCP client is Claude's (0023); on dev, the tests' client acts as a test agent.
@@ -1844,9 +1895,12 @@ export class CellStack extends Stack {
       mcpApi.fn.addToRolePolicy(
         new PolicyStatement({
           actions: ['ssm:GetParameter'],
-          resources: [crawlLimits.parameterArn],
+          resources: [crawlLimits.parameterArn, catalogSwitches.parameterArn],
         }),
       );
+      // #374: find_jobs reads the catalog (never writes it).
+      catalogBoardsTable.grant(mcpApi.fn, 'dynamodb:GetItem');
+      catalogJobsTable.grant(mcpApi.fn, 'dynamodb:GetItem');
       // get_tailoring: a ready version's résumé (to show) and its two downloads (presigned GET),
       // as the tailoring API reads them: a version's own files only, never an upload.
       // application_packet (#273): also a cover letter's two downloads (the packet links the

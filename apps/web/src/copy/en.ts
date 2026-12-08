@@ -1727,6 +1727,11 @@ export const en = {
       timeout: 'The site took too long to answer.',
       unreachable: 'The site couldn’t be reached.',
       internal: 'Something went wrong on our side.',
+      never_read: 'Your deputy doesn’t read this site, so it can’t bring in jobs from this link.',
+      not_seen:
+        'Your deputy can’t read this job board right now, and it hasn’t seen this job on it.',
+      not_read:
+        'Your deputy doesn’t read this job board, so it can’t bring in jobs from this link.',
     },
     /** Why the AI didn't score a crawl's jobs (packages/shared/src/ai.ts RELEVANCE_ERRORS). */
     scoringErrors: {
