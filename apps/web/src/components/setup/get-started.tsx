@@ -341,9 +341,22 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
 
       <div className="flex flex-col">
         <div className="grid gap-2 pt-3 sm:pt-7">
-          <p className="text-sm font-semibold text-muted-foreground">
-            {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
-          </p>
+          <div className="flex items-center gap-3">
+            {/* Trial (status screen only): Back sits with the progress, as a small arrow link. */}
+            {step === 'status' && (
+              <button
+                type="button"
+                onClick={back}
+                className="-ms-1 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm font-semibold text-ink hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <span aria-hidden="true">←</span>
+                {text.back}
+              </button>
+            )}
+            <p className="text-sm font-semibold text-muted-foreground">
+              {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
+            </p>
+          </div>
           <div aria-hidden="true" className="flex gap-1.5">
             {FLOW.map((name, at) => (
               <span
@@ -389,7 +402,13 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   }
                 />
               </Question>
-              {footer}
+              <TrialFooter
+                onSkip={next}
+                onNext={() => {
+                  saveBehind(step, answers);
+                  next();
+                }}
+              />
             </>
           )}
           {step === 'roles' && (
@@ -610,6 +629,28 @@ function Heading({
       <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:700px)]:text-base">
         {line}
       </p>
+    </div>
+  );
+}
+
+/**
+ * Trial (status screen only): one filled button. Phones: Continue full width, pinned to the
+ * bottom, Skip as plain text under it. Wider: Skip as text beside Continue, on the right.
+ */
+function TrialFooter({ onSkip, onNext }: { onSkip: () => void; onNext: () => void }) {
+  const text = copy.getStarted;
+  return (
+    <div className="sticky bottom-0 -mx-5 flex flex-col-reverse items-stretch gap-1 border-t border-line-soft bg-background/95 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:static sm:mx-0 sm:flex-row sm:items-center sm:justify-end sm:gap-4 sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0 sm:backdrop-blur-none">
+      <button
+        type="button"
+        onClick={onSkip}
+        className="min-h-11 rounded-md px-2 text-sm font-semibold text-muted-foreground underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+      >
+        {text.skip}
+      </button>
+      <Button type="button" className="w-full sm:w-auto lg:min-h-12 lg:px-6 lg:text-base" onClick={onNext}>
+        {text.next}
+      </Button>
     </div>
   );
 }
