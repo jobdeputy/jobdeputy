@@ -77,7 +77,9 @@ describe('the catalog planner (deployed, #371)', () => {
               nextVisitAt: string;
             } | null;
           };
-          expect(body.visit).toMatchObject({ state: 'queued', seq: 1 });
+          // The worker may have taken the visit, or ended it, before the route read it back.
+          expect(body.visit.seq).toBe(1);
+          expect(['queued', 'running', 'idle']).toContain(body.visit.state);
           return body.ended ?? undefined;
         },
         { timeoutMs: PIPE_TIMEOUT_MS, intervalMs: 1_000 },

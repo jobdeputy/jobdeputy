@@ -50,7 +50,7 @@ export class FetchError extends Error {
    * and a 429 into one (`blocked`); a catalog visit must tell them apart (a 429 or 503 is "not
    * now", and its `Retry-After` as sent sets how long the lane waits).
    */
-  http?: { status: number; retryAfter: string | null; challenge: boolean };
+  http?: { status: number; retryAfter: string | null; challenge: boolean; host: string };
 }
 
 export interface FetchedPage {
@@ -457,6 +457,8 @@ export function createFetcher(options: FetcherOptions = {}) {
         status: response.status,
         retryAfter: response.headers.get('retry-after'),
         challenge: response.headers.get('cf-mitigated') === 'challenge',
+        // The host that answered: after a redirect, not the one that was asked.
+        host: url.hostname,
       };
       throw failure;
     }
@@ -501,7 +503,15 @@ export function createFetcher(options: FetcherOptions = {}) {
       if (
         error instanceof FetchError &&
         !(error instanceof RefusedHostError) &&
-        ['too_many_redirects', 'unsafe_redirect', 'login_required'].includes(error.code)
+        // Inside `follow`, `http_error` is a redirect without a `Location`, and
+        // `blocked_address` one to an address we never call: redirects that cannot be followed.
+        [
+          'too_many_redirects',
+          'unsafe_redirect',
+          'login_required',
+          'http_error',
+          'blocked_address',
+        ].includes(error.code)
       ) {
         return { status: 302, text: '', truncated: false, retryAfter: null };
       }

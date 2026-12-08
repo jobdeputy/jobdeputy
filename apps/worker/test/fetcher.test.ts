@@ -591,9 +591,11 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
   });
 
   it('does not count the caller’s waits against the page’s time limit, on any hop', async () => {
-    const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 120));
+    // Each hop's waits (600 ms) are longer than the page's whole limit (500 ms), which leaves
+    // the two answers themselves half a second of a busy machine's time.
+    const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 300));
     const { fetcher, site } = visit({
-      limits: { ...FETCH_LIMITS, totalTimeoutMs: 100 },
+      limits: { ...FETCH_LIMITS, totalTimeoutMs: 500 },
       // A lane's gap before each request, and a robots.txt rule that takes its time.
       beforeRequest: wait,
       allows: wait,
@@ -602,7 +604,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
     await expect(fetcher.fetch(`${SITE}/old`)).resolves.toMatchObject({ status: 200 });
     // The site's own time still counts.
-    site.intercept({ path: '/slow' }).reply(200, PAGE, { headers: HTML }).delay(300);
+    site.intercept({ path: '/slow' }).reply(200, PAGE, { headers: HTML }).delay(2_000);
     expect(await failureOf(fetcher.fetch(`${SITE}/slow`))).toMatchObject({
       code: 'timeout',
       retriable: true,
@@ -624,6 +626,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       status: 403,
       retryAfter: null,
       challenge: false,
+      host: new URL(SITE).hostname,
     });
     expect((await failureOf(fetcher.fetch(`${SITE}/c`))).http).toMatchObject({
       status: 503,
@@ -684,6 +687,15 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       truncated: false,
       retryAfter: null,
     });
+    // A redirect that names no place, or an address we never call: no rules either, not a
+    // failure of every board on the host.
+    for (const headers of [{}, { location: 'http://10.0.0.1/robots.txt' }]) {
+      site.intercept({ path: '/robots.txt' }).reply(302, '', { headers });
+      await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
+        status: 302,
+        text: '',
+      });
+    }
     const { fetcher: strict, site: other } = visit({
       refuseHost: (host) => host === 'never.example.com',
     });

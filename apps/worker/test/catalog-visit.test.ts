@@ -62,9 +62,14 @@ const page = (ids: string[], over: Record<string, unknown> = {}) => ({
   complete: true,
   ...over,
 });
-const httpError = (code: 'blocked' | 'http_error', status: number, retryAfter?: string) =>
+const httpError = (
+  code: 'blocked' | 'http_error',
+  status: number,
+  retryAfter?: string,
+  host = HOST,
+) =>
   Object.assign(new FetchError(code, false), {
-    http: { status, retryAfter: retryAfter ?? null, challenge: false },
+    http: { status, retryAfter: retryAfter ?? null, challenge: false, host },
   });
 
 const ON = {
@@ -611,6 +616,19 @@ describe('a message delivered again (#372)', () => {
     await expect(runVisit(w.deps, w.message(), HOST)).resolves.toMatchObject({ outcome: 'read' });
   });
 
+  it('takes a write the store calls stale for its own, sent twice', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    const save = w.deps.jobs.saveJob;
+    // The first send landed and its answer was lost; the SDK's second finds the job stored.
+    w.deps.jobs.saveJob = async (job) => {
+      await save(job);
+      return 'stale';
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 1 });
+    expect(w.calls.ended[0]).toMatchObject({ open: 1 });
+    expect(w.calls.ended[0]).toHaveProperty('lastChangeAt');
+  });
+
   it('throws what nobody expected, so the queue delivers the message again', async () => {
     const w = world({ answers: { [LIST]: page(['1']) } });
     w.deps.jobs.saveJob = async () => {
@@ -748,10 +766,23 @@ describe('the lane (#372)', () => {
   });
 });
 
+describe('a host a redirect led to (#372)', () => {
+  it('never makes the lane wait for a 429 another host answered', async () => {
+    const w = world({
+      answers: { [LIST]: httpError('blocked', 429, '86400', 'elsewhere.example.test') },
+    });
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+    // This visit waits for its next wave; the lane's other boards do not.
+    expect(w.calls.backOff).toEqual([]);
+    expect(w.calls.ended[0]).toMatchObject({ notNows: 1 });
+  });
+});
+
 describe('a site that refuses or fails (#372)', () => {
   it('marks the board blocked on a 403 or a challenge page', async () => {
     const challenge = Object.assign(new FetchError('blocked', false), {
-      http: { status: 503, retryAfter: null, challenge: true },
+      http: { status: 503, retryAfter: null, challenge: true, host: HOST },
     });
     for (const error of [httpError('blocked', 403), challenge]) {
       const w = world({ answers: { [LIST]: error } });

@@ -8,10 +8,11 @@ import {
   CatalogVisitFiles,
   CatalogVisitStore,
   documentClient,
+  SWITCHES_RETRY_MS,
   ssmCatalogSwitches,
   ssmCostMode,
 } from '@jobdeputy/db';
-import { createLogger } from '@jobdeputy/shared';
+import { type CatalogSwitches, type CostMode, createLogger } from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import { runVisit, type VisitDeps } from './catalog-visit.js';
 import { createFetcher, decodeBody } from './fetch/fetcher.js';
@@ -27,12 +28,67 @@ export const RETRY_AFTER_SECONDS = 60;
 /** The cost mode is read from SSM at most this often: a lane told to wait drains fast. */
 export const COST_MODE_CACHE_MS = 60_000;
 
-/** Keeps an answer for a while. A read that failed closed (`paused`) is kept as long. */
+/** Keeps an answer for a while. A read that threw is not kept: the next call reads again. */
 export function keptFor<T>(read: () => Promise<T>, ms: number, now: () => number = Date.now) {
   let kept: { value: Promise<T>; at: number } | undefined;
   return () => {
-    if (kept === undefined || now() - kept.at >= ms) kept = { value: read(), at: now() };
+    if (kept === undefined || now() - kept.at >= ms) {
+      const mine = { value: read(), at: now() };
+      kept = mine;
+      mine.value.catch(() => {
+        if (kept === mine) kept = undefined;
+      });
+    }
     return kept.value;
+  };
+}
+
+/** A setting in SSM could not be read: the visit is not decided on a guess, and comes back. */
+export class SettingsUnreadableError extends Error {
+  override name = 'SettingsUnreadableError';
+}
+
+/**
+ * The cost mode for a visit. The reader answers `paused` when its read fails, which would end
+ * every visit of the next minute as skipped until the next wave; a visit throws instead, and
+ * its message is delivered again.
+ */
+export function costModeOrThrow(
+  make: (onReadFailure: () => void) => () => Promise<CostMode>,
+): () => Promise<CostMode> {
+  let failed = false;
+  const read = make(() => {
+    failed = true;
+  });
+  return async () => {
+    failed = false;
+    const mode = await read();
+    if (failed) throw new SettingsUnreadableError('The cost mode could not be read');
+    return mode;
+  };
+}
+
+/**
+ * The switches for a visit. After a failed read the reader answers the last setting it read
+ * (for 10 minutes) and does not read again for `SWITCHES_RETRY_MS`; with no setting to fall
+ * back on it answers all off. The last setting is used as it is when it says on. All off
+ * within that wait may be a guess, so the visit throws and comes back; a second longer, so
+ * the reader has read again by the time this stops.
+ */
+export function switchesOrThrow(
+  make: (onReadFailure: () => void) => () => Promise<CatalogSwitches>,
+  now: () => number = Date.now,
+): () => Promise<CatalogSwitches> {
+  let failedAt = Number.NEGATIVE_INFINITY;
+  const read = make(() => {
+    failedAt = now();
+  });
+  return async () => {
+    const switches = await read();
+    if (!switches.enabled && now() - failedAt < SWITCHES_RETRY_MS + 1_000) {
+      throw new SettingsUnreadableError('The catalog switches could not be read');
+    }
+    return switches;
   };
 }
 
@@ -61,8 +117,11 @@ function visitDeps(): VisitDeps {
     files: new CatalogVisitFiles(new S3Client({}), bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
     // Both fail closed: switches that cannot be read are all off, and the cost mode `paused`.
-    switches: ssmCatalogSwitches(switches),
-    costMode: keptFor(ssmCostMode(limits), COST_MODE_CACHE_MS),
+    switches: switchesOrThrow((failed) => ssmCatalogSwitches(switches, failed)),
+    costMode: keptFor(
+      costModeOrThrow((failed) => ssmCostMode(limits, failed)),
+      COST_MODE_CACHE_MS,
+    ),
     fetcher: (hooks) => {
       // One fetcher a visit. It never calls a host on the never-read list, on any hop.
       const fetcher = createFetcher({ refuseHost: isNeverRead, ...hooks });

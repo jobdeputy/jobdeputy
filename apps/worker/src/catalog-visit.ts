@@ -221,9 +221,10 @@ export async function runVisit(
     for (let i = 0; i < jobs.length; i += WRITES_AT_ONCE) {
       await Promise.all(
         jobs.slice(i, i + WRITES_AT_ONCE).map(async (job) => {
-          // `stale`: the stored job is as new already. Only this visit writes a board's jobs,
-          // so that is a write of this same visit that landed before; nothing to do.
-          if ((await deps.jobs.saveJob(job)) !== 'written') return;
+          // `stale`: the stored job is as new already. Only a visit writes a board's jobs, and
+          // the stored ones were read in this run, so that is this same write, sent twice by
+          // the SDK after the first landed: the job is stored as written here.
+          await deps.jobs.saveJob(job);
           all.set(job.jobId, job);
           changed = true;
           report[count] += 1;
@@ -342,8 +343,9 @@ export async function runVisit(
     const verdict = await robotsVerdict(url, rules, fetchRobots);
     if (verdict === 'disallowed') throw new Stop('blocked', 'blocked_by_robots');
     if (verdict === 'not_now') {
-      // The lane waits as after any 429.
-      await backOff(robotsRetryAfter);
+      // The lane waits as after any 429, when it is the lane's own host that said so: a host
+      // a redirect led to never makes the lane's other boards wait.
+      if (url.hostname === host) await backOff(robotsRetryAfter);
       throw new Stop('not_now');
     }
   };
@@ -561,7 +563,8 @@ export async function runVisit(
       // A challenge page refuses us, whatever status it comes with.
       if (http?.challenge) return { kind: 'blocked', code: 'blocked' };
       if (http?.status === 429 || http?.status === 503) {
-        await backOff(http.retryAfter);
+        // The lane's own host only (see `allows`).
+        if (http.host === host) await backOff(http.retryAfter);
         return { kind: 'not_now' };
       }
       if (error.code === 'blocked' || error.code === 'blocked_by_robots') {
