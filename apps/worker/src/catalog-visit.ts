@@ -603,6 +603,13 @@ export async function runVisit(
         if (http.host === host) await backOff(http.retryAfter);
         return { kind: 'not_now' };
       }
+      // A site that takes too long to answer is busy, as one that answers 429 (the
+      // maintainer's decision, 2026-12-08): the lane waits and the board is tried again, where
+      // a failed visit would send every board waiting in the lane into the same timeout.
+      if (error.code === 'timeout') {
+        if (error.host === host) await backOff(null);
+        return { kind: 'not_now' };
+      }
       if (error.code === 'blocked' || error.code === 'blocked_by_robots') {
         return { kind: 'blocked', code: error.code };
       }

@@ -611,7 +611,12 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       const slow = failureOf(fetcher.fetch(`${SITE}/slow`));
       // The hooks move the clock themselves; then the limit runs out while the site is silent.
       for (let i = 0; i < 20; i += 1) await vi.advanceTimersByTimeAsync(100);
-      expect(await slow).toMatchObject({ code: 'timeout', retriable: true });
+      // With the host that did not answer: the visit makes only its own lane wait.
+      expect(await slow).toMatchObject({
+        code: 'timeout',
+        retriable: true,
+        host: new URL(SITE).hostname,
+      });
     } finally {
       vi.useRealTimers();
     }

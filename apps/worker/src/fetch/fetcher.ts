@@ -56,6 +56,8 @@ export class FetchError extends Error {
    * a request that went out and failed (an address blocked at connect, a timeout).
    */
   unfollowable?: boolean;
+  /** #372: the host a page's request went to, when it got no answer or its body did not arrive. */
+  host?: string;
 }
 
 function unfollowable(code: CrawlErrorCode, detail?: string): FetchError {
@@ -334,7 +336,7 @@ export function createFetcher(options: FetcherOptions = {}) {
         signal: deadline.signal,
       });
     } catch (error) {
-      throw classifyNetworkError(error, deadline.signal);
+      throw Object.assign(classifyNetworkError(error, deadline.signal), { host: url.hostname });
     }
   }
 
@@ -481,7 +483,7 @@ export function createFetcher(options: FetcherOptions = {}) {
       throw new FetchError('unsupported_content', false, type === '' ? 'No content type' : type);
     }
     const body = await readBody(response, limits.maxBytes, false).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline.signal);
+      throw Object.assign(classifyNetworkError(error, deadline.signal), { host: url.hostname });
     });
     const page: FetchedPage = {
       url: url.href,

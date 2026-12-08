@@ -650,8 +650,8 @@ export type VisitEnd =
   /** The site refuses our user agent, or its robots.txt disallows the board. */
   | ({ kind: 'blocked'; code: string } & PartWritten)
   /**
-   * A 429 or 503, or robots.txt not reachable, in answer to this visit's own request: not a
-   * failure. The lane waits. A visit that made no request because the lane was already waiting
+   * A 429 or 503, a page that timed out, or robots.txt not reachable, in answer to this visit's
+   * own request: not a failure. The lane waits. A visit that made no request because the lane was already waiting
    * is `skipped`: the host said nothing about this board.
    */
   | ({ kind: 'not_now' } & PartWritten)
@@ -955,7 +955,7 @@ export const BACKOFF = Object.freeze({
 });
 
 /**
- * After a 429 or 503: the time before which nothing is sent to the host. The site's
+ * After a 429 or 503, or a timeout: the time before which nothing is sent to the host. The site's
  * `Retry-After` (seconds, or a date) is obeyed, from one minute up to a day; without one,
  * fifteen minutes.
  */

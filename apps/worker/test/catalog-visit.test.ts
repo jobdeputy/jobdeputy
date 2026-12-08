@@ -773,6 +773,38 @@ describe('the lane (#372)', () => {
   });
 });
 
+describe('a site that takes too long (#372)', () => {
+  it('waits and tries again after a timeout, as after a 429, and counts no failure', async () => {
+    const timeout = Object.assign(new FetchError('timeout', true), { host: HOST });
+    const w = world({ answers: { [LIST]: timeout } });
+    w.cache.set(HOST, '');
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+    // No `Retry-After` to obey: 15 minutes.
+    expect(w.calls.backOff).toEqual([iso(NOW + 15 * 60_000)]);
+    expect(w.calls.ended[0]).toMatchObject({ notNows: 1 });
+    expect(w.calls.ended[0]).not.toHaveProperty('failures');
+    expect(w.calls.counted).toEqual([]);
+    // A host a redirect led to: this visit waits for its next wave, the lane does not.
+    const other = world({
+      answers: {
+        [LIST]: Object.assign(new FetchError('timeout', true), { host: 'elsewhere.example.test' }),
+      },
+    });
+    other.cache.set(HOST, '');
+    await expect(other.run()).resolves.toMatchObject({ outcome: 'not_now' });
+    expect(other.calls.backOff).toEqual([]);
+  });
+
+  it('still fails a visit on any other fault of the site', async () => {
+    for (const code of ['unreachable', 'http_error'] as const) {
+      const w = world({ answers: { [LIST]: new FetchError(code, true) } });
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: code });
+      expect(w.calls.backOff).toEqual([]);
+    }
+  });
+});
+
 describe('a host a redirect led to (#372)', () => {
   it('never makes the lane wait for a 429 another host answered', async () => {
     const w = world({
@@ -856,9 +888,9 @@ describe('a site that refuses or fails (#372)', () => {
   });
 
   it('counts a failed visit with the fetcher’s code', async () => {
-    const w = world({ answers: { [LIST]: new FetchError('timeout', true) } });
-    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'timeout' });
-    expect(w.calls.ended[0]).toMatchObject({ failures: 1, lastError: 'timeout' });
+    const w = world({ answers: { [LIST]: new FetchError('unreachable', true) } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreachable' });
+    expect(w.calls.ended[0]).toMatchObject({ failures: 1, lastError: 'unreachable' });
     expect(w.calls.ended[0]).not.toHaveProperty('status');
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
   });
@@ -944,7 +976,7 @@ describe('a site that refuses or fails (#372)', () => {
     const w = world({
       answers: {
         [LIST]: page(['1', '2'], { complete: false, next: '2' }),
-        [`https://${HOST}/list?page=2`]: new FetchError('timeout', true),
+        [`https://${HOST}/list?page=2`]: new FetchError('unreachable', true),
       },
     });
     await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', written: 2, closed: 0 });
