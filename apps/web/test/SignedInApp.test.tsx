@@ -584,14 +584,6 @@ function fill(first: string, last: string) {
   fireEvent.change(screen.getByLabelText('Last name'), { target: { value: last } });
 }
 
-/** Every save refused with `error`; reads still answered. */
-function refuseSaves(api: ReturnType<typeof createFakeApi>, error: ApiError) {
-  const request = api.request.bind(api);
-  vi.spyOn(api, 'request').mockImplementation((method, path, body) =>
-    method === 'PUT' ? Promise.reject(error) : request(method, path, body),
-  );
-}
-
 function alertText(): string {
   return screen
     .getAllByRole('alert')
