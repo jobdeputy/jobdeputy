@@ -70,11 +70,15 @@ export function MatchesDemo() {
       return 'translate-x-0 scale-95 opacity-100';
     return index < step ? '-translate-x-[110vw] opacity-0' : 'translate-x-[110vw] opacity-0';
   };
-  /** Starting again, the screens jump back to the right without sweeping across the page. */
+  /**
+   * Starting again, the screens jump back to the right without sweeping across the page. Under
+   * reduced motion the jump to the shortlist is never a slide: mid-fade, its screens' text was
+   * half see-through (axe's contrast check failed on it, #434).
+   */
   const motion = (index: number) =>
     step === 0 && index !== 0
       ? 'transition-none'
-      : 'transition-[translate,opacity,scale] duration-700 ease-(--ease-settle)';
+      : 'transition-[translate,opacity,scale] duration-700 ease-(--ease-settle) motion-reduce:transition-none';
 
   return (
     <section
