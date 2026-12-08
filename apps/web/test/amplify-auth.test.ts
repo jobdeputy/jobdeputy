@@ -171,6 +171,16 @@ describe('amplifyAuth', () => {
     expect(amplify.signInWithRedirect).toHaveBeenCalledTimes(1);
   });
 
+  it('prepares by fetching only: nothing configured, nothing signed in (#434)', async () => {
+    const auth = await load();
+    amplify.configure.mockClear();
+    amplify.signInWithRedirect.mockClear();
+    expect(() => auth.prepare()).not.toThrow();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(amplify.configure).not.toHaveBeenCalled();
+    expect(amplify.signInWithRedirect).not.toHaveBeenCalled();
+  });
+
   it('calls a network failure on leaving a network problem', async () => {
     const auth = await load();
     amplify.signInWithRedirect.mockRejectedValue(

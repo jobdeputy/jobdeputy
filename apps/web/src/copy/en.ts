@@ -562,6 +562,11 @@ export const en = {
     /** Read out once the loader, if it was seen, gives way to the app. */
     ready: 'JobDeputy is ready.',
   },
+  /** #434: the screen between a Log in or Get started free click and the secure sign-in page. */
+  handoff: {
+    'sign-in': 'Taking you to sign in…',
+    'sign-up': 'Taking you to sign up…',
+  },
   loading: {
     /** Beside data already on screen while a newer copy loads. */
     refreshing: 'Updating…',

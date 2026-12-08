@@ -42,6 +42,11 @@ export type Auth = {
    */
   signIn(mode: SignInMode): Promise<void>;
   /**
+   * #434: fetches the code `signIn` needs ahead of a click (the landing, while idle), so the
+   * leaving starts sooner. Only downloads; never fails, never signs in.
+   */
+  prepare(): void;
+  /**
    * #248: leaves for managed login to sign in again for real (`prompt=login`: never the shared
    * session), for a change that needs a recent sign-in (turning on auto-apply). The session here
    * is forgotten first; the sign-in comes back as any other.

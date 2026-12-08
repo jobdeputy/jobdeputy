@@ -18,6 +18,7 @@ import { Hero } from '@/components/landing/hero.tsx';
 import { Intro } from '@/components/landing/intro.tsx';
 import { Journey } from '@/components/landing/journey.tsx';
 import { MatchesDemo } from '@/components/landing/matches-demo.tsx';
+import { SignInHandoff } from '@/components/landing/sign-in-handoff.tsx';
 import { SignInProblem } from '@/components/landing/sign-in-problem.tsx';
 import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
@@ -428,10 +429,31 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
  */
 function useSignInButtons(failed?: AuthErrorKind) {
   const [problem, setProblem] = useState<AuthErrorKind | undefined>(failed);
-  const signIn = useAuth().signIn;
+  const authHere = useAuth();
+  // #434: the handoff screen, from the click until the browser leaves (or the leaving fails).
+  const [leaving, setLeaving] = useState<SignInMode>();
+  useEffect(() => {
+    // Amplify's code while the page is idle, so a click leaves sooner.
+    const prepare = () => authHere.prepare();
+    const idle = window.requestIdleCallback?.(prepare, { timeout: 4000 });
+    const timer = idle === undefined ? window.setTimeout(prepare, 2000) : undefined;
+    // Back from managed login through the back/forward cache: the page as it was, no handoff.
+    const shown = (event: PageTransitionEvent) => {
+      if (event.persisted) setLeaving(undefined);
+    };
+    window.addEventListener('pageshow', shown);
+    return () => {
+      if (idle !== undefined) window.cancelIdleCallback(idle);
+      window.clearTimeout(timer);
+      window.removeEventListener('pageshow', shown);
+    };
+  }, [authHere]);
   const go = (mode: SignInMode) => {
+    if (leaving) return;
+    setLeaving(mode);
     rememberSignInMode(mode);
-    signIn(mode).catch((error: unknown) => {
+    authHere.signIn(mode).catch((error: unknown) => {
+      setLeaving(undefined);
       setProblem(error instanceof AuthError ? error.kind : 'unknown');
     });
   };
@@ -445,6 +467,8 @@ function useSignInButtons(failed?: AuthErrorKind) {
       }}
       onDismiss={() => setProblem(undefined)}
     />
+  ) : leaving ? (
+    <SignInHandoff mode={leaving} />
   ) : null;
   return { problem, auth, bar };
 }
