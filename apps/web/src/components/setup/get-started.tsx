@@ -2,6 +2,9 @@ import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
 import { useQueryClient } from '@tanstack/react-query';
+import { HELP_PATH } from '@/components/public/public-paths.ts';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
+import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
@@ -289,6 +292,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     onDone();
   };
   const saveFailed = failed !== null;
+  const [helping, setHelping] = useState(false);
+  useEffect(() => {
+    const open = () => setHelping(true);
+    window.addEventListener(SET_UP_HELP_EVENT, open);
+    return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
+  }, []);
   const back = () => setIndex((current) => Math.max(current - 1, 0));
   const [country, setCountry] = useState<Country>(() => firstCountry(profile));
   const said = (line: string) => fill(line, { name: firstName });
@@ -527,7 +536,53 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           </div>
         )}
       </div>
+      <StepHelp step={step} open={helping} onOpenChange={setHelping} />
     </section>
+  );
+}
+
+/** Trial: the footer's Help during the set-up: what the question on screen is for. */
+function StepHelp({
+  step,
+  open,
+  onOpenChange,
+}: {
+  step: FlowStep;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const text = copy.getStarted.help;
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="grid content-start gap-5 px-[18px] pt-[60px] pb-8 md:px-10 md:pt-16 md:pb-10">
+        <SheetTitle className="m-0 font-display text-[clamp(1.75rem,7vw,2.25rem)] leading-none font-medium tracking-[-0.04em] text-balance">
+          {text.title}
+        </SheetTitle>
+        <SheetDescription className="sr-only">{text.title}</SheetDescription>
+        <dl className="m-0 grid gap-4">
+          {text.steps[step].map((item) => (
+            <div key={item.q} className="grid gap-1">
+              <dt className="text-[0.9375rem] font-[650] text-ink">{item.q}</dt>
+              <dd className="m-0 text-[0.9375rem] leading-normal text-muted-foreground">{item.a}</dd>
+            </div>
+          ))}
+        </dl>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {text.close}
+          </Button>
+          <a
+            href={HELP_PATH}
+            target="_blank"
+            rel="noopener"
+            className="rounded-sm text-sm font-[650] text-ink underline underline-offset-4"
+          >
+            {text.more}
+            <span className="sr-only"> {copy.footer.newTabHint}</span>
+          </a>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 

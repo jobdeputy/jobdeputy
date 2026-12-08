@@ -3,7 +3,8 @@ import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
-import { HELP_PATH, PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
+import { openSetUpHelp } from '@/lib/set-up-help.ts';
+import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ReportProblem } from '@/components/report-problem.tsx';
 import { copy } from '@/copy/index.ts';
@@ -103,10 +104,10 @@ function SlimFooter() {
           <span className="sr-only"> {text.newTabHint}</span>
         </a>
         <span aria-hidden="true">·</span>
-        <a href={HELP_PATH} target="_blank" rel="noopener" className={link}>
+        {/* Trial: during the set-up, Help explains the question on screen (the Help page is linked from there). */}
+        <button type="button" onClick={openSetUpHelp} className={cn(link, 'cursor-pointer')}>
           {text.help}
-          <span className="sr-only"> {text.newTabHint}</span>
-        </a>
+        </button>
         <span aria-hidden="true">·</span>
         <a href={`mailto:${copy.support.email}`} className={link}>
           {copy.support.email}

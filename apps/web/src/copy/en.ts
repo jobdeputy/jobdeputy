@@ -587,6 +587,44 @@ export const en = {
     saveFailed: 'Your last answers didn’t save. Check your connection.',
     tryAgain: 'Try again',
     step: 'Step {n} of {total}',
+    /** Trial: the footer's Help, during the set-up, explains the question on screen. */
+    help: {
+      title: 'Help with this question',
+      more: 'More help',
+      close: 'Close',
+      steps: {
+        name: [
+          { q: 'Why do you need my name?', a: 'It goes on the résumés we tailor and the applications we fill in for you.' },
+          { q: 'Why does the country matter?', a: 'It decides the cities, pay and right-to-work questions that follow, and where we look for jobs.' },
+        ],
+        status: [
+          { q: 'What is this for?', a: 'How actively you are looking tells us how many jobs to bring you and how often.' },
+          { q: 'Can I skip it?', a: 'Yes. You can change it later in your profile.' },
+        ],
+        roles: [
+          { q: 'Which roles should I pick?', a: 'Pick every role you would apply for. We only keep jobs that match one of them.' },
+        ],
+        level: [
+          { q: 'What does the level change?', a: 'It filters out jobs far above or below your experience.' },
+        ],
+        work: [
+          { q: 'What counts as remote or hybrid?', a: 'Remote means from anywhere in your country; hybrid means some days in an office near your city.' },
+        ],
+        place: [
+          { q: 'Why ask for a city and pay?', a: 'We keep jobs near your city and drop those that pay below your floor. Leave pay empty to see everything.' },
+        ],
+        right: [
+          { q: 'Why ask about the right to work?', a: 'Some jobs need sponsorship or a work permit. We use your answer to fill in that question on applications.' },
+        ],
+        resume: [
+          { q: 'What happens to my résumé?', a: 'We read it to match jobs and tailor a version for each company. It is never shared without you applying.' },
+          { q: 'Which files work?', a: 'PDF or Word. You can add one later from Résumés.' },
+        ],
+        terms: [
+          { q: 'What am I agreeing to?', a: 'Our terms and privacy policy. You always click Submit on an application yourself.' },
+        ],
+      },
+    },
     back: 'Back',
     skip: 'Skip',
     next: 'Continue',
