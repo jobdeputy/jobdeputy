@@ -1,5 +1,6 @@
 import { SIGN_UP_REFUSALS } from '@jobdeputy/shared/auth';
 import { expect, type Page } from '@playwright/test';
+import { moveToStep } from './checks.ts';
 
 /**
  * The app's screens as the screenshot specs reach them: the PR proof (screenshots.spec.ts) and the
@@ -629,14 +630,13 @@ async function toHandoff(page: Page) {
 async function toStatus(page: Page) {
   await page.getByLabel('First name').fill('Alex');
   await page.getByLabel('Last name').fill('Morgan');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }).waitFor();
+  await moveToStep(page, 'Continue', 'Where are you in your search?');
 }
 
 /** Skips the set-up screen open now, then waits for the next one, `next`. */
 async function skipTo(page: Page, next: string | RegExp) {
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await page.getByRole('heading', { level: 1, name: next }).waitFor();
+  // #429, #439: clicks again if the card redraws under the click.
+  await moveToStep(page, 'Skip', next);
 }
 
 async function toStepRoles(page: Page) {
@@ -653,8 +653,7 @@ async function toStepRoles(page: Page) {
 /** The place, in the account's country (the US), with a city from its list showing. */
 async function toPlace(page: Page) {
   await toStepRoles(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('heading', { level: 1, name: 'What level are you aiming for?' }).waitFor();
+  await moveToStep(page, 'Continue', 'What level are you aiming for?');
   await skipTo(page, 'How do you want to work?');
   await skipTo(page, 'Where in the US, and for what pay?');
   await page.getByRole('combobox', { name: 'City (optional)' }).fill('sea');
@@ -664,15 +663,13 @@ async function toPlace(page: Page) {
 async function toRight(page: Page) {
   await toPlace(page);
   await page.keyboard.press('Enter');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('heading', { level: 1, name: 'Can you work in the US?' }).waitFor();
+  await moveToStep(page, 'Continue', 'Can you work in the US?');
   await page.getByRole('button', { name: 'Green card holder' }).click();
 }
 
 async function toStepResume(page: Page) {
   await toRight(page);
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('heading', { level: 1, name: 'Add your résumé' }).waitFor();
+  await moveToStep(page, 'Continue', 'Add your résumé');
   await page.getByRole('button', { name: 'Choose a file' }).waitFor();
 }
 
@@ -775,8 +772,7 @@ async function toAiModel(page: Page) {
 
 async function toResumes(page: Page) {
   await uploadResume(page, 'Alex_Morgan_Resume.pdf', 'Ready');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+  await moveToStep(page, 'Continue', /ready to start/);
   // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
   // reach it in Firefox; the label's middle is a link).
   await page.getByRole('checkbox', { name: /I agree to the/ }).focus();
