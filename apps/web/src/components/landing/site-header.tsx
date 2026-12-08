@@ -21,7 +21,7 @@ export function SiteHeader({
   away = false,
   actions = true,
 }: {
-  /** Log in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
+  /** Sign in and Get started free; without it (#408: signed in, on a public page), Go to my dashboard. */
   auth?: AuthControl;
   /** #408: on another page (privacy, terms, help): no section links; the brand opens the home page. */
   away?: boolean;

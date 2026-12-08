@@ -39,7 +39,7 @@ test.describe('landing page', () => {
     await expect(page.getByRole('heading', { level: 1, name: TITLE })).toBeVisible();
     await expect(page.getByRole('banner').getByRole('link', { name: /^JobDeputy/ })).toBeVisible();
     await expect(visibleButton(page, 'Get started free')).toBeVisible();
-    await expect(visibleButton(page, 'Log in')).toBeVisible();
+    await expect(visibleButton(page, 'Sign in')).toBeVisible();
     const steps = chapters(page);
     await expect(steps).toHaveText([
       /Finds jobs/,
@@ -138,8 +138,8 @@ test.describe('landing page', () => {
     ).toBe('');
   });
 
-  test('"Log in" goes straight to the sign-in page (#408)', async ({ page }) => {
-    await visibleButton(page, 'Log in').click();
+  test('"Sign in" goes straight to the sign-in page (#408)', async ({ page }) => {
+    await visibleButton(page, 'Sign in').click();
     // The test build's sign-in page: back at once, signed in (its account has no profile yet, so
     // the set-up opens) and the sign-in's code gone from the address.
     await expect(

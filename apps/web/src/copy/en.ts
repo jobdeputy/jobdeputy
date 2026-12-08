@@ -18,7 +18,7 @@ export const en = {
     /** The words in `body` shown in a pill. */
     bodyHighlight: 'dream job',
     getStarted: 'Get started free',
-    signIn: 'Log in',
+    signIn: 'Sign in',
     /** #408: a log-in or sign-up that didn't finish (sign-in-problem.tsx). */
     signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
     /**
@@ -562,7 +562,7 @@ export const en = {
     /** Read out once the loader, if it was seen, gives way to the app. */
     ready: 'JobDeputy is ready.',
   },
-  /** #434: the screen between a Log in or Get started free click and the secure sign-in page. */
+  /** #434: the screen between a Sign in or Get started free click and the secure sign-in page. */
   handoff: {
     'sign-in': 'Taking you to sign in…',
     'sign-up': 'Taking you to sign up…',
@@ -1727,6 +1727,11 @@ export const en = {
       timeout: 'The site took too long to answer.',
       unreachable: 'The site couldn’t be reached.',
       internal: 'Something went wrong on our side.',
+      never_read: 'Your deputy doesn’t read this site, so it can’t bring in jobs from this link.',
+      not_seen:
+        'Your deputy can’t read this job board right now, and it hasn’t seen this job on it.',
+      not_read:
+        'Your deputy doesn’t read this job board, so it can’t bring in jobs from this link.',
     },
     /** Why the AI didn't score a crawl's jobs (packages/shared/src/ai.ts RELEVANCE_ERRORS). */
     scoringErrors: {

@@ -10,7 +10,7 @@ export type AuthControl = {
 };
 
 /**
- * A way in (#408): Log in and Get started free leave for managed login, sign-in or sign-up, as
+ * A way in (#408): Sign in and Get started free leave for managed login, sign-in or sign-up, as
  * plain buttons (no dialog opens).
  */
 export function AuthButton({

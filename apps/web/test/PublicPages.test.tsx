@@ -80,11 +80,11 @@ describe('the public pages (#304)', () => {
     ).toBeTruthy();
   });
 
-  it('offers Log in and Get started free on a public page when signed out (#408)', async () => {
+  it('offers Sign in and Get started free on a public page when signed out (#408)', async () => {
     window.history.replaceState(null, '', '/terms');
     await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
     await screen.findByRole('heading', { level: 1, name: 'Terms of service.' });
-    expect(await screen.findByRole('button', { name: 'Log in' })).toBeTruthy();
+    expect(await screen.findByRole('button', { name: 'Sign in' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'Get started free' })).toBeTruthy();
     expect(screen.queryByRole('link', { name: 'Go to my dashboard' })).toBeNull();
   });

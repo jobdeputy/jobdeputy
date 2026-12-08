@@ -129,4 +129,17 @@ export class CatalogJobRepository {
     } while (start !== undefined);
     return jobs;
   }
+
+  /** #374: whether the catalog holds a job (open or closed): its key only, one read unit. */
+  async hasJob(boardKey: string, jobId: string): Promise<boolean> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey, jobId },
+        ConsistentRead: true,
+        ProjectionExpression: 'jobId',
+      }),
+    );
+    return Item !== undefined;
+  }
 }

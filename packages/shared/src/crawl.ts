@@ -35,6 +35,12 @@ export const CRAWL_ERRORS = {
   timeout: 'The site took too long to answer.',
   unreachable: 'The site could not be reached.',
   internal: 'Something went wrong on our side.',
+  /** #374: a site on the catalog's never-read list (packages/catalog never-read.ts). */
+  never_read: 'JobDeputy does not read this site, so it cannot bring in jobs from this link.',
+  /** #374: a posting the catalog has not seen, on a board it cannot read now (failing or blocked). */
+  not_seen: 'JobDeputy cannot read this job board right now, and it has not seen this job on it.',
+  /** #374: a board the catalog does not read (opted out, paused, or its platform switched off). */
+  not_read: 'JobDeputy does not read this job board, so it cannot bring in jobs from this link.',
 } as const;
 export type CrawlErrorCode = keyof typeof CRAWL_ERRORS;
 

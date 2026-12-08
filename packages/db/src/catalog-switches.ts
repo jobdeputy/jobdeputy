@@ -26,6 +26,8 @@ export function cachedCatalogSwitches(
   now: () => number = Date.now,
   /** #371: told of each read that failed or timed out (the planner then fails its run). */
   onReadFailure: () => void = () => {},
+  /** #374: told of each read that answered (a missing parameter included). */
+  onReadSuccess: () => void = () => {},
 ): () => Promise<CatalogSwitches> {
   let cached: { value: CatalogSwitches; at: number } | undefined;
   let retryAt = 0;
@@ -55,6 +57,7 @@ export function cachedCatalogSwitches(
     } finally {
       clearTimeout(timer);
     }
+    onReadSuccess();
     let value = CATALOG_OFF;
     if (raw === undefined) {
       logger.error('The catalog switches are missing; the catalog is off');
@@ -88,6 +91,7 @@ export function cachedCatalogSwitches(
 export function ssmCatalogSwitches(
   parameterName: string,
   onReadFailure: () => void = () => {},
+  onReadSuccess: () => void = () => {},
 ): () => Promise<CatalogSwitches> {
   const ssm = new SSMClient({});
   return cachedCatalogSwitches(
@@ -103,5 +107,42 @@ export function ssmCatalogSwitches(
     },
     Date.now,
     onReadFailure,
+    onReadSuccess,
   );
+}
+
+/** #374: the switches could not be read (the last read failed or timed out). */
+export class CatalogSwitchesUnreadableError extends Error {
+  override name = 'CatalogSwitchesUnreadableError';
+}
+
+/**
+ * #374: the switches for a caller that must not guess: while the latest read failed, it throws
+ * `CatalogSwitchesUnreadableError` instead of the last value or all off (a pasted link is then
+ * answered 503, never read on a guess).
+ */
+export function ssmCatalogSwitchesOrThrow(parameterName: string): () => Promise<CatalogSwitches> {
+  return throwWhileUnreadable((onFailure, onSuccess) =>
+    ssmCatalogSwitches(parameterName, onFailure, onSuccess),
+  );
+}
+
+/** `ssmCatalogSwitchesOrThrow` over any reader that reports its reads (tests use the cached one). */
+export function throwWhileUnreadable(
+  make: (onReadFailure: () => void, onReadSuccess: () => void) => () => Promise<CatalogSwitches>,
+): () => Promise<CatalogSwitches> {
+  let failing = false;
+  const read = make(
+    () => {
+      failing = true;
+    },
+    () => {
+      failing = false;
+    },
+  );
+  return async () => {
+    const value = await read();
+    if (failing) throw new CatalogSwitchesUnreadableError('The catalog switches could not be read');
+    return value;
+  };
 }

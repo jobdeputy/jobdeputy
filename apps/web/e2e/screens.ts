@@ -56,7 +56,7 @@ export const SCREENS: Screen[] = [
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
   // #408: Get started free goes to sign-up (the test build's: back at once, as a new account in
   // the US), then the set-up: the search status, the place with its city list open, the right to
-  // work there, and the terms. Log in goes straight to sign-in.
+  // work there, and the terms. Sign in goes straight to sign-in.
   { name: 'get-started', path: '/', open: 'Get started free', still: true, steps: toStatus },
   { name: 'get-started-place', path: '/', open: 'Get started free', still: true, steps: toPlace },
   { name: 'get-started-right', path: '/', open: 'Get started free', still: true, steps: toRight },
@@ -516,7 +516,7 @@ export const SCREENS: Screen[] = [
     ],
     clockUpTo: 3000,
   },
-  // #434: the handoff screen after Log in, held: the clock stops before the test build's sign-in
+  // #434: the handoff screen after Sign in, held: the clock stops before the test build's sign-in
   // page (a timer) can take the page away.
   { name: 'sign-in-handoff', path: '/', still: true, windowOnly: true, steps: toHandoff },
   // The boot loader, held up by an app script that never arrives. Under reduced motion, so the
@@ -613,13 +613,13 @@ async function revealed(page: Page) {
     );
 }
 
-/** #434: Log in clicked with the page's clock stopped, so its handoff screen stays up. */
+/** #434: Sign in clicked with the page's clock stopped, so its handoff screen stays up. */
 async function toHandoff(page: Page) {
   await page.locator('#boot-loader').waitFor({ state: 'detached' });
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 1000);
   await page
-    .getByRole('button', { name: 'Log in', exact: true })
+    .getByRole('button', { name: 'Sign in', exact: true })
     .filter({ visible: true })
     .first()
     .click();

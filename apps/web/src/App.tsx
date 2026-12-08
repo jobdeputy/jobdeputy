@@ -367,7 +367,7 @@ function ProfileFailed({ onRetry }: { onRetry: () => void }) {
 
 /** The public landing page: the story of what the deputy does, and the way in (sign up or sign in). */
 function Landing({ failed }: { failed?: AuthErrorKind }) {
-  // #408: Log in and Get started free go straight to managed login (sign-in and sign-up). One
+  // #408: Sign in and Get started free go straight to managed login (sign-in and sign-up). One
   // that can't start, or comes back unfinished, says why in a bar at the top, with Try again.
   const { problem, auth, bar } = useSignInButtons(failed);
   // #152: signed in to the extension more recently than signed out here: the site follows,
@@ -424,7 +424,7 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
 }
 
 /**
- * #408: Log in and Get started free, on the landing and the public pages: straight to managed
+ * #408: Sign in and Get started free, on the landing and the public pages: straight to managed
  * login. One that can't start, or comes back unfinished, says why in a bar, with Try again.
  */
 function useSignInButtons(failed?: AuthErrorKind) {
