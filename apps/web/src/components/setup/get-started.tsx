@@ -711,7 +711,12 @@ function NameStep({
   ): string | undefined => {
     const name = value.trim();
     if (!name) return missing;
-    return profileInput.shape[key].safeParse(name).success ? undefined : invalid;
+    const checked = profileInput.shape[key].safeParse(name);
+    if (checked.success) return undefined;
+    const issue = checked.error.issues[0];
+    return issue?.code === 'too_big'
+      ? fill(copy.setUp.errors.tooLong, { max: String(issue.maximum) })
+      : invalid;
   };
   const submit = (event: FormEvent) => {
     event.preventDefault();

@@ -930,6 +930,8 @@ export const en = {
         'Platform engineer',
         'Site reliability engineer',
       ],
+      /** Trial: the name of the set-up's own suggestion list under the field. */
+      suggestionsLabel: 'Suggested job titles',
       /** Offered as the person types. */
       suggestions: [
         'Software engineer',

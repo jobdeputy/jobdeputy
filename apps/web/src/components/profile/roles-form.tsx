@@ -500,7 +500,7 @@ export function RolesForm({
           <div
             id={`${listId}-list`}
             role="listbox"
-            aria-label={text.jobTitle}
+            aria-label={text.suggestionsLabel}
             hidden={!listShown}
             className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
           >
