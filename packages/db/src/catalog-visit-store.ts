@@ -12,6 +12,7 @@ import {
   type BoardVisit,
   type CatalogBoard,
   isBoardKey,
+  isVisitId,
 } from './catalog-board-repository.js';
 import { isConditionFailure } from './client.js';
 
@@ -102,7 +103,7 @@ function adapterKey(adapter: string): { boardKey: string } {
 
 function checkOwn(boardKey: string, own: OwnVisit): void {
   if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
-  if (typeof own.visitId !== 'string' || own.visitId === '') throw new RangeError('No visit ID');
+  if (!isVisitId(own.visitId)) throw new RangeError(`Not a visit ID: ${String(own.visitId)}`);
   if (!Number.isSafeInteger(own.seq) || own.seq < 1) throw new RangeError(`Bad seq: ${own.seq}`);
 }
 
@@ -217,19 +218,21 @@ export class CatalogVisitStore {
     }
   }
 
-  /** The board's visit as it is now (strongly consistent), or none. */
-  private async current(boardKey: string): Promise<{ visit: Partial<BoardVisit> } | undefined> {
+  /** The board's visit and its last end write's ID, as they are now (strongly consistent). */
+  private async current(
+    boardKey: string,
+  ): Promise<{ visit: Partial<BoardVisit>; endId: unknown } | undefined> {
     const { Item } = await this.client.send(
       new GetCommand({
         TableName: this.table,
         Key: { boardKey },
         ConsistentRead: true,
-        ProjectionExpression: '#visit',
-        ExpressionAttributeNames: { '#visit': 'visit' },
+        ProjectionExpression: '#visit, #endId',
+        ExpressionAttributeNames: { '#visit': 'visit', '#endId': 'endId' },
       }),
     );
     if (!Item || typeof Item.visit !== 'object' || Item.visit === null) return undefined;
-    return { visit: Item.visit as Partial<BoardVisit> };
+    return { visit: Item.visit as Partial<BoardVisit>, endId: Item.endId };
   }
 
   /**
@@ -240,22 +243,23 @@ export class CatalogVisitStore {
    * worker resumes it without this write, so `startedAt` stays the first take's.
    *
    * Every conditional write here may be sent twice by the SDK (the first one landed, its answer
-   * was lost), and the second then fails its condition. So each write records an ID of its own
-   * (`visit.writeId`), and one that does not hold reads the board once: if it finds its own ID,
-   * it held.
+   * was lost), and the second then fails its condition. So each write records an ID of its own,
+   * and one that does not hold reads the board once: if it finds its own ID, it held. Each ID
+   * is kept where nothing overwrites it before that read: `visit.takeId` and `visit.continueId`
+   * (no write replaces `visit` while it is queued or running), and the board's `endId` (the
+   * planner may queue the next visit, a new `visit`, right after an end).
    */
   async takeVisit(boardKey: string, own: OwnVisit): Promise<boolean> {
     checkOwn(boardKey, own);
-    const writeId = this.newId();
+    const takeId = this.newId();
     const update = new Update();
     const condition = update.owns(own, 'queued');
     update
       .set('visit.state', 'running')
       .set('visit.startedAt', this.now().toISOString())
-      .set('visit.writeId', writeId);
+      .set('visit.takeId', takeId);
     if ((await this.update({ boardKey }, update, condition)) !== undefined) return true;
-    const visit = (await this.current(boardKey))?.visit;
-    return visit?.state === 'running' && visit.writeId === writeId;
+    return (await this.current(boardKey))?.visit.takeId === takeId;
   }
 
   /**
@@ -272,7 +276,7 @@ export class CatalogVisitStore {
   ): Promise<OwnVisit | undefined> {
     checkOwn(boardKey, own);
     if (cursor === '') throw new RangeError('A continued visit needs its place');
-    const writeId = this.newId();
+    const continueId = this.newId();
     const next = { visitId: own.visitId, seq: own.seq + 1 };
     const update = new Update();
     const condition = update.owns(own, 'running');
@@ -281,12 +285,12 @@ export class CatalogVisitStore {
       .set('visit.seq', next.seq)
       .set('visit.queuedAt', this.now().toISOString())
       .set('visit.cursor', cursor)
-      .set('visit.writeId', writeId)
+      .set('visit.continueId', continueId)
       // A queued visit is timed from `queuedAt`; the next take writes `startedAt` again.
       .remove('visit.startedAt');
     if ((await this.update({ boardKey }, update, condition)) !== undefined) return next;
-    const visit = (await this.current(boardKey))?.visit;
-    return visit?.state === 'queued' && visit.writeId === writeId ? next : undefined;
+    // Still there when the next run has already taken the visit: a take leaves it.
+    return (await this.current(boardKey))?.visit.continueId === continueId ? next : undefined;
   }
 
   /**
@@ -315,8 +319,9 @@ export class CatalogVisitStore {
     const write = (kept: boolean | undefined) => {
       const update = new Update();
       let condition = update.owns(own, 'running');
-      const writeId = kept === true ? ids.kept : ids.plain;
-      update.set('visit', { state: 'idle', seq: own.seq, endedAt, writeId } satisfies BoardVisit);
+      update
+        .set('visit', { state: 'idle', seq: own.seq, endedAt } satisfies BoardVisit)
+        .set('endId', kept === true ? ids.kept : ids.plain);
       if (kept !== undefined) {
         const statuses = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
         const isKept = `${update.path('status')} IN (${statuses})`;
@@ -353,10 +358,12 @@ export class CatalogVisitStore {
         if ((await write(false)) !== undefined) return 'ended';
         if ((await write(true)) !== undefined) return 'status_kept';
       }
-      const visit = (await this.current(boardKey))?.visit;
-      // One of these very writes landed, and its answer was lost (see `takeVisit`).
-      if (visit?.state === 'idle' && visit.writeId === ids.plain) return 'ended';
-      if (visit?.state === 'idle' && visit.writeId === ids.kept) return 'status_kept';
+      const now = await this.current(boardKey);
+      // One of these very writes landed, and its answer was lost (see `takeVisit`). The
+      // board's `endId` says so whatever `visit` holds by now.
+      if (now?.endId === ids.plain) return 'ended';
+      if (now?.endId === ids.kept) return 'status_kept';
+      const visit = now?.visit;
       const ours =
         visit?.state === 'running' && visit.visitId === own.visitId && visit.seq === own.seq;
       if (!ours || end.status === undefined) return 'lost';
@@ -440,17 +447,24 @@ export class CatalogVisitStore {
     const hour = at.toISOString().slice(0, 13);
     const failed = visit.formatFailure ? 1 : 0;
     const board = new Set([visit.boardKey]);
-    /** Adds to the hour in the item, only if that is still this hour (`sameHour`). */
-    const addTo = (sameHour: boolean, withBoard = false) => {
+    /**
+     * Adds the visit to the hour in the item. `this`: only if that is this hour (and, for a
+     * failure, with its board while boards are still kept). `full`: only if that is this hour
+     * and enough boards are kept, so the counts go alone. `any`: whatever hour is there.
+     */
+    const addTo = (when: 'this' | 'full' | 'any') => {
       const update = new Update();
       update.add('visits', 1).add('formatFailures', failed).set('updatedAt', at.toISOString());
-      if (!sameHour) return this.update(key, update);
+      if (failed === 1 && when !== 'full') update.add('failedBoards', board);
+      if (when === 'any') return this.update(key, update);
       let condition = `${update.path('hour')} = ${update.value(hour)}`;
-      if (withBoard) {
-        // The failure and its board in one write, while the rule still needs boards.
-        update.add('failedBoards', board);
+      if (failed === 1) {
         const path = update.path('failedBoards');
-        condition += ` AND (attribute_not_exists(${path}) OR size(${path}) < ${update.value(keepBoards)})`;
+        const keep = update.value(keepBoards);
+        condition +=
+          when === 'full'
+            ? ` AND size(${path}) >= ${keep}`
+            : ` AND (attribute_not_exists(${path}) OR size(${path}) < ${keep})`;
       }
       return this.update(key, update, condition);
     };
@@ -468,19 +482,17 @@ export class CatalogVisitStore {
       return this.update(key, update, update.absentOrBelow('hour', hour));
     };
     const boards = (stored: unknown) => (stored instanceof Set ? stored : new Set());
-    // Each try is one write, so a failure is never counted without its board (while boards are
-    // kept) and a crash leaves nothing half done. For a failure: with its board, in this hour;
-    // else the counts alone (this hour, and enough boards are kept: the usual case while an
-    // adapter is breaking, two writes). Then, for any visit: this hour's counts; else a new hour
-    // over an older one; else the hour another worker started meanwhile; else the item's hour is
-    // later than this clock's (the turn of an hour, two clocks apart), and the visit is counted
-    // in the hour that is there.
+    /** This hour's counts: with the board, or alone once enough boards are kept. */
+    const thisHour = async () =>
+      (await addTo('this')) ?? (failed === 1 ? await addTo('full') : undefined);
+    // Each try is one write, and a failure is only ever counted without its board when enough
+    // boards are kept already, so a crash leaves nothing half done. This hour's counts (two
+    // writes for a failure once the boards are kept, the usual case while an adapter is
+    // breaking); else a new hour over an older one; else the hour another worker started
+    // meanwhile; else the item's hour is later than this clock's (the turn of an hour, two
+    // clocks apart), and the visit is counted in the hour that is there.
     const item =
-      (failed === 1 ? ((await addTo(true, true)) ?? (await addTo(true))) : await addTo(true)) ??
-      (await start()) ??
-      (await addTo(true, failed === 1)) ??
-      (await addTo(false)) ??
-      {};
+      (await thisHour()) ?? (await start()) ?? (await thisHour()) ?? (await addTo('any')) ?? {};
     return {
       hour: typeof item.hour === 'string' ? item.hour : hour,
       visits: count(item.visits),

@@ -41,8 +41,9 @@ export interface BoardVisit {
   cursor?: string;
   /** #372: on an `idle` visit, when the worker ended it. */
   endedAt?: string;
-  /** #372: the ID of the worker's last write to it, to know a write the SDK sent twice. */
-  writeId?: string;
+  /** #372: the IDs of the worker's take and continue writes, to know one the SDK sent twice. */
+  takeId?: string;
+  continueId?: string;
 }
 
 export interface CatalogBoard {
@@ -74,6 +75,8 @@ export interface CatalogBoard {
   /** The validator from the last complete read (one of the two). */
   etag?: string;
   listHash?: string;
+  /** #372: the ID of the write that last ended a visit, to know one the SDK sent twice. */
+  endId?: string;
   /** The mass-close guard held a close back; its job IDs are in `catalog/pending/`. */
   pendingClose?: { visitId: string; at: string; count: number };
   /** Job IDs whose description a person's search needs (a string set; read as sorted). */
@@ -150,6 +153,10 @@ export type NewBoard = Pick<
 
 /** #371: the dev test route's boards (`@jobdeputy/shared`), re-exported for its callers. */
 export { TEST_BOARD_PREFIX };
+
+/** #372: a visit's ID as `requestVisit` makes it (a lowercase UUID); part of its file's key. */
+const VISIT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const isVisitId = (id: unknown): id is string => typeof id === 'string' && VISIT_ID.test(id);
 
 /** The item that counts the boards, so the catalog never passes its largest number. */
 export const BOARD_COUNT_KEY = 'META#boards';

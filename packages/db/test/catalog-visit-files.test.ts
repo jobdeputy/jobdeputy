@@ -162,9 +162,13 @@ describe('a visit’s files in S3 (#372)', () => {
     expect(Buffer.byteLength(visitPlaceKey(longest, VISIT))).toBeLessThan(1024);
     expect(Buffer.byteLength(pendingCloseKey(longest))).toBeLessThan(1024);
     expect(() => pendingCloseKey(`${longest}é`)).toThrow(RangeError);
-    expect(() => files.savePlace(BOARD, 'x', { at: AT, seen: [], changed: false })).toThrow(
+    // Every method fails the same way: a rejection, never a throw before there is a promise.
+    await expect(files.savePlace(BOARD, 'x', { at: AT, seen: [], changed: false })).rejects.toThrow(
       RangeError,
     );
+    await expect(files.deletePlace(BOARD, 'x')).rejects.toThrow(RangeError);
+    await expect(files.readPlace(BOARD, 'x')).rejects.toThrow(RangeError);
+    await expect(files.deletePending('LANE#x')).rejects.toThrow(RangeError);
     expect(send).not.toHaveBeenCalled();
   });
 });

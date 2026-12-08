@@ -5,7 +5,7 @@ import {
   PutObjectCommand,
   type S3Client,
 } from '@aws-sdk/client-s3';
-import { isBoardKey } from './catalog-board-repository.js';
+import { isBoardKey, isVisitId } from './catalog-board-repository.js';
 
 /**
  * #372 (data-model, "S3"; docs/flows/catalog.md, "Guards"): the two files a visit keeps in S3,
@@ -46,13 +46,11 @@ export interface PendingCloseFile {
   jobIds: string[];
 }
 
-const VISIT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-
 // A board key is at most 500 bytes (`isBoardKey`), so both keys fit S3's 1,024 bytes.
 
 export function visitPlaceKey(boardKey: string, visitId: string): string {
   if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
-  if (!VISIT_ID.test(visitId)) throw new RangeError(`Not a visit ID: ${visitId}`);
+  if (!isVisitId(visitId)) throw new RangeError(`Not a visit ID: ${visitId}`);
   return `${CATALOG_VISITS_PREFIX}${boardKey}/${visitId}.json`;
 }
 
@@ -143,8 +141,8 @@ export class CatalogVisitFiles {
   }
 
   /** Saves a long visit's place, before the visit is queued again. */
-  savePlace(boardKey: string, visitId: string, place: VisitPlace): Promise<void> {
-    return this.put(visitPlaceKey(boardKey, visitId), place);
+  async savePlace(boardKey: string, visitId: string, place: VisitPlace): Promise<void> {
+    await this.put(visitPlaceKey(boardKey, visitId), place);
   }
 
   /** The place, or `undefined` when S3 has deleted it: the visit then starts its list again. */
@@ -152,13 +150,13 @@ export class CatalogVisitFiles {
     return asPlace(await this.get(visitPlaceKey(boardKey, visitId)));
   }
 
-  deletePlace(boardKey: string, visitId: string): Promise<void> {
-    return this.delete(visitPlaceKey(boardKey, visitId));
+  async deletePlace(boardKey: string, visitId: string): Promise<void> {
+    await this.delete(visitPlaceKey(boardKey, visitId));
   }
 
   /** Saves the held-back job IDs, before the board records the pending close. */
-  savePending(boardKey: string, pending: PendingCloseFile): Promise<void> {
-    return this.put(pendingCloseKey(boardKey), pending);
+  async savePending(boardKey: string, pending: PendingCloseFile): Promise<void> {
+    await this.put(pendingCloseKey(boardKey), pending);
   }
 
   /** The held-back IDs, or `undefined` when the file is gone: the guard then starts again. */
@@ -166,7 +164,7 @@ export class CatalogVisitFiles {
     return asPending(await this.get(pendingCloseKey(boardKey)));
   }
 
-  deletePending(boardKey: string): Promise<void> {
-    return this.delete(pendingCloseKey(boardKey));
+  async deletePending(boardKey: string): Promise<void> {
+    await this.delete(pendingCloseKey(boardKey));
   }
 }

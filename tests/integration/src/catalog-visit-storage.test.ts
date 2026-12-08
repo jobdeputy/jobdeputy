@@ -66,11 +66,10 @@ describe('the visit worker’s storage (deployed, #372)', () => {
   it('ends a visit with the board’s whole result', () => {
     expect(walk.ended).toBe('ended');
     const { failing } = walk.sent;
-    // Idle again, with nothing of the visit left but when it ended and its last write's ID.
-    const { endedAt, writeId, ...visit } = walk.afterFailing.visit;
+    // Idle again, with nothing of the visit left but when it ended.
+    const { endedAt, ...visit } = walk.afterFailing.visit;
     expect(visit).toEqual({ state: 'idle', seq: walk.next.seq });
     expect(Date.parse(endedAt)).not.toBeNaN();
-    expect(writeId).toEqual(expect.any(String));
     expect({ ...walk.afterFailing, visit: null }).toEqual({
       status: 'failing',
       tier: 'failing',
@@ -162,11 +161,10 @@ describe('the visit worker’s storage (deployed, #372)', () => {
     expect(walk.jobWrites).toEqual({
       new: 'written',
       replay: 'stale',
-      open: [{ rev: 1, remoteCountries: ['CA', 'US'] }],
-      close: 'written',
+      newer: 'written',
       older: 'stale',
-      openAfter: 0,
-      all: [{ rev: 2, closed: true, remoteCountries: ['CA', 'US'] }],
+      open: 0,
+      all: [{ rev: 2, title: 'Test engineer', closed: true, remoteCountries: ['CA', 'US'] }],
     });
   });
 

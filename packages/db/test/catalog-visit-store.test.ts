@@ -69,11 +69,11 @@ describe('taking a visit (#372)', () => {
     expect(input().Key).toEqual({ boardKey: BOARD });
     expect(condition(input())).toBe(OURS('queued'));
     expect(update(input())).toBe(
-      'SET visit.state = "running", visit.startedAt = "2026-12-08T04:30:00.000Z", visit.writeId = "w1"',
+      'SET visit.state = "running", visit.startedAt = "2026-12-08T04:30:00.000Z", visit.takeId = "w1"',
     );
     // Every attribute goes through a name, so no reserved word can break an expression.
     expect(input().UpdateExpression).toBe(
-      'SET #visit.#state = :v3, #visit.#startedAt = :v4, #visit.#writeId = :v5',
+      'SET #visit.#state = :v3, #visit.#startedAt = :v4, #visit.#takeId = :v5',
     );
   });
 
@@ -83,9 +83,9 @@ describe('taking a visit (#372)', () => {
       { state: 'idle', seq: 4 },
       { state: 'queued', ...OWN, seq: 5 },
       // Running already, by another write: a redelivery, which resumes without this write.
-      { state: 'running', ...OWN, startedAt: AT, writeId: 'other' },
+      { state: 'running', ...OWN, startedAt: AT, takeId: 'other' },
       { state: 'running', ...OWN, startedAt: AT },
-      { state: 'queued', ...OWN, writeId: 'w1' },
+      { state: 'queued', ...OWN, continueId: 'w1' },
     ]) {
       const { store, send, input } = client(failsThenReads(visit && { visit, status: 'ok' }));
       await expect(store.takeVisit(BOARD, OWN), JSON.stringify(visit)).resolves.toBe(false);
@@ -95,7 +95,7 @@ describe('taking a visit (#372)', () => {
   });
 
   it('knows its own write when the SDK sent it twice and the second failed', async () => {
-    const taken = { visit: { state: 'running', ...OWN, startedAt: AT, writeId: 'w1' } };
+    const taken = { visit: { state: 'running', ...OWN, startedAt: AT, takeId: 'w1' } };
     const { store } = client(failsThenReads(taken));
     await expect(store.takeVisit(BOARD, OWN)).resolves.toBe(true);
   });
@@ -107,7 +107,10 @@ describe('taking a visit (#372)', () => {
     await expect(broken.store.takeVisit(BOARD, OWN)).rejects.toThrow('throttled');
     const { store, send } = client();
     await expect(store.takeVisit('ROBOTS#x', OWN)).rejects.toThrow(RangeError);
-    await expect(store.takeVisit(BOARD, { ...OWN, visitId: '' })).rejects.toThrow(RangeError);
+    // A visit ID is a lowercase UUID, as the planner makes it: it is part of a file's key.
+    for (const visitId of ['', 'manual-1', OWN.visitId.toUpperCase(), `${OWN.visitId}/x`]) {
+      await expect(store.takeVisit(BOARD, { ...OWN, visitId })).rejects.toThrow(RangeError);
+    }
     for (const seq of [0, 1.5, Number.NaN]) {
       await expect(store.takeVisit(BOARD, { ...OWN, seq })).rejects.toThrow(RangeError);
     }
@@ -125,7 +128,7 @@ describe('continuing a long visit (#372)', () => {
     expect(condition(input())).toBe(OURS('running'));
     // The visit's ID and reason are not touched: a continued visit keeps both.
     expect(update(input())).toBe(
-      'SET visit.state = "queued", visit.seq = 5, visit.queuedAt = "2026-12-08T04:30:00.000Z", visit.cursor = "page:7", visit.writeId = "w1" REMOVE visit.startedAt',
+      'SET visit.state = "queued", visit.seq = 5, visit.queuedAt = "2026-12-08T04:30:00.000Z", visit.cursor = "page:7", visit.continueId = "w1" REMOVE visit.startedAt',
     );
   });
 
@@ -133,9 +136,9 @@ describe('continuing a long visit (#372)', () => {
     for (const visit of [
       undefined,
       { state: 'idle', seq: 5 },
-      { state: 'queued', ...OWN, seq: 5, queuedAt: AT, writeId: 'other' },
+      { state: 'queued', ...OWN, seq: 5, queuedAt: AT, continueId: 'other' },
       { state: 'queued', ...OWN, seq: 5, queuedAt: AT },
-      { state: 'running', ...OWN, writeId: 'w1' },
+      { state: 'running', ...OWN, takeId: 'w1' },
     ]) {
       const { store } = client(failsThenReads(visit && { visit, status: 'ok' }));
       await expect(store.continueVisit(BOARD, OWN, 'page:7')).resolves.toBeUndefined();
@@ -144,9 +147,17 @@ describe('continuing a long visit (#372)', () => {
   });
 
   it('knows its own write when the SDK sent it twice and the second failed', async () => {
-    const queued = { visit: { state: 'queued', ...OWN, seq: 5, queuedAt: AT, writeId: 'w1' } };
-    const { store } = client(failsThenReads(queued));
+    const queued = { state: 'queued', ...OWN, seq: 5, queuedAt: AT, continueId: 'w1' };
+    const { store } = client(failsThenReads({ visit: queued }));
     await expect(store.continueVisit(BOARD, OWN, 'page:7')).resolves.toEqual({ ...OWN, seq: 5 });
+    // Even when the next run has taken the visit by the time it looks: a take leaves the ID.
+    const taken = client(
+      failsThenReads({ visit: { ...queued, state: 'running', startedAt: AT, takeId: 'x' } }),
+    );
+    await expect(taken.store.continueVisit(BOARD, OWN, 'page:7')).resolves.toEqual({
+      ...OWN,
+      seq: 5,
+    });
   });
 });
 
@@ -173,7 +184,7 @@ describe('ending a visit (#372)', () => {
     expect(condition(input())).toBe(OURS('running'));
     const said = update(input());
     expect(said).toContain(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"}',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2"',
     );
     expect(said).toContain('tier = "hot"');
     expect(said).toContain('failures = 0');
@@ -189,17 +200,17 @@ describe('ending a visit (#372)', () => {
     const etag = client();
     await etag.store.endVisit(BOARD, OWN, { validator: 'W/"7"' });
     expect(update(etag.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"}, etag = "W/\\"7\\"" REMOVE listHash',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", etag = "W/\\"7\\"" REMOVE listHash',
     );
     const none = client();
     await none.store.endVisit(BOARD, OWN, { validator: null });
     expect(update(none.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"} REMOVE etag, listHash',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2" REMOVE etag, listHash',
     );
     const asIs = client();
     await asIs.store.endVisit(BOARD, OWN, {});
     expect(update(asIs.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"}',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2"',
     );
   });
 
@@ -236,7 +247,7 @@ describe('ending a visit (#372)', () => {
     );
     // Its own ID, so which of the two writes landed can be read back from the board.
     expect(update(input(1))).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w1"}, failures = 0, counts.open = 3',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w1", failures = 0, counts.open = 3',
     );
   });
 
@@ -268,11 +279,10 @@ describe('ending a visit (#372)', () => {
       { state: 'queued', visitId: 'other', seq: 5 },
       { state: 'idle', seq: 5 },
       // Ended, but not by this write.
-      { state: 'idle', seq: 4, endedAt: AT, writeId: 'other' },
       { state: 'idle', seq: 4, endedAt: AT },
       { state: 'running', ...OWN, seq: 9 },
     ]) {
-      const item = visit && { visit, status: 'ok' };
+      const item = visit && { visit, status: 'ok', endId: 'other' };
       const taken = client(failsThenReads(item));
       await expect(taken.store.endVisit(BOARD, OWN, { status: 'ok' })).resolves.toBe('lost');
       expect(taken.send).toHaveBeenCalledTimes(3);
@@ -285,9 +295,10 @@ describe('ending a visit (#372)', () => {
   it('knows which of its writes landed when the SDK sent it twice and the second failed', async () => {
     // `w1` is the write that keeps the board's status, `w2` the one that does not. The status
     // itself says nothing: `removed` is both a status a visit proposes and one it never replaces.
-    const ended = (writeId: string) => ({
-      visit: { state: 'idle', seq: 4, endedAt: AT, writeId },
+    const ended = (endId: string) => ({
+      visit: { state: 'idle', seq: 4, endedAt: AT },
       status: 'removed',
+      endId,
     });
     const removing = { status: 'removed' as const, open: 0 };
     await expect(
@@ -299,6 +310,17 @@ describe('ending a visit (#372)', () => {
     await expect(
       client(failsThenReads(ended('w2'))).store.endVisit(BOARD, OWN, { failures: 1 }),
     ).resolves.toBe('ended');
+  });
+
+  it('knows its end even when the planner has queued the next visit by the time it looks', async () => {
+    // The planner replaces `visit` whole; the end write's ID is on the board, outside it.
+    const next = {
+      visit: { state: 'queued', seq: 5, visitId: 'next', queuedAt: AT },
+      status: 'ok',
+      endId: 'w2',
+    };
+    const { store } = client(failsThenReads(next));
+    await expect(store.endVisit(BOARD, OWN, { status: 'ok', failures: 0 })).resolves.toBe('ended');
   });
 
   it('refuses a count of open jobs that is not a whole number from 0', async () => {
@@ -486,6 +508,8 @@ describe('an adapter’s hour (#372)', () => {
 
   it('starts a new hour with the failure and its board together', async () => {
     // Neither write to this hour holds (the item's hour is older), so the hour is started.
+    // The second of them asks for a full set of boards: it can never count a failure alone
+    // where its board would still fit.
     const { store, input, send } = client((_, call) => {
       if (call < 2) throw conditionFailed();
       return {
@@ -499,6 +523,8 @@ describe('an adapter’s hour (#372)', () => {
     );
     expect(counts).toMatchObject({ visits: 1, formatFailures: 1, failedBoards: 1 });
     expect(send).toHaveBeenCalledTimes(3);
+    expect(condition(input(1))).toBe(`hour = "${HOUR}" AND size(failedBoards) >= 5`);
+    expect(update(input(1))).not.toContain('failedBoards');
     expect(condition(input(2))).toBe(`attribute_not_exists(hour) OR hour < "${HOUR}"`);
     const said = update(input(2));
     expect(said).toContain(`failedBoards = {${BOARD}}`);
@@ -526,7 +552,7 @@ describe('an adapter’s hour (#372)', () => {
     );
     expect(counts).toMatchObject({ visits: 90, formatFailures: 30, failedBoards: 5 });
     expect(send).toHaveBeenCalledTimes(2);
-    expect(condition(input(1))).toBe(`hour = "${HOUR}"`);
+    expect(condition(input(1))).toBe(`hour = "${HOUR}" AND size(failedBoards) >= 5`);
     expect(update(input(1))).toBe(
       'SET updatedAt = "2026-12-08T04:30:00.000Z" ADD visits 1, formatFailures 1',
     );
@@ -542,6 +568,17 @@ describe('an adapter’s hour (#372)', () => {
     await store.countVisit('greenhouse', { boardKey: BOARD, formatFailure: true }, 5);
     expect(send).toHaveBeenCalledTimes(4);
     expect(update(input(3))).toContain(`failedBoards {${BOARD}}`);
+  });
+
+  it('counts a failure with its board even in an hour later than its own clock’s', async () => {
+    const { store, input, send } = client((_, call) => {
+      if (call < 5) throw conditionFailed();
+      return { Attributes: { hour: '2026-12-08T05', visits: 3, formatFailures: 1 } };
+    });
+    await store.countVisit('greenhouse', { boardKey: BOARD, formatFailure: true }, 5);
+    expect(send).toHaveBeenCalledTimes(6);
+    expect(input(5).ConditionExpression).toBeUndefined();
+    expect(update(input(5))).toContain(`failedBoards {${BOARD}}`);
   });
 
   it('refuses a bad adapter or number of boards', async () => {

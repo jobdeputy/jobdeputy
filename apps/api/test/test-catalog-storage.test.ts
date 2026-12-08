@@ -90,15 +90,17 @@ describe('POST /test/catalog-plan, the storage case (#372)', () => {
     );
     expect(d.files.deletePlace).toHaveBeenCalledWith(made[0], VISIT);
     expect(d.files.deletePending).toHaveBeenCalledWith(made[0]);
-    // The job it writes ends closed, with a time to live: nothing of it stays.
+    // Its job is only ever written closed, with a time to live: nothing of it can stay.
     const saved = d.jobs.saveJob.mock.calls.map(
-      (call) => (call as unknown[])[0] as { rev: number; ttl?: number; boardKey: string },
+      (call) => (call as unknown[])[0] as { ttl?: number; closedAt?: string; boardKey: string },
     );
-    const last = saved.at(-1);
-    expect(last?.rev).toBe(Math.max(...saved.map((job) => job.rev)));
-    expect(last?.boardKey).toBe(made[0]);
-    expect(last?.ttl).toBeGreaterThan(Date.now() / 1000);
-    expect(last?.ttl).toBeLessThan(Date.now() / 1000 + 2 * 60 * 60);
+    expect(saved.length).toBeGreaterThan(0);
+    for (const job of saved) {
+      expect(job.boardKey).toBe(made[0]);
+      expect(job.closedAt).toBeDefined();
+      expect(job.ttl).toBeGreaterThan(Date.now() / 1000);
+      expect(job.ttl).toBeLessThan(Date.now() / 1000 + 2 * 60 * 60);
+    }
   });
 
   it('removes its boards, its adapter item and its files when a step fails', async () => {

@@ -231,7 +231,8 @@ export async function storageWalk(deps: StorageWalkDeps) {
     adapterHour.cleared = !(await visits.adapterTripped(adapter));
 
     // A board's jobs: `rev` guards every write, and a visit reads the closed ones too. The job
-    // ends closed, with a time to live an hour ahead, so nothing of the test stays. It names no
+    // is only ever written closed, with a time to live an hour ahead, so nothing of the test
+    // can stay, even if this run dies half way (an open job has no time to live). It names no
     // country it is in, so it is never one the catalog publishes (0034); its string set is the
     // remote countries.
     const job: CatalogJob = {
@@ -260,30 +261,20 @@ export async function storageWalk(deps: StorageWalkDeps) {
       closedReason: 'not_listed',
       ttl: Math.floor(now.getTime() / 1000) + 60 * 60,
     };
-    let jobWrites: Record<string, unknown>;
-    try {
-      jobWrites = {
-        new: await jobs.saveJob(job),
-        replay: await jobs.saveJob(job),
-        open: (await jobs.openJobs(boardKey)).map((j) => ({
-          rev: j.rev,
-          remoteCountries: j.remoteCountries,
-        })),
-        close: await jobs.saveJob({ ...closed, rev: 2 }),
-        older: await jobs.saveJob({ ...job, rev: 2 }),
-        openAfter: (await jobs.openJobs(boardKey)).length,
-        all: (await jobs.boardJobs(boardKey)).map((j) => ({
-          rev: j.rev,
-          closed: j.closedAt !== undefined,
-          remoteCountries: j.remoteCountries,
-        })),
-      };
-    } finally {
-      // Whatever failed above, the job is left closed (a higher `rev` wins over any of them).
-      await tidy(`the open job ${job.jobId} of ${boardKey}`, () =>
-        jobs.saveJob({ ...closed, rev: 3 }),
-      );
-    }
+    const jobWrites = {
+      new: await jobs.saveJob({ ...closed, rev: 1 }),
+      replay: await jobs.saveJob({ ...closed, rev: 1 }),
+      newer: await jobs.saveJob({ ...closed, rev: 2 }),
+      older: await jobs.saveJob({ ...closed, rev: 1, title: 'An older write' }),
+      // No open job: the query for a board's open jobs leaves the closed one out.
+      open: (await jobs.openJobs(boardKey)).length,
+      all: (await jobs.boardJobs(boardKey)).map((j) => ({
+        rev: j.rev,
+        title: j.title,
+        closed: j.closedAt !== undefined,
+        remoteCountries: j.remoteCountries,
+      })),
+    };
 
     // The two files: what is saved is read back, and a file that is gone reads as none.
     const place = { at, seen: ['a', 'b'], changed: true };
