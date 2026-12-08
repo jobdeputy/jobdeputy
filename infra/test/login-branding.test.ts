@@ -67,8 +67,9 @@ describe('managed login branding (#54, #111)', () => {
 describe('loginBackgroundSvg (#440)', () => {
   const svg = loginBackgroundSvg();
   it('draws the soft shapes in the tokens colours, with no filter managed login refuses', () => {
-    for (const token of ['--paper', '--orange-soft', '--green-soft', '--blue-soft']) {
-      const hex = new RegExp(`${token}:s*#([0-9a-fA-F]{6})`).exec(tokens)?.[1]?.toLowerCase();
+    for (const name of ['paper', 'orange-soft', 'green-soft', 'blue-soft']) {
+      const token = `--color-${name}`;
+      const hex = new RegExp(`${token}:\\s*#([0-9a-fA-F]{6})`).exec(tokens)?.[1]?.toLowerCase();
       expect(hex, token).toBeDefined();
       expect(svg.toLowerCase()).toContain(`#${hex}`);
     }
