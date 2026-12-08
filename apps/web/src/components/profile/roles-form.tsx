@@ -60,7 +60,7 @@ export function RolesForm({
   // changed somewhere else by comparing with them.
   const before = useRef(titlesOf(saved));
   // Every chip: titles of the person's own first (saved or typed), then the picks.
-  const [chips, setChips] = useState(() => withChips(text.picks, before.current));
+  const [chips, setChips] = useState(() => withChips(place.flow ? text.picks.slice(0, 3) : text.picks, before.current));
   const [chosen, setChosen] = useState(before.current);
   // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
   const [typing, setTyping] = useState(true);
