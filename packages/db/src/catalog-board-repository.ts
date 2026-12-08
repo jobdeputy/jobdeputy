@@ -39,6 +39,8 @@ export interface BoardVisit {
   startedAt?: string;
   /** Where a long visit continues. */
   cursor?: string;
+  /** #372: on an `idle` visit, when the worker ended it. */
+  endedAt?: string;
 }
 
 export interface CatalogBoard {
@@ -156,7 +158,13 @@ export const BOARD_COUNT_KEY = 'META#boards';
  */
 // #371: never `"` or `\`, which the Pipe would copy unescaped into the visit message's JSON.
 const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]{1,500}$/u;
-export const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
+/**
+ * #372: at most this many bytes, so a board's files always fit S3's 1,024-byte key
+ * (`catalog/visits/<boardKey>/<visitId>.json`, `catalog/descriptions/<boardKey>/<jobId>.txt.gz`).
+ */
+export const MAX_BOARD_KEY_BYTES = 500;
+export const isBoardKey = (key: string) =>
+  BOARD_KEY.test(key) && key === key.toLowerCase() && Buffer.byteLength(key) <= MAX_BOARD_KEY_BYTES;
 
 /**
  * The visit is still the one the planner saw: the same `seq` and state and, for a waiting one,

@@ -61,6 +61,8 @@ export type VisitEnded = 'ended' | 'status_kept' | 'lost';
 
 /** A status only a person or the opt-out script sets: a visit's end never replaces it. */
 const KEPT_STATUSES = ['opted_out', 'paused', 'removed'] as const;
+/** How often `endVisit` tries its writes again when the status changes under them. */
+const END_ROUNDS = 3;
 
 /** A host's lane, as `laneWaitMs` in `@jobdeputy/catalog` reads it. */
 export interface StoredLane {
@@ -212,19 +214,48 @@ export class CatalogVisitStore {
     }
   }
 
+  /** The board's visit and status as they are now (strongly consistent), or none. */
+  private async current(
+    boardKey: string,
+  ): Promise<{ visit: Partial<BoardVisit>; status: unknown } | undefined> {
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey },
+        ConsistentRead: true,
+        ProjectionExpression: '#visit, #status',
+        ExpressionAttributeNames: { '#visit': 'visit', '#status': 'status' },
+      }),
+    );
+    if (!Item || typeof Item.visit !== 'object' || Item.visit === null) return undefined;
+    return { visit: Item.visit as Partial<BoardVisit>, status: Item.status };
+  }
+
   /**
    * Takes a queued visit: `queued` to `running` for this `visitId` and `seq`, and `startedAt`
    * (the planner times a running visit from it). `false` when there is nothing to take: the
    * message is out of date or a second copy, and the worker drops it. A message that finds its
    * own visit already `running` is a redelivery (`takeDecision` in `@jobdeputy/catalog`): the
    * worker resumes it without this write, so `startedAt` stays the first take's.
+   *
+   * Every conditional write here may be sent twice by the SDK (the first one landed, its answer
+   * was lost), and the second then fails its condition. So a write that does not hold reads the
+   * board once: if it shows this very write (the same time, which each write records), it held.
    */
   async takeVisit(boardKey: string, own: OwnVisit): Promise<boolean> {
     checkOwn(boardKey, own);
+    const at = this.now().toISOString();
     const update = new Update();
     const condition = update.owns(own, 'queued');
-    update.set('visit.state', 'running').set('visit.startedAt', this.now().toISOString());
-    return (await this.update({ boardKey }, update, condition)) !== undefined;
+    update.set('visit.state', 'running').set('visit.startedAt', at);
+    if ((await this.update({ boardKey }, update, condition)) !== undefined) return true;
+    const visit = (await this.current(boardKey))?.visit;
+    return (
+      visit?.state === 'running' &&
+      visit.visitId === own.visitId &&
+      visit.seq === own.seq &&
+      visit.startedAt === at
+    );
   }
 
   /**
@@ -241,41 +272,56 @@ export class CatalogVisitStore {
   ): Promise<OwnVisit | undefined> {
     checkOwn(boardKey, own);
     if (cursor === '') throw new RangeError('A continued visit needs its place');
+    const at = this.now().toISOString();
+    const next = { visitId: own.visitId, seq: own.seq + 1 };
     const update = new Update();
     const condition = update.owns(own, 'running');
     update
       .set('visit.state', 'queued')
-      .set('visit.seq', own.seq + 1)
-      .set('visit.queuedAt', this.now().toISOString())
+      .set('visit.seq', next.seq)
+      .set('visit.queuedAt', at)
       .set('visit.cursor', cursor)
       // A queued visit is timed from `queuedAt`; the next take writes `startedAt` again.
       .remove('visit.startedAt');
-    const written = await this.update({ boardKey }, update, condition);
-    return written === undefined ? undefined : { visitId: own.visitId, seq: own.seq + 1 };
+    if ((await this.update({ boardKey }, update, condition)) !== undefined) return next;
+    const visit = (await this.current(boardKey))?.visit;
+    const held =
+      visit?.state === 'queued' &&
+      visit.visitId === next.visitId &&
+      visit.seq === next.seq &&
+      visit.queuedAt === at;
+    return held ? next : undefined;
   }
 
   /**
    * Ends a visit: the board's result, and `visit` back to `idle` (the same `seq`, so a second
-   * copy of the message finds nothing to take). Holds only while the visit is still this
-   * worker's. A status of `opted_out`, `paused` or `removed` set while the visit ran is never
-   * replaced: the rest of the result is written all the same (`status_kept`), so the board's
-   * count of open jobs stays true and an opted-out board gets its closing visit. `lost` when the
-   * visit is no longer this worker's (the planner took it back, or the board is gone): nothing
-   * is written.
+   * copy of the message finds nothing to take; `endedAt` says when). Holds only while the visit
+   * is still this worker's. A status of `opted_out`, `paused` or `removed` set while the visit
+   * ran is never replaced: the rest of the result is written all the same (`status_kept`), so
+   * the board's count of open jobs stays true and an opted-out board gets its closing visit.
+   * `lost` when the visit is no longer this worker's (the planner took it back, or the board is
+   * gone): nothing is written.
+   *
+   * With a status proposed there are two writes to choose from, each with the status it is for
+   * in its condition, so neither can land on a board whose status changed between them: with
+   * the status, where the board's is not a kept one; without it, where it is.
    */
   async endVisit(boardKey: string, own: OwnVisit, end: VisitEndWrite): Promise<VisitEnded> {
     checkOwn(boardKey, own);
     if (end.open !== undefined && (!Number.isSafeInteger(end.open) || end.open < 0)) {
       throw new RangeError(`Bad open count: ${end.open}`);
     }
-    const build = (withStatus: boolean) => {
+    const at = this.now().toISOString();
+    /** `kept`: the board's status is (true) or is not (false) one a visit never replaces. */
+    const write = (kept: boolean | undefined) => {
       const update = new Update();
       let condition = update.owns(own, 'running');
-      update.set('visit', { state: 'idle', seq: own.seq } satisfies BoardVisit);
-      if (withStatus) {
-        const kept = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
-        condition += ` AND NOT (${update.path('status')} IN (${kept}))`;
-        update.set('status', end.status);
+      update.set('visit', { state: 'idle', seq: own.seq, endedAt: at } satisfies BoardVisit);
+      if (kept !== undefined) {
+        const statuses = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
+        const isKept = `${update.path('status')} IN (${statuses})`;
+        condition += kept ? ` AND ${isKept}` : ` AND NOT (${isKept})`;
+        if (!kept) update.set('status', end.status);
       }
       update
         .put('tier', end.tier)
@@ -296,17 +342,29 @@ export class CatalogVisitStore {
         const hash = end.validator.startsWith('list:');
         update.set(hash ? 'listHash' : 'etag', end.validator).remove(hash ? 'etag' : 'listHash');
       }
-      return { update, condition };
+      return this.update({ boardKey }, update, condition);
     };
-    if (end.status !== undefined) {
-      const { update, condition } = build(true);
-      if ((await this.update({ boardKey }, update, condition)) !== undefined) return 'ended';
+    const isKept = (status: unknown) => (KEPT_STATUSES as readonly unknown[]).includes(status);
+    // Twice at most: a second round only when a person changed the status between the two
+    // writes of the first, which then both failed while the visit is still ours.
+    for (let round = 0; round < END_ROUNDS; round++) {
+      if (end.status === undefined) {
+        if ((await write(undefined)) !== undefined) return 'ended';
+      } else {
+        if ((await write(false)) !== undefined) return 'ended';
+        if ((await write(true)) !== undefined) return 'status_kept';
+      }
+      const now = await this.current(boardKey);
+      const visit = now?.visit;
+      // This very write landed, and its answer was lost (see `takeVisit`).
+      if (visit?.state === 'idle' && visit.seq === own.seq && visit.endedAt === at) {
+        return end.status !== undefined && isKept(now?.status) ? 'status_kept' : 'ended';
+      }
+      const ours =
+        visit?.state === 'running' && visit.visitId === own.visitId && visit.seq === own.seq;
+      if (!ours || end.status === undefined) return 'lost';
     }
-    // No status proposed, or the write above did not hold: because of a kept status (this one
-    // then holds) or because the visit is no longer ours (this one fails too).
-    const { update, condition } = build(false);
-    if ((await this.update({ boardKey }, update, condition)) === undefined) return 'lost';
-    return end.status === undefined ? 'ended' : 'status_kept';
+    throw new Error(`The status of ${boardKey} kept changing while its visit ended`);
   }
 
   /** The host's lane, or none. DynamoDB deletes late: an item past its `ttl` reads as absent. */
@@ -367,7 +425,10 @@ export class CatalogVisitStore {
    * format. The first visit of a new hour starts the counts again (`tripped` stays: a person
    * clears it). The boards that failed are kept only up to `keepBoards`, the number the trip
    * rule asks for, so the item stays small however many boards fail. Returns the hour's counts
-   * for `adapterTrips`.
+   * for `adapterTrips`. The counts are close, not exact: a write the SDK sends twice (the first
+   * landed, its answer was lost) counts its visit twice, and so does a visit that is delivered
+   * again after it was counted. The rule asks for 20 failures on 5 boards, so neither can trip
+   * an adapter by itself.
    */
   async countVisit(
     adapter: string,
@@ -381,15 +442,20 @@ export class CatalogVisitStore {
     const at = this.now();
     const hour = at.toISOString().slice(0, 13);
     const failed = visit.formatFailure ? 1 : 0;
-    /** Adds to the hour in the item; `sameHour` only if that is still this hour. */
-    const addTo = (sameHour: boolean) => {
+    const board = new Set([visit.boardKey]);
+    /** Adds to the hour in the item, only if that is still this hour (`sameHour`). */
+    const addTo = (sameHour: boolean, withBoard = false) => {
       const update = new Update();
       update.add('visits', 1).add('formatFailures', failed).set('updatedAt', at.toISOString());
-      return this.update(
-        key,
-        update,
-        sameHour ? `${update.path('hour')} = ${update.value(hour)}` : undefined,
-      );
+      if (!sameHour) return this.update(key, update);
+      let condition = `${update.path('hour')} = ${update.value(hour)}`;
+      if (withBoard) {
+        // The failure and its board in one write, while the rule still needs boards.
+        update.add('failedBoards', board);
+        const path = update.path('failedBoards');
+        condition += ` AND (attribute_not_exists(${path}) OR size(${path}) < ${update.value(keepBoards)})`;
+      }
+      return this.update(key, update, condition);
     };
     /** Starts this hour's counts, only over an earlier hour's (or none). */
     const start = () => {
@@ -399,29 +465,24 @@ export class CatalogVisitStore {
         .set('formatFailures', failed)
         .set('updatedAt', at.toISOString())
         .set('schemaVersion', 1)
-        .set('hour', hour)
-        .remove('failedBoards');
+        .set('hour', hour);
+      if (failed === 1) update.set('failedBoards', board);
+      else update.remove('failedBoards');
       return this.update(key, update, update.absentOrBelow('hour', hour));
     };
-    // This hour's counts; else a new hour over an older one; else another worker started the
-    // hour first; else the item's hour is later than this clock's (the turn of an hour, two
-    // clocks apart): the visit is counted in the hour that is there.
-    let item =
-      (await addTo(true)) ?? (await start()) ?? (await addTo(true)) ?? (await addTo(false)) ?? {};
     const boards = (stored: unknown) => (stored instanceof Set ? stored : new Set());
-    if (
-      failed === 1 &&
-      boards(item.failedBoards).size < keepBoards &&
-      !boards(item.failedBoards).has(visit.boardKey)
-    ) {
-      const update = new Update();
-      update.add('failedBoards', new Set([visit.boardKey]));
-      const path = update.path('failedBoards');
-      const same = `${update.path('hour')} = ${update.value(item.hour ?? hour)}`;
-      const room = `(attribute_not_exists(${path}) OR size(${path}) < ${update.value(keepBoards)})`;
-      // Not added when the hour turned or the set filled meanwhile: the counts above stand.
-      item = (await this.update(key, update, `${same} AND ${room}`)) ?? item;
-    }
+    // Each try is one write, so a failure is never counted without its board (while boards are
+    // kept) and a crash leaves nothing half done. This hour's counts; else a new hour over an
+    // older one; else the hour another worker started meanwhile; else, for a failure whose board
+    // no longer fits, the counts alone; else the item's hour is later than this clock's (the
+    // turn of an hour, two clocks apart): the visit is counted in the hour that is there.
+    const item =
+      (await addTo(true, failed === 1)) ??
+      (await start()) ??
+      (await addTo(true, failed === 1)) ??
+      (failed === 1 ? await addTo(true) : undefined) ??
+      (await addTo(false)) ??
+      {};
     return {
       hour: typeof item.hour === 'string' ? item.hour : hour,
       visits: count(item.visits),
@@ -437,15 +498,22 @@ export class CatalogVisitStore {
    * call tripped it (the worker then logs it once); `false` when it already was.
    */
   async tripAdapter(adapter: string): Promise<boolean> {
+    const key = adapterKey(adapter);
+    const at = this.now().toISOString();
     const update = new Update();
-    update.set('tripped', true).set('trippedAt', this.now().toISOString()).set('schemaVersion', 1);
+    update.set('tripped', true).set('trippedAt', at).set('schemaVersion', 1);
     const path = update.path('tripped');
     const written = await this.update(
-      adapterKey(adapter),
+      key,
       update,
       `attribute_not_exists(${path}) OR ${path} <> ${update.value(true)}`,
     );
-    return written !== undefined;
+    if (written !== undefined) return true;
+    // Tripped already: by this very write, if its answer was lost (see `takeVisit`).
+    const { Item } = await this.client.send(
+      new GetCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
+    );
+    return Item?.tripped === true && Item.trippedAt === at;
   }
 
   /**

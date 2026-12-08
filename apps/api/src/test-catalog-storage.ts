@@ -9,7 +9,9 @@ import type {
   CatalogVisitStore,
   VisitEndWrite,
 } from '@jobdeputy/db';
-import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { createLogger, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+
+const logger = createLogger('api-test-catalog-storage');
 
 /**
  * #372: the `storage` case of POST /test/catalog-plan. It walks every write the visit worker
@@ -66,6 +68,13 @@ const own = (visit: BoardVisit | undefined) => {
   return { visitId: visit.visitId, seq: visit.seq };
 };
 
+/** Removes one thing the walk made. A failure is logged with what stays behind, never thrown. */
+async function tidy(what: string, remove: () => Promise<unknown>): Promise<void> {
+  await remove().catch((error: unknown) => {
+    logger.error('Could not remove what the storage walk made', { what, error: error as Error });
+  });
+}
+
 export async function storageWalk(deps: StorageWalkDeps) {
   const { boards, visits, jobs, files } = deps;
   const id = randomUUID();
@@ -76,12 +85,13 @@ export async function storageWalk(deps: StorageWalkDeps) {
   const now = new Date();
   const at = now.toISOString();
   const later = new Date(now.getTime() + 3 * 60 * 60 * 1000).toISOString();
-  await boards.putTestBoard(boardKey, { status: 'ok', counts: { open: 1, detailsWanted: 0 } });
-  await boards.putTestBoard(closingKey, {
-    status: 'opted_out',
-    counts: { open: 1, detailsWanted: 0 },
-  });
+  const keys = { boardKey, closingKey, host, adapter };
   try {
+    await boards.putTestBoard(boardKey, { status: 'ok', counts: { open: 1, detailsWanted: 0 } });
+    await boards.putTestBoard(closingKey, {
+      status: 'opted_out',
+      counts: { open: 1, detailsWanted: 0 },
+    });
     // A visit: taken once, continued, taken again, ended.
     const first = own(
       await boards.requestVisit(boardKey, { reason: 'schedule', seen: { state: 'idle', seq: 0 } }),
@@ -185,9 +195,10 @@ export async function storageWalk(deps: StorageWalkDeps) {
       expected: { lastRequestAt: t1.toISOString(), waitUntil: wait.toISOString() },
     };
 
-    // The adapter's hour: three visits, two failed on the format on two boards; then tripped.
-    let adapterHour: Record<string, unknown>;
-    try {
+    // The adapter's hour: five visits, four failed on the format on three boards (two kept);
+    // then tripped. The counts start again when the UTC hour turns, so a walk that crossed the
+    // turn counts once more, in the new hour.
+    const countHour = async () => {
       const counted = [
         await visits.countVisit(adapter, { boardKey, formatFailure: false }, 2),
         await visits.countVisit(adapter, { boardKey, formatFailure: true }, 2),
@@ -196,28 +207,37 @@ export async function storageWalk(deps: StorageWalkDeps) {
         // A third board is not kept: the rule needs no more than it asked for.
         await visits.countVisit(adapter, { boardKey: missingKey, formatFailure: true }, 2),
       ];
-      adapterHour = {
-        counted,
-        trippedBefore: await visits.adapterTripped(adapter),
-        trip: await visits.tripAdapter(adapter),
-        tripAgain: await visits.tripAdapter(adapter),
-        tripped: await visits.adapterTripped(adapter),
-        afterTrip: await visits.countVisit(adapter, { boardKey, formatFailure: false }, 2),
-      };
+      const trippedBefore = await visits.adapterTripped(adapter);
+      const trip = await visits.tripAdapter(adapter);
+      const tripAgain = await visits.tripAdapter(adapter);
+      const tripped = await visits.adapterTripped(adapter);
+      const afterTrip = await visits.countVisit(adapter, { boardKey, formatFailure: false }, 2);
+      const oneHour = [...counted, afterTrip].every((count) => count.hour === counted[0]?.hour);
+      return { counted, trippedBefore, trip, tripAgain, tripped, afterTrip, oneHour };
+    };
+    let adapterHour: Awaited<ReturnType<typeof countHour>> & { cleared?: boolean };
+    try {
+      adapterHour = await countHour();
+      if (!adapterHour.oneHour) {
+        await visits.clearAdapter(adapter);
+        adapterHour = await countHour();
+      }
     } finally {
-      await visits.clearAdapter(adapter);
+      await tidy(`ADAPTER#${adapter}`, () => visits.clearAdapter(adapter));
     }
     adapterHour.cleared = !(await visits.adapterTripped(adapter));
 
     // A board's jobs: `rev` guards every write, and a visit reads the closed ones too. The job
-    // ends closed, with a time to live an hour ahead, so nothing of the test stays.
+    // ends closed, with a time to live an hour ahead, so nothing of the test stays. It names no
+    // country it is in, so it is never one the catalog publishes (0034); its string set is the
+    // remote countries.
     const job: CatalogJob = {
       boardKey,
       jobId: `job-${id}`,
       title: 'Test engineer',
       companyName: 'JobDeputy test',
       locations: [],
-      countries: ['US', 'CA'],
+      remoteCountries: ['US', 'CA'],
       jobUrl: `https://${host}/jobs/1`,
       source: { adapter: 'greenhouse' },
       field: 'unclassified',
@@ -242,19 +262,24 @@ export async function storageWalk(deps: StorageWalkDeps) {
       jobWrites = {
         new: await jobs.saveJob(job),
         replay: await jobs.saveJob(job),
-        open: (await jobs.openJobs(boardKey)).map((j) => ({ rev: j.rev, countries: j.countries })),
+        open: (await jobs.openJobs(boardKey)).map((j) => ({
+          rev: j.rev,
+          remoteCountries: j.remoteCountries,
+        })),
         close: await jobs.saveJob({ ...closed, rev: 2 }),
         older: await jobs.saveJob({ ...job, rev: 2 }),
         openAfter: (await jobs.openJobs(boardKey)).length,
         all: (await jobs.boardJobs(boardKey)).map((j) => ({
           rev: j.rev,
           closed: j.closedAt !== undefined,
-          countries: j.countries,
+          remoteCountries: j.remoteCountries,
         })),
       };
     } finally {
       // Whatever failed above, the job is left closed (a higher `rev` wins over any of them).
-      await jobs.saveJob({ ...closed, rev: 3 }).catch(() => {});
+      await tidy(`the open job ${job.jobId} of ${boardKey}`, () =>
+        jobs.saveJob({ ...closed, rev: 3 }),
+      );
     }
 
     // The two files: what is saved is read back, and a file that is gone reads as none.
@@ -270,13 +295,14 @@ export async function storageWalk(deps: StorageWalkDeps) {
       fileReads.place = (await files.readPlace(boardKey, first.visitId)) ?? null;
       fileReads.pending = (await files.readPending(boardKey)) ?? null;
     } finally {
-      await files.deletePlace(boardKey, first.visitId);
-      await files.deletePending(boardKey);
+      await tidy(`the place of ${boardKey}`, () => files.deletePlace(boardKey, first.visitId));
+      await tidy(`the pending close of ${boardKey}`, () => files.deletePending(boardKey));
     }
     fileReads.placeAfter = (await files.readPlace(boardKey, first.visitId)) ?? null;
     fileReads.pendingAfter = (await files.readPending(boardKey)) ?? null;
 
     return {
+      keys,
       first,
       next,
       take,
@@ -301,7 +327,7 @@ export async function storageWalk(deps: StorageWalkDeps) {
     };
   } finally {
     for (const key of [boardKey, closingKey]) {
-      await boards.deleteTestBoard(key).catch(() => {});
+      await tidy(key, () => boards.deleteTestBoard(key));
     }
   }
 }

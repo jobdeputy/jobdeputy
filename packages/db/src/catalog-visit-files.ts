@@ -47,23 +47,18 @@ export interface PendingCloseFile {
 }
 
 const VISIT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
-/** S3's limit for a key, in bytes. */
-const MAX_KEY_BYTES = 1024;
 
-function checked(key: string): string {
-  if (Buffer.byteLength(key) > MAX_KEY_BYTES) throw new RangeError('The board key is too long');
-  return key;
-}
+// A board key is at most 500 bytes (`isBoardKey`), so both keys fit S3's 1,024 bytes.
 
 export function visitPlaceKey(boardKey: string, visitId: string): string {
   if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
   if (!VISIT_ID.test(visitId)) throw new RangeError(`Not a visit ID: ${visitId}`);
-  return checked(`${CATALOG_VISITS_PREFIX}${boardKey}/${visitId}.json`);
+  return `${CATALOG_VISITS_PREFIX}${boardKey}/${visitId}.json`;
 }
 
 export function pendingCloseKey(boardKey: string): string {
   if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
-  return checked(`${CATALOG_PENDING_PREFIX}${boardKey}.json`);
+  return `${CATALOG_PENDING_PREFIX}${boardKey}.json`;
 }
 
 const isIds = (value: unknown): value is string[] =>

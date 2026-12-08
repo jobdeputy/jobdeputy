@@ -65,11 +65,12 @@ describe('the visit worker’s storage (deployed, #372)', () => {
 
   it('ends a visit with the board’s whole result', () => {
     expect(walk.ended).toBe('ended');
+    expect(Date.parse(walk.afterFailing.visit.endedAt)).not.toBeNaN();
     const { failing } = walk.sent;
     expect(walk.afterFailing).toEqual({
       status: 'failing',
       tier: 'failing',
-      visit: { state: 'idle', seq: walk.next.seq },
+      visit: { state: 'idle', seq: walk.next.seq, endedAt: walk.afterFailing.visit.endedAt },
       failures: 7,
       lastError: 'http_error',
       nextVisitAt: failing.nextVisitAt,
@@ -128,6 +129,8 @@ describe('the visit worker’s storage (deployed, #372)', () => {
   });
 
   it('counts an adapter’s hour, keeps only the boards the rule needs, and trips once', () => {
+    // The route counts again if the UTC hour turned under it.
+    expect(walk.adapterHour.oneHour).toBe(true);
     const { counted } = walk.adapterHour;
     expect(
       counted.map((c: Record<string, unknown>) => [c.visits, c.formatFailures, c.failedBoards]),
@@ -155,11 +158,11 @@ describe('the visit worker’s storage (deployed, #372)', () => {
     expect(walk.jobWrites).toEqual({
       new: 'written',
       replay: 'stale',
-      open: [{ rev: 1, countries: ['CA', 'US'] }],
+      open: [{ rev: 1, remoteCountries: ['CA', 'US'] }],
       close: 'written',
       older: 'stale',
       openAfter: 0,
-      all: [{ rev: 2, closed: true, countries: ['CA', 'US'] }],
+      all: [{ rev: 2, closed: true, remoteCountries: ['CA', 'US'] }],
     });
   });
 

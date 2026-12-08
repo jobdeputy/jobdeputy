@@ -149,9 +149,13 @@ describe('a visit’s files in S3 (#372)', () => {
     expect(() => visitPlaceKey('LANE#x', VISIT)).toThrow(RangeError);
     expect(() => visitPlaceKey(BOARD, '../other')).toThrow(RangeError);
     expect(() => pendingCloseKey('Greenhouse:Upper')).toThrow(RangeError);
-    // S3 takes a key of at most 1,024 bytes; a board key may be 500 characters of any script.
-    expect(() => pendingCloseKey(`workday:${'é'.repeat(490)}`)).not.toThrow();
-    expect(() => pendingCloseKey(`workday:${'語'.repeat(490)}`)).toThrow(RangeError);
+    // S3 takes a key of at most 1,024 bytes: the longest board key (500 bytes) fits, and a
+    // longer one is no board key.
+    const longest = `workday:${'語'.repeat(164)}`;
+    expect(Buffer.byteLength(longest)).toBe(500);
+    expect(Buffer.byteLength(visitPlaceKey(longest, VISIT))).toBeLessThan(1024);
+    expect(Buffer.byteLength(pendingCloseKey(longest))).toBeLessThan(1024);
+    expect(() => pendingCloseKey(`${longest}é`)).toThrow(RangeError);
     expect(() => files.savePlace(BOARD, 'x', { at: AT, seen: [], changed: false })).toThrow(
       RangeError,
     );

@@ -155,21 +155,30 @@ describe('the catalog tables (#369)', () => {
     }[];
     const narrowed = routeStatements.map((st) => ({
       actions: [st.Action].flat().sort().join(','),
-      scope: JSON.stringify(st.Condition ?? st.Resource).match(/[A-Za-z#/:]*jd-test-\*/g),
+      // The operator and key that narrow it, and their patterns; for objects, the key's path.
+      by: st.Condition
+        ? Object.entries(st.Condition as Record<string, Record<string, string[]>>).flatMap(
+            ([operator, keys]) =>
+              Object.entries(keys).map(([key, values]) => `${operator} ${key} ${values.join(' ')}`),
+          )
+        : JSON.stringify(st.Resource).match(/\/catalog\/[a-z]+\/[a-z:-]+\*/g),
     }));
+    const boards = 'ForAllValues:StringLike dynamodb:LeadingKeys';
     expect(narrowed).toEqual([
       {
         actions: 'dynamodb:DeleteItem,dynamodb:GetItem,dynamodb:PutItem,dynamodb:UpdateItem',
-        scope: ['greenhouse:jd-test-*', 'LANE#jd-test-*', 'ADAPTER#jd-test-*'],
+        by: [`${boards} greenhouse:jd-test-* LANE#jd-test-* ADAPTER#jd-test-*`],
       },
-      { actions: 'dynamodb:PutItem,dynamodb:Query', scope: ['greenhouse:jd-test-*'] },
+      { actions: 'dynamodb:PutItem,dynamodb:Query', by: [`${boards} greenhouse:jd-test-*`] },
       {
         actions: 's3:DeleteObject,s3:GetObject,s3:PutObject',
-        scope: ['/catalog/visits/greenhouse:jd-test-*', '/catalog/pending/greenhouse:jd-test-*'],
+        by: ['/catalog/visits/greenhouse:jd-test-*', '/catalog/pending/greenhouse:jd-test-*'],
       },
       {
         actions: 's3:ListBucket',
-        scope: ['catalog/visits/greenhouse:jd-test-*', 'catalog/pending/greenhouse:jd-test-*'],
+        by: [
+          'StringLike s3:prefix catalog/visits/greenhouse:jd-test-* catalog/pending/greenhouse:jd-test-*',
+        ],
       },
     ]);
     // Twice an hour (:05, :35) on the shared stacks, no retry; none on personal or PR stacks.

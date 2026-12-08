@@ -105,6 +105,8 @@ describe('CatalogBoardRepository (#369)', () => {
       'greenhouse:Acme',
       'workday:acme.wd1.myworkdayjobs.com/Ëxternal',
       'greenhouse:ac\u0000me',
+      // #372: over 500 bytes, though under 500 characters: its files' keys must fit S3's limit.
+      `workday:${'語'.repeat(165)}`,
       '',
     ]) {
       await expect(repo.addBoard({ ...BOARD, boardKey }, 500)).rejects.toThrow(RangeError);

@@ -109,7 +109,7 @@ export async function route(
       });
     }
     const walk = await storageWalk({ ...deps.storage, boards: deps.boards });
-    logger.info('Test storage walk', { boardKey: `${TEST_BOARD_PREFIX}…`, ended: walk.ended });
+    logger.info('Test storage walk', { ...walk.keys, ended: walk.ended });
     return json(200, walk);
   }
   const piped = parsed.case === 'pipe';
