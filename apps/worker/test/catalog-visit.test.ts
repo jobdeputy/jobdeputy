@@ -703,6 +703,20 @@ describe('a site that refuses or fails (#372)', () => {
     expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`]);
   });
 
+  it('asks for a robots.txt once a visit, even when its rules are too long to be cached', async () => {
+    const long = `User-agent: *\n${Array.from({ length: 9000 }, (_, i) => `Disallow: /private/${i}/${'x'.repeat(8)}`).join('\n')}\n`;
+    const w = world({
+      robots: { status: 200, text: long },
+      answers: {
+        [LIST]: page(['1'], { complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: page(['2']),
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 3 });
+    expect(w.cache.size).toBe(0);
+    expect(w.calls.requests.filter((url) => url.endsWith('/robots.txt'))).toHaveLength(1);
+  });
+
   it('reads a robots.txt that answers 503, or cannot be reached, as "not now"', async () => {
     for (const robots of [
       { status: 503, text: '', retryAfter: '300' },

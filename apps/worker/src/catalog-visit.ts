@@ -352,11 +352,16 @@ export async function runVisit(deps: VisitDeps, body: string): Promise<VisitRepo
       await deps.robots.put(name, value);
     },
   };
+  // A clear answer is asked for once a visit, also when its rules are too long to be cached.
+  const answered = new Map<string, RobotsAnswer>();
   const fetchRobots = async (robotsUrl: string): Promise<RobotsAnswer> => {
+    const known = answered.get(robotsUrl);
+    if (known) return known;
     try {
       await waitForGap();
       const answer = await fetcher.fetchRobots(robotsUrl);
       robotsRetryAfter = answer.retryAfter;
+      if (answer.status !== 429 && answer.status < 500) answered.set(robotsUrl, answer);
       return answer;
     } catch (error) {
       if (error instanceof RefusedHostError) throw new NeverReadError(error.message);
