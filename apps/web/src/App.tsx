@@ -289,7 +289,11 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
           consent ? (
             <ConsentPage email={email} onSignedOut={signedOut} />
           ) : settingUp ? (
-            <GetStarted profile={data} onDone={() => setSetUp('done')} />
+            <GetStarted
+              profile={data}
+              onDone={() => setSetUp('done')}
+              background={<JobsArea path={tab.path} />}
+            />
           ) : page === HOME_PAGE ? (
             <JobsArea path={tab.path} />
           ) : page.path === '/resumes' ? (
