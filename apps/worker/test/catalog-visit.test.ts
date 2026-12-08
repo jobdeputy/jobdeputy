@@ -1,0 +1,833 @@
+import type { ExtractedJob, ListResult } from '@jobdeputy/catalog';
+import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
+import type { CatalogSwitches } from '@jobdeputy/shared';
+import { describe, expect, it, vi } from 'vitest';
+import { ADAPTER_TRIPPED, runVisit, type VisitDeps } from '../src/catalog-visit.js';
+import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
+
+// The real rules and the real host check, with one adapter of the test's own: its list is the
+// JSON the test's fetcher answers, so a visit goes through the same fetch, robots.txt and gap
+// as a real one.
+vi.mock('@jobdeputy/catalog', async (original) => {
+  const real = await original<typeof import('@jobdeputy/catalog')>();
+  const adapter = {
+    id: 'greenhouse',
+    family: 'feed',
+    hosts: [/^boards\.example\.test$/],
+    policy: { minGapMs: 1000, termsUrl: 'https://example.test/terms', reviewedOn: '2026-12-01' },
+    supports: { descriptionInList: true, etag: false, postedAt: 'none' },
+    boardFromUrl: () => undefined,
+    boardKey: () => 'greenhouse:acme',
+    host: () => 'boards.example.test',
+    listJobs: async (
+      ref: { url?: string },
+      from: { cursor?: string; validator?: string },
+      ctx: { fetch: (url: string) => Promise<{ text: string }> },
+    ) => {
+      const url = ref.url ?? `https://boards.example.test/list?page=${from.cursor ?? '1'}`;
+      const page = JSON.parse((await ctx.fetch(url)).text) as Record<string, unknown>;
+      if (page.broken) throw new real.FeedFormatError('Not the feed this reader expects');
+      if (page.validator !== undefined && page.validator === from.validator) {
+        return { unchanged: true };
+      }
+      return page;
+    },
+  };
+  return { ...real, adapterById: (id: string) => (id === 'greenhouse' ? adapter : undefined) };
+});
+
+const NOW = Date.parse('2026-12-08T04:30:00.000Z');
+const DAY = 86_400_000;
+const BOARD = 'greenhouse:acme';
+const HOST = 'boards.example.test';
+const VISIT = '0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
+const LIST = `https://${HOST}/list?page=1`;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const listed = (id: string, over: Partial<ExtractedJob> = {}): ExtractedJob => ({
+  dedupeKey: `ats:greenhouse:acme:${id}`,
+  jobId: `job-${id}`,
+  companyKey: BOARD,
+  ats: 'greenhouse',
+  externalId: id,
+  title: `Engineer ${id}`,
+  locations: [{ text: 'London, UK', city: 'London', country: 'GB' }],
+  jobUrl: `https://${HOST}/jobs/${id}`,
+  method: 'ats_feed',
+  ...over,
+});
+const page = (ids: string[], over: Record<string, unknown> = {}) => ({
+  jobs: ids.map((id) => listed(id)),
+  skipped: 0,
+  complete: true,
+  ...over,
+});
+const httpError = (code: 'blocked' | 'http_error', status: number, retryAfter?: string) =>
+  Object.assign(new FetchError(code, false), {
+    http: { status, retryAfter: retryAfter ?? null, challenge: false },
+  });
+
+const ON = {
+  enabled: true,
+  adapters: { greenhouse: { enabled: true } },
+  maxBoards: 10,
+  launched: { fields: [], countries: [] },
+} as unknown as CatalogSwitches;
+
+interface World {
+  board?: Partial<CatalogBoard>;
+  /** What each URL answers: a page, an error to throw, or several in turn. */
+  answers?: Record<string, unknown>;
+  robots?: unknown;
+  jobs?: CatalogJob[];
+  switches?: CatalogSwitches;
+  ended?: 'ended' | 'status_kept' | 'lost';
+  hour?: { visits: number; formatFailures: number; failedBoards: number; tripped?: boolean };
+}
+
+function world(given: World = {}) {
+  let clock = NOW;
+  const board = {
+    boardKey: BOARD,
+    adapter: 'greenhouse',
+    ref: {},
+    lane: HOST,
+    name: 'Acme',
+    status: 'ok',
+    tier: 'daily',
+    visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'schedule', queuedAt: iso(NOW) },
+    nextVisitAt: iso(NOW),
+    failures: 0,
+    counts: { open: 0, detailsWanted: 0 },
+    discoveredBy: 'seed',
+    discoveredAt: iso(NOW - 30 * DAY),
+    schemaVersion: 1,
+    ...given.board,
+  } as CatalogBoard;
+  const jobs = new Map((given.jobs ?? []).map((job) => [job.jobId, job]));
+  const files = { place: undefined as unknown, pending: undefined as unknown };
+  const cache = new Map<string, string>();
+  const calls = {
+    requests: [] as string[],
+    sleeps: [] as number[],
+    noted: [] as string[],
+    backOff: [] as string[],
+    ended: [] as VisitEndWrite[],
+    counted: [] as { boardKey: string; formatFailure: boolean }[],
+    tripped: [] as string[],
+    saved: [] as CatalogJob[],
+    deleted: [] as string[],
+    logs: [] as [string, string][],
+    continued: [] as string[],
+  };
+  const turns = new Map<string, number>();
+  const answer = (url: string) => {
+    const given_ = given.answers?.[url];
+    if (!Array.isArray(given_)) return given_;
+    const turn = turns.get(url) ?? 0;
+    turns.set(url, turn + 1);
+    return given_[Math.min(turn, given_.length - 1)];
+  };
+  const ours = (own: { visitId: string; seq: number }, state: string) =>
+    board.visit.state === state &&
+    board.visit.visitId === own.visitId &&
+    board.visit.seq === own.seq;
+  const deps: VisitDeps = {
+    boards: { getBoard: async () => board },
+    visits: {
+      takeVisit: async (_key, own) => {
+        if (!ours(own, 'queued')) return false;
+        board.visit = { ...board.visit, state: 'running', startedAt: iso(clock) };
+        return true;
+      },
+      continueVisit: async (_key, own, cursor) => {
+        if (given.ended === 'lost' || !ours(own, 'running')) return undefined;
+        calls.continued.push(cursor);
+        const { startedAt: _, ...visit } = board.visit;
+        board.visit = { ...visit, state: 'queued', seq: own.seq + 1, cursor };
+        return { visitId: own.visitId, seq: own.seq + 1 };
+      },
+      endVisit: async (_key, own, end) => {
+        if (given.ended === 'lost' || !ours(own, 'running')) return 'lost';
+        calls.ended.push(end);
+        board.visit = { state: 'idle', seq: own.seq };
+        return given.ended ?? 'ended';
+      },
+      lane: async () => (board as unknown as { laneItem?: { waitUntil?: string } }).laneItem,
+      noteRequest: async (_host, at) => {
+        calls.noted.push(at.toISOString());
+      },
+      backOff: async (_host, until) => {
+        calls.backOff.push(until.toISOString());
+      },
+      countVisit: async (_adapter, visit) => {
+        calls.counted.push(visit);
+        return {
+          hour: '2026-12-08T04',
+          visits: 1,
+          formatFailures: 0,
+          failedBoards: 0,
+          tripped: false,
+          ...given.hour,
+        };
+      },
+      tripAdapter: async (adapter) => {
+        calls.tripped.push(adapter);
+        return true;
+      },
+      adapterTripped: async () => false,
+    },
+    jobs: {
+      boardJobs: async () => [...jobs.values()],
+      saveJob: async (job) => {
+        const old = jobs.get(job.jobId);
+        if (old && old.rev >= job.rev) return 'stale';
+        jobs.set(job.jobId, job);
+        calls.saved.push(job);
+        return 'written';
+      },
+    },
+    files: {
+      savePlace: async (_key, _id, place) => {
+        files.place = place;
+      },
+      readPlace: async () => files.place as never,
+      deletePlace: async () => {
+        files.place = undefined;
+        calls.deleted.push('place');
+      },
+      savePending: async (_key, pending) => {
+        files.pending = pending;
+      },
+      readPending: async () => files.pending as never,
+      deletePending: async () => {
+        files.pending = undefined;
+        calls.deleted.push('pending');
+      },
+    },
+    robots: {
+      get: async (host) => cache.get(host),
+      put: async (host, rules) => {
+        cache.set(host, rules);
+      },
+    },
+    switches: async () => given.switches ?? ON,
+    costMode: async () => 'normal',
+    fetcher: (hooks) => ({
+      fetch: async (url) => {
+        await hooks.allows(new URL(url));
+        await hooks.beforeRequest(new URL(url));
+        calls.requests.push(url);
+        const body = answer(url);
+        if (body instanceof Error) throw body;
+        if (body === undefined) throw new FetchError('not_found', false);
+        return { url, text: JSON.stringify(body) };
+      },
+      fetchRobots: async (url) => {
+        await hooks.beforeRequest(new URL(url));
+        calls.requests.push(url);
+        const robots = given.robots ?? { status: 404, text: '' };
+        if (robots instanceof Error) throw robots;
+        return {
+          truncated: false,
+          retryAfter: null,
+          ...(robots as { status: number; text: string }),
+        };
+      },
+    }),
+    now: () => new Date(clock),
+    sleep: async (ms) => {
+      calls.sleeps.push(ms);
+      clock += ms;
+    },
+    log: (level, message) => {
+      calls.logs.push([level, message]);
+    },
+  };
+  const message = (seq = board.visit.seq) =>
+    JSON.stringify({ boardKey: BOARD, visitId: VISIT, seq: String(seq) });
+  return {
+    deps,
+    board,
+    jobs,
+    files,
+    cache,
+    calls,
+    message,
+    run: (seq?: number) => runVisit(deps, message(seq)),
+    tick: (ms: number) => {
+      clock += ms;
+    },
+    lane: (item: { lastRequestAt?: string; waitUntil?: string }) => {
+      (board as unknown as { laneItem: unknown }).laneItem = item;
+    },
+  };
+}
+
+/** The board's jobs after a first visit that listed these. */
+async function visitedOnce(ids: string[], at = NOW - 3 * DAY): Promise<CatalogJob[]> {
+  const first = world({ answers: { [LIST]: page(ids) } });
+  first.tick(at - NOW);
+  await first.run();
+  return [...first.jobs.values()];
+}
+
+describe('a message that takes nothing (#372)', () => {
+  it('drops what is not a visit message, before any write', async () => {
+    const w = world();
+    const take = vi.spyOn(w.deps.visits, 'takeVisit');
+    for (const body of [
+      'not json',
+      JSON.stringify({ boardKey: BOARD, visitId: 'manual-1', seq: '1' }),
+      JSON.stringify({ boardKey: 'LANE#x', visitId: VISIT, seq: '1' }),
+      JSON.stringify({ boardKey: BOARD, visitId: VISIT, seq: '0' }),
+    ]) {
+      await expect(runVisit(w.deps, body)).resolves.toMatchObject({
+        outcome: 'dropped',
+        why: 'bad_message',
+      });
+    }
+    expect(take).not.toHaveBeenCalled();
+  });
+
+  it('drops a copy and a message that is out of date', async () => {
+    for (const visit of [
+      { state: 'idle', seq: 1 },
+      { state: 'queued', seq: 2, visitId: VISIT },
+      { state: 'running', seq: 1, visitId: 'another' },
+    ]) {
+      const w = world({ board: { visit: visit as CatalogBoard['visit'] } });
+      await expect(runVisit(w.deps, w.message(1))).resolves.toMatchObject({
+        outcome: 'dropped',
+        why: 'not_ours',
+      });
+      expect(w.calls.requests).toEqual([]);
+      expect(w.calls.ended).toEqual([]);
+    }
+  });
+
+  it('lets the queue try again when its own visit is queued but could not be taken', async () => {
+    const w = world();
+    w.deps.visits.takeVisit = async () => false;
+    await expect(w.run()).rejects.toThrow(/Could not take/);
+  });
+});
+
+describe('reading a board’s list (#372)', () => {
+  it('writes a first visit’s jobs, the board’s result and the validator, and counts the visit', async () => {
+    const w = world({ answers: { [LIST]: page(['1', '2'], { validator: 'list:abc' }) } });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', requests: 2, written: 2, closed: 0 });
+    // robots.txt first, then the list; each recorded for the lane, a gap apart.
+    expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`, LIST]);
+    expect(w.calls.sleeps).toEqual([1000]);
+    expect(w.calls.noted).toEqual([iso(NOW), iso(NOW + 1000)]);
+    expect([...w.jobs.values()].map((job) => [job.jobId, job.firstSeenAt, job.rev])).toEqual([
+      ['job-1', iso(NOW), 1],
+      ['job-2', iso(NOW), 1],
+    ]);
+    expect(w.calls.ended).toEqual([
+      expect.objectContaining({
+        status: 'ok',
+        failures: 0,
+        open: 2,
+        validator: 'list:abc',
+        lastChangeAt: iso(NOW + 1000),
+        lastCompleteAt: iso(NOW + 1000),
+      }),
+    ]);
+    expect(w.calls.ended[0]).not.toHaveProperty('pendingClose');
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    expect(w.calls.deleted).toEqual(['place']);
+    // The rules it read are kept for the next visit.
+    expect(w.cache.has(HOST)).toBe(true);
+  });
+
+  it('ends on "unchanged" with one request and no job written', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const w = world({
+      jobs,
+      board: { listHash: 'list:abc', counts: { open: 2, detailsWanted: 0 } },
+      answers: { [LIST]: page(['1'], { validator: 'list:abc' }) },
+    });
+    w.cache.set(HOST, '');
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, closed: 0 });
+    expect(w.calls.saved).toEqual([]);
+    expect(w.calls.ended[0]).toMatchObject({ status: 'ok', open: 2, lastCompleteAt: iso(NOW) });
+    // The saved validator stays as it is.
+    expect(w.calls.ended[0]).not.toHaveProperty('validator');
+    expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
+  });
+
+  it('writes only the differences, and closes what a complete read no longer lists', async () => {
+    const jobs = await visitedOnce(['1', '2', '3', '4']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: {
+          ...page(['1', '2', '3']),
+          jobs: [listed('1'), listed('2', { title: 'Staff engineer' }), listed('3'), listed('5')],
+        },
+      },
+    });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 2, closed: 1, held: 0 });
+    expect(w.calls.saved.map((job) => [job.jobId, job.rev, job.closedReason])).toEqual([
+      ['job-2', 2, undefined],
+      ['job-5', 1, undefined],
+      ['job-4', 2, 'not_listed'],
+    ]);
+    expect(w.jobs.get('job-4')?.ttl).toBe(Math.floor(NOW / 1000) + 14 * 86_400);
+    expect(w.calls.ended[0]).toMatchObject({ open: 4, lastChangeAt: expect.any(String) });
+  });
+
+  it('closes nothing after a read that did not reach the list’s end', async () => {
+    const jobs = await visitedOnce(['1', '2', '3']);
+    const w = world({ jobs, answers: { [LIST]: page(['1'], { complete: false }) } });
+    const report = await w.run();
+    // A list that stops with more to come and nowhere to read it from is a broken feed.
+    expect(report).toMatchObject({ outcome: 'failed', why: 'unreadable_feed', closed: 0 });
+    expect(w.calls.saved).toEqual([]);
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
+  });
+
+  it('holds back a mass close, and settles it at the next full read', async () => {
+    const jobs = await visitedOnce(['1', '2', '3', '4', '5', '6']);
+    const w = world({
+      jobs,
+      board: { listHash: 'list:old', counts: { open: 6, detailsWanted: 0 } },
+      answers: { [LIST]: page([], { validator: 'list:empty' }) },
+    });
+    const first = await w.run();
+    expect(first).toMatchObject({ outcome: 'read', closed: 0, held: 6 });
+    expect(w.files.pending).toEqual({
+      visitId: VISIT,
+      at: expect.any(String),
+      jobIds: ['job-1', 'job-2', 'job-3', 'job-4', 'job-5', 'job-6'],
+    });
+    expect(w.calls.ended[0]).toMatchObject({
+      open: 6,
+      // The next visit must read the full list.
+      validator: null,
+      pendingClose: { visitId: VISIT, count: 6 },
+    });
+    expect(w.calls.ended[0]).not.toHaveProperty('lastCompleteAt');
+
+    // The next visit: two are back, four are still missing and close.
+    const next = world({
+      jobs: [...w.jobs.values()],
+      board: {
+        counts: { open: 6, detailsWanted: 0 },
+        pendingClose: { visitId: VISIT, at: iso(NOW), count: 6 },
+      },
+      answers: { [LIST]: page(['1', '2']) },
+    });
+    next.files.pending = w.files.pending;
+    const second = await next.run();
+    expect(second).toMatchObject({ outcome: 'read', closed: 4, held: 0 });
+    expect(next.calls.ended[0]).toMatchObject({ open: 2, pendingClose: null });
+    expect(next.calls.deleted).toEqual(['place', 'pending']);
+  });
+
+  it('links a repost to the closed job it replaces, after the complete read', async () => {
+    const text = { description: 'Build the things people use.' };
+    const first = world({ answers: { [LIST]: { ...page([]), jobs: [listed('1', text)] } } });
+    first.tick(-3 * DAY);
+    await first.run();
+    // Closed a day ago; today the same role with the same text is listed under a new ID.
+    const original: CatalogJob = {
+      ...(first.jobs.get('job-1') as CatalogJob),
+      closedAt: iso(NOW - DAY),
+      closedReason: 'not_listed',
+      ttl: Math.floor(NOW / 1000) + 13 * 86_400,
+      rev: 2,
+    };
+    const w = world({
+      jobs: [original],
+      answers: {
+        [LIST]: { ...page([]), jobs: [listed('9', { title: 'Engineer 1', ...text })] },
+      },
+    });
+    const report = await w.run();
+    // Written once as new, and once more with its link.
+    expect(report).toMatchObject({ outcome: 'read', written: 2 });
+    expect(w.jobs.get('job-9')).toMatchObject({
+      repostOf: 'job-1',
+      firstSeenAt: original.firstSeenAt,
+      repostSeenAt: iso(NOW),
+      rev: 2,
+    });
+  });
+});
+
+describe('a long board (#372)', () => {
+  const PAGE2 = `https://${HOST}/list?page=2`;
+  const long = (jobs: CatalogJob[] = []) =>
+    world({
+      jobs,
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [PAGE2]: page(['3']),
+      },
+    });
+
+  it('saves its place and queues itself again once its time is spent', async () => {
+    const w = long();
+    const read = w.deps.jobs.boardJobs;
+    // Reading the stored jobs takes the visit past its 100 seconds.
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return read(key);
+    };
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'continued', written: 2 });
+    expect(w.calls.continued).toEqual(['2']);
+    expect(w.files.place).toEqual({ at: iso(NOW), seen: ['job-1', 'job-2'], changed: true });
+    expect(w.board.visit).toMatchObject({ state: 'queued', seq: 2, cursor: '2' });
+    // No result yet: only the run that reaches the end writes one, and may close jobs.
+    expect(w.calls.ended).toEqual([]);
+    expect(w.calls.counted).toEqual([]);
+  });
+
+  it('goes on from the saved place with the visit’s one time, and closes at the end', async () => {
+    const jobs = await visitedOnce(['1', '2', '8']);
+    const w = long(jobs);
+    w.board.visit = { ...w.board.visit, seq: 2, cursor: '2' };
+    w.files.place = { at: iso(NOW - 150_000), seen: ['job-1', 'job-2'], changed: false };
+    w.cache.set(HOST, '');
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 1, closed: 1 });
+    expect(w.calls.requests).toEqual([PAGE2]);
+    // First seen at the visit's time, not this run's.
+    expect(w.jobs.get('job-3')?.firstSeenAt).toBe(iso(NOW - 150_000));
+    // Listed by the earlier run, so still open; never listed, so closed.
+    expect(w.jobs.get('job-1')?.closedAt).toBeUndefined();
+    expect(w.jobs.get('job-8')?.closedReason).toBe('not_listed');
+    expect(w.calls.deleted).toEqual(['place']);
+  });
+
+  it('reads the list from its start when the saved place is gone', async () => {
+    const w = long();
+    w.board.visit = { ...w.board.visit, seq: 2, cursor: '2' };
+    await w.run();
+    expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`, LIST, PAGE2]);
+    expect(w.jobs.size).toBe(3);
+  });
+
+  it('removes its place when the visit was taken back before it could continue', async () => {
+    const w = world({
+      ended: 'lost',
+      answers: { [LIST]: page(['1'], { complete: false, next: '2' }) },
+    });
+    const read = w.deps.jobs.boardJobs;
+    w.deps.jobs.boardJobs = async (key) => {
+      w.tick(100_000);
+      return read(key);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'lost' });
+    expect(w.files.place).toBeUndefined();
+  });
+});
+
+describe('a message delivered again (#372)', () => {
+  it('takes over its own running visit and writes nothing twice', async () => {
+    const w = world({ answers: { [LIST]: page(['1', '2']) } });
+    // The first delivery wrote the jobs and then failed before the board's result.
+    const end = w.deps.visits.endVisit;
+    w.deps.visits.endVisit = async () => {
+      throw new Error('DynamoDB is not answering');
+    };
+    await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+    expect(w.board.visit.state).toBe('running');
+    w.deps.visits.endVisit = end;
+    w.tick(60_000);
+    const report = await runVisit(w.deps, w.message(1));
+    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0 });
+    // The same first-seen date as the first delivery gave: the time the visit was taken.
+    expect([...w.jobs.values()].map((job) => [job.firstSeenAt, job.rev])).toEqual([
+      [iso(NOW), 1],
+      [iso(NOW), 1],
+    ]);
+    expect(w.calls.ended).toHaveLength(1);
+  });
+
+  it('throws what nobody expected, so the queue delivers the message again', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.deps.jobs.saveJob = async () => {
+      throw new Error('Throttled');
+    };
+    await expect(w.run()).rejects.toThrow('Throttled');
+    expect(w.calls.ended).toEqual([]);
+  });
+});
+
+describe('a visit that makes no request (#372)', () => {
+  it('closes an opted-out board’s open jobs, whatever the switches say', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const w = world({
+      jobs,
+      switches: { ...ON, enabled: false },
+      board: {
+        status: 'opted_out',
+        pendingClose: { visitId: VISIT, at: iso(NOW), count: 2 },
+        visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'close' },
+      },
+    });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'closed_out', requests: 0, closed: 2 });
+    expect([...w.jobs.values()].map((job) => job.closedReason)).toEqual([
+      'board_opted_out',
+      'board_opted_out',
+    ]);
+    expect(w.calls.ended[0]).toMatchObject({ open: 0, validator: null, pendingClose: null });
+    expect(w.calls.ended[0]).not.toHaveProperty('status');
+    expect(w.calls.counted).toEqual([]);
+    expect(w.calls.deleted).toEqual(['place', 'pending']);
+  });
+
+  it('skips a board that may not be visited now, and moves its visit to the next wave', async () => {
+    const cases: [World, string][] = [
+      [{ board: { status: 'paused' } }, 'paused'],
+      [{ board: { status: 'removed' } }, 'removed'],
+      [{ switches: { ...ON, enabled: false } }, 'catalog_off'],
+      [{ switches: { ...ON, adapters: {} } as CatalogSwitches }, 'adapter_off'],
+      [{ board: { adapter: 'nobody' } }, 'no_adapter'],
+      [
+        { board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'close' } } },
+        'not_opted_out',
+      ],
+    ];
+    for (const [given, why] of cases) {
+      const w = world(given);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'skipped', why, requests: 0 });
+      expect(w.calls.ended).toHaveLength(1);
+      expect(Date.parse(w.calls.ended[0]?.nextVisitAt ?? '')).toBeGreaterThan(NOW);
+      expect(w.calls.ended[0]).not.toHaveProperty('failures');
+      expect(w.calls.counted).toEqual([]);
+    }
+  });
+
+  it('skips while the adapter is tripped or the cost mode is paused', async () => {
+    const tripped = world();
+    tripped.deps.visits.adapterTripped = async () => true;
+    await expect(tripped.run()).resolves.toMatchObject({ why: 'adapter_tripped', requests: 0 });
+    const paused = world();
+    paused.deps.costMode = async () => 'paused';
+    await expect(paused.run()).resolves.toMatchObject({ why: 'cost_paused', requests: 0 });
+  });
+
+  it('asks nothing of a host that told an earlier visit to wait', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.lane({ waitUntil: iso(NOW + 60_000) });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'skipped', why: 'lane_waiting' });
+    expect(w.calls.requests).toEqual([]);
+    // It says nothing of the board: no "not now" is counted against it.
+    expect(w.calls.ended[0]).not.toHaveProperty('notNows');
+  });
+
+  it('ends a description or reclassify visit as it began, until those steps exist', async () => {
+    for (const reason of ['details', 'reclassify'] as const) {
+      const w = world({
+        board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason } },
+      });
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: reason, requests: 0 });
+      expect(w.calls.ended).toEqual([{}]);
+    }
+  });
+});
+
+describe('the lane (#372)', () => {
+  it('waits out the gap since the lane’s last request before its first', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    w.lane({ lastRequestAt: iso(NOW - 400), waitUntil: iso(NOW - DAY) });
+    await w.run();
+    expect(w.calls.sleeps).toEqual([600]);
+    expect(w.calls.noted).toEqual([iso(NOW + 600)]);
+  });
+
+  it('keeps a gap the switch lengthened', async () => {
+    const w = world({
+      switches: {
+        ...ON,
+        adapters: { greenhouse: { enabled: true, minGapMs: 5000 } },
+      } as CatalogSwitches,
+      answers: { [LIST]: page(['1']) },
+    });
+    await w.run();
+    expect(w.calls.sleeps).toEqual([5000]);
+  });
+
+  it('backs the lane off after a 429 or 503, as long as the site asks, and counts no failure', async () => {
+    for (const [error, until] of [
+      [httpError('blocked', 429, '120'), NOW + 120_000],
+      [httpError('http_error', 503), NOW + 15 * 60_000],
+    ] as const) {
+      const w = world({ answers: { [LIST]: error } });
+      w.cache.set(HOST, '');
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+      expect(w.calls.backOff).toEqual([iso(until)]);
+      expect(w.calls.ended[0]).toMatchObject({ notNows: 1 });
+      expect(w.calls.ended[0]).not.toHaveProperty('failures');
+      // Not a visit the adapter's hour counts: the site said nothing of its format.
+      expect(w.calls.counted).toEqual([]);
+    }
+  });
+});
+
+describe('a site that refuses or fails (#372)', () => {
+  it('marks the board blocked on a 403 or a challenge page', async () => {
+    const challenge = Object.assign(new FetchError('blocked', false), {
+      http: { status: 503, retryAfter: null, challenge: true },
+    });
+    for (const error of [httpError('blocked', 403), challenge]) {
+      const w = world({ answers: { [LIST]: error } });
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'blocked' });
+      expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'blocked' });
+      expect(w.calls.backOff).toEqual([]);
+      expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    }
+  });
+
+  it('obeys robots.txt: a disallowed board is blocked, and nothing is asked of it', async () => {
+    const w = world({
+      robots: { status: 200, text: 'User-agent: *\nDisallow: /list\n' },
+      answers: { [LIST]: page(['1']) },
+    });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'blocked',
+      why: 'blocked_by_robots',
+      requests: 1,
+    });
+    expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`]);
+  });
+
+  it('reads a robots.txt that answers 503, or cannot be reached, as "not now"', async () => {
+    for (const robots of [
+      { status: 503, text: '', retryAfter: '300' },
+      new FetchError('timeout', true),
+    ]) {
+      const w = world({ robots, answers: { [LIST]: page(['1']) } });
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+      expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`]);
+      expect(w.calls.backOff).toEqual([
+        iso(NOW + (robots instanceof Error ? 15 * 60_000 : 300_000)),
+      ]);
+      // Nothing is cached: the next visit asks again.
+      expect(w.cache.size).toBe(0);
+    }
+  });
+
+  it('skips a board that leads to a host we never read: no failure, no count', async () => {
+    for (const given of [
+      { robots: new RefusedHostError('linkedin.com') },
+      { answers: { [LIST]: new RefusedHostError('linkedin.com') } },
+    ]) {
+      const w = world(given);
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'skipped', why: 'never_read' });
+      expect(w.calls.ended[0]).not.toHaveProperty('failures');
+      expect(w.calls.counted).toEqual([]);
+    }
+  });
+
+  it('counts a failed visit with the fetcher’s code', async () => {
+    const w = world({ answers: { [LIST]: new FetchError('timeout', true) } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'timeout' });
+    expect(w.calls.ended[0]).toMatchObject({ failures: 1, lastError: 'timeout' });
+    expect(w.calls.ended[0]).not.toHaveProperty('status');
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+  });
+
+  it('fails a row that points its adapter at another host, without a request', async () => {
+    const w = world({ board: { ref: { url: 'https://elsewhere.example.test/list' } } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'invalid_url',
+      requests: 0,
+    });
+    expect(w.calls.logs).toContainEqual(['error', expect.stringContaining('may not call')]);
+  });
+
+  it('fails on a changed format without writing the page, and trips the adapter when the hour says so', async () => {
+    const jobs = await visitedOnce(['1']);
+    const w = world({
+      jobs,
+      answers: { [LIST]: { broken: true } },
+      hour: { visits: 40, formatFailures: 20, failedBoards: 5 },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreadable_feed' });
+    expect(w.calls.saved).toEqual([]);
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
+    expect(w.calls.tripped).toEqual(['greenhouse']);
+    expect(w.calls.logs).toContainEqual(['error', ADAPTER_TRIPPED]);
+
+    // One odd board does not: the hour's counts are below the rule.
+    const odd = world({ answers: { [LIST]: { broken: true } } });
+    await odd.run();
+    expect(odd.calls.tripped).toEqual([]);
+    // Nor an adapter that is tripped already.
+    const again = world({
+      answers: { [LIST]: { broken: true } },
+      hour: { visits: 40, formatFailures: 20, failedBoards: 5, tripped: true },
+    });
+    await again.run();
+    expect(again.calls.tripped).toEqual([]);
+  });
+
+  it('keeps what an earlier page wrote when a later one fails', async () => {
+    const w = world({
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: new FetchError('timeout', true),
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', written: 2, closed: 0 });
+    // The board's count stays true, and the saved validator no longer describes the table.
+    expect(w.calls.ended[0]).toMatchObject({ open: 2, validator: null, failures: 1 });
+  });
+
+  it('closes the jobs of a board that has been failing for 30 days, and removes it', async () => {
+    const jobs = await visitedOnce(['1', '2'], NOW - 60 * DAY);
+    const w = world({
+      jobs,
+      board: {
+        status: 'failing',
+        tier: 'failing',
+        failures: 11,
+        failingSince: iso(NOW - 31 * DAY),
+        failingFrom: 7,
+        lastVisitAt: iso(NOW - 7 * DAY),
+        counts: { open: 2, detailsWanted: 0 },
+        pendingClose: { visitId: VISIT, at: iso(NOW - 40 * DAY), count: 2 },
+      },
+      answers: { [LIST]: new FetchError('unreachable', false) },
+    });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'failed', closed: 2 });
+    expect([...w.jobs.values()].map((job) => job.closedReason)).toEqual([
+      'board_failing',
+      'board_failing',
+    ]);
+    expect(w.calls.ended[0]).toMatchObject({ status: 'removed', open: 0, pendingClose: null });
+  });
+});
+
+describe('the end of a visit (#372)', () => {
+  it('reports a visit the planner took back, and counts nothing for it', async () => {
+    const w = world({ ended: 'lost', answers: { [LIST]: page(['1']) } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'lost' });
+    expect(w.calls.counted).toEqual([]);
+    expect(w.calls.deleted).toEqual(['place']);
+  });
+
+  it('still counts a visit whose status a person had set meanwhile', async () => {
+    const w = world({ ended: 'status_kept', answers: { [LIST]: page(['1']) } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+    expect(w.calls.counted).toHaveLength(1);
+  });
+});
+
+// The fake adapter's answers are typed loosely; this keeps the shape honest.
+const _shape: ListResult = page(['1']) as ListResult;
+void _shape;

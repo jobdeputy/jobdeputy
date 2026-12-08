@@ -45,6 +45,12 @@ export class FetchError extends Error {
   ) {
     super(detail ?? CRAWL_ERRORS[code]);
   }
+  /**
+   * #372: what the site answered, when the failure is its answer. The codes above fold a 403
+   * and a 429 into one (`blocked`); a catalog visit must tell them apart (a 429 or 503 is "not
+   * now", and its `Retry-After` as sent sets how long the lane waits).
+   */
+  http?: { status: number; retryAfter: string | null; challenge: boolean };
 }
 
 export interface FetchedPage {
@@ -220,6 +226,27 @@ export interface FetcherOptions {
    * per-person crawl passes nothing.
    */
   refuseHost?: (host: string) => boolean;
+  /**
+   * #372: called before every request that goes out: each hop of a redirect, and a robots.txt.
+   * A catalog visit waits out its lane's gap here and records the call.
+   */
+  beforeRequest?: (url: URL) => Promise<void>;
+  /**
+   * #372: the caller's own robots.txt rule, asked for every hop of a page in place of this
+   * fetcher's (which remembers a site's rules for one crawl). It throws to refuse. A catalog
+   * visit passes the rules it keeps for 24 hours (`robotsVerdict`).
+   */
+  allows?: (url: URL) => Promise<void>;
+}
+
+/** #372: what a robots.txt answered (`fetchRobots`), as `robotsVerdict` reads it. */
+export interface RobotsFetched {
+  status: number;
+  text: string;
+  /** The body was longer than the limit. */
+  truncated: boolean;
+  /** The `Retry-After` header as sent, with a 429 or a 5xx. */
+  retryAfter: string | null;
 }
 
 let sharedDispatcher: Dispatcher | undefined;
@@ -243,6 +270,7 @@ export function createFetcher(options: FetcherOptions = {}) {
   const robotsByOrigin = new Map<string, Promise<string>>();
 
   async function send(url: URL, init: { method: string; body?: string }, deadline: AbortSignal) {
+    await options.beforeRequest?.(url);
     try {
       return await fetch(url, {
         method: init.method,
@@ -353,6 +381,7 @@ export function createFetcher(options: FetcherOptions = {}) {
   }
 
   async function checkRobots(url: URL, deadline: AbortSignal): Promise<void> {
+    if (options.allows) return options.allows(url);
     let robots = robotsByOrigin.get(url.origin);
     if (robots === undefined) {
       robots = loadRobots(url.origin, deadline);
@@ -384,6 +413,11 @@ export function createFetcher(options: FetcherOptions = {}) {
     const failure = classifyStatus(response.status, response.headers, limits, now());
     if (failure !== undefined) {
       await response.body?.cancel();
+      failure.http = {
+        status: response.status,
+        retryAfter: response.headers.get('retry-after'),
+        challenge: response.headers.get('cf-mitigated') === 'challenge',
+      };
       throw failure;
     }
     const { type, charset } = mediaType(response.headers.get('content-type'));
@@ -411,6 +445,46 @@ export function createFetcher(options: FetcherOptions = {}) {
     return page;
   }
 
-  return { fetch: fetchPage };
+  /**
+   * #372: a robots.txt as it answered, for a caller that keeps the rules itself. A redirect
+   * that cannot be followed to the end is answered with a 3xx status and no text (RFC 9309
+   * §2.3.1.2: unavailable, so no rules), never thrown. A host that is refused (`refuseHost`)
+   * and every network failure are thrown as they are. At most `MAX_ROBOTS_BYTES` are read.
+   */
+  async function fetchRobots(rawUrl: string): Promise<RobotsFetched> {
+    const deadline = AbortSignal.timeout(limits.totalTimeoutMs);
+    const start = checkUrl(rawUrl, false);
+    let response: Response;
+    try {
+      ({ response } = await follow(start, { method: 'GET' }, deadline, async () => {}));
+    } catch (error) {
+      if (
+        error instanceof FetchError &&
+        !(error instanceof RefusedHostError) &&
+        ['too_many_redirects', 'unsafe_redirect', 'login_required'].includes(error.code)
+      ) {
+        return { status: 302, text: '', truncated: false, retryAfter: null };
+      }
+      throw error;
+    }
+    const retryAfter = response.headers.get('retry-after');
+    if (response.status < 200 || response.status >= 300) {
+      await response.body?.cancel();
+      return { status: response.status, text: '', truncated: false, retryAfter };
+    }
+    // One byte past the limit says whether there was more.
+    const body = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
+      throw classifyNetworkError(error, deadline);
+    });
+    const truncated = body.byteLength > MAX_ROBOTS_BYTES;
+    return {
+      status: response.status,
+      text: new TextDecoder('utf-8').decode(body.subarray(0, MAX_ROBOTS_BYTES)),
+      truncated,
+      retryAfter,
+    };
+  }
+
+  return { fetch: fetchPage, fetchRobots };
 }
 export type Fetcher = ReturnType<typeof createFetcher>;

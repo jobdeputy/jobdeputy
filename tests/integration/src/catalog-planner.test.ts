@@ -51,14 +51,15 @@ describe('the catalog planner (deployed, #371)', () => {
     expect(result.visit).toEqual({ state: 'queued', seq: 1, reason: 'close' });
   });
 
-  // The shared dev stack's queue is the visit worker's: there the route refuses this case (409,
-  // unit-tested), and the PR's own stack is the proof.
+  // On the shared dev stack the worker's visits are real ones: there the route refuses this case
+  // (409, unit-tested), and the PR's own stack is the proof.
   it.skipIf(stackName() === 'jobdeputy-dev-iad')(
-    'sends a queued board through the Pipe to the visit queue, in its lane',
+    'sends a queued board through the Pipe and the visit queue to the visit worker, which ends its visit',
     async () => {
       // A new stack's Pipe can take minutes to start, and reads its stream from then on: each
-      // try sends a new board, until one comes through.
-      const sent = await waitFor(
+      // try sends a new board, until the worker has ended one's visit.
+      const before = Date.now();
+      const visited = await waitFor(
         async () => {
           const res = await callApi(api, 'POST', 'test/catalog-plan', caller.accessToken, {
             case: 'pipe',
@@ -68,23 +69,26 @@ describe('the catalog planner (deployed, #371)', () => {
             boardKey: string;
             visitId: string;
             visit: { state: string; seq: number };
-            message: { body: string; group: string } | null;
+            ended: {
+              state: string;
+              seq: number;
+              endedAt: string;
+              status: string;
+              nextVisitAt: string;
+            } | null;
           };
           expect(body.visit).toMatchObject({ state: 'queued', seq: 1 });
-          return body.message ? { ...body, message: body.message } : undefined;
+          return body.ended ?? undefined;
         },
         { timeoutMs: PIPE_TIMEOUT_MS, intervalMs: 1_000 },
       );
-      // What the visit worker (#372) will receive: the group is the board's lane, and `seq` is
-      // a string of digits (the stream carries a number as text, and the Pipe copies it so).
-      expect(JSON.parse(sent.message.body)).toEqual({
-        boardKey: sent.boardKey,
-        visitId: sent.visitId,
-        seq: '1',
-      });
-      expect(sent.message.group).toBe(
-        `jd-test-${sent.boardKey.slice('greenhouse:jd-test-'.length)}.example.test`,
-      );
+      // The worker (#372) read the message as the Pipe wrote it (`seq` arrives as a string of
+      // digits), took the visit for that ID and `seq`, and ended it: idle again, the same
+      // `seq`. Whatever the stack's switches say, a test board's visit never changes its
+      // status, and its next visit is planned.
+      expect(visited).toMatchObject({ state: 'idle', seq: 1, status: 'ok' });
+      expect(Date.parse(visited.endedAt)).toBeGreaterThanOrEqual(before - 60_000);
+      expect(Date.parse(visited.nextVisitAt)).toBeGreaterThan(before);
     },
     PIPE_TIMEOUT_MS + 60_000,
   );

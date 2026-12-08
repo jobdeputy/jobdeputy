@@ -1,6 +1,5 @@
 import { randomUUID } from 'node:crypto';
 import { S3Client } from '@aws-sdk/client-s3';
-import { DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { planVisits } from '@jobdeputy/catalog';
 import {
   type BoardVisit,
@@ -37,10 +36,12 @@ const body = z.strictObject({
 });
 
 /**
- * How long the `pipe` case waits for the Pipe to deliver (it usually takes a few seconds). Short
- * enough to answer within the API's 30 seconds; the test asks again while a new Pipe starts.
+ * How long the `pipe` case waits for the Pipe to deliver and the visit worker to end the visit
+ * (a few seconds, more when the worker starts cold). Short enough to answer within the API's
+ * 30 seconds; the test asks again while a new Pipe starts.
  */
-const PIPE_WAIT_MS = 12_000;
+export const PIPE_WAIT_MS = 15_000;
+const PIPE_POLL_MS = 500;
 
 export interface TestCatalogPlanDeps {
   /** The stage this function runs in. It exists only on dev; anything else refuses. */
@@ -55,10 +56,10 @@ export interface TestCatalogPlanDeps {
     | 'plannerBoard'
   >;
   /**
-   * The `pipe` case: takes this board's message off the visit queue. Only on stacks where
-   * nothing else reads or fills that queue (personal and PR stacks); absent on the shared one.
+   * The `pipe` case: waits while the visit worker takes and ends the board's visit. Only on
+   * stacks with no real boards (personal and PR stacks); absent on the shared one.
    */
-  takeMessage?: (boardKey: string) => Promise<{ body: string; group: string } | undefined>;
+  pipeCheck?: { sleep: (ms: number) => Promise<void>; now: () => number };
   /** #372, the `storage` case: the visit worker's writes, on the stack's tables and bucket. */
   storage?: Omit<StorageWalkDeps, 'boards'>;
 }
@@ -72,9 +73,10 @@ const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enab
  * catalog on, off or paused, reads back its visit, and removes it. The Pipe skips these
  * boards, so no message reaches the visit queue. Dev only, for the test-users group only.
  *
- * The `pipe` case proves the stream → Pipe → queue path, which nothing else reads until the
- * visit worker (#372): its board is one the Pipe passes, and the route takes the message back
- * off the queue and returns its body and message group.
+ * The `pipe` case proves the stream → Pipe → queue → visit worker path (#372): its board is one
+ * the Pipe passes, and the route waits until the worker has taken the visit and ended it, then
+ * returns the board's visit. On such a stack the catalog is off, so the worker makes no request:
+ * it reads the message as the Pipe wrote it, takes the visit, and ends it for the next wave.
  *
  * #372: the `storage` case proves the visit worker's writes on the real tables and bucket
  * (`test-catalog-storage.ts`).
@@ -113,10 +115,10 @@ export async function route(
     return json(200, walk);
   }
   const piped = parsed.case === 'pipe';
-  if (piped && !deps.takeMessage) {
+  if (piped && !deps.pipeCheck) {
     return problem(409, 'Conflict', {
       code: 'no-pipe-check',
-      detail: 'This stack does not check the visit Pipe: its queue is not the test’s own.',
+      detail: 'This stack does not check the visit Pipe: its worker’s visits are real ones.',
       requestId,
     });
   }
@@ -156,57 +158,32 @@ export async function route(
       visit: visit && { state: visit.state, seq: visit.seq, reason: visit.reason ?? null },
     };
     if (!piped) return json(200, answer);
-    // What the Pipe sent for the queued board, as the visit worker will receive it.
-    const message = await deps.takeMessage?.(boardKey);
-    return json(200, {
-      ...answer,
-      boardKey,
-      visitId: visit?.visitId ?? null,
-      message: message ?? null,
-    });
+    // The Pipe sends the queued board to the visit queue, and the visit worker ends its visit.
+    const check = deps.pipeCheck;
+    let ended: Record<string, unknown> | null = null;
+    for (const until = (check?.now() ?? 0) + PIPE_WAIT_MS; check && check.now() < until; ) {
+      const board = await deps.boards.getBoard(boardKey);
+      // The same visit, idle again, and ended by the worker (a board never visited has no
+      // `endedAt`).
+      if (board?.visit.state === 'idle' && board.visit.endedAt !== undefined) {
+        ended = {
+          state: board.visit.state,
+          seq: board.visit.seq,
+          endedAt: board.visit.endedAt,
+          status: board.status,
+          nextVisitAt: board.nextVisitAt,
+        };
+        break;
+      }
+      await check.sleep(PIPE_POLL_MS);
+    }
+    return json(200, { ...answer, boardKey, visitId: visit?.visitId ?? null, ended });
   } finally {
     // A failed delete never hides the answer; the real planner skips test boards anyway.
     await deps.boards.deleteTestBoard(boardKey).catch((error: unknown) => {
       logger.error('Could not remove a test board', { boardKey, error: error as Error });
     });
   }
-}
-
-/** Takes the board's message off the visit queue, and any an earlier run of this route left. */
-function messageTaker(queueUrl: string): NonNullable<TestCatalogPlanDeps['takeMessage']> {
-  const sqs = new SQSClient({});
-  return async (boardKey) => {
-    const deadline = Date.now() + PIPE_WAIT_MS;
-    while (Date.now() < deadline) {
-      const res = await sqs.send(
-        new ReceiveMessageCommand({
-          QueueUrl: queueUrl,
-          MaxNumberOfMessages: 10,
-          WaitTimeSeconds: 5,
-          // Anything not a test board's is received once a call at most (the wait is shorter)
-          // and is back on the queue soon after. Each receive still counts towards the queue's
-          // three tries: this case is for stacks with no real visits, and goes when the visit
-          // worker (#372) reads these queues and proves the Pipe itself.
-          VisibilityTimeout: 30,
-          MessageSystemAttributeNames: ['MessageGroupId'],
-        }),
-      );
-      let found: { body: string; group: string } | undefined;
-      for (const message of res.Messages ?? []) {
-        const text = message.Body ?? '';
-        // Only test boards' messages: no worker will ever want them.
-        if (!text.includes(TEST_BOARD_PREFIX)) continue;
-        await sqs.send(
-          new DeleteMessageCommand({ QueueUrl: queueUrl, ReceiptHandle: message.ReceiptHandle }),
-        );
-        if (text.includes(boardKey)) {
-          found = { body: text, group: message.Attributes?.MessageGroupId ?? '' };
-        }
-      }
-      if (found) return found;
-    }
-    return undefined;
-  };
 }
 
 let deps: TestCatalogPlanDeps | undefined;
@@ -221,7 +198,7 @@ export async function handler(
     const {
       STAGE,
       CATALOG_BOARDS_TABLE_NAME,
-      CATALOG_VISIT_QUEUE_URL,
+      CATALOG_PIPE_CHECK,
       CATALOG_JOBS_TABLE_NAME,
       DOCUMENTS_BUCKET_NAME,
     } = process.env;
@@ -231,7 +208,14 @@ export async function handler(
     deps ??= {
       stage: STAGE,
       boards: new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME),
-      ...(CATALOG_VISIT_QUEUE_URL ? { takeMessage: messageTaker(CATALOG_VISIT_QUEUE_URL) } : {}),
+      ...(CATALOG_PIPE_CHECK
+        ? {
+            pipeCheck: {
+              sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+              now: Date.now,
+            },
+          }
+        : {}),
       ...(CATALOG_JOBS_TABLE_NAME && DOCUMENTS_BUCKET_NAME
         ? {
             storage: {

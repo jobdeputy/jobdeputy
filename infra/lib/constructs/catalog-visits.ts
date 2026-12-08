@@ -1,4 +1,5 @@
 import {
+  CATALOG_ADAPTER_TRIPPED,
   CATALOG_PIPED_DISCOVERED_BY,
   TEST_BOARD_PREFIX,
   TEST_LANE_PREFIX,
@@ -10,6 +11,8 @@ import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
+import { SqsEventSource } from 'aws-cdk-lib/aws-lambda-event-sources';
+import { FilterPattern, MetricFilter } from 'aws-cdk-lib/aws-logs';
 import { CfnPipe } from 'aws-cdk-lib/aws-pipes';
 import type { Bucket } from 'aws-cdk-lib/aws-s3';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
@@ -44,14 +47,27 @@ export interface CatalogVisitsProps {
  * board's `lane` (its host), so SQS hands out one visit at a time per host. The message holds
  * the board's key and the visit's ID and `seq` only. Content-based deduplication drops the copy
  * the Pipe sends when another attribute of a waiting board is written within five minutes; a
- * later copy finds nothing to take in the worker. The visit worker (#372) is the consumer.
+ * later copy finds nothing to take in the worker. The visit worker (#372) is the consumer: one
+ * message per invocation, and as many invocations at once as `VISIT_LANES_AT_ONCE`.
  */
+
+/** #372: how many hosts are visited at once (the event source's concurrency; 2 is its least). */
+export const VISIT_LANES_AT_ONCE = 5;
+/**
+ * #372: the visit worker's timeout. A run works for about 100 seconds and then finishes its
+ * page; a board's first visit may write thousands of jobs. Well inside the queue's visibility
+ * timeout (15 minutes), which is what lets a message delivered again take over its own visit.
+ */
+export const VISIT_WORKER_TIMEOUT = Duration.minutes(10);
+
 export class CatalogVisits extends Construct {
   readonly queue: Queue;
   readonly deadLetterQueue: Queue;
   /** Stream records the Pipe could not send (a standard queue: a stream's failures need one). */
   readonly pipeDeadLetterQueue: Queue;
   readonly planner: AppFunction;
+  /** #372: the visit worker, the queue's consumer. */
+  readonly worker: AppFunction;
   /** Dev stacks only: `POST /test/catalog-plan`. */
   readonly testRoute: AppFunction | undefined;
 
@@ -75,7 +91,8 @@ export class CatalogVisits extends Construct {
       // A copy sent by a later write to the waiting board may outlive it; the worker drops it (an
       // old `seq` takes nothing).
       retentionPeriod: Duration.hours(47),
-      // The worker's own timeout comes with #372; until then nothing receives.
+      // Longer than the worker's timeout (`VISIT_WORKER_TIMEOUT`), so a run has always ended
+      // before its message can be delivered again.
       visibilityTimeout: Duration.minutes(15),
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
@@ -87,11 +104,10 @@ export class CatalogVisits extends Construct {
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
     });
-    // Dead letters only. No alarm on waiting messages yet, on purpose: nothing reads this queue
-    // until the visit worker (#372), so the first queued visit would hold an age alarm on and
-    // block releases. #372 adds it with the worker, on the oldest message's age (a message
-    // expires at 47 hours without reaching a dead-letter queue); the health check's backlog
-    // would not do, as it times how long the queue has held anything.
+    // Dead letters here. Waiting messages have their own alarm below, on the oldest message's
+    // age (a message expires at 47 hours without reaching a dead-letter queue); the health
+    // check's backlog would not do, as it times how long the queue has held anything, and a
+    // long lane holds visits for hours.
     props.health?.watch(name, this.queue, this.deadLetterQueue);
     props.health?.watch(`${name}-pipe`, this.pipeDeadLetterQueue, this.pipeDeadLetterQueue);
 
@@ -209,6 +225,94 @@ export class CatalogVisits extends Construct {
       }).addAlarmAction(new SnsAction(props.alarmTopic));
     }
 
+    // #372 (docs/flows/catalog.md, "What a visit does"): the visit worker. One message per
+    // invocation; the queue hands out one visit per lane, and the event source runs at most
+    // `VISIT_LANES_AT_ONCE` of them at once. A failed message is delivered again (three tries,
+    // then the dead-letter queue): it finds its own visit `running` and goes on.
+    this.worker = new AppFunction(this, 'Worker', {
+      entry: 'apps/worker/src/catalog-visit-worker.ts',
+      timeout: VISIT_WORKER_TIMEOUT,
+      // A board's every job, open and closed, is held while its list is compared.
+      memorySize: 512,
+      removalPolicy: props.removalPolicy,
+      environment: {
+        CATALOG_BOARDS_TABLE_NAME: props.boards.tableName,
+        CATALOG_JOBS_TABLE_NAME: props.jobs.tableName,
+        DOCUMENTS_BUCKET_NAME: props.bucket.bucketName,
+        CATALOG_SWITCHES_PARAMETER: props.switches.parameterName,
+        CRAWL_LIMITS_PARAMETER: props.crawlLimits.parameterName,
+      },
+    });
+    this.worker.fn.addEventSource(
+      new SqsEventSource(this.queue, { batchSize: 1, maxConcurrency: VISIT_LANES_AT_ONCE }),
+    );
+    // The board, its lane, its adapter's hour and the robots.txt cache: read, written, never
+    // deleted (a person clears a tripped adapter). Jobs: written whole, and read by board.
+    props.boards.grant(
+      this.worker.fn,
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:UpdateItem',
+    );
+    props.jobs.grant(this.worker.fn, 'dynamodb:PutItem', 'dynamodb:Query');
+    const visitFiles = ['catalog/visits/', 'catalog/pending/'].map((prefix) => `${prefix}*`);
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+        resources: visitFiles.map((key) => props.bucket.arnForObjects(key)),
+      }),
+    );
+    // To list those two prefixes only, so that a file that is gone reads as "no such key", not
+    // "access denied" (`CatalogVisitFiles`).
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:ListBucket'],
+        resources: [props.bucket.bucketArn],
+        conditions: { StringLike: { 's3:prefix': visitFiles } },
+      }),
+    );
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [props.switches.parameterArn, props.crawlLimits.parameterArn],
+      }),
+    );
+    if (props.alarmTopic) {
+      // Visits are not being made: the worker is stuck or failing slowly, or a lane is far
+      // longer than a day of visits. A lane the host told to wait does not hold messages: such
+      // a visit ends at once and is planned again.
+      new Alarm(this, 'OldestVisitAlarm', {
+        alarmDescription:
+          'A catalog visit has waited in its queue for a day. See docs/runbooks/catalog.md.',
+        metric: this.queue.metricApproximateAgeOfOldestMessage({
+          period: Duration.minutes(15),
+          statistic: 'Maximum',
+        }),
+        threshold: Duration.hours(24).toSeconds(),
+        evaluationPeriods: 1,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      }).addAlarmAction(new SnsAction(props.alarmTopic));
+      // The changed-format guard switched an adapter off: nothing of that platform is read
+      // until a person looks and clears it.
+      const tripped = new MetricFilter(this, 'AdapterTrippedFilter', {
+        logGroup: this.worker.fn.logGroup,
+        filterPattern: FilterPattern.stringValue('$.message', '=', CATALOG_ADAPTER_TRIPPED),
+        metricNamespace: 'JobDeputy/Catalog',
+        metricName: 'AdapterTripped',
+        metricValue: '1',
+      });
+      new Alarm(this, 'AdapterTrippedAlarm', {
+        alarmDescription:
+          'A catalog adapter switched itself off: its feed no longer reads. See docs/runbooks/catalog.md.',
+        metric: tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+        threshold: 1,
+        evaluationPeriods: 1,
+        comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
+        treatMissingData: TreatMissingData.NOT_BREACHING,
+      }).addAlarmAction(new SnsAction(props.alarmTopic));
+    }
+
     // Dev stacks only (never prod): POST /test/catalog-plan runs the planner's code on a board of
     // the test's own (`greenhouse:jd-test-…`), for the test-users group only.
     this.testRoute =
@@ -276,13 +380,11 @@ export class CatalogVisits extends Construct {
           conditions: { StringLike: { 's3:prefix': testFiles } },
         }),
       );
-      // Personal and PR stacks only (no schedule, no real boards): the route's `pipe` case takes
-      // its own board's message back off the visit queue, which proves the Pipe on a deployed
-      // stack before any worker reads it. Never on a shared stack, whose queue is the worker's.
-      if (!props.alarmTopic) {
-        this.testRoute.fn.addEnvironment('CATALOG_VISIT_QUEUE_URL', this.queue.queueUrl);
-        this.queue.grant(this.testRoute.fn, 'sqs:ReceiveMessage', 'sqs:DeleteMessage');
-      }
+      // Personal and PR stacks only (no schedule, no real boards): the route's `pipe` case makes
+      // a board the Pipe passes and waits for the visit worker to end its visit, which proves
+      // the stream, the Pipe, the queue and the worker together on a deployed stack. Never on a
+      // shared stack, where the worker's visits are real ones.
+      if (!props.alarmTopic) this.testRoute.fn.addEnvironment('CATALOG_PIPE_CHECK', '1');
     }
   }
 }

@@ -1,0 +1,560 @@
+import {
+  ADAPTER_TRIP,
+  type AdapterFetch,
+  adapterById,
+  adapterGapMs,
+  adapterTrips,
+  type BoardRef,
+  backoffUntil,
+  boardResult,
+  type CloseReason,
+  closedJob,
+  closePlan,
+  diffListed,
+  FeedFormatError,
+  ForeignHostError,
+  hostChecked,
+  isLaunched,
+  laneWaitMs,
+  linkReposts,
+  NeverReadError,
+  overBudget,
+  parseVisitMessage,
+  type RobotsAnswer,
+  type RobotsCache,
+  RobotsUnreachable,
+  robotsVerdict,
+  takeDecision,
+  type VisitBlock,
+  type VisitEnd,
+  visitBlockedBy,
+} from '@jobdeputy/catalog';
+import {
+  type CatalogBoard,
+  type CatalogBoardRepository,
+  type CatalogJob,
+  type CatalogJobRepository,
+  type CatalogVisitFiles,
+  type CatalogVisitStore,
+  isBoardKey,
+  isVisitId,
+  type VisitEndWrite,
+} from '@jobdeputy/db';
+import { CATALOG_ADAPTER_TRIPPED, type CatalogSwitches, type CostMode } from '@jobdeputy/shared';
+import { FetchError, RefusedHostError, type RobotsFetched } from './fetch/fetcher.js';
+
+/**
+ * #372 (docs/flows/catalog.md, "What a visit does"): one message of the visit queue, from
+ * taking the visit to the board's result. The rules are `@jobdeputy/catalog`'s (`visit.ts`) and
+ * the writes `@jobdeputy/db`'s (`CatalogVisitStore`); this file is the order they happen in.
+ *
+ * Every step can be done again: a message delivered a second time finds its visit `running`
+ * and goes through the same steps, where a job already written compares as unchanged and a job
+ * already closed is no longer open. Only an error nobody expected is thrown (the queue then
+ * delivers the message again); what a site answers is never thrown.
+ */
+
+/** The log line an alarm's metric filter matches: an adapter switched itself off. */
+export const ADAPTER_TRIPPED = CATALOG_ADAPTER_TRIPPED;
+
+/** Jobs written at a time. A board's first visit writes every job it lists. */
+const WRITES_AT_ONCE = 10;
+
+/** What the visit's fetcher is told: both are the visit's own. */
+export interface VisitFetchHooks {
+  /** Before every request that goes out (a redirect's hops and robots.txt too). */
+  beforeRequest: (url: URL) => Promise<void>;
+  /** The robots.txt rule for a page's every hop; throws to refuse. */
+  allows: (url: URL) => Promise<void>;
+}
+
+export interface VisitFetcher {
+  /** A page or feed as text. Throws `FetchError`. */
+  fetch: AdapterFetch;
+  fetchRobots: (robotsUrl: string) => Promise<RobotsFetched>;
+}
+
+export interface VisitDeps {
+  boards: Pick<CatalogBoardRepository, 'getBoard'>;
+  visits: Pick<
+    CatalogVisitStore,
+    | 'takeVisit'
+    | 'continueVisit'
+    | 'endVisit'
+    | 'lane'
+    | 'noteRequest'
+    | 'backOff'
+    | 'countVisit'
+    | 'tripAdapter'
+    | 'adapterTripped'
+  >;
+  jobs: Pick<CatalogJobRepository, 'saveJob' | 'boardJobs'>;
+  files: Pick<
+    CatalogVisitFiles,
+    'savePlace' | 'readPlace' | 'deletePlace' | 'savePending' | 'readPending' | 'deletePending'
+  >;
+  /** The 24-hour robots.txt cache (`ROBOTS#<host>`). */
+  robots: RobotsCache;
+  /** Both fail closed: all off, and `paused`. */
+  switches: () => Promise<CatalogSwitches>;
+  costMode: () => Promise<CostMode>;
+  /** The safe fetcher, never reading a never-read host, with the visit's hooks. */
+  fetcher: (hooks: VisitFetchHooks) => VisitFetcher;
+  now: () => Date;
+  sleep: (ms: number) => Promise<void>;
+  log: (
+    level: 'info' | 'warn' | 'error',
+    message: string,
+    detail?: Record<string, unknown>,
+  ) => void;
+}
+
+/**
+ * How the message ended. `dropped`: it took nothing (a copy, out of date, or not a message).
+ * `continued`: a long board, queued again with its place saved. `ended`: a `details` or
+ * `reclassify` visit, which does nothing yet (#381, #380). `lost`: the planner took the visit
+ * back while it ran, so nothing of the board was written at the end. Otherwise the kind of
+ * `VisitEnd` the board's result was made from.
+ */
+export type VisitOutcome = 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+
+export interface VisitReport {
+  outcome: VisitOutcome;
+  /** Why it was dropped or skipped, or the failure's code. */
+  why?: string;
+  boardKey?: string;
+  visitId?: string;
+  seq?: number;
+  /** Requests sent, robots.txt and redirects included. */
+  requests: number;
+  /** Jobs written: new, changed, reopened, relinked. */
+  written: number;
+  closed: number;
+  /** Jobs the mass-close guard holds back. */
+  held: number;
+}
+
+/** A site's answer, or a rule of ours, that ends the visit: never a fault. */
+class Stop extends Error {
+  constructor(
+    readonly kind: 'blocked' | 'not_now',
+    readonly code?: string,
+  ) {
+    super(code ?? kind);
+  }
+}
+
+type Part = { changed?: boolean; open?: number };
+type Pending = VisitEndWrite['pendingClose'];
+
+export async function runVisit(deps: VisitDeps, body: string): Promise<VisitReport> {
+  const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
+  const message = parseVisitMessage(body);
+  // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
+  if (!message || !isVisitId(message.visitId) || !isBoardKey(message.boardKey)) {
+    return { ...report, why: 'bad_message' };
+  }
+  const { boardKey } = message;
+  const own = { visitId: message.visitId, seq: message.seq };
+  Object.assign(report, { boardKey, ...own });
+  const started = deps.now().getTime();
+
+  // Take first, then read: the usual visit is one write and one read. A message that takes
+  // nothing is a copy, out of date, or the same message again after this worker failed; the
+  // board as it is now says which.
+  const took = await deps.visits.takeVisit(boardKey, own);
+  const board = await deps.boards.getBoard(boardKey);
+  const decision = takeDecision(board?.visit, message);
+  if (board === undefined || decision === 'drop') {
+    return { ...report, why: took ? 'taken_back' : 'not_ours' };
+  }
+  // Still queued for this very message, yet the take did not hold: let the queue try again.
+  if (decision === 'take') throw new Error(`Could not take the visit of ${boardKey}`);
+
+  const host = board.lane;
+  // The visit's one time: every run of a long visit compares and writes with it, so two jobs
+  // first seen in one visit carry one first-seen date. A saved place holds it; before one is
+  // saved it is when the visit was taken, which a redelivery reads back.
+  const placed =
+    board.visit.cursor !== undefined
+      ? await deps.files.readPlace(boardKey, own.visitId)
+      : undefined;
+  const at = visitTime(placed?.at, board.visit.startedAt, started);
+  const atIso = at.toISOString();
+  // A place that is gone while the board names one: the list is read again from its start.
+  let cursor = placed ? board.visit.cursor : undefined;
+  const seen = new Set(placed?.seen ?? []);
+  let changed = placed?.changed ?? false;
+
+  // The board's jobs, open and closed, read once and kept in step with this run's writes.
+  let stored: Map<string, CatalogJob> | undefined;
+  const load = async () => {
+    stored ??= new Map((await deps.jobs.boardJobs(boardKey)).map((job) => [job.jobId, job]));
+    return stored;
+  };
+  const openJobs = (jobs: Map<string, CatalogJob>) =>
+    [...jobs.values()].filter((job) => job.closedAt === undefined);
+  const save = async (jobs: readonly CatalogJob[], count: 'written' | 'closed') => {
+    const all = await load();
+    for (let i = 0; i < jobs.length; i += WRITES_AT_ONCE) {
+      await Promise.all(
+        jobs.slice(i, i + WRITES_AT_ONCE).map(async (job) => {
+          // `stale`: the stored job is as new already. Only this visit writes a board's jobs,
+          // so that is a write of this same visit that landed before; nothing to do.
+          if ((await deps.jobs.saveJob(job)) !== 'written') return;
+          all.set(job.jobId, job);
+          changed = true;
+          report[count] += 1;
+        }),
+      );
+    }
+  };
+  const closeAll = async (reason: CloseReason) => {
+    const all = await load();
+    await save(
+      openJobs(all).map((job) => closedJob(job, at, reason)),
+      'closed',
+    );
+  };
+  /** What an earlier page or run already wrote, for a visit that stops before the list's end. */
+  const part = async (): Promise<Part> =>
+    changed ? { changed: true, open: openJobs(await load()).length } : {};
+
+  /** The board's result, written; then what only an ended visit may do. */
+  const finish = async (
+    end: VisitEnd,
+    options: { why?: string; pending?: Pending; count?: { adapter: string; failed: boolean } } = {},
+  ): Promise<VisitReport> => {
+    const { closeAll: reason, ...result } = boardResult(visited(board), end, deps.now());
+    let pending = options.pending;
+    if (reason !== undefined) {
+      await closeAll(reason);
+      // Nothing is left open for a held-back close to settle.
+      if (board.pendingClose) pending = null;
+    }
+    const ended = await deps.visits.endVisit(boardKey, own, {
+      ...result,
+      ...(pending !== undefined ? { pendingClose: pending } : {}),
+    });
+    // After the board's write, so a failure here leaves a file too many, never one too few.
+    await deps.files.deletePlace(boardKey, own.visitId);
+    if (ended !== 'lost' && pending === null) await deps.files.deletePending(boardKey);
+    if (ended !== 'lost' && options.count) {
+      const { adapter, failed } = options.count;
+      const hour = await deps.visits.countVisit(
+        adapter,
+        { boardKey, formatFailure: failed },
+        ADAPTER_TRIP.boards,
+      );
+      if (!hour.tripped && adapterTrips(hour) && (await deps.visits.tripAdapter(adapter))) {
+        deps.log('error', ADAPTER_TRIPPED, { adapter, ...hour });
+      }
+    }
+    const why = options.why ?? ('code' in end ? end.code : undefined);
+    return {
+      ...report,
+      outcome: ended === 'lost' ? 'lost' : end.kind,
+      ...(why !== undefined ? { why } : {}),
+    };
+  };
+  const skip = async (why: VisitBlock | string) =>
+    finish({ kind: 'skipped', ...(await part()) }, { why });
+
+  // Step 1, the status first: an opted-out board's visit makes no request and closes its jobs.
+  if (board.status === 'opted_out') {
+    await closeAll('board_opted_out');
+    return finish({ kind: 'closed_out' }, board.pendingClose ? { pending: null } : {});
+  }
+  if (board.status === 'paused' || board.status === 'removed') return skip(board.status);
+  const reason = board.visit.reason;
+  // A closing visit of a board that is no longer opted out has nothing to do.
+  if (reason === 'close') return skip('not_opted_out');
+  // Descriptions (#381) and classifying again (#380) come with their own steps: until then
+  // such a visit ends as it began, and the board's list visit stays when it was due.
+  if (reason === 'details' || reason === 'reclassify') {
+    const ended = await deps.visits.endVisit(boardKey, own, {});
+    return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
+  }
+
+  const adapter = adapterById(board.adapter);
+  if (adapter === undefined) {
+    deps.log('error', 'A catalog board names an adapter that does not exist', {
+      boardKey,
+      adapter: board.adapter,
+    });
+    return skip('no_adapter');
+  }
+  const [switches, costMode, tripped] = await Promise.all([
+    deps.switches(),
+    deps.costMode(),
+    deps.visits.adapterTripped(adapter.id),
+  ]);
+  const block = visitBlockedBy(switches, costMode, adapter, host, tripped);
+  if (block !== undefined) return skip(block);
+
+  // The lane: a host that asked us to wait is not asked again by the visits already queued.
+  // Such a visit made no request, so it says nothing of the board.
+  const gapMs = adapterGapMs(switches, adapter);
+  const lane = await deps.visits.lane(host);
+  const laneNow = deps.now();
+  if (Date.parse(lane?.waitUntil ?? '') > laneNow.getTime()) return skip('lane_waiting');
+  let freeAt = laneNow.getTime() + laneWaitMs(lane, gapMs, laneNow);
+
+  let robotsRetryAfter: string | null = null;
+  const backOff = (retryAfter: string | null) =>
+    deps.visits.backOff(host, backoffUntil(deps.now(), retryAfter));
+  /** Waits until the lane is free: the adapter's gap since the last request. */
+  const waitForGap = async () => {
+    const wait = freeAt - deps.now().getTime();
+    if (wait > 0) await deps.sleep(wait);
+  };
+  const allows = async (url: URL) => {
+    const verdict = await robotsVerdict(url, rules, fetchRobots);
+    if (verdict === 'disallowed') throw new Stop('blocked', 'blocked_by_robots');
+    if (verdict === 'not_now') {
+      // The lane waits as after any 429.
+      await backOff(robotsRetryAfter);
+      throw new Stop('not_now');
+    }
+  };
+  const fetcher = deps.fetcher({
+    // The adapter's gap before every request, the first of the visit included, and the call
+    // recorded so the next visit in the lane keeps the gap too.
+    beforeRequest: async () => {
+      await waitForGap();
+      const sent = deps.now();
+      freeAt = sent.getTime() + gapMs;
+      report.requests += 1;
+      await deps.visits.noteRequest(host, sent);
+    },
+    allows,
+  });
+  /**
+   * A page or feed. The robots.txt rule and the wait for the gap come first, outside the
+   * fetcher's own time limit for a page (20 seconds), which a long gap would otherwise use up;
+   * the fetcher then asks both again for every hop and finds nothing to wait for on the first.
+   */
+  const fetchPage: AdapterFetch = async (url, options) => {
+    await allows(new URL(url));
+    await waitForGap();
+    return fetcher.fetch(url, options);
+  };
+  // The cached rules, read once a visit: every page of a long list asks.
+  const read = new Map<string, string>();
+  const rules: RobotsCache = {
+    get: async (name) => {
+      const known = read.get(name) ?? (await deps.robots.get(name));
+      if (known !== undefined) read.set(name, known);
+      return known;
+    },
+    put: async (name, value) => {
+      read.set(name, value);
+      await deps.robots.put(name, value);
+    },
+  };
+  const fetchRobots = async (robotsUrl: string): Promise<RobotsAnswer> => {
+    try {
+      await waitForGap();
+      const answer = await fetcher.fetchRobots(robotsUrl);
+      robotsRetryAfter = answer.retryAfter;
+      return answer;
+    } catch (error) {
+      if (error instanceof RefusedHostError) throw new NeverReadError(error.message);
+      // Not reached: "not now". An address we may not call, or a bad URL, is a fault.
+      if (
+        error instanceof FetchError &&
+        ['timeout', 'unreachable', 'tls_error'].includes(error.code)
+      ) {
+        robotsRetryAfter = null;
+        throw new RobotsUnreachable(error.message);
+      }
+      throw error;
+    }
+  };
+
+  /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
+  const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
+    const all = await load();
+    const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
+    const source = {
+      boardKey,
+      adapter: adapter.id,
+      ...(board.name !== undefined ? { employer: board.name } : {}),
+    };
+    const options = {
+      wantsDescription: (field: string, countries: readonly string[]) =>
+        isLaunched(switches, field, countries),
+    };
+    // Only a read from the list's start may answer "unchanged".
+    let validator = cursor === undefined ? (board.etag ?? board.listHash) : undefined;
+    // From the page that ends the list: saved, and sent with the next visit's read.
+    let listed: string | undefined;
+    for (;;) {
+      const page = await adapter.listJobs(
+        board.ref as unknown as BoardRef,
+        {
+          ...(cursor !== undefined ? { cursor } : {}),
+          ...(validator !== undefined ? { validator } : {}),
+        },
+        ctx,
+      );
+      validator = undefined;
+      if ('unchanged' in page) {
+        // Every open job is still listed. A close held back stays held (its visit sends no
+        // validator, so this is only a board whose pending close could not be read away).
+        return {
+          end: {
+            kind: 'read',
+            unchanged: true,
+            changed,
+            open: openJobs(all).length,
+            held: board.pendingClose?.count ?? 0,
+          },
+        };
+      }
+      const diff = diffListed(page.jobs, all, source, at, options, seen);
+      await save(
+        diff.writes.map((write) => write.job),
+        'written',
+      );
+      for (const id of diff.seen) seen.add(id);
+      if (page.complete) {
+        listed = page.validator;
+        break;
+      }
+      // More to read, but nowhere to read it from: the jobs it never reached are not gone.
+      if (page.next === undefined) throw new FeedFormatError('The list stopped before its end');
+      cursor = page.next;
+      if (overBudget(started, deps.now().getTime())) return undefined;
+    }
+
+    // Step 5, after a complete read only. The open jobs before this visit: not the ones it
+    // first saw itself, which every run of the visit dated with its one time.
+    const before = openJobs(all)
+      .filter((job) => job.firstSeenAt !== atIso)
+      .map((job) => job.jobId);
+    const heldBack = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
+    const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined);
+    await save(
+      plan.close.flatMap((id) => {
+        const job = all.get(id);
+        return job ? [closedJob(job, at, 'not_listed')] : [];
+      }),
+      'closed',
+    );
+    await save(linkReposts([...all.values()], at), 'written');
+    let pending: Pending | undefined;
+    if (plan.hold.length > 0) {
+      // The file before the board says there is one.
+      await deps.files.savePending(boardKey, {
+        visitId: own.visitId,
+        at: atIso,
+        jobIds: plan.hold,
+      });
+      pending = { visitId: own.visitId, at: atIso, count: plan.hold.length };
+      report.held = plan.hold.length;
+    } else if (board.pendingClose) {
+      pending = null;
+    }
+    return {
+      end: {
+        kind: 'read',
+        unchanged: false,
+        changed,
+        open: openJobs(all).length,
+        held: plan.hold.length,
+        ...(listed !== undefined ? { validator: listed } : {}),
+      },
+      ...(pending !== undefined ? { pending } : {}),
+    };
+  };
+  let result: Awaited<ReturnType<typeof readList>>;
+  try {
+    result = await readList();
+  } catch (error) {
+    const stopped = await stoppedBy(error);
+    if (stopped === 'never_read') return skip('never_read');
+    if (stopped.kind === 'not_now') return finish({ kind: 'not_now', ...(await part()) });
+    return finish(
+      { kind: stopped.kind, code: stopped.code, ...(await part()) },
+      { count: { adapter: adapter.id, failed: stopped.format === true } },
+    );
+  }
+  if (result === undefined) {
+    // A long board: the place, then the same visit queued again with the next `seq`.
+    await deps.files.savePlace(boardKey, own.visitId, { at: atIso, seen: [...seen], changed });
+    const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
+    if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
+    return { ...report, outcome: next ? 'continued' : 'lost' };
+  }
+  return finish(result.end, {
+    ...(result.pending !== undefined ? { pending: result.pending } : {}),
+    count: { adapter: adapter.id, failed: false },
+  });
+
+  /** What ended the read: a site's answer or a rule of ours. Anything else is thrown again. */
+  async function stoppedBy(
+    error: unknown,
+  ): Promise<
+    'never_read' | { kind: 'not_now' } | { kind: 'failed' | 'blocked'; code: string; format?: true }
+  > {
+    if (error instanceof Stop) {
+      return error.kind === 'not_now'
+        ? { kind: 'not_now' }
+        : { kind: 'blocked', code: error.code ?? 'blocked' };
+    }
+    // A policy, never a failure of the board or of its adapter.
+    if (error instanceof NeverReadError || error instanceof RefusedHostError) return 'never_read';
+    if (error instanceof FeedFormatError) {
+      return { kind: 'failed', code: 'unreadable_feed', format: true };
+    }
+    if (error instanceof ForeignHostError) {
+      // A board row that points its adapter at a host it does not declare: a bug in the row.
+      deps.log('error', 'A catalog board asked for a host its adapter may not call', {
+        boardKey,
+        detail: error.message,
+      });
+      return { kind: 'failed', code: 'invalid_url' };
+    }
+    if (error instanceof FetchError) {
+      const http = error.http;
+      // A challenge page refuses us, whatever status it comes with.
+      if (http?.challenge) return { kind: 'blocked', code: 'blocked' };
+      if (http?.status === 429 || http?.status === 503) {
+        await backOff(http.retryAfter);
+        return { kind: 'not_now' };
+      }
+      if (error.code === 'blocked' || error.code === 'blocked_by_robots') {
+        return { kind: 'blocked', code: error.code };
+      }
+      return { kind: 'failed', code: error.code };
+    }
+    throw error;
+  }
+}
+
+/** The visit's one time: the saved place's, else when it was taken, else this run's start. */
+function visitTime(placed: string | undefined, startedAt: string | undefined, started: number) {
+  for (const iso of [placed, startedAt]) {
+    const time = iso === undefined ? Number.NaN : Date.parse(iso);
+    if (!Number.isNaN(time)) return new Date(time);
+  }
+  return new Date(started);
+}
+
+/** What the rules read of a board. */
+function visited(board: CatalogBoard) {
+  return {
+    status: board.status,
+    failures: board.failures,
+    ...(board.homeCountry !== undefined ? { homeCountry: board.homeCountry } : {}),
+    ...(board.lastChangeAt !== undefined ? { lastChangeAt: board.lastChangeAt } : {}),
+    nextVisitAt: board.nextVisitAt,
+    open: board.counts.open,
+    ...(board.lastVisitAt !== undefined ? { lastVisitAt: board.lastVisitAt } : {}),
+    pendingClose: board.pendingClose !== undefined,
+    ...(board.failingSince !== undefined ? { failingSince: board.failingSince } : {}),
+    ...(board.failingFrom !== undefined ? { failingFrom: board.failingFrom } : {}),
+    ...(board.notNows !== undefined ? { notNows: board.notNows } : {}),
+  };
+}

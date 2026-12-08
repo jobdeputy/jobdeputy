@@ -89,6 +89,18 @@ This alarm notifies through the same topic, so if the topic itself is broken (it
 
 **Meaning:** two runs in a row of the catalog planner (twice an hour, shared stacks) failed: it could not read its settings, or could not write some visits. One failed run does not alarm, as the next run is its retry. What the logs say and what to do: [catalog.md](catalog.md#the-planner).
 
+## A catalog visit has waited a day
+
+`…CatalogVisitsOldestVisitAlarm…`
+
+**Meaning:** the oldest message of the visit queue is a day old (shared stacks). The visit worker is failing, throttled or stuck, or one host's lane holds more than a day of visits. What to look at: [catalog.md](catalog.md#the-visit-worker).
+
+## A catalog adapter switched itself off
+
+`…CatalogVisitsAdapterTrippedAlarm…`
+
+**Meaning:** one platform's feed stopped reading on many boards within an hour, so its adapter is off until a person clears it. Nothing of that platform is read meanwhile; its jobs stay as they are. What to do: [catalog.md](catalog.md#an-adapter-that-switched-itself-off).
+
 ## Test-data reaper failed or found leftovers (dev only)
 
 `…TestDataReaperAlarm…`

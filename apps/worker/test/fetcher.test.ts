@@ -549,3 +549,135 @@ describe('classifyStatus and parseRetryAfter', () => {
     expect(parseRetryAfter(value, NOW, 120)).toBe(expected);
   });
 });
+
+describe('createFetcher: what a catalog visit needs (#372)', () => {
+  const visit = (over: Parameters<typeof createFetcher>[0] = {}) => {
+    newAgent();
+    agent.disableNetConnect();
+    const site = agent.get(SITE);
+    const fetcher = createFetcher({ dispatcher: agent, now: () => NOW, ...over });
+    return { fetcher, site };
+  };
+
+  it('tells the caller before every request that goes out, a redirect’s hops and robots.txt too', async () => {
+    const sent: string[] = [];
+    const { fetcher, site } = visit({
+      beforeRequest: async (url) => {
+        sent.push(url.pathname);
+      },
+    });
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+    await fetcher.fetch(`${SITE}/old`);
+    expect(sent).toEqual(['/robots.txt', '/old', '/careers']);
+  });
+
+  it('asks the caller’s robots.txt rule for every hop, and reads no robots.txt itself', async () => {
+    const asked: string[] = [];
+    const { fetcher, site } = visit({
+      allows: async (url) => {
+        asked.push(url.pathname);
+        if (url.pathname === '/private') throw new Error('The caller refuses /private');
+      },
+    });
+    // No robots.txt is set up: a request for it would fail the test.
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+    await fetcher.fetch(`${SITE}/old`);
+    expect(asked).toEqual(['/old', '/careers']);
+    // What the caller throws comes out as it is.
+    await expect(fetcher.fetch(`${SITE}/private`)).rejects.toThrow('The caller refuses /private');
+  });
+
+  it('says what the site answered: a 429 and a 403 share a code, not a status', async () => {
+    const { fetcher, site } = visit({ allows: async () => {} });
+    site.intercept({ path: '/a' }).reply(429, '', { headers: { 'retry-after': '3600' } });
+    site.intercept({ path: '/b' }).reply(403, '');
+    site.intercept({ path: '/c' }).reply(503, '', { headers: { 'cf-mitigated': 'challenge' } });
+    const busy = await failureOf(fetcher.fetch(`${SITE}/a`));
+    expect(busy).toMatchObject({
+      code: 'blocked',
+      // As the site sent it: the capped hint is the per-person crawl's.
+      http: { status: 429, retryAfter: '3600', challenge: false },
+    });
+    expect((await failureOf(fetcher.fetch(`${SITE}/b`))).http).toEqual({
+      status: 403,
+      retryAfter: null,
+      challenge: false,
+    });
+    expect((await failureOf(fetcher.fetch(`${SITE}/c`))).http).toMatchObject({
+      status: 503,
+      challenge: true,
+    });
+    // A failure that is not the site's answer has none.
+    const { fetcher: none } = visit({
+      allows: async () => {},
+      refuseHost: (host) => host === 'jobs.example.com',
+    });
+    expect((await failureOf(none.fetch(`${SITE}/a`))).http).toBeUndefined();
+  });
+
+  it('fetches a robots.txt as it answered', async () => {
+    const { fetcher, site } = visit();
+    site.intercept({ path: '/robots.txt' }).reply(200, 'User-agent: *\nDisallow: /x\n');
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toEqual({
+      status: 200,
+      text: 'User-agent: *\nDisallow: /x\n',
+      truncated: false,
+      retryAfter: null,
+    });
+    site
+      .intercept({ path: '/robots.txt' })
+      .reply(503, 'busy', { headers: { 'retry-after': '90' } });
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toEqual({
+      status: 503,
+      text: '',
+      truncated: false,
+      retryAfter: '90',
+    });
+    site.intercept({ path: '/robots.txt' }).reply(404, 'none');
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
+      status: 404,
+      text: '',
+    });
+  });
+
+  it('says when a robots.txt is longer than the limit, and reads no more of it', async () => {
+    const { fetcher, site } = visit();
+    const limit = 500 * 1024;
+    site.intercept({ path: '/robots.txt' }).reply(200, 'a'.repeat(limit));
+    const whole = await fetcher.fetchRobots(`${SITE}/robots.txt`);
+    expect([whole.truncated, whole.text.length]).toEqual([false, limit]);
+    site.intercept({ path: '/robots.txt' }).reply(200, 'a'.repeat(limit + 10));
+    const cut = await fetcher.fetchRobots(`${SITE}/robots.txt`);
+    expect([cut.truncated, cut.text.length]).toEqual([true, limit]);
+  });
+
+  it('answers a robots.txt redirect it cannot follow with a 3xx, and throws a refused host', async () => {
+    const { fetcher, site } = visit();
+    site
+      .intercept({ path: '/robots.txt' })
+      .reply(302, '', { headers: { location: 'https://jobs.example.com/login' } });
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toEqual({
+      status: 302,
+      text: '',
+      truncated: false,
+      retryAfter: null,
+    });
+    const { fetcher: strict, site: other } = visit({
+      refuseHost: (host) => host === 'never.example.com',
+    });
+    other
+      .intercept({ path: '/robots.txt' })
+      .reply(301, '', { headers: { location: 'https://never.example.com/robots.txt' } });
+    await expect(strict.fetchRobots(`${SITE}/robots.txt`)).rejects.toBeInstanceOf(RefusedHostError);
+  });
+
+  it('throws a robots.txt that cannot be reached', async () => {
+    const { fetcher, site } = visit();
+    site.intercept({ path: '/robots.txt' }).replyWithError(new Error('socket hang up'));
+    const error = await failureOf(fetcher.fetchRobots(`${SITE}/robots.txt`));
+    expect(error).toMatchObject({ code: 'unreachable', retriable: true });
+  });
+});
