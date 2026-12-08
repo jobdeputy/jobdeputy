@@ -60,18 +60,18 @@ export function ReportProblem({
           {text.open}
         </button>
       ) : (
-      <Button
-        variant="outline"
-        className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
-        onClick={() => {
-          if (!sending.current) setOpened((n) => n + 1);
-          setOpen(true);
-        }}
-        aria-label={text.open}
-      >
-        <AlertIcon className="size-[18px]" />
-        <span className="hidden sm:inline">{text.open}</span>
-      </Button>
+        <Button
+          variant="outline"
+          className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
+          onClick={() => {
+            if (!sending.current) setOpened((n) => n + 1);
+            setOpen(true);
+          }}
+          aria-label={text.open}
+        >
+          <AlertIcon className="size-[18px]" />
+          <span className="hidden sm:inline">{text.open}</span>
+        </Button>
       )}
       {opened > 0 && (
         <ReportSheet

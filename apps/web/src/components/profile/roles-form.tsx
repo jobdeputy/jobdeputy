@@ -1,10 +1,9 @@
-import { FLOW_FOOTER, FLOW_NEXT } from '@/components/setup/parts.tsx';
 import { createRoleInput, MAX_ROLES } from '@jobdeputy/shared/profile';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Field } from '@/components/auth/fields.tsx';
-import { refusalText, useSaying } from '@/components/setup/parts.tsx';
+import { FLOW_FOOTER, FLOW_NEXT, refusalText, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
@@ -63,7 +62,9 @@ export function RolesForm({
   // changed somewhere else by comparing with them.
   const before = useRef(titlesOf(saved));
   // Every chip: titles of the person's own first (saved or typed), then the picks.
-  const [chips, setChips] = useState(() => withChips(place.flow ? text.picks.slice(0, 3) : text.picks, before.current));
+  const [chips, setChips] = useState(() =>
+    withChips(place.flow ? text.picks.slice(0, 3) : text.picks, before.current),
+  );
   const [chosen, setChosen] = useState(before.current);
   // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
   const [typing, setTyping] = useState(true);
@@ -74,11 +75,12 @@ export function RolesForm({
   const query = clean(draft).toLowerCase();
   const matches = query
     ? text.suggestions
-        .filter((title) =>
-          title
-            .toLowerCase()
-            .split(/[\s/-]+/)
-            .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
+        .filter(
+          (title) =>
+            title
+              .toLowerCase()
+              .split(/[\s/-]+/)
+              .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
         )
         .filter((title) => !same(title, query))
         .slice(0, 3)
@@ -439,93 +441,94 @@ export function RolesForm({
       className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
     >
       <div className="relative z-30">
-      <Field
-        name="title"
-        label={text.jobTitle}
-        {...(place.flow ? {} : { hint: text.hint })}
-        error={error}
-        value={draft}
-        {...(place.flow
-          ? {
-              role: 'combobox',
-              'aria-autocomplete': 'list' as const,
-              'aria-expanded': listShown,
-              'aria-controls': `${listId}-list`,
-              'aria-activedescendant': listShown ? `${listId}-${active}` : undefined,
-            }
-          : { list: listId })}
-        placeholder={place.flow ? typed : text.placeholder}
-        onFocus={() => {
-          setTyping(false);
-          setSuggesting(true);
-        }}
-        onBlur={() => {
-          setTyping(true);
-          setSuggesting(false);
-        }}
-        autoComplete="off"
-        autoCapitalize="sentences"
-        enterKeyHint="done"
-        // Locked while saving, like the chips; the input dims at once, so the lock shows.
-        readOnly={pending}
-        className={pending ? '[&_input]:opacity-60' : undefined}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          setActive(0);
-          setSuggesting(true);
-          // A reason shown, about to be said or just said, no longer applies.
-          if (error) hush();
-          setError(null);
-        }}
-        onKeyDown={onKeyDown}
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            size={place.size}
-            className="min-h-13"
-            disabled={pending}
-            onClick={() => {
-              addDraft(true);
-              titleInput()?.focus();
-            }}
-          >
-            {text.add}
-          </Button>
-        }
-      />
-      {place.flow && (
-        <div
-          id={`${listId}-list`}
-          role="listbox"
-          aria-label={text.jobTitle}
-          hidden={!listShown}
-          className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
-        >
-          {matches.map((title, index) => (
-            <div
-              key={title}
-              tabIndex={-1}
-              id={`${listId}-${index}`}
-              role="option"
-              aria-selected={index === active}
-              // Keeps focus in the field (so its blur doesn't close the list first); the click picks.
-              onPointerDown={(event) => event.preventDefault()}
-              onMouseDown={(event) => event.preventDefault()}
+        <Field
+          name="title"
+          label={text.jobTitle}
+          {...(place.flow ? {} : { hint: text.hint })}
+          error={error}
+          value={draft}
+          {...(place.flow
+            ? {
+                role: 'combobox',
+                'aria-autocomplete': 'list' as const,
+                'aria-expanded': listShown,
+                'aria-controls': `${listId}-list`,
+                'aria-activedescendant': listShown ? `${listId}-${active}` : undefined,
+              }
+            : { list: listId })}
+          placeholder={place.flow ? typed : text.placeholder}
+          onFocus={() => {
+            setTyping(false);
+            setSuggesting(true);
+          }}
+          onBlur={() => {
+            setTyping(true);
+            setSuggesting(false);
+          }}
+          autoComplete="off"
+          autoCapitalize="sentences"
+          enterKeyHint="done"
+          // Locked while saving, like the chips; the input dims at once, so the lock shows.
+          readOnly={pending}
+          className={pending ? '[&_input]:opacity-60' : undefined}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setActive(0);
+            setSuggesting(true);
+            // A reason shown, about to be said or just said, no longer applies.
+            if (error) hush();
+            setError(null);
+          }}
+          onKeyDown={onKeyDown}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size={place.size}
+              className="min-h-13"
+              disabled={pending}
               onClick={() => {
-                if (!pending) pickSuggestion(title);
+                addDraft(true);
+                titleInput()?.focus();
               }}
-              onMouseEnter={() => setActive(index)}
-              className={cn(
-                'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
-                index === active && 'bg-green-soft',
-              )}
             >
-              {title}
-            </div>
-          ))}
-        </div>
-      )}
+              {text.add}
+            </Button>
+          }
+        />
+        {place.flow && (
+          <div
+            id={`${listId}-list`}
+            role="listbox"
+            aria-label={text.jobTitle}
+            hidden={!listShown}
+            className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
+          >
+            {matches.map((title, index) => (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the field's arrows and Enter choose an option (a combobox).
+              <div
+                key={title}
+                tabIndex={-1}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                // Keeps focus in the field (so its blur doesn't close the list first); the click picks.
+                onPointerDown={(event) => event.preventDefault()}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!pending) pickSuggestion(title);
+                }}
+                onMouseEnter={() => setActive(index)}
+                className={cn(
+                  'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
+                  index === active && 'bg-green-soft',
+                )}
+              >
+                {title}
+              </div>
+            ))}
+          </div>
+        )}
       </div>
       {!place.flow && (
         <datalist id={listId}>

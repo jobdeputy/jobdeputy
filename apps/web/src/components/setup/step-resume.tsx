@@ -99,11 +99,7 @@ export function StepResume({
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
         <div className={FLOW_FOOTER}>
-          <Button
-            className={FLOW_NEXT}
-            onClick={onDone}
-            aria-disabled={form?.busy || undefined}
-          >
+          <Button className={FLOW_NEXT} onClick={onDone} aria-disabled={form?.busy || undefined}>
             {canContinue ? copy.setUp.continue : text.skip}
           </Button>
         </div>

@@ -1,28 +1,32 @@
 import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
-import { plan } from '@/components/profile/roles-form.tsx';
-import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { fill } from '@jobdeputy/shared/text';
 import { useQueryClient } from '@tanstack/react-query';
-import { ReportProblem } from '@/components/report-problem.tsx';
-import { HELP_PATH } from '@/components/public/public-paths.ts';
-import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
-import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
-import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
-import { cityField, nameFields, putCity } from '@/components/profile/fields.ts';
+import { cityField, putCity } from '@/components/profile/fields.ts';
 import { COUNTRY, type FormSpec, useProfileForm } from '@/components/profile/profile-form.tsx';
-import { PRIVACY_PATH, TERMS_PATH, TERMS_VERSION } from '@/components/public/public-paths.ts';
+import { plan } from '@/components/profile/roles-form.tsx';
+import {
+  HELP_PATH,
+  PRIVACY_PATH,
+  TERMS_PATH,
+  TERMS_VERSION,
+} from '@/components/public/public-paths.ts';
+import { ReportProblem } from '@/components/report-problem.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy } from '@/copy/index.ts';
 import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
+import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
+import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
 import { StepRoles } from './step-roles.tsx';
 
@@ -579,7 +583,9 @@ function StepHelp({
           {text.steps[step].map((item) => (
             <div key={item.q} className="grid gap-1">
               <dt className="text-[0.9375rem] font-[650] text-ink">{item.q}</dt>
-              <dd className="m-0 text-[0.9375rem] leading-normal text-muted-foreground">{item.a}</dd>
+              <dd className="m-0 text-[0.9375rem] leading-normal text-muted-foreground">
+                {item.a}
+              </dd>
             </div>
           ))}
         </dl>
@@ -693,7 +699,10 @@ function NameStep({
   const [lastName, setLastName] = useState(() =>
     typeof profile.lastName === 'string' ? profile.lastName : '',
   );
-  const [problems, setProblems] = useState<{ firstName?: string; lastName?: string }>({});
+  const [problems, setProblems] = useState<{
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+  }>({});
   const check = (
     key: 'firstName' | 'lastName',
     value: string,
@@ -723,12 +732,7 @@ function NameStep({
   return (
     <>
       <Heading titleRef={titleRef} title={text.title} line={text.line} />
-      <form
-        noValidate
-        onSubmit={submit}
-        aria-labelledby="get-started-title"
-        className="grid gap-5"
-      >
+      <form noValidate onSubmit={submit} aria-labelledby="get-started-title" className="grid gap-5">
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             name="firstName"

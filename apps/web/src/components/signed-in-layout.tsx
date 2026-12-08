@@ -3,11 +3,11 @@ import { SignOutButton } from '@/components/auth/sign-out-button.tsx';
 import { BrandMark } from '@/components/brand-mark.tsx';
 import { HeaderAsideSlot } from '@/components/header-aside.tsx';
 import { PremiumBadge } from '@/components/premium-badge.tsx';
-import { openSetUpHelp } from '@/lib/set-up-help.ts';
 import { PRIVACY_PATH, TERMS_PATH } from '@/components/public/public-paths.ts';
 import { SiteFooter } from '@/components/public/site-footer.tsx';
 import { ReportProblem } from '@/components/report-problem.tsx';
 import { copy } from '@/copy/index.ts';
+import { openSetUpHelp } from '@/lib/set-up-help.ts';
 import { cn } from '@/lib/utils.ts';
 
 /**
