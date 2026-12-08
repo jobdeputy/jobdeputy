@@ -139,12 +139,39 @@ describe('the catalog tables (#369)', () => {
       'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
+      'dynamodb:Query',
       'dynamodb:UpdateItem',
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
     ]);
-    // Only its own boards, by IAM too.
-    expect(JSON.stringify(statementsOf('CatalogVisitsTestPlanApiFn'))).toContain(
-      '"dynamodb:LeadingKeys":["greenhouse:jd-test-*"]',
-    );
+    // Only its own boards, lane and adapter, and its boards' jobs and files, by IAM too (#372:
+    // the `storage` case). Every statement is narrowed: none reaches a real board's data.
+    const routeStatements = statementsOf('CatalogVisitsTestPlanApiFn') as {
+      Action: string | string[];
+      Resource: unknown;
+      Condition?: unknown;
+    }[];
+    const narrowed = routeStatements.map((st) => ({
+      actions: [st.Action].flat().sort().join(','),
+      scope: JSON.stringify(st.Condition ?? st.Resource).match(/[A-Za-z#/:]*jd-test-\*/g),
+    }));
+    expect(narrowed).toEqual([
+      {
+        actions: 'dynamodb:DeleteItem,dynamodb:GetItem,dynamodb:PutItem,dynamodb:UpdateItem',
+        scope: ['greenhouse:jd-test-*', 'LANE#jd-test-*', 'ADAPTER#jd-test-*'],
+      },
+      { actions: 'dynamodb:PutItem,dynamodb:Query', scope: ['greenhouse:jd-test-*'] },
+      {
+        actions: 's3:DeleteObject,s3:GetObject,s3:PutObject',
+        scope: ['/catalog/visits/greenhouse:jd-test-*', '/catalog/pending/greenhouse:jd-test-*'],
+      },
+      {
+        actions: 's3:ListBucket',
+        scope: ['catalog/visits/greenhouse:jd-test-*', 'catalog/pending/greenhouse:jd-test-*'],
+      },
+    ]);
     // Twice an hour (:05, :35) on the shared stacks, no retry; none on personal or PR stacks.
     t.hasResourceProperties('AWS::Events::Rule', {
       ScheduleExpression: 'cron(5,35 * * * ? *)',

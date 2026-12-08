@@ -94,11 +94,23 @@ export class CatalogJobRepository {
     return Item ? fromItem(Item) : undefined;
   }
 
+  /** Every open job of a board, from one query over its partition. Strongly consistent. */
+  openJobs(boardKey: string): Promise<CatalogJob[]> {
+    return this.query(boardKey, true);
+  }
+
   /**
-   * Every open job of a board, from one query over its partition (paged by DynamoDB). Strongly
-   * consistent, so a visit compares the list with what was last written.
+   * #372: every job of a board, open and closed, from one query over its partition. Strongly
+   * consistent, so a visit compares the list with what was last written. The closed ones are
+   * there to be reopened or matched as a repost's original. DynamoDB deletes late: a closed job
+   * past its `ttl` may still be returned, and the caller treats it as gone.
    */
-  async openJobs(boardKey: string): Promise<CatalogJob[]> {
+  boardJobs(boardKey: string): Promise<CatalogJob[]> {
+    return this.query(boardKey, false);
+  }
+
+  /** One partition, page by page (DynamoDB pages at 1 MB). */
+  private async query(boardKey: string, openOnly: boolean): Promise<CatalogJob[]> {
     const jobs: CatalogJob[] = [];
     let start: Record<string, unknown> | undefined;
     do {
@@ -106,7 +118,7 @@ export class CatalogJobRepository {
         new QueryCommand({
           TableName: this.table,
           KeyConditionExpression: 'boardKey = :board',
-          FilterExpression: 'attribute_not_exists(closedAt)',
+          ...(openOnly ? { FilterExpression: 'attribute_not_exists(closedAt)' } : {}),
           ExpressionAttributeValues: { ':board': boardKey },
           ConsistentRead: true,
           ...(start ? { ExclusiveStartKey: start } : {}),

@@ -19,8 +19,8 @@ import { transactWrite } from './transact.js';
 /**
  * #369 (0034, data-model section 19): the boards the shared catalog visits, in `catalog-boards`
  * (key `boardKey`). Public data only: no user ID, and who brought a board is never stored. The
- * visit-state writes (queue, take, continue, finish) come with the planner and the visit worker
- * (#371, #372).
+ * planner's visit writes (queue, take back) are here (#371); the visit worker's (take, continue,
+ * end) are in `catalog-visit-store.ts` (#372).
  */
 
 export type BoardStatus = (typeof CATALOG_BOARD_STATUSES)[number];
@@ -61,6 +61,11 @@ export interface CatalogBoard {
   lastChangeAt?: string;
   failures: number;
   lastError?: string;
+  /** #372: when it became `failing` or `blocked`, and its `failures` then. */
+  failingSince?: string;
+  failingFrom?: number;
+  /** #372: visits in a row that ended "not now" (429, 503, robots.txt not reachable). */
+  notNows?: number;
   counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
   /** The validator from the last complete read (one of the two). */
   etag?: string;
@@ -151,7 +156,7 @@ export const BOARD_COUNT_KEY = 'META#boards';
  */
 // #371: never `"` or `\`, which the Pipe would copy unescaped into the visit message's JSON.
 const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]{1,500}$/u;
-const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
+export const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
 
 /**
  * The visit is still the one the planner saw: the same `seq` and state and, for a waiting one,

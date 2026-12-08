@@ -62,7 +62,16 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 
 ## An adapter that switched itself off
 
-When over 20% of an adapter's visits fail on a changed format in an hour (at least 20 visits on at least 5 boards), the visit worker marks its `ADAPTER#<id>` item in `catalog-boards` as tripped, and an alarm fires. The adapter then works as if switched off. SSM is not changed. Fix the adapter, and then clear `tripped` on the item (the visit worker, #372, adds the item and the exact command).
+When over 20% of an adapter's visits fail on a changed format in an hour (at least 20 visits on at least 5 boards), the visit worker marks its `ADAPTER#<id>` item in `catalog-boards` as tripped, and an alarm fires. The adapter then works as if switched off. SSM is not changed. Fix the adapter, and then delete the item, which clears `tripped` and the hour's counts together (the alarm comes with the worker, #372):
+
+```sh
+aws dynamodb get-item --table-name jobdeputy-dev-iad-catalog-boards \
+  --key '{"boardKey": {"S": "ADAPTER#workday"}}' --profile jobdeputy-dev-iad
+aws dynamodb delete-item --table-name jobdeputy-dev-iad-catalog-boards \
+  --key '{"boardKey": {"S": "ADAPTER#workday"}}' --profile jobdeputy-dev-iad
+```
+
+Clearing only `tripped` would not do: with the hour's counts still there, the next failed visit trips the adapter again.
 
 ## robots.txt and the sites we never read
 

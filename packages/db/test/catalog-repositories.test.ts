@@ -254,4 +254,26 @@ describe('CatalogJobRepository (#369)', () => {
     });
     expect(send.mock.calls[1]?.[0].input.ExclusiveStartKey).toEqual({ boardKey: 'x', jobId: 'a' });
   });
+
+  it('reads every job of a board, closed ones too, for a visit to compare with (#372)', async () => {
+    const closed = { ...JOB, jobId: 'b', closedAt: NOW.toISOString(), ttl: 1 };
+    const { send, client: c } = client((cmd) =>
+      cmd.input.ExclusiveStartKey
+        ? { Items: [{ ...closed, countries: new Set(['US', 'CA']) }] }
+        : { Items: [{ ...JOB, jobId: 'a' }], LastEvaluatedKey: { boardKey: 'x', jobId: 'a' } },
+    );
+    const jobs = await new CatalogJobRepository(c, 'jobs').boardJobs('greenhouse:acme');
+    expect(jobs.map((j) => [j.jobId, j.closedAt])).toEqual([
+      ['a', undefined],
+      ['b', NOW.toISOString()],
+    ]);
+    expect(jobs[1]?.countries).toEqual(['CA', 'US']);
+    expect(send).toHaveBeenCalledTimes(2);
+    const input = send.mock.calls[0]?.[0].input;
+    expect(input).toMatchObject({
+      KeyConditionExpression: 'boardKey = :board',
+      ConsistentRead: true,
+    });
+    expect(input).not.toHaveProperty('FilterExpression');
+  });
 });

@@ -1,9 +1,13 @@
 import { randomUUID } from 'node:crypto';
+import { S3Client } from '@aws-sdk/client-s3';
 import { DeleteMessageCommand, ReceiveMessageCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { planVisits } from '@jobdeputy/catalog';
 import {
   type BoardVisit,
   CatalogBoardRepository,
+  CatalogJobRepository,
+  CatalogVisitFiles,
+  CatalogVisitStore,
   documentClient,
   type ScannedBoard,
   TEST_BOARD_PREFIX,
@@ -23,11 +27,14 @@ import {
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { z } from 'zod';
+import { type StorageWalkDeps, storageWalk } from './test-catalog-storage.js';
 
 const logger = createLogger('api-test-catalog-plan');
 
 /** Which setting the planner runs under, and which board it finds. */
-const body = z.strictObject({ case: z.enum(['on', 'off', 'paused', 'closing', 'pipe']) });
+const body = z.strictObject({
+  case: z.enum(['on', 'off', 'paused', 'closing', 'pipe', 'storage']),
+});
 
 /**
  * How long the `pipe` case waits for the Pipe to deliver (it usually takes a few seconds). Short
@@ -52,6 +59,8 @@ export interface TestCatalogPlanDeps {
    * nothing else reads or fills that queue (personal and PR stacks); absent on the shared one.
    */
   takeMessage?: (boardKey: string) => Promise<{ body: string; group: string } | undefined>;
+  /** #372, the `storage` case: the visit worker's writes, on the stack's tables and bucket. */
+  storage?: Omit<StorageWalkDeps, 'boards'>;
 }
 
 const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enabled: true } } });
@@ -66,6 +75,9 @@ const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enab
  * The `pipe` case proves the stream → Pipe → queue path, which nothing else reads until the
  * visit worker (#372): its board is one the Pipe passes, and the route takes the message back
  * off the queue and returns its body and message group.
+ *
+ * #372: the `storage` case proves the visit worker's writes on the real tables and bucket
+ * (`test-catalog-storage.ts`).
  */
 export async function route(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
@@ -84,9 +96,21 @@ export async function route(
     parsed = body.parse(parseJsonBody(event.body, event.isBase64Encoded));
   } catch {
     return problem(400, 'Bad request', {
-      detail: 'Send {"case": "on" | "off" | "paused" | "closing" | "pipe"}.',
+      detail: 'Send {"case": "on" | "off" | "paused" | "closing" | "pipe" | "storage"}.',
       requestId,
     });
+  }
+  if (parsed.case === 'storage') {
+    if (!deps.storage) {
+      return problem(409, 'Conflict', {
+        code: 'no-storage-check',
+        detail: 'This function has no access to the catalog’s jobs table and bucket.',
+        requestId,
+      });
+    }
+    const walk = await storageWalk({ ...deps.storage, boards: deps.boards });
+    logger.info('Test storage walk', { boardKey: `${TEST_BOARD_PREFIX}…`, ended: walk.ended });
+    return json(200, walk);
   }
   const piped = parsed.case === 'pipe';
   if (piped && !deps.takeMessage) {
@@ -194,7 +218,13 @@ export async function handler(
   logger.addContext(context);
   setRequestKeys({ apiRequestId: event.requestContext.requestId });
   try {
-    const { STAGE, CATALOG_BOARDS_TABLE_NAME, CATALOG_VISIT_QUEUE_URL } = process.env;
+    const {
+      STAGE,
+      CATALOG_BOARDS_TABLE_NAME,
+      CATALOG_VISIT_QUEUE_URL,
+      CATALOG_JOBS_TABLE_NAME,
+      DOCUMENTS_BUCKET_NAME,
+    } = process.env;
     if (!STAGE || !CATALOG_BOARDS_TABLE_NAME) {
       throw new Error('STAGE and CATALOG_BOARDS_TABLE_NAME must be set');
     }
@@ -202,6 +232,15 @@ export async function handler(
       stage: STAGE,
       boards: new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME),
       ...(CATALOG_VISIT_QUEUE_URL ? { takeMessage: messageTaker(CATALOG_VISIT_QUEUE_URL) } : {}),
+      ...(CATALOG_JOBS_TABLE_NAME && DOCUMENTS_BUCKET_NAME
+        ? {
+            storage: {
+              visits: new CatalogVisitStore(documentClient(), CATALOG_BOARDS_TABLE_NAME),
+              jobs: new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME),
+              files: new CatalogVisitFiles(new S3Client({}), DOCUMENTS_BUCKET_NAME),
+            },
+          }
+        : {}),
     };
     return await route(event, deps);
   } catch (error) {
