@@ -2,20 +2,31 @@ import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
 import { useQueryClient } from '@tanstack/react-query';
-import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
-import { cityField, nameFields, putCity } from '@/components/profile/fields.ts';
+import { cityField, putCity } from '@/components/profile/fields.ts';
 import { COUNTRY, type FormSpec, useProfileForm } from '@/components/profile/profile-form.tsx';
-import { PRIVACY_PATH, TERMS_PATH, TERMS_VERSION } from '@/components/public/public-paths.ts';
+import { plan } from '@/components/profile/roles-form.tsx';
+import {
+  HELP_PATH,
+  PRIVACY_PATH,
+  TERMS_PATH,
+  TERMS_VERSION,
+} from '@/components/public/public-paths.ts';
+import { ReportProblem } from '@/components/report-problem.tsx';
 import { Button } from '@/components/ui/button.tsx';
+import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy } from '@/copy/index.ts';
 import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
+import { type Role, rolesQuery } from '@/lib/api/roles.ts';
+import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
+import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
 import { StepRoles } from './step-roles.tsx';
 
@@ -65,6 +76,10 @@ const PAY: Record<Country, { currency: string; locale: string; floors: number[] 
 };
 
 export type GetStartedAnswers = {
+  /** Trial: the first screen's names and the job titles, saved behind like the other answers. */
+  firstName?: string | undefined;
+  lastName?: string | undefined;
+  roles?: string[] | undefined;
   status?: (typeof STATUSES)[number] | undefined;
   levels: (typeof LEVELS)[number][];
   setups: (typeof SETUPS)[number][];
@@ -159,23 +174,6 @@ function firstCountry(profile: Profile): Country {
   }
 }
 
-/** The first name, last name and country, saved to the profile from the first screen. */
-function nameSpec(country: Country): FormSpec<'firstName' | 'lastName'> {
-  return {
-    fields: { firstName: nameFields.firstName, lastName: nameFields.lastName },
-    apply(body, answers) {
-      body.firstName = answers.firstName;
-      body.lastName = answers.lastName;
-      const place = { ...((body.location ?? {}) as Record<string, unknown>) };
-      // A new country: the city saved for the old one no longer applies.
-      if (place.country !== country) delete place.city;
-      body.location = { ...place, country };
-    },
-    savedMeanwhile: copy.setUp.errors.savedMeanwhile,
-    changedElsewhere: copy.setUp.errors.changedElsewhere,
-  };
-}
-
 /** The city, saved to the profile's location from the place screen. */
 const citySpec: FormSpec<'city'> = {
   fields: { city: cityField },
@@ -199,7 +197,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const step: FlowStep = FLOW[index] ?? 'name';
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
   const [mood, setMood] = useState<ResumeMood>('idle');
-  const firstName = typeof profile.firstName === 'string' ? profile.firstName : '';
+  const firstName =
+    answers.firstName ?? (typeof profile.firstName === 'string' ? profile.firstName : '');
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
   const [watching, setWatching] = useState(false);
   const lookAway = useRef<number | undefined>(undefined);
@@ -289,6 +288,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     onDone();
   };
   const saveFailed = failed !== null;
+  const [helping, setHelping] = useState(false);
+  useEffect(() => {
+    const open = () => setHelping(true);
+    window.addEventListener(SET_UP_HELP_EVENT, open);
+    return () => window.removeEventListener(SET_UP_HELP_EVENT, open);
+  }, []);
   const back = () => setIndex((current) => Math.max(current - 1, 0));
   const [country, setCountry] = useState<Country>(() => firstCountry(profile));
   const said = (line: string) => fill(line, { name: firstName });
@@ -329,11 +334,24 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
         </p>
       </div>
 
-      <div className="flex flex-col rounded-[28px] border border-line-soft bg-white/90 shadow-panel">
-        <div className="grid gap-2 px-5 pt-3 sm:px-9 sm:pt-7">
-          <p className="text-sm font-semibold text-muted-foreground">
-            {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
-          </p>
+      <div className="flex flex-col">
+        <div className="grid gap-2 pt-3 sm:pt-7">
+          <div className="flex items-center gap-3">
+            {/* Trial: Back sits with the progress, as a small arrow link. */}
+            {index > 0 && (
+              <button
+                type="button"
+                onClick={back}
+                className="-ms-1 inline-flex min-h-11 items-center gap-1 rounded-md px-1 text-sm font-semibold text-ink hover:underline underline-offset-4 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+              >
+                <span aria-hidden="true">←</span>
+                {text.back}
+              </button>
+            )}
+            <p className="text-sm font-semibold text-muted-foreground">
+              {fill(text.step, { n: String(index + 1), total: String(FLOW.length) })}
+            </p>
+          </div>
           <div aria-hidden="true" className="flex gap-1.5">
             {FLOW.map((name, at) => (
               <span
@@ -349,7 +367,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
 
         <div
           key={step}
-          className="grid gap-4 px-5 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:px-9 sm:pt-6 sm:pb-7 [@media(min-width:1024px)_and_(max-height:700px)]:gap-3 [@media(min-width:1024px)_and_(max-height:700px)]:pt-3 [@media(min-width:1024px)_and_(max-height:700px)]:pb-3"
+          className="grid gap-4 pt-4 pb-4 motion-safe:animate-fade-in sm:gap-5 sm:pt-6 sm:pb-7 [@media(min-width:1024px)_and_(max-height:700px)]:gap-3 [@media(min-width:1024px)_and_(max-height:700px)]:pt-3 [@media(min-width:1024px)_and_(max-height:700px)]:pb-3"
         >
           {/* A save behind an earlier Continue that failed: said on whichever screen is showing. */}
           <SaveFailed shown={saveFailed} onRetry={retry} />
@@ -359,7 +377,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               profile={profile}
               country={country}
               onCountry={setCountry}
-              onSaved={next}
+              onDone={(names) => {
+                const snapshot = { ...answers, ...names };
+                setAnswers(snapshot);
+                saveBehind('name', snapshot);
+                next();
+              }}
             />
           )}
           {step === 'status' && (
@@ -393,6 +416,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 intro={false}
                 labelledBy="get-started-title"
                 onSaved={next}
+                onChosen={(roles) => {
+                  const snapshot = { ...answers, roles };
+                  setAnswers(snapshot);
+                  saveBehind('roles', snapshot);
+                  next();
+                }}
                 onBack={back}
               />
             </>
@@ -527,7 +556,55 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
           </div>
         )}
       </div>
+      <StepHelp step={step} open={helping} onOpenChange={setHelping} />
     </section>
+  );
+}
+
+/** Trial: the footer's Help during the set-up: what the question on screen is for. */
+function StepHelp({
+  step,
+  open,
+  onOpenChange,
+}: {
+  step: FlowStep;
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+}) {
+  const text = copy.getStarted.help;
+  return (
+    <Sheet open={open} onOpenChange={onOpenChange}>
+      <SheetContent className="grid content-start gap-5 px-[18px] pt-[60px] pb-8 md:px-10 md:pt-16 md:pb-10">
+        <SheetTitle className="m-0 font-display text-[clamp(1.75rem,7vw,2.25rem)] leading-none font-medium tracking-[-0.04em] text-balance">
+          {text.title}
+        </SheetTitle>
+        <SheetDescription className="sr-only">{text.title}</SheetDescription>
+        <dl className="m-0 grid gap-4">
+          {text.steps[step].map((item) => (
+            <div key={item.q} className="grid gap-1">
+              <dt className="text-[0.9375rem] font-[650] text-ink">{item.q}</dt>
+              <dd className="m-0 text-[0.9375rem] leading-normal text-muted-foreground">
+                {item.a}
+              </dd>
+            </div>
+          ))}
+        </dl>
+        <div className="flex flex-wrap items-center gap-3">
+          <Button variant="outline" onClick={() => onOpenChange(false)}>
+            {text.close}
+          </Button>
+          <a
+            href={HELP_PATH}
+            target="_blank"
+            rel="noopener"
+            className="rounded-sm text-sm font-[650] text-ink underline underline-offset-4"
+          >
+            {text.more}
+            <span className="sr-only"> {copy.footer.newTabHint}</span>
+          </a>
+        </div>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -558,7 +635,7 @@ function Heading({
   );
 }
 
-/** Back on the left; Skip and Continue on the right. Continue submits when it is a form's. */
+/** Skip (plain text) and Continue; Continue submits when it is a form's. */
 function Footer({
   onBack,
   onSkip,
@@ -575,34 +652,18 @@ function Footer({
   pending?: boolean;
 }) {
   const text = copy.getStarted;
+  // Trial: Back is at the top now; `onBack` is kept so the callers stay as they are.
+  void onBack;
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-      {onBack && (
-        <Button
-          type="button"
-          variant="outline"
-          className="lg:min-h-12 lg:px-6 lg:text-base"
-          onClick={onBack}
-          disabled={pending}
-        >
-          {text.back}
-        </Button>
-      )}
-      <span className="flex-1" />
+    <div className={FLOW_FOOTER}>
       {onSkip && (
-        <Button
-          type="button"
-          variant="outline"
-          className="lg:min-h-12 lg:px-6 lg:text-base"
-          onClick={onSkip}
-          disabled={pending}
-        >
+        <button type="button" className={FLOW_SKIP} onClick={onSkip} disabled={pending}>
           {text.skip}
-        </Button>
+        </button>
       )}
       <Button
         type={submit ? 'submit' : 'button'}
-        className="lg:min-h-12 lg:px-6 lg:text-base"
+        className={FLOW_NEXT}
         {...(submit ? {} : { onClick: onNext })}
         pending={pending}
         pendingLabel={copy.setUp.saving}
@@ -613,37 +674,93 @@ function Footer({
   );
 }
 
-/** The first screen: the first and last name, saved to the profile (the API needs both). */
+/**
+ * The first screen: the first and last name and the country. Trial: checked here, then saved
+ * behind (Continue moves on at once), as the other screens' answers are.
+ */
 function NameStep({
   titleRef,
   profile,
   country,
   onCountry,
-  onSaved,
+  onDone,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
   profile: Profile;
   country: Country;
   onCountry: (country: Country) => void;
-  onSaved: () => void;
+  onDone: (names: { firstName: string; lastName: string }) => void;
 }) {
   const text = copy.getStarted.name;
-  const { bind, pending, form, messages } = useProfileForm({
-    spec: useMemo(() => nameSpec(country), [country]),
-    profile,
-    onSaved,
-  });
+  const errors = copy.setUp.errors;
+  const [firstName, setFirstName] = useState(() =>
+    typeof profile.firstName === 'string' ? profile.firstName : '',
+  );
+  const [lastName, setLastName] = useState(() =>
+    typeof profile.lastName === 'string' ? profile.lastName : '',
+  );
+  const [problems, setProblems] = useState<{
+    firstName?: string | undefined;
+    lastName?: string | undefined;
+  }>({});
+  const check = (
+    key: 'firstName' | 'lastName',
+    value: string,
+    missing: string,
+    invalid: string,
+  ): string | undefined => {
+    const name = value.trim();
+    if (!name) return missing;
+    const checked = profileInput.shape[key].safeParse(name);
+    if (checked.success) return undefined;
+    const issue = checked.error.issues[0];
+    return issue?.code === 'too_big'
+      ? fill(copy.setUp.errors.tooLong, { max: String(issue.maximum) })
+      : invalid;
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const found = {
+      firstName: check('firstName', firstName, errors.firstNameMissing, errors.firstNameInvalid),
+      lastName: check('lastName', lastName, errors.lastNameMissing, errors.lastNameInvalid),
+    };
+    setProblems(found);
+    if (found.firstName || found.lastName) {
+      const first = event.currentTarget.querySelector<HTMLInputElement>(
+        found.firstName ? 'input[name="firstName"]' : 'input[name="lastName"]',
+      );
+      first?.focus();
+      return;
+    }
+    onDone({ firstName: firstName.trim(), lastName: lastName.trim() });
+  };
   return (
     <>
       <Heading titleRef={titleRef} title={text.title} line={text.line} />
-      <form
-        {...form}
-        aria-labelledby="get-started-title"
-        className={cn('grid gap-5', form.className)}
-      >
+      <form noValidate onSubmit={submit} aria-labelledby="get-started-title" className="grid gap-5">
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={text.firstName} autoComplete="given-name" {...bind('firstName')} />
-          <Field label={text.lastName} autoComplete="family-name" {...bind('lastName')} />
+          <Field
+            name="firstName"
+            label={text.firstName}
+            autoComplete="given-name"
+            value={firstName}
+            error={problems.firstName ?? null}
+            onChange={(event) => {
+              setFirstName(event.target.value);
+              setProblems((now) => ({ ...now, firstName: undefined }));
+            }}
+          />
+          <Field
+            name="lastName"
+            label={text.lastName}
+            autoComplete="family-name"
+            value={lastName}
+            error={problems.lastName ?? null}
+            onChange={(event) => {
+              setLastName(event.target.value);
+              setProblems((now) => ({ ...now, lastName: undefined }));
+            }}
+          />
         </div>
         {/* The country decides the cities, pay and visa questions that follow (0017). */}
         <Group label={text.countryLabel}>
@@ -654,8 +771,7 @@ function NameStep({
             onToggle={onCountry}
           />
         </Group>
-        {messages}
-        <Footer submit pending={pending} nextLabel={copy.getStarted.next} />
+        <Footer submit nextLabel={copy.getStarted.next} />
       </form>
     </>
   );
@@ -1256,6 +1372,8 @@ function SaveFailed({ shown, onRetry }: { shown: boolean; onRetry: () => void })
           >
             {copy.getStarted.tryAgain}
           </button>
+          {' · '}
+          <ReportProblem asLink />
         </>
       )}
     </p>
@@ -1305,6 +1423,38 @@ function useSaveAnswers() {
   const applicantKeys = applicantInput.keyof().options;
   return async (step: FlowStep, answers: GetStartedAnswers, country: Country) => {
     switch (step) {
+      case 'name':
+        return put('/me/profile', ['profile'], profileKeys, (body) => {
+          if (answers.firstName) body.firstName = answers.firstName;
+          if (answers.lastName) body.lastName = answers.lastName;
+          const place = { ...((body.location ?? {}) as Record<string, unknown>) };
+          // A new country: the city saved for the old one no longer applies.
+          if (place.country !== country) delete place.city;
+          body.location = { ...place, country };
+        });
+      case 'roles': {
+        if (!answers.roles) return;
+        await queries.cancelQueries({ queryKey: ['roles'] });
+        let current = await queries.fetchQuery({ ...rolesQuery(api), staleTime: 0 });
+        const changes = plan(current, answers.roles);
+        // Removed first, so the new ones fit under the limit.
+        for (const role of changes.remove) {
+          try {
+            await api.request('DELETE', `/me/roles/${encodeURIComponent(role.roleId)}`);
+          } catch (error) {
+            // Already gone is what was wanted.
+            if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
+          }
+          current = current.filter((kept) => kept.roleId !== role.roleId);
+          queries.setQueryData(['roles'], current);
+        }
+        for (const title of changes.add) {
+          const role = await api.request<Role>('POST', '/me/roles', { title });
+          current = [...current, role];
+          queries.setQueryData(['roles'], current);
+        }
+        return;
+      }
       case 'status':
         return put('/me/profile', ['profile'], profileKeys, (body) => {
           if (answers.status) body.searchStatus = answers.status;

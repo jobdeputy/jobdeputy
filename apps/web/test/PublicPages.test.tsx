@@ -170,15 +170,21 @@ describe('the help page (#304)', () => {
 });
 
 describe('the footer (#304)', () => {
-  it('opens Help and Privacy in a new tab from the set-up, so a step is never lost', async () => {
+  it('opens Privacy in a new tab from the set-up, and Help beside the question', async () => {
     await renderApp(createFakeAuth({ signedInAs: 'ada@example.com' }));
     const footer = within(await screen.findByRole('navigation', { name: 'Help and privacy' }));
     expect(footer.getByRole('link', { name: 'Terms (opens in a new tab)' })).toBeTruthy();
     const privacy = footer.getByRole('link', { name: 'Privacy policy (opens in a new tab)' });
     expect(privacy.getAttribute('target')).toBe('_blank');
     expect(privacy.getAttribute('rel')).toBe('noopener');
+    expect(footer.getByRole('link', { name: 'Contact support' }).getAttribute('href')).toBe(
+      'mailto:support@jobdeputy.com',
+    );
+    // Help explains the question on screen, in a panel; the panel links the Help page.
+    fireEvent.click(footer.getByRole('button', { name: 'Help' }));
+    const panel = within(await screen.findByRole('dialog', { name: 'Help with this question' }));
     expect(
-      footer.getByRole('link', { name: 'Help (opens in a new tab)' }).getAttribute('target'),
+      panel.getByRole('link', { name: 'More help (opens in a new tab)' }).getAttribute('target'),
     ).toBe('_blank');
   });
 

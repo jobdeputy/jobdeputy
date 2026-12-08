@@ -113,7 +113,7 @@ describe('Set it up, step 3: résumé', { timeout: 30_000 }, () => {
     await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
     fireEvent.click(screen.getByRole('button', { name: 'Skip' }));
     await screen.findByLabelText('Job title');
-    fireEvent.click(await screen.findByText('Backend engineer'));
+    fireEvent.click(await screen.findByText('Engineering manager'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     for (const step of [/level/, /How do you want/, /Where in/, /Can you work/]) {
       await screen.findByRole('heading', { level: 1, name: step });

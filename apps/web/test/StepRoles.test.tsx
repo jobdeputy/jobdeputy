@@ -89,11 +89,14 @@ describe('Set it up, step 2: target roles', () => {
     expect(screen.getByText('Step 3 of 9')).toBeTruthy();
     await waitFor(() => expect(document.activeElement).toBe(title));
     await screen.findByLabelText('Job title');
-    fireEvent.click(chip('Backend engineer'));
+    // The set-up shows three picks; the titles save behind as the next screen opens.
+    fireEvent.click(chip('Engineering manager'));
     add('Staff engineer');
     await continueOn();
     expect(await screen.findByRole('heading', { level: 1, name: /level/ })).toBeTruthy();
-    expect(await savedTitles(api)).toEqual(['Backend engineer', 'Staff engineer']);
+    await waitFor(async () =>
+      expect(await savedTitles(api)).toEqual(['Engineering manager', 'Staff engineer']),
+    );
   });
 
   it('goes back to the name, its answers still there', async () => {

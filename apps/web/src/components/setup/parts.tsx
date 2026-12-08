@@ -118,3 +118,16 @@ export function LoadFailed({
     </div>
   );
 }
+
+/**
+ * Trial: the set-up's footer (every screen): one filled button. Phones: Continue full width,
+ * pinned to the bottom, Skip as plain text above it. Wider: Skip as text beside Continue, on the
+ * right. Back is at the top, beside the step count.
+ */
+export const FLOW_FOOTER =
+  'sticky bottom-0 z-10 -mx-[17px] flex flex-col-reverse items-stretch gap-1 border-t border-line-soft bg-background/95 px-[17px] pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:static sm:mx-0 sm:flex-row sm:items-center sm:justify-end sm:gap-4 sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0 sm:backdrop-blur-none';
+/** The footer's one filled button. */
+export const FLOW_NEXT = 'w-full sm:w-auto lg:min-h-12 lg:px-6 lg:text-base';
+/** The footer's Skip, as plain text. */
+export const FLOW_SKIP =
+  'min-h-11 cursor-pointer rounded-md px-2 text-sm font-semibold text-muted-foreground underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring disabled:cursor-not-allowed';

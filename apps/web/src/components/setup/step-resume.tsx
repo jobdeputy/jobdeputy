@@ -25,7 +25,7 @@ import {
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { useLongWait } from '@/lib/use-delayed-pending.ts';
 import { cn } from '@/lib/utils.ts';
-import { LoadFailed, refusalText, StepIntro, useSaying } from './parts.tsx';
+import { FLOW_FOOTER, FLOW_NEXT, LoadFailed, refusalText, StepIntro, useSaying } from './parts.tsx';
 
 /** What the deputy beside the step shows: at rest, at work on the file, or pleased with it. */
 export type ResumeMood = 'idle' | 'working' | 'ready';
@@ -98,22 +98,8 @@ export function StepResume({
       ) : (
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
-        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-5">
-          <Button
-            variant="outline"
-            className="lg:min-h-12 lg:px-6 lg:text-base"
-            onClick={onBack}
-            aria-disabled={form?.busy || undefined}
-          >
-            {copy.setUp.back}
-          </Button>
-          <span className="flex-1" />
-          <Button
-            variant={canContinue ? 'default' : 'outline'}
-            className="lg:min-h-12 lg:px-6 lg:text-base"
-            onClick={onDone}
-            aria-disabled={form?.busy || undefined}
-          >
+        <div className={FLOW_FOOTER}>
+          <Button className={FLOW_NEXT} onClick={onDone} aria-disabled={form?.busy || undefined}>
             {canContinue ? copy.setUp.continue : text.skip}
           </Button>
         </div>

@@ -3,12 +3,13 @@ import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { Field } from '@/components/auth/fields.tsx';
-import { refusalText, useSaying } from '@/components/setup/parts.tsx';
+import { FLOW_FOOTER, FLOW_NEXT, refusalText, useSaying } from '@/components/setup/parts.tsx';
 import { Button } from '@/components/ui/button.tsx';
 import { copy, fill } from '@/copy/index.ts';
 import { ApiError, isFinal, useApi } from '@/lib/api/index.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { useDelayedPending } from '@/lib/use-delayed-pending.ts';
+import { useTypingPlaceholder } from '@/lib/use-typing-placeholder.ts';
 import { cn } from '@/lib/utils.ts';
 
 /** A role's title as the API checks it (trimmed, 1 to 120 characters). */
@@ -42,12 +43,15 @@ export function RolesForm({
   saved,
   place,
   onSaved,
+  onChosen,
   onCancel,
 }: {
   /** The roles saved now (kept up to date as this form saves them). */
   saved: Role[];
   place: RolesFormPlace;
   onSaved: () => void;
+  /** Trial (the set-up): the titles, checked, handed on to be saved behind instead of here. */
+  onChosen?: (titles: string[]) => void;
   onCancel: () => void;
 }) {
   const text = copy.setUp.roles;
@@ -58,9 +62,36 @@ export function RolesForm({
   // changed somewhere else by comparing with them.
   const before = useRef(titlesOf(saved));
   // Every chip: titles of the person's own first (saved or typed), then the picks.
-  const [chips, setChips] = useState(() => withChips(text.picks, before.current));
+  const [chips, setChips] = useState(() =>
+    withChips(place.flow ? text.picks.slice(0, 3) : text.picks, before.current),
+  );
   const [chosen, setChosen] = useState(before.current);
+  // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
+  const [typing, setTyping] = useState(true);
   const [draft, setDraft] = useState('');
+  // Trial: in the set-up, our own suggestion list under the field (the browser's covers the panda).
+  const [suggesting, setSuggesting] = useState(false);
+  const [active, setActive] = useState(0);
+  const query = clean(draft).toLowerCase();
+  const matches = query
+    ? text.suggestions
+        .filter(
+          (title) =>
+            title
+              .toLowerCase()
+              .split(/[\s/-]+/)
+              .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
+        )
+        .filter((title) => !same(title, query))
+        .slice(0, 3)
+    : [];
+  const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
+  function pickSuggestion(title: string) {
+    setSuggesting(false);
+    setDraft('');
+    addDraft(false, title);
+  }
+  const typed = useTypingPlaceholder(text.picks, Boolean(place.flow) && typing && draft === '');
   const [error, setError] = useState<string | null>(null);
   // What is wrong with the list itself (more chosen than fit), shown under it.
   const [listError, setListError] = useState<string | null>(null);
@@ -123,8 +154,8 @@ export function RolesForm({
    * Adds the typed title (a chip of its own at the front, or its chip checked), and returns the
    * chosen titles with it; null when it can't be added (the reason is shown).
    */
-  function addDraft(moveFocus: boolean): string[] | null {
-    const title = clean(draft);
+  function addDraft(moveFocus: boolean, from: string = draft): string[] | null {
+    const title = clean(from);
     if (!title) {
       fail(text.empty, moveFocus);
       return null;
@@ -172,6 +203,30 @@ export function RolesForm({
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Enter adds what was typed; in an empty field it continues, as Enter does in a form.
     // Not the Enter that ends composing (Safari sends it with keyCode 229, not isComposing).
+    if (listShown) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActive((n) => Math.min(n + 1, matches.length - 1));
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActive((n) => Math.max(n - 1, 0));
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.nativeEvent.stopImmediatePropagation();
+        event.stopPropagation();
+        setSuggesting(false);
+        return;
+      }
+      const match = matches[active];
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing && match && !pending) {
+        event.preventDefault();
+        pickSuggestion(match);
+        return;
+      }
+    }
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!clean(draft)) return;
     event.preventDefault();
@@ -253,6 +308,10 @@ export function RolesForm({
     const roles = inUse(saved, titles);
     if (roles > MAX_ROLES) {
       failOver(roles);
+      return;
+    }
+    if (onChosen) {
+      onChosen(titles);
       return;
     }
     // Nothing to save, and no earlier save left in doubt: nothing to read either (offline, say).
@@ -381,56 +440,114 @@ export function RolesForm({
       aria-describedby={refusal ? refusalId : undefined}
       className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
     >
-      <Field
-        name="title"
-        label={text.jobTitle}
-        {...(place.flow ? {} : { hint: text.hint })}
-        error={error}
-        value={draft}
-        list={listId}
-        placeholder={text.placeholder}
-        autoComplete="off"
-        autoCapitalize="sentences"
-        enterKeyHint="done"
-        // Locked while saving, like the chips; the input dims at once, so the lock shows.
-        readOnly={pending}
-        className={pending ? '[&_input]:opacity-60' : undefined}
-        onChange={(event) => {
-          setDraft(event.target.value);
-          // A reason shown, about to be said or just said, no longer applies.
-          if (error) hush();
-          setError(null);
-        }}
-        onKeyDown={onKeyDown}
-        action={
-          <Button
-            type="button"
-            variant="outline"
-            size={place.size}
-            className="min-h-13"
-            disabled={pending}
-            onClick={() => {
-              addDraft(true);
-              titleInput()?.focus();
-            }}
+      <div className="relative z-30">
+        <Field
+          name="title"
+          label={text.jobTitle}
+          {...(place.flow ? {} : { hint: text.hint })}
+          error={error}
+          value={draft}
+          {...(place.flow
+            ? {
+                role: 'combobox',
+                'aria-autocomplete': 'list' as const,
+                'aria-expanded': listShown,
+                'aria-controls': `${listId}-list`,
+                'aria-activedescendant': listShown ? `${listId}-${active}` : undefined,
+              }
+            : { list: listId })}
+          placeholder={place.flow ? typed : text.placeholder}
+          onFocus={() => {
+            setTyping(false);
+            setSuggesting(true);
+          }}
+          onBlur={() => {
+            setTyping(true);
+            setSuggesting(false);
+          }}
+          autoComplete="off"
+          autoCapitalize="sentences"
+          enterKeyHint="done"
+          // Locked while saving, like the chips; the input dims at once, so the lock shows.
+          readOnly={pending}
+          className={pending ? '[&_input]:opacity-60' : undefined}
+          onChange={(event) => {
+            setDraft(event.target.value);
+            setActive(0);
+            setSuggesting(true);
+            // A reason shown, about to be said or just said, no longer applies.
+            if (error) hush();
+            setError(null);
+          }}
+          onKeyDown={onKeyDown}
+          action={
+            <Button
+              type="button"
+              variant="outline"
+              size={place.size}
+              className="min-h-13"
+              disabled={pending}
+              onClick={() => {
+                addDraft(true);
+                titleInput()?.focus();
+              }}
+            >
+              {text.add}
+            </Button>
+          }
+        />
+        {place.flow && (
+          <div
+            id={`${listId}-list`}
+            role="listbox"
+            aria-label={text.suggestionsLabel}
+            hidden={!listShown}
+            className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
           >
-            {text.add}
-          </Button>
-        }
-      />
-      <datalist id={listId}>
-        {text.suggestions.map((title) => (
-          <option key={title} value={title} />
-        ))}
-      </datalist>
+            {matches.map((title, index) => (
+              // biome-ignore lint/a11y/useKeyWithClickEvents: the field's arrows and Enter choose an option (a combobox).
+              <div
+                key={title}
+                tabIndex={-1}
+                id={`${listId}-${index}`}
+                role="option"
+                aria-selected={index === active}
+                // Keeps focus in the field (so its blur doesn't close the list first); the click picks.
+                onPointerDown={(event) => event.preventDefault()}
+                onMouseDown={(event) => event.preventDefault()}
+                onClick={() => {
+                  if (!pending) pickSuggestion(title);
+                }}
+                onMouseEnter={() => setActive(index)}
+                className={cn(
+                  'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
+                  index === active && 'bg-green-soft',
+                )}
+              >
+                {title}
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
+      {!place.flow && (
+        <datalist id={listId}>
+          {text.suggestions.map((title) => (
+            <option key={title} value={title} />
+          ))}
+        </datalist>
+      )}
       <fieldset
         aria-describedby={listReason ? listErrorId : undefined}
         className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
       >
         <legend className="mb-2 p-0 text-[0.8125rem] font-[680] tracking-[0.01em]">
-          {text.chosen}{' '}
+          {/* Trial: in the set-up, the list's name is read out only (the screen's title says it). */}
+          <span className={place.flow ? 'sr-only' : undefined}>{text.chosen} </span>
           {/* Beside the list, not in the field's hint: an error there would hide it. */}
-          <span className="font-[500] text-muted-foreground">· {count}</span>
+          <span className="font-[500] text-muted-foreground">
+            {place.flow ? count : `· ${count}`}
+          </span>
         </legend>
         {chips.map((title) => (
           <Chip
@@ -463,20 +580,10 @@ export function RolesForm({
         {refusal}
       </p>
       {place.flow ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            className="lg:min-h-12 lg:px-6 lg:text-base"
-            onClick={onCancel}
-            disabled={pending}
-          >
-            {place.cancel}
-          </Button>
-          <span className="flex-1" />
+        <div className={FLOW_FOOTER}>
           <Button
             type="submit"
-            className="lg:min-h-12 lg:px-6 lg:text-base"
+            className={FLOW_NEXT}
             pending={pending}
             pendingLabel={copy.setUp.saving}
           >

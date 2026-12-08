@@ -34,7 +34,12 @@ function attachments() {
  * requests' IDs, recent errors: never their answers, résumés, or email), and sends it
  * (`POST /me/reports`). The day's limit is said in words.
  */
-export function ReportProblem() {
+export function ReportProblem({
+  asLink = false,
+}: {
+  /** Trial: a quiet underlined link (beside a failed set-up save) in place of the header button. */
+  asLink?: boolean;
+}) {
   const text = copy.reportProblem;
   const [open, setOpen] = useState(false);
   // A new form each time it opens (what is attached is read then), kept mounted so it slides out;
@@ -43,19 +48,31 @@ export function ReportProblem() {
   const sending = useRef(false);
   return (
     <>
-      {/* Phones: the icon alone (the header keeps one row); its name is still read out. */}
-      <Button
-        variant="outline"
-        className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
-        onClick={() => {
-          if (!sending.current) setOpened((n) => n + 1);
-          setOpen(true);
-        }}
-        aria-label={text.open}
-      >
-        <AlertIcon className="size-[18px]" />
-        <span className="hidden sm:inline">{text.open}</span>
-      </Button>
+      {asLink ? (
+        <button
+          type="button"
+          onClick={() => {
+            if (!sending.current) setOpened((n) => n + 1);
+            setOpen(true);
+          }}
+          className="underline underline-offset-2 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+        >
+          {text.open}
+        </button>
+      ) : (
+        <Button
+          variant="outline"
+          className="size-11 gap-1.5 p-0 sm:size-auto sm:min-h-11 sm:px-4"
+          onClick={() => {
+            if (!sending.current) setOpened((n) => n + 1);
+            setOpen(true);
+          }}
+          aria-label={text.open}
+        >
+          <AlertIcon className="size-[18px]" />
+          <span className="hidden sm:inline">{text.open}</span>
+        </Button>
+      )}
       {opened > 0 && (
         <ReportSheet
           key={opened}

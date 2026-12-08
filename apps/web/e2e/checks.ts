@@ -36,3 +36,25 @@ export async function openHome(page: Page) {
   await page.goto('/');
   await page.locator('#boot-loader').waitFor({ state: 'detached' });
 }
+
+/**
+ * Answers the set-up's name screen and moves on to the search status. The card can redraw as its
+ * data arrives, wiping what was typed or losing the click (#429, #431), so it types the name again
+ * if it is gone and clicks again until the next screen has the focus, never past it.
+ */
+export async function passNameStep(page: Page) {
+  const next = page.getByRole('heading', { level: 1, name: 'Where are you in your search?' });
+  await expect(async () => {
+    if (!(await next.isVisible())) {
+      for (const [label, name] of [
+        ['First name', 'Alex'],
+        ['Last name', 'Morgan'],
+      ] as const) {
+        const field = page.getByLabel(label);
+        if ((await field.inputValue()) !== name) await field.fill(name);
+      }
+      await page.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 2_000 });
+    }
+    await expect(next).toBeFocused({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
+}

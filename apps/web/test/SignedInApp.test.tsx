@@ -48,7 +48,7 @@ describe('the signed-in app', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Actively looking' }));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: /job titles/ });
-    fireEvent.click(await screen.findByText('Backend engineer'));
+    fireEvent.click(await screen.findByText('Engineering manager'));
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
     await screen.findByRole('heading', { level: 1, name: /level/ });
     fireEvent.click(screen.getByRole('button', { name: 'Senior' }));
@@ -272,33 +272,6 @@ describe('the signed-in app', () => {
     expect(save.mock.calls.filter(([method]) => method === 'PUT')).toHaveLength(0);
   });
 
-  it('shows the API’s refusals beside their fields, in its own words', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    refuseSaves(
-      api,
-      new ApiError('invalid', {
-        status: 400,
-        fieldErrors: [{ path: 'firstName', message: 'raw server words' }],
-      }),
-    );
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Check your first name.')).toBeTruthy();
-    expect(screen.queryByText('raw server words')).toBeNull();
-  });
-
-  it('shows what is saved now when the profile changed elsewhere', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    // Saved meanwhile in another tab.
-    await api.request('PUT', '/me/profile', { version: 0, firstName: 'Robert', lastName: 'Lee' });
-    fill('Bob', 'Lee');
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(alertText()).toContain('Your profile changed somewhere else.'));
-    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Robert');
-  });
-
   it('moves on when a save whose answer was lost did go through', async () => {
     const api = createFakeApi({ delay: 0 });
     await toStepYou(api);
@@ -315,18 +288,30 @@ describe('the signed-in app', () => {
     ).toBeTruthy();
   });
 
-  it('says how long to wait, or that the account can no longer change', async () => {
+  it('saves the name behind: a refusal is said on the next screen, and Try again saves it', async () => {
     const api = createFakeApi({ delay: 0 });
     await toStepYou(api);
     fill('Alex', 'Morgan');
-    refuseSaves(api, new ApiError('too-many', { status: 429, retryAfterSeconds: 30 }));
+    const request = api.request.bind(api);
+    const failing = vi
+      .spyOn(api, 'request')
+      .mockImplementation((method, path, body) =>
+        method === 'PUT'
+          ? Promise.reject(new ApiError('too-many', { status: 429, retryAfterSeconds: 30 }))
+          : request(method, path, body),
+      );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() =>
-      expect(alertText()).toContain('Too many saves for now. Try again in 30 seconds.'),
+    // The next screen opens at once; the name's failed save is said there.
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    expect(await screen.findByText(/Your last answers didn’t save/)).toBeTruthy();
+    failing.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/profile')).toMatchObject({
+        firstName: 'Alex',
+        lastName: 'Morgan',
+      }),
     );
-    refuseSaves(api, new ApiError('forbidden', { status: 410, code: 'account-deleted' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(alertText()).toContain('This account can’t be changed any more.'));
   });
 
   it('sends back only what a save may carry, keeping the saved region', async () => {
@@ -378,87 +363,6 @@ describe('the signed-in app', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' }),
     ).toBeTruthy();
-  });
-
-  it('keeps what was typed when a save only collided (try again)', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    refuseSaves(api, new ApiError('conflict', { status: 409, code: 'try-again' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(alertText()).toContain('That didn’t save. Try again in a moment.'));
-    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Alex');
-  });
-
-  it('shows what another device saved when a save’s answer was lost', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    const request = api.request.bind(api);
-    vi.spyOn(api, 'request').mockImplementation(async (method, path, body) => {
-      if (method !== 'PUT') return request(method, path, body);
-      // Another device saved something else meanwhile; this save's answer was lost.
-      await request('PUT', '/me/profile', { version: 0, firstName: 'Robert', lastName: 'Lee' });
-      throw new ApiError('unsure');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    // Changed elsewhere: what is saved now shows, nothing is overwritten unseen.
-    await waitFor(() => expect(alertText()).toContain('Your profile changed somewhere else.'));
-    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Robert');
-  });
-
-  it('moves focus to a field the API refused, and says when it refused another', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    refuseSaves(
-      api,
-      new ApiError('invalid', {
-        status: 400,
-        fieldErrors: [
-          { path: 'lastName', message: 'raw' },
-          { path: 'links.github', message: 'raw' },
-        ],
-      }),
-    );
-    // Focus must not land on a field still locked by the save (read-only, and on phones no keyboard).
-    let lockedAtFocus: boolean | undefined;
-    screen.getByLabelText('Last name').addEventListener('focus', (event) => {
-      lockedAtFocus = (event.target as HTMLInputElement).readOnly;
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText('Check your last name.')).toBeTruthy();
-    const lastName = screen.getByLabelText('Last name');
-    expect(document.activeElement).toBe(lastName);
-    expect(lockedAtFocus).toBe(false);
-    // Its reason was there when it took focus (tied to it), and the other refusal is said politely.
-    expect(lastName.getAttribute('aria-invalid')).toBe('true');
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole('status')
-          .some((status) =>
-            status.textContent?.includes('Part of your saved profile no longer fits the rules'),
-          ),
-      ).toBe(true),
-    );
-    expect(alertText()).not.toContain('Part of your saved profile');
-    // Focus moved there (from the button), which reads its reason: it isn't said twice.
-    expect(
-      screen.getAllByRole('status').some((status) => status.textContent?.includes('Check your')),
-    ).toBe(false);
-  });
-
-  it('says a wait in words', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    refuseSaves(api, new ApiError('too-many', { status: 429, retryAfterSeconds: 1 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(alertText()).toContain('Try again in 1 second.'));
-    refuseSaves(api, new ApiError('too-many', { status: 429, retryAfterSeconds: 90 }));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(alertText()).toContain('Try again in 2 minutes.'));
   });
 
   it('keeps what was typed when only other fields changed elsewhere meanwhile', async () => {
@@ -530,32 +434,6 @@ describe('the signed-in app', () => {
     expect(note.textContent).toMatch(/^Part of your saved profile/);
   });
 
-  it('says a refused save did not save when what is saved can’t be read either', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    vi.spyOn(api, 'request').mockImplementation(async (method) => {
-      throw method === 'PUT' ? new ApiError('conflict', { status: 409 }) : new ApiError('offline');
-    });
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() =>
-      expect(alertText()).toContain('That didn’t save. Check your connection, then try again.'),
-    );
-  });
-
-  it('locks the fields while saving', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    vi.spyOn(api, 'request').mockReturnValue(new Promise(() => {}));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() =>
-      expect(screen.getByLabelText('First name').hasAttribute('readonly')).toBe(true),
-    );
-    // And it shows at once: the inputs dim (their labels and messages stay readable).
-    expect(screen.getByLabelText('First name').closest('[class*="opacity-60"]')).toBeTruthy();
-  });
-
   it('says something else was saved meanwhile when only other fields changed', async () => {
     const api = createFakeApi({ delay: 0 });
     await api.request('PUT', '/me/profile', { version: 0, firstName: 'Alex', lastName: 'Morgan' });
@@ -603,30 +481,6 @@ describe('the signed-in app', () => {
       expect(alertText()).toContain('That didn’t save. Check your connection, then try again.'),
     );
     expect(onSaved).not.toHaveBeenCalled();
-  });
-
-  it('says a field’s reason in the status line when Enter was pressed in that field', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('', 'Morgan');
-    const first = screen.getByLabelText('First name');
-    first.focus();
-    fireEvent.submit(first.closest('form') as HTMLFormElement);
-    // Focus was already there, so its new description would not be read: the status line says it.
-    await waitFor(() =>
-      expect(
-        screen
-          .getAllByRole('status')
-          .some((status) => status.textContent === 'Enter your first name.'),
-      ).toBe(true),
-    );
-    // Typing clears what was said (and anything about to be).
-    fill('A', 'Morgan');
-    expect(
-      screen
-        .getAllByRole('status')
-        .some((status) => status.textContent === 'Enter your first name.'),
-    ).toBe(false);
   });
 
   it('says a reason once: typing cancels one about to be said, and said words clear', () => {
@@ -696,16 +550,6 @@ describe('the signed-in app', () => {
     }
   });
 
-  it('says it cannot tell when the answer and the check are both lost', async () => {
-    const api = createFakeApi({ delay: 0 });
-    await toStepYou(api);
-    fill('Alex', 'Morgan');
-    vi.spyOn(api, 'request').mockRejectedValue(new ApiError('unsure'));
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    await waitFor(() => expect(alertText()).toContain('We couldn’t tell whether that saved.'));
-    expect((screen.getByLabelText('First name') as HTMLInputElement).value).toBe('Alex');
-  });
-
   it('moves on when a refused save turns out to hold these answers already', async () => {
     const api = createFakeApi({ delay: 0 });
     await toStepYou(api);
@@ -738,14 +582,6 @@ async function toStepYou(api: ReturnType<typeof createFakeApi>) {
 function fill(first: string, last: string) {
   fireEvent.change(screen.getByLabelText('First name'), { target: { value: first } });
   fireEvent.change(screen.getByLabelText('Last name'), { target: { value: last } });
-}
-
-/** Every save refused with `error`; reads still answered. */
-function refuseSaves(api: ReturnType<typeof createFakeApi>, error: ApiError) {
-  const request = api.request.bind(api);
-  vi.spyOn(api, 'request').mockImplementation((method, path, body) =>
-    method === 'PUT' ? Promise.reject(error) : request(method, path, body),
-  );
 }
 
 function alertText(): string {
