@@ -17,9 +17,23 @@ async function clickWayIn(page: Page, name: string) {
 const NAME_STEP = 'First, what should I call you?';
 
 /** Skips the set-up screen open now, then checks the next one, `next`, has focus. */
+/**
+ * Clicks `button` until the step titled `next` has the focus. A click can land while the step's
+ * card redraws as its data arrives, on the button's old copy, and be lost (CI: Firefox's name
+ * step, the iPad's résumé step, #429); so it clicks again, never past the next step.
+ */
+async function moveTo(page: Page, button: string, next: string | RegExp) {
+  const heading = page.getByRole('heading', { level: 1, name: next });
+  await expect(async () => {
+    if (!(await heading.isVisible())) {
+      await page.getByRole('button', { name: button, exact: true }).click({ timeout: 2_000 });
+    }
+    await expect(heading).toBeFocused({ timeout: 2_000 });
+  }).toPass({ timeout: 20_000 });
+}
+
 async function skipTo(page: Page, next: string | RegExp) {
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await expect(page.getByRole('heading', { level: 1, name: next })).toBeFocused();
+  await moveTo(page, 'Skip', next);
 }
 
 test('creates an account through the sign-in page, lands signed in, and signs out', async ({
@@ -288,22 +302,15 @@ test('the set-up’s terms must be agreed to before the app opens (#408)', async
   await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
   await page.getByLabel('First name').fill('Alex');
   await page.getByLabel('Last name').fill('Morgan');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }),
-  ).toBeFocused();
+  await moveTo(page, 'Continue', 'Where are you in your search?');
   await skipTo(page, 'Which job titles should I look for?');
   await page.getByText('Backend engineer', { exact: true }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await expect(
-    page.getByRole('heading', { level: 1, name: 'What level are you aiming for?' }),
-  ).toBeFocused();
+  await moveTo(page, 'Continue', 'What level are you aiming for?');
   await skipTo(page, 'How do you want to work?');
   await skipTo(page, 'Where in the US, and for what pay?');
   await skipTo(page, 'Can you work in the US?');
   await skipTo(page, 'Add your résumé');
-  await page.getByRole('button', { name: 'Skip for now' }).click();
-  await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeFocused();
+  await moveTo(page, 'Skip for now', /ready to start/);
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Start my search' }).click();

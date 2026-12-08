@@ -42,6 +42,7 @@ jobs:
     outputs:
       visual: ${{ steps.visual.outputs.run }}
       web: ${{ steps.web.outputs.changed }}
+      setup: ${{ steps.web.outputs.setup }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -61,9 +62,20 @@ jobs:
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
         run: |
-          if [ "$EVENT" != "pull_request" ]; then echo "changed=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          if [ "$EVENT" != "pull_request" ]; then
+            echo "changed=true" >> "$GITHUB_OUTPUT"; echo "setup=true" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          files=$(gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename')
+          # The set-up's own browser tests (tagged @set-up) run only when its flow changes.
+          setup='^(apps/web/src/components/setup/|apps/web/src/App\.tsx$|apps/web/src/components/signed-in-layout\.tsx$|apps/web/src/copy/en\.ts$|apps/web/src/lib/boot-loader\.ts$|apps/web/src/styles/|apps/web/e2e/set-up\.spec\.ts$|\.github/workflows/web\.yml$)'
+          if printf '%s\n' "$files" | grep -qE "$setup"; then
+            echo "setup=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "setup=false" >> "$GITHUB_OUTPUT"
+            echo "The set-up is unchanged: its @set-up browser tests are skipped." >> "$GITHUB_STEP_SUMMARY"
+          fi
           pattern='^(apps/web/|packages/shared/|pnpm-lock\.yaml$|pnpm-workspace\.yaml$|package\.json$|\.nvmrc$|tsconfig\.base\.json$|\.github/workflows/web\.yml$|scripts/publish-ui-screenshots\.sh$)'
-          if gh api "repos/$REPO/pulls/$PR/files" --paginate -q '.[].filename' | grep -qE "$pattern"; then
+          if printf '%s\n' "$files" | grep -qE "$pattern"; then
             echo "changed=true" >> "$GITHUB_OUTPUT"
           else
             echo "changed=false" >> "$GITHUB_OUTPUT"
@@ -177,14 +189,16 @@ jobs:
         if: steps.previous.outputs.count != '0'
         env:
           VISUAL: ${{ needs.lint.outputs.visual }}
+          SETUP: ${{ needs.lint.outputs.setup }}
         run: |
           mkdir -p apps/web/test-results
           cp "$RUNNER_TEMP/last-run.json" apps/web/test-results/.last-run.json
-          if [ "$VISUAL" = "true" ]; then
-            pnpm --filter @jobdeputy/web test:e2e --last-failed
-          else
-            pnpm --filter @jobdeputy/web test:e2e --last-failed --grep-invert "looks as approved"
-          fi
+          skip=()
+          [ "$VISUAL" = "true" ] || skip+=("looks as approved")
+          [ "$SETUP" = "false" ] && skip+=("@set-up")
+          args=()
+          if [ ${#skip[@]} -gt 0 ]; then args=(--grep-invert "$(IFS='|'; echo "${skip[*]}")"); fi
+          pnpm --filter @jobdeputy/web test:e2e --last-failed "${args[@]}"
       # When these fail, the sixteen parts are skipped: this list is then what the next push reruns.
       - name: Keep the failed tests for the PR's next run
         if: always() && steps.previous.outputs.count != '0'
@@ -282,12 +296,16 @@ jobs:
           UI_BASELINE_KEY: ${{ steps.baseline.outputs.cache-matched-key }}
           UI_COMPARE_ID: ${{ matrix.shard }}
           VISUAL: ${{ needs.lint.outputs.visual }}
+          SETUP: ${{ needs.lint.outputs.setup }}
         run: |
-          if [ "$VISUAL" = "true" ]; then
-            pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16
-          else
-            pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16 --grep-invert "looks as approved"
-          fi
+          # Skipped: the screenshot comparisons without new baselines, and the set-up's own
+          # tests (@set-up) when the PR leaves the set-up alone.
+          skip=()
+          [ "$VISUAL" = "true" ] || skip+=("looks as approved")
+          [ "$SETUP" = "false" ] && skip+=("@set-up")
+          args=()
+          if [ ${#skip[@]} -gt 0 ]; then args=(--grep-invert "$(IFS='|'; echo "${skip[*]}")"); fi
+          pnpm --filter @jobdeputy/web test:e2e --shard=${{ matrix.shard }}/16 "${args[@]}"
       - name: Keep this part's failed tests for the PR's next run
         if: always() && github.event_name == 'pull_request'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
@@ -347,8 +365,13 @@ jobs:
     # Only after the tests pass (no screenshots otherwise), and only for same-repo PRs by people:
     # a fork's or Dependabot's token cannot write. This job writes but never installs or runs
     # dependency code; anyone who can push a branch here already has write access to the repo.
+    # The tests' result is checked by name, not by the implicit success(): after "Re-run failed
+    # jobs" fixes one flaky shard, the implicit check still skipped this job, so the required
+    # gate stayed red until the whole workflow ran again.
     if: >-
-      ${{ github.event_name == 'pull_request'
+      ${{ !cancelled()
+      && needs.browser-tests.result == 'success'
+      && github.event_name == 'pull_request'
       && github.event.pull_request.head.repo.full_name == github.repository
       && github.actor != 'dependabot[bot]' }}
     runs-on: ubuntu-24.04

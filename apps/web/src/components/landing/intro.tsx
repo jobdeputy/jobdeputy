@@ -490,7 +490,7 @@ export function Intro() {
         </div>
         <ol
           className={cn(
-            'absolute inset-x-3 bottom-3 z-30 grid min-h-[96px] content-start gap-1 rounded-2xl bg-white p-3 font-text tabular-nums text-[0.6875rem] leading-snug text-ink shadow-sm transition-[opacity,translate,visibility] delay-150 duration-700 ease-(--ease-settle) sm:top-[288px] sm:right-6 sm:bottom-auto sm:left-auto sm:w-[220px]',
+            'absolute inset-x-3 bottom-3 z-30 grid min-h-[96px] content-start gap-1 rounded-2xl bg-white p-3 font-text tabular-nums text-[0.6875rem] leading-snug text-ink shadow-sm transition-[opacity,translate,visibility] delay-150 duration-700 ease-(--ease-settle) motion-reduce:transition-none sm:top-[288px] sm:right-6 sm:bottom-auto sm:left-auto sm:w-[220px]',
             t >= AT.deputy
               ? 'visible translate-x-0 opacity-100'
               : 'invisible translate-x-[120%] opacity-0',
@@ -499,7 +499,7 @@ export function Intro() {
           {intro.feed.map((line, index) =>
             t >= (FEED_AT[index] ?? AT.end) ? (
               <li key={line} className="intro-in flex gap-2">
-                <span className="shrink-0 text-ink/80">{intro.feedTimes[index]}</span>
+                <span className="shrink-0 text-muted-foreground">{intro.feedTimes[index]}</span>
                 {line}
               </li>
             ) : null,

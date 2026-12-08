@@ -337,7 +337,10 @@ function GmailScreen({ className }: { className: string }) {
               <span className="w-28 shrink-0 truncate text-ink sm:w-40">{row.from}</span>
               <span className="min-w-0 flex-1 truncate text-ink">
                 {row.subject}
-                <span className="hidden font-normal text-ink/60 sm:inline"> – {row.snippet}</span>
+                <span className="hidden font-normal text-muted-foreground sm:inline">
+                  {' '}
+                  – {row.snippet}
+                </span>
               </span>
               <span className="shrink-0 text-xs text-ink/65">{row.time}</span>
             </li>

@@ -584,7 +584,8 @@ export const en = {
    */
   getStarted: {
     /** #408: a screen's answers didn't save (Continue tries again). */
-    saveFailed: 'That didn’t save. Check your connection, then press Continue again.',
+    saveFailed: 'Your last answers didn’t save. Check your connection.',
+    tryAgain: 'Try again',
     step: 'Step {n} of {total}',
     back: 'Back',
     skip: 'Skip',
@@ -614,6 +615,8 @@ export const en = {
       line: 'Your name goes on the applications I prepare. You can change it later in Profile.',
       firstName: 'First name',
       lastName: 'Last name',
+      countryLabel: 'Where are you job hunting?',
+      countries: { US: 'United States', GB: 'United Kingdom', IN: 'India' },
     },
     roles: {
       title: 'Which job titles should I look for?',

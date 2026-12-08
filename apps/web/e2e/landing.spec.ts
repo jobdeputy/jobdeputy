@@ -111,12 +111,31 @@ test.describe('landing page', () => {
   });
 
   test('"Get started free" goes straight to sign-up, then the set-up (#408)', async ({ page }) => {
+    // Watched from the first paint after the sign-up: no footer before the set-up's first screen
+    // (#408: the app's full footer once flashed while the profile was read; the logo loader
+    // stays instead).
+    await page.addInitScript(() => {
+      const watch = () => {
+        new MutationObserver(() => {
+          const setUp = [...document.querySelectorAll('h1')].some((h) =>
+            h.textContent?.includes('what should I call you'),
+          );
+          if (!setUp && document.querySelector('#root footer')) {
+            document.documentElement.dataset.footerBeforeSetUp = '1';
+          }
+        }).observe(document, { childList: true, subtree: true });
+      };
+      if (location.pathname === '/auth/callback') watch();
+    });
     await visibleButton(page, 'Get started free').click();
     // The test build's sign-up page: back at once, as a new account, on the set-up's first screen.
     await expect(
       page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }),
     ).toBeVisible({ timeout: 15_000 });
     await expect(page).toHaveURL(/\/$/);
+    expect(
+      await page.evaluate(() => document.documentElement.dataset.footerBeforeSetUp ?? ''),
+    ).toBe('');
   });
 
   test('"Log in" goes straight to the sign-in page (#408)', async ({ page }) => {

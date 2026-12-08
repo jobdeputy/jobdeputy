@@ -194,7 +194,9 @@ export function App() {
   // #304: the public pages (privacy, help) show at once, the same for everyone, signed in or not.
   const path = usePath();
   const publicPage = isPublicPage(path);
-  useFinishBoot(user !== undefined || publicPage);
+  // #408: signed in, the boot loader (the logo) stays until the profile says which page opens
+  // (SignedInApp ends it), so nothing half-drawn shows between the sign-in and the set-up.
+  useFinishBoot(user === null || publicPage);
 
   if (publicPage) {
     return <PublicPage path={path} who={user === undefined ? 'unknown' : user ? 'in' : 'out'} />;
@@ -245,6 +247,11 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
   }, [settingUp, setUp]);
   // The app's pages, once the profile is read and the set-up is done.
   const pages = !settingUp && profile.data !== undefined;
+  // #408: still reading the profile, so not yet known whether the set-up opens: the set-up's
+  // quiet header and no footer, so the app's full footer never flashes before the set-up.
+  const opening = !consent && !settingUp && profile.data === undefined;
+  // The boot loader ends once the page is known: the profile read (or its error shown).
+  useFinishBoot(!opening || profile.isError);
   // The page shown is the one marked: Matches also at an address that is no page.
   const page = pageAt(path);
   // #52: in Jobs, the tab at this address (Matches, Jobs' own, at any other).
@@ -260,7 +267,8 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
       onSignedOut={signedOut}
       // The consent page marks no page in the nav (it has no place there).
       nav={pages ? <AppNav path={consent ? path : page.path} admin={admin} /> : undefined}
-      report={!settingUp}
+      report={!settingUp && !opening}
+      footer={!opening}
     >
       {/* The shared loading states (#17): nothing for 300 ms, then a skeleton read out as
           "Opening your search desk", "Still working…" after 8 s, "Waiting for a connection…"
@@ -272,7 +280,9 @@ function SignedInApp({ email, onSignedOut }: { email: string; onSignedOut: () =>
         error={<ProfileFailed onRetry={() => profile.refetch()} />}
         className={cn(
           'mx-auto w-full max-w-[1120px] px-[17px] sm:px-[clamp(21px,4vw,55px)]',
-          settingUp ? 'pt-2 pb-3 sm:py-5 lg:self-center lg:py-2' : 'py-8 md:py-14',
+          settingUp
+            ? 'pt-2 pb-3 sm:py-5 lg:self-start lg:pt-[clamp(0.5rem,5vh,4rem)] lg:pb-2 [@media(min-width:1024px)_and_(max-height:700px)]:pt-0'
+            : 'py-8 md:py-14',
         )}
       >
         {(data) =>
@@ -404,8 +414,9 @@ function Landing({ failed }: { failed?: AuthErrorKind }) {
       </div>
       {/* #304: under the first screen, so the hero still fills it. Outside the wrapper on
           purpose: inside, the hero would shrink to fit it on the first screen. The header lets go
-          only once the footer is reached. Its links open new tabs, so the drawer's state stays. */}
-      <SiteFooter newTab sections />
+          only once the footer is reached. Privacy, Terms and Help open here, without a reload
+          (#408: a new tab flashed the browser's own blank page first). */}
+      <SiteFooter sections />
       {bar}
     </>
   );

@@ -11,7 +11,11 @@ import type { Profile } from '../src/lib/api/profile.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
 import { renderApp } from './render-app.tsx';
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  // The set-up keeps its answers in sessionStorage: each test starts without them.
+  sessionStorage.clear();
+});
 
 /** A fake account already signed in. */
 async function signedIn() {
@@ -91,7 +95,27 @@ describe('the signed-in app', () => {
     });
   });
 
-  it('says when a screen’s answers didn’t save, and saves them on Continue again (#408)', async () => {
+  it('opens the next screen while the save is still under way (#408)', async () => {
+    const api = createFakeApi({ delay: 0 });
+    await toStepYou(api);
+    fill('Alex', 'Morgan');
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    await screen.findByRole('heading', { level: 1, name: 'Where are you in your search?' });
+    fireEvent.click(screen.getByRole('button', { name: 'Student or new grad' }));
+    const request = api.request.bind(api);
+    // Every save hangs: Continue must not wait for it.
+    const hanging = vi
+      .spyOn(api, 'request')
+      .mockImplementation((method, path, body) =>
+        method === 'PUT' ? new Promise(() => {}) : request(method, path, body),
+      );
+    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    expect(await screen.findByRole('heading', { level: 1, name: /job titles/ })).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /Saving/ })).toBeNull();
+    hanging.mockRestore();
+  });
+
+  it('moves on at once, says when the last answers didn’t save, and saves them on Try again (#408)', async () => {
     const api = createFakeApi({ delay: 0 });
     await toStepYou(api);
     fill('Alex', 'Morgan');
@@ -105,12 +129,16 @@ describe('the signed-in app', () => {
         method === 'PUT' ? Promise.reject(new ApiError('offline')) : request(method, path, body),
       );
     fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
-    expect(await screen.findByText(/That didn’t save\. Check your connection/)).toBeTruthy();
-    expect(screen.getByRole('heading', { level: 1, name: 'Where are you in your search?' }));
-    failing.mockRestore();
-    fireEvent.click(screen.getByRole('button', { name: 'Continue' }));
+    // The next screen opens without waiting for the save; its failure is said there.
     await screen.findByRole('heading', { level: 1, name: /job titles/ });
-    expect(await api.request('GET', '/me/profile')).toMatchObject({ searchStatus: 'student' });
+    expect(await screen.findByText(/Your last answers didn’t save/)).toBeTruthy();
+    failing.mockRestore();
+    fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() => expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull());
+    // The save runs behind: saved once it lands.
+    await waitFor(async () =>
+      expect(await api.request('GET', '/me/profile')).toMatchObject({ searchStatus: 'student' }),
+    );
   });
 
   it('saves nothing for a screen skipped (#408)', async () => {
@@ -197,6 +225,16 @@ describe('the signed-in app', () => {
         screen.getAllByRole('status').some((s) => s.textContent === 'Opening your search desk'),
       ).toBe(true),
     );
+  });
+
+  it('shows no footer and no Report a problem until the profile says which page opens (#408)', async () => {
+    // So the app's full footer never flashes on the way to the set-up.
+    const api = createFakeApi({ delay: 0 });
+    vi.spyOn(api, 'request').mockReturnValue(new Promise(() => {}));
+    await renderApp(await signedIn(), {}, api, { waitForPage: false });
+    await screen.findByRole('button', { name: 'Sign out' });
+    expect(screen.queryByRole('contentinfo')).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Report a problem' })).toBeNull();
   });
 
   it('saves step 1, You, and moves on (the set-up stays, though a profile now exists)', async () => {
