@@ -463,7 +463,7 @@ export class CatalogVisitStore {
         const keep = update.value(keepBoards);
         condition +=
           when === 'full'
-            ? ` AND size(${path}) >= ${keep}`
+            ? ` AND attribute_exists(${path}) AND size(${path}) >= ${keep}`
             : ` AND (attribute_not_exists(${path}) OR size(${path}) < ${keep})`;
       }
       return this.update(key, update, condition);

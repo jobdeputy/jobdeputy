@@ -197,14 +197,15 @@ export async function storageWalk(deps: StorageWalkDeps) {
     };
 
     // The adapter's hour: five visits, four failed on the format on three boards (two kept);
-    // then tripped. The counts start again when the UTC hour turns, so a walk that crossed the
+    // then tripped. The first is a failure, so every write of a failure's chain meets an item
+    // with no hour and no boards yet on a real table. The counts start again when the UTC hour turns, so a walk that crossed the
     // turn counts once more, in the new hour.
     const countHour = async () => {
       // Should this run die before it clears the item, the item goes by itself in an hour.
       await visits.expireTestAdapter(adapter, 60 * 60);
       const counted = [
-        await visits.countVisit(adapter, { boardKey, formatFailure: false }, 2),
         await visits.countVisit(adapter, { boardKey, formatFailure: true }, 2),
+        await visits.countVisit(adapter, { boardKey, formatFailure: false }, 2),
         await visits.countVisit(adapter, { boardKey, formatFailure: true }, 2),
         await visits.countVisit(adapter, { boardKey: closingKey, formatFailure: true }, 2),
         // A third board is not kept: the rule needs no more than it asked for.

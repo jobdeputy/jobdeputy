@@ -83,7 +83,7 @@ describe('the catalog planner (deployed, #371)', () => {
         seq: '1',
       });
       expect(sent.message.group).toBe(
-        `${sent.boardKey.slice('greenhouse:jd-test-'.length)}.example.test`,
+        `jd-test-${sent.boardKey.slice('greenhouse:jd-test-'.length)}.example.test`,
       );
     },
     PIPE_TIMEOUT_MS + 60_000,

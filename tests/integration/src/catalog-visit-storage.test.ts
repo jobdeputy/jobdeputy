@@ -138,7 +138,8 @@ describe('the visit worker’s storage (deployed, #372)', () => {
     expect(
       counted.map((c: Record<string, unknown>) => [c.visits, c.formatFailures, c.failedBoards]),
     ).toEqual([
-      [1, 0, 0],
+      // The hour starts with a failure and its board, in one write.
+      [1, 1, 1],
       [2, 1, 1],
       // The same board again: counted as a failure, not as another board.
       [3, 2, 1],

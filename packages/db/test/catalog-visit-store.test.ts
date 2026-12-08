@@ -523,7 +523,9 @@ describe('an adapter’s hour (#372)', () => {
     );
     expect(counts).toMatchObject({ visits: 1, formatFailures: 1, failedBoards: 1 });
     expect(send).toHaveBeenCalledTimes(3);
-    expect(condition(input(1))).toBe(`hour = "${HOUR}" AND size(failedBoards) >= 5`);
+    expect(condition(input(1))).toBe(
+      `hour = "${HOUR}" AND attribute_exists(failedBoards) AND size(failedBoards) >= 5`,
+    );
     expect(update(input(1))).not.toContain('failedBoards');
     expect(condition(input(2))).toBe(`attribute_not_exists(hour) OR hour < "${HOUR}"`);
     const said = update(input(2));
@@ -552,7 +554,9 @@ describe('an adapter’s hour (#372)', () => {
     );
     expect(counts).toMatchObject({ visits: 90, formatFailures: 30, failedBoards: 5 });
     expect(send).toHaveBeenCalledTimes(2);
-    expect(condition(input(1))).toBe(`hour = "${HOUR}" AND size(failedBoards) >= 5`);
+    expect(condition(input(1))).toBe(
+      `hour = "${HOUR}" AND attribute_exists(failedBoards) AND size(failedBoards) >= 5`,
+    );
     expect(update(input(1))).toBe(
       'SET updatedAt = "2026-12-08T04:30:00.000Z" ADD visits 1, formatFailures 1',
     );

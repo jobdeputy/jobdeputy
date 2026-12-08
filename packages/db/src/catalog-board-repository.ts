@@ -12,6 +12,7 @@ import {
   CATALOG_PIPED_DISCOVERED_BY,
   isCatalogLane,
   TEST_BOARD_PREFIX,
+  TEST_LANE_PREFIX,
 } from '@jobdeputy/shared';
 import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
@@ -170,7 +171,8 @@ const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]+$/u;
 /**
  * #372: the whole key is at most this many bytes (it was 500 characters after the prefix; no
  * board had been added yet), so a board's files always fit S3's 1,024-byte key
- * (`catalog/visits/<boardKey>/<visitId>.json`, `catalog/descriptions/<boardKey>/<jobId>.txt.gz`).
+ * (`catalog/visits/<boardKey>/<visitId>.json`, `catalog/descriptions/<boardKey>/<jobId>.txt.gz`;
+ * a job ID is 32 hex digits, a hash, never the board key again).
  */
 export const MAX_BOARD_KEY_BYTES = 500;
 export const isBoardKey = (key: string) =>
@@ -468,8 +470,9 @@ export class CatalogBoardRepository {
       boardKey,
       adapter: 'greenhouse',
       ref: { ats: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
-      // A lane of its own, so its visits never wait behind real ones.
-      lane: `${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
+      // A lane of its own, so its visits never wait behind real ones, and one a test's role
+      // may write (`LANE#jd-test-…`, #372).
+      lane: `${TEST_LANE_PREFIX}${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
       status: over.status,
       tier: 'daily',
       visit: { state: 'idle', seq: 0 },
