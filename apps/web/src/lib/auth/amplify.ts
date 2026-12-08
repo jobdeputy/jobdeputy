@@ -180,6 +180,10 @@ export const amplifyAuth: Auth = {
       throw inOurTerms(error);
     }
   },
+  prepare() {
+    // Only Amplify's code (the browser keeps it for signIn's own import); not configured here.
+    amplify().catch(() => undefined);
+  },
   async signIn(mode: SignInMode) {
     const auth = await configure();
     const { signInWithRedirect } = auth;

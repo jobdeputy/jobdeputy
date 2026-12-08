@@ -36,7 +36,7 @@ for (const screen of SCREENS) {
     }
     await page.screenshot({
       path: join(SCREENSHOTS_DIR, `${screen.name}--${testInfo.project.name}.png`),
-      fullPage: true,
+      fullPage: !screen.windowOnly,
       // 'disabled' fast-forwards finite animations, which would show the loader's 8 s reload
       // offer early; the loader's screens are captured as they stand.
       animations: screen.blockScript ? 'allow' : 'disabled',

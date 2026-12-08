@@ -20,6 +20,8 @@ export interface Screen {
   steps?: (page: Page) => Promise<void>;
   /** Selectors to wait for before the shot. */
   ready?: string | string[];
+  /** #434: shot at the window's size: an overlay over the page (a full-page shot shows under it). */
+  windowOnly?: boolean;
   /** Block the app's script, so the boot loader stays up. */
   blockScript?: boolean;
   /**
@@ -513,6 +515,9 @@ export const SCREENS: Screen[] = [
     ],
     clockUpTo: 3000,
   },
+  // #434: the handoff screen after Log in, held: the clock stops before the test build's sign-in
+  // page (a timer) can take the page away.
+  { name: 'sign-in-handoff', path: '/', still: true, windowOnly: true, steps: toHandoff },
   // The boot loader, held up by an app script that never arrives. Under reduced motion, so the
   // logo shows its settled frame (the story's last) and every run captures the same pixels.
   // Shot once its reveal (300 ms in) has finished, so never blank or half faded in.
@@ -605,6 +610,19 @@ async function revealed(page: Page) {
         () => undefined,
       ),
     );
+}
+
+/** #434: Log in clicked with the page's clock stopped, so its handoff screen stays up. */
+async function toHandoff(page: Page) {
+  await page.locator('#boot-loader').waitFor({ state: 'detached' });
+  const now = await page.evaluate(() => Date.now());
+  await page.clock.pauseAt(now + 1000);
+  await page
+    .getByRole('button', { name: 'Log in', exact: true })
+    .filter({ visible: true })
+    .first()
+    .click();
+  await page.getByRole('status').filter({ hasText: 'Taking you to sign in…' }).waitFor();
 }
 
 /** #408: the set-up's name given, then its second screen, the search status. */

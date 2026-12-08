@@ -72,6 +72,7 @@ export function createFakeAuth({
       // The test build turns it on with ADMIN_KEY = '1' in its storage.
       return Boolean((adminHere || read(ADMIN_KEY) === '1') && read(SESSION_KEY));
     },
+    prepare() {},
     async signIn(mode) {
       await settle();
       storage.setItem(PENDING_KEY, mode);
