@@ -25,5 +25,15 @@ for try in 1 2 3; do
     sleep 2
   done
   sudo dpkg --configure -a || true
+  # The runner's own Region mirror (us-east-1.ec2.archive.ubuntu.com) stalled on every try on
+  # 2026-12-08, so each later try uses another mirror: Azure's, then the main archive.
+  case $try in
+    1) mirror=http://azure.archive.ubuntu.com/ubuntu ;;
+    *) mirror=http://archive.ubuntu.com/ubuntu ;;
+  esac
+  echo "Switching the Ubuntu mirror to $mirror"
+  sudo sed -i -E "s#https?://[^ ]*archive\.ubuntu\.com/ubuntu/?#$mirror/#g" \
+    /etc/apt/sources.list.d/ubuntu.sources /etc/apt/sources.list 2>/dev/null || true
+  sudo timeout 120 apt-get update -q || true
 done
 exit 1
