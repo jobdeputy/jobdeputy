@@ -179,7 +179,8 @@ describe('the signed-in app', () => {
     expect(
       await screen.findByRole('heading', { level: 1, name: 'First, what should I call you?' }),
     ).toBeTruthy();
-    expect(read).toHaveBeenCalledTimes(2);
+    // The profile read twice (the set-up also reads the job titles and résumés it shows later).
+    expect(read.mock.calls.filter(([, path]) => path === '/me/profile')).toHaveLength(2);
   });
 
   it('signs out from the set-up, back to the landing page, forgetting what it loaded', async () => {
