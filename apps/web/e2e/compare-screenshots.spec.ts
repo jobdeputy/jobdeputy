@@ -38,8 +38,8 @@ test('lists only the screenshots that differ from main beyond rendering noise', 
   await shot(main, 'token--x.png', box(100));
   await shot(run, 'token--x.png', box(101));
   // A word: changed.
-  await shot(main, 'text--x.png', '<p>Sign in</p>');
-  await shot(run, 'text--x.png', '<p>Log in</p>');
+  await shot(main, 'text--x.png', '<p>Log in</p>');
+  await shot(run, 'text--x.png', '<p>Sign in</p>');
   // Another size: changed.
   await shot(main, 'size--x.png', '<p>Sign in</p>');
   await shot(run, 'size--x.png', '<p>Sign in</p>', 240);

@@ -21,7 +21,7 @@ test.use({ launchOptions: { ignoreDefaultArgs: ['--hide-scrollbars'] } });
 async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>) {
   await page.goto('/');
   await page
-    .getByRole('button', { name: 'Log in', exact: true })
+    .getByRole('button', { name: 'Sign in', exact: true })
     .filter({ visible: true })
     .first()
     .click();

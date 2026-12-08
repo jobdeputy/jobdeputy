@@ -24,6 +24,9 @@ const greenInk = '23795bff';
 const greenSoft = 'ccebdcff';
 const dangerInk = '9c4028ff';
 const dangerWash = 'fdf0ebff';
+// The page background's soft shapes only (#440: `loginBackgroundSvg`), not settings colours.
+const orangeSoft = 'ffd5c6ff';
+const blueSoft = 'd9def8ff';
 
 export const LOGIN_BRANDING_SETTINGS = {
   categories: {
@@ -74,7 +77,9 @@ export const LOGIN_BRANDING_SETTINGS = {
     },
   },
   components: {
-    pageBackground: { lightMode: { color: paper }, image: { enabled: false } },
+    // #440: the landing hero's soft shapes behind the form (`loginBackgroundSvg`). Phones show
+    // the form full-screen, so only wider screens see them.
+    pageBackground: { lightMode: { color: paper }, image: { enabled: true } },
     pageText: { lightMode: { headingColor: ink, bodyColor: inkSoft, descriptionColor: muted } },
     form: {
       lightMode: { backgroundColor: white, borderColor: line },
@@ -121,6 +126,32 @@ export function brandingSvg(svg: string): string {
     .replace(/\s+filter="[^"]*"/g, '');
 }
 
+/** A soft shape: the colour, fading out from the middle (managed login refuses filters, so no blur). */
+function softShape(id: string, colour: string): string {
+  return (
+    `<radialGradient id="${id}"><stop offset="0" stop-color="#${colour}" stop-opacity=".9"/>` +
+    `<stop offset=".6" stop-color="#${colour}" stop-opacity=".55"/>` +
+    `<stop offset="1" stop-color="#${colour}" stop-opacity="0"/></radialGradient>`
+  );
+}
+
+/**
+ * #440: the page background, the landing hero's soft shapes on paper (tokens.css: orange-soft top
+ * right, green-soft bottom right, blue-soft bottom left). It covers the page, cropped to fit.
+ */
+export function loginBackgroundSvg(): string {
+  const hex = (colour: string) => colour.slice(0, 6);
+  return (
+    '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000" preserveAspectRatio="xMidYMid slice">' +
+    `<defs>${softShape('o', hex(orangeSoft))}${softShape('g', hex(greenSoft))}${softShape('b', hex(blueSoft))}</defs>` +
+    `<rect width="1600" height="1000" fill="#${hex(paper)}"/>` +
+    '<circle cx="1390" cy="150" r="420" fill="url(#o)"/>' +
+    '<circle cx="1250" cy="980" r="380" fill="url(#g)"/>' +
+    '<circle cx="180" cy="900" r="420" fill="url(#b)"/>' +
+    '</svg>'
+  );
+}
+
 /** The favicon must be square: pads the shorter side of the `viewBox`, keeping the art centred. */
 export function squareSvg(svg: string): string {
   const box = /viewBox="([^"]+)"/.exec(svg);
@@ -155,6 +186,10 @@ export function loginBranding(
     clientId: props.clientId,
     useCognitoProvidedValues: false,
     settings: LOGIN_BRANDING_SETTINGS,
-    assets: [asset('FORM_LOGO', mark), asset('FAVICON_SVG', squareSvg(mark))],
+    assets: [
+      asset('FORM_LOGO', mark),
+      asset('FAVICON_SVG', squareSvg(mark)),
+      asset('PAGE_BACKGROUND', loginBackgroundSvg()),
+    ],
   });
 }

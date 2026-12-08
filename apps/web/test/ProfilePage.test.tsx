@@ -108,7 +108,8 @@ describe('the landing page’s address', () => {
   it('is / when a signed-in page’s address is opened while signed out', async () => {
     window.history.replaceState(null, '', '/profile');
     await renderApp(createFakeAuth({ delay: 0 }));
-    expect(window.location.pathname).toBe('/');
+    // The address is reset once the signed-out landing shows, which can land after the render.
+    await waitFor(() => expect(window.location.pathname).toBe('/'));
   });
 });
 

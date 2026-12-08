@@ -2,7 +2,7 @@ import { expect, type Page, test } from '@playwright/test';
 import { expectNoAccessibilityViolations, expectNoHorizontalScroll, openHome } from './checks.ts';
 
 /**
- * The way in (#14, #111, #408) in real browsers. Log in and Get started free go straight to
+ * The way in (#14, #111, #408) in real browsers. Sign in and Get started free go straight to
  * Cognito's managed login page; the test build's fake (src/lib/auth/fake.ts) leaves for
  * /auth/callback at once instead, as you@example.com (sign in) or new@example.com (create an
  * account). A new account goes through its set-up: name, questions, job titles, résumé, terms.
@@ -338,20 +338,22 @@ test('the set-up’s terms must be agreed to before the app opens (#408)', async
   await expect(page.getByRole('heading', { level: 1, name: /ready to start/ })).toBeVisible();
 });
 
-test('Log in goes straight to the sign-in page, and comes back home', async ({ page }) => {
+test('Sign in goes straight to the sign-in page, and comes back home', async ({ page }) => {
   // #408: straight to the sign-in page (the test build's: back at once).
-  await clickWayIn(page, 'Log in');
+  await clickWayIn(page, 'Sign in');
   await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
   // The return address is gone, and Back does not offer it.
   await expect(page).toHaveURL(/\/$/);
 });
 
-test('Log in covers the page with the handoff screen at once (#434)', async ({ page }) => {
+test('Sign in covers the page with the handoff screen at once (#434)', async ({ page }) => {
   await openHome(page);
   // The page's clock held, so the test build's sign-in page (a timer) waits while it is checked.
   const now = await page.evaluate(() => Date.now());
   await page.clock.pauseAt(now + 1000);
-  const logIn = page.getByRole('button', { name: 'Log in', exact: true }).filter({ visible: true });
+  const logIn = page
+    .getByRole('button', { name: 'Sign in', exact: true })
+    .filter({ visible: true });
   await logIn.first().click();
   const handoff = page.getByRole('status').filter({ hasText: 'Taking you to sign in…' });
   await expect(handoff).toBeVisible();
@@ -359,7 +361,7 @@ test('Log in covers the page with the handoff screen at once (#434)', async ({ p
   await expect(logIn.first().click({ timeout: 1000, trial: true })).rejects.toThrow();
   // (No axe here: it waits on timers, and the page's clock is held.)
   await expectNoHorizontalScroll(page);
-  // Where it goes from here, and back, is the next test's (Log in goes straight…): restarting a
+  // Where it goes from here, and back, is the next test's (Sign in goes straight…): restarting a
   // held clock left Firefox's navigation hanging now and then.
 });
 
@@ -373,7 +375,7 @@ test('a job’s link opened signed out lands on that job after signing in (#180)
   ).toBeVisible();
   await expect(page).toHaveURL(/\/$/);
   await page
-    .getByRole('button', { name: 'Log in', exact: true })
+    .getByRole('button', { name: 'Sign in', exact: true })
     .filter({ visible: true })
     .first()
     .click();
