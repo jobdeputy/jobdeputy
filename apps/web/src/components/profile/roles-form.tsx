@@ -65,6 +65,27 @@ export function RolesForm({
   // Trial: in the set-up, the field's placeholder types example titles in a loop until it is used.
   const [typing, setTyping] = useState(true);
   const [draft, setDraft] = useState('');
+  // Trial: in the set-up, our own suggestion list under the field (the browser's covers the panda).
+  const [suggesting, setSuggesting] = useState(false);
+  const [active, setActive] = useState(0);
+  const query = clean(draft).toLowerCase();
+  const matches = query
+    ? text.suggestions
+        .filter((title) =>
+          title
+            .toLowerCase()
+            .split(/[\s/-]+/)
+            .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
+        )
+        .filter((title) => !same(title, query))
+        .slice(0, 6)
+    : [];
+  const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
+  function pickSuggestion(title: string) {
+    setSuggesting(false);
+    setDraft('');
+    addDraft(false, title);
+  }
   const typed = useTypingPlaceholder(text.picks, Boolean(place.flow) && typing && draft === '');
   const [error, setError] = useState<string | null>(null);
   // What is wrong with the list itself (more chosen than fit), shown under it.
@@ -128,8 +149,8 @@ export function RolesForm({
    * Adds the typed title (a chip of its own at the front, or its chip checked), and returns the
    * chosen titles with it; null when it can't be added (the reason is shown).
    */
-  function addDraft(moveFocus: boolean): string[] | null {
-    const title = clean(draft);
+  function addDraft(moveFocus: boolean, from: string = draft): string[] | null {
+    const title = clean(from);
     if (!title) {
       fail(text.empty, moveFocus);
       return null;
@@ -177,6 +198,30 @@ export function RolesForm({
   function onKeyDown(event: KeyboardEvent<HTMLInputElement>) {
     // Enter adds what was typed; in an empty field it continues, as Enter does in a form.
     // Not the Enter that ends composing (Safari sends it with keyCode 229, not isComposing).
+    if (listShown) {
+      if (event.key === 'ArrowDown') {
+        event.preventDefault();
+        setActive((n) => Math.min(n + 1, matches.length - 1));
+        return;
+      }
+      if (event.key === 'ArrowUp') {
+        event.preventDefault();
+        setActive((n) => Math.max(n - 1, 0));
+        return;
+      }
+      if (event.key === 'Escape') {
+        event.nativeEvent.stopImmediatePropagation();
+        event.stopPropagation();
+        setSuggesting(false);
+        return;
+      }
+      const match = matches[active];
+      if (event.key === 'Enter' && !event.nativeEvent.isComposing && match && !pending) {
+        event.preventDefault();
+        pickSuggestion(match);
+        return;
+      }
+    }
     if (event.key !== 'Enter' || event.nativeEvent.isComposing || event.keyCode === 229) return;
     if (!clean(draft)) return;
     event.preventDefault();
@@ -386,16 +431,31 @@ export function RolesForm({
       aria-describedby={refusal ? refusalId : undefined}
       className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
     >
+      <div className="relative">
       <Field
         name="title"
         label={text.jobTitle}
         {...(place.flow ? {} : { hint: text.hint })}
         error={error}
         value={draft}
-        list={listId}
+        {...(place.flow
+          ? {
+              role: 'combobox',
+              'aria-autocomplete': 'list' as const,
+              'aria-expanded': listShown,
+              'aria-controls': `${listId}-list`,
+              'aria-activedescendant': listShown ? `${listId}-${active}` : undefined,
+            }
+          : { list: listId })}
         placeholder={place.flow ? typed : text.placeholder}
-        onFocus={() => setTyping(false)}
-        onBlur={() => setTyping(true)}
+        onFocus={() => {
+          setTyping(false);
+          setSuggesting(true);
+        }}
+        onBlur={() => {
+          setTyping(true);
+          setSuggesting(false);
+        }}
         autoComplete="off"
         autoCapitalize="sentences"
         enterKeyHint="done"
@@ -404,6 +464,8 @@ export function RolesForm({
         className={pending ? '[&_input]:opacity-60' : undefined}
         onChange={(event) => {
           setDraft(event.target.value);
+          setActive(0);
+          setSuggesting(true);
           // A reason shown, about to be said or just said, no longer applies.
           if (error) hush();
           setError(null);
@@ -425,11 +487,45 @@ export function RolesForm({
           </Button>
         }
       />
-      <datalist id={listId}>
-        {text.suggestions.map((title) => (
-          <option key={title} value={title} />
-        ))}
-      </datalist>
+      {place.flow && (
+        <div
+          id={`${listId}-list`}
+          role="listbox"
+          aria-label={text.jobTitle}
+          hidden={!listShown}
+          className="absolute inset-x-0 top-full z-20 mt-1.5 max-h-56 overflow-y-auto overscroll-contain rounded-xl border border-line-soft bg-white p-1.5 shadow-panel [@media(max-height:780px)]:max-h-40"
+        >
+          {matches.map((title, index) => (
+            <div
+              key={title}
+              tabIndex={-1}
+              id={`${listId}-${index}`}
+              role="option"
+              aria-selected={index === active}
+              // Before the input's blur closes the list.
+              onMouseDown={(event) => {
+                event.preventDefault();
+                if (!pending) pickSuggestion(title);
+              }}
+              onMouseEnter={() => setActive(index)}
+              className={cn(
+                'cursor-pointer rounded-lg px-3 py-2 text-[0.9375rem] font-semibold text-ink',
+                index === active && 'bg-green-soft',
+              )}
+            >
+              {title}
+            </div>
+          ))}
+        </div>
+      )}
+      </div>
+      {!place.flow && (
+        <datalist id={listId}>
+          {text.suggestions.map((title) => (
+            <option key={title} value={title} />
+          ))}
+        </datalist>
+      )}
       <fieldset
         aria-describedby={listReason ? listErrorId : undefined}
         className="m-0 flex min-w-0 flex-wrap gap-2 border-0 p-0"
