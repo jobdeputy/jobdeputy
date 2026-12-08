@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { passNameStep } from './checks.ts';
+import { moveToStep, passNameStep } from './checks.ts';
 
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
@@ -28,15 +28,13 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
   // Report a problem waits for the app: through the set-up first, every optional screen skipped.
   await page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }).waitFor();
   await passNameStep(page);
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await moveToStep(page, 'Skip', 'Which job titles should I look for?');
   await page.getByText('Engineering manager', { exact: true }).click();
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await moveToStep(page, 'Continue', /level/);
   for (const next of [/How do you want/, /Where in/, /Can you work/, 'Add your résumé']) {
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
-    await page.getByRole('heading', { level: 1, name: next }).waitFor();
+    await moveToStep(page, 'Skip', next);
   }
-  await page.getByRole('button', { name: 'Skip for now' }).click();
-  await page.getByRole('heading', { level: 1, name: /ready to start/ }).waitFor();
+  await moveToStep(page, 'Skip for now', /ready to start/);
   // Ticked from the keyboard, as in every browser (a forced click on the hidden box doesn't
   // reach it in Firefox; the label's middle is a link).
   await page.getByRole('checkbox', { name: /I agree to the/ }).focus();

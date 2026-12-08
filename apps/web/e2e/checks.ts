@@ -58,3 +58,18 @@ export async function passNameStep(page: Page) {
     await expect(next).toBeFocused({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
 }
+
+/**
+ * Clicks `button` until the set-up step titled `next` has the focus. A click can land while the
+ * step's card redraws as its data arrives and be lost (#429: Firefox's name step, the iPad's
+ * résumé step), so it clicks again, never past the next step.
+ */
+export async function moveToStep(page: Page, button: string, next: string | RegExp) {
+  const heading = page.getByRole('heading', { level: 1, name: next });
+  await expect(async () => {
+    if (!(await heading.isVisible())) {
+      await page.getByRole('button', { name: button, exact: true }).click({ timeout: 2_000 });
+    }
+    await expect(heading).toBeFocused({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
+}
