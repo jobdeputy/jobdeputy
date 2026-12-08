@@ -15,7 +15,8 @@ import {
 import { type CatalogSwitches, type CostMode, createLogger } from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import { runVisit, SettingsUnreadableError, type VisitDeps } from './catalog-visit.js';
-import { createFetcher, decodeBody } from './fetch/fetcher.js';
+import { createFetcher, decodeBody, type FetchLimits } from './fetch/fetcher.js';
+import { LIST_FETCH_LIMITS } from './lists/read-list.js';
 
 const logger = createLogger('catalog-visit');
 
@@ -25,6 +26,12 @@ const logger = createLogger('catalog-visit');
  * queue hands out nothing else for that host meanwhile.
  */
 export const RETRY_AFTER_SECONDS = 60;
+/**
+ * A visit's limits for one answer. Some platforms send a board's whole list in one answer,
+ * descriptions included (Ashby), and a large employer's is well past a page's 5 MB and 20
+ * seconds: the limits of a list file (25 MB, a minute), which the worker's memory holds.
+ */
+export const VISIT_FETCH_LIMITS: FetchLimits = LIST_FETCH_LIMITS;
 /** The cost mode is read from SSM at most this often: a lane told to wait drains fast. */
 export const COST_MODE_CACHE_MS = 60_000;
 
@@ -123,7 +130,11 @@ function visitDeps(): VisitDeps {
     ),
     fetcher: (hooks) => {
       // One fetcher a visit. It never calls a host on the never-read list, on any hop.
-      const fetcher = createFetcher({ refuseHost: isNeverRead, ...hooks });
+      const fetcher = createFetcher({
+        limits: VISIT_FETCH_LIMITS,
+        refuseHost: isNeverRead,
+        ...hooks,
+      });
       return {
         fetch: async (url, options) => {
           const page = await fetcher.fetch(url, options);

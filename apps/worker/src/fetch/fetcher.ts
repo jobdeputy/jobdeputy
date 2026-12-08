@@ -58,6 +58,12 @@ export class FetchError extends Error {
   unfollowable?: boolean;
   /** #372: the host a page's request went to, when it got no answer or its body did not arrive. */
   host?: string;
+  /**
+   * #372: the host that answered, when the failure is in what it sent after its status (a
+   * body too large, a type we do not read, a sign-in page). `http.host` says the same for a
+   * failure that is the status itself.
+   */
+  answeredBy?: string;
 }
 
 function unfollowable(code: CrawlErrorCode, detail?: string): FetchError {
@@ -480,10 +486,18 @@ export function createFetcher(options: FetcherOptions = {}) {
     const { type, charset } = mediaType(response.headers.get('content-type'));
     if (!PAGE_TYPES.has(type)) {
       await response.body?.cancel();
-      throw new FetchError('unsupported_content', false, type === '' ? 'No content type' : type);
+      throw Object.assign(
+        new FetchError('unsupported_content', false, type === '' ? 'No content type' : type),
+        { answeredBy: url.hostname },
+      );
     }
     const body = await readBody(response, limits.maxBytes, false).catch((error: unknown) => {
-      throw Object.assign(classifyNetworkError(error, deadline.signal), { host: url.hostname });
+      const failure = classifyNetworkError(error, deadline.signal);
+      // Too large is the host's answer; anything else is a body that did not arrive.
+      throw Object.assign(
+        failure,
+        failure.code === 'too_large' ? { answeredBy: url.hostname } : { host: url.hostname },
+      );
     });
     const page: FetchedPage = {
       url: url.href,
@@ -497,7 +511,7 @@ export function createFetcher(options: FetcherOptions = {}) {
       (type === 'text/html' || type === 'application/xhtml+xml') &&
       hasPasswordField(decodeBody(page))
     ) {
-      throw new FetchError('login_required', false);
+      throw Object.assign(new FetchError('login_required', false), { answeredBy: url.hostname });
     }
     return page;
   }

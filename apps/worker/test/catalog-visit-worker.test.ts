@@ -140,7 +140,7 @@ describe('the visit worker’s handler (#372)', () => {
     const board = {
       boardKey: 'greenhouse:acme',
       adapter: 'greenhouse',
-      ref: {},
+      ref: { ats: 'greenhouse' },
       lane: 'boards.example.test',
       status: 'ok',
       tier: 'daily',

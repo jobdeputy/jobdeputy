@@ -68,7 +68,7 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 |---|---|
 | `read` | The list was read to its end, or answered "unchanged" |
 | `continued` | A long board: the place is saved and the visit queued again |
-| `failed`, `blocked` | The site or its feed failed, or refuses us; `why` is the board's `lastError`. `blocked` with `never_read`: the board, or its robots.txt, now redirects to a host on the never-read list |
+| `failed`, `blocked` | The site or its feed failed, or refuses us; `why` is the board's `lastError`. `blocked` with `never_read`: the board, or its robots.txt, now redirects to a host on the never-read list. `failed` with `invalid_board` or `invalid_url`: the board's row does not fit its adapter (logged as an error); fix or remove the row |
 | `not_now` | A 429, a 503, a page that timed out, or a robots.txt that could not be read: nothing counts against the board, and the lane waits (after a timeout only when the visit before in the lane timed out too: then 15 minutes). Any other fault of the site (a 500, a host that cannot be reached) is `failed` |
 | `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the host is on the never-read list, the lane was told to wait (`lane_waiting`), the board is the dev test route's (`test_board`), or the settings could not be read on the message's last delivery (`settings_unreadable`) |
 | `closed_out` | An opted-out board's open jobs were closed |

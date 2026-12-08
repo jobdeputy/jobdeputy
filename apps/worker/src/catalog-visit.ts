@@ -155,6 +155,11 @@ class Stop extends Error {
   }
 }
 
+/** A board row its adapter cannot read: failed and logged, never thrown at the queue. */
+class BadRowError extends Error {
+  override name = 'BadRowError';
+}
+
 type Part = { changed?: boolean; open?: number };
 type Pending = VisitEndWrite['pendingClose'];
 
@@ -425,7 +430,7 @@ export async function runVisit(
   });
   /**
    * A page or feed. The robots.txt rule and the wait for the gap come first, outside the
-   * fetcher's own time limit for a page (20 seconds), which a long gap would otherwise use up;
+   * fetcher's own time limit for a page (a minute), which a long gap would otherwise use up;
    * the fetcher then asks both again for every hop and finds nothing to wait for on the first.
    */
   const fetchPage: AdapterFetch = async (url, options) => {
@@ -475,6 +480,12 @@ export async function runVisit(
 
   /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
   const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
+    // A row that names one platform's adapter and another's board: the adapter would throw,
+    // the message would come back, and its lane would wait each time. A fault of the row.
+    const platform = (board.ref as { ats?: unknown }).ats;
+    if (platform !== adapter.id) {
+      throw new BadRowError(`${adapter.id} cannot read a ${String(platform)} board`);
+    }
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {
       boardKey,
@@ -537,7 +548,9 @@ export async function runVisit(
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
       // ever.
-      if (!page.complete && !diff.seen.some((id) => !named.has(id))) {
+      // (A page of nothing but unreadable listings names none either: those are counted
+      // above, and are not a feed that stands still.)
+      if (!page.complete && page.skipped === 0 && !diff.seen.some((id) => !named.has(id))) {
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of diff.seen) named.add(id);
@@ -653,10 +666,17 @@ export async function runVisit(
       });
       return { kind: 'failed', code: 'invalid_url' };
     }
+    if (error instanceof BadRowError) {
+      deps.log('error', 'A catalog board’s row does not fit its adapter', {
+        boardKey,
+        detail: error.message,
+      });
+      return { kind: 'failed', code: 'invalid_board' };
+    }
     if (error instanceof FetchError) {
       const http = error.http;
-      // Any answer of the lane's host, a refusal too, says it is there.
-      if (http?.host === host) await hostAnswered();
+      // Any answer of the lane's host, a refusal or a body we cannot use too, says it is there.
+      if ((http?.host ?? error.answeredBy) === host) await hostAnswered();
       // A challenge page refuses us, whatever status it comes with.
       if (http?.challenge) return { kind: 'blocked', code: 'blocked' };
       if (http?.status === 429 || http?.status === 503) {

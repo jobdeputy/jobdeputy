@@ -25,7 +25,7 @@ vi.mock('@jobdeputy/catalog', async (original) => {
     boardKey: () => 'greenhouse:acme',
     host: () => 'boards.example.test',
     listJobs: async (
-      ref: { url?: string },
+      ref: { ats?: string; url?: string },
       from: { cursor?: string; validator?: string },
       ctx: { fetch: (url: string) => Promise<{ text: string }> },
     ) => {
@@ -100,7 +100,7 @@ function world(given: World = {}) {
   const board = {
     boardKey: BOARD,
     adapter: 'greenhouse',
-    ref: {},
+    ref: { ats: 'greenhouse' },
     lane: HOST,
     name: 'Acme',
     status: 'ok',
@@ -877,12 +877,17 @@ describe('a site that takes too long (#372)', () => {
     // Not two in a row: the host answered in between. The mark is the new timeout's.
     expect(w.calls.backOff).toEqual([]);
     expect(w.calls.timeouts).toEqual(['cleared', iso(NOW + 1_000)]);
-    // A refusal is an answer too.
-    const refused = world({ answers: { [LIST]: httpError('http_error', 404) } });
-    refused.cache.set(HOST, '');
-    refused.lane({ timedOutAt: iso(NOW - 25_000) });
-    await refused.run();
-    expect(refused.calls.timeouts).toEqual(['cleared']);
+    // A refusal is an answer too, and so is a body we cannot use.
+    for (const answer of [
+      httpError('http_error', 404),
+      Object.assign(new FetchError('too_large', false), { answeredBy: HOST }),
+    ]) {
+      const refused = world({ answers: { [LIST]: answer } });
+      refused.cache.set(HOST, '');
+      refused.lane({ timedOutAt: iso(NOW - 25_000) });
+      await refused.run();
+      expect(refused.calls.timeouts).toEqual(['cleared']);
+    }
   });
 
   it('never makes the lane wait for a timeout at a host a redirect led to', async () => {
@@ -1000,7 +1005,9 @@ describe('a site that refuses or fails (#372)', () => {
   });
 
   it('fails a row that points its adapter at another host, without a request', async () => {
-    const w = world({ board: { ref: { url: 'https://elsewhere.example.test/list' } } });
+    const w = world({
+      board: { ref: { ats: 'greenhouse', url: 'https://elsewhere.example.test/list' } },
+    });
     await expect(w.run()).resolves.toMatchObject({
       outcome: 'failed',
       why: 'invalid_url',
@@ -1080,6 +1087,28 @@ describe('a site that refuses or fails (#372)', () => {
       outcome: 'failed',
       why: 'unreadable_feed',
     });
+  });
+
+  it('fails a row whose board is another platform’s than its adapter, and throws nothing', async () => {
+    const w = world({ board: { ref: { ats: 'lever' } }, answers: { [LIST]: page(['1']) } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'invalid_board',
+      requests: 0,
+    });
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+  });
+
+  it('reads on past a page of nothing but unreadable listings', async () => {
+    const w = world({
+      answers: {
+        [LIST]: page(['1', '2', '3', '4'], { complete: false, next: '2' }),
+        // Not "a list that does not move on", and too few to be a changed format.
+        [`https://${HOST}/list?page=2`]: page([], { skipped: 3, complete: false, next: '3' }),
+        [`https://${HOST}/list?page=3`]: page(['5']),
+      },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 5 });
   });
 
   it('counts the visit and ends it though its files could not be removed', async () => {

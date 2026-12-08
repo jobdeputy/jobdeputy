@@ -643,6 +643,12 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       status: 503,
       challenge: true,
     });
+    // An answer we cannot use names the host that sent it, without a status to tell apart.
+    site.intercept({ path: '/d' }).reply(200, 'x', { headers: { 'content-type': 'image/png' } });
+    expect(await failureOf(fetcher.fetch(`${SITE}/d`))).toMatchObject({
+      code: 'unsupported_content',
+      answeredBy: new URL(SITE).hostname,
+    });
     // A failure that is not the site's answer has none.
     const { fetcher: none } = visit({
       allows: async () => {},
