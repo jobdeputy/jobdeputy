@@ -2,6 +2,7 @@ import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
 import { useQueryClient } from '@tanstack/react-query';
+import { ReportProblem } from '@/components/report-problem.tsx';
 import { HELP_PATH } from '@/components/public/public-paths.ts';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
@@ -1311,6 +1312,8 @@ function SaveFailed({ shown, onRetry }: { shown: boolean; onRetry: () => void })
           >
             {copy.getStarted.tryAgain}
           </button>
+          {' · '}
+          <ReportProblem asLink />
         </>
       )}
     </p>

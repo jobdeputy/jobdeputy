@@ -110,7 +110,7 @@ function SlimFooter() {
         </button>
         <span aria-hidden="true">·</span>
         <a href={`mailto:${copy.support.email}`} className={link}>
-          {copy.support.email}
+          {copy.support.contact}
         </a>
       </nav>
     </footer>

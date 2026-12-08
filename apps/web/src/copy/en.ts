@@ -2576,6 +2576,8 @@ export const en = {
    */
   support: {
     email: 'support@jobdeputy.com',
+    /** Trial: the set-up footer's link to the support address. */
+    contact: 'Contact support',
   },
   /** #304: the footer under every page (the round 7 prototype's `.site-footer`). */
   footer: {
