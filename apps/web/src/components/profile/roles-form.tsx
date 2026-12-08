@@ -431,7 +431,7 @@ export function RolesForm({
       aria-describedby={refusal ? refusalId : undefined}
       className={place.flow ? 'grid gap-3 sm:gap-4' : 'grid gap-5'}
     >
-      <div className="relative">
+      <div className="relative z-30">
       <Field
         name="title"
         label={text.jobTitle}
@@ -502,9 +502,10 @@ export function RolesForm({
               id={`${listId}-${index}`}
               role="option"
               aria-selected={index === active}
-              // Before the input's blur closes the list.
-              onMouseDown={(event) => {
-                event.preventDefault();
+              // Keeps focus in the field (so its blur doesn't close the list first); the click picks.
+              onPointerDown={(event) => event.preventDefault()}
+              onMouseDown={(event) => event.preventDefault()}
+              onClick={() => {
                 if (!pending) pickSuggestion(title);
               }}
               onMouseEnter={() => setActive(index)}
