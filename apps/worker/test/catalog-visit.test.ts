@@ -861,6 +861,30 @@ describe('a site that takes too long (#372)', () => {
     expect(plain.calls.timeouts).toEqual([]);
   });
 
+  it('takes any answer of the host as the end of its timeout, a long board’s first page too', async () => {
+    // The visit before timed out. This one's first page answers; its second times out.
+    const w = world({
+      answers: {
+        [LIST]: page(['1'], { complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: Object.assign(new FetchError('timeout', true), {
+          host: HOST,
+        }),
+      },
+    });
+    w.cache.set(HOST, '');
+    w.lane({ timedOutAt: iso(NOW - 25_000) });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now', written: 1 });
+    // Not two in a row: the host answered in between. The mark is the new timeout's.
+    expect(w.calls.backOff).toEqual([]);
+    expect(w.calls.timeouts).toEqual(['cleared', iso(NOW + 1_000)]);
+    // A refusal is an answer too.
+    const refused = world({ answers: { [LIST]: httpError('http_error', 404) } });
+    refused.cache.set(HOST, '');
+    refused.lane({ timedOutAt: iso(NOW - 25_000) });
+    await refused.run();
+    expect(refused.calls.timeouts).toEqual(['cleared']);
+  });
+
   it('never makes the lane wait for a timeout at a host a redirect led to', async () => {
     const other = world({
       answers: {
@@ -1030,6 +1054,41 @@ describe('a site that refuses or fails (#372)', () => {
       answers: { [LIST]: page(['1', '2', '3']) },
     });
     await expect(sure.run()).resolves.toMatchObject({ outcome: 'read', closed: 1, held: 0 });
+  });
+
+  it('does not fail a board for one odd posting alone on a later page', async () => {
+    const jobs = await visitedOnce(['1', '2', '3']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        // The only listing of the last page has no title.
+        [`https://${HOST}/list?page=2`]: page([], { skipped: 1 }),
+      },
+    });
+    // Read; the job the odd listing may be is held back, not closed.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', closed: 0, held: 1 });
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
+    // Five of a run's listings unreadable, and more than were read: the format changed.
+    const changed = world({
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: page(['3'], { skipped: 5 }),
+      },
+    });
+    await expect(changed.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'unreadable_feed',
+    });
+  });
+
+  it('counts the visit and ends it though its files could not be removed', async () => {
+    const w = world({ answers: { [LIST]: { broken: true } } });
+    w.deps.files.deletePlace = async () => {
+      throw new Error('S3 is not answering');
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreadable_feed' });
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
   });
 
   it('comes back when a setting could not be read, and ends for the next wave on its last delivery', async () => {

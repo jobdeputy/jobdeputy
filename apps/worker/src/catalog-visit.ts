@@ -163,12 +163,18 @@ export class SettingsUnreadableError extends Error {
   override name = 'SettingsUnreadableError';
 }
 
+/** Fewer unreadable listings than this are the board's own odd postings, not the feed's format. */
+export const UNREADABLE_AT_LEAST = 5;
+
 /**
- * A page of a list where more listings could not be read than could: the feed's fields
- * changed under the adapter. Such a page is a changed format, never "these jobs are gone".
+ * More of a run's listings could not be read than could: the feed's fields changed under the
+ * adapter. That is a changed format, never "these jobs are gone". Counted over the run so far,
+ * so one odd posting alone on a later page does not fail its board; a handful (fewer than
+ * `UNREADABLE_AT_LEAST`) only make the read unsure. `whole`: the count starts at the list's
+ * first page, where nothing readable at all is a changed format whatever the number.
  */
-export function mostlyUnreadable(read: number, skipped: number): boolean {
-  return skipped > read;
+export function mostlyUnreadable(read: number, skipped: number, whole: boolean): boolean {
+  return skipped > read && (skipped >= UNREADABLE_AT_LEAST || (whole && read === 0));
 }
 
 /**
@@ -284,9 +290,6 @@ export async function runVisit(
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
     });
-    // After the board's write, so a failure here leaves a file too many, never one too few.
-    await deps.files.deletePlace(boardKey, own.visitId);
-    if (ended !== 'lost' && pending === null) await deps.files.deletePending(boardKey);
     if (ended !== 'lost' && options.count) {
       const { adapter, failed } = options.count;
       const hour = await deps.visits.countVisit(
@@ -296,6 +299,20 @@ export async function runVisit(
       );
       if (!hour.tripped && adapterTrips(hour) && (await deps.visits.tripAdapter(adapter))) {
         deps.log('error', ADAPTER_TRIPPED, { adapter, ...hour });
+      }
+    }
+    // The files last, after the board's write and the count: a failure here leaves a file too
+    // many, never one too few, and is no reason to make the visit again. A file left behind
+    // is not read: a place is its own visit's, and a pending close's must name the visit the
+    // board names.
+    const tidy = [deps.files.deletePlace(boardKey, own.visitId)];
+    if (ended !== 'lost' && pending === null) tidy.push(deps.files.deletePending(boardKey));
+    for (const outcome of await Promise.allSettled(tidy)) {
+      if (outcome.status === 'rejected') {
+        deps.log('warn', 'Could not remove a catalog visit’s file', {
+          boardKey,
+          error: outcome.reason as Error,
+        });
       }
     }
     const why = options.why ?? ('code' in end ? end.code : undefined);
@@ -366,6 +383,16 @@ export async function runVisit(
   if (Date.parse(lane?.waitUntil ?? '') > laneNow.getTime()) return skip('lane_waiting');
   let freeAt = laneNow.getTime() + laneWaitMs(lane, gapMs, laneNow);
 
+  // A timeout marked on the lane, with no answer from the host since. The first answer of
+  // this visit removes the mark: the timeout was one board's.
+  let timedOut = hostTimedOut(lane, laneNow);
+  let marked = lane?.timedOutAt !== undefined;
+  const hostAnswered = async () => {
+    timedOut = false;
+    if (!marked) return;
+    marked = false;
+    await deps.visits.clearTimeout(host);
+  };
   let robotsRetryAfter: string | null = null;
   const backOff = (retryAfter: string | null) =>
     deps.visits.backOff(host, backoffUntil(deps.now(), retryAfter));
@@ -404,7 +431,9 @@ export async function runVisit(
   const fetchPage: AdapterFetch = async (url, options) => {
     await allows(new URL(url));
     await waitForGap();
-    return fetcher.fetch(url, options);
+    const page = await fetcher.fetch(url, options);
+    if (new URL(page.url).hostname === host) await hostAnswered();
+    return page;
   };
   // The cached rules, read once a visit: every page of a long list asks.
   const read = new Map<string, string>();
@@ -466,6 +495,10 @@ export async function runVisit(
     // What this run's own pages named. Not `seen`: a run that failed after saving its place
     // comes back to a page whose jobs the place already holds.
     const named = new Set<string>();
+    // This run's listings so far: read, and not readable.
+    const whole = cursor === undefined;
+    let listings = 0;
+    let unreadable = 0;
     for (;;) {
       const page = await adapter.listJobs(
         board.ref as unknown as BoardRef,
@@ -492,9 +525,11 @@ export async function runVisit(
         };
       }
       // Before anything of the page is written, and so that its missing jobs never close.
-      if (mostlyUnreadable(page.jobs.length, page.skipped)) {
+      listings += page.jobs.length;
+      unreadable += page.skipped;
+      if (mostlyUnreadable(listings, unreadable, whole)) {
         throw new FeedFormatError(
-          `${page.skipped} of ${page.jobs.length + page.skipped} listings could not be read`,
+          `${unreadable} of ${listings + unreadable} listings could not be read`,
         );
       }
       if (page.skipped > 0) unsure = true;
@@ -586,8 +621,6 @@ export async function runVisit(
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }
-  // The host answered: a timeout marked on its lane was one board's.
-  if (lane?.timedOutAt !== undefined) await deps.visits.clearTimeout(host);
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },
@@ -622,6 +655,8 @@ export async function runVisit(
     }
     if (error instanceof FetchError) {
       const http = error.http;
+      // Any answer of the lane's host, a refusal too, says it is there.
+      if (http?.host === host) await hostAnswered();
       // A challenge page refuses us, whatever status it comes with.
       if (http?.challenge) return { kind: 'blocked', code: 'blocked' };
       if (http?.status === 429 || http?.status === 503) {
@@ -636,9 +671,8 @@ export async function runVisit(
       // otherwise run into the same timeout in its turn.
       if (error.code === 'timeout') {
         if (error.host === host) {
-          const now = deps.now();
-          if (hostTimedOut(lane, now)) await backOff(null);
-          await deps.visits.noteTimeout(host, now);
+          if (timedOut) await backOff(null);
+          await deps.visits.noteTimeout(host, deps.now());
         }
         return { kind: 'not_now' };
       }
