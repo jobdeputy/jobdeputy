@@ -4,6 +4,7 @@ import {
   adapterById,
   adapterGapMs,
   adapterTrips,
+  BACKOFF,
   type BoardRef,
   backoffUntil,
   boardResult,
@@ -378,6 +379,15 @@ export async function runVisit(
   }
   const [switches, costMode, tripped] = settings;
   const block = visitBlockedBy(switches, costMode, adapter, host, tripped);
+  // The board's own host is one we never read (it was put on the list after the board was
+  // added). No switch will change that, so the board is not skipped until the next wave for
+  // ever with its jobs open: it is blocked, as one that now redirects to such a host.
+  if (block === 'never_read') {
+    return finish(
+      { kind: 'blocked', code: 'never_read', ...(await part()) },
+      { count: { adapter: adapter.id, failed: false } },
+    );
+  }
   if (block !== undefined) return skip(block);
 
   // The lane: a host that asked us to wait is not asked again by the visits already queued.
@@ -385,8 +395,18 @@ export async function runVisit(
   const gapMs = adapterGapMs(switches, adapter);
   const lane = await deps.visits.lane(host);
   const laneNow = deps.now();
-  if (Date.parse(lane?.waitUntil ?? '') > laneNow.getTime()) return skip('lane_waiting');
-  let freeAt = laneNow.getTime() + laneWaitMs(lane, gapMs, laneNow);
+  const until = Date.parse(lane?.waitUntil ?? '');
+  // A wait longer than any we write (a day) is a bad write, and is not obeyed at all: obeyed,
+  // it would stop the lane until the item is gone.
+  const ours = until <= laneNow.getTime() + BACKOFF.maxMs;
+  if (ours && until > laneNow.getTime()) return skip('lane_waiting');
+  let freeAt =
+    laneNow.getTime() +
+    laneWaitMs(
+      lane?.lastRequestAt !== undefined ? { lastRequestAt: lane.lastRequestAt } : undefined,
+      gapMs,
+      laneNow,
+    );
 
   // A timeout marked on the lane, with no answer from the host since. The first answer of
   // this visit removes the mark: the timeout was one board's.
@@ -482,9 +502,20 @@ export async function runVisit(
   const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
     // A row that names one platform's adapter and another's board: the adapter would throw,
     // the message would come back, and its lane would wait each time. A fault of the row.
-    const platform = (board.ref as { ats?: unknown }).ats;
+    const platform = (board.ref as { ats?: unknown } | null | undefined)?.ats;
     if (platform !== adapter.id) {
       throw new BadRowError(`${adapter.id} cannot read a ${String(platform)} board`);
+    }
+    // And one whose lane is not the host its requests go to: the gap and the back-off of the
+    // real host would not hold for it.
+    let calls: string | undefined;
+    try {
+      calls = adapter.host(board.ref as unknown as BoardRef);
+    } catch {
+      // Not a board this adapter can place: below.
+    }
+    if (calls !== host) {
+      throw new BadRowError(`The lane ${host} is not the host of the board (${String(calls)})`);
     }
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {

@@ -204,10 +204,15 @@ export async function visitRecord(
     logger.info('Catalog visit', { ...report });
     return report;
   } catch (error) {
-    logger.error('A catalog visit failed and will be delivered again', {
-      messageId: record.messageId,
-      error: error as Error,
-    });
+    // On its last delivery the queue moves the message to its dead-letter queue, and the
+    // board stays as it is until the planner takes the visit back.
+    const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
+    logger.error(
+      last
+        ? 'A catalog visit failed on its last delivery'
+        : 'A catalog visit failed and will be delivered again',
+      { messageId: record.messageId, error: error as Error },
+    );
     // This run is over, so the message may come back soon: it finds its own visit `running`
     // and goes on.
     await retry().catch((failure: unknown) => {

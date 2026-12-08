@@ -1099,6 +1099,44 @@ describe('a site that refuses or fails (#372)', () => {
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
   });
 
+  it('fails a row without a board, or whose lane is not its board’s host', async () => {
+    for (const board of [{ ref: null as never }, { lane: 'other.example.test' }]) {
+      const w = world({ board, answers: { [LIST]: page(['1']) } });
+      await expect(w.run()).resolves.toMatchObject({
+        outcome: 'failed',
+        why: 'invalid_board',
+        requests: 0,
+      });
+    }
+  });
+
+  it('blocks a board whose own host is now one we never read, without a request', async () => {
+    const w = world({ board: { lane: 'www.linkedin.com' }, answers: { [LIST]: page(['1']) } });
+    // Skipped, it would be queued again at every wave with its jobs open for ever.
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'blocked',
+      why: 'never_read',
+      requests: 0,
+    });
+    expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'never_read' });
+  });
+
+  it('does not obey a wait longer than any it writes', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    // A bad write: obeyed, it would stop the lane until the item is gone.
+    w.lane({ waitUntil: '2099-01-01T00:00:00.000Z' });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 1 });
+    expect(Math.max(0, ...w.calls.sleeps)).toBeLessThanOrEqual(1_000);
+    // A day at most is ours, and is obeyed.
+    const waiting = world({ answers: { [LIST]: page(['1']) } });
+    waiting.lane({ waitUntil: iso(NOW + DAY) });
+    await expect(waiting.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'lane_waiting',
+    });
+  });
+
   it('reads on past a page of nothing but unreadable listings', async () => {
     const w = world({
       answers: {
