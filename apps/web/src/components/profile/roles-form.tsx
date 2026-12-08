@@ -78,7 +78,7 @@ export function RolesForm({
             .some((word) => word.startsWith(query)) || title.toLowerCase().startsWith(query),
         )
         .filter((title) => !same(title, query))
-        .slice(0, 6)
+        .slice(0, 3)
     : [];
   const listShown = Boolean(place.flow) && suggesting && matches.length > 0;
   function pickSuggestion(title: string) {
