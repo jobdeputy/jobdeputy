@@ -909,6 +909,8 @@ export class CellStack extends Stack {
     const catalogVisits = new CatalogVisits(this, 'CatalogVisits', {
       namePrefix: id,
       boards: catalogBoardsTable,
+      jobs: catalogJobsTable,
+      bucket: documents.bucket,
       health: queueHealth,
       switches: catalogSwitches,
       crawlLimits,

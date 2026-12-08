@@ -196,6 +196,11 @@ export const TEST_CATALOG_PLAN_PATH = '/test/catalog-plan';
  * are `discoveredBy: test`, which the visit Pipe never passes, and the planner skips them.
  */
 export const TEST_BOARD_PREFIX = 'greenhouse:jd-test-';
+/**
+ * #372: what that route's own lane (`LANE#jd-test-….example.test`) and adapter item
+ * (`ADAPTER#jd-test-…`) start with: the only ones it may write, by IAM too.
+ */
+export const TEST_LANE_PREFIX = 'jd-test-';
 
 /**
  * #111 (decision 0021): the web app signs in through managed login (code + PKCE) and comes back

@@ -3,6 +3,7 @@ import {
   CRAWL_PAGE_RETENTION_TAG,
   DERIVED_PREFIX,
   SCANNED_PREFIX,
+  TEST_BOARD_PREFIX,
 } from '@jobdeputy/shared';
 import { Duration, RemovalPolicy, Stack } from 'aws-cdk-lib';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
@@ -73,6 +74,17 @@ export class Documents extends Construct {
         // #369 (0034): a long catalog visit's place is a working copy, gone after 2 days. The
         // rest of `catalog/` (descriptions, snapshots, archive, pending closes) has no expiry.
         { id: 'ExpireCatalogVisits', prefix: 'catalog/visits/', expiration: Duration.days(2) },
+        // #372, never prod: a pending-close file the dev test route left behind (it removes its
+        // own; this is for a run that died first). Real ones stay until their close is settled.
+        ...(isProd
+          ? []
+          : [
+              {
+                id: 'ExpireCatalogTestPending',
+                prefix: `catalog/pending/${TEST_BOARD_PREFIX}`,
+                expiration: Duration.days(1),
+              },
+            ]),
       ],
       // Résumé uploads come straight from the browser (a presigned POST), from the site only.
       ...(props.siteOrigin

@@ -15,6 +15,8 @@ export * from './catalog-board-repository.js';
 export * from './catalog-job-repository.js';
 export * from './catalog-robots-cache.js';
 export * from './catalog-switches.js';
+export * from './catalog-visit-files.js';
+export * from './catalog-visit-store.js';
 export * from './client.js';
 export * from './company-applications-repository.js';
 export * from './company-limit-repository.js';

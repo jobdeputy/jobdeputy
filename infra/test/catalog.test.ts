@@ -139,12 +139,48 @@ describe('the catalog tables (#369)', () => {
       'dynamodb:DeleteItem',
       'dynamodb:GetItem',
       'dynamodb:PutItem',
+      'dynamodb:Query',
       'dynamodb:UpdateItem',
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
     ]);
-    // Only its own boards, by IAM too.
-    expect(JSON.stringify(statementsOf('CatalogVisitsTestPlanApiFn'))).toContain(
-      '"dynamodb:LeadingKeys":["greenhouse:jd-test-*"]',
-    );
+    // Only its own boards, lane and adapter, and its boards' jobs and files, by IAM too (#372:
+    // the `storage` case). Every statement is narrowed: none reaches a real board's data.
+    const routeStatements = statementsOf('CatalogVisitsTestPlanApiFn') as {
+      Action: string | string[];
+      Resource: unknown;
+      Condition?: unknown;
+    }[];
+    const narrowed = routeStatements.map((st) => ({
+      actions: [st.Action].flat().sort().join(','),
+      // The operator and key that narrow it, and their patterns; for objects, the key's path.
+      by: st.Condition
+        ? Object.entries(st.Condition as Record<string, Record<string, string[]>>).flatMap(
+            ([operator, keys]) =>
+              Object.entries(keys).map(([key, values]) => `${operator} ${key} ${values.join(' ')}`),
+          )
+        : JSON.stringify(st.Resource).match(/\/catalog\/[a-z]+\/[a-z:-]+\*/g),
+    }));
+    const boards = 'ForAllValues:StringLike dynamodb:LeadingKeys';
+    expect(narrowed).toEqual([
+      {
+        actions: 'dynamodb:DeleteItem,dynamodb:GetItem,dynamodb:PutItem,dynamodb:UpdateItem',
+        by: [`${boards} greenhouse:jd-test-* LANE#jd-test-* ADAPTER#jd-test-*`],
+      },
+      { actions: 'dynamodb:PutItem,dynamodb:Query', by: [`${boards} greenhouse:jd-test-*`] },
+      {
+        actions: 's3:DeleteObject,s3:GetObject,s3:PutObject',
+        by: ['/catalog/visits/greenhouse:jd-test-*', '/catalog/pending/greenhouse:jd-test-*'],
+      },
+      {
+        actions: 's3:ListBucket',
+        by: [
+          'StringLike s3:prefix catalog/visits/greenhouse:jd-test-* catalog/pending/greenhouse:jd-test-*',
+        ],
+      },
+    ]);
     // Twice an hour (:05, :35) on the shared stacks, no retry; none on personal or PR stacks.
     t.hasResourceProperties('AWS::Events::Rule', {
       ScheduleExpression: 'cron(5,35 * * * ? *)',

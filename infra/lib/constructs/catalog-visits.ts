@@ -1,4 +1,8 @@
-import { CATALOG_PIPED_DISCOVERED_BY, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import {
+  CATALOG_PIPED_DISCOVERED_BY,
+  TEST_BOARD_PREFIX,
+  TEST_LANE_PREFIX,
+} from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
@@ -7,6 +11,7 @@ import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
 import { LambdaFunction } from 'aws-cdk-lib/aws-events-targets';
 import { PolicyDocument, PolicyStatement, Role, ServicePrincipal } from 'aws-cdk-lib/aws-iam';
 import { CfnPipe } from 'aws-cdk-lib/aws-pipes';
+import type { Bucket } from 'aws-cdk-lib/aws-s3';
 import type { ITopic } from 'aws-cdk-lib/aws-sns';
 import { Queue, QueueEncryption } from 'aws-cdk-lib/aws-sqs';
 import type { StringParameter } from 'aws-cdk-lib/aws-ssm';
@@ -19,6 +24,9 @@ export interface CatalogVisitsProps {
   readonly namePrefix: string;
   /** `catalog-boards`, with its NEW_IMAGE stream. */
   readonly boards: Table;
+  /** `catalog-jobs`, and the bucket whose `catalog/` prefix holds a visit's files (#372). */
+  readonly jobs: Table;
+  readonly bucket: Bucket;
   readonly health?: QueueHealth | undefined;
   /** #370's switches and the crawl limits (the cost mode): the planner reads both. */
   readonly switches: StringParameter;
@@ -209,11 +217,17 @@ export class CatalogVisits extends Construct {
             entry: 'apps/api/src/test-catalog-plan.ts',
             timeout: Duration.seconds(30),
             removalPolicy: props.removalPolicy,
-            environment: { STAGE: props.stage, CATALOG_BOARDS_TABLE_NAME: props.boards.tableName },
+            environment: {
+              STAGE: props.stage,
+              CATALOG_BOARDS_TABLE_NAME: props.boards.tableName,
+              CATALOG_JOBS_TABLE_NAME: props.jobs.tableName,
+              DOCUMENTS_BUCKET_NAME: props.bucket.bucketName,
+            },
           })
         : undefined;
     if (this.testRoute) {
-      // Its own boards only, enforced by IAM as well as by the code.
+      // Its own boards only, enforced by IAM as well as by the code; and, for the `storage`
+      // case (#372), a lane and an adapter item of its own.
       this.testRoute.fn.addToRolePolicy(
         new PolicyStatement({
           actions: [
@@ -224,8 +238,42 @@ export class CatalogVisits extends Construct {
           ],
           resources: [props.boards.tableArn],
           conditions: {
+            'ForAllValues:StringLike': {
+              'dynamodb:LeadingKeys': [
+                `${TEST_BOARD_PREFIX}*`,
+                `LANE#${TEST_LANE_PREFIX}*`,
+                `ADAPTER#${TEST_LANE_PREFIX}*`,
+              ],
+            },
+          },
+        }),
+      );
+      // #372, the `storage` case: the visit worker's writes, proved on the real tables and
+      // bucket. Its own boards' jobs and files only.
+      this.testRoute.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['dynamodb:PutItem', 'dynamodb:Query'],
+          resources: [props.jobs.tableArn],
+          conditions: {
             'ForAllValues:StringLike': { 'dynamodb:LeadingKeys': [`${TEST_BOARD_PREFIX}*`] },
           },
+        }),
+      );
+      const testFiles = ['catalog/visits/', 'catalog/pending/'].map(
+        (prefix) => `${prefix}${TEST_BOARD_PREFIX}*`,
+      );
+      this.testRoute.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:GetObject', 's3:PutObject', 's3:DeleteObject'],
+          resources: testFiles.map((key) => props.bucket.arnForObjects(key)),
+        }),
+      );
+      // To list, so that a file that is gone reads as "no such key", not "access denied".
+      this.testRoute.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:ListBucket'],
+          resources: [props.bucket.bucketArn],
+          conditions: { StringLike: { 's3:prefix': testFiles } },
         }),
       );
       // Personal and PR stacks only (no schedule, no real boards): the route's `pipe` case takes

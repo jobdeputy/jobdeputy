@@ -313,7 +313,7 @@ describe('the dev test route’s boards (#371 review)', () => {
     expect(send.mock.calls[0]?.[0].input.Item).toMatchObject({
       boardKey: 'greenhouse:jd-test-abc',
       discoveredBy: 'test',
-      lane: 'abc.example.test',
+      lane: 'jd-test-abc.example.test',
       visit: { state: 'idle', seq: 0 },
       ttl: expect.any(Number),
     });

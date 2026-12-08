@@ -12,6 +12,7 @@ import {
   CATALOG_PIPED_DISCOVERED_BY,
   isCatalogLane,
   TEST_BOARD_PREFIX,
+  TEST_LANE_PREFIX,
 } from '@jobdeputy/shared';
 import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
@@ -19,8 +20,8 @@ import { transactWrite } from './transact.js';
 /**
  * #369 (0034, data-model section 19): the boards the shared catalog visits, in `catalog-boards`
  * (key `boardKey`). Public data only: no user ID, and who brought a board is never stored. The
- * visit-state writes (queue, take, continue, finish) come with the planner and the visit worker
- * (#371, #372).
+ * planner's visit writes (queue, take back) are here (#371); the visit worker's (take, continue,
+ * end) are in `catalog-visit-store.ts` (#372).
  */
 
 export type BoardStatus = (typeof CATALOG_BOARD_STATUSES)[number];
@@ -39,6 +40,11 @@ export interface BoardVisit {
   startedAt?: string;
   /** Where a long visit continues. */
   cursor?: string;
+  /** #372: on an `idle` visit, when the worker ended it. */
+  endedAt?: string;
+  /** #372: the IDs of the worker's take and continue writes, to know one the SDK sent twice. */
+  takeId?: string;
+  continueId?: string;
 }
 
 export interface CatalogBoard {
@@ -61,10 +67,17 @@ export interface CatalogBoard {
   lastChangeAt?: string;
   failures: number;
   lastError?: string;
+  /** #372: when it became `failing` or `blocked`, and its `failures` then. */
+  failingSince?: string;
+  failingFrom?: number;
+  /** #372: visits in a row that ended "not now" (429, 503, robots.txt not reachable). */
+  notNows?: number;
   counts: { open: number; detailsWanted: number; byField?: Record<string, number> };
   /** The validator from the last complete read (one of the two). */
   etag?: string;
   listHash?: string;
+  /** #372: the ID of the write that last ended a visit, to know one the SDK sent twice. */
+  endId?: string;
   /** The mass-close guard held a close back; its job IDs are in `catalog/pending/`. */
   pendingClose?: { visitId: string; at: string; count: number };
   /** Job IDs whose description a person's search needs (a string set; read as sorted). */
@@ -142,6 +155,10 @@ export type NewBoard = Pick<
 /** #371: the dev test route's boards (`@jobdeputy/shared`), re-exported for its callers. */
 export { TEST_BOARD_PREFIX };
 
+/** #372: a visit's ID as `requestVisit` makes it (a lowercase UUID); part of its file's key. */
+const VISIT_ID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
+export const isVisitId = (id: unknown): id is string => typeof id === 'string' && VISIT_ID.test(id);
+
 /** The item that counts the boards, so the catalog never passes its largest number. */
 export const BOARD_COUNT_KEY = 'META#boards';
 
@@ -150,8 +167,16 @@ export const BOARD_COUNT_KEY = 'META#boards';
  * never gets two boards, and never with `#`, which marks the table's other item kinds.
  */
 // #371: never `"` or `\`, which the Pipe would copy unescaped into the visit message's JSON.
-const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]{1,500}$/u;
-const isBoardKey = (key: string) => BOARD_KEY.test(key) && key === key.toLowerCase();
+const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]+$/u;
+/**
+ * #372: the whole key is at most this many bytes (it was 500 characters after the prefix; no
+ * board had been added yet), so a board's files always fit S3's 1,024-byte key
+ * (`catalog/visits/<boardKey>/<visitId>.json`, `catalog/descriptions/<boardKey>/<jobId>.txt.gz`;
+ * a job ID is 32 hex digits, a hash, never the board key again).
+ */
+export const MAX_BOARD_KEY_BYTES = 500;
+export const isBoardKey = (key: string) =>
+  BOARD_KEY.test(key) && key === key.toLowerCase() && Buffer.byteLength(key) <= MAX_BOARD_KEY_BYTES;
 
 /**
  * The visit is still the one the planner saw: the same `seq` and state and, for a waiting one,
@@ -445,8 +470,9 @@ export class CatalogBoardRepository {
       boardKey,
       adapter: 'greenhouse',
       ref: { ats: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
-      // A lane of its own, so its visits never wait behind real ones.
-      lane: `${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
+      // A lane of its own, so its visits never wait behind real ones, and one a test's role
+      // may write (`LANE#jd-test-…`, #372).
+      lane: `${TEST_LANE_PREFIX}${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
       status: over.status,
       tier: 'daily',
       visit: { state: 'idle', seq: 0 },
