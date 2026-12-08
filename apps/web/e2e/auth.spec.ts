@@ -300,9 +300,23 @@ test('the set-up’s terms must be agreed to before the app opens (#408)', async
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await clickWayIn(page, 'Get started free');
   await expect(page.getByRole('heading', { level: 1, name: NAME_STEP })).toBeVisible();
-  await page.getByLabel('First name').fill('Alex');
-  await page.getByLabel('Last name').fill('Morgan');
-  await moveTo(page, 'Continue', 'Where are you in your search?');
+  // Right after the sign-in the name step can be drawn again and lose what was typed (CI main
+  // run 47955571723: the first name empty, the last name kept). So the names are typed again
+  // whenever they are gone, before each Continue.
+  const next = page.getByRole('heading', { level: 1, name: 'Where are you in your search?' });
+  await expect(async () => {
+    if (!(await next.isVisible())) {
+      for (const [label, name] of [
+        ['First name', 'Alex'],
+        ['Last name', 'Morgan'],
+      ] as const) {
+        const field = page.getByLabel(label);
+        if ((await field.inputValue()) !== name) await field.fill(name);
+      }
+      await page.getByRole('button', { name: 'Continue', exact: true }).click({ timeout: 2_000 });
+    }
+    await expect(next).toBeFocused({ timeout: 3_000 });
+  }).toPass({ timeout: 20_000 });
   await skipTo(page, 'Which job titles should I look for?');
   await page.getByText('Backend engineer', { exact: true }).click();
   await moveTo(page, 'Continue', 'What level are you aiming for?');
