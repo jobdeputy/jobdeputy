@@ -83,9 +83,10 @@ describe('the catalog planner (deployed, #371)', () => {
         { timeoutMs: PIPE_TIMEOUT_MS, intervalMs: 1_000 },
       );
       // The worker (#372) read the message as the Pipe wrote it (`seq` arrives as a string of
-      // digits), took the visit for that ID and `seq`, and ended it: idle again, the same
-      // `seq`. Whatever the stack's switches say, a test board's visit never changes its
-      // status, and its next visit is planned.
+      // digits), found it in the board's own lane (it refuses any other message group, so a
+      // Pipe that grouped by anything else would never get here), took the visit for that ID
+      // and `seq`, and ended it: idle again, the same `seq`. It makes no request for a test
+      // board, so the status stays and the next visit is planned.
       expect(visited).toMatchObject({ state: 'idle', seq: 1, status: 'ok' });
       expect(Date.parse(visited.endedAt)).toBeGreaterThanOrEqual(before - 60_000);
       expect(Date.parse(visited.nextVisitAt)).toBeGreaterThan(before);

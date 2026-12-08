@@ -228,7 +228,8 @@ export interface FetcherOptions {
   refuseHost?: (host: string) => boolean;
   /**
    * #372: called before every request that goes out: each hop of a redirect, and a robots.txt.
-   * A catalog visit waits out its lane's gap here and records the call.
+   * A catalog visit waits out its lane's gap here and records the call. The time it takes, and
+   * `allows`'s, does not count against the page's time limit.
    */
   beforeRequest?: (url: URL) => Promise<void>;
   /**
@@ -247,6 +248,43 @@ export interface RobotsFetched {
   truncated: boolean;
   /** The `Retry-After` header as sent, with a 429 or a 5xx. */
   retryAfter: string | null;
+}
+
+/**
+ * A page's time limit. What the caller's hooks take does not count (#372): a catalog visit
+ * waits out its lane's gap in them, before a redirect's later hops too, and that wait must not
+ * use up the time the site has to answer.
+ */
+interface Deadline {
+  signal: AbortSignal;
+  /** Runs the caller's own work with the clock stopped. */
+  outside<T>(work: () => Promise<T>): Promise<T>;
+}
+
+function deadlineIn(ms: number): Deadline {
+  const controller = new AbortController();
+  let left = ms;
+  let since = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    since = Date.now();
+    timer = setTimeout(() => controller.abort(), Math.max(0, left));
+    // Never the reason a process stays alive: a page that is done leaves it to run out.
+    timer.unref();
+  };
+  start();
+  return {
+    signal: controller.signal,
+    async outside(work) {
+      clearTimeout(timer);
+      left -= Date.now() - since;
+      try {
+        return await work();
+      } finally {
+        start();
+      }
+    },
+  };
 }
 
 let sharedDispatcher: Dispatcher | undefined;
@@ -269,8 +307,9 @@ export function createFetcher(options: FetcherOptions = {}) {
   const now = options.now ?? Date.now;
   const robotsByOrigin = new Map<string, Promise<string>>();
 
-  async function send(url: URL, init: { method: string; body?: string }, deadline: AbortSignal) {
-    await options.beforeRequest?.(url);
+  async function send(url: URL, init: { method: string; body?: string }, deadline: Deadline) {
+    const { beforeRequest } = options;
+    if (beforeRequest) await deadline.outside(() => beforeRequest(url));
     try {
       return await fetch(url, {
         method: init.method,
@@ -283,10 +322,10 @@ export function createFetcher(options: FetcherOptions = {}) {
         ...(init.body !== undefined ? { body: init.body } : {}),
         redirect: 'manual',
         dispatcher,
-        signal: deadline,
+        signal: deadline.signal,
       });
     } catch (error) {
-      throw classifyNetworkError(error, deadline);
+      throw classifyNetworkError(error, deadline.signal);
     }
   }
 
@@ -294,7 +333,7 @@ export function createFetcher(options: FetcherOptions = {}) {
   async function follow(
     start: URL,
     init: { method: string; body?: string },
-    deadline: AbortSignal,
+    deadline: Deadline,
     beforeEach: (url: URL) => Promise<void>,
   ) {
     let url = start;
@@ -342,7 +381,7 @@ export function createFetcher(options: FetcherOptions = {}) {
    * unreachable site means "not now", which we report as that failure (retriable) rather
    * than as a robots refusal.
    */
-  async function loadRobots(origin: string, deadline: AbortSignal): Promise<string> {
+  async function loadRobots(origin: string, deadline: Deadline): Promise<string> {
     const start = new URL('/robots.txt', origin);
     let response: Response;
     try {
@@ -373,15 +412,16 @@ export function createFetcher(options: FetcherOptions = {}) {
       return '';
     }
     const body = await readBody(response, MAX_ROBOTS_BYTES, true).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline);
+      throw classifyNetworkError(error, deadline.signal);
     });
     // A robots.txt reached through a redirect still governs the site we asked about. The
     // catalog's stricter reading of a file cut at the limit (`robotsWithinLimit`) is its own.
     return new TextDecoder('utf-8').decode(body);
   }
 
-  async function checkRobots(url: URL, deadline: AbortSignal): Promise<void> {
-    if (options.allows) return options.allows(url);
+  async function checkRobots(url: URL, deadline: Deadline): Promise<void> {
+    const { allows } = options;
+    if (allows) return deadline.outside(() => allows(url));
     let robots = robotsByOrigin.get(url.origin);
     if (robots === undefined) {
       robots = loadRobots(url.origin, deadline);
@@ -394,7 +434,7 @@ export function createFetcher(options: FetcherOptions = {}) {
 
   /** Fetches one page or data feed. Throws `FetchError` for every failure. */
   async function fetchPage(rawUrl: string, fetchOptions: FetchOptions = {}): Promise<FetchedPage> {
-    const deadline = AbortSignal.timeout(limits.totalTimeoutMs);
+    const deadline = deadlineIn(limits.totalTimeoutMs);
     const start = checkUrl(rawUrl, false);
 
     let init: { method: string; body?: string } = { method: 'GET' };
@@ -426,7 +466,7 @@ export function createFetcher(options: FetcherOptions = {}) {
       throw new FetchError('unsupported_content', false, type === '' ? 'No content type' : type);
     }
     const body = await readBody(response, limits.maxBytes, false).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline);
+      throw classifyNetworkError(error, deadline.signal);
     });
     const page: FetchedPage = {
       url: url.href,
@@ -452,7 +492,7 @@ export function createFetcher(options: FetcherOptions = {}) {
    * and every network failure are thrown as they are. At most `MAX_ROBOTS_BYTES` are read.
    */
   async function fetchRobots(rawUrl: string): Promise<RobotsFetched> {
-    const deadline = AbortSignal.timeout(limits.totalTimeoutMs);
+    const deadline = deadlineIn(limits.totalTimeoutMs);
     const start = checkUrl(rawUrl, false);
     let response: Response;
     try {
@@ -474,7 +514,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     }
     // One byte past the limit says whether there was more.
     const body = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline);
+      throw classifyNetworkError(error, deadline.signal);
     });
     const truncated = body.byteLength > MAX_ROBOTS_BYTES;
     return {

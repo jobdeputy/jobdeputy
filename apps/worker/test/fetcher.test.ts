@@ -590,6 +590,25 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     await expect(fetcher.fetch(`${SITE}/private`)).rejects.toThrow('The caller refuses /private');
   });
 
+  it('does not count the caller’s waits against the page’s time limit, on any hop', async () => {
+    const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 120));
+    const { fetcher, site } = visit({
+      limits: { ...FETCH_LIMITS, totalTimeoutMs: 100 },
+      // A lane's gap before each request, and a robots.txt rule that takes its time.
+      beforeRequest: wait,
+      allows: wait,
+    });
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+    await expect(fetcher.fetch(`${SITE}/old`)).resolves.toMatchObject({ status: 200 });
+    // The site's own time still counts.
+    site.intercept({ path: '/slow' }).reply(200, PAGE, { headers: HTML }).delay(300);
+    expect(await failureOf(fetcher.fetch(`${SITE}/slow`))).toMatchObject({
+      code: 'timeout',
+      retriable: true,
+    });
+  });
+
   it('says what the site answered: a 429 and a 403 share a code, not a status', async () => {
     const { fetcher, site } = visit({ allows: async () => {} });
     site.intercept({ path: '/a' }).reply(429, '', { headers: { 'retry-after': '3600' } });

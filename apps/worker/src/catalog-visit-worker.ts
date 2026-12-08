@@ -1,4 +1,5 @@
 import { S3Client } from '@aws-sdk/client-s3';
+import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { isNeverRead } from '@jobdeputy/catalog';
 import {
   CatalogBoardRepository,
@@ -11,15 +12,33 @@ import {
   ssmCostMode,
 } from '@jobdeputy/db';
 import { createLogger } from '@jobdeputy/shared';
-import type { Context, SQSEvent } from 'aws-lambda';
+import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import { runVisit, type VisitDeps } from './catalog-visit.js';
 import { createFetcher, decodeBody } from './fetch/fetcher.js';
 
 const logger = createLogger('catalog-visit');
 
+/**
+ * How long a message that failed waits before the queue delivers it again. Without this it
+ * would wait the queue's whole visibility timeout (15 minutes), and its lane with it: the
+ * queue hands out nothing else for that host meanwhile.
+ */
+export const RETRY_AFTER_SECONDS = 60;
+/** The cost mode is read from SSM at most this often: a lane told to wait drains fast. */
+export const COST_MODE_CACHE_MS = 60_000;
+
+/** Keeps an answer for a while. A read that failed closed (`paused`) is kept as long. */
+export function keptFor<T>(read: () => Promise<T>, ms: number, now: () => number = Date.now) {
+  let kept: { value: Promise<T>; at: number } | undefined;
+  return () => {
+    if (kept === undefined || now() - kept.at >= ms) kept = { value: read(), at: now() };
+    return kept.value;
+  };
+}
+
 let cached: VisitDeps | undefined;
 
-/** Built once per container: the switches and the cost mode are cached between visits. */
+/** Built once per container: the switches and the cost mode are kept between visits. */
 function visitDeps(): VisitDeps {
   if (cached) return cached;
   const {
@@ -43,7 +62,7 @@ function visitDeps(): VisitDeps {
     robots: new CatalogRobotsCache(client, boardsTable),
     // Both fail closed: switches that cannot be read are all off, and the cost mode `paused`.
     switches: ssmCatalogSwitches(switches),
-    costMode: ssmCostMode(limits),
+    costMode: keptFor(ssmCostMode(limits), COST_MODE_CACHE_MS),
     fetcher: (hooks) => {
       // One fetcher a visit. It never calls a host on the never-read list, on any hop.
       const fetcher = createFetcher({ refuseHost: isNeverRead, ...hooks });
@@ -62,18 +81,58 @@ function visitDeps(): VisitDeps {
   return cached;
 }
 
+function queueUrlFromArn(arn: string): string {
+  const [, , , region, account, name] = arn.split(':');
+  return `https://sqs.${region}.amazonaws.com/${account}/${name}`;
+}
+
+let sqs: SQSClient | undefined;
+const retrySoon = async (record: SQSRecord) => {
+  sqs ??= new SQSClient({});
+  await sqs.send(
+    new ChangeMessageVisibilityCommand({
+      QueueUrl: queueUrlFromArn(record.eventSourceARN),
+      ReceiptHandle: record.receiptHandle,
+      VisibilityTimeout: RETRY_AFTER_SECONDS,
+    }),
+  );
+};
+
+/** One record. `retry` shortens the failed message's wait; a failure of its own is only logged. */
+export async function visitRecord(
+  record: Pick<SQSRecord, 'body' | 'attributes' | 'messageId'>,
+  deps: VisitDeps,
+  retry: () => Promise<void>,
+) {
+  try {
+    const report = await runVisit(deps, record.body, record.attributes.MessageGroupId);
+    logger.info('Catalog visit', { ...report });
+    return report;
+  } catch (error) {
+    logger.error('A catalog visit failed and will be delivered again', {
+      messageId: record.messageId,
+      error: error as Error,
+    });
+    // This run is over, so the message may come back soon: it finds its own visit `running`
+    // and goes on.
+    await retry().catch((failure: unknown) => {
+      logger.warn('Could not shorten a failed visit message’s wait', { error: failure as Error });
+    });
+    throw error;
+  }
+}
+
 /**
  * #372 (docs/flows/catalog.md, "Visits"): the visit queue's consumer. One message at a time
  * (the queue hands out one per lane; the event source takes one per invocation). An error is
- * thrown, so the queue delivers the message again: it then finds its own visit `running` and
- * goes on from the saved place. After the queue's retries the message goes to the dead-letter
- * queue, which alarms.
+ * thrown, so the queue delivers the message again, a minute later: it then finds its own visit
+ * `running` and goes on from the saved place. After the queue's retries the message goes to
+ * the dead-letter queue, which alarms.
  */
 export async function handler(event: SQSEvent, context: Context) {
   logger.addContext(context);
   const deps = visitDeps();
   for (const record of event.Records) {
-    const report = await runVisit(deps, record.body);
-    logger.info('Catalog visit', { ...report });
+    await visitRecord(record, deps, () => retrySoon(record));
   }
 }

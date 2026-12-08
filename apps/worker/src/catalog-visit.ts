@@ -40,7 +40,12 @@ import {
   isVisitId,
   type VisitEndWrite,
 } from '@jobdeputy/db';
-import { CATALOG_ADAPTER_TRIPPED, type CatalogSwitches, type CostMode } from '@jobdeputy/shared';
+import {
+  CATALOG_ADAPTER_TRIPPED,
+  type CatalogSwitches,
+  type CostMode,
+  TEST_BOARD_PREFIX,
+} from '@jobdeputy/shared';
 import { FetchError, RefusedHostError, type RobotsFetched } from './fetch/fetcher.js';
 
 /**
@@ -147,7 +152,16 @@ class Stop extends Error {
 type Part = { changed?: boolean; open?: number };
 type Pending = VisitEndWrite['pendingClose'];
 
-export async function runVisit(deps: VisitDeps, body: string): Promise<VisitReport> {
+/**
+ * `group` is the message's group, when the caller knows it: the queue hands out one message a
+ * group, so a visit that arrives outside its board's lane was not kept apart from the lane's
+ * other visits. That is a fault of the wiring, and thrown.
+ */
+export async function runVisit(
+  deps: VisitDeps,
+  body: string,
+  group?: string,
+): Promise<VisitReport> {
   const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
   const message = parseVisitMessage(body);
   // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
@@ -172,6 +186,9 @@ export async function runVisit(deps: VisitDeps, body: string): Promise<VisitRepo
   if (decision === 'take') throw new Error(`Could not take the visit of ${boardKey}`);
 
   const host = board.lane;
+  if (group !== undefined && group !== host) {
+    throw new Error(`A visit of ${boardKey} arrived in the lane ${group}, not ${host}`);
+  }
   // The visit's one time: every run of a long visit compares and writes with it, so two jobs
   // first seen in one visit carry one first-seen date. A saved place holds it; before one is
   // saved it is when the visit was taken, which a redelivery reads back.
@@ -189,7 +206,12 @@ export async function runVisit(deps: VisitDeps, body: string): Promise<VisitRepo
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
   const load = async () => {
-    stored ??= new Map((await deps.jobs.boardJobs(boardKey)).map((job) => [job.jobId, job]));
+    if (stored === undefined) {
+      stored = new Map((await deps.jobs.boardJobs(boardKey)).map((job) => [job.jobId, job]));
+      // A job this visit already wrote carries the visit's time: an earlier delivery of this
+      // same message changed the board, though this one may find nothing left to write.
+      if ([...stored.values()].some((job) => job.changedAt === atIso)) changed = true;
+    }
     return stored;
   };
   const openJobs = (jobs: Map<string, CatalogJob>) =>
@@ -260,6 +282,10 @@ export async function runVisit(deps: VisitDeps, body: string): Promise<VisitRepo
   const skip = async (why: VisitBlock | string) =>
     finish({ kind: 'skipped', ...(await part()) }, { why });
 
+  // A message delivered again: what its first delivery wrote is read before anything is
+  // decided, so the board's result carries it however this delivery ends.
+  if (!took) await load();
+
   // Step 1, the status first: an opted-out board's visit makes no request and closes its jobs.
   if (board.status === 'opted_out') {
     await closeAll('board_opted_out');
@@ -275,6 +301,10 @@ export async function runVisit(deps: VisitDeps, body: string): Promise<VisitRepo
     const ended = await deps.visits.endVisit(boardKey, own, {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
   }
+
+  // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request
+  // for one, whatever the stack's switches say.
+  if (boardKey.startsWith(TEST_BOARD_PREFIX)) return skip('test_board');
 
   const adapter = adapterById(board.adapter);
   if (adapter === undefined) {
@@ -438,7 +468,12 @@ export async function runVisit(deps: VisitDeps, body: string): Promise<VisitRepo
     const before = openJobs(all)
       .filter((job) => job.firstSeenAt !== atIso)
       .map((job) => job.jobId);
-    const heldBack = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
+    // The file an earlier visit left, only if it is the one the board names: a later visit
+    // that held back a close of its own writes its file first and the board after, so a file
+    // of another visit (this one's earlier delivery, or one whose end was lost) is not what
+    // the board's pending close means. The guard then starts again from this read.
+    const file = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
+    const heldBack = file?.visitId === board.pendingClose?.visitId ? file : undefined;
     const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined);
     await save(
       plan.close.flatMap((id) => {

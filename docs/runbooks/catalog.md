@@ -70,13 +70,13 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 | `continued` | A long board: the place is saved and the visit queued again |
 | `failed`, `blocked` | The site or its feed failed, or refuses us; `why` is the board's `lastError` |
 | `not_now` | A 429, a 503, or a robots.txt that could not be read: the lane waits, and nothing counts against the board |
-| `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the host is on the never-read list, or the lane was told to wait (`lane_waiting`) |
+| `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the host is on the never-read list, the lane was told to wait (`lane_waiting`), or the board is the dev test route's (`test_board`) |
 | `closed_out` | An opted-out board's open jobs were closed |
 | `ended` | A `details` or `reclassify` visit, which does nothing until #381 and #380 |
 | `dropped` | The message took nothing: a copy, or out of date |
 | `lost` | The planner took the visit back while it ran |
 
-A run that throws (DynamoDB or S3 not answering, a fault in the code) is delivered again, twice: it finds its own visit `running` and goes on. After that the message is in `<stack>-catalog-visits-dlq.fifo`, the queue health check emails ([alarms.md](alarms.md#dead-letter-queue-not-empty)), and the board stays `running` until the planner takes its visit back 48 hours after it was taken. Read the worker's error first; the board needs nothing done to it.
+A run that throws (DynamoDB or S3 not answering, a fault in the code) logs `A catalog visit failed and will be delivered again` and is delivered again a minute later, twice: it finds its own visit `running` and goes on. Its lane waits that minute too. A run that Lambda stops at its 10 minutes comes back after the queue's 15. A message that arrives in a lane other than its board's (`arrived in the lane …`) is refused the same way: the Pipe's message group no longer follows the board's `lane`, which is a fault to fix before any visit is made. After the retries the message is in `<stack>-catalog-visits-dlq.fifo`, the queue health check emails ([alarms.md](alarms.md#dead-letter-queue-not-empty)), and the board stays `running` until the planner takes its visit back 48 hours after it was taken. Read the worker's error first; the board needs nothing done to it.
 
 **A visit has waited a day** (`…CatalogVisitsOldestVisitAlarm…`): visits are not being made. Either the worker fails or is throttled (its errors, and the dead-letter queue), or one lane holds more than a day of visits (the `Catalog visit` lines of one host, one after another, with no errors). For a lane that is too long, lengthen nothing: lower how many of its boards are due at once (their tiers), or raise the lane's share only after reading the source's terms again.
 

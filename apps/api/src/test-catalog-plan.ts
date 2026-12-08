@@ -75,8 +75,9 @@ const ON = catalogSwitches.parse({ enabled: true, adapters: { greenhouse: { enab
  *
  * The `pipe` case proves the stream → Pipe → queue → visit worker path (#372): its board is one
  * the Pipe passes, and the route waits until the worker has taken the visit and ended it, then
- * returns the board's visit. On such a stack the catalog is off, so the worker makes no request:
- * it reads the message as the Pipe wrote it, takes the visit, and ends it for the next wave.
+ * returns the board's visit. The worker never makes a request for a test board, whatever the
+ * stack's switches say: it reads the message as the Pipe wrote it, checks it arrived in the
+ * board's lane, takes the visit, and ends it for the next wave.
  *
  * #372: the `storage` case proves the visit worker's writes on the real tables and bucket
  * (`test-catalog-storage.ts`).

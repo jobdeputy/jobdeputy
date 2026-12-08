@@ -245,7 +245,7 @@ function world(given: World = {}) {
     },
   };
   const message = (seq = board.visit.seq) =>
-    JSON.stringify({ boardKey: BOARD, visitId: VISIT, seq: String(seq) });
+    JSON.stringify({ boardKey: board.boardKey, visitId: VISIT, seq: String(seq) });
   return {
     deps,
     board,
@@ -544,12 +544,71 @@ describe('a message delivered again (#372)', () => {
     w.tick(60_000);
     const report = await runVisit(w.deps, w.message(1));
     expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0 });
+    // It wrote nothing itself, but the visit changed the board: its result says so.
+    expect(w.calls.ended[0]).toMatchObject({
+      open: 2,
+      tier: 'hot',
+      lastChangeAt: iso(NOW + 61_000),
+    });
     // The same first-seen date as the first delivery gave: the time the visit was taken.
     expect([...w.jobs.values()].map((job) => [job.firstSeenAt, job.rev])).toEqual([
       [iso(NOW), 1],
       [iso(NOW), 1],
     ]);
     expect(w.calls.ended).toHaveLength(1);
+  });
+
+  it('carries what its first delivery wrote into a result that makes no request', async () => {
+    const w = world({ answers: { [LIST]: page(['1', '2']) } });
+    const end = w.deps.visits.endVisit;
+    w.deps.visits.endVisit = async () => {
+      throw new Error('DynamoDB is not answering');
+    };
+    await expect(w.run()).rejects.toThrow();
+    w.deps.visits.endVisit = end;
+    // Switched off before the message came back.
+    w.deps.switches = async () => ({ ...ON, enabled: false });
+    await expect(runVisit(w.deps, w.message(1))).resolves.toMatchObject({ outcome: 'skipped' });
+    expect(w.calls.ended[0]).toMatchObject({ open: 2, validator: null });
+    expect(w.calls.ended[0]).toHaveProperty('lastChangeAt');
+  });
+
+  it('never takes another visit’s held-back jobs for the ones the board names', async () => {
+    // The visit before held back 4 of 10. This one found none listed: its first delivery
+    // closed those 4, held the other 6 and wrote its own file, then failed before the board's
+    // result. The board still names the earlier visit's pending close.
+    const ids = ['1', '2', '3', '4', '5', '6'];
+    const jobs = await visitedOnce(ids);
+    const earlier = '5e7d2b9c-0d3f-4c1b-8a6e-1f2a3b4c5d6e';
+    const w = world({
+      jobs,
+      board: {
+        counts: { open: 6, detailsWanted: 0 },
+        pendingClose: { visitId: earlier, at: iso(NOW - DAY), count: 4 },
+        visit: { state: 'running', seq: 1, visitId: VISIT, startedAt: iso(NOW - 120_000) },
+      },
+      answers: { [LIST]: page([]) },
+    });
+    w.files.pending = {
+      visitId: VISIT,
+      at: iso(NOW - 120_000),
+      jobIds: ids.map((id) => `job-${id}`),
+    };
+    const report = await w.run();
+    // Held again, not closed: the file is this visit's own, not what the board's pending
+    // close means.
+    expect(report).toMatchObject({ outcome: 'read', closed: 0, held: 6 });
+    expect(w.calls.ended[0]).toMatchObject({ open: 6, pendingClose: { visitId: VISIT, count: 6 } });
+  });
+
+  it('refuses a message that arrived outside its board’s lane', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    await expect(runVisit(w.deps, w.message(), 'another.example.test')).rejects.toThrow(
+      /arrived in the lane another\.example\.test/,
+    );
+    expect(w.calls.requests).toEqual([]);
+    // Delivered again in its own lane, it goes on.
+    await expect(runVisit(w.deps, w.message(), HOST)).resolves.toMatchObject({ outcome: 'read' });
   });
 
   it('throws what nobody expected, so the queue delivers the message again', async () => {
@@ -606,6 +665,19 @@ describe('a visit that makes no request (#372)', () => {
       expect(w.calls.ended[0]).not.toHaveProperty('failures');
       expect(w.calls.counted).toEqual([]);
     }
+  });
+
+  it('never makes a request for the dev test route’s boards, with every switch on', async () => {
+    const w = world({
+      board: { boardKey: 'greenhouse:jd-test-0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10' },
+      answers: { [LIST]: page(['1']) },
+    });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'test_board',
+      requests: 0,
+    });
+    expect(Date.parse(w.calls.ended[0]?.nextVisitAt ?? '')).toBeGreaterThan(NOW);
   });
 
   it('skips while the adapter is tripped or the cost mode is paused', async () => {
