@@ -121,15 +121,19 @@ export class CatalogVisitFiles {
     }
   }
 
-  /** The key is not in the bucket, by a listing of that key alone. `false` if it cannot list. */
+  /**
+   * The key is not in the bucket, by a listing of that key alone. `false` if it may not list
+   * (the caller then throws the first "access denied"); any other failure is thrown as it is.
+   */
   private async gone(key: string): Promise<boolean> {
     try {
       const listed = await this.s3.send(
         new ListObjectsV2Command({ Bucket: this.bucket, Prefix: key, MaxKeys: 1 }),
       );
       return !(listed.Contents ?? []).some((object) => object.Key === key);
-    } catch {
-      return false;
+    } catch (error) {
+      if (error instanceof Error && error.name === 'AccessDenied') return false;
+      throw error;
     }
   }
 

@@ -33,6 +33,7 @@ function stores() {
       tripAdapter: vi.fn(async () => true),
       adapterTripped: vi.fn(async () => false),
       clearAdapter: vi.fn(async () => {}),
+      expireTestAdapter: vi.fn(async () => {}),
     },
     jobs: {
       saveJob: vi.fn(async () => 'written' as const),
@@ -82,6 +83,11 @@ describe('POST /test/catalog-plan, the storage case (#372)', () => {
     const adapter = (d.visits.countVisit.mock.calls[0] as unknown[])[0];
     expect(adapter).toMatch(/^jd-test-[0-9a-f-]{36}$/);
     expect(d.visits.clearAdapter).toHaveBeenCalledWith(adapter);
+    // A time to live before anything is counted, in case the run dies before it clears it.
+    expect(d.visits.expireTestAdapter).toHaveBeenCalledWith(adapter, 3600);
+    expect(d.visits.expireTestAdapter.mock.invocationCallOrder[0]).toBeLessThan(
+      d.visits.countVisit.mock.invocationCallOrder[0] ?? 0,
+    );
     expect(d.files.deletePlace).toHaveBeenCalledWith(made[0], VISIT);
     expect(d.files.deletePending).toHaveBeenCalledWith(made[0]);
     // The job it writes ends closed, with a time to live: nothing of it stays.

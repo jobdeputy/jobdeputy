@@ -9,7 +9,7 @@ import type {
   CatalogVisitStore,
   VisitEndWrite,
 } from '@jobdeputy/db';
-import { createLogger, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import { createLogger, TEST_BOARD_PREFIX, TEST_LANE_PREFIX } from '@jobdeputy/shared';
 
 const logger = createLogger('api-test-catalog-storage');
 
@@ -37,6 +37,7 @@ export interface StorageWalkDeps {
     | 'tripAdapter'
     | 'adapterTripped'
     | 'clearAdapter'
+    | 'expireTestAdapter'
   >;
   jobs: Pick<CatalogJobRepository, 'saveJob' | 'openJobs' | 'boardJobs'>;
   files: CatalogVisitFiles;
@@ -80,8 +81,8 @@ export async function storageWalk(deps: StorageWalkDeps) {
   const id = randomUUID();
   const boardKey = `${TEST_BOARD_PREFIX}${id}`;
   const closingKey = `${TEST_BOARD_PREFIX}${randomUUID()}`;
-  const host = `jd-test-${id}.example.test`;
-  const adapter = `jd-test-${id}`;
+  const host = `${TEST_LANE_PREFIX}${id}.example.test`;
+  const adapter = `${TEST_LANE_PREFIX}${id}`;
   const now = new Date();
   const at = now.toISOString();
   const later = new Date(now.getTime() + 3 * 60 * 60 * 1000).toISOString();
@@ -199,6 +200,8 @@ export async function storageWalk(deps: StorageWalkDeps) {
     // then tripped. The counts start again when the UTC hour turns, so a walk that crossed the
     // turn counts once more, in the new hour.
     const countHour = async () => {
+      // Should this run die before it clears the item, the item goes by itself in an hour.
+      await visits.expireTestAdapter(adapter, 60 * 60);
       const counted = [
         await visits.countVisit(adapter, { boardKey, formatFailure: false }, 2),
         await visits.countVisit(adapter, { boardKey, formatFailure: true }, 2),

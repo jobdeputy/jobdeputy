@@ -1,10 +1,11 @@
+import { randomUUID } from 'node:crypto';
 import {
   DeleteCommand,
   type DynamoDBDocumentClient,
   GetCommand,
   UpdateCommand,
 } from '@aws-sdk/lib-dynamodb';
-import { isCatalogLane } from '@jobdeputy/shared';
+import { isCatalogLane, TEST_LANE_PREFIX } from '@jobdeputy/shared';
 import {
   type BoardStatus,
   type BoardTier,
@@ -188,6 +189,8 @@ export class CatalogVisitStore {
     private readonly client: DynamoDBDocumentClient,
     private readonly table: string,
     private readonly now: () => Date = () => new Date(),
+    /** A new ID for each write, to know that write again (tests pass their own). */
+    private readonly newId: () => string = randomUUID,
   ) {}
 
   private async update(
@@ -214,21 +217,19 @@ export class CatalogVisitStore {
     }
   }
 
-  /** The board's visit and status as they are now (strongly consistent), or none. */
-  private async current(
-    boardKey: string,
-  ): Promise<{ visit: Partial<BoardVisit>; status: unknown } | undefined> {
+  /** The board's visit as it is now (strongly consistent), or none. */
+  private async current(boardKey: string): Promise<{ visit: Partial<BoardVisit> } | undefined> {
     const { Item } = await this.client.send(
       new GetCommand({
         TableName: this.table,
         Key: { boardKey },
         ConsistentRead: true,
-        ProjectionExpression: '#visit, #status',
-        ExpressionAttributeNames: { '#visit': 'visit', '#status': 'status' },
+        ProjectionExpression: '#visit',
+        ExpressionAttributeNames: { '#visit': 'visit' },
       }),
     );
     if (!Item || typeof Item.visit !== 'object' || Item.visit === null) return undefined;
-    return { visit: Item.visit as Partial<BoardVisit>, status: Item.status };
+    return { visit: Item.visit as Partial<BoardVisit> };
   }
 
   /**
@@ -239,23 +240,22 @@ export class CatalogVisitStore {
    * worker resumes it without this write, so `startedAt` stays the first take's.
    *
    * Every conditional write here may be sent twice by the SDK (the first one landed, its answer
-   * was lost), and the second then fails its condition. So a write that does not hold reads the
-   * board once: if it shows this very write (the same time, which each write records), it held.
+   * was lost), and the second then fails its condition. So each write records an ID of its own
+   * (`visit.writeId`), and one that does not hold reads the board once: if it finds its own ID,
+   * it held.
    */
   async takeVisit(boardKey: string, own: OwnVisit): Promise<boolean> {
     checkOwn(boardKey, own);
-    const at = this.now().toISOString();
+    const writeId = this.newId();
     const update = new Update();
     const condition = update.owns(own, 'queued');
-    update.set('visit.state', 'running').set('visit.startedAt', at);
+    update
+      .set('visit.state', 'running')
+      .set('visit.startedAt', this.now().toISOString())
+      .set('visit.writeId', writeId);
     if ((await this.update({ boardKey }, update, condition)) !== undefined) return true;
     const visit = (await this.current(boardKey))?.visit;
-    return (
-      visit?.state === 'running' &&
-      visit.visitId === own.visitId &&
-      visit.seq === own.seq &&
-      visit.startedAt === at
-    );
+    return visit?.state === 'running' && visit.writeId === writeId;
   }
 
   /**
@@ -272,25 +272,21 @@ export class CatalogVisitStore {
   ): Promise<OwnVisit | undefined> {
     checkOwn(boardKey, own);
     if (cursor === '') throw new RangeError('A continued visit needs its place');
-    const at = this.now().toISOString();
+    const writeId = this.newId();
     const next = { visitId: own.visitId, seq: own.seq + 1 };
     const update = new Update();
     const condition = update.owns(own, 'running');
     update
       .set('visit.state', 'queued')
       .set('visit.seq', next.seq)
-      .set('visit.queuedAt', at)
+      .set('visit.queuedAt', this.now().toISOString())
       .set('visit.cursor', cursor)
+      .set('visit.writeId', writeId)
       // A queued visit is timed from `queuedAt`; the next take writes `startedAt` again.
       .remove('visit.startedAt');
     if ((await this.update({ boardKey }, update, condition)) !== undefined) return next;
     const visit = (await this.current(boardKey))?.visit;
-    const held =
-      visit?.state === 'queued' &&
-      visit.visitId === next.visitId &&
-      visit.seq === next.seq &&
-      visit.queuedAt === at;
-    return held ? next : undefined;
+    return visit?.state === 'queued' && visit.writeId === writeId ? next : undefined;
   }
 
   /**
@@ -311,12 +307,16 @@ export class CatalogVisitStore {
     if (end.open !== undefined && (!Number.isSafeInteger(end.open) || end.open < 0)) {
       throw new RangeError(`Bad open count: ${end.open}`);
     }
-    const at = this.now().toISOString();
+    const endedAt = this.now().toISOString();
+    // One ID for the write that keeps the board's status and one for the write that does not:
+    // which of the two landed is then read from the board, never guessed from its status.
+    const ids = { kept: this.newId(), plain: this.newId() };
     /** `kept`: the board's status is (true) or is not (false) one a visit never replaces. */
     const write = (kept: boolean | undefined) => {
       const update = new Update();
       let condition = update.owns(own, 'running');
-      update.set('visit', { state: 'idle', seq: own.seq, endedAt: at } satisfies BoardVisit);
+      const writeId = kept === true ? ids.kept : ids.plain;
+      update.set('visit', { state: 'idle', seq: own.seq, endedAt, writeId } satisfies BoardVisit);
       if (kept !== undefined) {
         const statuses = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
         const isKept = `${update.path('status')} IN (${statuses})`;
@@ -344,9 +344,8 @@ export class CatalogVisitStore {
       }
       return this.update({ boardKey }, update, condition);
     };
-    const isKept = (status: unknown) => (KEPT_STATUSES as readonly unknown[]).includes(status);
-    // Twice at most: a second round only when a person changed the status between the two
-    // writes of the first, which then both failed while the visit is still ours.
+    // Another round only when a person changed the status between the two writes of one,
+    // which then both failed while the visit is still ours: `END_ROUNDS` at most.
     for (let round = 0; round < END_ROUNDS; round++) {
       if (end.status === undefined) {
         if ((await write(undefined)) !== undefined) return 'ended';
@@ -354,12 +353,10 @@ export class CatalogVisitStore {
         if ((await write(false)) !== undefined) return 'ended';
         if ((await write(true)) !== undefined) return 'status_kept';
       }
-      const now = await this.current(boardKey);
-      const visit = now?.visit;
-      // This very write landed, and its answer was lost (see `takeVisit`).
-      if (visit?.state === 'idle' && visit.seq === own.seq && visit.endedAt === at) {
-        return end.status !== undefined && isKept(now?.status) ? 'status_kept' : 'ended';
-      }
+      const visit = (await this.current(boardKey))?.visit;
+      // One of these very writes landed, and its answer was lost (see `takeVisit`).
+      if (visit?.state === 'idle' && visit.writeId === ids.plain) return 'ended';
+      if (visit?.state === 'idle' && visit.writeId === ids.kept) return 'status_kept';
       const ours =
         visit?.state === 'running' && visit.visitId === own.visitId && visit.seq === own.seq;
       if (!ours || end.status === undefined) return 'lost';
@@ -472,15 +469,16 @@ export class CatalogVisitStore {
     };
     const boards = (stored: unknown) => (stored instanceof Set ? stored : new Set());
     // Each try is one write, so a failure is never counted without its board (while boards are
-    // kept) and a crash leaves nothing half done. This hour's counts; else a new hour over an
-    // older one; else the hour another worker started meanwhile; else, for a failure whose board
-    // no longer fits, the counts alone; else the item's hour is later than this clock's (the
-    // turn of an hour, two clocks apart): the visit is counted in the hour that is there.
+    // kept) and a crash leaves nothing half done. For a failure: with its board, in this hour;
+    // else the counts alone (this hour, and enough boards are kept: the usual case while an
+    // adapter is breaking, two writes). Then, for any visit: this hour's counts; else a new hour
+    // over an older one; else the hour another worker started meanwhile; else the item's hour is
+    // later than this clock's (the turn of an hour, two clocks apart), and the visit is counted
+    // in the hour that is there.
     const item =
-      (await addTo(true, failed === 1)) ??
+      (failed === 1 ? ((await addTo(true, true)) ?? (await addTo(true))) : await addTo(true)) ??
       (await start()) ??
       (await addTo(true, failed === 1)) ??
-      (failed === 1 ? await addTo(true) : undefined) ??
       (await addTo(false)) ??
       {};
     return {
@@ -499,9 +497,13 @@ export class CatalogVisitStore {
    */
   async tripAdapter(adapter: string): Promise<boolean> {
     const key = adapterKey(adapter);
-    const at = this.now().toISOString();
+    const tripId = this.newId();
     const update = new Update();
-    update.set('tripped', true).set('trippedAt', at).set('schemaVersion', 1);
+    update
+      .set('tripped', true)
+      .set('trippedAt', this.now().toISOString())
+      .set('tripId', tripId)
+      .set('schemaVersion', 1);
     const path = update.path('tripped');
     const written = await this.update(
       key,
@@ -513,7 +515,20 @@ export class CatalogVisitStore {
     const { Item } = await this.client.send(
       new GetCommand({ TableName: this.table, Key: key, ConsistentRead: true }),
     );
-    return Item?.tripped === true && Item.trippedAt === at;
+    return Item?.tripped === true && Item.tripId === tripId;
+  }
+
+  /**
+   * Dev tests only: gives the test route's own adapter item (`ADAPTER#jd-test-…`) a time to
+   * live, so one a failed test left behind goes by itself. A real adapter's item has none: its
+   * `tripped` mark stays until a person removes it.
+   */
+  async expireTestAdapter(adapter: string, seconds: number): Promise<void> {
+    if (!adapter.startsWith(TEST_LANE_PREFIX))
+      throw new RangeError(`Not a test adapter: ${adapter}`);
+    const update = new Update();
+    update.set('ttl', Math.floor(this.now().getTime() / 1000) + seconds);
+    await this.update(adapterKey(adapter), update);
   }
 
   /**

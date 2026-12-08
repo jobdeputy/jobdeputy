@@ -55,6 +55,13 @@ describe('documents (T05c)', () => {
             Prefix: 'catalog/visits/',
             Status: 'Enabled',
           }),
+          // #372, dev only: a pending-close file a dead run of the test route left behind.
+          Match.objectLike({
+            Id: 'ExpireCatalogTestPending',
+            ExpirationInDays: 1,
+            Prefix: 'catalog/pending/greenhouse:jd-test-',
+            Status: 'Enabled',
+          }),
         ],
       },
     });
@@ -185,6 +192,10 @@ describe('documents (T05c)', () => {
     t.resourceCountIs('Custom::S3AutoDeleteObjects', 1);
     const prod = template('prod', 'jobdeputy-prod-bom');
     prod.hasResource('AWS::S3::Bucket', { DeletionPolicy: 'Retain' });
+    // #372: the rule that expires a test's left-behind file is for dev stacks only.
+    expect(JSON.stringify(prod.findResources('AWS::S3::Bucket'))).not.toContain(
+      'ExpireCatalogTestPending',
+    );
     prod.resourceCountIs('Custom::S3AutoDeleteObjects', 0);
   });
 });

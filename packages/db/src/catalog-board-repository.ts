@@ -41,6 +41,8 @@ export interface BoardVisit {
   cursor?: string;
   /** #372: on an `idle` visit, when the worker ended it. */
   endedAt?: string;
+  /** #372: the ID of the worker's last write to it, to know a write the SDK sent twice. */
+  writeId?: string;
 }
 
 export interface CatalogBoard {
@@ -157,9 +159,10 @@ export const BOARD_COUNT_KEY = 'META#boards';
  * never gets two boards, and never with `#`, which marks the table's other item kinds.
  */
 // #371: never `"` or `\`, which the Pipe would copy unescaped into the visit message's JSON.
-const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]{1,500}$/u;
+const BOARD_KEY = /^[a-z0-9]+:[^#\s\p{Cc}"\\]+$/u;
 /**
- * #372: at most this many bytes, so a board's files always fit S3's 1,024-byte key
+ * #372: the whole key is at most this many bytes (it was 500 characters after the prefix; no
+ * board had been added yet), so a board's files always fit S3's 1,024-byte key
  * (`catalog/visits/<boardKey>/<visitId>.json`, `catalog/descriptions/<boardKey>/<jobId>.txt.gz`).
  */
 export const MAX_BOARD_KEY_BYTES = 500;

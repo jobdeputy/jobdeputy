@@ -132,6 +132,12 @@ describe('a visit’s files in S3 (#372)', () => {
       const blind = narrow(denied());
       await expect(blind.files.readPending(BOARD)).rejects.toThrow('Access Denied');
     });
+
+    it('throws a listing’s own failure, so a busy S3 never reads as a missing permission', async () => {
+      const slow = new Error('Slow down');
+      slow.name = 'SlowDown';
+      await expect(narrow(slow).files.readPlace(BOARD, VISIT)).rejects.toThrow('Slow down');
+    });
   });
 
   it('throws any other failure: a file that cannot be reached is not a file that is gone', async () => {

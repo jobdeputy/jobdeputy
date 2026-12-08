@@ -1,4 +1,8 @@
-import { CATALOG_PIPED_DISCOVERED_BY, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
+import {
+  CATALOG_PIPED_DISCOVERED_BY,
+  TEST_BOARD_PREFIX,
+  TEST_LANE_PREFIX,
+} from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
 import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
@@ -14,9 +18,6 @@ import type { StringParameter } from 'aws-cdk-lib/aws-ssm';
 import { Construct } from 'constructs';
 import { AppFunction } from './node-function.js';
 import type { QueueHealth } from './queue-health.js';
-
-/** The dev test route's own lane and adapter (`LANE#jd-test-…`, `ADAPTER#jd-test-…`). */
-const TEST_LANE_PREFIX = 'jd-test-';
 
 export interface CatalogVisitsProps {
   /** The stack ID; queue names start with it. */

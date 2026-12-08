@@ -10,11 +10,14 @@ const BOARD = 'greenhouse:acme';
 type Cmd = { input: any; constructor: { name: string } };
 function client(handler: (cmd: Cmd, call: number) => unknown = () => ({ Attributes: {} })) {
   let calls = 0;
+  let ids = 0;
   const send = vi.fn(async (cmd: Cmd) => handler(cmd, calls++));
   const store = new CatalogVisitStore(
     { send } as unknown as DynamoDBDocumentClient,
     'boards',
     () => NOW,
+    // Each write's own ID: `w1`, `w2`, … in the order the store asks for them.
+    () => `w${++ids}`,
   );
   return { send, store, input: (call = 0) => send.mock.calls[call]?.[0].input };
 }
@@ -66,10 +69,12 @@ describe('taking a visit (#372)', () => {
     expect(input().Key).toEqual({ boardKey: BOARD });
     expect(condition(input())).toBe(OURS('queued'));
     expect(update(input())).toBe(
-      'SET visit.state = "running", visit.startedAt = "2026-12-08T04:30:00.000Z"',
+      'SET visit.state = "running", visit.startedAt = "2026-12-08T04:30:00.000Z", visit.writeId = "w1"',
     );
     // Every attribute goes through a name, so no reserved word can break an expression.
-    expect(input().UpdateExpression).toBe('SET #visit.#state = :v3, #visit.#startedAt = :v4');
+    expect(input().UpdateExpression).toBe(
+      'SET #visit.#state = :v3, #visit.#startedAt = :v4, #visit.#writeId = :v5',
+    );
   });
 
   it('takes nothing when the message is out of date or a second copy', async () => {
@@ -77,9 +82,10 @@ describe('taking a visit (#372)', () => {
       undefined,
       { state: 'idle', seq: 4 },
       { state: 'queued', ...OWN, seq: 5 },
-      // Running already, taken at another time: a redelivery, which resumes without this write.
-      { state: 'running', ...OWN, startedAt: '2026-12-08T04:00:00.000Z' },
-      { state: 'running', ...OWN, visitId: 'other', startedAt: AT },
+      // Running already, by another write: a redelivery, which resumes without this write.
+      { state: 'running', ...OWN, startedAt: AT, writeId: 'other' },
+      { state: 'running', ...OWN, startedAt: AT },
+      { state: 'queued', ...OWN, writeId: 'w1' },
     ]) {
       const { store, send, input } = client(failsThenReads(visit && { visit, status: 'ok' }));
       await expect(store.takeVisit(BOARD, OWN), JSON.stringify(visit)).resolves.toBe(false);
@@ -89,7 +95,7 @@ describe('taking a visit (#372)', () => {
   });
 
   it('knows its own write when the SDK sent it twice and the second failed', async () => {
-    const taken = { visit: { state: 'running', ...OWN, startedAt: AT }, status: 'ok' };
+    const taken = { visit: { state: 'running', ...OWN, startedAt: AT, writeId: 'w1' } };
     const { store } = client(failsThenReads(taken));
     await expect(store.takeVisit(BOARD, OWN)).resolves.toBe(true);
   });
@@ -119,7 +125,7 @@ describe('continuing a long visit (#372)', () => {
     expect(condition(input())).toBe(OURS('running'));
     // The visit's ID and reason are not touched: a continued visit keeps both.
     expect(update(input())).toBe(
-      'SET visit.state = "queued", visit.seq = 5, visit.queuedAt = "2026-12-08T04:30:00.000Z", visit.cursor = "page:7" REMOVE visit.startedAt',
+      'SET visit.state = "queued", visit.seq = 5, visit.queuedAt = "2026-12-08T04:30:00.000Z", visit.cursor = "page:7", visit.writeId = "w1" REMOVE visit.startedAt',
     );
   });
 
@@ -127,8 +133,9 @@ describe('continuing a long visit (#372)', () => {
     for (const visit of [
       undefined,
       { state: 'idle', seq: 5 },
-      { state: 'queued', visitId: 'other', seq: 5, queuedAt: AT },
-      { state: 'queued', ...OWN, seq: 5, queuedAt: '2026-12-08T04:00:00.000Z' },
+      { state: 'queued', ...OWN, seq: 5, queuedAt: AT, writeId: 'other' },
+      { state: 'queued', ...OWN, seq: 5, queuedAt: AT },
+      { state: 'running', ...OWN, writeId: 'w1' },
     ]) {
       const { store } = client(failsThenReads(visit && { visit, status: 'ok' }));
       await expect(store.continueVisit(BOARD, OWN, 'page:7')).resolves.toBeUndefined();
@@ -137,7 +144,7 @@ describe('continuing a long visit (#372)', () => {
   });
 
   it('knows its own write when the SDK sent it twice and the second failed', async () => {
-    const queued = { visit: { state: 'queued', ...OWN, seq: 5, queuedAt: AT }, status: 'ok' };
+    const queued = { visit: { state: 'queued', ...OWN, seq: 5, queuedAt: AT, writeId: 'w1' } };
     const { store } = client(failsThenReads(queued));
     await expect(store.continueVisit(BOARD, OWN, 'page:7')).resolves.toEqual({ ...OWN, seq: 5 });
   });
@@ -166,7 +173,7 @@ describe('ending a visit (#372)', () => {
     expect(condition(input())).toBe(OURS('running'));
     const said = update(input());
     expect(said).toContain(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"}',
     );
     expect(said).toContain('tier = "hot"');
     expect(said).toContain('failures = 0');
@@ -182,17 +189,17 @@ describe('ending a visit (#372)', () => {
     const etag = client();
     await etag.store.endVisit(BOARD, OWN, { validator: 'W/"7"' });
     expect(update(etag.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, etag = "W/\\"7\\"" REMOVE listHash',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"}, etag = "W/\\"7\\"" REMOVE listHash',
     );
     const none = client();
     await none.store.endVisit(BOARD, OWN, { validator: null });
     expect(update(none.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"} REMOVE etag, listHash',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"} REMOVE etag, listHash',
     );
     const asIs = client();
     await asIs.store.endVisit(BOARD, OWN, {});
     expect(update(asIs.input())).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w2"}',
     );
   });
 
@@ -227,8 +234,9 @@ describe('ending a visit (#372)', () => {
     expect(condition(input(1))).toBe(
       `${OURS('running')} AND status IN ("opted_out", "paused", "removed")`,
     );
+    // Its own ID, so which of the two writes landed can be read back from the board.
     expect(update(input(1))).toBe(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, failures = 0, counts.open = 3',
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z","writeId":"w1"}, failures = 0, counts.open = 3',
     );
   });
 
@@ -260,7 +268,8 @@ describe('ending a visit (#372)', () => {
       { state: 'queued', visitId: 'other', seq: 5 },
       { state: 'idle', seq: 5 },
       // Ended, but not by this write.
-      { state: 'idle', seq: 4, endedAt: '2026-12-08T04:00:00.000Z' },
+      { state: 'idle', seq: 4, endedAt: AT, writeId: 'other' },
+      { state: 'idle', seq: 4, endedAt: AT },
       { state: 'running', ...OWN, seq: 9 },
     ]) {
       const item = visit && { visit, status: 'ok' };
@@ -273,19 +282,22 @@ describe('ending a visit (#372)', () => {
     }
   });
 
-  it('knows its own write when the SDK sent it twice and the second failed', async () => {
-    const ended = (status: string) => ({
-      visit: { state: 'idle', seq: 4, endedAt: AT },
-      status,
+  it('knows which of its writes landed when the SDK sent it twice and the second failed', async () => {
+    // `w1` is the write that keeps the board's status, `w2` the one that does not. The status
+    // itself says nothing: `removed` is both a status a visit proposes and one it never replaces.
+    const ended = (writeId: string) => ({
+      visit: { state: 'idle', seq: 4, endedAt: AT, writeId },
+      status: 'removed',
     });
+    const removing = { status: 'removed' as const, open: 0 };
     await expect(
-      client(failsThenReads(ended('ok'))).store.endVisit(BOARD, OWN, { status: 'ok' }),
+      client(failsThenReads(ended('w2'))).store.endVisit(BOARD, OWN, removing),
     ).resolves.toBe('ended');
     await expect(
-      client(failsThenReads(ended('paused'))).store.endVisit(BOARD, OWN, { status: 'ok' }),
+      client(failsThenReads(ended('w1'))).store.endVisit(BOARD, OWN, removing),
     ).resolves.toBe('status_kept');
     await expect(
-      client(failsThenReads(ended('paused'))).store.endVisit(BOARD, OWN, { failures: 1 }),
+      client(failsThenReads(ended('w2'))).store.endVisit(BOARD, OWN, { failures: 1 }),
     ).resolves.toBe('ended');
   });
 
@@ -473,8 +485,9 @@ describe('an adapter’s hour (#372)', () => {
   });
 
   it('starts a new hour with the failure and its board together', async () => {
+    // Neither write to this hour holds (the item's hour is older), so the hour is started.
     const { store, input, send } = client((_, call) => {
-      if (call === 0) throw conditionFailed();
+      if (call < 2) throw conditionFailed();
       return {
         Attributes: { hour: HOUR, visits: 1, formatFailures: 1, failedBoards: new Set([BOARD]) },
       };
@@ -485,17 +498,18 @@ describe('an adapter’s hour (#372)', () => {
       5,
     );
     expect(counts).toMatchObject({ visits: 1, formatFailures: 1, failedBoards: 1 });
-    expect(send).toHaveBeenCalledTimes(2);
-    const said = update(input(1));
+    expect(send).toHaveBeenCalledTimes(3);
+    expect(condition(input(2))).toBe(`attribute_not_exists(hour) OR hour < "${HOUR}"`);
+    const said = update(input(2));
     expect(said).toContain(`failedBoards = {${BOARD}}`);
     expect(said).not.toContain('REMOVE');
   });
 
-  it('counts the failure alone once enough boards are kept', async () => {
-    // The hour is this one and the set is full: the write with the board fails twice (around
-    // the try to start the hour), then the counts alone are written.
+  it('counts the failure alone once enough boards are kept, in two writes', async () => {
+    // While an adapter is breaking this is every failed visit: the write with the board does
+    // not hold (the set is full), and the counts alone are written next.
     const { store, input, send } = client((_, call) => {
-      if (call < 3) throw conditionFailed();
+      if (call === 0) throw conditionFailed();
       return {
         Attributes: {
           hour: HOUR,
@@ -511,11 +525,23 @@ describe('an adapter’s hour (#372)', () => {
       5,
     );
     expect(counts).toMatchObject({ visits: 90, formatFailures: 30, failedBoards: 5 });
-    expect(send).toHaveBeenCalledTimes(4);
-    expect(condition(input(3))).toBe(`hour = "${HOUR}"`);
-    expect(update(input(3))).toBe(
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(condition(input(1))).toBe(`hour = "${HOUR}"`);
+    expect(update(input(1))).toBe(
       'SET updatedAt = "2026-12-08T04:30:00.000Z" ADD visits 1, formatFailures 1',
     );
+  });
+
+  it('counts a failure into the hour another worker just started, with its board', async () => {
+    const { store, input, send } = client((_, call) => {
+      if (call < 3) throw conditionFailed();
+      return {
+        Attributes: { hour: HOUR, visits: 2, formatFailures: 1, failedBoards: new Set([BOARD]) },
+      };
+    });
+    await store.countVisit('greenhouse', { boardKey: BOARD, formatFailure: true }, 5);
+    expect(send).toHaveBeenCalledTimes(4);
+    expect(update(input(3))).toContain(`failedBoards {${BOARD}}`);
   });
 
   it('refuses a bad adapter or number of boards', async () => {
@@ -533,16 +559,14 @@ describe('an adapter’s hour (#372)', () => {
     await expect(store.tripAdapter('greenhouse')).resolves.toBe(true);
     expect(input().Key).toEqual(KEY);
     expect(update(input())).toBe(
-      'SET tripped = true, trippedAt = "2026-12-08T04:30:00.000Z", schemaVersion = 1',
+      'SET tripped = true, trippedAt = "2026-12-08T04:30:00.000Z", tripId = "w1", schemaVersion = 1',
     );
     expect(condition(input())).toBe('attribute_not_exists(tripped) OR tripped <> true');
-    // Tripped already, at another time: not by this call.
-    const already = client(
-      failsThenReads({ tripped: true, trippedAt: '2026-12-08T04:00:00.000Z' }),
-    );
+    // Tripped already, by another write: not by this call.
+    const already = client(failsThenReads({ tripped: true, trippedAt: AT, tripId: 'other' }));
     await expect(already.store.tripAdapter('greenhouse')).resolves.toBe(false);
     // The SDK sent this very write twice, and the second failed.
-    const own = client(failsThenReads({ tripped: true, trippedAt: AT }));
+    const own = client(failsThenReads({ tripped: true, trippedAt: AT, tripId: 'w1' }));
     await expect(own.store.tripAdapter('greenhouse')).resolves.toBe(true);
     const tripped = client(() => ({ Item: { tripped: true } }));
     await expect(tripped.store.adapterTripped('greenhouse')).resolves.toBe(true);
@@ -551,6 +575,15 @@ describe('an adapter’s hour (#372)', () => {
     await expect(
       client(() => ({ Item: { tripped: false } })).store.adapterTripped('greenhouse'),
     ).resolves.toBe(false);
+  });
+
+  it('gives only the test route’s adapter item a time to live', async () => {
+    const { store, input, send } = client();
+    await store.expireTestAdapter('jd-test-1234', 3600);
+    expect(input().Key).toEqual({ boardKey: 'ADAPTER#jd-test-1234' });
+    expect(update(input())).toBe(`SET ttl = ${Math.floor(NOW.getTime() / 1000) + 3600}`);
+    await expect(store.expireTestAdapter('greenhouse', 3600)).rejects.toThrow(RangeError);
+    expect(send).toHaveBeenCalledTimes(1);
   });
 
   it('clears an adapter by removing its item, counts and all', async () => {
