@@ -326,7 +326,10 @@ export function GetStarted({
   const flow = (
     <section
       aria-labelledby="get-started-title"
-      className="grid gap-3 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-start lg:gap-16"
+      className={cn(
+        'grid gap-3 lg:grid-cols-[minmax(0,40rem)_minmax(0,1fr)] lg:items-start lg:gap-16',
+        layered && 'lg:grid-cols-[minmax(0,36rem)_auto] lg:items-center lg:gap-6',
+      )}
     >
       {/* On phones and tablets the deputy sits small beside his words, above the card. */}
       <div
@@ -540,12 +543,21 @@ export function GetStarted({
     </section>
   );
   if (!layered) return flow;
-  // Trial: no screen of its own; the first question sits on the page itself, above its content.
+  // Trial: the page behind stays in view, dimmed and out of reach; the first question sits on top.
   return (
-    <div className="grid gap-8">
-      {flow}
-      {background}
-    </div>
+    <>
+      <div inert aria-hidden="true" className="pointer-events-none select-none">
+        {background}
+      </div>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="get-started-title"
+        className="fixed inset-0 z-50 grid place-items-center overflow-y-auto bg-ink/35 p-4 backdrop-blur-[3px] motion-safe:animate-fade-in sm:p-8"
+      >
+        <div className="w-full max-w-[60rem]">{flow}</div>
+      </div>
+    </>
   );
 }
 
