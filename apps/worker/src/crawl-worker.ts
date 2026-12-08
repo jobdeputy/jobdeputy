@@ -1,7 +1,7 @@
 import { BatchProcessor, EventType, processPartialResponse } from '@aws-lambda-powertools/batch';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import type { Board } from '@jobdeputy/catalog';
+import { type Board, isNeverRead } from '@jobdeputy/catalog';
 import {
   AccountRepository,
   type AuditInput,
@@ -27,11 +27,12 @@ import {
   crawlKeys,
   crawlMessage,
   createLogger,
+  LOGIN_ONLY_DOMAINS,
 } from '@jobdeputy/shared';
 import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda';
 import { ulid } from 'ulid';
 import { withDeadline } from './deadline.js';
-import { createFetcher, FetchError, type FetchedPage } from './fetch/fetcher.js';
+import { createFetcher, FetchError, type FetchedPage, RefusedHostError } from './fetch/fetcher.js';
 import { type FetchFn, readJobs } from './jobs/crawl-jobs.js';
 import { type DescriptionReading, readDescriptions } from './jobs/descriptions.js';
 import { advanceList, type ListRunDeps, type ListRunSummary, runList } from './lists/list-run.js';
@@ -121,8 +122,22 @@ export class ListHandOffError extends Error {
   override name = 'ListHandOffError';
 }
 
+/**
+ * #374: hosts a person's crawl never calls, on any hop: the never-read list, except the
+ * login-only sites (LinkedIn), whose redirect the fetcher ends as `login_required`, as a pasted
+ * LinkedIn link is.
+ */
+export function refusedHost(host: string): boolean {
+  const login = LOGIN_ONLY_DOMAINS.some((d) => host === d || host.endsWith(`.${d}`));
+  return !login && isNeverRead(host);
+}
+
 /** The user-facing message, with a safe technical detail (for example "HTTP 502") when there is one. */
 export function crawlErrorFrom(error: FetchError): CrawlError {
+  // #374: a hop to a never-read site is that, not an unsafe redirect.
+  if (error instanceof RefusedHostError) {
+    return { code: 'never_read', message: CRAWL_ERRORS.never_read };
+  }
   const base = CRAWL_ERRORS[error.code];
   return {
     code: error.code,
@@ -255,6 +270,10 @@ export async function processRecord(
     logger.warn('Attempt failed; will retry', { crawlId, receiveCount, seconds, reason });
     throw new RetryLaterError(reason);
   };
+
+  // #374: a board the catalog holds as `failing` or `blocked` is never read on demand. Until the
+  // worker answers from the catalog (#374 PR B), such a crawl ends without a request.
+  if (crawl.catalog?.held) return fail({ code: 'not_read', message: CRAWL_ERRORS.not_read });
 
   // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
   const fetch = deps.newFetcher();
@@ -499,7 +518,7 @@ function defaultDeps(): CrawlWorkerDeps {
     getSource: (userId, sourceId) => crawls.getSource(userId, sourceId),
     finish: (crawl, outcome, audit) => crawls.finish(crawl, outcome, audit),
     newListFetcher: () => {
-      const fetcher = createFetcher({ limits: LIST_FETCH_LIMITS });
+      const fetcher = createFetcher({ limits: LIST_FETCH_LIMITS, refuseHost: refusedHost });
       return (url, options) => fetcher.fetch(url, options);
     },
     storePage,
@@ -514,7 +533,8 @@ function defaultDeps(): CrawlWorkerDeps {
     touchList: (userId, listId) => listRuns.touch(userId, listId),
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
     newFetcher: () => {
-      const fetcher = createFetcher();
+      // #374: a site on the never-read list is never called, on any hop (a redirect included).
+      const fetcher = createFetcher({ refuseHost: refusedHost });
       return (url, options) => fetcher.fetch(url, options);
     },
     saveJobs: (userId, found, context) => jobs.save(userId, found, context),

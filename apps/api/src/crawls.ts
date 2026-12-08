@@ -58,6 +58,13 @@ import { ulid } from 'ulid';
 import type { z } from 'zod';
 import { refuseWritesWhileDeleting } from './account-guard.js';
 import type { AgentWrite } from './authorize.js';
+import {
+  type CatalogDeps,
+  catalogDeps,
+  catalogFirst,
+  neverReadProblem,
+  requestPasteVisit,
+} from './catalog-first.js';
 import { costPausedProblem } from './cost-mode.js';
 import { concurrentUpdateProblem } from './errors.js';
 
@@ -98,6 +105,8 @@ export interface CrawlsDeps {
   allowTestProvider: boolean;
   /** #50, dev stacks only: this stack's test site, whose `/test-site/list-*` pages are lists (integration tests). */
   testListHost?: string;
+  /** #374: the shared catalog, checked before a link is crawled (absent where not granted). */
+  catalog?: CatalogDeps;
 }
 
 /** Also the MCP server's (#122), which reads the caller's searches in-process. */
@@ -153,8 +162,11 @@ export function defaultDeps(): CrawlsDeps {
     aiKeyStatus: (userId, provider) => aiKeys.status(userId, provider),
     allowTestProvider: ALLOW_TEST_AI_PROVIDER === 'true',
     ...(TEST_LIST_HOST ? { testListHost: TEST_LIST_HOST } : {}),
+    ...withCatalog(catalogDeps(client)),
   };
 }
+
+const withCatalog = (catalog: CatalogDeps | undefined) => (catalog ? { catalog } : {});
 
 /**
  * T08b2 (decision 0009): the model source for this crawl's AI work. A source the user chose
@@ -456,6 +468,9 @@ async function submit(
     });
   }
   const { url } = checked;
+  // #374: a site on the never-read list gets no request at all, by any path.
+  const neverRead = neverReadProblem(url, requestId);
+  if (neverRead) return neverRead;
   const list = listSourceOf(url, deps.testListHost);
   // #50: one source per list, however its link is written.
   const normalizedUrl = list ? listUrl(list) : checked.normalizedUrl;
@@ -485,6 +500,16 @@ async function submit(
       code: 'lists-turned-off',
       requestId,
     });
+  }
+  // #374: the catalog may answer the link, refuse it, or leave it to today's crawl.
+  const fromCatalog = list
+    ? {}
+    : await catalogFirst(url, deps.catalog, config.costMode, new Date(deps.now()), requestId);
+  if ('statusCode' in fromCatalog) {
+    // The same page always gets its running crawl, whatever the catalog says now.
+    const running = await activeCrawlOf(userId, sourceId, deps);
+    if (running) return json(200, crawlView(running));
+    return fromCatalog;
   }
   const dailyLimit = effectiveDailyLimit(config, settings?.dailyLimit);
   let replacing: string | undefined;
@@ -521,6 +546,7 @@ async function submit(
         ...(list ? { list: { source: list, perDay: config.listsPerDay } } : {}),
         ...(replacing !== undefined ? { replacing } : {}),
         aiSource,
+        ...(fromCatalog.catalog ? { catalog: fromCatalog.catalog } : {}),
         ...(aiSource === 'platform'
           ? {
               platformRuns: {
@@ -530,7 +556,14 @@ async function submit(
             }
           : {}),
       });
-      logger.info('Crawl queued', { crawlId, sourceId, ...(list ? { kind: 'list' } : {}) });
+      logger.info('Crawl queued', {
+        crawlId,
+        sourceId,
+        ...(list ? { kind: 'list' } : {}),
+        ...(fromCatalog.catalog ? { catalog: true } : {}),
+      });
+      // #374: counted with this crawl, so a paste's visit costs no second count.
+      await requestPasteVisit(deps.catalog, fromCatalog.visit);
       return json(202, crawlView(crawl));
     } catch (error) {
       if (

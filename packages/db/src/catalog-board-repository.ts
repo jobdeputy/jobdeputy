@@ -503,4 +503,95 @@ export class CatalogBoardRepository {
     }
     await this.client.send(new DeleteCommand({ TableName: this.table, Key: { boardKey } }));
   }
+
+  /**
+   * #374: the visit a pasted link asks for (docs/flows/catalog.md, "Jobs people bring
+   * themselves"). It holds only if the board is still as the resolver saw it: `idle` with the same
+   * `seq`, and `new` (its first visit), `ok` and not visited for `freshMs` (a refresh), or
+   * `removed` and not revived for `reviveMs` (set back to `new`, with `revivedAt`, in the same
+   * write). Reason `user`. Nothing about who pasted the link is written. `undefined` when
+   * anything changed: the paste still gets its answer, without a visit.
+   */
+  async requestUserVisit(
+    boardKey: string,
+    kind: 'first' | 'refresh' | 'revive',
+    seen: Pick<BoardVisit, 'seq'>,
+    windows: { freshMs: number; reviveMs: number },
+  ): Promise<BoardVisit | undefined> {
+    if (!isBoardKey(boardKey) || boardKey.startsWith(TEST_BOARD_PREFIX)) {
+      throw new RangeError(`Not a board key: ${boardKey}`);
+    }
+    const at = this.now();
+    const now = at.toISOString();
+    const visit: BoardVisit = {
+      state: 'queued',
+      seq: seen.seq + 1,
+      visitId: randomUUID(),
+      reason: 'user',
+      queuedAt: now,
+    };
+    const values: Record<string, unknown> = {
+      ':visit': visit,
+      ':seq': seen.seq,
+      ':idle': 'idle',
+    };
+    const conditions = ['visit.#seq = :seq', 'visit.#state = :idle'];
+    let update = 'SET visit = :visit';
+    if (kind === 'first') {
+      conditions.push('#status = :new');
+      values[':new'] = 'new';
+    } else if (kind === 'refresh') {
+      conditions.push(
+        '#status = :ok',
+        '(attribute_not_exists(lastVisitAt) OR lastVisitAt <= :fresh)',
+      );
+      values[':ok'] = 'ok';
+      values[':fresh'] = new Date(at.getTime() - windows.freshMs).toISOString();
+    } else {
+      conditions.push(
+        '#status = :removed',
+        '(attribute_not_exists(revivedAt) OR revivedAt <= :revive)',
+      );
+      values[':removed'] = 'removed';
+      values[':revive'] = new Date(at.getTime() - windows.reviveMs).toISOString();
+      values[':new'] = 'new';
+      values[':now'] = now;
+      values[':zero'] = 0;
+      values[':daily'] = 'daily';
+      // Its count starts again (visit.ts keeps `failures` and `lastError` until a revive).
+      update +=
+        ', #status = :new, revivedAt = :now, nextVisitAt = :now, failures = :zero, tier = :daily' +
+        ' REMOVE lastError, failingSince, failingFrom, notNows, etag, listHash';
+    }
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { boardKey },
+          UpdateExpression: update,
+          ConditionExpression: conditions.join(' AND '),
+          ExpressionAttributeNames: { '#seq': 'seq', '#state': 'state', '#status': 'status' },
+          ExpressionAttributeValues: values,
+        }),
+      );
+      return visit;
+    } catch (error) {
+      if (isConditionFailure(error)) return undefined;
+      throw error;
+    }
+  }
+
+  /** #374: whether an adapter tripped itself off (`ADAPTER#<id>`, written by the visit worker). */
+  async adapterTripped(adapterId: string): Promise<boolean> {
+    if (!/^[a-z0-9-]{1,40}$/.test(adapterId)) return false;
+    const { Item } = await this.client.send(
+      new GetCommand({
+        TableName: this.table,
+        Key: { boardKey: `ADAPTER#${adapterId}` },
+        ConsistentRead: true,
+        ProjectionExpression: 'tripped',
+      }),
+    );
+    return Item?.tripped === true;
+  }
 }

@@ -1,0 +1,185 @@
+import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
+import { atsJobKey } from '@jobdeputy/shared/job-id';
+import type { BoardRef, SourceAdapter } from './adapter.js';
+import { hashId } from './job.js';
+import { isNeverRead } from './never-read.js';
+import { adapterForUrl } from './registry.js';
+import { visitBlockedBy } from './visit-gate.js';
+
+/**
+ * #374 (docs/flows/catalog.md, "Jobs people bring themselves"): a pasted link is checked against
+ * the catalog before anything reads the site. Two pure steps around the caller's reads:
+ * `linkTarget` (which board and job a link names, from its address alone), then `resolveLink`
+ * (what to do, given the board's row and whether the catalog holds the job).
+ */
+
+/** The board (and posting) a link names, as the catalog keys them. */
+export interface LinkTarget {
+  adapter: SourceAdapter;
+  ref: BoardRef;
+  /** The catalog's key for the board (`adapter.boardKey`). */
+  boardKey: string;
+  /** The link names one posting (its board ref has a `job`), whether or not it has an ID. */
+  posting: boolean;
+  /** The catalog's ID of the posting the link names, when one can be read from the link. */
+  jobId?: string;
+}
+
+/**
+ * The catalog's ID of the posting a board ref names: the hash of `ats:<boardKey>:<externalId>`,
+ * as a visit makes it. The ref's `job` is the external ID, except Workday's, which is the
+ * posting's path with the requisition ID after its last `_` (`…/Senior-Engineer_JR2022268`);
+ * a path with no `_` is the ID as the list gives it (`/job/<path>`).
+ */
+export function catalogJobId(boardKey: string, ref: BoardRef): string | undefined {
+  const job = ref.job;
+  if (job === undefined || job === '') return undefined;
+  let externalId = job;
+  if (ref.ats === 'workday') {
+    // As feeds.ts reads the list's `externalPath` (`/job/<path>`): the part after the last `_`,
+    // or, with none, the whole path. The apply pages after it (`/apply`, `/applyManually`,
+    // `/apply/autofillWithResume`, …) are not part of the posting's path.
+    const segments = job.split('/');
+    const apply = segments.findIndex((segment, i) => i > 0 && /^apply[a-z]*$/i.test(segment));
+    const path = (apply === -1 ? segments : segments.slice(0, apply)).join('/');
+    externalId = `/job/${path}`.split('_').pop() ?? '';
+  }
+  return externalId !== '' ? hashId(atsJobKey(boardKey, externalId)) : undefined;
+}
+
+/**
+ * What a link is: on the never-read list (no request may be made), on a board an adapter reads,
+ * or neither (today's per-person crawl, the catalog has nothing to say).
+ */
+export function linkTarget(url: URL): LinkTarget | 'never_read' | undefined {
+  if (isNeverRead(url.hostname)) return 'never_read';
+  const found = adapterForUrl(url);
+  if (found === undefined) return undefined;
+  const boardKey = found.adapter.boardKey(found.ref);
+  const jobId = catalogJobId(boardKey, found.ref);
+  const posting = found.ref.job !== undefined && found.ref.job !== '';
+  return { ...found, boardKey, posting, ...(jobId !== undefined ? { jobId } : {}) };
+}
+
+/** What the resolver reads of the board's row. */
+export interface ResolverBoard {
+  status: 'new' | 'ok' | 'failing' | 'blocked' | 'opted_out' | 'paused' | 'removed';
+  visit: { state: 'idle' | 'queued' | 'running' };
+  lastVisitAt?: string;
+  lastCompleteAt?: string;
+  revivedAt?: string;
+}
+
+/** A visit the paste asks for: a board's first (`new`), a stale `ok` board's, or a revive. */
+export type PasteVisit = 'first' | 'refresh' | 'revive';
+
+/** What to do with a pasted link. */
+export type LinkAnswer =
+  /** Today's per-person crawl, unchanged (and, with `visit`, a visit queued as well). */
+  | { kind: 'crawl'; visit?: PasteVisit }
+  /**
+   * Answered from the catalog: the board's open jobs, or the one job. Until the worker reads the
+   * catalog (#374 PR B), only a `held` answer keeps the crawl off the site; the rest still read it.
+   */
+  | {
+      kind: 'catalog';
+      boardKey: string;
+      jobId?: string;
+      visit?: PasteVisit;
+      /** A `failing` or `blocked` board: only what the catalog last read (and when). */
+      held?: true;
+      readAt?: string;
+    }
+  /** No request is made, by any path: ask for the job's text. */
+  | {
+      kind: 'not_read';
+      why: 'never_read' | 'opted_out' | 'paused' | 'adapter_off' | 'not_seen' | 'unknown_status';
+    };
+
+/** An `ok` board visited within this long is answered as it is; older, a visit is queued too. */
+export const PASTE_FRESH_MS = 12 * 3_600_000;
+/** A `removed` board is set back to `new` by a paste at most this often. */
+export const REVIVE_EVERY_MS = 30 * 24 * 3_600_000;
+
+export interface ResolveInput {
+  target: LinkTarget;
+  /** The board's row, or undefined when the catalog has none. */
+  board: ResolverBoard | undefined;
+  /** The catalog holds the posting the link names (open or closed); false when it has no ID. */
+  jobKnown: boolean;
+  switches: CatalogSwitches;
+  costMode: CostMode;
+  /** The adapter's own trip (`ADAPTER#<id>`). */
+  tripped: boolean;
+  now: Date;
+}
+
+/**
+ * flows/catalog.md's table, in order. While the catalog, the cost mode, or the adapter keeps
+ * visits from running, the catalog neither answers nor queues; a board the catalog has stopped
+ * reading (opted out, paused, adapter off) is never read by a person's crawl either.
+ */
+export function resolveLink(input: ResolveInput): LinkAnswer {
+  const { target, board, jobKnown, switches, costMode, tripped, now } = input;
+  // An employer's opt-out, or the maintainer's pause, holds whatever the switches say (and
+  // when they could not be read): a pasted link never reads such a board.
+  if (board?.status === 'opted_out') return { kind: 'not_read', why: 'opted_out' };
+  if (board?.status === 'paused') return { kind: 'not_read', why: 'paused' };
+  const blocked = visitBlockedBy(
+    switches,
+    costMode,
+    target.adapter,
+    target.adapter.host(target.ref),
+    tripped,
+  );
+  // The catalog is off (or paused): it has nothing to say, and today's crawl goes on as before.
+  if (blocked === 'catalog_off' || blocked === 'cost_paused') return { kind: 'crawl' };
+  if (blocked === 'never_read') return { kind: 'not_read', why: 'never_read' };
+  // A new board on a supported platform: the person's crawl reads it, as before the catalog
+  // (whatever its adapter's switch says: the switch is the catalog's own reading); the worker
+  // may add it. Once the catalog holds the board, its adapter's switch holds for pasted links too.
+  if (board === undefined) return { kind: 'crawl' };
+  // A board the catalog holds whose adapter is switched off: a pasted link never reads it.
+  if (blocked === 'adapter_off') return { kind: 'not_read', why: 'adapter_off' };
+  // A posting the catalog cannot be found to hold (no ID in the link, or not in the table).
+  const unknownPosting = target.posting && (target.jobId === undefined || !jobKnown);
+  const answer = (
+    extra: { visit?: PasteVisit; held?: true; readAt?: string } = {},
+  ): LinkAnswer => ({
+    kind: 'catalog',
+    boardKey: target.boardKey,
+    ...(target.jobId !== undefined ? { jobId: target.jobId } : {}),
+    ...extra,
+  });
+  // A tripped adapter (its failures passed the threshold) queues nothing, but what it read stands.
+  const canQueue = blocked === undefined && board.visit.state === 'idle';
+  switch (board.status) {
+    case 'failing':
+    case 'blocked': {
+      // Never read on demand: what the catalog last read, and when, or ask for the text.
+      if (unknownPosting) return { kind: 'not_read', why: 'not_seen' };
+      const readAt = board.lastCompleteAt ?? board.lastVisitAt;
+      return answer({ held: true, ...(readAt !== undefined ? { readAt } : {}) });
+    }
+    case 'removed': {
+      const revived = board.revivedAt ? Date.parse(board.revivedAt) : Number.NaN;
+      const may = Number.isNaN(revived) || now.getTime() - revived >= REVIVE_EVERY_MS;
+      // Revived within the last 30 days: the person's own crawl only, the board stays removed.
+      if (!may) return { kind: 'crawl' };
+      return { kind: 'crawl', ...(canQueue ? { visit: 'revive' as const } : {}) };
+    }
+    case 'new':
+      // Not read yet: the person's crawl reads it, and its first visit is queued.
+      return { kind: 'crawl', ...(canQueue ? { visit: 'first' as const } : {}) };
+    case 'ok': {
+      // A posting the catalog does not have yet: the person's crawl reads that one posting.
+      if (unknownPosting) return { kind: 'crawl' };
+      const last = board.lastVisitAt ? Date.parse(board.lastVisitAt) : Number.NaN;
+      const stale = Number.isNaN(last) || now.getTime() - last >= PASTE_FRESH_MS;
+      return answer(canQueue && stale ? { visit: 'refresh' } : {});
+    }
+    default:
+      // A status this code does not know (the planner reports such a row): read nothing.
+      return { kind: 'not_read', why: 'unknown_status' };
+  }
+}

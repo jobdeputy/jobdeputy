@@ -833,7 +833,11 @@ function toolsFor(
         });
       }
       outcome = String(res.statusCode);
-      if (res.statusCode >= 500) throw new Error(`${what} answered ${res.statusCode}`);
+      // #374: the catalog could not be read: the assistant is told to try again, not a fault.
+      const unavailable = res.statusCode === 503 && problemCode(res.body) === 'catalog-unavailable';
+      if (res.statusCode >= 500 && !unavailable) {
+        throw new Error(`${what} answered ${res.statusCode}`);
+      }
       if (res.statusCode >= 200 && res.statusCode < 300) {
         // Where it lives in the app, for the person to open.
         const link = page ? pageUrl(deps.site, page) : undefined;
