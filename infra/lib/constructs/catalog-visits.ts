@@ -44,6 +44,8 @@ export interface CatalogVisitsProps {
 export const VISIT_LANES_AT_ONCE = 5;
 /** How often the visit queue delivers one message before its dead-letter queue takes it. */
 const VISIT_DELIVERIES = 3;
+/** The visit queue's visibility timeout: how long a delivered message stays hidden. */
+const VISIT_HIDDEN = Duration.minutes(15);
 /**
  * #372: the visit worker's timeout. A run works for about 100 seconds and then finishes its
  * page; a board's first visit may write thousands of jobs. Well inside the queue's visibility
@@ -92,9 +94,11 @@ export class CatalogVisits extends Construct {
       // A copy sent by a later write to the waiting board may outlive it; the worker drops it (an
       // old `seq` takes nothing).
       retentionPeriod: Duration.hours(47),
-      // Longer than the worker's timeout (`VISIT_WORKER_TIMEOUT`), so a run has always ended
-      // before its message can be delivered again.
-      visibilityTimeout: Duration.minutes(15),
+      // Longer than the worker's timeout (`VISIT_WORKER_TIMEOUT`). The clock starts when the
+      // message is received, which can be well before its run starts, so the worker hides the
+      // message for this long again as it starts: the run has then always ended before the
+      // message can be delivered again.
+      visibilityTimeout: VISIT_HIDDEN,
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
       deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: VISIT_DELIVERIES },
@@ -244,6 +248,9 @@ export class CatalogVisits extends Construct {
         CRAWL_LIMITS_PARAMETER: props.crawlLimits.parameterName,
         // The worker ends a visit whose settings cannot be read on its last delivery.
         CATALOG_VISIT_DELIVERIES: String(VISIT_DELIVERIES),
+        // It hides its message for this long again when a run starts, so the run has always
+        // ended before the message can come back, however long the invocation had to wait.
+        CATALOG_VISIT_HIDDEN_SECONDS: String(VISIT_HIDDEN.toSeconds()),
       },
     });
     this.worker.fn.addEventSource(

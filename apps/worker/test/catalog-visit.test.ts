@@ -121,6 +121,7 @@ function world(given: World = {}) {
     requests: [] as string[],
     sleeps: [] as number[],
     noted: [] as string[],
+    timeouts: [] as string[],
     backOff: [] as string[],
     ended: [] as VisitEndWrite[],
     counted: [] as { boardKey: string; formatFailure: boolean }[],
@@ -163,7 +164,14 @@ function world(given: World = {}) {
         board.visit = { state: 'idle', seq: own.seq };
         return given.ended ?? 'ended';
       },
-      lane: async () => (board as unknown as { laneItem?: { waitUntil?: string } }).laneItem,
+      lane: async () =>
+        (board as unknown as { laneItem?: { waitUntil?: string; timedOutAt?: string } }).laneItem,
+      noteTimeout: async (_host, at) => {
+        calls.timeouts.push(at.toISOString());
+      },
+      clearTimeout: async () => {
+        calls.timeouts.push('cleared');
+      },
       noteRequest: async (_host, at) => {
         calls.noted.push(at.toISOString());
       },
@@ -268,7 +276,7 @@ function world(given: World = {}) {
     tick: (ms: number) => {
       clock += ms;
     },
-    lane: (item: { lastRequestAt?: string; waitUntil?: string }) => {
+    lane: (item: { lastRequestAt?: string; waitUntil?: string; timedOutAt?: string }) => {
       (board as unknown as { laneItem: unknown }).laneItem = item;
     },
   };
@@ -539,6 +547,27 @@ describe('a long board (#372)', () => {
     expect(w.calls.ended[0]).toMatchObject({ pendingClose: null });
   });
 
+  it('reads a page again whose jobs the saved place already holds', async () => {
+    // The run before saved its place (pages 1 and 2 seen) and failed before it could queue
+    // itself again: the board still says page 2.
+    const w = world({
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [PAGE2]: page(['3'], { complete: false, next: '3' }),
+        [`https://${HOST}/list?page=3`]: page(['4']),
+      },
+    });
+    w.board.visit = { ...w.board.visit, seq: 2, cursor: '2' };
+    w.files.place = {
+      at: iso(NOW - 150_000),
+      seen: ['job-1', 'job-2', 'job-3'],
+      changed: true,
+    };
+    w.cache.set(HOST, '');
+    // Not "a list that does not move on": this run was given page 2 once.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 2 });
+  });
+
   it('reads the list from its start when the saved place is gone', async () => {
     const w = long();
     w.board.visit = { ...w.board.visit, seq: 2, cursor: '2' };
@@ -796,25 +825,53 @@ describe('the lane (#372)', () => {
 });
 
 describe('a site that takes too long (#372)', () => {
-  it('waits and tries again after a timeout, as after a 429, and counts no failure', async () => {
+  it('tries a board again after a timeout, counts no failure, and only marks its lane', async () => {
     const timeout = Object.assign(new FetchError('timeout', true), { host: HOST });
     const w = world({ answers: { [LIST]: timeout } });
     w.cache.set(HOST, '');
     await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
-    // No `Retry-After` to obey: 15 minutes.
-    expect(w.calls.backOff).toEqual([iso(NOW + 15 * 60_000)]);
+    // One board that is slow says nothing of its host: the lane's other boards are read.
+    expect(w.calls.backOff).toEqual([]);
+    expect(w.calls.timeouts).toEqual([iso(NOW)]);
     expect(w.calls.ended[0]).toMatchObject({ notNows: 1 });
     expect(w.calls.ended[0]).not.toHaveProperty('failures');
     expect(w.calls.counted).toEqual([]);
-    // A host a redirect led to: this visit waits for its next wave, the lane does not.
+  });
+
+  it('makes the lane wait when the visit before in it timed out too', async () => {
+    const timeout = Object.assign(new FetchError('timeout', true), { host: HOST });
+    const w = world({ answers: { [LIST]: timeout } });
+    w.cache.set(HOST, '');
+    w.lane({ timedOutAt: iso(NOW - 25_000) });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+    // The host is busy, as one that answers 429 without a `Retry-After`: 15 minutes.
+    expect(w.calls.backOff).toEqual([iso(NOW + 15 * 60_000)]);
+    expect(w.calls.timeouts).toEqual([iso(NOW)]);
+  });
+
+  it('forgets a timeout once a visit has read the host', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.cache.set(HOST, '');
+    w.lane({ timedOutAt: iso(NOW - 25_000) });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read' });
+    expect(w.calls.timeouts).toEqual(['cleared']);
+    // Nothing to forget: nothing written.
+    const plain = world({ answers: { [LIST]: page(['1']) } });
+    await plain.run();
+    expect(plain.calls.timeouts).toEqual([]);
+  });
+
+  it('never makes the lane wait for a timeout at a host a redirect led to', async () => {
     const other = world({
       answers: {
         [LIST]: Object.assign(new FetchError('timeout', true), { host: 'elsewhere.example.test' }),
       },
     });
     other.cache.set(HOST, '');
+    other.lane({ timedOutAt: iso(NOW - 25_000) });
     await expect(other.run()).resolves.toMatchObject({ outcome: 'not_now' });
     expect(other.calls.backOff).toEqual([]);
+    expect(other.calls.timeouts).toEqual([]);
   });
 
   it('still fails a visit on any other fault of the site', async () => {
@@ -944,6 +1001,35 @@ describe('a site that refuses or fails (#372)', () => {
     // One odd listing among good ones is only skipped.
     const odd = world({ answers: { [LIST]: page(['1', '2'], { skipped: 1 }) } });
     await expect(odd.run()).resolves.toMatchObject({ outcome: 'read', written: 2 });
+  });
+
+  it('ends a list that does not move on, where it would be read for ever', async () => {
+    // The feed ignores the place it is asked for: every page is the first again.
+    const same = page(['1', '2'], { complete: false, next: '2' });
+    const w = world({ answers: { [LIST]: same, [`https://${HOST}/list?page=2`]: same } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'unreadable_feed',
+      requests: 3,
+      closed: 0,
+    });
+    expect(w.calls.continued).toEqual([]);
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
+  });
+
+  it('holds back what a read with unreadable listings missed: one of them may be that job', async () => {
+    const jobs = await visitedOnce(['1', '2', '3', '4']);
+    // Three read, one listing without a title: far from "mostly unreadable".
+    const w = world({ jobs, answers: { [LIST]: page(['1', '2', '3'], { skipped: 1 }) } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', closed: 0, held: 1 });
+    expect(w.jobs.get('job-4')?.closedAt).toBeUndefined();
+    expect(w.files.pending).toMatchObject({ jobIds: ['job-4'] });
+    // The same read with every listing readable closes it at once.
+    const sure = world({
+      jobs: await visitedOnce(['1', '2', '3', '4']),
+      answers: { [LIST]: page(['1', '2', '3']) },
+    });
+    await expect(sure.run()).resolves.toMatchObject({ outcome: 'read', closed: 1, held: 0 });
   });
 
   it('comes back when a setting could not be read, and ends for the next wave on its last delivery', async () => {

@@ -11,6 +11,7 @@ import {
   DEFAULT_GAP_MS,
   diffListed,
   dupKey,
+  hostTimedOut,
   isExpired,
   laneWaitMs,
   linkReposts,
@@ -1004,7 +1005,7 @@ describe('closing what the board no longer lists (#372)', () => {
     expect(closePlan(ids(12), new Set(ids(7)))).toEqual({ close: [], hold: ids(5, 8) });
   });
 
-  it('holds back whatever a paged read misses, and closes it when the next read misses it too', () => {
+  it('holds back whatever a read that is not sure misses, and closes it when the next read misses it too', () => {
     const open = ids(10);
     // One of ten: far below the guard, but a list read over several requests may have moved.
     expect(closePlan(open, new Set(ids(9)), undefined, true)).toEqual({
@@ -1018,6 +1019,16 @@ describe('closing what the board no longer lists (#372)', () => {
     });
     // Nothing missed: nothing held.
     expect(closePlan(open, new Set(open), undefined, true)).toEqual({ close: [], hold: [] });
+  });
+
+  it('takes a timeout as the host’s only when the visit before in the lane timed out too', () => {
+    const now = new Date('2026-12-08T10:00:00.000Z');
+    expect(hostTimedOut(undefined, now)).toBe(false);
+    expect(hostTimedOut({ lastRequestAt: now.toISOString() }, now)).toBe(false);
+    expect(hostTimedOut({ timedOutAt: '2026-12-08T09:59:40.000Z' }, now)).toBe(true);
+    // A mark from long ago is another day's: this timeout is the first again.
+    expect(hostTimedOut({ timedOutAt: '2026-12-08T09:00:00.000Z' }, now)).toBe(false);
+    expect(hostTimedOut({ timedOutAt: 'not a time' }, now)).toBe(false);
   });
 
   it('holds back a read that would close every open job, even one', () => {

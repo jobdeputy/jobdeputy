@@ -14,6 +14,7 @@ import {
   FeedFormatError,
   ForeignHostError,
   hostChecked,
+  hostTimedOut,
   isLaunched,
   laneWaitMs,
   linkReposts,
@@ -88,6 +89,8 @@ export interface VisitDeps {
     | 'endVisit'
     | 'lane'
     | 'noteRequest'
+    | 'noteTimeout'
+    | 'clearTimeout'
     | 'backOff'
     | 'countVisit'
     | 'tripAdapter'
@@ -457,8 +460,12 @@ export async function runVisit(
     let validator = cursor === undefined ? (board.etag ?? board.listHash) : undefined;
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
-    // More than one request for the list, in this run or an earlier one of the visit.
-    let paged = cursor !== undefined;
+    // The read may have missed a job the board still lists: more than one request for the
+    // list (in this run or an earlier one of the visit), or a listing that could not be read.
+    let unsure = cursor !== undefined;
+    // What this run's own pages named. Not `seen`: a run that failed after saving its place
+    // comes back to a page whose jobs the place already holds.
+    const named = new Set<string>();
     for (;;) {
       const page = await adapter.listJobs(
         board.ref as unknown as BoardRef,
@@ -490,7 +497,15 @@ export async function runVisit(
           `${page.skipped} of ${page.jobs.length + page.skipped} listings could not be read`,
         );
       }
+      if (page.skipped > 0) unsure = true;
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
+      // A page that is not the last and names no job this run has not been given already: the
+      // feed does not move on (it ignores the place it is asked for), and would be read for
+      // ever.
+      if (!page.complete && !diff.seen.some((id) => !named.has(id))) {
+        throw new FeedFormatError('The list does not move on');
+      }
+      for (const id of diff.seen) named.add(id);
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -503,7 +518,7 @@ export async function runVisit(
       // More to read, but nowhere to read it from: the jobs it never reached are not gone.
       if (page.next === undefined) throw new FeedFormatError('The list stopped before its end');
       cursor = page.next;
-      paged = true;
+      unsure = true;
       if (overBudget(started, deps.now().getTime())) return undefined;
     }
 
@@ -519,7 +534,7 @@ export async function runVisit(
     // the board's pending close means. The guard then starts again from this read.
     const file = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
     const heldBack = file?.visitId === board.pendingClose?.visitId ? file : undefined;
-    const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined, paged);
+    const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined, unsure);
     await save(
       plan.close.flatMap((id) => {
         const job = all.get(id);
@@ -571,6 +586,8 @@ export async function runVisit(
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }
+  // The host answered: a timeout marked on its lane was one board's.
+  if (lane?.timedOutAt !== undefined) await deps.visits.clearTimeout(host);
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },
@@ -588,7 +605,7 @@ export async function runVisit(
     // The board, or its robots.txt, now leads to a host we never read. A rule of ours, so no
     // fault of the adapter's; but the board cannot be read any more, and a visit that only
     // skipped it would ask again at every wave and leave its jobs open for ever. As a board
-    // that refuses us: tried again monthly, its jobs closed after 30 days.
+    // that refuses us: tried weekly, its jobs closed after 30 days, and monthly from then.
     if (error instanceof NeverReadError || error instanceof RefusedHostError) {
       return { kind: 'blocked', code: 'never_read' };
     }
@@ -612,11 +629,17 @@ export async function runVisit(
         if (http.host === host) await backOff(http.retryAfter);
         return { kind: 'not_now' };
       }
-      // A site that takes too long to answer is busy, as one that answers 429 (the
-      // maintainer's decision, 2026-12-08): the lane waits and the board is tried again, where
-      // a failed visit would send every board waiting in the lane into the same timeout.
+      // A page that takes too long is tried again, never counted as failed (the maintainer's
+      // decision, 2026-12-08). One slow board says nothing of its host, so the first timeout
+      // is only marked on the lane; when the visit before timed out too, the host is busy as
+      // one that answers 429, and the lane waits, where every board waiting in it would
+      // otherwise run into the same timeout in its turn.
       if (error.code === 'timeout') {
-        if (error.host === host) await backOff(null);
+        if (error.host === host) {
+          const now = deps.now();
+          if (hostTimedOut(lane, now)) await backOff(null);
+          await deps.visits.noteTimeout(host, now);
+        }
         return { kind: 'not_now' };
       }
       if (error.code === 'blocked' || error.code === 'blocked_by_robots') {

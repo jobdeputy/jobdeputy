@@ -573,16 +573,18 @@ export interface ClosePlan {
  * guard: if it is more than 30% of the open jobs left (and at least 5), or every one of them,
  * nothing more closes yet. A broken feed that returns an empty list once cannot empty a board.
  *
- * - `paged`: the list was read over more than one request. Such a read is not one picture of
- *   the board: a posting removed while it is read moves every later one up a place, and the
- *   read never sees the job that moved onto a page already read. So whatever a paged read
- *   misses is held back, and closes only when the next full read misses it too.
+ * - `unsure`: the read may have missed a job the board still lists. A list read over more than
+ *   one request is not one picture of the board: a posting removed while it is read moves
+ *   every later one up a place, and the read never sees the job that moved onto a page already
+ *   read. And a listing that could not be read (no title, no usable link) names no job. So
+ *   whatever such a read misses is held back, and closes only when the next full read misses
+ *   it too.
  */
 export function closePlan(
   open: readonly string[],
   seen: ReadonlySet<string>,
   held?: ReadonlySet<string>,
-  paged = false,
+  unsure = false,
 ): ClosePlan {
   const missing = open.filter((id) => !seen.has(id));
   const settled = held === undefined ? [] : missing.filter((id) => held.has(id));
@@ -590,7 +592,7 @@ export function closePlan(
   const left = open.length - settled.length;
   const guarded =
     rest.length > 0 &&
-    (paged ||
+    (unsure ||
       rest.length === left ||
       (rest.length >= MASS_CLOSE.atLeast && rest.length > MASS_CLOSE.share * left));
   return guarded ? { close: settled, hold: rest } : { close: [...settled, ...rest], hold: [] };
@@ -930,6 +932,22 @@ export const DEFAULT_GAP_MS = 1000;
 export interface LaneState {
   lastRequestAt?: string;
   waitUntil?: string;
+  /** When a visit's page last timed out at the host, with no visit read since. */
+  timedOutAt?: string;
+}
+
+/** A timeout marked on the lane counts for this long: visits in a lane follow one another. */
+export const LANE_TIMEOUT_WINDOW_MS = 60 * 60 * 1000;
+
+/**
+ * A page timed out: is it the host, or this board? One board that is slow to answer says
+ * nothing of the host, and must not make every other board in its lane wait. The host is taken
+ * as busy (and the lane waits, as after a 429) only when the visit before in the lane timed
+ * out too, with none read since.
+ */
+export function hostTimedOut(lane: LaneState | undefined, now: Date): boolean {
+  const marked = Date.parse(lane?.timedOutAt ?? '');
+  return !Number.isNaN(marked) && now.getTime() - marked < LANE_TIMEOUT_WINDOW_MS;
 }
 
 /**
@@ -962,7 +980,8 @@ export const BACKOFF = Object.freeze({
 });
 
 /**
- * After a 429 or 503, or a timeout: the time before which nothing is sent to the host. The site's
+ * After a 429 or 503, or a second timeout in a row: the time before which nothing is sent to
+ * the host. The site's
  * `Retry-After` (seconds, or a date) is obeyed, from one minute up to a day; without one,
  * fifteen minutes.
  */

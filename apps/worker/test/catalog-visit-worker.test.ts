@@ -15,10 +15,30 @@ const record = (body: string) => ({
 });
 
 describe('the visit worker’s handler (#372)', () => {
+  const hold = async () => {};
+
+  it('makes no visit for a message it can no longer hold: another delivery makes it', async () => {
+    const takeVisit = vi.fn(async () => true);
+    const retry = vi.fn(async () => {});
+    const gone = async () => {
+      throw new Error('The receipt handle has expired');
+    };
+    await expect(
+      visitRecord(record('{}'), { visits: { takeVisit } } as unknown as VisitDeps, {
+        hold: gone,
+        retry,
+      }),
+    ).rejects.toThrow('The receipt handle has expired');
+    expect(takeVisit).not.toHaveBeenCalled();
+  });
+
   it('ends a message that takes nothing without asking for it again', async () => {
     const retry = vi.fn(async () => {});
     // Not a visit message: dropped before anything is read.
-    const report = await visitRecord(record('not json'), {} as VisitDeps, retry);
+    const hold = vi.fn(async () => {});
+    const report = await visitRecord(record('not json'), {} as VisitDeps, { hold, retry });
+    // Hidden again from the run's own start, before anything else.
+    expect(hold).toHaveBeenCalledTimes(1);
     expect(report).toMatchObject({ outcome: 'dropped', why: 'bad_message' });
     expect(retry).not.toHaveBeenCalled();
   });
@@ -38,7 +58,7 @@ describe('the visit worker’s handler (#372)', () => {
       seq: '1',
     });
     const retry = vi.fn(async () => {});
-    await expect(visitRecord(record(body), deps, retry)).rejects.toThrow(
+    await expect(visitRecord(record(body), deps, { hold, retry })).rejects.toThrow(
       'DynamoDB is not answering',
     );
     expect(retry).toHaveBeenCalledTimes(1);
@@ -46,7 +66,7 @@ describe('the visit worker’s handler (#372)', () => {
     const failing = vi.fn(async () => {
       throw new Error('SQS is not answering');
     });
-    await expect(visitRecord(record(body), deps, failing)).rejects.toThrow(
+    await expect(visitRecord(record(body), deps, { hold, retry: failing })).rejects.toThrow(
       'DynamoDB is not answering',
     );
     // Well inside the queue's 15 minutes, which the lane would otherwise wait.
@@ -147,8 +167,10 @@ describe('the visit worker’s handler (#372)', () => {
       } as never,
     });
     const retry = vi.fn(async () => {});
-    await expect(visitRecord(at('2'), deps, retry)).rejects.toThrow(SettingsUnreadableError);
-    await expect(visitRecord(at('3'), deps, retry)).resolves.toMatchObject({
+    await expect(visitRecord(at('2'), deps, { hold, retry })).rejects.toThrow(
+      SettingsUnreadableError,
+    );
+    await expect(visitRecord(at('3'), deps, { hold, retry })).resolves.toMatchObject({
       outcome: 'skipped',
       why: 'settings_unreadable',
     });

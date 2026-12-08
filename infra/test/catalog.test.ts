@@ -249,10 +249,14 @@ describe('the catalog tables (#369)', () => {
       Object.entries(t.findResources('AWS::SQS::Queue')).find(
         ([, q]) => q.Properties.QueueName === 'jobdeputy-dev-iad-catalog-visits.fifo',
       ) ?? [];
-    // The worker knows its last delivery from the queue's own count.
-    expect(worker?.[1].Properties.Environment.Variables.CATALOG_VISIT_DELIVERIES).toBe(
+    // The worker knows its last delivery from the queue's own count, and hides its message
+    // again for the queue's own time, which is longer than a run can take.
+    const env = worker?.[1].Properties.Environment.Variables;
+    expect(env.CATALOG_VISIT_DELIVERIES).toBe(
       String(queue?.Properties.RedrivePolicy.maxReceiveCount),
     );
+    expect(env.CATALOG_VISIT_HIDDEN_SECONDS).toBe(String(queue?.Properties.VisibilityTimeout));
+    expect(queue?.Properties.VisibilityTimeout).toBeGreaterThan(worker?.[1].Properties.Timeout);
     const sources = Object.values(t.findResources('AWS::Lambda::EventSourceMapping')).filter((m) =>
       JSON.stringify(m.Properties.EventSourceArn).includes(String(queueId)),
     );

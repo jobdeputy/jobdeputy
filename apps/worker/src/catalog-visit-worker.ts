@@ -147,25 +147,44 @@ function queueUrlFromArn(arn: string): string {
 /** How often the queue delivers one message (its `maxReceiveCount`), from the stack. */
 const deliveries = () => Number(process.env.CATALOG_VISIT_DELIVERIES ?? 3);
 
+/** How long the queue hides a message it has delivered (its visibility timeout), from the stack. */
+const hiddenSeconds = () => Number(process.env.CATALOG_VISIT_HIDDEN_SECONDS ?? 900);
+
 let sqs: SQSClient | undefined;
-const retrySoon = async (record: SQSRecord) => {
+const hideFor = async (record: SQSRecord, seconds: number) => {
   sqs ??= new SQSClient({});
   await sqs.send(
     new ChangeMessageVisibilityCommand({
       QueueUrl: queueUrlFromArn(record.eventSourceARN),
       ReceiptHandle: record.receiptHandle,
-      VisibilityTimeout: RETRY_AFTER_SECONDS,
+      VisibilityTimeout: seconds,
     }),
   );
 };
 
-/** One record. `retry` shortens the failed message's wait; a failure of its own is only logged. */
+/** What the handler does with the message itself. */
+export interface MessageActions {
+  /**
+   * Hides the message for the queue's whole visibility timeout again, counted from now. The
+   * queue's clock started when the message was received, which can be minutes before this
+   * run did (an invocation that had to wait); the run could then still be going when the
+   * message comes back, and the same visit would run twice at once.
+   */
+  hold: () => Promise<void>;
+  /** Shortens a failed message's wait. A failure of its own is only logged. */
+  retry: () => Promise<void>;
+}
+
+/** One record. */
 export async function visitRecord(
   record: Pick<SQSRecord, 'body' | 'attributes' | 'messageId'>,
   deps: VisitDeps,
-  retry: () => Promise<void>,
+  { hold, retry }: MessageActions,
 ) {
   try {
+    // First, and thrown when it fails: a message that can no longer be held has been, or is
+    // about to be, delivered again, and that delivery makes the visit.
+    await hold();
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
       // The queue moves a message to its dead-letter queue after this many deliveries.
@@ -198,6 +217,9 @@ export async function handler(event: SQSEvent, context: Context) {
   logger.addContext(context);
   const deps = visitDeps();
   for (const record of event.Records) {
-    await visitRecord(record, deps, () => retrySoon(record));
+    await visitRecord(record, deps, {
+      hold: () => hideFor(record, hiddenSeconds()),
+      retry: () => hideFor(record, RETRY_AFTER_SECONDS),
+    });
   }
 }
