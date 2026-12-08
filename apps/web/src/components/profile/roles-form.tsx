@@ -1,3 +1,4 @@
+import { FLOW_FOOTER, FLOW_NEXT } from '@/components/setup/parts.tsx';
 import { createRoleInput, MAX_ROLES } from '@jobdeputy/shared/profile';
 import { useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type KeyboardEvent, useEffect, useId, useRef, useState } from 'react';
@@ -463,20 +464,10 @@ export function RolesForm({
         {refusal}
       </p>
       {place.flow ? (
-        <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-          <Button
-            type="button"
-            variant="outline"
-            className="lg:min-h-12 lg:px-6 lg:text-base"
-            onClick={onCancel}
-            disabled={pending}
-          >
-            {place.cancel}
-          </Button>
-          <span className="flex-1" />
+        <div className={FLOW_FOOTER}>
           <Button
             type="submit"
-            className="lg:min-h-12 lg:px-6 lg:text-base"
+            className={FLOW_NEXT}
             pending={pending}
             pendingLabel={copy.setUp.saving}
           >

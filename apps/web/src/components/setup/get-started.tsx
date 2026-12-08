@@ -6,6 +6,7 @@ import { ReportProblem } from '@/components/report-problem.tsx';
 import { HELP_PATH } from '@/components/public/public-paths.ts';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
+import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
@@ -342,8 +343,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
       <div className="flex flex-col">
         <div className="grid gap-2 pt-3 sm:pt-7">
           <div className="flex items-center gap-3">
-            {/* Trial (status screen only): Back sits with the progress, as a small arrow link. */}
-            {step === 'status' && (
+            {/* Trial: Back sits with the progress, as a small arrow link. */}
+            {index > 0 && (
               <button
                 type="button"
                 onClick={back}
@@ -402,13 +403,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                   }
                 />
               </Question>
-              <TrialFooter
-                onSkip={next}
-                onNext={() => {
-                  saveBehind(step, answers);
-                  next();
-                }}
-              />
+              {footer}
             </>
           )}
           {step === 'roles' && (
@@ -633,29 +628,7 @@ function Heading({
   );
 }
 
-/**
- * Trial (status screen only): one filled button. Phones: Continue full width, pinned to the
- * bottom, Skip as plain text under it. Wider: Skip as text beside Continue, on the right.
- */
-function TrialFooter({ onSkip, onNext }: { onSkip: () => void; onNext: () => void }) {
-  const text = copy.getStarted;
-  return (
-    <div className="sticky bottom-0 -mx-5 flex flex-col-reverse items-stretch gap-1 border-t border-line-soft bg-background/95 px-5 pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:static sm:mx-0 sm:flex-row sm:items-center sm:justify-end sm:gap-4 sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0 sm:backdrop-blur-none">
-      <button
-        type="button"
-        onClick={onSkip}
-        className="min-h-11 rounded-md px-2 text-sm font-semibold text-muted-foreground underline-offset-4 hover:text-ink hover:underline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
-      >
-        {text.skip}
-      </button>
-      <Button type="button" className="w-full sm:w-auto lg:min-h-12 lg:px-6 lg:text-base" onClick={onNext}>
-        {text.next}
-      </Button>
-    </div>
-  );
-}
-
-/** Back on the left; Skip and Continue on the right. Continue submits when it is a form's. */
+/** Skip (plain text) and Continue; Continue submits when it is a form's. */
 function Footer({
   onBack,
   onSkip,
@@ -672,34 +645,18 @@ function Footer({
   pending?: boolean;
 }) {
   const text = copy.getStarted;
+  // Trial: Back is at the top now; `onBack` is kept so the callers stay as they are.
+  void onBack;
   return (
-    <div className="flex flex-wrap items-center gap-3 border-t border-line-soft pt-4">
-      {onBack && (
-        <Button
-          type="button"
-          variant="outline"
-          className="lg:min-h-12 lg:px-6 lg:text-base"
-          onClick={onBack}
-          disabled={pending}
-        >
-          {text.back}
-        </Button>
-      )}
-      <span className="flex-1" />
+    <div className={FLOW_FOOTER}>
       {onSkip && (
-        <Button
-          type="button"
-          variant="outline"
-          className="lg:min-h-12 lg:px-6 lg:text-base"
-          onClick={onSkip}
-          disabled={pending}
-        >
+        <button type="button" className={FLOW_SKIP} onClick={onSkip} disabled={pending}>
           {text.skip}
-        </Button>
+        </button>
       )}
       <Button
         type={submit ? 'submit' : 'button'}
-        className="lg:min-h-12 lg:px-6 lg:text-base"
+        className={FLOW_NEXT}
         {...(submit ? {} : { onClick: onNext })}
         pending={pending}
         pendingLabel={copy.setUp.saving}
