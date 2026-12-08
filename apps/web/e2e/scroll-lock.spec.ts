@@ -31,7 +31,7 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
   await page.getByRole('button', { name: 'Continue' }).click();
   await page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }).waitFor();
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByText('Engineering manager', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();
   for (const next of [/How do you want/, /Where in/, /Can you work/, 'Add your résumé']) {
     await page.getByRole('button', { name: 'Skip', exact: true }).click();

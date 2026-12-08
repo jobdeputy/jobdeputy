@@ -76,8 +76,8 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await jobTitle.press('Enter');
   await expect(page.getByRole('checkbox', { name: 'Staff engineer' })).toBeChecked();
   await expect(jobTitle).toBeFocused();
-  await page.getByText('Backend engineer', { exact: true }).click();
-  await expect(page.getByRole('checkbox', { name: 'Backend engineer' })).toBeChecked();
+  await page.getByText('Engineering manager', { exact: true }).click();
+  await expect(page.getByRole('checkbox', { name: 'Engineering manager' })).toBeChecked();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
   await page.getByRole('button', { name: 'Continue' }).click();
@@ -249,10 +249,12 @@ test('creates an account through the sign-in page, lands signed in, and signs ou
   await expect(page.getByRole('combobox', { name: 'Job title' })).toBeFocused();
   await expectNoAccessibilityViolations(page);
   await expectNoHorizontalScroll(page);
-  await page.getByRole('checkbox', { name: 'Backend engineer' }).check();
+  await page.getByRole('checkbox', { name: 'Engineering manager' }).check();
   await page.getByRole('button', { name: 'Save' }).click();
   await expect(page.getByRole('button', { name: 'Edit Target roles' })).toBeFocused();
-  await expect(page.getByRole('list', { name: 'Target roles' })).toContainText('Backend engineer');
+  await expect(page.getByRole('list', { name: 'Target roles' })).toContainText(
+    'Engineering manager',
+  );
   // The Résumés page (#33): the set-up's résumé, the default; Delete asks first.
   await page
     .getByRole('navigation', { name: 'Primary' })
@@ -318,7 +320,7 @@ test('the set-up’s terms must be agreed to before the app opens (#408)', async
     await expect(next).toBeFocused({ timeout: 3_000 });
   }).toPass({ timeout: 20_000 });
   await skipTo(page, 'Which job titles should I look for?');
-  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByText('Engineering manager', { exact: true }).click();
   await moveTo(page, 'Continue', 'What level are you aiming for?');
   await skipTo(page, 'How do you want to work?');
   await skipTo(page, 'Where in the US, and for what pay?');

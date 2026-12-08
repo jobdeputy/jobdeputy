@@ -23,7 +23,7 @@ async function walkSetUp(page: Page, each: (step: string) => Promise<void>) {
   await heading('Where are you in your search?');
   await each('status');
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
-  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByText('Engineering manager', { exact: true }).click();
   await each('roles');
   await page.getByRole('button', { name: 'Continue' }).click();
   for (const [step, next] of [

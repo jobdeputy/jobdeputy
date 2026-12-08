@@ -626,9 +626,9 @@ async function toStepRoles(page: Page) {
   await skipTo(page, 'Which job titles should I look for?');
   await page.getByRole('combobox', { name: 'Job title' }).fill('Staff engineer');
   await page.getByRole('button', { name: 'Add', exact: true }).click();
-  await page.getByText('Backend engineer', { exact: true }).click();
+  await page.getByText('Engineering manager', { exact: true }).click();
   await page
-    .locator('input[name="role"][value="Backend engineer"]:checked')
+    .locator('input[name="role"][value="Engineering manager"]:checked')
     .waitFor({ state: 'attached' });
 }
 
