@@ -245,9 +245,14 @@ describe('the catalog tables (#369)', () => {
         'DOCUMENTS_BUCKET_NAME',
       ]),
     );
-    const [queueId] = Object.entries(t.findResources('AWS::SQS::Queue'))
-      .filter(([, q]) => q.Properties.QueueName === 'jobdeputy-dev-iad-catalog-visits.fifo')
-      .map(([id]) => id);
+    const [queueId, queue] =
+      Object.entries(t.findResources('AWS::SQS::Queue')).find(
+        ([, q]) => q.Properties.QueueName === 'jobdeputy-dev-iad-catalog-visits.fifo',
+      ) ?? [];
+    // The worker knows its last delivery from the queue's own count.
+    expect(worker?.[1].Properties.Environment.Variables.CATALOG_VISIT_DELIVERIES).toBe(
+      String(queue?.Properties.RedrivePolicy.maxReceiveCount),
+    );
     const sources = Object.values(t.findResources('AWS::Lambda::EventSourceMapping')).filter((m) =>
       JSON.stringify(m.Properties.EventSourceArn).includes(String(queueId)),
     );

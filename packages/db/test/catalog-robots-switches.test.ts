@@ -201,6 +201,12 @@ describe('telling the planner a read failed (#371 review)', () => {
       await vi.advanceTimersByTimeAsync(COST_MODE_READ_TIMEOUT_MS);
       await expect(mode).resolves.toBe('paused');
       expect(failed).toHaveBeenCalledTimes(2);
+      // #372: a read that did not answer is `unread`; a setting that is broken, `unusable`.
+      expect(failed).toHaveBeenLastCalledWith('unread');
+      await expect(strictCostMode(async () => '{"costMode":"fast"}', failed)()).resolves.toBe(
+        'paused',
+      );
+      expect(failed).toHaveBeenLastCalledWith('unusable');
     } finally {
       vi.useRealTimers();
     }

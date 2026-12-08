@@ -1,10 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { VisitDeps } from '../src/catalog-visit.js';
+import { SettingsUnreadableError, type VisitDeps } from '../src/catalog-visit.js';
 import {
   costModeOrThrow,
   keptFor,
   RETRY_AFTER_SECONDS,
-  SettingsUnreadableError,
   switchesOrThrow,
   visitRecord,
 } from '../src/catalog-visit-worker.js';
@@ -55,12 +54,13 @@ describe('the visit worker’s handler (#372)', () => {
   });
 
   it('throws a cost mode that could not be read, and reads again for the next visit', async () => {
-    let failing = true;
-    // As the reader does: `paused` when its read fails, after telling the caller.
+    let state: 'unread' | 'unusable' | 'ok' = 'unread';
+    // As the reader does: `paused` when its read fails or its setting is broken, after
+    // telling the caller which.
     const mode = keptFor(
       costModeOrThrow((failed) => async () => {
-        if (!failing) return 'normal' as const;
-        failed();
+        if (state === 'ok') return 'normal' as const;
+        failed(state);
         return 'paused' as const;
       }),
       60_000,
@@ -68,37 +68,91 @@ describe('the visit worker’s handler (#372)', () => {
     );
     await expect(mode()).rejects.toThrow(SettingsUnreadableError);
     await expect(mode()).rejects.toThrow(SettingsUnreadableError);
-    failing = false;
+    state = 'ok';
     // Not kept for the minute: the next visit reads, and that answer is kept.
     await expect(mode()).resolves.toBe('normal');
-    failing = true;
+    state = 'unread';
     await expect(mode()).resolves.toBe('normal');
   });
 
-  it('throws all-off switches while a read just failed, and uses a last setting that says on', async () => {
+  it('takes a broken cost mode setting as paused: no later delivery would read it differently', async () => {
+    const mode = costModeOrThrow((failed) => async () => {
+      failed('unusable');
+      return 'paused' as const;
+    });
+    await expect(mode()).resolves.toBe('paused');
+  });
+
+  it('throws switches a new container could not read, and uses the reader’s answer once it has read', async () => {
     let at = 0;
-    let answer = { enabled: false, adapters: {} } as never as { enabled: boolean };
     let fail = () => {};
+    const off = { enabled: false } as never;
     const switches = switchesOrThrow(
       (failed) => {
         fail = failed;
-        return async () => answer as never;
+        return async () => off;
       },
       () => at,
     );
-    // Read and found off: a setting, not a guess.
-    await expect(switches()).resolves.toMatchObject({ enabled: false });
+    // The first read failed: "all off" is a guess.
     fail();
     await expect(switches()).rejects.toThrow(SettingsUnreadableError);
     // Still inside the reader's wait before it reads again.
     at = 30_000;
     await expect(switches()).rejects.toThrow(SettingsUnreadableError);
+    // It has read: off is the setting.
     at = 31_000;
     await expect(switches()).resolves.toMatchObject({ enabled: false });
-    // The reader fell back on its last setting, which says on: used as it is.
+    // A later failed read: the reader's own fallback (the last setting, then off) is used.
     fail();
-    answer = { enabled: true };
-    await expect(switches()).resolves.toMatchObject({ enabled: true });
+    await expect(switches()).resolves.toMatchObject({ enabled: false });
+  });
+
+  it('tells the visit its last delivery from the queue’s count', async () => {
+    const body = JSON.stringify({
+      boardKey: 'greenhouse:acme',
+      visitId: '0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10',
+      seq: '1',
+    });
+    const read = vi.fn(async () => {
+      throw new SettingsUnreadableError('The cost mode could not be read');
+    });
+    const board = {
+      boardKey: 'greenhouse:acme',
+      adapter: 'greenhouse',
+      ref: {},
+      lane: 'boards.example.test',
+      status: 'ok',
+      tier: 'daily',
+      failures: 0,
+      counts: { open: 0, detailsWanted: 0 },
+      visit: { state: 'running', seq: 1, visitId: '0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10' },
+    };
+    const ended = vi.fn(async () => 'ended' as const);
+    const deps = {
+      boards: { getBoard: async () => board },
+      visits: { takeVisit: async () => true, adapterTripped: async () => false, endVisit: ended },
+      jobs: { boardJobs: async () => [] },
+      files: { deletePlace: async () => {}, deletePending: async () => {} },
+      switches: read,
+      costMode: read,
+      now: () => new Date(),
+      log: () => {},
+    } as unknown as VisitDeps;
+    const at = (receives: string) => ({
+      ...record(body),
+      attributes: {
+        MessageGroupId: 'boards.example.test',
+        ApproximateReceiveCount: receives,
+      } as never,
+    });
+    const retry = vi.fn(async () => {});
+    await expect(visitRecord(at('2'), deps, retry)).rejects.toThrow(SettingsUnreadableError);
+    await expect(visitRecord(at('3'), deps, retry)).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'settings_unreadable',
+    });
+    expect(ended).toHaveBeenCalledTimes(1);
   });
 
   it('keeps the cost mode for a minute', async () => {

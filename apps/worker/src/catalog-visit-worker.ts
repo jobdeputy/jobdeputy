@@ -14,7 +14,7 @@ import {
 } from '@jobdeputy/db';
 import { type CatalogSwitches, type CostMode, createLogger } from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
-import { runVisit, type VisitDeps } from './catalog-visit.js';
+import { runVisit, SettingsUnreadableError, type VisitDeps } from './catalog-visit.js';
 import { createFetcher, decodeBody } from './fetch/fetcher.js';
 
 const logger = createLogger('catalog-visit');
@@ -43,49 +43,48 @@ export function keptFor<T>(read: () => Promise<T>, ms: number, now: () => number
   };
 }
 
-/** A setting in SSM could not be read: the visit is not decided on a guess, and comes back. */
-export class SettingsUnreadableError extends Error {
-  override name = 'SettingsUnreadableError';
-}
-
 /**
- * The cost mode for a visit. The reader answers `paused` when its read fails, which would end
- * every visit of the next minute as skipped until the next wave; a visit throws instead, and
- * its message is delivered again.
+ * The cost mode for a visit. The reader answers `paused` when its read fails or times out,
+ * which would end every visit of the next minute as skipped until the next wave; a visit
+ * throws instead, and its message is delivered again. A setting that was read and is missing
+ * or broken stays `paused`: no later delivery would read it differently.
  */
 export function costModeOrThrow(
-  make: (onReadFailure: () => void) => () => Promise<CostMode>,
+  make: (onReadFailure: (why: 'unread' | 'unusable') => void) => () => Promise<CostMode>,
 ): () => Promise<CostMode> {
-  let failed = false;
-  const read = make(() => {
-    failed = true;
+  let unread = false;
+  const read = make((why) => {
+    if (why === 'unread') unread = true;
   });
   return async () => {
-    failed = false;
+    unread = false;
     const mode = await read();
-    if (failed) throw new SettingsUnreadableError('The cost mode could not be read');
+    if (unread) throw new SettingsUnreadableError('The cost mode could not be read');
     return mode;
   };
 }
 
 /**
  * The switches for a visit. After a failed read the reader answers the last setting it read
- * (for 10 minutes) and does not read again for `SWITCHES_RETRY_MS`; with no setting to fall
- * back on it answers all off. The last setting is used as it is when it says on. All off
- * within that wait may be a guess, so the visit throws and comes back; a second longer, so
- * the reader has read again by the time this stops.
+ * (for 10 minutes, then all off: switching off holds while SSM cannot be read) and does not
+ * read again for `SWITCHES_RETRY_MS`. Both are settings, and used as they are. Only a
+ * container that has never read the switches has nothing but a guess: its "all off" throws,
+ * and the visit comes back (a second longer than the reader's wait, so it has read again by
+ * the time this stops).
  */
 export function switchesOrThrow(
   make: (onReadFailure: () => void) => () => Promise<CatalogSwitches>,
   now: () => number = Date.now,
 ): () => Promise<CatalogSwitches> {
   let failedAt = Number.NEGATIVE_INFINITY;
+  let everRead = false;
   const read = make(() => {
     failedAt = now();
   });
   return async () => {
     const switches = await read();
-    if (!switches.enabled && now() - failedAt < SWITCHES_RETRY_MS + 1_000) {
+    if (now() - failedAt >= SWITCHES_RETRY_MS + 1_000) everRead = true;
+    else if (!everRead) {
       throw new SettingsUnreadableError('The catalog switches could not be read');
     }
     return switches;
@@ -116,7 +115,7 @@ function visitDeps(): VisitDeps {
     jobs: new CatalogJobRepository(client, jobsTable),
     files: new CatalogVisitFiles(new S3Client({}), bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
-    // Both fail closed: switches that cannot be read are all off, and the cost mode `paused`.
+    // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
     switches: switchesOrThrow((failed) => ssmCatalogSwitches(switches, failed)),
     costMode: keptFor(
       costModeOrThrow((failed) => ssmCostMode(limits, failed)),
@@ -145,6 +144,9 @@ function queueUrlFromArn(arn: string): string {
   return `https://sqs.${region}.amazonaws.com/${account}/${name}`;
 }
 
+/** How often the queue delivers one message (its `maxReceiveCount`), from the stack. */
+const deliveries = () => Number(process.env.CATALOG_VISIT_DELIVERIES ?? 3);
+
 let sqs: SQSClient | undefined;
 const retrySoon = async (record: SQSRecord) => {
   sqs ??= new SQSClient({});
@@ -164,7 +166,11 @@ export async function visitRecord(
   retry: () => Promise<void>,
 ) {
   try {
-    const report = await runVisit(deps, record.body, record.attributes.MessageGroupId);
+    const report = await runVisit(deps, record.body, {
+      group: record.attributes.MessageGroupId,
+      // The queue moves a message to its dead-letter queue after this many deliveries.
+      lastTry: Number(record.attributes.ApproximateReceiveCount) >= deliveries(),
+    });
     logger.info('Catalog visit', { ...report });
     return report;
   } catch (error) {

@@ -100,7 +100,10 @@ export interface VisitDeps {
   >;
   /** The 24-hour robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
-  /** Both fail closed: all off, and `paused`. */
+  /**
+   * A setting that is missing or broken reads as all off, and `paused`. A read that failed
+   * throws `SettingsUnreadableError`: the visit is not decided on a guess.
+   */
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
   /** The safe fetcher, never reading a never-read host, with the visit's hooks. */
@@ -156,11 +159,28 @@ type Pending = VisitEndWrite['pendingClose'];
  * `group` is the message's group, when the caller knows it: the queue hands out one message a
  * group, so a visit that arrives outside its board's lane was not kept apart from the lane's
  * other visits. That is a fault of the wiring, and thrown.
+ *
+ * `lastTry`: the queue will not deliver this message again. A setting that still cannot be
+ * read then ends the visit for its next wave, where throwing would leave the board `running`
+ * until the planner takes it back two days later.
  */
+/** A setting in SSM could not be read: the visit is not decided on a guess, and comes back. */
+export class SettingsUnreadableError extends Error {
+  override name = 'SettingsUnreadableError';
+}
+
+/**
+ * A page of a list where more listings could not be read than could: the feed's fields
+ * changed under the adapter. Such a page is a changed format, never "these jobs are gone".
+ */
+export function mostlyUnreadable(read: number, skipped: number): boolean {
+  return skipped > read;
+}
+
 export async function runVisit(
   deps: VisitDeps,
   body: string,
-  group?: string,
+  { group, lastTry = false }: { group?: string | undefined; lastTry?: boolean } = {},
 ): Promise<VisitReport> {
   const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
   const message = parseVisitMessage(body);
@@ -315,11 +335,21 @@ export async function runVisit(
     });
     return skip('no_adapter');
   }
-  const [switches, costMode, tripped] = await Promise.all([
+  const settings = await Promise.all([
     deps.switches(),
     deps.costMode(),
     deps.visits.adapterTripped(adapter.id),
-  ]);
+  ]).catch((error: unknown) => {
+    if (error instanceof SettingsUnreadableError && lastTry) return undefined;
+    throw error;
+  });
+  if (settings === undefined) {
+    deps.log('error', 'A catalog visit ended without its settings: they could not be read', {
+      boardKey,
+    });
+    return skip('settings_unreadable');
+  }
+  const [switches, costMode, tripped] = settings;
   const block = visitBlockedBy(switches, costMode, adapter, host, tripped);
   if (block !== undefined) return skip(block);
 
@@ -448,6 +478,12 @@ export async function runVisit(
             held: board.pendingClose?.count ?? 0,
           },
         };
+      }
+      // Before anything of the page is written, and so that its missing jobs never close.
+      if (mostlyUnreadable(page.jobs.length, page.skipped)) {
+        throw new FeedFormatError(
+          `${page.skipped} of ${page.jobs.length + page.skipped} listings could not be read`,
+        );
       }
       const diff = diffListed(page.jobs, all, source, at, options, seen);
       await save(

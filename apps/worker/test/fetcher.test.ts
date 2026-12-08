@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
 import { Headers, MockAgent } from 'undici';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlockedAddressError, createSafeDispatcher } from '../src/fetch/address.js';
 import {
   classifyNetworkError,
@@ -591,24 +591,30 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
   });
 
   it('does not count the caller’s waits against the page’s time limit, on any hop', async () => {
-    // Each hop's waits (600 ms) are longer than the page's whole limit (500 ms), which leaves
-    // the two answers themselves half a second of a busy machine's time.
-    const wait = () => new Promise<void>((resolve) => setTimeout(resolve, 300));
-    const { fetcher, site } = visit({
-      limits: { ...FETCH_LIMITS, totalTimeoutMs: 500 },
-      // A lane's gap before each request, and a robots.txt rule that takes its time.
-      beforeRequest: wait,
-      allows: wait,
-    });
-    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
-    site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
-    await expect(fetcher.fetch(`${SITE}/old`)).resolves.toMatchObject({ status: 200 });
-    // The site's own time still counts.
-    site.intercept({ path: '/slow' }).reply(200, PAGE, { headers: HTML }).delay(2_000);
-    expect(await failureOf(fetcher.fetch(`${SITE}/slow`))).toMatchObject({
-      code: 'timeout',
-      retriable: true,
-    });
+    // No real waiting: each hook moves the clock on by more than the page's whole limit.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const wait = async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      };
+      const { fetcher, site } = visit({
+        limits: { ...FETCH_LIMITS, totalTimeoutMs: 500 },
+        // A lane's gap before each request, and a robots.txt rule that takes its time.
+        beforeRequest: wait,
+        allows: wait,
+      });
+      site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+      site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+      await expect(fetcher.fetch(`${SITE}/old`)).resolves.toMatchObject({ status: 200 });
+      // The site's own time still counts.
+      site.intercept({ path: '/slow' }).reply(200, PAGE, { headers: HTML }).delay(60_000);
+      const slow = failureOf(fetcher.fetch(`${SITE}/slow`));
+      // The hooks move the clock themselves; then the limit runs out while the site is silent.
+      for (let i = 0; i < 20; i += 1) await vi.advanceTimersByTimeAsync(100);
+      expect(await slow).toMatchObject({ code: 'timeout', retriable: true });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says what the site answered: a 429 and a 403 share a code, not a status', async () => {

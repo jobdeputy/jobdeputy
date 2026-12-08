@@ -53,6 +53,8 @@ export interface CatalogVisitsProps {
 
 /** #372: how many hosts are visited at once (the event source's concurrency; 2 is its least). */
 export const VISIT_LANES_AT_ONCE = 5;
+/** How often the visit queue delivers one message before its dead-letter queue takes it. */
+const VISIT_DELIVERIES = 3;
 /**
  * #372: the visit worker's timeout. A run works for about 100 seconds and then finishes its
  * page; a board's first visit may write thousands of jobs. Well inside the queue's visibility
@@ -96,7 +98,7 @@ export class CatalogVisits extends Construct {
       visibilityTimeout: Duration.minutes(15),
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
-      deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: 3 },
+      deadLetterQueue: { queue: this.deadLetterQueue, maxReceiveCount: VISIT_DELIVERIES },
     });
     this.pipeDeadLetterQueue = new Queue(this, 'PipeDeadLetterQueue', {
       queueName: `${name}-pipe-dlq`,
@@ -241,6 +243,8 @@ export class CatalogVisits extends Construct {
         DOCUMENTS_BUCKET_NAME: props.bucket.bucketName,
         CATALOG_SWITCHES_PARAMETER: props.switches.parameterName,
         CRAWL_LIMITS_PARAMETER: props.crawlLimits.parameterName,
+        // The worker ends a visit whose settings cannot be read on its last delivery.
+        CATALOG_VISIT_DELIVERIES: String(VISIT_DELIVERIES),
       },
     });
     this.worker.fn.addEventSource(

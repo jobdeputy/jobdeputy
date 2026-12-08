@@ -2,7 +2,12 @@ import type { ExtractedJob, ListResult } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
 import type { CatalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
-import { ADAPTER_TRIPPED, runVisit, type VisitDeps } from '../src/catalog-visit.js';
+import {
+  ADAPTER_TRIPPED,
+  runVisit,
+  SettingsUnreadableError,
+  type VisitDeps,
+} from '../src/catalog-visit.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 
 // The real rules and the real host check, with one adapter of the test's own: its list is the
@@ -608,12 +613,14 @@ describe('a message delivered again (#372)', () => {
 
   it('refuses a message that arrived outside its board’s lane', async () => {
     const w = world({ answers: { [LIST]: page(['1']) } });
-    await expect(runVisit(w.deps, w.message(), 'another.example.test')).rejects.toThrow(
+    await expect(runVisit(w.deps, w.message(), { group: 'another.example.test' })).rejects.toThrow(
       /arrived in the lane another\.example\.test/,
     );
     expect(w.calls.requests).toEqual([]);
     // Delivered again in its own lane, it goes on.
-    await expect(runVisit(w.deps, w.message(), HOST)).resolves.toMatchObject({ outcome: 'read' });
+    await expect(runVisit(w.deps, w.message(), { group: HOST })).resolves.toMatchObject({
+      outcome: 'read',
+    });
   });
 
   it('takes a write the store calls stale for its own, sent twice', async () => {
@@ -864,6 +871,47 @@ describe('a site that refuses or fails (#372)', () => {
       requests: 0,
     });
     expect(w.calls.logs).toContainEqual(['error', expect.stringContaining('may not call')]);
+  });
+
+  it('fails on a page whose listings mostly could not be read, and closes nothing', async () => {
+    // The feed renamed a field: every listing parses to nothing, and the list reads as empty.
+    const jobs = await visitedOnce(['1', '2', '3']);
+    const w = world({ jobs, answers: { [LIST]: page([], { skipped: 3 }) } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'unreadable_feed',
+      written: 0,
+      closed: 0,
+      held: 0,
+    });
+    expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
+    expect(w.calls.ended[0]).not.toHaveProperty('pendingClose');
+    // One odd listing among good ones is only skipped.
+    const odd = world({ answers: { [LIST]: page(['1', '2'], { skipped: 1 }) } });
+    await expect(odd.run()).resolves.toMatchObject({ outcome: 'read', written: 2 });
+  });
+
+  it('comes back when a setting could not be read, and ends for the next wave on its last delivery', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.deps.costMode = async () => {
+      throw new SettingsUnreadableError('The cost mode could not be read');
+    };
+    await expect(w.run()).rejects.toThrow(SettingsUnreadableError);
+    expect(w.calls.ended).toEqual([]);
+    await expect(runVisit(w.deps, w.message(), { lastTry: true })).resolves.toMatchObject({
+      outcome: 'skipped',
+      why: 'settings_unreadable',
+      requests: 0,
+    });
+    expect(Date.parse(w.calls.ended[0]?.nextVisitAt ?? '')).toBeGreaterThan(NOW);
+    // Anything else is still thrown on the last delivery.
+    const other = world({ answers: { [LIST]: page(['1']) } });
+    other.deps.switches = async () => {
+      throw new Error('A fault in the code');
+    };
+    await expect(runVisit(other.deps, other.message(), { lastTry: true })).rejects.toThrow(
+      'A fault in the code',
+    );
   });
 
   it('fails on a changed format without writing the page, and trips the adapter when the hour says so', async () => {

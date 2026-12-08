@@ -51,6 +51,15 @@ export class FetchError extends Error {
    * now", and its `Retry-After` as sent sets how long the lane waits).
    */
   http?: { status: number; retryAfter: string | null; challenge: boolean; host: string };
+  /**
+   * #372: thrown while reading a redirect: the place it names cannot be gone to. Never set for
+   * a request that went out and failed (an address blocked at connect, a timeout).
+   */
+  unfollowable?: boolean;
+}
+
+function unfollowable(code: CrawlErrorCode, detail?: string): FetchError {
+  return Object.assign(new FetchError(code, false, detail), { unfollowable: true });
 }
 
 export interface FetchedPage {
@@ -346,24 +355,28 @@ export function createFetcher(options: FetcherOptions = {}) {
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };
 
       await response.body?.cancel();
-      if (redirects.length >= limits.maxRedirects)
-        throw new FetchError('too_many_redirects', false);
+      if (redirects.length >= limits.maxRedirects) throw unfollowable('too_many_redirects');
       const location = response.headers.get('location');
       if (location === null)
-        throw new FetchError('http_error', false, `HTTP ${response.status} without a location`);
+        throw unfollowable('http_error', `HTTP ${response.status} without a location`);
       let target: URL;
       try {
         target = new URL(location, url);
       } catch {
-        throw new FetchError('unsafe_redirect', false);
+        throw unfollowable('unsafe_redirect');
       }
       // #370: a refused host wins over every other reading of the redirect (LinkedIn's login
       // rule too, which a robots.txt fetch would read as "no rules").
       if (options.refuseHost?.(target.hostname)) throw new RefusedHostError(target.hostname);
-      const next = checkUrl(target.href, true);
+      let next: URL;
+      try {
+        next = checkUrl(target.href, true);
+      } catch (error) {
+        throw Object.assign(error as FetchError, { unfollowable: true });
+      }
       if (url.protocol === 'https:' && next.protocol === 'http:')
-        throw new FetchError('unsafe_redirect', false);
-      if (isLoginUrl(next)) throw new FetchError('login_required', false);
+        throw unfollowable('unsafe_redirect');
+      if (isLoginUrl(next)) throw unfollowable('login_required');
       // Browsers turn a redirected POST into a GET, except for 307 and 308.
       if (
         response.status === 303 ||
@@ -500,18 +513,12 @@ export function createFetcher(options: FetcherOptions = {}) {
     try {
       ({ response } = await follow(start, { method: 'GET' }, deadline, async () => {}));
     } catch (error) {
+      // A redirect that cannot be followed (too many, no `Location`, a place we never go to).
+      // A host that resolves to an address we never call is not one: that request failed.
       if (
         error instanceof FetchError &&
-        !(error instanceof RefusedHostError) &&
-        // Inside `follow`, `http_error` is a redirect without a `Location`, and
-        // `blocked_address` one to an address we never call: redirects that cannot be followed.
-        [
-          'too_many_redirects',
-          'unsafe_redirect',
-          'login_required',
-          'http_error',
-          'blocked_address',
-        ].includes(error.code)
+        error.unfollowable &&
+        !(error instanceof RefusedHostError)
       ) {
         return { status: 302, text: '', truncated: false, retryAfter: null };
       }
