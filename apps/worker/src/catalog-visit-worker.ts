@@ -68,9 +68,9 @@ export function costModeOrThrow(
  * The switches for a visit. After a failed read the reader answers the last setting it read
  * (for 10 minutes, then all off: switching off holds while SSM cannot be read) and does not
  * read again for `SWITCHES_RETRY_MS`. Both are settings, and used as they are. Only a
- * container that has never read the switches has nothing but a guess: its "all off" throws,
- * and the visit comes back (a second longer than the reader's wait, so it has read again by
- * the time this stops).
+ * container that has never read the switches has nothing but a guess: its answer throws, and
+ * the visit comes back. The reader starts its wait just after it reports the failure, so a
+ * call after the wait (and a moment, for that order) is one for which it has read again.
  */
 export function switchesOrThrow(
   make: (onReadFailure: () => void) => () => Promise<CatalogSwitches>,
@@ -83,7 +83,7 @@ export function switchesOrThrow(
   });
   return async () => {
     const switches = await read();
-    if (now() - failedAt >= SWITCHES_RETRY_MS + 1_000) everRead = true;
+    if (now() - failedAt >= SWITCHES_RETRY_MS + 50) everRead = true;
     else if (!everRead) {
       throw new SettingsUnreadableError('The catalog switches could not be read');
     }

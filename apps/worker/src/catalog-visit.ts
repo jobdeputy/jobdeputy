@@ -155,15 +155,6 @@ class Stop extends Error {
 type Part = { changed?: boolean; open?: number };
 type Pending = VisitEndWrite['pendingClose'];
 
-/**
- * `group` is the message's group, when the caller knows it: the queue hands out one message a
- * group, so a visit that arrives outside its board's lane was not kept apart from the lane's
- * other visits. That is a fault of the wiring, and thrown.
- *
- * `lastTry`: the queue will not deliver this message again. A setting that still cannot be
- * read then ends the visit for its next wave, where throwing would leave the board `running`
- * until the planner takes it back two days later.
- */
 /** A setting in SSM could not be read: the visit is not decided on a guess, and comes back. */
 export class SettingsUnreadableError extends Error {
   override name = 'SettingsUnreadableError';
@@ -177,6 +168,17 @@ export function mostlyUnreadable(read: number, skipped: number): boolean {
   return skipped > read;
 }
 
+/**
+ * One message of the visit queue, from taking the visit to the board's result.
+ *
+ * `group` is the message's group, when the caller knows it: the queue hands out one message a
+ * group, so a visit that arrives outside its board's lane was not kept apart from the lane's
+ * other visits. That is a fault of the wiring, and thrown.
+ *
+ * `lastTry`: the queue will not deliver this message again. A setting that still cannot be
+ * read then ends the visit for its next wave, where throwing would leave the board `running`
+ * until the planner takes it back two days later.
+ */
 export async function runVisit(
   deps: VisitDeps,
   body: string,
@@ -441,7 +443,6 @@ export async function runVisit(
 
   /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
   const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
-    const all = await load();
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {
       boardKey,
@@ -456,6 +457,8 @@ export async function runVisit(
     let validator = cursor === undefined ? (board.etag ?? board.listHash) : undefined;
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
+    // More than one request for the list, in this run or an earlier one of the visit.
+    let paged = cursor !== undefined;
     for (;;) {
       const page = await adapter.listJobs(
         board.ref as unknown as BoardRef,
@@ -469,12 +472,14 @@ export async function runVisit(
       if ('unchanged' in page) {
         // Every open job is still listed. A close held back stays held (its visit sends no
         // validator, so this is only a board whose pending close could not be read away).
+        // The stored jobs are not read for this: one request and one write. (A message
+        // delivered again has read them, and counts what its first delivery wrote.)
         return {
           end: {
             kind: 'read',
             unchanged: true,
             changed,
-            open: openJobs(all).length,
+            open: stored !== undefined ? openJobs(stored).length : board.counts.open,
             held: board.pendingClose?.count ?? 0,
           },
         };
@@ -485,7 +490,7 @@ export async function runVisit(
           `${page.skipped} of ${page.jobs.length + page.skipped} listings could not be read`,
         );
       }
-      const diff = diffListed(page.jobs, all, source, at, options, seen);
+      const diff = diffListed(page.jobs, await load(), source, at, options, seen);
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -498,11 +503,13 @@ export async function runVisit(
       // More to read, but nowhere to read it from: the jobs it never reached are not gone.
       if (page.next === undefined) throw new FeedFormatError('The list stopped before its end');
       cursor = page.next;
+      paged = true;
       if (overBudget(started, deps.now().getTime())) return undefined;
     }
 
     // Step 5, after a complete read only. The open jobs before this visit: not the ones it
     // first saw itself, which every run of the visit dated with its one time.
+    const all = await load();
     const before = openJobs(all)
       .filter((job) => job.firstSeenAt !== atIso)
       .map((job) => job.jobId);
@@ -512,7 +519,7 @@ export async function runVisit(
     // the board's pending close means. The guard then starts again from this read.
     const file = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
     const heldBack = file?.visitId === board.pendingClose?.visitId ? file : undefined;
-    const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined);
+    const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined, paged);
     await save(
       plan.close.flatMap((id) => {
         const job = all.get(id);
@@ -551,7 +558,6 @@ export async function runVisit(
     result = await readList();
   } catch (error) {
     const stopped = await stoppedBy(error);
-    if (stopped === 'never_read') return skip('never_read');
     if (stopped.kind === 'not_now') return finish({ kind: 'not_now', ...(await part()) });
     return finish(
       { kind: stopped.kind, code: stopped.code, ...(await part()) },
@@ -573,16 +579,19 @@ export async function runVisit(
   /** What ended the read: a site's answer or a rule of ours. Anything else is thrown again. */
   async function stoppedBy(
     error: unknown,
-  ): Promise<
-    'never_read' | { kind: 'not_now' } | { kind: 'failed' | 'blocked'; code: string; format?: true }
-  > {
+  ): Promise<{ kind: 'not_now' } | { kind: 'failed' | 'blocked'; code: string; format?: true }> {
     if (error instanceof Stop) {
       return error.kind === 'not_now'
         ? { kind: 'not_now' }
         : { kind: 'blocked', code: error.code ?? 'blocked' };
     }
-    // A policy, never a failure of the board or of its adapter.
-    if (error instanceof NeverReadError || error instanceof RefusedHostError) return 'never_read';
+    // The board, or its robots.txt, now leads to a host we never read. A rule of ours, so no
+    // fault of the adapter's; but the board cannot be read any more, and a visit that only
+    // skipped it would ask again at every wave and leave its jobs open for ever. As a board
+    // that refuses us: tried again monthly, its jobs closed after 30 days.
+    if (error instanceof NeverReadError || error instanceof RefusedHostError) {
+      return { kind: 'blocked', code: 'never_read' };
+    }
     if (error instanceof FeedFormatError) {
       return { kind: 'failed', code: 'unreadable_feed', format: true };
     }

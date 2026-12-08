@@ -361,10 +361,13 @@ describe('reading a board’s list (#372)', () => {
       answers: { [LIST]: page(['1'], { validator: 'list:abc' }) },
     });
     w.cache.set(HOST, '');
+    const loads = vi.spyOn(w.deps.jobs, 'boardJobs');
     const report = await w.run();
     expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, closed: 0 });
     expect(w.calls.saved).toEqual([]);
     expect(w.calls.ended[0]).toMatchObject({ status: 'ok', open: 2, lastCompleteAt: iso(NOW) });
+    // One request and one write: the board's stored jobs are not read for it.
+    expect(loads).not.toHaveBeenCalled();
     // The saved validator stays as it is.
     expect(w.calls.ended[0]).not.toHaveProperty('validator');
     expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
@@ -500,21 +503,40 @@ describe('a long board (#372)', () => {
     expect(w.calls.counted).toEqual([]);
   });
 
-  it('goes on from the saved place with the visit’s one time, and closes at the end', async () => {
+  it('goes on from the saved place with the visit’s one time, and holds back what the read missed', async () => {
     const jobs = await visitedOnce(['1', '2', '8']);
     const w = long(jobs);
     w.board.visit = { ...w.board.visit, seq: 2, cursor: '2' };
     w.files.place = { at: iso(NOW - 150_000), seen: ['job-1', 'job-2'], changed: false };
     w.cache.set(HOST, '');
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 1, closed: 1 });
+    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 1, closed: 0, held: 1 });
     expect(w.calls.requests).toEqual([PAGE2]);
     // First seen at the visit's time, not this run's.
     expect(w.jobs.get('job-3')?.firstSeenAt).toBe(iso(NOW - 150_000));
-    // Listed by the earlier run, so still open; never listed, so closed.
+    // Listed by the earlier run, so still open.
     expect(w.jobs.get('job-1')?.closedAt).toBeUndefined();
-    expect(w.jobs.get('job-8')?.closedReason).toBe('not_listed');
+    // Never listed; but a list read over several requests is not one picture of the board (a
+    // posting removed meanwhile moves the next one onto a page already read), so it is held
+    // back for the next full read to settle.
+    expect(w.jobs.get('job-8')?.closedAt).toBeUndefined();
+    expect(w.files.pending).toMatchObject({ visitId: VISIT, jobIds: ['job-8'] });
+    expect(w.calls.ended[0]).toMatchObject({ pendingClose: { visitId: VISIT, count: 1 } });
     expect(w.calls.deleted).toEqual(['place']);
+  });
+
+  it('closes what two paged reads in a row missed, and keeps a job the first only moved past', async () => {
+    const jobs = await visitedOnce(['1', '2', '8']);
+    const earlier = '5e7d2b9c-0d3f-4c1b-8a6e-1f2a3b4c5d6e';
+    const w = long(jobs);
+    w.board.pendingClose = { visitId: earlier, at: iso(NOW - DAY), count: 2 };
+    w.files.pending = { visitId: earlier, at: iso(NOW - DAY), jobIds: ['job-2', 'job-8'] };
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 1, closed: 1, held: 0 });
+    // Missed by both reads: gone. Missed by the first only: it had moved, and stays open.
+    expect(w.jobs.get('job-8')?.closedReason).toBe('not_listed');
+    expect(w.jobs.get('job-2')?.closedAt).toBeUndefined();
+    expect(w.calls.ended[0]).toMatchObject({ pendingClose: null });
   });
 
   it('reads the list from its start when the saved place is gone', async () => {
@@ -875,15 +897,16 @@ describe('a site that refuses or fails (#372)', () => {
     }
   });
 
-  it('skips a board that leads to a host we never read: no failure, no count', async () => {
+  it('blocks a board that now leads to a host we never read, and counts nothing against its adapter', async () => {
     for (const given of [
       { robots: new RefusedHostError('linkedin.com') },
       { answers: { [LIST]: new RefusedHostError('linkedin.com') } },
     ]) {
       const w = world(given);
-      await expect(w.run()).resolves.toMatchObject({ outcome: 'skipped', why: 'never_read' });
-      expect(w.calls.ended[0]).not.toHaveProperty('failures');
-      expect(w.calls.counted).toEqual([]);
+      // Not skipped: a skipped board would be asked again at every wave, its jobs open for ever.
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'blocked', why: 'never_read' });
+      expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'never_read' });
+      expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: false }]);
     }
   });
 

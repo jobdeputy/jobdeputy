@@ -572,11 +572,17 @@ export interface ClosePlan {
  * A held-back job that is still missing closes. Anything else this read misses goes through the
  * guard: if it is more than 30% of the open jobs left (and at least 5), or every one of them,
  * nothing more closes yet. A broken feed that returns an empty list once cannot empty a board.
+ *
+ * - `paged`: the list was read over more than one request. Such a read is not one picture of
+ *   the board: a posting removed while it is read moves every later one up a place, and the
+ *   read never sees the job that moved onto a page already read. So whatever a paged read
+ *   misses is held back, and closes only when the next full read misses it too.
  */
 export function closePlan(
   open: readonly string[],
   seen: ReadonlySet<string>,
   held?: ReadonlySet<string>,
+  paged = false,
 ): ClosePlan {
   const missing = open.filter((id) => !seen.has(id));
   const settled = held === undefined ? [] : missing.filter((id) => held.has(id));
@@ -584,7 +590,8 @@ export function closePlan(
   const left = open.length - settled.length;
   const guarded =
     rest.length > 0 &&
-    (rest.length === left ||
+    (paged ||
+      rest.length === left ||
       (rest.length >= MASS_CLOSE.atLeast && rest.length > MASS_CLOSE.share * left));
   return guarded ? { close: settled, hold: rest } : { close: [...settled, ...rest], hold: [] };
 }

@@ -1004,6 +1004,22 @@ describe('closing what the board no longer lists (#372)', () => {
     expect(closePlan(ids(12), new Set(ids(7)))).toEqual({ close: [], hold: ids(5, 8) });
   });
 
+  it('holds back whatever a paged read misses, and closes it when the next read misses it too', () => {
+    const open = ids(10);
+    // One of ten: far below the guard, but a list read over several requests may have moved.
+    expect(closePlan(open, new Set(ids(9)), undefined, true)).toEqual({
+      close: [],
+      hold: ['job-10'],
+    });
+    // The next read: the held-back job still missing closes; a new miss is held in its turn.
+    expect(closePlan(open, new Set(ids(8)), new Set(['job-10']), true)).toEqual({
+      close: ['job-10'],
+      hold: ['job-9'],
+    });
+    // Nothing missed: nothing held.
+    expect(closePlan(open, new Set(open), undefined, true)).toEqual({ close: [], hold: [] });
+  });
+
   it('holds back a read that would close every open job, even one', () => {
     expect(closePlan(ids(1), new Set())).toEqual({ close: [], hold: ['job-1'] });
     expect(closePlan(ids(3), new Set())).toEqual({ close: [], hold: ids(3) });

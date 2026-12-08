@@ -40,17 +40,6 @@ export interface CatalogVisitsProps {
   readonly alarmTopic?: ITopic | undefined;
 }
 
-/**
- * #371 (docs/flows/catalog.md, "Planner" and "Lanes"): the planner, and the path a visit request
- * takes. A board written with `visit.state = queued` is a visit
- * request. The table's stream and a Pipe send it to one FIFO queue whose message group is the
- * board's `lane` (its host), so SQS hands out one visit at a time per host. The message holds
- * the board's key and the visit's ID and `seq` only. Content-based deduplication drops the copy
- * the Pipe sends when another attribute of a waiting board is written within five minutes; a
- * later copy finds nothing to take in the worker. The visit worker (#372) is the consumer: one
- * message per invocation, and as many invocations at once as `VISIT_LANES_AT_ONCE`.
- */
-
 /** #372: how many hosts are visited at once (the event source's concurrency; 2 is its least). */
 export const VISIT_LANES_AT_ONCE = 5;
 /** How often the visit queue delivers one message before its dead-letter queue takes it. */
@@ -62,6 +51,16 @@ const VISIT_DELIVERIES = 3;
  */
 export const VISIT_WORKER_TIMEOUT = Duration.minutes(10);
 
+/**
+ * #371 (docs/flows/catalog.md, "Planner" and "Lanes"): the planner, and the path a visit request
+ * takes. A board written with `visit.state = queued` is a visit
+ * request. The table's stream and a Pipe send it to one FIFO queue whose message group is the
+ * board's `lane` (its host), so SQS hands out one visit at a time per host. The message holds
+ * the board's key and the visit's ID and `seq` only. Content-based deduplication drops the copy
+ * the Pipe sends when another attribute of a waiting board is written within five minutes; a
+ * later copy finds nothing to take in the worker. The visit worker (#372) is the consumer: one
+ * message per invocation, and as many invocations at once as `VISIT_LANES_AT_ONCE`.
+ */
 export class CatalogVisits extends Construct {
   readonly queue: Queue;
   readonly deadLetterQueue: Queue;
