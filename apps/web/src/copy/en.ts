@@ -18,7 +18,7 @@ export const en = {
     /** The words in `body` shown in a pill. */
     bodyHighlight: 'dream job',
     getStarted: 'Get started free',
-    signIn: 'Log in',
+    signIn: 'Sign in',
     /** #408: a log-in or sign-up that didn't finish (sign-in-problem.tsx). */
     signInProblem: { retry: 'Try again', dismiss: 'Dismiss' },
     /**
@@ -562,7 +562,7 @@ export const en = {
     /** Read out once the loader, if it was seen, gives way to the app. */
     ready: 'JobDeputy is ready.',
   },
-  /** #434: the screen between a Log in or Get started free click and the secure sign-in page. */
+  /** #434: the screen between a Sign in or Get started free click and the secure sign-in page. */
   handoff: {
     'sign-in': 'Taking you to sign in…',
     'sign-up': 'Taking you to sign up…',

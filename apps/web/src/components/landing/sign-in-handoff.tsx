@@ -3,7 +3,7 @@ import { copy } from '@/copy/index.ts';
 import type { SignInMode } from '@/lib/auth/index.ts';
 
 /**
- * #434: the screen between a Log in or Get started free click and managed login. It covers the
+ * #434: the screen between a Sign in or Get started free click and managed login. It covers the
  * page at once, in the boot loader's look (the paper, the logo, a line under it), so the wait for
  * the sign-in page is never a dead click and the trip there and back reads as one. The logo
  * breathes; still under reduced motion. The page under it does not scroll: the app's scroll lock

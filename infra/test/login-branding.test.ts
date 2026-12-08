@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   brandingSvg,
   LOGIN_BRANDING_SETTINGS,
+  loginBackgroundSvg,
   squareSvg,
 } from '../lib/constructs/login-branding.js';
 import { REPO_ROOT } from '../lib/constructs/node-function.js';
@@ -60,5 +61,18 @@ describe('managed login branding (#54, #111)', () => {
     expect(squareSvg('<svg viewBox="0 0 10 20">')).toBe('<svg viewBox="-5 0 20 20">');
     expect(squareSvg('<svg viewBox=" 0,0, 20 10">')).toBe('<svg viewBox="0 -5 20 20">');
     expect(() => squareSvg('<svg width="10">')).toThrow(/viewBox/);
+  });
+});
+
+describe('loginBackgroundSvg (#440)', () => {
+  const svg = loginBackgroundSvg();
+  it('draws the soft shapes in the tokens colours, with no filter managed login refuses', () => {
+    for (const token of ['--paper', '--orange-soft', '--green-soft', '--blue-soft']) {
+      const hex = new RegExp(`${token}:s*#([0-9a-fA-F]{6})`).exec(tokens)?.[1]?.toLowerCase();
+      expect(hex, token).toBeDefined();
+      expect(svg.toLowerCase()).toContain(`#${hex}`);
+    }
+    expect(svg).not.toMatch(/filter|<script|href="http/);
+    expect(LOGIN_BRANDING_SETTINGS.components.pageBackground.image.enabled).toBe(true);
   });
 });
