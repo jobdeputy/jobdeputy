@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { passNameStep } from './checks.ts';
 
 /**
  * The page behind an open drawer stays still (src/lib/scroll-lock.ts): it cannot scroll, and it
@@ -26,10 +27,7 @@ async function openDrawerOnTallPage(page: Page, beforeOpen?: () => Promise<void>
     .click();
   // Report a problem waits for the app: through the set-up first, every optional screen skipped.
   await page.getByRole('heading', { level: 1, name: 'First, what should I call you?' }).waitFor();
-  await page.getByLabel('First name').fill('Alex');
-  await page.getByLabel('Last name').fill('Morgan');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await page.getByRole('heading', { level: 1, name: 'Where are you in your search?' }).waitFor();
+  await passNameStep(page);
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await page.getByText('Engineering manager', { exact: true }).click();
   await page.getByRole('button', { name: 'Continue' }).click();

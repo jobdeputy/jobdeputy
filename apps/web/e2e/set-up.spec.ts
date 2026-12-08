@@ -1,4 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
+import { passNameStep } from './checks.ts';
 
 /**
  * #408: the set-up after sign-up, as a person sees it. Tagged @set-up: on a PR, CI runs these
@@ -17,10 +18,7 @@ async function walkSetUp(page: Page, each: (step: string) => Promise<void>) {
     page.getByRole('heading', { level: 1, name }).waitFor({ timeout: 15_000 });
   await heading('First, what should I call you?');
   await each('name');
-  await page.getByLabel('First name').fill('Alex');
-  await page.getByLabel('Last name').fill('Morgan');
-  await page.getByRole('button', { name: 'Continue' }).click();
-  await heading('Where are you in your search?');
+  await passNameStep(page);
   await each('status');
   await page.getByRole('button', { name: 'Skip', exact: true }).click();
   await page.getByText('Engineering manager', { exact: true }).click();
