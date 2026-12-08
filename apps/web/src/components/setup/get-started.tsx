@@ -1,5 +1,7 @@
 import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
+import { plan } from '@/components/profile/roles-form.tsx';
+import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { fill } from '@jobdeputy/shared/text';
 import { useQueryClient } from '@tanstack/react-query';
 import { ReportProblem } from '@/components/report-problem.tsx';
@@ -7,7 +9,7 @@ import { HELP_PATH } from '@/components/public/public-paths.ts';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
-import { type ReactNode, type Ref, useEffect, useMemo, useRef, useState } from 'react';
+import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { MailIcon } from '@/components/icons.tsx';
@@ -70,6 +72,10 @@ const PAY: Record<Country, { currency: string; locale: string; floors: number[] 
 };
 
 export type GetStartedAnswers = {
+  /** Trial: the first screen's names and the job titles, saved behind like the other answers. */
+  firstName?: string | undefined;
+  lastName?: string | undefined;
+  roles?: string[] | undefined;
   status?: (typeof STATUSES)[number] | undefined;
   levels: (typeof LEVELS)[number][];
   setups: (typeof SETUPS)[number][];
@@ -164,23 +170,6 @@ function firstCountry(profile: Profile): Country {
   }
 }
 
-/** The first name, last name and country, saved to the profile from the first screen. */
-function nameSpec(country: Country): FormSpec<'firstName' | 'lastName'> {
-  return {
-    fields: { firstName: nameFields.firstName, lastName: nameFields.lastName },
-    apply(body, answers) {
-      body.firstName = answers.firstName;
-      body.lastName = answers.lastName;
-      const place = { ...((body.location ?? {}) as Record<string, unknown>) };
-      // A new country: the city saved for the old one no longer applies.
-      if (place.country !== country) delete place.city;
-      body.location = { ...place, country };
-    },
-    savedMeanwhile: copy.setUp.errors.savedMeanwhile,
-    changedElsewhere: copy.setUp.errors.changedElsewhere,
-  };
-}
-
 /** The city, saved to the profile's location from the place screen. */
 const citySpec: FormSpec<'city'> = {
   fields: { city: cityField },
@@ -204,7 +193,8 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const step: FlowStep = FLOW[index] ?? 'name';
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
   const [mood, setMood] = useState<ResumeMood>('idle');
-  const firstName = typeof profile.firstName === 'string' ? profile.firstName : '';
+  const firstName =
+    answers.firstName ?? (typeof profile.firstName === 'string' ? profile.firstName : '');
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
   const [watching, setWatching] = useState(false);
   const lookAway = useRef<number | undefined>(undefined);
@@ -383,7 +373,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               profile={profile}
               country={country}
               onCountry={setCountry}
-              onSaved={next}
+              onDone={(names) => {
+                const snapshot = { ...answers, ...names };
+                setAnswers(snapshot);
+                saveBehind('name', snapshot);
+                next();
+              }}
             />
           )}
           {step === 'status' && (
@@ -417,6 +412,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 intro={false}
                 labelledBy="get-started-title"
                 onSaved={next}
+                onChosen={(roles) => {
+                  const snapshot = { ...answers, roles };
+                  setAnswers(snapshot);
+                  saveBehind('roles', snapshot);
+                  next();
+                }}
                 onBack={back}
               />
             </>
@@ -667,37 +668,90 @@ function Footer({
   );
 }
 
-/** The first screen: the first and last name, saved to the profile (the API needs both). */
+/**
+ * The first screen: the first and last name and the country. Trial: checked here, then saved
+ * behind (Continue moves on at once), as the other screens' answers are.
+ */
 function NameStep({
   titleRef,
   profile,
   country,
   onCountry,
-  onSaved,
+  onDone,
 }: {
   titleRef: Ref<HTMLHeadingElement>;
   profile: Profile;
   country: Country;
   onCountry: (country: Country) => void;
-  onSaved: () => void;
+  onDone: (names: { firstName: string; lastName: string }) => void;
 }) {
   const text = copy.getStarted.name;
-  const { bind, pending, form, messages } = useProfileForm({
-    spec: useMemo(() => nameSpec(country), [country]),
-    profile,
-    onSaved,
-  });
+  const errors = copy.setUp.errors;
+  const [firstName, setFirstName] = useState(() =>
+    typeof profile.firstName === 'string' ? profile.firstName : '',
+  );
+  const [lastName, setLastName] = useState(() =>
+    typeof profile.lastName === 'string' ? profile.lastName : '',
+  );
+  const [problems, setProblems] = useState<{ firstName?: string; lastName?: string }>({});
+  const check = (
+    key: 'firstName' | 'lastName',
+    value: string,
+    missing: string,
+    invalid: string,
+  ): string | undefined => {
+    const name = value.trim();
+    if (!name) return missing;
+    return profileInput.shape[key].safeParse(name).success ? undefined : invalid;
+  };
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    const found = {
+      firstName: check('firstName', firstName, errors.firstNameMissing, errors.firstNameInvalid),
+      lastName: check('lastName', lastName, errors.lastNameMissing, errors.lastNameInvalid),
+    };
+    setProblems(found);
+    if (found.firstName || found.lastName) {
+      const first = event.currentTarget.querySelector<HTMLInputElement>(
+        found.firstName ? 'input[name="firstName"]' : 'input[name="lastName"]',
+      );
+      first?.focus();
+      return;
+    }
+    onDone({ firstName: firstName.trim(), lastName: lastName.trim() });
+  };
   return (
     <>
       <Heading titleRef={titleRef} title={text.title} line={text.line} />
       <form
-        {...form}
+        noValidate
+        onSubmit={submit}
         aria-labelledby="get-started-title"
-        className={cn('grid gap-5', form.className)}
+        className="grid gap-5"
       >
         <div className="grid gap-4 sm:grid-cols-2">
-          <Field label={text.firstName} autoComplete="given-name" {...bind('firstName')} />
-          <Field label={text.lastName} autoComplete="family-name" {...bind('lastName')} />
+          <Field
+            name="firstName"
+            label={text.firstName}
+            autoComplete="given-name"
+            value={firstName}
+            error={problems.firstName ?? null}
+            onChange={(event) => {
+              setFirstName(event.target.value);
+              setProblems((now) => ({ ...now, firstName: undefined }));
+            }}
+          />
+          <Field
+            name="lastName"
+            label={text.lastName}
+            autoComplete="family-name"
+            value={lastName}
+            error={problems.lastName ?? null}
+            onChange={(event) => {
+              setLastName(event.target.value);
+              setProblems((now) => ({ ...now, lastName: undefined }));
+            }}
+          />
         </div>
         {/* The country decides the cities, pay and visa questions that follow (0017). */}
         <Group label={text.countryLabel}>
@@ -708,8 +762,7 @@ function NameStep({
             onToggle={onCountry}
           />
         </Group>
-        {messages}
-        <Footer submit pending={pending} nextLabel={copy.getStarted.next} />
+        <Footer submit nextLabel={copy.getStarted.next} />
       </form>
     </>
   );
@@ -1361,6 +1414,38 @@ function useSaveAnswers() {
   const applicantKeys = applicantInput.keyof().options;
   return async (step: FlowStep, answers: GetStartedAnswers, country: Country) => {
     switch (step) {
+      case 'name':
+        return put('/me/profile', ['profile'], profileKeys, (body) => {
+          if (answers.firstName) body.firstName = answers.firstName;
+          if (answers.lastName) body.lastName = answers.lastName;
+          const place = { ...((body.location ?? {}) as Record<string, unknown>) };
+          // A new country: the city saved for the old one no longer applies.
+          if (place.country !== country) delete place.city;
+          body.location = { ...place, country };
+        });
+      case 'roles': {
+        if (!answers.roles) return;
+        await queries.cancelQueries({ queryKey: ['roles'] });
+        let current = await queries.fetchQuery({ ...rolesQuery(api), staleTime: 0 });
+        const changes = plan(current, answers.roles);
+        // Removed first, so the new ones fit under the limit.
+        for (const role of changes.remove) {
+          try {
+            await api.request('DELETE', `/me/roles/${encodeURIComponent(role.roleId)}`);
+          } catch (error) {
+            // Already gone is what was wanted.
+            if (!(error instanceof ApiError && error.kind === 'not-found')) throw error;
+          }
+          current = current.filter((kept) => kept.roleId !== role.roleId);
+          queries.setQueryData(['roles'], current);
+        }
+        for (const title of changes.add) {
+          const role = await api.request<Role>('POST', '/me/roles', { title });
+          current = [...current, role];
+          queries.setQueryData(['roles'], current);
+        }
+        return;
+      }
       case 'status':
         return put('/me/profile', ['profile'], profileKeys, (body) => {
           if (answers.status) body.searchStatus = answers.status;

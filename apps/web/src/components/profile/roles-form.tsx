@@ -44,12 +44,15 @@ export function RolesForm({
   saved,
   place,
   onSaved,
+  onChosen,
   onCancel,
 }: {
   /** The roles saved now (kept up to date as this form saves them). */
   saved: Role[];
   place: RolesFormPlace;
   onSaved: () => void;
+  /** Trial (the set-up): the titles, checked, handed on to be saved behind instead of here. */
+  onChosen?: (titles: string[]) => void;
   onCancel: () => void;
 }) {
   const text = copy.setUp.roles;
@@ -303,6 +306,10 @@ export function RolesForm({
     const roles = inUse(saved, titles);
     if (roles > MAX_ROLES) {
       failOver(roles);
+      return;
+    }
+    if (onChosen) {
+      onChosen(titles);
       return;
     }
     // Nothing to save, and no earlier save left in doubt: nothing to read either (offline, say).

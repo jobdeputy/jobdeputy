@@ -25,11 +25,14 @@ const PLACE: RolesFormPlace = {
  */
 export function StepRoles({
   onSaved,
+  onChosen,
   onBack,
   intro = true,
   labelledBy = PLACE.labelledBy,
 }: {
   onSaved: () => void;
+  /** Trial (the set-up): the titles, checked here, handed on to be saved behind. */
+  onChosen?: (titles: string[]) => void;
   onBack: () => void;
   /** #408: false where the screen shows its own title (the set-up flow), named `labelledBy`. */
   intro?: boolean;
@@ -68,6 +71,7 @@ export function StepRoles({
                 : { ...PLACE, labelledBy, size: 'default', flow: true }
             }
             onSaved={onSaved}
+            {...(onChosen ? { onChosen } : {})}
             onCancel={onBack}
           />
         )}
