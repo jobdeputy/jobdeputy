@@ -3,13 +3,19 @@
   "private": true,
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./classify": "./src/classify/index.ts"
   },
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "import:titles": "tsx scripts/import-titles.ts",
+    "build:titles": "tsx scripts/build-titles.ts"
   },
   "dependencies": {
     "@jobdeputy/shared": "workspace:*"
+  },
+  "devDependencies": {
+    "tsx": "4.23.15"
   }
 }

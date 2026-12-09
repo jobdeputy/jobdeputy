@@ -468,6 +468,10 @@ importers:
       '@jobdeputy/shared':
         specifier: workspace:*
         version: link:../shared
+    devDependencies:
+      tsx:
+        specifier: 4.23.15
+        version: 4.23.15
 
   packages/db:
     dependencies:

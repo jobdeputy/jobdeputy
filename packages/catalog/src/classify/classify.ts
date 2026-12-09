@@ -1,0 +1,330 @@
+/**
+ * #376 (docs/flows/catalog.md, "Classifying a job, in code"; decision 0034, section 4): a job's
+ * field, family, occupation code, level, job type and workplace, from its title and what the
+ * feed gave. Lookup tables and word lists only: no network call, no AI, a fraction of a
+ * millisecond a job.
+ *
+ * The steps, in order: 1. clean the title; 2. a field pack's own title rules; 3. an exact
+ * match (a pack's names, then the title tables); 4. the table's closest title by its words,
+ * above a threshold; 5. the source's hints; 6. otherwise `unclassified`. How a job matched
+ * and how sure the match is are kept with the code, so weak matches can be found and fixed.
+ */
+import type { JobField, JobLevel } from '@jobdeputy/shared';
+import type { EmploymentType, Workplace } from '../job.js';
+import { type CleanedTitle, cleanTitle, type TitlePlace } from './clean.js';
+import { checkPack, type FieldPack, type PackField } from './pack.js';
+import type { TitleEntry, TitleTable } from './table.js';
+import { titleTable } from './titles.js';
+import { rawWords, type Spellings, titleKey, titleWords } from './words.js';
+
+/**
+ * Stored with every job. Raise it when the steps, the tables or a pack change what a title
+ * gets: a reclassify run (#380) then rewrites the jobs whose result changed.
+ */
+export const CLASSIFIER_VERSION = 1;
+
+/** How the occupation was found: the step that decided. */
+export type ClassifyMethod = 'rule' | 'exact' | 'close' | 'hint' | 'none';
+
+export interface ClassifyInput {
+  title: string;
+  /** The job's places and its employer's name: a title often repeats them. */
+  locations?: readonly TitlePlace[] | undefined;
+  employer?: string | undefined;
+  /** What the feed's own fields said; the title is read only for what they leave open. */
+  employmentType?: EmploymentType | undefined;
+  workplace?: Workplace | undefined;
+  /** The source's own grouping: a Greenhouse department, a Workday job family. */
+  hints?: readonly string[] | undefined;
+}
+
+export interface Classification {
+  field: JobField;
+  /** A family of the field; none for an unclassified job. */
+  family?: string;
+  occ: { onet?: string; isco?: string; method: ClassifyMethod; confidence: number };
+  level?: JobLevel;
+  grade?: string;
+  employmentType?: EmploymentType;
+  workplace?: Workplace;
+  classifierVersion: number;
+}
+
+export interface ClassifierOptions {
+  packs?: readonly FieldPack[];
+  /** The title table; the one in the repo unless a test gives its own. */
+  table?: TitleTable;
+  /** A country pack's place names (#378). */
+  isPlace?: (text: string) => boolean;
+}
+
+/** How sure each step is, before what makes it less sure. */
+const SURE = { rule: 0.9, alias: 0.95, exact: 0.9, close: 0.8, hint: 0.4 } as const;
+/** A match on a later part of the title ("…, Payments") is less sure than on its first. */
+const LATER_PART = 0.9;
+/** A title with several codes of one kind is unsure which it means. */
+const SEVERAL_CODES = 0.7;
+
+const LEVELS: readonly JobLevel[] = [
+  'intern',
+  'junior',
+  'mid',
+  'senior',
+  'lead',
+  'principal',
+  'manager',
+  'director',
+  'executive',
+];
+
+interface Pack {
+  id: PackField;
+  rules: {
+    family: string;
+    phrase?: string[];
+    all: string[];
+    none: string[];
+    onet?: string;
+    isco?: string;
+  }[];
+  aliases: Map<string, { family: string; onet?: string; isco?: string }>;
+  onet: ReadonlyMap<string, string>;
+  isco: ReadonlyMap<string, string>;
+  hints: { phrase: string[]; family: string }[];
+  levels: { phrase: string[]; text: string; level?: JobLevel; grade: boolean }[];
+}
+
+function has(words: readonly string[], phrase: readonly string[]): boolean {
+  for (let i = 0; i + phrase.length <= words.length; i++) {
+    if (phrase.every((word, k) => words[i + k] === word)) return true;
+  }
+  return false;
+}
+
+const round = (confidence: number) => Math.round(confidence * 100) / 100;
+
+/**
+ * A classifier over the given packs. Made once (a pack with a mistake throws here, not per
+ * job) and then called for every job.
+ */
+export function createClassifier(
+  options: ClassifierOptions = {},
+): (job: ClassifyInput) => Classification {
+  const table = options.table ?? titleTable();
+  const joins = table.joins;
+  const spellings: Spellings = new Map(
+    (options.packs ?? []).flatMap((pack) =>
+      Object.entries(pack.spellings ?? {}).map(([word, as]) => [word, rawWords(as)] as const),
+    ),
+  );
+  const words = (text: string) => titleWords(text, joins, spellings);
+  const packs: Pack[] = (options.packs ?? []).map((pack) => {
+    checkPack(pack);
+    return {
+      id: pack.id,
+      rules: pack.rules.map((rule) => ({
+        family: rule.family,
+        ...(rule.phrase !== undefined ? { phrase: words(rule.phrase) } : {}),
+        all: (rule.all ?? []).flatMap(words),
+        none: (rule.none ?? []).flatMap(words),
+        ...(rule.onet !== undefined ? { onet: rule.onet } : {}),
+        ...(rule.isco !== undefined ? { isco: rule.isco } : {}),
+      })),
+      aliases: new Map(
+        Object.entries(pack.aliases ?? {}).map(([title, alias]) => [titleKey(words(title)), alias]),
+      ),
+      onet: new Map(Object.entries(pack.occupations.onet ?? {})),
+      isco: new Map(Object.entries(pack.occupations.isco ?? {})),
+      hints: (pack.hints ?? []).map((hint) => ({
+        phrase: words(hint.phrase),
+        family: hint.family,
+      })),
+      levels: (pack.levels ?? []).map((level) => ({
+        phrase: rawWords(level.phrase, spellings),
+        text: level.phrase,
+        ...(level.level !== undefined ? { level: level.level } : {}),
+        grade: level.grade === true,
+      })),
+    };
+  });
+
+  /** The pack and family a source's hints name, if any. */
+  const hinted = (hints: readonly string[][]): { pack: Pack; family: string } | undefined => {
+    for (const pack of packs) {
+      for (const hint of pack.hints) {
+        if (hints.some((given) => has(given, hint.phrase))) return { pack, family: hint.family };
+      }
+    }
+    return undefined;
+  };
+
+  type Found = Pick<Classification, 'field' | 'family' | 'occ'> & { pack?: Pack };
+
+  /** Step 2: a pack's own rule, on one part of the title. */
+  const byRule = (part: readonly string[], sure: number): Found | undefined => {
+    for (const pack of packs) {
+      for (const rule of pack.rules) {
+        if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
+        if (!rule.all.every((word) => part.includes(word))) continue;
+        if (rule.none.some((word) => part.includes(word))) continue;
+        // The rule's own codes. A rule that names none takes the table's for this title, when
+        // they are the pack's: its codes are never mixed with a looser match's.
+        const own = rule.onet !== undefined || rule.isco !== undefined;
+        const entry = own ? undefined : (table.exact(part) ?? table.closest(part)?.entry);
+        const onet = rule.onet ?? entry?.onet.find((code) => pack.onet.has(code));
+        const isco = rule.isco ?? entry?.isco.find((code) => pack.isco.has(code));
+        return {
+          pack,
+          field: pack.id,
+          family: rule.family,
+          occ: {
+            ...(onet !== undefined ? { onet } : {}),
+            ...(isco !== undefined ? { isco } : {}),
+            method: 'rule',
+            confidence: round(SURE.rule * sure),
+          },
+        };
+      }
+    }
+    return undefined;
+  };
+
+  /** Step 3, first half: a pack's own name for exactly this title. */
+  const byAlias = (part: readonly string[], sure: number): Found | undefined => {
+    const key = titleKey(part);
+    for (const pack of packs) {
+      const alias = pack.aliases.get(key);
+      if (alias === undefined) continue;
+      return {
+        pack,
+        field: pack.id,
+        family: alias.family,
+        occ: {
+          ...(alias.onet !== undefined ? { onet: alias.onet } : {}),
+          ...(alias.isco !== undefined ? { isco: alias.isco } : {}),
+          method: 'exact',
+          confidence: round(SURE.alias * sure),
+        },
+      };
+    }
+    return undefined;
+  };
+
+  /**
+   * A table's entry as a field and family. The title's likeliest code decides; a code that is
+   * a pack's but not the likeliest counts only when the source's hints name that pack.
+   */
+  const byEntry = (
+    entry: TitleEntry,
+    method: 'exact' | 'close',
+    sure: number,
+    hint: { pack: Pack } | undefined,
+  ): Found => {
+    const several = entry.onet.length > 1 || (entry.onet.length === 0 && entry.isco.length > 1);
+    const confidence = round(sure * (several ? SEVERAL_CODES : 1));
+    for (const pack of packs) {
+      const o = entry.onet.findIndex((code) => pack.onet.has(code));
+      const i = entry.isco.findIndex((code) => pack.isco.has(code));
+      const likeliest = o === 0 || i === 0;
+      if (!likeliest && !((o > 0 || i > 0) && hint?.pack === pack)) continue;
+      const onet = o >= 0 ? entry.onet[o] : entry.onet[0];
+      const isco = i >= 0 ? entry.isco[i] : entry.isco[0];
+      const family = (
+        o >= 0 ? pack.onet.get(onet as string) : pack.isco.get(isco as string)
+      ) as string;
+      return {
+        pack,
+        field: pack.id,
+        family,
+        occ: {
+          ...(onet !== undefined ? { onet } : {}),
+          ...(isco !== undefined ? { isco } : {}),
+          method,
+          confidence,
+        },
+      };
+    }
+    const [onet] = entry.onet;
+    const [isco] = entry.isco;
+    return {
+      field: 'unclassified',
+      occ: {
+        ...(onet !== undefined ? { onet } : {}),
+        ...(isco !== undefined ? { isco } : {}),
+        method,
+        confidence,
+      },
+    };
+  };
+
+  const occupation = (cleaned: CleanedTitle, hints: readonly string[][]): Found => {
+    const hint = hinted(hints);
+    // Steps 2 and 3, part by part: the first part that is a known title names the role, so
+    // "Account Executive, Software Tools" is an account executive.
+    for (const [at, part] of cleaned.parts.entries()) {
+      const sure = at === 0 ? 1 : LATER_PART;
+      const found = byRule(part, sure) ?? byAlias(part, sure);
+      if (found) return found;
+      const entry = table.exact(part);
+      if (entry) return byEntry(entry, 'exact', SURE.exact * sure, hint);
+    }
+    // Step 4: the closest title, of each part and of all the words together.
+    let best: { entry: TitleEntry; sure: number } | undefined;
+    const units = cleaned.parts.length > 1 ? [...cleaned.parts, cleaned.words] : cleaned.parts;
+    for (const [at, unit] of units.entries()) {
+      const close = table.closest(unit);
+      if (close === undefined) continue;
+      const sure = SURE.close * close.score * (at === 0 ? 1 : LATER_PART);
+      if (best === undefined || sure > best.sure) best = { entry: close.entry, sure };
+    }
+    if (best) return byEntry(best.entry, 'close', best.sure, hint);
+    // Step 5: what the source says of the job.
+    if (hint) {
+      return {
+        pack: hint.pack,
+        field: hint.pack.id,
+        family: hint.family,
+        occ: { method: 'hint', confidence: SURE.hint },
+      };
+    }
+    return { field: 'unclassified', occ: { method: 'none', confidence: 0 } };
+  };
+
+  return (job) => {
+    const cleaned = cleanTitle(job.title, {
+      locations: job.locations,
+      employer: job.employer,
+      isPlace: options.isPlace,
+      joins,
+      spellings,
+    });
+    const hints = (job.hints ?? []).map(words).filter((hint) => hint.length > 0);
+    const { pack, ...found } = occupation(cleaned, hints);
+
+    // The sector's own level words, once the job's field is known.
+    let { level, grade } = cleaned;
+    if (pack && pack.levels.length > 0) {
+      const written = rawWords(job.title, spellings);
+      for (const own of pack.levels) {
+        if (!has(written, own.phrase)) continue;
+        if (own.grade) grade = own.text;
+        if (own.level !== undefined) {
+          // A step of the sector's ladder says more than a general word; otherwise the higher.
+          const higher = level === undefined || LEVELS.indexOf(own.level) > LEVELS.indexOf(level);
+          if (own.grade || higher) level = own.level;
+        }
+        break;
+      }
+    }
+    const employmentType = job.employmentType ?? cleaned.employmentType;
+    const workplace = job.workplace ?? cleaned.workplace;
+    return {
+      ...found,
+      ...(level !== undefined ? { level } : {}),
+      ...(grade !== undefined ? { grade } : {}),
+      ...(employmentType !== undefined ? { employmentType } : {}),
+      ...(workplace !== undefined ? { workplace } : {}),
+      classifierVersion: CLASSIFIER_VERSION,
+    };
+  };
+}

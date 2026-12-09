@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { cleanTitle } from '../src/classify/clean.js';
+
+const JOINS = new Map([['front end', 'frontend']]);
+const clean = (title: string, options = {}) => cleanTitle(title, { joins: JOINS, ...options });
+const role = (title: string, options = {}) =>
+  clean(title, options)
+    .parts.map((part) => part.join(' '))
+    .join(' | ');
+
+describe('cleaning a job title (#376, step 1)', () => {
+  it('keeps the words that name the role, part by part', () => {
+    expect(role('Senior Software Engineer (Backend) - Payments')).toBe(
+      'software engineer | payment | backend',
+    );
+    expect(clean('Software Engineer').words).toEqual(['software', 'engineer']);
+  });
+
+  it('drops the job’s own places, a region and the employer’s name', () => {
+    const locations = [{ text: 'London, UK', city: 'London', country: 'GB' }];
+    expect(role('Software Engineer - London', { locations })).toBe('software engineer');
+    expect(role('Software Engineer, Payments (London, UK)', { locations })).toBe(
+      'software engineer | payment',
+    );
+    expect(role('Account Executive in London', { locations })).toBe('account executive');
+    expect(role('VP of Sales, EMEA')).toBe('sale vice president');
+    expect(role('Software Engineer at Acme', { employer: 'Acme' })).toBe('software engineer');
+    expect(role('Acme - Software Engineer', { employer: 'Acme' })).toBe('software engineer');
+    // A place name that is the role's own word stays: a "Mobile Developer" in Mobile.
+    expect(role('Mobile Developer', { locations: [{ city: 'Mobile' }] })).toBe('mobile developer');
+    // A two-letter code is a place only when it stands alone.
+    expect(role('IT Technician (IT)', { locations: [{ country: 'IT' }] })).toBe('it technician');
+  });
+
+  it('asks a country pack whether a part is a place', () => {
+    const isPlace = (text: string) => text === 'Bengaluru';
+    expect(role('Data Analyst - Bengaluru', { isPlace })).toBe('data analyst');
+  });
+
+  it('drops requisition numbers, years and gender notes', () => {
+    expect(role('Tech Lead | R-102934')).toBe('tech lead');
+    expect(role('Nurse (Req ID: 8841)')).toBe('nurse');
+    expect(role('Software Engineer #4411')).toBe('software engineer');
+    expect(role('Graduate Analyst 2027')).toBe('analyst');
+    expect(role('Softwareentwickler (m/w/d)')).toBe('softwareentwickler');
+    expect(role('Developer f/m/x - all genders')).toBe('developer');
+    // Numbers that belong to the role stay.
+    expect(role('Dynamics 365 Consultant')).toBe('dynamics 365 consultant');
+    expect(role('911 Dispatcher')).toBe('911 dispatcher');
+  });
+
+  it('reads the workplace from the title', () => {
+    expect(clean('Software Engineer (Remote - US)')).toMatchObject({
+      words: ['software', 'engineer'],
+      workplace: 'remote',
+    });
+    expect(clean('Hybrid Account Manager').workplace).toBe('hybrid');
+    expect(clean('On-Site Property Manager')).toMatchObject({
+      words: ['property', 'manager'],
+      workplace: 'onsite',
+    });
+    expect(clean('Work From Home Customer Service Agent').workplace).toBe('remote');
+    // A remote sensing scientist is not a remote job.
+    expect(clean('Remote Sensing Scientist')).toEqual({
+      words: ['remote', 'sensing', 'scientist'],
+      parts: [['remote', 'sensing', 'scientist']],
+    });
+  });
+
+  it('reads the job type from the title', () => {
+    expect(clean('Data Entry Clerk - Part-Time')).toMatchObject({
+      words: ['data', 'entry', 'clerk'],
+      employmentType: 'part_time',
+    });
+    expect(clean('Contract Software Engineer')).toMatchObject({
+      words: ['software', 'engineer'],
+      employmentType: 'contract',
+    });
+    expect(clean('Software Engineer (6 month contract)').employmentType).toBe('contract');
+    expect(clean('Temporary Warehouse Operative').employmentType).toBe('temporary');
+    expect(clean('Permanent Night Nurse').employmentType).toBe('full_time');
+    // "Contract" before these is the role.
+    expect(clean('Contract Manager')).toEqual({
+      words: ['contract', 'manager'],
+      parts: [['contract', 'manager']],
+    });
+    expect(clean('Senior Contracts Administrator').employmentType).toBeUndefined();
+  });
+
+  it('reads the level from the words around the role', () => {
+    const level = (title: string) => clean(title).level;
+    expect(level('Software Engineer')).toBeUndefined();
+    expect(level('Software Engineering Intern - Summer 2027')).toBe('intern');
+    expect(level('Apprentice Electrician')).toBe('intern');
+    expect(level('Junior Developer')).toBe('junior');
+    expect(level('Entry-Level Analyst')).toBe('junior');
+    expect(level('Associate Software Engineer')).toBe('junior');
+    expect(level('Mid-Level Designer')).toBe('mid');
+    expect(level('Sr. Software Engineer')).toBe('senior');
+    expect(level('Lead Software Engineer')).toBe('lead');
+    expect(level('Tech Lead')).toBe('lead');
+    expect(level('Team Leader')).toBe('lead');
+    expect(level('Principal Engineer')).toBe('principal');
+    expect(level('Software Engineer, Principal')).toBe('principal');
+    expect(level('Engineering Manager')).toBe('manager');
+    expect(level('Senior Engineering Manager')).toBe('manager');
+    expect(level('Manager, Software Engineering')).toBe('manager');
+    expect(level('Director of Engineering')).toBe('director');
+    expect(level('Head of Data')).toBe('director');
+    expect(level('VP of Sales')).toBe('executive');
+    expect(level('Chief Technology Officer')).toBe('executive');
+  });
+
+  it('does not take a role’s own word for a level', () => {
+    const level = (title: string) => clean(title).level;
+    // A product manager manages no people: the other words say the level.
+    expect(level('Product Manager')).toBeUndefined();
+    expect(level('Senior Product Manager')).toBe('senior');
+    expect(level('Associate Product Manager')).toBe('junior');
+    expect(level('Customer Success Manager')).toBeUndefined();
+    expect(clean('Data Entry Clerk')).toEqual({
+      words: ['data', 'entry', 'clerk'],
+      parts: [['data', 'entry', 'clerk']],
+    });
+    expect(clean('Senior Living Advisor').level).toBeUndefined();
+    expect(clean('Lead Generation Specialist').level).toBeUndefined();
+    expect(clean('Sales Associate')).toEqual({
+      words: ['sale', 'associate'],
+      parts: [['sale', 'associate']],
+    });
+    expect(level('Associate Director')).toBe('director');
+    expect(level('Art Director')).toBeUndefined();
+    expect(level('Head Chef')).toBeUndefined();
+    expect(level('School Principal')).toBeUndefined();
+    expect(level('Principal Investigator')).toBeUndefined();
+    // A title that is nothing but such a word is the role.
+    expect(clean('Principal')).toEqual({ words: ['principal'], parts: [['principal']] });
+  });
+
+  it('keeps the sector’s grade beside the level', () => {
+    expect(clean('Software Engineer II')).toMatchObject({
+      words: ['software', 'engineer'],
+      level: 'mid',
+      grade: 'II',
+    });
+    expect(clean('Technician 1')).toMatchObject({ level: 'junior', grade: '1' });
+    expect(clean('Engineer IV')).toMatchObject({ level: 'senior', grade: 'IV' });
+    // A word says more than a number.
+    expect(clean('Senior Engineer I')).toMatchObject({ level: 'senior', grade: 'I' });
+    // Ladders of one employer or sector: the grade, and no guess at the level.
+    expect(clean('Software Engineer L5')).toEqual({
+      words: ['software', 'engineer'],
+      parts: [['software', 'engineer']],
+      grade: 'L5',
+    });
+    expect(clean('Band 6 Staff Nurse')).toMatchObject({
+      words: ['staff', 'nurse'],
+      grade: 'Band 6',
+    });
+    expect(clean('Level 2 Support Engineer').grade).toBe('Level 2');
+  });
+
+  it('puts the role’s name last when a bare role comes first', () => {
+    expect(role('Manager, Software Engineering')).toBe('software engineer manager');
+    expect(role('Engineer (Software)')).toBe('software engineer');
+    expect(role('Analyst - Data Science')).toBe('data science analyst');
+    // Not when the first part already names a role.
+    expect(role('Software Engineer, Backend')).toBe('software engineer | backend');
+  });
+
+  it('gives no words for a title that has none', () => {
+    expect(clean('')).toEqual({ words: [], parts: [] });
+    expect(clean(' - (Remote) ')).toEqual({
+      words: ['remote'],
+      parts: [['remote']],
+      workplace: 'remote',
+    });
+  });
+});

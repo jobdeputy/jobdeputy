@@ -1,0 +1,237 @@
+import { describe, expect, it } from 'vitest';
+import { buildTitleTable } from '../src/classify/build-table.js';
+import {
+  CLASSIFIER_VERSION,
+  type ClassifyInput,
+  createClassifier,
+} from '../src/classify/classify.js';
+import type { FieldPack } from '../src/classify/pack.js';
+import { loadTitleTable } from '../src/classify/table.js';
+
+const lines = (...rows: string[]) => rows.map((row) => row.replaceAll(' | ', '\t')).join('\n');
+
+/** A small table: the steps are tested on it, not on what the open lists happen to hold. */
+const table = loadTitleTable(
+  buildTitleTable(
+    {
+      onet: lines(
+        '15-1252.00 | r | Software Developer',
+        '15-1252.00 | a3 | Software Engineer',
+        '15-1254.00 | a2 | Web Developer',
+        '15-2051.00 | r | Data Scientist',
+        '41-3091.00 | r | Account Executive',
+        '13-1071.00 | r | Recruiter',
+        '29-1141.00 | r | Registered Nurse',
+        // Three occupations share the bare word; the likeliest is not the field's.
+        '17-2141.00 | a4 | Engineer',
+        '15-1252.00 | a2 | Engineer',
+        '13-1111.00 | a3 | Analyst',
+        '15-1211.00 | a1 | Analyst',
+      ),
+      ukSoc: lines('2134 | p | Software developer', '9252 | p | Warehouse operative'),
+      esco: lines('2512 | p | software developer', '2513 | p | web developer'),
+    },
+    'test',
+  ),
+);
+
+const IT: FieldPack = {
+  id: 'it',
+  families: ['software', 'data', 'cloud'],
+  spellings: { swe: 'software engineer' },
+  rules: [
+    { family: 'cloud', phrase: 'DevOps', isco: '2519' },
+    { family: 'data', phrase: 'machine learning', onet: '15-2051.00' },
+    { family: 'software', all: ['backend'], none: ['recruiter'] },
+  ],
+  aliases: { 'Member of Technical Staff': { family: 'software', onet: '15-1252.00' } },
+  occupations: {
+    onet: {
+      '15-1252.00': 'software',
+      '15-1254.00': 'software',
+      '15-2051.00': 'data',
+      '15-1211.00': 'data',
+    },
+    isco: { '2512': 'software', '2513': 'software', '2134': 'software' },
+  },
+  hints: [
+    { phrase: 'Engineering', family: 'software' },
+    { phrase: 'Data', family: 'data' },
+  ],
+  levels: [
+    { phrase: 'Member of Technical Staff' },
+    { phrase: 'SWE-2', level: 'mid', grade: true },
+    { phrase: 'Staff', level: 'lead' },
+  ],
+};
+
+const classify = createClassifier({ packs: [IT], table });
+const of = (title: string, more: Partial<ClassifyInput> = {}) => classify({ title, ...more });
+
+describe('classifying a job in code (#376)', () => {
+  it('step 2: a field pack’s own rule decides first, with its code or the table’s', () => {
+    expect(of('DevOps Engineer')).toEqual({
+      field: 'it',
+      family: 'cloud',
+      occ: { isco: '2519', method: 'rule', confidence: 0.9 },
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+    expect(of('Machine Learning Engineer').occ).toMatchObject({
+      onet: '15-2051.00',
+      method: 'rule',
+    });
+    // No code of its own: the table's for this title, as it is the pack's.
+    expect(of('Backend Software Engineer')).toMatchObject({
+      family: 'software',
+      occ: { onet: '15-1252.00', method: 'rule' },
+    });
+    expect(of('Backend Recruiter')).toMatchObject({ field: 'unclassified' });
+  });
+
+  it('step 3: an exact match, in a pack’s own names and then in the tables', () => {
+    expect(of('Member of Technical Staff')).toMatchObject({
+      field: 'it',
+      family: 'software',
+      occ: { onet: '15-1252.00', method: 'exact', confidence: 0.95 },
+    });
+    expect(of('Senior Software Developer (Remote)')).toEqual({
+      field: 'it',
+      family: 'software',
+      // Two ISCO-08 codes for the title; the UK index's comes first.
+      occ: { onet: '15-1252.00', isco: '2134', method: 'exact', confidence: 0.9 },
+      level: 'senior',
+      workplace: 'remote',
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+    // A pack's own spelling is read before the title is looked up.
+    expect(of('SWE').occ).toMatchObject({ onet: '15-1252.00', method: 'exact' });
+  });
+
+  it('keeps the code of a job that is no pack’s, as unclassified', () => {
+    expect(of('Registered Nurse - ICU')).toEqual({
+      field: 'unclassified',
+      occ: { onet: '29-1141.00', method: 'exact', confidence: 0.9 },
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+    // A UK title, by its ISCO-08 code alone.
+    expect(of('Warehouse Operative').occ).toEqual({
+      isco: '9252',
+      method: 'exact',
+      confidence: 0.9,
+    });
+  });
+
+  it('takes the first part of the title that is a known title as the role', () => {
+    expect(of('Account Executive, Software Developer Tools')).toMatchObject({
+      field: 'unclassified',
+      occ: { onet: '41-3091.00' },
+    });
+    // A later part, when the first says nothing: a little less sure.
+    expect(of('Payments - Web Developer').occ).toMatchObject({
+      onet: '15-1254.00',
+      method: 'exact',
+      confidence: 0.81,
+    });
+  });
+
+  it('step 4: the closest title, less sure than an exact one', () => {
+    const close = of('Embedded Software Developer');
+    expect(close).toMatchObject({ field: 'it', family: 'software', occ: { method: 'close' } });
+    expect(close.occ.confidence).toBeGreaterThan(0.4);
+    expect(close.occ.confidence).toBeLessThan(0.8);
+  });
+
+  it('is less sure of a title with several codes, and lets the source’s hints choose among them', () => {
+    // The likeliest "Engineer" is not IT's.
+    expect(of('Engineer')).toMatchObject({
+      field: 'unclassified',
+      occ: { onet: '17-2141.00', method: 'exact', confidence: 0.63 },
+    });
+    expect(of('Engineer', { hints: ['Engineering - Platform'] })).toMatchObject({
+      field: 'it',
+      family: 'software',
+      occ: { onet: '15-1252.00', method: 'exact', confidence: 0.63 },
+    });
+    // A hint does not make an account executive an engineer.
+    expect(of('Account Executive', { hints: ['Engineering'] }).field).toBe('unclassified');
+  });
+
+  it('step 5: the source’s hints, when the title says nothing', () => {
+    expect(of('Wizard of Light Bulb Moments', { hints: ['Data & Analytics'] })).toEqual({
+      field: 'it',
+      family: 'data',
+      occ: { method: 'hint', confidence: 0.4 },
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+  });
+
+  it('step 6: otherwise unclassified, and says so', () => {
+    expect(of('Wizard of Light Bulb Moments')).toEqual({
+      field: 'unclassified',
+      occ: { method: 'none', confidence: 0 },
+      classifierVersion: CLASSIFIER_VERSION,
+    });
+    expect(of('').occ.method).toBe('none');
+    expect(of('(Remote)')).toMatchObject({ field: 'unclassified', workplace: 'remote' });
+  });
+
+  it('takes the job type and workplace from the feed first, then from the title', () => {
+    expect(of('Software Developer (Remote, Part-Time)')).toMatchObject({
+      workplace: 'remote',
+      employmentType: 'part_time',
+    });
+    expect(
+      of('Software Developer (Remote, Part-Time)', {
+        workplace: 'hybrid',
+        employmentType: 'contract',
+      }),
+    ).toMatchObject({ workplace: 'hybrid', employmentType: 'contract' });
+  });
+
+  it('reads the sector’s own level words once the field is known', () => {
+    // The first phrase the title has decides: this one is no level.
+    expect(of('Member of Technical Staff').level).toBeUndefined();
+    expect(of('Staff Software Developer')).toMatchObject({ field: 'it', level: 'lead' });
+    expect(of('SWE-2')).toMatchObject({ field: 'it', level: 'mid', grade: 'SWE-2' });
+    // A general word that says more stays.
+    expect(of('Staff Software Developer, Principal').level).toBe('principal');
+    // Not for a job of another field: a staff nurse leads nobody.
+    expect(of('Staff Registered Nurse').level).toBeUndefined();
+  });
+
+  it('drops the job’s place and employer before the title is looked up', () => {
+    expect(
+      of('Software Developer - Berlin', { locations: [{ city: 'Berlin', country: 'DE' }] }).occ,
+    ).toMatchObject({ method: 'exact', confidence: 0.9 });
+    expect(of('Software Developer at Acme', { employer: 'Acme' }).occ.method).toBe('exact');
+  });
+
+  it('refuses a pack with a mistake when it is made, not per job', () => {
+    const wrong = (pack: Partial<FieldPack>) => () =>
+      createClassifier({ packs: [{ ...IT, ...pack }], table });
+    expect(wrong({ rules: [{ family: 'hardware', phrase: 'FPGA' }] })).toThrow(
+      'names a family it does not have: hardware',
+    );
+    expect(wrong({ rules: [{ family: 'software' }] })).toThrow('matches nothing');
+    expect(wrong({ occupations: { isco: { '2512': 'games' } } })).toThrow('games');
+  });
+
+  it('classifies with no pack at all: every job unclassified, with its code', () => {
+    const bare = createClassifier({ table });
+    expect(bare({ title: 'Software Developer' })).toMatchObject({
+      field: 'unclassified',
+      occ: { onet: '15-1252.00', method: 'exact' },
+    });
+  });
+
+  it('uses the table in the repo unless told otherwise', () => {
+    const real = createClassifier({ packs: [IT] });
+    expect(real({ title: 'Senior Software Developer II - Payments (London)' })).toMatchObject({
+      field: 'it',
+      family: 'software',
+      occ: { onet: '15-1252.00', isco: '2512', method: 'exact' },
+      level: 'senior',
+      grade: 'II',
+    });
+  });
+});
