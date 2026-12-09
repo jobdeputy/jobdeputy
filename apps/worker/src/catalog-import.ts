@@ -5,8 +5,8 @@ import {
   type FirstTier,
   rankBoards,
 } from '@jobdeputy/catalog';
-import type { CatalogBoardRepository } from '@jobdeputy/db';
-import type { CostMode } from '@jobdeputy/shared';
+import { type CatalogBoardRepository, isBoardKey } from '@jobdeputy/db';
+import { type CostMode, isCatalogLane } from '@jobdeputy/shared';
 import type { CheckOutcome } from './catalog-check.js';
 
 /**
@@ -43,6 +43,7 @@ export interface ImportDeps {
   boards: Pick<CatalogBoardRepository, 'addBoard' | 'getBoard' | 'boardCount'>;
   /** The catalog's largest number of boards (the `maxBoards` switch). */
   maxBoards: number;
+  /** Read before every check: `paused` stops the run (the results so far are kept). */
   costMode: () => Promise<CostMode>;
   /** The adapter switched itself off (`ADAPTER#<id>`): its boards are not checked. */
   tripped: (adapter: string) => Promise<boolean>;
@@ -52,6 +53,8 @@ export interface ImportDeps {
 
 export interface ImportReport {
   candidates: number;
+  /** Candidates whose key or lane the board table would refuse: never checked. */
+  invalid: number;
   /** Checked in this run, and taken from the results file. */
   checked: number;
   reused: number;
@@ -195,9 +198,12 @@ export async function runImport(
   if ((await deps.costMode()) === 'paused') {
     throw new ImportRefused('The cost mode is paused: nothing is read (docs/runbooks/catalog.md).');
   }
-  const candidates = options.sample !== undefined ? sampled(all, options.sample) : [...all];
+  // A board the table would refuse (`addBoard`) is not worth a request.
+  const valid = all.filter((c) => isBoardKey(c.boardKey) && isCatalogLane(c.lane));
+  const candidates = options.sample !== undefined ? sampled(valid, options.sample) : valid;
   const report: ImportReport = {
     candidates: candidates.length,
+    invalid: all.length - valid.length,
     checked: 0,
     reused: 0,
     unchecked: 0,
@@ -243,8 +249,15 @@ export async function runImport(
     if (off) deps.log(`The ${adapter} adapter switched itself off: its boards are not checked.`);
   }
 
+  let paused = false;
   await byLane(toCheck, options.hostsAtOnce, async (lane) => {
     for (const [i, candidate] of lane.entries()) {
+      // The cost mode set to `paused` while the run goes on stops it, as it stops visits.
+      if (paused || (await deps.costMode()) === 'paused') {
+        paused = true;
+        report.unchecked += lane.length - i;
+        return;
+      }
       const outcome = await deps.check(candidate);
       report.requests += outcome.requests;
       report.checked += 1;
@@ -266,6 +279,12 @@ export async function runImport(
     }
   });
 
+  if (paused) {
+    throw new ImportRefused(
+      'The cost mode was set to paused: the run stopped. The checks so far are kept in the results file.',
+    );
+  }
+
   // The boards that passed, largest and most active first, up to the stage's number.
   const passed = rankBoards(
     candidates.flatMap((candidate) => {
@@ -280,7 +299,10 @@ export async function runImport(
   if (options.write) {
     for (const board of passed) {
       if (held >= target) break;
-      const outcome = await deps.boards.addBoard(newBoard(board, board.check), deps.maxBoards);
+      const outcome = await deps.boards.addBoard(
+        newBoard(board, board.check, deps.now()),
+        deps.maxBoards,
+      );
       report[outcome] += 1;
       if (outcome === 'full') {
         deps.log(
@@ -310,7 +332,11 @@ export async function runImport(
 }
 
 /** The board as it joins: `new` until its first visit, with what the check found. */
-export function newBoard(candidate: BoardCandidate, check: BoardCheck) {
+export function newBoard(candidate: BoardCandidate, check: BoardCheck, now: Date) {
+  // A posting dated ahead of our clock (a feed's time zone) changed the board now, not later.
+  const newest = check.newestPostedAt;
+  const lastChangeAt =
+    newest !== undefined && Date.parse(newest) > now.getTime() ? now.toISOString() : newest;
   return {
     boardKey: candidate.boardKey,
     adapter: candidate.adapter,
@@ -320,7 +346,7 @@ export function newBoard(candidate: BoardCandidate, check: BoardCheck) {
     ...(candidate.name !== undefined ? { name: candidate.name } : {}),
     ...(check.homeCountry !== undefined ? { homeCountry: check.homeCountry } : {}),
     ...(check.tier !== undefined ? { tier: check.tier as FirstTier } : {}),
-    ...(check.newestPostedAt !== undefined ? { lastChangeAt: check.newestPostedAt } : {}),
+    ...(lastChangeAt !== undefined ? { lastChangeAt } : {}),
   };
 }
 

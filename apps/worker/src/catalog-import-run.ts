@@ -22,7 +22,7 @@ import {
   RECHECK_AFTER_MS,
   runImport,
 } from './catalog-import.js';
-import { catalogFetcher } from './catalog-visit-worker.js';
+import { COST_MODE_CACHE_MS, catalogFetcher, keptFor } from './catalog-visit-worker.js';
 
 /**
  * #387: the board import, run by the maintainer with their own role (docs/runbooks/catalog.md,
@@ -130,7 +130,8 @@ async function main() {
       },
       boards,
       maxBoards: switches.maxBoards,
-      costMode: ssmCostMode(`/jobdeputy/${stack}/crawl-limits`),
+      // Read at most once a minute, as a visit does.
+      costMode: keptFor(ssmCostMode(`/jobdeputy/${stack}/crawl-limits`), COST_MODE_CACHE_MS),
       tripped: (adapter) => visits.adapterTripped(adapter),
       now: () => new Date(),
       log: (line) => console.log(line),

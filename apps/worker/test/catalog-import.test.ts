@@ -240,6 +240,25 @@ describe('the board import (#387)', () => {
     expect(w.checked).toEqual([]);
   });
 
+  it('stops when the cost mode is set to paused during the run, keeping the checks so far', async () => {
+    const w = world();
+    let reads = 0;
+    // Paused after the run started and two boards were checked.
+    w.deps.costMode = async () => (++reads > 3 ? 'paused' : 'normal');
+    await expect(w.run({ hostsAtOnce: 1 })).rejects.toThrow(ImportRefused);
+    expect(w.checked).toHaveLength(2);
+    expect(w.records).toHaveLength(2);
+    expect(w.added).toEqual([]);
+  });
+
+  it('never checks a board the table would refuse', async () => {
+    const w = world();
+    const odd = { ...(BOARDS[0] as BoardCandidate), boardKey: 'greenhouse:a"b' };
+    const report = await w.run({}, [odd, ...BOARDS]);
+    expect(report.invalid).toBe(1);
+    expect(w.checked).not.toContain(odd.boardKey);
+  });
+
   it('does not check the boards of an adapter that switched itself off', async () => {
     const w = world({ tripped: ['lever'] });
     const report = await w.run();
@@ -298,7 +317,7 @@ describe('the results file (#387)', () => {
 
   it('a board joins as the list names it, with what its check found', () => {
     const [board] = BOARDS;
-    expect(newBoard(board as BoardCandidate, { verdict: 'pass', tier: 'daily' })).toEqual({
+    expect(newBoard(board as BoardCandidate, { verdict: 'pass', tier: 'daily' }, NOW)).toEqual({
       boardKey: 'greenhouse:big',
       adapter: 'greenhouse',
       ref: { ats: 'greenhouse', slug: 'big' },
@@ -307,5 +326,10 @@ describe('the results file (#387)', () => {
       name: 'Big',
       tier: 'daily',
     });
+    // A posting dated ahead of our clock: the board changed now.
+    const ahead = new Date(NOW.getTime() + DAY).toISOString();
+    expect(
+      newBoard(board as BoardCandidate, { verdict: 'pass', newestPostedAt: ahead }, NOW),
+    ).toMatchObject({ lastChangeAt: NOW.toISOString() });
   });
 });
