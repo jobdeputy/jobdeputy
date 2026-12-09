@@ -1,6 +1,9 @@
+import { CRAWLER_PAGE_PATH } from '@jobdeputy/shared/crawler';
+
 /**
  * #304: the public pages, open to anyone, signed in or not: the privacy policy, the terms (#408) and help (the
- * store listings link to both). The site serves the app at any path (infra/lib/web-stack.ts).
+ * store listings link to both), and #384 the crawler's page (its user agent links to it). The site
+ * serves the app at any path (infra/lib/web-stack.ts).
  */
 export const PRIVACY_PATH = '/privacy';
 /** #408: the terms of service. */
@@ -11,17 +14,20 @@ export const TERMS_PATH = '/terms';
  */
 export const TERMS_VERSION = '2026-12-07';
 export const HELP_PATH = '/help';
+/** #384: what JobDeputyBot reads and how to ask it to stop (`/bot`). */
+export const BOT_PATH = CRAWLER_PAGE_PATH;
+
+const PUBLIC_PATHS = [PRIVACY_PATH, TERMS_PATH, HELP_PATH, BOT_PATH] as const;
+type PublicPath = (typeof PUBLIC_PATHS)[number];
 
 /** Whether `path` is a public page (a trailing slash too: a pasted link may carry one). */
 export function isPublicPage(path: string): boolean {
   const bare = path.length > 1 ? path.replace(/\/+$/, '') : path;
-  return bare === PRIVACY_PATH || bare === TERMS_PATH || bare === HELP_PATH;
+  return (PUBLIC_PATHS as readonly string[]).includes(bare);
 }
 
-/** The public page at `path` (see isPublicPage). */
-export function publicPageAt(
-  path: string,
-): typeof PRIVACY_PATH | typeof TERMS_PATH | typeof HELP_PATH {
+/** The public page at `path` (see isPublicPage); help for any other. */
+export function publicPageAt(path: string): PublicPath {
   const bare = path.replace(/\/+$/, '');
-  return bare === PRIVACY_PATH ? PRIVACY_PATH : bare === TERMS_PATH ? TERMS_PATH : HELP_PATH;
+  return PUBLIC_PATHS.find((page) => page === bare) ?? HELP_PATH;
 }

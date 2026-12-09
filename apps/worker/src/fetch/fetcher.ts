@@ -1,5 +1,6 @@
 import { MAX_ROBOTS_BYTES, robotsAllows } from '@jobdeputy/catalog';
 import { CRAWL_ERRORS, type CrawlErrorCode, parseCrawlUrl } from '@jobdeputy/shared';
+import { CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { type Dispatcher, fetch, type Headers, type Response } from 'undici';
 import { BlockedAddressError, createSafeDispatcher } from './address.js';
 import { hasPasswordField, isLoginUrl } from './detect.js';
@@ -17,8 +18,8 @@ export const FETCH_LIMITS = {
 };
 export type FetchLimits = typeof FETCH_LIMITS;
 
-/** Honest, with a link explaining who we are (0007). */
-export const USER_AGENT = 'JobDeputyBot/0.1 (+https://github.com/jobdeputy/jobdeputy)';
+/** Honest, with a link to the crawler's public page (0007, #384). */
+export const USER_AGENT = CRAWLER_USER_AGENT;
 
 /** Media types worth reading: pages and job-board data feeds. */
 export const PAGE_TYPES = new Set([
