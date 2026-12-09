@@ -107,7 +107,8 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
       let seen = false;
       try {
         seen =
-          target.jobId !== undefined && (await deps.jobs(target.boardKey, target.jobId)).length > 0;
+          target.jobId !== undefined &&
+          (await deps.jobs(target.boardKey, target.jobId)).some((j) => j.closedAt === undefined);
       } catch (error) {
         throw new CatalogUnreadableError(error);
       }

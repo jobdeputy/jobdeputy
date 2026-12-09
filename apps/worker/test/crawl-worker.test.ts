@@ -132,6 +132,7 @@ function setup(fetchImpl: FetchFn = async () => page(), fitInputs: FitInputs = N
       updated: 0,
     })),
     now: () => NOW,
+    sourceReadAt: vi.fn(async (): Promise<string | undefined> => undefined),
     listedJobIds: vi.fn(async (): Promise<string[]> => []),
     closeJobs: vi.fn(async (_u: string, _s: string, ids: string[], _e: number) =>
       ids.map((jobId) => ({ jobId, companyKey: 'site:example.com' })),
@@ -1124,10 +1125,34 @@ describe('crawl worker: the catalog (#374)', () => {
   });
 
   it("closes the person's jobs an ok board no longer holds open, and nothing from a held one", async () => {
-    const ok = withCatalog(BOARD_URL, row(), { answer: { boardKey: 'greenhouse:acme' } });
+    const read = '2026-09-29T10:00:00Z';
+    const ok = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
     ok.deps.listedJobIds.mockResolvedValue(['gone-1']);
+    ok.deps.sourceReadAt.mockResolvedValue('2026-09-29T09:00:00Z');
     await processRecord(record(), ok.deps);
     expect(ok.deps.closeJobs).toHaveBeenCalledWith(USER, 'S1', ['gone-1'], EXPIRES_AT);
+    // The page was read (or answered) after the catalog's last whole read: it may list newer jobs.
+    const stale = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    stale.deps.listedJobIds.mockResolvedValue(['newer-1']);
+    stale.deps.sourceReadAt.mockResolvedValue('2026-09-29T11:00:00Z');
+    await processRecord(record(), stale.deps);
+    expect(stale.deps.closeJobs).not.toHaveBeenCalled();
+    expect(stale.state.source?.listedJobIds).toContain('newer-1');
+    // An open catalog job left out (no external ID): the answer is not the whole board.
+    const partial = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    partial.catalog.jobs.mockResolvedValue([
+      catalogJob('77'),
+      catalogJob('x', { externalId: undefined as never }),
+    ]);
+    partial.deps.listedJobIds.mockResolvedValue(['gone-1']);
+    await processRecord(record(), partial.deps);
+    expect(partial.deps.closeJobs).not.toHaveBeenCalled();
     const held = withCatalog(BOARD_URL, row({ status: 'blocked' }), {
       answer: { boardKey: 'greenhouse:acme', held: true },
     });
@@ -1140,6 +1165,31 @@ describe('crawl worker: the catalog (#374)', () => {
     one.deps.listedJobIds.mockResolvedValue(['gone-1']);
     await processRecord(record(), one.deps);
     expect(one.deps.closeJobs).not.toHaveBeenCalled();
+  });
+
+  it('reads the posting when the one job closed since the API answered, on a board that is read', async () => {
+    const ok = withCatalog(`${BOARD_URL}/jobs/77`, row(), {
+      answer: { boardKey: 'greenhouse:acme', jobId: 'cat-77' },
+    });
+    ok.catalog.jobs.mockResolvedValue([catalogJob('77', { closedAt: 'now' })]);
+    // The site is asked (here it says the posting is gone).
+    await processRecord(record(), ok.deps);
+    expect(ok.fetch.mock.calls.map((c) => c[0])).toContain(`${LIST}/77`);
+    expect(ok.state.error?.code).toBe('not_found');
+    const held = withCatalog(`${BOARD_URL}/jobs/77`, row({ status: 'blocked' }), {
+      answer: { boardKey: 'greenhouse:acme', jobId: 'cat-77', held: true },
+    });
+    held.catalog.jobs.mockResolvedValue([catalogJob('77', { closedAt: 'now' })]);
+    expect(await processRecord(record(), held.deps)).toBe('failed');
+    expect(held.state.error?.code).toBe('not_seen');
+    expect(held.fetch).not.toHaveBeenCalled();
+  });
+
+  it('asks for the text of a job a held board holds only as closed', async () => {
+    const ctx = withCatalog(`${BOARD_URL}/jobs/77`, row({ status: 'failing' }));
+    ctx.catalog.jobs.mockResolvedValue([catalogJob('77', { closedAt: 'then' })]);
+    expect(await processRecord(record(), ctx.deps)).toBe('failed');
+    expect(ctx.state.error?.code).toBe('not_seen');
   });
 
   it('keeps the newest jobs when a board holds more than a crawl keeps', async () => {

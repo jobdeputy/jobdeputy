@@ -88,6 +88,8 @@ export interface CrawlWorkerDeps {
   storePage: (key: string, page: FetchedPage) => Promise<void>;
   /** T07b: creates or updates the jobs (idempotent, so a retried crawl is safe). */
   saveJobs: (userId: string, jobs: JobPosting[], context: SaveContext) => Promise<SaveStats>;
+  /** #374: when the page was last read or answered (the source's `lastCrawledAt`). */
+  sourceReadAt: (userId: string, sourceId: string) => Promise<string | undefined>;
   /** T07c: the jobs the source listed as of its earlier crawls. */
   listedJobIds: (userId: string, sourceId: string) => Promise<string[]>;
   /**
@@ -204,7 +206,8 @@ type Reading = Omit<CrawlReading, 'page'> & { page?: FetchedPage; answered?: Cra
 /** The board a pasted link names (the API answered it from the catalog, so it names one). */
 function linkedBoard(url: string): Board {
   const board = boardForUrl(url);
-  if (board === undefined) throw new FetchError('internal', false, 'No board in a catalog link');
+  // A bug, never the person's: our own failure (logged, dead-lettered).
+  if (board === undefined) throw new Error('No board in a catalog link');
   return board;
 }
 
@@ -216,8 +219,9 @@ async function fromCatalog(
   answer: CrawlCatalog,
   board: Board,
   deps: CrawlWorkerDeps,
+  context: { userId: string; sourceId: string },
   before?: { page?: FetchedPage | undefined; requests: number },
-): Promise<Reading> {
+): Promise<Reading | undefined> {
   // Deployed with the catalog's API, so absent only in a misconfigured stage: never read the site.
   if (!deps.catalog) throw new CatalogUnreadableError(new Error('No catalog in this function'));
   let found: CatalogJob[];
@@ -232,6 +236,15 @@ async function fromCatalog(
   }
   // Opted out or paused since the API answered: nothing of the board is given out any more.
   if (row?.status === 'opted_out' || row?.status === 'paused') throw refusedBoard(row.status);
+  const open = found.filter((j) => j.closedAt === undefined);
+  // The one posting closed since the API answered: a held board asks for the job's text, as the
+  // API would now; otherwise the crawl reads the posting itself (undefined).
+  if (answer.jobId !== undefined && open.length === 0) {
+    if (answer.held || row?.status === 'failing' || row?.status === 'blocked') {
+      throw new FetchError('not_seen', false);
+    }
+    return undefined;
+  }
   // Newest first, so a board with more open jobs than a crawl keeps holds its newest.
   const all = postingsFromCatalog(found, board).sort((a, b) =>
     (b.postedAt ?? '').localeCompare(a.postedAt ?? ''),
@@ -239,6 +252,20 @@ async function fromCatalog(
   // The crawl's own cap: a catalog answer never saves more than a read of the board would.
   const jobs = all.slice(0, CRAWL_LIMITS.maxJobs);
   const capped = all.length > jobs.length;
+  // Complete only as the catalog's own read of the whole board (its mass-close guard included):
+  // the open list of an `ok` board, every job of it kept, and read after this page was last
+  // read or answered, so it cannot close a job a newer read of the site found. Otherwise the
+  // jobs it gives are added to what the page listed, and nothing is closed.
+  const whole =
+    answer.jobId === undefined &&
+    !answer.held &&
+    !capped &&
+    all.length === open.length &&
+    row?.status === 'ok' &&
+    row.lastCompleteAt !== undefined;
+  const last = whole ? await deps.sourceReadAt(context.userId, context.sourceId) : undefined;
+  const complete =
+    whole && (last === undefined || Date.parse(row?.lastCompleteAt ?? '') > Date.parse(last));
   return {
     ...(before?.page ? { page: before.page } : {}),
     jobs,
@@ -251,10 +278,7 @@ async function fromCatalog(
     },
     board,
     requests: before?.requests ?? 0,
-    // The open jobs of an `ok` board, all of them: the catalog's own read of the whole board
-    // (its mass-close guard included), so a job it no longer holds open has closed. One posting,
-    // a cut list, or a held board's old read: nothing is closed from it.
-    complete: answer.jobId === undefined && !capped && !answer.held && row?.status === 'ok',
+    complete,
     answered: answer,
   };
 }
@@ -369,8 +393,13 @@ export async function processRecord(
     const { page, jobs, extraction, board, requests, complete, gate, answered } =
       await withDeadline(
         (async (): Promise<Reading> => {
-          // #374: the API found the link's board or job in the catalog: no request to the site.
-          if (crawl.catalog) return await fromCatalog(crawl.catalog, linkedBoard(crawl.url), deps);
+          const source = { userId, sourceId: crawl.sourceId };
+          // #374: the API found the link's board or job in the catalog: no request to the site
+          // (unless the one job closed since, on a board that is read: then its posting is).
+          if (crawl.catalog) {
+            const answered = await fromCatalog(crawl.catalog, linkedBoard(crawl.url), deps, source);
+            if (answered) return answered;
+          }
           try {
             const reading = await readJobs(crawl.url, fetch, {
               now: deps.now(),
@@ -384,7 +413,10 @@ export async function processRecord(
             if (error instanceof AnswerFromCatalog) {
               // The page that led there was read (a redirect or an embed): it is kept and counted.
               if (error.page) await deps.storePage(crawlKeys(userId, crawlId).page, error.page);
-              return await fromCatalog(error.catalog, error.board, deps, error);
+              const answered = await fromCatalog(error.catalog, error.board, deps, source, error);
+              // Only a held board answers here, and it never leaves the posting to the site.
+              if (!answered) throw new FetchError('not_seen', false);
+              return answered;
             }
             throw error;
           }
@@ -677,6 +709,8 @@ function defaultDeps(): CrawlWorkerDeps {
     },
     ...withCatalog(crawlCatalogDeps(client, async () => (await limits()).costMode)),
     saveJobs: (userId, found, context) => jobs.save(userId, found, context),
+    sourceReadAt: async (userId, sourceId) =>
+      (await crawls.getSource(userId, sourceId))?.lastCrawledAt,
     listedJobIds: async (userId, sourceId) => {
       const source = await crawls.getSource(userId, sourceId);
       return [...(source?.listedJobIds ?? [])];

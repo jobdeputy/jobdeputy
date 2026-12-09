@@ -1059,8 +1059,8 @@ export class CellStack extends Stack {
         CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
       },
     });
-    // #374 (docs/flows/catalog.md, "Who may do what"): the crawl worker reads a board's row (and
-    // its adapter's trip) and the catalog's jobs, and adds a board it read with the board count
+    // #374 (docs/flows/catalog.md, "Who may do what"): the crawl worker reads a board's row and
+    // the catalog's jobs, and adds a board it read with the board count
     // (`addBoard`: one transaction). Nothing about the person: only a board's own attributes.
     catalogBoardsTable.grant(crawlWorker.fn, 'dynamodb:GetItem');
     catalogJobsTable.grant(crawlWorker.fn, 'dynamodb:GetItem', 'dynamodb:Query');
