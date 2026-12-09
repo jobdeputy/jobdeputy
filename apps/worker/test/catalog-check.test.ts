@@ -1,0 +1,228 @@
+import { type BoardCandidate, candidateOf } from '@jobdeputy/catalog';
+import { describe, expect, it } from 'vitest';
+import { type CheckDeps, checkBoard } from '../src/catalog-check.js';
+import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
+
+// The real Greenhouse adapter and the real rules; only the network is the test's own. Made-up
+// boards and postings.
+const NOW = Date.parse('2026-12-09T12:00:00.000Z');
+const DAY = 86_400_000;
+const HOST = 'boards-api.greenhouse.io';
+const LIST = `https://${HOST}/v1/boards/acme/jobs`;
+const ROBOTS = `https://${HOST}/robots.txt`;
+const iso = (ms: number) => new Date(ms).toISOString();
+
+const ACME = candidateOf('https://job-boards.greenhouse.io/acme', 'Acme') as BoardCandidate;
+const posting = (id: number, title: string, place: string, daysAgo: number) => ({
+  id,
+  title,
+  absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
+  location: { name: place },
+  first_published: iso(NOW - daysAgo * DAY),
+});
+const FEED = {
+  jobs: [
+    posting(1, 'Backend Engineer', 'Austin, TX', 2),
+    posting(2, 'Data Analyst', 'Remote - US', 20),
+    posting(3, 'Designer', 'London, UK', 40),
+  ],
+};
+
+interface World {
+  /** What each URL answers: a body, or an error to throw. */
+  answers?: Record<string, unknown>;
+  robots?: { status: number; text: string; retryAfter?: string | null } | Error;
+  lane?: { lastRequestAt?: string; waitUntil?: string };
+  cached?: Record<string, string>;
+}
+
+function world(given: World = {}) {
+  let clock = NOW;
+  const calls = {
+    requests: [] as string[],
+    sleeps: [] as number[],
+    noted: [] as string[],
+    backOff: [] as string[],
+  };
+  const cache = new Map(Object.entries(given.cached ?? {}));
+  const deps: CheckDeps = {
+    lanes: {
+      lane: async () => given.lane,
+      noteRequest: async (_host, at) => {
+        calls.noted.push(at.toISOString());
+      },
+      backOff: async (_host, until) => {
+        calls.backOff.push(until.toISOString());
+      },
+    },
+    robots: {
+      get: async (host) => cache.get(host),
+      put: async (host, rules) => {
+        cache.set(host, rules);
+      },
+    },
+    // As the safe fetcher does: the caller's robots.txt rule and gap before every request.
+    fetcher: (hooks) => ({
+      fetch: async (url) => {
+        await hooks.allows(new URL(url));
+        await hooks.beforeRequest(new URL(url));
+        calls.requests.push(url);
+        const body = given.answers?.[url];
+        if (body instanceof Error) throw body;
+        if (body === undefined) throw new FetchError('not_found', false);
+        return { url, text: JSON.stringify(body) };
+      },
+      fetchRobots: async (url) => {
+        await hooks.beforeRequest(new URL(url));
+        calls.requests.push(url);
+        const robots = given.robots ?? { status: 404, text: '' };
+        if (robots instanceof Error) throw robots;
+        return { truncated: false, retryAfter: null, ...robots };
+      },
+    }),
+    gapMs: (adapter) => adapter.policy.minGapMs,
+    now: () => new Date(clock),
+    sleep: async (ms) => {
+      calls.sleeps.push(ms);
+      clock += ms;
+    },
+  };
+  return { deps, calls, cache, check: (candidate = ACME) => checkBoard(deps, candidate) };
+}
+
+const httpError = (status: number, retryAfter: string | null = null, challenge = false) =>
+  Object.assign(new FetchError(status === 403 ? 'blocked' : 'http_error', false), {
+    http: { status, retryAfter, challenge, host: HOST },
+  });
+
+describe('checking a board before it joins (#387)', () => {
+  it('reads the list once, after robots.txt, keeping the gap from the lane’s last request', async () => {
+    const w = world({
+      answers: { [LIST]: FEED },
+      lane: { lastRequestAt: iso(NOW - 400) },
+    });
+    const outcome = await w.check();
+    expect(outcome).toEqual({
+      check: {
+        verdict: 'pass',
+        size: 3,
+        newestPostedAt: iso(NOW - 2 * DAY),
+        homeCountry: 'US',
+        tier: 'hot',
+      },
+      requests: 2,
+    });
+    expect(w.calls.requests).toEqual([ROBOTS, LIST]);
+    // 600 ms left of the gap before robots.txt, then a whole second before the list.
+    expect(w.calls.sleeps).toEqual([600, 1000]);
+    expect(w.calls.noted).toEqual([iso(NOW + 600), iso(NOW + 1600)]);
+    // The answer is kept for the stack's visits (no rules: robots.txt answered 404).
+    expect(w.cache.get(HOST)).toBe('');
+  });
+
+  it('uses the stack’s cached robots.txt rules, and obeys them', async () => {
+    const allowed = world({ answers: { [LIST]: FEED }, cached: { [HOST]: '' } });
+    expect((await allowed.check()).requests).toBe(1);
+    expect(allowed.calls.requests).toEqual([LIST]);
+
+    const refused = world({ answers: { [LIST]: FEED }, cached: { [HOST]: 'D /v1/' } });
+    expect(await refused.check()).toEqual({
+      check: { verdict: 'blocked', code: 'blocked_by_robots' },
+      requests: 0,
+    });
+    expect(refused.calls.requests).toEqual([]);
+  });
+
+  it('drops an empty board and a demo board', async () => {
+    expect((await world({ answers: { [LIST]: { jobs: [] } } }).check()).check).toEqual({
+      verdict: 'empty',
+      size: 0,
+    });
+    const demo = { jobs: [posting(1, 'Test Job', 'Austin, TX', 1), posting(2, 'Demo', '', 1)] };
+    expect((await world({ answers: { [LIST]: demo } }).check()).check).toEqual({
+      verdict: 'demo',
+      size: 2,
+    });
+  });
+
+  it('asks nothing of a host the stack’s lane says is waiting, and stops the lane', async () => {
+    const w = world({ answers: { [LIST]: FEED }, lane: { waitUntil: iso(NOW + 60_000) } });
+    expect(await w.check()).toEqual({
+      check: { verdict: 'not_now', code: 'lane_waiting' },
+      requests: 0,
+      stopLane: true,
+    });
+    expect(w.calls.requests).toEqual([]);
+  });
+
+  it('on a 429 or 503, makes the lane wait as a visit does, and judges nothing', async () => {
+    const w = world({ answers: { [LIST]: httpError(429, '120') }, cached: { [HOST]: '' } });
+    expect(await w.check()).toEqual({
+      check: { verdict: 'not_now', code: 'http_429' },
+      requests: 1,
+      stopLane: true,
+    });
+    expect(w.calls.backOff).toEqual([iso(NOW + 1000 + 120_000)]);
+  });
+
+  it('robots.txt that cannot be read now is "not now", with the lane told to wait', async () => {
+    const w = world({ answers: { [LIST]: FEED }, robots: { status: 503, text: '' } });
+    const outcome = await w.check();
+    expect(outcome).toMatchObject({ check: { verdict: 'not_now' }, stopLane: true });
+    expect(w.calls.requests).toEqual([ROBOTS]);
+    expect(w.calls.backOff).toHaveLength(1);
+    // Not reachable at all: the same.
+    const gone = world({ robots: new FetchError('timeout', true) });
+    expect((await gone.check()).check.verdict).toBe('not_now');
+  });
+
+  it('a slow host is "not now", never judged', async () => {
+    const w = world({
+      answers: { [LIST]: new FetchError('timeout', true) },
+      cached: { [HOST]: '' },
+    });
+    expect(await w.check()).toMatchObject({
+      check: { verdict: 'not_now', code: 'timeout' },
+      stopLane: true,
+    });
+  });
+
+  it('a refusal or a challenge blocks; a missing board or a changed format fails', async () => {
+    const cached = { [HOST]: '' };
+    const cases: [unknown, unknown][] = [
+      [httpError(403), { verdict: 'blocked', code: 'blocked' }],
+      [httpError(200, null, true), { verdict: 'blocked', code: 'blocked' }],
+      [new RefusedHostError('www.linkedin.com'), { verdict: 'blocked', code: 'never_read' }],
+      [undefined, { verdict: 'failed', code: 'not_found' }],
+      [{ not: 'a feed' }, { verdict: 'failed', code: 'unreadable_feed' }],
+    ];
+    for (const [answer, check] of cases) {
+      const w = world({ answers: answer === undefined ? {} : { [LIST]: answer }, cached });
+      const outcome = await w.check();
+      expect(outcome.check).toEqual(check);
+      expect(outcome.stopLane).toBeUndefined();
+    }
+  });
+
+  it('refuses a candidate whose lane is not where its requests go', async () => {
+    const w = world({ answers: { [LIST]: FEED } });
+    const elsewhere = { ...ACME, lane: 'other.example.com' };
+    expect(await w.check(elsewhere)).toEqual({
+      check: { verdict: 'failed', code: 'invalid_board' },
+      requests: 0,
+    });
+    expect(await w.check({ ...ACME, adapter: 'nope' })).toEqual({
+      check: { verdict: 'failed', code: 'no_adapter' },
+      requests: 0,
+    });
+    expect(w.calls.requests).toEqual([]);
+  });
+
+  it('throws a fault of the stack’s table, so the run stops', async () => {
+    const w = world({ answers: { [LIST]: FEED }, cached: { [HOST]: '' } });
+    w.deps.lanes.noteRequest = async () => {
+      throw new Error('DynamoDB is down');
+    };
+    await expect(w.check()).rejects.toThrow('DynamoDB is down');
+  });
+});
