@@ -362,6 +362,20 @@ describe('reading a board’s list (#372)', () => {
     expect(w.cache.has(HOST)).toBe(true);
   });
 
+  it('#387: keeps a checked board’s first tier on its first visit', async () => {
+    // Added from a list, as the import's check found it: nothing posted for two months.
+    const w = world({
+      board: { status: 'new', tier: 'quiet', lastChangeAt: iso(NOW - 60 * DAY) },
+      answers: { [LIST]: page(['1', '2']) },
+    });
+    await w.run();
+    expect(w.calls.ended).toEqual([
+      expect.objectContaining({ status: 'ok', tier: 'quiet', lastCompleteAt: iso(NOW + 1000) }),
+    ]);
+    expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
+    expect(w.jobs.size).toBe(2);
+  });
+
   it('ends on "unchanged" with one request and no job written', async () => {
     const jobs = await visitedOnce(['1', '2']);
     const w = world({

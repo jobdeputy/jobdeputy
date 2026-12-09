@@ -162,7 +162,7 @@ describe('checking a board before it joins (#387)', () => {
       requests: 1,
       stopLane: true,
     });
-    expect(w.calls.backOff).toEqual([iso(NOW + 1000 + 120_000)]);
+    expect(w.calls.backOff).toEqual([iso(NOW + 120_000)]);
   });
 
   it('robots.txt that cannot be read now is "not now", with the lane told to wait', async () => {

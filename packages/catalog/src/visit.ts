@@ -608,6 +608,11 @@ export interface VisitedBoard {
   failures: number;
   homeCountry?: string;
   lastChangeAt?: string;
+  /**
+   * #387: when its list was last read to the end; never, before its first complete read. A
+   * board added from a list comes with the newest posting its check saw as `lastChangeAt`.
+   */
+  lastCompleteAt?: string;
   /** The stored one: a visit the site did not answer never moves it earlier. */
   nextVisitAt?: string;
   /** Its open jobs, as the board counts them. */
@@ -698,7 +703,8 @@ export interface BoardResult {
 /**
  * Step 7 of a visit: the board's result, tier and next visit, from how the visit ended.
  *
- * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed.
+ * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed
+ *   (on a board's first complete read, when its check saw the newest posting, if it was checked).
  *   With a close held back it is visited again at the next wave, its validator is forgotten so
  *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
  *   does not move: the held-back jobs were not seen.
@@ -730,7 +736,12 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
 
   switch (end.kind) {
     case 'read': {
-      const lastChangeAt = end.changed ? at : board.lastChangeAt;
+      // #387: a board's first complete read writes every job it lists, which says nothing of
+      // how often the board changes. A board added from a list keeps the newest posting its
+      // check saw, so its first tier holds; any other board counts the read as a change.
+      const seeded = board.lastCompleteAt === undefined && board.lastChangeAt !== undefined;
+      const changed = end.changed && !seeded;
+      const lastChangeAt = changed ? at : board.lastChangeAt;
       const tier = boardTier(
         { status: 'ok', failures: 0, ...(lastChangeAt ? { lastChangeAt } : {}) },
         now,
@@ -748,7 +759,7 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         lastVisitAt: at,
         // "Unchanged" confirms every open job is still listed, as a complete read does.
         ...(held ? {} : { lastCompleteAt: at }),
-        ...(end.changed ? { lastChangeAt: at } : {}),
+        ...(changed ? { lastChangeAt: at } : {}),
         // Unchanged: the saved validator stays. A pending close forgets it.
         ...(held ? { validator: null } : end.unchanged ? {} : { validator: end.validator ?? null }),
         open: end.open,

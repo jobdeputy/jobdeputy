@@ -183,7 +183,8 @@ export async function runImport(
     judged.set(candidate.boardKey, check);
     report.verdicts[check.verdict] += 1;
     if (check.verdict === 'not_now') return;
-    const platform = (report.byAdapter[candidate.adapter] ??= { judged: 0, passed: 0 });
+    const platform = report.byAdapter[candidate.adapter] ?? { judged: 0, passed: 0 };
+    report.byAdapter[candidate.adapter] = platform;
     platform.judged += 1;
     if (check.verdict === 'pass') platform.passed += 1;
   };

@@ -771,6 +771,7 @@ function visited(board: CatalogBoard) {
     failures: board.failures,
     ...(board.homeCountry !== undefined ? { homeCountry: board.homeCountry } : {}),
     ...(board.lastChangeAt !== undefined ? { lastChangeAt: board.lastChangeAt } : {}),
+    ...(board.lastCompleteAt !== undefined ? { lastCompleteAt: board.lastCompleteAt } : {}),
     nextVisitAt: board.nextVisitAt,
     open: board.counts.open,
     ...(board.lastVisitAt !== undefined ? { lastVisitAt: board.lastVisitAt } : {}),
