@@ -110,6 +110,7 @@ describe('test postings (#387)', () => {
     'This is a test',
     'A test posting',
     'Software Engineer (DO NOT APPLY)',
+    "Don't apply - internal",
     'Lorem ipsum dolor',
     'Test requisition - ignore',
   ])('"%s" is one', (title) => {

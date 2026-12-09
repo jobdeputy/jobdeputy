@@ -87,7 +87,7 @@ export function isTestPosting(title: string): boolean {
   ) {
     return true;
   }
-  return /\b(?:do not apply|dont apply|lorem ipsum|this is a test|test (?:job|posting|position|requisition)|dummy (?:job|posting|position))\b/.test(
+  return /\b(?:do not apply|don t apply|dont apply|lorem ipsum|this is a test|test (?:job|posting|position|requisition)|dummy (?:job|posting|position))\b/.test(
     text,
   );
 }
