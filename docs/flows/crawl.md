@@ -118,7 +118,7 @@ sequenceDiagram
     W->>F: readJobs(url)
     F->>Site: robots.txt, then the page or the board's feed
     opt before any board is read: the link's, a redirect's, an embed's (#374)
-      W->>DB: Catalog switches; catalog-boards: the board and its adapter's trip
+      W->>DB: Catalog switches, the cost mode; catalog-boards: the board
       Note over W: opted out, paused or adapter off: failed, not_read<br/>failing or blocked: the catalog's jobs instead, as above
     end
     Site-->>F: HTML or JSON (at most 5 MB, 20 s)
@@ -141,7 +141,7 @@ sequenceDiagram
   end
 ```
 
-A crawl the catalog answered (#374) makes no request: its jobs are the catalog's, saved with `origin: catalog` and `catalogRef`, under the same `jobId` a crawl of the board makes, and filtered and ranked as any crawl's. It reads no descriptions (the catalog's stay in S3), closes nothing (the catalog's list is not a read of the board), and has no `result` (no page). A `failing` or `blocked` board's jobs are what the catalog last read; the search page says so, with the date. A catalog that cannot be read is retried, then the crawl fails `internal`: a board is never read on a guess.
+A crawl the catalog answered (#374) makes no request to the board: its jobs are the catalog's, newest first and at most 500 as a crawl's, saved with `origin: catalog` and `catalogRef`, under the same `jobId` and `contentHash` a crawl of the board makes, and filtered and ranked as any crawl's. It reads no descriptions (the catalog's stay in S3) and has no `result` unless a page led to the board. The whole open list of an `ok` board is complete (the catalog's own read, mass-close guard included), so the person's jobs it no longer holds open are closed; one posting, a cut list or a held board's old read closes nothing. A link to a job the catalog holds closed is read from the site, as one it lacks. A `failing` or `blocked` board's jobs are what the catalog last read; the search page says so, with the date. A catalog that cannot be read is our own failure: retried, then the crawl fails `internal` and the message is dead-lettered (the alarm); a board is never read on a guess.
 
 ### How a link is read (T07a)
 

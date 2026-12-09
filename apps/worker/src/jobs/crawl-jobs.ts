@@ -58,6 +58,9 @@ export class AnswerFromCatalog extends Error {
   constructor(
     readonly catalog: CrawlCatalog,
     readonly board: Board,
+    /** The page that led to the board (a redirect or an embed), and the requests made so far. */
+    readonly page: FetchedPage | undefined,
+    readonly requests: number,
   ) {
     super(`Answered from the catalog: ${catalog.boardKey}`);
   }
@@ -206,9 +209,11 @@ export async function readJobs(
 ): Promise<CrawlReading> {
   const paced = pacer(fetch, options);
   const { now } = options;
-  const gated = async (board: Board) => {
+  const gated = async (board: Board, page?: FetchedPage) => {
     const gate = await options.gate?.(board);
-    if (gate?.kind === 'catalog') throw new AnswerFromCatalog(gate.catalog, board);
+    if (gate?.kind === 'catalog') {
+      throw new AnswerFromCatalog(gate.catalog, board, page, paced.requests);
+    }
     return gate;
   };
   const linked = boardForUrl(url);
@@ -233,7 +238,7 @@ export async function readJobs(
   switch (reading.kind) {
     case 'board': {
       // A page that redirected to a board, or embeds one: the board is asked about first.
-      const gate = await gated(reading.board);
+      const gate = await gated(reading.board, page);
       const read = await readBoard(reading.board, paced, now);
       return result(
         page,

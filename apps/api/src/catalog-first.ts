@@ -36,6 +36,7 @@ const logger = createLogger('api-catalog-first');
 export interface CatalogDeps {
   switches: () => Promise<CatalogSwitches>;
   board: (boardKey: string) => Promise<CatalogBoard | undefined>;
+  /** The catalog holds the posting, open (a closed one is not an answer). */
   hasJob: (boardKey: string, jobId: string) => Promise<boolean>;
   tripped: (adapterId: string) => Promise<boolean>;
   /** Absent where the function may only read the catalog (the MCP server). */
@@ -62,7 +63,7 @@ export function catalogDeps(client: ReturnType<typeof documentClient>): CatalogD
     // Throws while they cannot be read: the link is answered 503, never crawled on a guess.
     switches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER),
     board: (boardKey) => boards.getBoard(boardKey),
-    hasJob: (boardKey, jobId) => jobs.hasJob(boardKey, jobId),
+    hasJob: (boardKey, jobId) => jobs.hasOpenJob(boardKey, jobId),
     tripped: (adapterId) => boards.adapterTripped(adapterId),
     ...(CATALOG_READ_ONLY === 'true' ? {} : { requestVisit: visitRequester(boards) }),
   };

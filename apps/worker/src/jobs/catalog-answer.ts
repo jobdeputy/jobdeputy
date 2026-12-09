@@ -54,13 +54,20 @@ export type BoardGate =
 
 /** A board no person's crawl reads, by any path: the crawl ends with `not_read`. */
 export function refusedBoard(why: BoardRefusal): FetchError {
-  return new FetchError('not_read', false, `${CRAWL_ERRORS.not_read} (${why})`);
+  logger.info('Board not read: the catalog says so', { why });
+  return new FetchError('not_read', false);
 }
 
-/** The catalog could not be read: retried, and never read on a guess. */
-export class CatalogUnreadableError extends FetchError {
+/**
+ * The catalog could not be read (an outage, a missing permission): our own failure, not the
+ * web's. Retried; on the last attempt the crawl ends `internal` and the message is dead-lettered,
+ * so the alarm fires. Never a read of the board on a guess. Its cause is logged, never shown.
+ */
+export class CatalogUnreadableError extends Error {
+  override name = 'CatalogUnreadableError';
   constructor(cause: unknown) {
-    super('internal', true, `The catalog could not be read: ${(cause as Error)?.message}`);
+    super('The catalog could not be read', { cause });
+    logger.warn('The catalog could not be read', { error: cause as Error });
   }
 }
 
@@ -141,14 +148,19 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
         locations: job.locations,
         // As a crawl hashes it (the places in the feed's order, as stored), not the catalog's own
         // hash (its places sorted): a job read both ways is never "changed", nor scored again.
-        contentHash: contentHash(job as unknown as ExtractedJob),
+        contentHash: contentHash({
+          ...job,
+          ...(job.salary !== undefined ? { salary: salaryInOrder(job.salary) } : {}),
+        } as unknown as ExtractedJob),
         ats: board.ats,
         externalId: job.externalId,
         ...(job.companyName !== undefined ? { companyName: job.companyName } : {}),
         ...(job.applyUrl !== undefined ? { applyUrl: job.applyUrl } : {}),
         ...(job.workplace !== undefined ? { workplace: job.workplace } : {}),
         ...(job.employmentType !== undefined ? { employmentType: job.employmentType } : {}),
-        ...(job.salary !== undefined ? { salary: job.salary } : {}),
+        // Rebuilt in the order a crawl builds it (`salaryFrom`): a map read back from DynamoDB
+        // need not keep its keys' order, and the hash is over its JSON.
+        ...(job.salary !== undefined ? { salary: salaryInOrder(job.salary) } : {}),
         ...(job.postedAt !== undefined ? { postedAt: job.postedAt } : {}),
         extraction: { method: 'catalog', version: EXTRACTION_VERSION },
         origin: 'catalog' as const,
@@ -157,6 +169,14 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
     ];
   });
 }
+
+type Salary = NonNullable<CatalogJob['salary']>;
+const salaryInOrder = (salary: Salary): Salary => ({
+  ...(salary.min !== undefined ? { min: salary.min } : {}),
+  ...(salary.max !== undefined ? { max: salary.max } : {}),
+  currency: salary.currency,
+  period: salary.period,
+});
 
 /**
  * After the crawl read a board on a supported platform that the catalog does not hold, and found

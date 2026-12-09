@@ -323,6 +323,8 @@ export type FinishOutcome =
       candidates?: string[];
       extraction?: CrawlExtraction;
       source?: SourceUpdate;
+      /** #374: the catalog's answer, when the worker found it (a redirect, an embed, a list). */
+      catalog?: CrawlCatalog;
     }
   | { status: 'failed'; error: CrawlError };
 
@@ -670,6 +672,7 @@ export class CrawlRepository {
             ...(outcome.stats ? { ':stats': outcome.stats } : {}),
             ...(outcome.candidates?.length ? { ':candidates': outcome.candidates } : {}),
             ...(outcome.extraction ? { ':extraction': outcome.extraction } : {}),
+            ...(outcome.catalog ? { ':catalog': outcome.catalog } : {}),
           }
         : {};
     const extraSet = Object.keys(extra)

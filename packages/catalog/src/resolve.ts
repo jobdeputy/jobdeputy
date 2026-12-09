@@ -86,8 +86,8 @@ export type LinkAnswer =
   /** Today's per-person crawl, unchanged (and, with `visit`, a visit queued as well). */
   | { kind: 'crawl'; visit?: PasteVisit }
   /**
-   * Answered from the catalog: the board's open jobs, or the one job. Until the worker reads the
-   * catalog (#374 PR B), only a `held` answer keeps the crawl off the site; the rest still read it.
+   * Answered from the catalog: the board's open jobs, or the one job, read by the crawl worker
+   * from `catalog-jobs` with no request to the site.
    */
   | {
       kind: 'catalog';
@@ -148,7 +148,7 @@ export interface ResolveInput {
   target: LinkTarget;
   /** The board's row, or undefined when the catalog has none. */
   board: ResolverBoard | undefined;
-  /** The catalog holds the posting the link names (open or closed); false when it has no ID. */
+  /** The catalog holds the posting the link names, open; false when closed or it has no ID. */
   jobKnown: boolean;
   switches: CatalogSwitches;
   costMode: CostMode;

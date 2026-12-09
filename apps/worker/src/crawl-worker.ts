@@ -216,6 +216,7 @@ async function fromCatalog(
   answer: CrawlCatalog,
   board: Board,
   deps: CrawlWorkerDeps,
+  before?: { page?: FetchedPage | undefined; requests: number },
 ): Promise<Reading> {
   // Deployed with the catalog's API, so absent only in a misconfigured stage: never read the site.
   if (!deps.catalog) throw new CatalogUnreadableError(new Error('No catalog in this function'));
@@ -231,22 +232,29 @@ async function fromCatalog(
   }
   // Opted out or paused since the API answered: nothing of the board is given out any more.
   if (row?.status === 'opted_out' || row?.status === 'paused') throw refusedBoard(row.status);
-  const all = postingsFromCatalog(found, board);
+  // Newest first, so a board with more open jobs than a crawl keeps holds its newest.
+  const all = postingsFromCatalog(found, board).sort((a, b) =>
+    (b.postedAt ?? '').localeCompare(a.postedAt ?? ''),
+  );
   // The crawl's own cap: a catalog answer never saves more than a read of the board would.
   const jobs = all.slice(0, CRAWL_LIMITS.maxJobs);
+  const capped = all.length > jobs.length;
   return {
+    ...(before?.page ? { page: before.page } : {}),
     jobs,
     extraction: {
       outcome: 'read',
       method: 'catalog',
       board: boardKey(board),
       skipped: found.length - all.length,
-      ...(all.length > jobs.length ? { partial: { reason: 'max_jobs' as const } } : {}),
+      ...(capped ? { partial: { reason: 'max_jobs' as const } } : {}),
     },
     board,
-    requests: 0,
-    // What the catalog holds now, not a read of the board: nothing is closed from it.
-    complete: false,
+    requests: before?.requests ?? 0,
+    // The open jobs of an `ok` board, all of them: the catalog's own read of the whole board
+    // (its mass-close guard included), so a job it no longer holds open has closed. One posting,
+    // a cut list, or a held board's old read: nothing is closed from it.
+    complete: answer.jobId === undefined && !capped && !answer.held && row?.status === 'ok',
     answered: answer,
   };
 }
@@ -374,7 +382,9 @@ export async function processRecord(
           } catch (error) {
             // A `failing` or `blocked` board, reached through a redirect, an embed or a list.
             if (error instanceof AnswerFromCatalog) {
-              return await fromCatalog(error.catalog, error.board, deps);
+              // The page that led there was read (a redirect or an embed): it is kept and counted.
+              if (error.page) await deps.storePage(crawlKeys(userId, crawlId).page, error.page);
+              return await fromCatalog(error.catalog, error.board, deps, error);
             }
             throw error;
           }
@@ -467,6 +477,9 @@ export async function processRecord(
           ? { candidates: fit.ranked.filter((id) => !gone.has(id)).slice(0, share) }
           : {}),
         extraction,
+        // #374: what the catalog answered (a held board's read date, for the search page), when
+        // the worker found it itself: a redirect, an embed or a list run's company.
+        ...(answered && !crawl.catalog ? { catalog: answered } : {}),
         source: {
           kind: board ? 'ats_board' : 'unknown',
           ...(board ? { ats: board.ats } : {}),

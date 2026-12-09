@@ -1087,15 +1087,88 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(paused.catalog.addBoard).not.toHaveBeenCalled();
   });
 
+  it('keeps a held answer it found through a redirect, with the page that led there', async () => {
+    const ctx = withCatalog(URL_, row({ status: 'blocked', lastCompleteAt: 'then' }));
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    const outcome = ctx.deps.repo.finish.mock.calls[0]?.[1];
+    expect(outcome?.status === 'succeeded' && outcome.catalog).toEqual({
+      boardKey: 'greenhouse:acme',
+      held: true,
+      readAt: 'then',
+    });
+    expect(ctx.deps.storePage).toHaveBeenCalledWith(
+      crawlKeys(USER, CRAWL).page,
+      expect.objectContaining({ url: BOARD_URL }),
+    );
+    expect(ctx.state.stats).toMatchObject({ pagesFetched: 1 });
+    expect(ctx.state.result).toMatchObject({ finalUrl: BOARD_URL });
+  });
+
+  it('stores the refusal once, in the words of CRAWL_ERRORS', async () => {
+    const ctx = withCatalog(BOARD_URL, row({ status: 'opted_out' }));
+    await processRecord(record(), ctx.deps);
+    expect(ctx.state.error).toEqual({ code: 'not_read', message: CRAWL_ERRORS.not_read });
+  });
+
+  it('hashes a salary read back with its keys in another order as a crawl does', async () => {
+    const salary = { min: 100, max: 200, currency: 'USD', period: 'year' };
+    const shuffled = { period: 'year', currency: 'USD', max: 200, min: 100 };
+    const hashOf = async (s: CatalogJob['salary']) => {
+      const ctx = withCatalog(BOARD_URL, row(), { answer: { boardKey: 'greenhouse:acme' } });
+      ctx.catalog.jobs.mockResolvedValue([catalogJob('77', { salary: s as never })]);
+      await processRecord(record(), ctx.deps);
+      return ctx.saved()[0]?.contentHash;
+    };
+    const crawl = contentHash({ ...catalogJob('77'), salary } as unknown as ExtractedJob);
+    expect(await hashOf(shuffled as never)).toBe(crawl);
+  });
+
+  it("closes the person's jobs an ok board no longer holds open, and nothing from a held one", async () => {
+    const ok = withCatalog(BOARD_URL, row(), { answer: { boardKey: 'greenhouse:acme' } });
+    ok.deps.listedJobIds.mockResolvedValue(['gone-1']);
+    await processRecord(record(), ok.deps);
+    expect(ok.deps.closeJobs).toHaveBeenCalledWith(USER, 'S1', ['gone-1'], EXPIRES_AT);
+    const held = withCatalog(BOARD_URL, row({ status: 'blocked' }), {
+      answer: { boardKey: 'greenhouse:acme', held: true },
+    });
+    held.deps.listedJobIds.mockResolvedValue(['gone-1']);
+    await processRecord(record(), held.deps);
+    expect(held.deps.closeJobs).not.toHaveBeenCalled();
+    const one = withCatalog(`${BOARD_URL}/jobs/77`, row(), {
+      answer: { boardKey: 'greenhouse:acme', jobId: 'cat-77' },
+    });
+    one.deps.listedJobIds.mockResolvedValue(['gone-1']);
+    await processRecord(record(), one.deps);
+    expect(one.deps.closeJobs).not.toHaveBeenCalled();
+  });
+
+  it('keeps the newest jobs when a board holds more than a crawl keeps', async () => {
+    const ctx = withCatalog(BOARD_URL, row(), { answer: { boardKey: 'greenhouse:acme' } });
+    const n = CRAWL_LIMITS.maxJobs + 1;
+    ctx.catalog.jobs.mockResolvedValue(
+      Array.from({ length: n }, (_, i) =>
+        catalogJob(String(1000 + i), {
+          postedAt: `2026-01-01T00:00:${String(i % 60).padStart(2, '0')}Z${String(i).padStart(4, '0')}`,
+        }),
+      ),
+    );
+    await processRecord(record(), ctx.deps);
+    const kept = new Set(ctx.saved().map((j) => j.externalId));
+    expect(kept.has('1000')).toBe(false);
+  });
+
   it('retries, and never reads the board, while the catalog cannot be read', async () => {
     const ctx = withCatalog(BOARD_URL, undefined);
     ctx.catalog.switches.mockRejectedValue(new Error('unreadable'));
     await expect(processRecord(record(1), ctx.deps)).rejects.toBeInstanceOf(RetryLaterError);
     expect(ctx.fetch).not.toHaveBeenCalled();
+    // Our own failure, not the web's: ended `internal` with the fixed message (never the AWS
+    // error's text), then dead-lettered so the alarm fires.
     const last = withCatalog(BOARD_URL, undefined);
-    last.catalog.board.mockRejectedValue(new Error('throttled'));
-    expect(await processRecord(record(MAX_RECEIVES), last.deps)).toBe('failed');
-    expect(last.state.error?.code).toBe('internal');
+    last.catalog.board.mockRejectedValue(new Error('AccessDenied for arn:aws:iam::123:role/x'));
+    await expect(processRecord(record(MAX_RECEIVES), last.deps)).rejects.toThrow();
+    expect(last.state.error).toEqual({ code: 'internal', message: CRAWL_ERRORS.internal });
+    expect(last.deps.delayRetry).toHaveBeenCalledWith(expect.anything(), 0);
     expect(last.fetch).not.toHaveBeenCalled();
   });
 });
