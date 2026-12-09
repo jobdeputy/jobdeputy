@@ -47,7 +47,19 @@ sequenceDiagram
   User->>API: POST /me/crawls { url, aiSource? }
   API->>API: Validate URL (http/https, no credentials,<br/>no private addresses, no LinkedIn)
   API->>DB: Is the account being deleted? (users DELETION)
+  alt a site on the never-read list (#374)
+    API-->>User: 422 never_read (no request made)
+  end
   API->>SSM: Admin limits (daily, max active), cached 5 min
+  opt a board on a supported platform (#374, flows/catalog.md)
+    API->>SSM: Catalog switches (cached 5 min)
+    API->>DB: catalog-boards: the board; catalog-jobs: the posting (key only); ADAPTER# trip
+    alt opted out, paused, adapter off, failing or blocked, or a posting not seen
+      API-->>User: 409 not_read / not_seen (the page's running crawl, if any, instead)
+    else the catalog cannot be read
+      API-->>User: 503 catalog-unavailable (the page's running crawl, if any, instead)
+    end
+  end
   API->>DB: Read the source (sourceId = hash of the normalized URL)
   alt the source already has an active crawl
     API->>DB: Stale (finished or stuck)? End it and free its slot
@@ -57,6 +69,9 @@ sequenceDiagram
   alt a condition fails
     API-->>User: 429 (a limit) or 409 (crawl already running, or try again)
   else all written
+    opt the paste asks for the board's visit (#374: new, stale ok, or removed)
+      API->>DB: catalog-boards: visit queued, reason user (conditional; a failure only logged)
+    end
     API-->>User: 202 Accepted { crawlId, status: queued }
   end
 ```

@@ -857,6 +857,18 @@ describe('find_jobs (#122 write tools)', () => {
     expect(body.result.content).toHaveLength(1);
   });
 
+  it('passes on a catalog that could not be read (503) as the app’s words, not a fault (#374)', async () => {
+    const unavailable = {
+      statusCode: 503,
+      headers: {},
+      body: JSON.stringify({ code: 'catalog-unavailable', detail: 'Try again in a moment.' }),
+    };
+    const { d } = deps({ startCrawl: vi.fn(async () => unavailable) });
+    const { body } = await rpc(d, 'tools/call', { name: 'find_jobs', arguments: { url: URL_ } });
+    expect(body.result.isError).toBe(true);
+    expect(JSON.parse(body.result.content[0].text).code).toBe('catalog-unavailable');
+  });
+
   it('says when to try again where the app does (a 429’s Retry-After)', async () => {
     const busy = {
       statusCode: 429,

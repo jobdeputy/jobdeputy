@@ -1,5 +1,5 @@
 import { expect, type Page, test } from '@playwright/test';
-import { passNameStep } from './checks.ts';
+import { moveToStep, passNameStep } from './checks.ts';
 
 /**
  * #408: the set-up after sign-up, as a person sees it. Tagged @set-up: on a PR, CI runs these
@@ -20,10 +20,10 @@ async function walkSetUp(page: Page, each: (step: string) => Promise<void>) {
   await each('name');
   await passNameStep(page);
   await each('status');
-  await page.getByRole('button', { name: 'Skip', exact: true }).click();
+  await moveToStep(page, 'Skip', 'Which job titles should I look for?');
   await page.getByText('Engineering manager', { exact: true }).click();
   await each('roles');
-  await page.getByRole('button', { name: 'Continue' }).click();
+  await moveToStep(page, 'Continue', /level/);
   for (const [step, next] of [
     ['level', /How do you want/],
     ['work', /Where in/],
@@ -31,12 +31,10 @@ async function walkSetUp(page: Page, each: (step: string) => Promise<void>) {
     ['right', 'Add your résumé'],
   ] as const) {
     await each(step);
-    await page.getByRole('button', { name: 'Skip', exact: true }).click();
-    await heading(next);
+    await moveToStep(page, 'Skip', next);
   }
   await each('resume');
-  await page.getByRole('button', { name: 'Skip for now' }).click();
-  await heading(/ready to start/);
+  await moveToStep(page, 'Skip for now', /ready to start/);
   await each('terms');
 }
 

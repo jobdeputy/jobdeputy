@@ -3,6 +3,7 @@ import { CATALOG_OFF } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   CatalogRobotsCache,
+  CatalogSwitchesUnreadableError,
   COST_MODE_READ_TIMEOUT_MS,
   cachedCatalogSwitches,
   LIMITS_CACHE_MS,
@@ -10,6 +11,7 @@ import {
   SWITCHES_READ_TIMEOUT_MS,
   SWITCHES_RETRY_MS,
   strictCostMode,
+  throwWhileUnreadable,
 } from '../src/index.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
@@ -233,5 +235,29 @@ describe('telling the planner a read failed (#371 review)', () => {
       throw new Error('throttled');
     }, thrown)();
     expect(thrown).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('switches for a pasted link (#374)', () => {
+  it('throws while the latest read failed, instead of the last value or all off', async () => {
+    let t = 0;
+    let fail = false;
+    const read = vi.fn(async () => {
+      if (fail) throw new Error('SSM throttled');
+      return '{"enabled":true}';
+    });
+    const switches = throwWhileUnreadable((onFailure, onSuccess) =>
+      cachedCatalogSwitches(read, () => t, onFailure, onSuccess),
+    );
+    expect((await switches()).enabled).toBe(true);
+    fail = true;
+    t += 10 * 60_000;
+    await expect(switches()).rejects.toThrow(CatalogSwitchesUnreadableError);
+    // Within the retry wait it still throws (the fallback is never taken for a read).
+    t += 1_000;
+    await expect(switches()).rejects.toThrow(CatalogSwitchesUnreadableError);
+    fail = false;
+    t += 60_000;
+    expect((await switches()).enabled).toBe(true);
   });
 });

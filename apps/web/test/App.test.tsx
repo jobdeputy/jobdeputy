@@ -14,19 +14,19 @@ describe('App (landing page)', () => {
     ).toBeTruthy();
   });
 
-  it('leaves for managed login: Get started free to sign-up, Log in to sign-in (#408)', async () => {
+  it('leaves for managed login: Get started free to sign-up, Sign in to sign-in (#408)', async () => {
     const auth = createFakeAuth({ delay: 0 });
     const signIn = vi.spyOn(auth, 'signIn').mockResolvedValue(undefined);
     await renderApp(auth);
     const count = {
       'Get started free': screen.getAllByRole('button', { name: 'Get started free' }).length,
-      'Log in': screen.getAllByRole('button', { name: 'Log in' }).length,
+      'Sign in': screen.getAllByRole('button', { name: 'Sign in' }).length,
     };
     cleanup();
     // One click a page: after it, the handoff (#434) takes no more.
     for (const [name, mode] of [
       ['Get started free', 'sign-up'],
-      ['Log in', 'sign-in'],
+      ['Sign in', 'sign-in'],
     ] as const) {
       for (let index = 0; index < count[name]; index += 1) {
         await renderApp(auth);
@@ -39,7 +39,7 @@ describe('App (landing page)', () => {
     // Plain buttons: nothing opens over the page.
     expect(screen.queryByRole('dialog')).toBeNull();
     expect(
-      screen.getAllByRole('button', { name: 'Log in' })[0]?.getAttribute('aria-haspopup'),
+      screen.getAllByRole('button', { name: 'Sign in' })[0]?.getAttribute('aria-haspopup'),
     ).toBeNull();
   });
 
@@ -47,7 +47,7 @@ describe('App (landing page)', () => {
     const auth = createFakeAuth({ delay: 0 });
     vi.spyOn(auth, 'signIn').mockRejectedValue(new AuthError('offline'));
     await renderApp(auth);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0] as HTMLElement);
     expect((await screen.findByRole('alert')).textContent).toBe(
       'Can’t reach JobDeputy. Check your connection and try again.',
     );
@@ -66,14 +66,14 @@ describe('the sign-in handoff (#434)', () => {
     return { auth, signIn };
   };
 
-  it('covers the page the moment Log in is clicked, and takes no second click', async () => {
+  it('covers the page the moment Sign in is clicked, and takes no second click', async () => {
     const { auth, signIn } = leaving();
     await renderApp(auth);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0] as HTMLElement);
     expect(screen.getByRole('status').textContent).toBe('Taking you to sign in…');
     // The page under it holds still.
     expect(document.body.hasAttribute('data-scroll-locked')).toBe(true);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0] as HTMLElement);
     fireEvent.click(screen.getAllByRole('button', { name: 'Get started free' })[0] as HTMLElement);
     expect(signIn).toHaveBeenCalledTimes(1);
   });
@@ -88,14 +88,14 @@ describe('the sign-in handoff (#434)', () => {
   it('is gone when the page comes back from the back/forward cache', async () => {
     const { auth, signIn } = leaving();
     await renderApp(auth);
-    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0] as HTMLElement);
     const shown = new Event('pageshow') as PageTransitionEvent;
     Object.defineProperty(shown, 'persisted', { value: true });
     fireEvent(window, shown);
     await waitFor(() => expect(screen.queryByText('Taking you to sign in…')).toBeNull());
     expect(document.body.hasAttribute('data-scroll-locked')).toBe(false);
-    // And Log in works again.
-    fireEvent.click(screen.getAllByRole('button', { name: 'Log in' })[0] as HTMLElement);
+    // And Sign in works again.
+    fireEvent.click(screen.getAllByRole('button', { name: 'Sign in' })[0] as HTMLElement);
     expect(signIn).toHaveBeenCalledTimes(2);
   });
 

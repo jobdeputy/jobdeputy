@@ -1,7 +1,7 @@
 import { applicantInput } from '@jobdeputy/shared/applicant';
 import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile';
 import { fill } from '@jobdeputy/shared/text';
-import { useQueryClient } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type FormEvent, type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
@@ -20,6 +20,7 @@ import { Button } from '@/components/ui/button.tsx';
 import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/ui/sheet.tsx';
 import { copy } from '@/copy/index.ts';
 import { APPLICANT_KEY, SEARCH_KEY } from '@/lib/api/answers.ts';
+import { useDocuments } from '@/lib/api/documents.ts';
 import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
@@ -196,6 +197,12 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   const [index, setIndex] = useState(0);
   const step: FlowStep = FLOW[index] ?? 'name';
   const [answers, setAnswers] = useState<GetStartedAnswers>(() => storedAnswers() ?? EMPTY);
+  // Read now what later screens show (the saved job titles and résumés), and keep them while the
+  // set-up is open: their screens open with them in place, so nothing moves under a click as they
+  // arrive (#439: the résumé's Skip for now dropped 122 px a moment after the screen opened).
+  const api = useApi();
+  useQuery(rolesQuery(api));
+  useDocuments();
   const [mood, setMood] = useState<ResumeMood>('idle');
   const firstName =
     answers.firstName ?? (typeof profile.firstName === 'string' ? profile.firstName : '');

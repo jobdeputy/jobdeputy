@@ -284,6 +284,9 @@ describe('crawl limits (T06c)', () => {
     const ssm = api.filter((s) => [s.Action].flat().some((a) => a.startsWith('ssm:')));
     expect(ssm.flatMap((s) => [s.Action].flat())).toEqual(['ssm:GetParameter']);
     expect(JSON.stringify(ssm[0]?.Resource)).toMatch(/:parameter",{"Ref":"CrawlLimits/);
+    // #374: the catalog's switches too, and no other parameter.
+    expect(JSON.stringify(ssm[0]?.Resource)).toMatch(/:parameter",{"Ref":"CatalogSwitches/);
+    expect([ssm[0]?.Resource].flat()).toHaveLength(2);
 
     const worker = statementsFor('CrawlWorkerFn');
     // Frees the crawl's active slot when it ends (counting happens at submit); T08c: the

@@ -64,7 +64,7 @@ describe('the catalog tables (#369)', () => {
     for (const listed of lists) for (const id of catalogIds) expect(listed).not.toContain(id);
   });
 
-  it('share no role with user data, and no role may touch them yet', () => {
+  it('share no role with user data, except the crawl API, which may only read and queue (#374)', () => {
     // Every policy document in the stack: policies, managed policies, and roles' inline ones.
     const documents = [
       ...Object.entries(t.findResources('AWS::IAM::Policy')).map(([id, p]) => ({
@@ -109,17 +109,81 @@ describe('the catalog tables (#369)', () => {
         dynamoOnAll(d.text) ||
         broad(d.text),
     );
+    const name = (id: string) => id.replace(/[0-9A-F]{8}(#\d+)?$/, '');
+    // #374 (flows/catalog.md, "Who may do what"): the crawl API reads the catalog and writes only
+    // a pasted link's visit request; the MCP server (find_jobs) only reads it. Their roles hold
+    // user tables too, so their catalog statements are pinned, and nothing else.
+    const catalogTable = (prefix: string) => catalogIds.find((id) => id.startsWith(prefix));
+    const CROSSING: Record<string, { actions: string[]; table: string | undefined }[]> = {
+      CrawlsApiFnServiceRoleDefaultPolicy: [
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogBoards') },
+        // Only the visit request's attributes (checked below).
+        { actions: ['dynamodb:UpdateItem'], table: catalogTable('CatalogBoards') },
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
+      ],
+      McpApiFnServiceRoleDefaultPolicy: [
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogBoards') },
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
+      ],
+    };
     for (const d of touching) {
+      const pinned = CROSSING[name(d.id)];
+      if (pinned) {
+        const statements = JSON.parse(d.text).Statement as { Action: unknown; Resource: unknown }[];
+        const onCatalog = statements
+          .filter((st) => reachesCatalog(JSON.stringify(st.Resource)))
+          .map((st) => ({
+            actions: [st.Action].flat().sort() as string[],
+            table: catalogIds.find((id) => JSON.stringify(st.Resource).includes(id)),
+          }))
+          .sort((a, b) => String(a.table).localeCompare(String(b.table)));
+        expect(onCatalog, d.id).toEqual(pinned);
+        // A catalog write is limited to the attributes a visit request names.
+        const writes = statements.filter(
+          (st) =>
+            reachesCatalog(JSON.stringify(st.Resource)) &&
+            [st.Action].flat().some((a) => a !== 'dynamodb:GetItem'),
+        ) as { Condition?: Record<string, Record<string, string[]>> }[];
+        for (const st of writes) {
+          const attrs = st.Condition?.['ForAllValues:StringEquals']?.['dynamodb:Attributes'];
+          // Exactly what requestUserVisit writes or checks. `status` is there (a revive): the
+          // method's conditions, not IAM, keep it off an opt-out.
+          expect([...(attrs ?? [])].sort(), d.id).toEqual(
+            [
+              'boardKey',
+              'etag',
+              'failingFrom',
+              'failingSince',
+              'failures',
+              'lastError',
+              'lastVisitAt',
+              'listHash',
+              'nextVisitAt',
+              'notNows',
+              'revivedAt',
+              'status',
+              'tier',
+              'visit',
+            ].sort(),
+          );
+        }
+        expect(wildTable.test(joined(d.text)) || dynamoOnAll(d.text) || broad(d.text)).toBe(false);
+        continue;
+      }
       for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
     }
     // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
-    // #372: the visit worker. No role grants a table wildcard that would reach the catalog.
-    expect(touching.map((d) => d.id.replace(/[0-9A-F]{8}(#\d+)?$/, '')).sort()).toEqual([
-      'CatalogVisitsPipeRole',
-      'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
-      'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
-      'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
-    ]);
+    // #372: the visit worker; #374: the crawl API and the MCP server. No role grants a table
+    // wildcard that would reach the catalog.
+    expect(touching.map((d) => name(d.id)).sort()).toEqual(
+      [
+        'CatalogVisitsPipeRole',
+        'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
+        'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
+        'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
+        ...Object.keys(CROSSING),
+      ].sort(),
+    );
   });
 
   it('let the planner only scan and queue, and the Pipe only read the stream (#371)', () => {
@@ -356,7 +420,7 @@ describe('the catalog tables (#369)', () => {
     expect(JSON.stringify(prod.toJSON())).not.toContain('TestPlanApi');
   });
 
-  it('have their switches in SSM, off at first, read by the planner and the visit worker only (#370 to #372)', () => {
+  it('have their switches in SSM, off at first, read by the planner, the visit worker, the crawl API and the MCP server (#370 to #372, #374)', () => {
     // Pinned exactly: a change to any property would make CloudFormation rewrite the live value
     // (the maintainer's switches) on the next deploy.
     const params = Object.entries(t.findResources('AWS::SSM::Parameter')).filter(([k]) =>
@@ -378,13 +442,16 @@ describe('the catalog tables (#369)', () => {
       k.startsWith('CatalogSwitches'),
     );
     expect(id).toBeDefined();
-    // #371, #372: only the planner and the visit worker read it, and only with GetParameter.
+    // #371, #372: the planner and the visit worker read it; #374: the crawl API too. Only with
+    // GetParameter.
     const readers = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]) =>
       JSON.stringify(p).includes(String(id)),
     );
     expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual([
       'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
+      'CrawlsApiFnServiceRoleDefaultPolicy',
+      'McpApiFnServiceRoleDefaultPolicy',
     ]);
     for (const [, reader] of readers) {
       const reading = (

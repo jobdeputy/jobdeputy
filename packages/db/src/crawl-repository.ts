@@ -46,6 +46,15 @@ export interface Source {
   schemaVersion: 1;
 }
 
+/** #374: where in the catalog a crawl's answer is read. */
+export interface CrawlCatalog {
+  boardKey: string;
+  jobId?: string;
+  /** A `failing` or `blocked` board: never read on demand, only what the catalog last read. */
+  held?: true;
+  readAt?: string;
+}
+
 /** `crawls` (docs/data-model.md): one crawl run. Keys: `userId`, `crawlId`. */
 export interface Crawl {
   userId: string;
@@ -76,6 +85,11 @@ export interface Crawl {
   childrenEnded?: number;
   /** T08b2: where this crawl's AI work gets its model (used from T08d). */
   aiSource?: AiSource;
+  /**
+   * #374: the shared catalog answers this link. From #374 PR B the worker reads the board's open
+   * jobs (or the one job) there instead of the site; until then only `held` keeps it off the site.
+   */
+  catalog?: CrawlCatalog;
   /**
    * T08b3 (0009): the free platform run this crawl used, and the week and month it was
    * counted in (a failed crawl gives it back to them).
@@ -342,6 +356,8 @@ export class CrawlRepository {
     platformRuns?: { perWeek: number; perMonth: number };
     /** #236 (0027): an agent's search carries its grant's write guard. */
     grantGuard?: GrantGuardItem;
+    /** #374: answered from the shared catalog. */
+    catalog?: CrawlCatalog;
   }): Promise<Crawl> {
     // #50: no list runs allowed at all (the day's condition below cannot say so before the
     // day's first list).
@@ -360,6 +376,7 @@ export class CrawlRepository {
       trigger: 'user',
       ...(input.list ? { kind: 'list' as const, listSource: input.list.source } : {}),
       ...(input.aiSource ? { aiSource: input.aiSource } : {}),
+      ...(input.catalog ? { catalog: input.catalog } : {}),
       ...(aiRun ? { aiRun } : {}),
       status: 'queued',
       attempts: 0,

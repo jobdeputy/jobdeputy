@@ -226,6 +226,8 @@ function refusal(failure: unknown): string {
     if (failure.code === 'daily-list-limit-reached') return text.find.errors.dailyLists;
     if (failure.code === 'lists-turned-off') return text.find.errors.listsOff;
     if (failure.code === 'cost-paused') return text.find.errors.paused;
+    // #374: the catalog does not read this board, or has not seen this job on it.
+    if (failure.code === 'not_read' || failure.code === 'not_seen') return linkError(failure.code);
     if (failure.kind === 'offline' || failure.kind === 'server' || failure.kind === 'unsure') {
       return text.find.errors.tryLater;
     }

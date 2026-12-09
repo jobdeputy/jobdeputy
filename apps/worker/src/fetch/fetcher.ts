@@ -239,8 +239,8 @@ export interface FetcherOptions {
   /**
    * #370: hosts never to call, checked on every hop, redirects and robots.txt included. The
    * catalog's visits pass `isNeverRead`, so a board that redirects to a host we never read
-   * stops there (`RefusedHostError`, which a robots.txt fetch never reads as "no rules"); the
-   * per-person crawl passes nothing.
+   * stops there (`RefusedHostError`, which a robots.txt fetch never reads as "no rules"). #374:
+   * the per-person crawl passes it too, except for the login-only sites (`login_required`).
    */
   refuseHost?: (host: string) => boolean;
   /**
