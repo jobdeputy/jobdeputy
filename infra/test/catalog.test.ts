@@ -229,6 +229,14 @@ describe('the catalog tables (#369)', () => {
             expect(st.attributes, d.id).toBeDefined();
           }
         }
+        // A board the crawl worker adds is never one of the table's other items.
+        const puts = statements.filter((st) => [st.Action].flat().includes('dynamodb:PutItem'));
+        for (const st of puts.filter((p) => reachesCatalog(JSON.stringify(p.Resource)))) {
+          expect(
+            st.Condition?.['ForAllValues:StringNotLike']?.['dynamodb:LeadingKeys'],
+            d.id,
+          ).toEqual(['META#*', 'ADAPTER#*', 'LANE#*', 'ROBOTS#*', 'MISSING#*']);
+        }
         expect(wildTable.test(joined(d.text)) || dynamoOnAll(d.text) || broad(d.text)).toBe(false);
         continue;
       }

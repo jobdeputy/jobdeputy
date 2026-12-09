@@ -1074,6 +1074,10 @@ export class CellStack extends Stack {
           'ForAllValues:StringEquals': {
             'dynamodb:Attributes': [...CATALOG_ADDED_BOARD_ATTRIBUTES],
           },
+          // Never the table's other items (the board count, an adapter's trip, a lane, robots).
+          'ForAllValues:StringNotLike': {
+            'dynamodb:LeadingKeys': ['META#*', 'ADAPTER#*', 'LANE#*', 'ROBOTS#*', 'MISSING#*'],
+          },
           StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
         },
       }),

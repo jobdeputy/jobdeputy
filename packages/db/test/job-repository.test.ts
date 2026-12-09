@@ -108,8 +108,19 @@ describe('JobRepository.save', () => {
     const ref = { boardKey: 'greenhouse:acme', jobId: 'c'.repeat(32) };
     await repo(c).save(USER, [posting({ origin: 'catalog', catalogRef: ref })], CONTEXT);
     const { byName } = readable(firstSent<UpdateCommand>(send));
-    expect(byName.origin).toEqual({ value: 'catalog', onlyIfMissing: true });
+    expect(byName).not.toHaveProperty('origin');
     expect(byName.catalogRef).toEqual({ value: ref, onlyIfMissing: false });
+    // A new item (no old values): its origin, only where this crawl made it and none is set.
+    const origin = send.mock.calls[1]?.[0] as UpdateCommand;
+    expect(origin.input).toMatchObject({
+      UpdateExpression: 'SET #origin = :origin',
+      ConditionExpression: '#first = :crawl AND attribute_not_exists(#origin)',
+      ExpressionAttributeValues: { ':origin': 'catalog', ':crawl': CONTEXT.crawlId },
+    });
+    // A job another crawl made first: no origin write.
+    const older = client(() => ({ Attributes: { type: 'job', firstCrawlId: 'C0' } }));
+    await repo(older.c).save(USER, [posting({ origin: 'catalog', catalogRef: ref })], CONTEXT);
+    expect(older.send).toHaveBeenCalledTimes(1);
     // A crawl's job writes neither.
     const crawled = client();
     await repo(crawled.c).save(USER, [posting()], CONTEXT);

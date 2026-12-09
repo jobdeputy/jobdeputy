@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { contentHash, type ExtractedJob } from '@jobdeputy/catalog';
 import type {
   CatalogBoard,
   CatalogJob,
@@ -31,6 +32,7 @@ import {
 import { FetchError, type FetchedPage, RefusedHostError } from '../src/fetch/fetcher.js';
 import type { CrawlCatalogDeps } from '../src/jobs/catalog-answer.js';
 import type { FetchFn } from '../src/jobs/crawl-jobs.js';
+import { CRAWL_LIMITS } from '../src/jobs/crawl-jobs.js';
 import { type FitInputs, SHOWN_ATTEMPTS } from '../src/relevance/fit.js';
 
 const USER = '0f8fad5b-d9cb-469f-a165-70867728950e';
@@ -911,7 +913,6 @@ describe('crawl worker: the catalog (#374)', () => {
       switches: vi.fn(async () => options.switches ?? ON),
       costMode: vi.fn(async () => 'normal' as const),
       board: vi.fn(async () => board),
-      tripped: vi.fn(async () => false),
       jobs: vi.fn(async (_b: string, jobId?: string) =>
         jobId ? [catalogJob('77')] : [catalogJob('77'), catalogJob('78', { closedAt: 'x' })],
       ),
@@ -1040,6 +1041,50 @@ describe('crawl worker: the catalog (#374)', () => {
     const failed = withCatalog(BOARD_URL, undefined);
     failed.catalog.addBoard.mockRejectedValue(new Error('throttled'));
     expect(await processRecord(record(), failed.deps)).toBe('succeeded');
+  });
+
+  it('saves no more than a read of the board would, and refuses a board opted out since', async () => {
+    const big = withCatalog(BOARD_URL, row(), { answer: { boardKey: 'greenhouse:acme' } });
+    big.catalog.jobs.mockResolvedValue(
+      Array.from({ length: CRAWL_LIMITS.maxJobs + 3 }, (_, i) => catalogJob(String(1000 + i))),
+    );
+    expect(await processRecord(record(), big.deps)).toBe('succeeded');
+    expect(big.saved()).toHaveLength(CRAWL_LIMITS.maxJobs);
+    expect(big.state.extraction?.partial).toEqual({ reason: 'max_jobs' });
+    const gone = withCatalog(BOARD_URL, row({ status: 'opted_out' }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    expect(await processRecord(record(), gone.deps)).toBe('failed');
+    expect(gone.state.error?.code).toBe('not_read');
+    expect(gone.deps.saveJobs).not.toHaveBeenCalled();
+  });
+
+  it('hashes a catalog job as a crawl does, places in the order stored', async () => {
+    const places = [{ text: 'Pune' }, { text: 'Austin' }];
+    const ctx = withCatalog(BOARD_URL, row(), { answer: { boardKey: 'greenhouse:acme' } });
+    ctx.catalog.jobs.mockResolvedValue([catalogJob('77', { locations: places })]);
+    await processRecord(record(), ctx.deps);
+    const job = catalogJob('77', { locations: places });
+    expect(ctx.saved()[0]?.contentHash).toBe(contentHash(job as unknown as ExtractedJob));
+    expect(ctx.saved()[0]?.contentHash).not.toBe(job.contentHash);
+  });
+
+  it('asks for the text of a job a held board was not seen to list, as the API does', async () => {
+    const ctx = withCatalog(`${BOARD_URL}/jobs/99`, row({ status: 'blocked' }));
+    ctx.catalog.jobs.mockResolvedValue([]);
+    expect(await processRecord(record(), ctx.deps)).toBe('failed');
+    expect(ctx.state.error?.code).toBe('not_seen');
+    expect(ctx.fetch).not.toHaveBeenCalled();
+  });
+
+  it('adds no board while the catalog is cost-paused or the adapter is off', async () => {
+    const off = withCatalog(BOARD_URL, undefined, { switches: { ...ON, adapters: {} } });
+    expect(await processRecord(record(), off.deps)).toBe('succeeded');
+    expect(off.catalog.addBoard).not.toHaveBeenCalled();
+    const paused = withCatalog(BOARD_URL, undefined);
+    paused.catalog.costMode.mockResolvedValue('paused' as never);
+    expect(await processRecord(record(), paused.deps)).toBe('succeeded');
+    expect(paused.catalog.addBoard).not.toHaveBeenCalled();
   });
 
   it('retries, and never reads the board, while the catalog cannot be read', async () => {

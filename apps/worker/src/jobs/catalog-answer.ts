@@ -5,6 +5,8 @@ import {
   boardKey,
   boardRefusal,
   boardTarget,
+  contentHash,
+  type ExtractedJob,
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, CrawlCatalog, JobPosting } from '@jobdeputy/db';
 import {
@@ -30,7 +32,6 @@ export interface CrawlCatalogDeps {
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
   board: (boardKey: string) => Promise<CatalogBoard | undefined>;
-  tripped: (adapterId: string) => Promise<boolean>;
   /** The board's open jobs, or the one job (open or closed). */
   jobs: (boardKey: string, jobId?: string) => Promise<CatalogJob[]>;
   addBoard: (
@@ -43,8 +44,11 @@ export interface CrawlCatalogDeps {
 
 /** What the crawl does with a board it is about to read. */
 export type BoardGate =
-  /** Read the site. `known`: the catalog holds the board (so the crawl never adds it). */
-  | { kind: 'read'; known: boolean; switches: CatalogSwitches }
+  /**
+   * Read the site. `known`: the catalog holds the board (so the crawl never adds it); `live`:
+   * the catalog is on for its adapter and not cost-paused (only then is a board added).
+   */
+  | { kind: 'read'; known: boolean; live: boolean; maxBoards: number }
   /** A `failing` or `blocked` board is never read on demand: what the catalog last read. */
   | { kind: 'catalog'; catalog: CrawlCatalog };
 
@@ -71,21 +75,37 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
   let row: CatalogBoard | undefined;
   let switches: CatalogSwitches;
   let costMode: CostMode;
-  let tripped = false;
   try {
     [switches, costMode, row] = await Promise.all([
       deps.switches(),
       deps.costMode(),
       deps.board(target.boardKey),
     ]);
-    if (switches.enabled && row !== undefined) tripped = await deps.tripped(target.adapter.id);
   } catch (error) {
     throw new CatalogUnreadableError(error);
   }
-  const why = boardRefusal({ target, board: row, switches, costMode, tripped });
+  // An adapter's trip only stops the catalog's own visits: it never refuses a person's read.
+  const why = boardRefusal({ target, board: row, switches, costMode, tripped: false });
   if (why !== undefined) throw refusedBoard(why);
-  const live = switches.enabled && costMode !== 'paused';
+  // The catalog answers, and grows, only while it is on: not cost-paused, its adapter on.
+  const live =
+    switches.enabled &&
+    costMode !== 'paused' &&
+    (switches.adapters as Record<string, { enabled?: boolean } | undefined>)[target.adapter.id]
+      ?.enabled === true;
   if (live && row !== undefined && (row.status === 'failing' || row.status === 'blocked')) {
+    // A posting the catalog has not seen on a board it cannot read: ask for the job's text, as
+    // the API does (409 `not_seen`).
+    if (target.posting) {
+      let seen = false;
+      try {
+        seen =
+          target.jobId !== undefined && (await deps.jobs(target.boardKey, target.jobId)).length > 0;
+      } catch (error) {
+        throw new CatalogUnreadableError(error);
+      }
+      if (!seen) throw new FetchError('not_seen', false);
+    }
     const readAt = row.lastCompleteAt ?? row.lastVisitAt;
     return {
       kind: 'catalog',
@@ -97,7 +117,7 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
       },
     };
   }
-  return { kind: 'read', known: row !== undefined, switches };
+  return { kind: 'read', known: row !== undefined, live, maxBoards: switches.maxBoards };
 }
 
 /**
@@ -119,7 +139,9 @@ export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPostin
         jobUrl: job.jobUrl,
         companyKey,
         locations: job.locations,
-        contentHash: job.contentHash,
+        // As a crawl hashes it (the places in the feed's order, as stored), not the catalog's own
+        // hash (its places sorted): a job read both ways is never "changed", nor scored again.
+        contentHash: contentHash(job as unknown as ExtractedJob),
         ats: board.ats,
         externalId: job.externalId,
         ...(job.companyName !== undefined ? { companyName: job.companyName } : {}),
@@ -148,7 +170,7 @@ export async function addReadBoard(
   discoveredBy: 'user' | 'list',
   deps: CrawlCatalogDeps,
 ): Promise<void> {
-  if (gate.known || !gate.switches.enabled) return;
+  if (gate.known || !gate.live) return;
   const { job: _, ...ref } = board;
   const target = boardTarget(ref);
   if (target.boardKey.startsWith(TEST_BOARD_PREFIX)) return;
@@ -161,7 +183,7 @@ export async function addReadBoard(
         lane: target.adapter.host(ref),
         discoveredBy,
       },
-      gate.switches.maxBoards,
+      gate.maxBoards,
     );
     logger.info('Board read by a person’s crawl', { boardKey: target.boardKey, added });
   } catch (error) {

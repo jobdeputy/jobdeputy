@@ -50,7 +50,7 @@ export interface JobPosting {
   fit?: JobFit;
   /**
    * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site.
-   * Written only where the item has none, so it says how the job first reached the person.
+   * Written only by the crawl that made the item: how the job first reached the person.
    */
   origin?: 'catalog';
   /** #374: the catalog job this one is (its key in `catalog-jobs`). */
@@ -363,8 +363,6 @@ export class JobRepository {
     bind('lastSeenAt', now);
     bind('updatedAt', now);
     bind('schemaVersion', 1);
-    // #374: how the job first reached the person; a crawl's job has none (data-model §8).
-    if (job.origin !== undefined) bind('origin', job.origin, true);
     bind('firstCrawlId', context.crawlId, true);
     bind('firstSeenAt', now, true);
     bind('createdAt', now, true);
@@ -406,6 +404,28 @@ export class JobRepository {
     );
     // `type` is set on every save: no old value means the item did not exist.
     const old = res.Attributes;
+    // #374: how the job first reached the person, only when this crawl made the item (a retry of
+    // that crawl too); a crawl's job has none (data-model §8). A job a crawl saved first and the
+    // catalog answers later stays a crawl's.
+    if (
+      job.origin !== undefined &&
+      (old?.firstCrawlId === undefined || old.firstCrawlId === context.crawlId)
+    ) {
+      await this.client
+        .send(
+          new UpdateCommand({
+            TableName: this.table,
+            Key: { userId, jobId: job.jobId },
+            UpdateExpression: 'SET #origin = :origin',
+            ConditionExpression: '#first = :crawl AND attribute_not_exists(#origin)',
+            ExpressionAttributeNames: { '#origin': 'origin', '#first': 'firstCrawlId' },
+            ExpressionAttributeValues: { ':origin': job.origin, ':crawl': context.crawlId },
+          }),
+        )
+        .catch((error) => {
+          if (!isConditionFailure(error)) throw error;
+        });
+    }
     // A job the user acted on is their history: never expired by the filter (T09 sets status).
     if (hides && old?.status !== undefined && old.status !== 'new') {
       await this.client

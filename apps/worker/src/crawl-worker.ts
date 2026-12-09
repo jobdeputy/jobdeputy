@@ -44,8 +44,15 @@ import {
   type CrawlCatalogDeps,
   gateBoard,
   postingsFromCatalog,
+  refusedBoard,
 } from './jobs/catalog-answer.js';
-import { AnswerFromCatalog, type CrawlReading, type FetchFn, readJobs } from './jobs/crawl-jobs.js';
+import {
+  AnswerFromCatalog,
+  CRAWL_LIMITS,
+  type CrawlReading,
+  type FetchFn,
+  readJobs,
+} from './jobs/crawl-jobs.js';
 import { type DescriptionReading, readDescriptions } from './jobs/descriptions.js';
 import { boardForUrl } from './jobs/read-page.js';
 import { advanceList, type ListRunDeps, type ListRunSummary, runList } from './lists/list-run.js';
@@ -213,19 +220,28 @@ async function fromCatalog(
   // Deployed with the catalog's API, so absent only in a misconfigured stage: never read the site.
   if (!deps.catalog) throw new CatalogUnreadableError(new Error('No catalog in this function'));
   let found: CatalogJob[];
+  let row: Awaited<ReturnType<CrawlCatalogDeps['board']>>;
   try {
-    found = await deps.catalog.jobs(answer.boardKey, answer.jobId);
+    [found, row] = await Promise.all([
+      deps.catalog.jobs(answer.boardKey, answer.jobId),
+      deps.catalog.board(answer.boardKey),
+    ]);
   } catch (error) {
     throw new CatalogUnreadableError(error);
   }
-  const jobs = postingsFromCatalog(found, board);
+  // Opted out or paused since the API answered: nothing of the board is given out any more.
+  if (row?.status === 'opted_out' || row?.status === 'paused') throw refusedBoard(row.status);
+  const all = postingsFromCatalog(found, board);
+  // The crawl's own cap: a catalog answer never saves more than a read of the board would.
+  const jobs = all.slice(0, CRAWL_LIMITS.maxJobs);
   return {
     jobs,
     extraction: {
       outcome: 'read',
       method: 'catalog',
       board: boardKey(board),
-      skipped: found.length - jobs.length,
+      skipped: found.length - all.length,
+      ...(all.length > jobs.length ? { partial: { reason: 'max_jobs' as const } } : {}),
     },
     board,
     requests: 0,
@@ -544,7 +560,6 @@ export function crawlCatalogDeps(
     switches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER),
     costMode,
     board: (key) => boards.getBoard(key),
-    tripped: (adapterId) => boards.adapterTripped(adapterId),
     jobs: async (key, jobId) => {
       if (jobId === undefined) return catalogJobs.openJobs(key);
       const job = await catalogJobs.getJob(key, jobId);
