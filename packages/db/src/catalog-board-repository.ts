@@ -150,7 +150,19 @@ export interface VisitRequest {
 export type NewBoard = Pick<
   CatalogBoard,
   'boardKey' | 'adapter' | 'ref' | 'lane' | 'name' | 'homeCountry'
-> & { discoveredBy: Exclude<CatalogBoard['discoveredBy'], 'test'> };
+> & {
+  discoveredBy: Exclude<CatalogBoard['discoveredBy'], 'test'>;
+  /**
+   * #387: what the board import's check found. Its first tier (`daily` when not given), and the
+   * newest posting it saw as `lastChangeAt`, which the board's first visit keeps, so a board
+   * that has posted nothing for months is not visited at every wave for its first week.
+   */
+  tier?: Exclude<BoardTier, 'failing'>;
+  lastChangeAt?: string;
+};
+
+/** #387: a first tier: never `failing`, which only visits make. */
+const FIRST_TIERS: readonly string[] = ['hot', 'daily', 'quiet'];
 
 /** #371: the dev test route's boards (`@jobdeputy/shared`), re-exported for its callers. */
 export { TEST_BOARD_PREFIX };
@@ -228,7 +240,20 @@ export class CatalogBoardRepository {
     }
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
+    if (input.tier !== undefined && !FIRST_TIERS.includes(input.tier)) {
+      throw new RangeError(`Not a first tier: ${String(input.tier)}`);
+    }
     const now = this.now().toISOString();
+    // A time in the past, as the visit rules compare it (an ISO string, so it sorts as a time).
+    if (
+      input.lastChangeAt !== undefined &&
+      !(
+        /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(input.lastChangeAt) &&
+        input.lastChangeAt <= now
+      )
+    ) {
+      throw new RangeError(`Not a past time: ${input.lastChangeAt}`);
+    }
     // Field by field, never a spread: nothing else a caller holds (a user ID) reaches this table.
     const board: CatalogBoard = {
       boardKey: input.boardKey,
@@ -239,7 +264,8 @@ export class CatalogBoardRepository {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.homeCountry !== undefined ? { homeCountry: input.homeCountry } : {}),
       status: 'new',
-      tier: 'daily',
+      tier: input.tier ?? 'daily',
+      ...(input.lastChangeAt !== undefined ? { lastChangeAt: input.lastChangeAt } : {}),
       visit: { state: 'idle', seq: 0 },
       nextVisitAt: now,
       failures: 0,

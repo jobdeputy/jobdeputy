@@ -119,6 +119,36 @@ describe('CatalogBoardRepository (#369)', () => {
     }
   });
 
+  it('#387: adds a checked board with its first tier and the newest posting it saw', async () => {
+    const { send, client: c } = client();
+    const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
+    const checked = {
+      ...BOARD,
+      discoveredBy: 'list' as const,
+      homeCountry: 'GB',
+      tier: 'quiet' as const,
+      lastChangeAt: '2026-09-01T10:00:00.000Z',
+    };
+    await expect(repo.addBoard(checked, 500)).resolves.toBe('added');
+    expect(send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item).toMatchObject({
+      status: 'new',
+      discoveredBy: 'list',
+      homeCountry: 'GB',
+      tier: 'quiet',
+      lastChangeAt: '2026-09-01T10:00:00.000Z',
+      nextVisitAt: NOW.toISOString(),
+    });
+    // Only a first tier, and only a time in the past written as the rules compare it.
+    for (const bad of [
+      { tier: 'failing' as 'quiet' },
+      { lastChangeAt: '2026-12-07' },
+      { lastChangeAt: '2027-01-01T00:00:00.000Z' },
+    ]) {
+      await expect(repo.addBoard({ ...checked, ...bad }, 500)).rejects.toThrow(RangeError);
+    }
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
   it('refuses a cap that is no count', async () => {
     const { send, client: c } = client();
     const repo = new CatalogBoardRepository(c, 'boards');
