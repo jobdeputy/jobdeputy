@@ -252,8 +252,48 @@ describe('the board import (#387)', () => {
 describe('the results file (#387)', () => {
   it('reads one record a line, skipping a line a run cut off', () => {
     const record = { boardKey: 'greenhouse:a', checkedAt: ago(1), check: { verdict: 'pass' } };
-    const text = `${JSON.stringify(record)}\n\n{"boardKey":"greenhouse:b","che\n{"x":1}\n`;
+    const text = `${JSON.stringify(record)}\n\n{"boardKey":"greenhouse:b","che\n{"x":1}\nnull\n`;
     expect(parseResults(text)).toEqual([record]);
+  });
+
+  it('reads back only what a check writes, each field checked', () => {
+    const line = (check: unknown, checkedAt = ago(1)) =>
+      JSON.stringify({ boardKey: 'greenhouse:a', checkedAt, check, extra: 'dropped' });
+    const [kept] = parseResults(
+      line({
+        verdict: 'pass',
+        size: 12,
+        newestPostedAt: ago(2),
+        homeCountry: 'US',
+        tier: 'hot',
+        code: 'x',
+        other: 1,
+      }),
+    );
+    expect(kept).toEqual({
+      boardKey: 'greenhouse:a',
+      checkedAt: ago(1),
+      check: {
+        verdict: 'pass',
+        size: 12,
+        newestPostedAt: ago(2),
+        homeCountry: 'US',
+        tier: 'hot',
+        code: 'x',
+      },
+    });
+    const [cleaned] = parseResults(
+      line({
+        verdict: 'pass',
+        size: -1,
+        newestPostedAt: 'soon',
+        homeCountry: 'usa',
+        tier: 'failing',
+      }),
+    );
+    expect(cleaned?.check).toEqual({ verdict: 'pass' });
+    expect(parseResults(line({ verdict: 'great' }))).toEqual([]);
+    expect(parseResults(line({ verdict: 'pass' }, 'yesterday'))).toEqual([]);
   });
 
   it('a board joins as the list names it, with what its check found', () => {

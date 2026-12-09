@@ -148,7 +148,7 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 ```
 
 - The command runs in `apps/worker`: give the files' full paths.
-- `--results` keeps every check, one JSON line each, written as it comes: a run that stops (Ctrl-C, a lost connection) goes on from there next time, and a later stage reuses the checks. A result older than 14 days (`--recheck-days`) or `not_now` is checked again. Keep one file per stack.
+- `--results` keeps every check, one JSON line each, written as it comes: a run that stops (Ctrl-C, a lost connection) goes on from there next time, and a later stage reuses the checks. A result older than 14 days (`--recheck-days`) or `not_now` is checked again. A check is about the site, so one file serves every stack.
 - `--platform greenhouse` (repeatable) checks only that platform's boards; `--sample N` only N a platform, spread over its list.
 - The run prints one line a board (`pass  greenhouse:acme  120 jobs  US  hot`) and a summary: boards read and left out of the list (and why), verdicts in all and per platform, requests, and boards added (`added`), already there (`exists`) and refused at `maxBoards` (`full`). A dry run prints what it would add.
 - At one request a second per host, every board of the list takes about two hours (Greenhouse's 7,300 boards share one host); Workday's companies each have their own.

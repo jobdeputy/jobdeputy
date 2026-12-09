@@ -69,22 +69,54 @@ export interface ImportReport {
   planned: string[];
 }
 
-/** Each result on its own line; a line that is not one (a run cut off mid-line) is skipped. */
+const VERDICTS: readonly string[] = ['pass', 'empty', 'demo', 'failed', 'blocked', 'not_now'];
+const TIERS: readonly string[] = ['hot', 'daily', 'quiet'];
+const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/;
+
+/** A kept check as this tool writes it; anything else in the file is not trusted. */
+function asCheck(value: unknown): BoardCheck | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { verdict, code, size, newestPostedAt, homeCountry, tier } = value as Record<
+    string,
+    unknown
+  >;
+  if (typeof verdict !== 'string' || !VERDICTS.includes(verdict)) return undefined;
+  const check: BoardCheck = { verdict: verdict as BoardCheck['verdict'] };
+  if (typeof code === 'string' && /^[a-z0-9_]{1,40}$/.test(code)) check.code = code;
+  if (Number.isSafeInteger(size) && (size as number) >= 0) check.size = size as number;
+  if (typeof newestPostedAt === 'string' && ISO.test(newestPostedAt)) {
+    check.newestPostedAt = newestPostedAt;
+  }
+  if (typeof homeCountry === 'string' && /^[A-Z]{2}$/.test(homeCountry)) {
+    check.homeCountry = homeCountry;
+  }
+  if (typeof tier === 'string' && TIERS.includes(tier)) check.tier = tier as FirstTier;
+  return check;
+}
+
+/**
+ * The results file: one record a line. A line that is not one (a run cut off mid-line, an edit
+ * by hand) is skipped, and only the fields this tool writes are read back, each checked.
+ */
 export function parseResults(text: string): CheckRecord[] {
   const records: CheckRecord[] = [];
   for (const line of text.split('\n')) {
     if (line.trim() === '') continue;
+    let record: Partial<Record<keyof CheckRecord, unknown>>;
     try {
-      const record = JSON.parse(line) as Partial<CheckRecord>;
-      if (
-        typeof record.boardKey === 'string' &&
-        typeof record.checkedAt === 'string' &&
-        typeof record.check?.verdict === 'string'
-      ) {
-        records.push(record as CheckRecord);
-      }
+      record = JSON.parse(line);
     } catch {
-      // Not a record.
+      continue;
+    }
+    const check = asCheck(record?.check);
+    const { boardKey, checkedAt } = record ?? {};
+    if (
+      typeof boardKey === 'string' &&
+      typeof checkedAt === 'string' &&
+      ISO.test(checkedAt) &&
+      check
+    ) {
+      records.push({ boardKey, checkedAt, check });
     }
   }
   return records;
