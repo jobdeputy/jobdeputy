@@ -48,6 +48,13 @@ export interface JobPosting {
   extraction: { method: string; version: number };
   /** T08c: what the code filter and the company limit decided in this crawl. */
   fit?: JobFit;
+  /**
+   * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site.
+   * Written only where the item has none, so it says how the job first reached the person.
+   */
+  origin?: 'catalog';
+  /** #374: the catalog job this one is (its key in `catalog-jobs`). */
+  catalogRef?: { boardKey: string; jobId: string };
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -235,6 +242,7 @@ const OPTIONAL_POSTING = [
   'descriptionTruncated',
   'descriptionHash',
   'postedAt',
+  'catalogRef',
 ] as const;
 
 export interface SaveContext {
@@ -355,6 +363,8 @@ export class JobRepository {
     bind('lastSeenAt', now);
     bind('updatedAt', now);
     bind('schemaVersion', 1);
+    // #374: how the job first reached the person; a crawl's job has none (data-model §8).
+    if (job.origin !== undefined) bind('origin', job.origin, true);
     bind('firstCrawlId', context.crawlId, true);
     bind('firstSeenAt', now, true);
     bind('createdAt', now, true);

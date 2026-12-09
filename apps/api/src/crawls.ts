@@ -273,6 +273,15 @@ export function crawlView(c: Crawl) {
           },
         }
       : {}),
+    // #374: answered from the catalog; a `held` board's jobs are what it last read (`readAt`).
+    ...(c.catalog
+      ? {
+          catalog: {
+            ...(c.catalog.held ? { held: true } : {}),
+            ...(c.catalog.readAt ? { readAt: c.catalog.readAt } : {}),
+          },
+        }
+      : {}),
     // T07b: what the crawl read and saved.
     ...(c.stats ? { stats: c.stats } : {}),
     ...(c.extraction ? { extraction: c.extraction } : {}),

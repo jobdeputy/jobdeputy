@@ -1,9 +1,9 @@
-import type { CatalogSwitches, CostMode } from '@jobdeputy/shared';
+import { CATALOG_BOARD_STATUSES, type CatalogSwitches, type CostMode } from '@jobdeputy/shared';
 import { atsJobKey } from '@jobdeputy/shared/job-id';
 import type { BoardRef, SourceAdapter } from './adapter.js';
 import { hashId } from './job.js';
 import { isNeverRead } from './never-read.js';
-import { adapterForUrl } from './registry.js';
+import { adapterFor, adapterForUrl } from './registry.js';
 import { visitBlockedBy } from './visit-gate.js';
 
 /**
@@ -54,11 +54,19 @@ export function catalogJobId(boardKey: string, ref: BoardRef): string | undefine
 export function linkTarget(url: URL): LinkTarget | 'never_read' | undefined {
   if (isNeverRead(url.hostname)) return 'never_read';
   const found = adapterForUrl(url);
-  if (found === undefined) return undefined;
-  const boardKey = found.adapter.boardKey(found.ref);
-  const jobId = catalogJobId(boardKey, found.ref);
-  const posting = found.ref.job !== undefined && found.ref.job !== '';
-  return { ...found, boardKey, posting, ...(jobId !== undefined ? { jobId } : {}) };
+  return found === undefined ? undefined : boardTarget(found.ref);
+}
+
+/**
+ * #374: the same for a board the crawl worker reached some other way: a list run's company, a
+ * page that redirects to the board, or one that embeds it.
+ */
+export function boardTarget(ref: BoardRef): LinkTarget {
+  const adapter = adapterFor(ref);
+  const boardKey = adapter.boardKey(ref);
+  const jobId = catalogJobId(boardKey, ref);
+  const posting = ref.job !== undefined && ref.job !== '';
+  return { adapter, ref, boardKey, posting, ...(jobId !== undefined ? { jobId } : {}) };
 }
 
 /** What the resolver reads of the board's row. */
@@ -96,6 +104,41 @@ export type LinkAnswer =
       why: 'never_read' | 'opted_out' | 'paused' | 'adapter_off' | 'not_seen' | 'unknown_status';
     };
 
+/** Why no person's crawl may read a board, by any path; undefined when one may. */
+export type BoardRefusal = 'opted_out' | 'paused' | 'adapter_off' | 'unknown_status';
+
+function refusalOf(
+  board: Pick<ResolverBoard, 'status'> | undefined,
+  blocked: ReturnType<typeof visitBlockedBy>,
+): BoardRefusal | undefined {
+  // An employer's opt-out, or the maintainer's pause: whatever the switches say.
+  if (board?.status === 'opted_out' || board?.status === 'paused') return board.status;
+  // With the catalog off or paused, it has nothing to say about a board; nor about one it lacks.
+  if (board === undefined || blocked === 'catalog_off' || blocked === 'cost_paused') return;
+  if (blocked === 'adapter_off') return 'adapter_off';
+  // A status this code does not know (the planner reports such a row): read nothing.
+  if (!(CATALOG_BOARD_STATUSES as readonly string[]).includes(board.status)) {
+    return 'unknown_status';
+  }
+  return undefined;
+}
+
+/**
+ * #374: whether the crawl worker may read a board it reached without a pasted link (a list run's
+ * company, a redirect, an embed): the same rules `resolveLink` gives a pasted link.
+ */
+export function boardRefusal(input: {
+  target: LinkTarget;
+  board: Pick<ResolverBoard, 'status'> | undefined;
+  switches: CatalogSwitches;
+  costMode: CostMode;
+  tripped: boolean;
+}): BoardRefusal | undefined {
+  const { target, board, switches, costMode, tripped } = input;
+  const host = target.adapter.host(target.ref);
+  return refusalOf(board, visitBlockedBy(switches, costMode, target.adapter, host, tripped));
+}
+
 /** An `ok` board visited within this long is answered as it is; older, a visit is queued too. */
 export const PASTE_FRESH_MS = 12 * 3_600_000;
 /** A `removed` board is set back to `new` by a paste at most this often. */
@@ -121,10 +164,6 @@ export interface ResolveInput {
  */
 export function resolveLink(input: ResolveInput): LinkAnswer {
   const { target, board, jobKnown, switches, costMode, tripped, now } = input;
-  // An employer's opt-out, or the maintainer's pause, holds whatever the switches say (and
-  // when they could not be read): a pasted link never reads such a board.
-  if (board?.status === 'opted_out') return { kind: 'not_read', why: 'opted_out' };
-  if (board?.status === 'paused') return { kind: 'not_read', why: 'paused' };
   const blocked = visitBlockedBy(
     switches,
     costMode,
@@ -132,6 +171,9 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
     target.adapter.host(target.ref),
     tripped,
   );
+  const refused = refusalOf(board, blocked);
+  // An employer's opt-out, or the maintainer's pause, holds whatever the switches say.
+  if (refused === 'opted_out' || refused === 'paused') return { kind: 'not_read', why: refused };
   // The catalog is off (or paused): it has nothing to say, and today's crawl goes on as before.
   if (blocked === 'catalog_off' || blocked === 'cost_paused') return { kind: 'crawl' };
   if (blocked === 'never_read') return { kind: 'not_read', why: 'never_read' };
@@ -140,7 +182,7 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
   // may add it. Once the catalog holds the board, its adapter's switch holds for pasted links too.
   if (board === undefined) return { kind: 'crawl' };
   // A board the catalog holds whose adapter is switched off: a pasted link never reads it.
-  if (blocked === 'adapter_off') return { kind: 'not_read', why: 'adapter_off' };
+  if (refused === 'adapter_off') return { kind: 'not_read', why: 'adapter_off' };
   // A posting the catalog cannot be found to hold (no ID in the link, or not in the table).
   const unknownPosting = target.posting && (target.jobId === undefined || !jobKnown);
   const answer = (

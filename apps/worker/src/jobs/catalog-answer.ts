@@ -1,0 +1,170 @@
+import { createHash } from 'node:crypto';
+import {
+  type Board,
+  type BoardRefusal,
+  boardKey,
+  boardRefusal,
+  boardTarget,
+} from '@jobdeputy/catalog';
+import type { CatalogBoard, CatalogJob, CrawlCatalog, JobPosting } from '@jobdeputy/db';
+import {
+  type CatalogSwitches,
+  type CostMode,
+  CRAWL_ERRORS,
+  createLogger,
+  TEST_BOARD_PREFIX,
+} from '@jobdeputy/shared';
+import { atsJobKey } from '@jobdeputy/shared/job-id';
+import { FetchError } from '../fetch/fetcher.js';
+import { EXTRACTION_VERSION } from './crawl-jobs.js';
+
+const logger = createLogger('crawl-catalog');
+
+/**
+ * #374 (docs/flows/catalog.md, "Jobs people bring themselves"): what a person's crawl reads of
+ * the shared catalog, and the one write it may make there (a new board it read). Nothing about
+ * the person is ever written to the catalog.
+ */
+export interface CrawlCatalogDeps {
+  /** Throws while they cannot be read: the board is then not read on a guess. */
+  switches: () => Promise<CatalogSwitches>;
+  costMode: () => Promise<CostMode>;
+  board: (boardKey: string) => Promise<CatalogBoard | undefined>;
+  tripped: (adapterId: string) => Promise<boolean>;
+  /** The board's open jobs, or the one job (open or closed). */
+  jobs: (boardKey: string, jobId?: string) => Promise<CatalogJob[]>;
+  addBoard: (
+    board: Pick<CatalogBoard, 'boardKey' | 'adapter' | 'ref' | 'lane'> & {
+      discoveredBy: 'user' | 'list';
+    },
+    maxBoards: number,
+  ) => Promise<'added' | 'exists' | 'full'>;
+}
+
+/** What the crawl does with a board it is about to read. */
+export type BoardGate =
+  /** Read the site. `known`: the catalog holds the board (so the crawl never adds it). */
+  | { kind: 'read'; known: boolean; switches: CatalogSwitches }
+  /** A `failing` or `blocked` board is never read on demand: what the catalog last read. */
+  | { kind: 'catalog'; catalog: CrawlCatalog };
+
+/** A board no person's crawl reads, by any path: the crawl ends with `not_read`. */
+export function refusedBoard(why: BoardRefusal): FetchError {
+  return new FetchError('not_read', false, `${CRAWL_ERRORS.not_read} (${why})`);
+}
+
+/** The catalog could not be read: retried, and never read on a guess. */
+export class CatalogUnreadableError extends FetchError {
+  constructor(cause: unknown) {
+    super('internal', true, `The catalog could not be read: ${(cause as Error)?.message}`);
+  }
+}
+
+/**
+ * Before a crawl reads a board it reached without a pasted link (a list run's company, a page
+ * that redirects to the board or embeds it) or with one the API left to today's crawl: an
+ * `opted_out`, `paused` or adapter-off board is refused; a `failing` or `blocked` one answers
+ * from the catalog. Throws `refusedBoard` or `CatalogUnreadableError`.
+ */
+export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<BoardGate> {
+  const target = boardTarget(board);
+  let row: CatalogBoard | undefined;
+  let switches: CatalogSwitches;
+  let costMode: CostMode;
+  let tripped = false;
+  try {
+    [switches, costMode, row] = await Promise.all([
+      deps.switches(),
+      deps.costMode(),
+      deps.board(target.boardKey),
+    ]);
+    if (switches.enabled && row !== undefined) tripped = await deps.tripped(target.adapter.id);
+  } catch (error) {
+    throw new CatalogUnreadableError(error);
+  }
+  const why = boardRefusal({ target, board: row, switches, costMode, tripped });
+  if (why !== undefined) throw refusedBoard(why);
+  const live = switches.enabled && costMode !== 'paused';
+  if (live && row !== undefined && (row.status === 'failing' || row.status === 'blocked')) {
+    const readAt = row.lastCompleteAt ?? row.lastVisitAt;
+    return {
+      kind: 'catalog',
+      catalog: {
+        boardKey: target.boardKey,
+        ...(target.jobId !== undefined ? { jobId: target.jobId } : {}),
+        held: true,
+        ...(readAt !== undefined ? { readAt } : {}),
+      },
+    };
+  }
+  return { kind: 'read', known: row !== undefined, switches };
+}
+
+/**
+ * The catalog's jobs as the person's `jobs` postings: the same `jobId` and `dedupeKey` a crawl
+ * of the board makes (the board's per-person key, which on Workday's shared host differs from
+ * the catalog's: 0034), with `catalogRef` to the catalog job. No description: it stays in S3.
+ * A job without an external ID cannot be matched to a crawl's, and is left out.
+ */
+export function postingsFromCatalog(jobs: CatalogJob[], board: Board): JobPosting[] {
+  const companyKey = boardKey(board);
+  return jobs.flatMap((job) => {
+    if (job.externalId === undefined || job.closedAt !== undefined) return [];
+    const dedupeKey = atsJobKey(companyKey, job.externalId);
+    return [
+      {
+        jobId: createHash('sha256').update(dedupeKey).digest('hex').slice(0, 32),
+        dedupeKey,
+        title: job.title,
+        jobUrl: job.jobUrl,
+        companyKey,
+        locations: job.locations,
+        contentHash: job.contentHash,
+        ats: board.ats,
+        externalId: job.externalId,
+        ...(job.companyName !== undefined ? { companyName: job.companyName } : {}),
+        ...(job.applyUrl !== undefined ? { applyUrl: job.applyUrl } : {}),
+        ...(job.workplace !== undefined ? { workplace: job.workplace } : {}),
+        ...(job.employmentType !== undefined ? { employmentType: job.employmentType } : {}),
+        ...(job.salary !== undefined ? { salary: job.salary } : {}),
+        ...(job.postedAt !== undefined ? { postedAt: job.postedAt } : {}),
+        extraction: { method: 'catalog', version: EXTRACTION_VERSION },
+        origin: 'catalog' as const,
+        catalogRef: { boardKey: job.boardKey, jobId: job.jobId },
+      },
+    ];
+  });
+}
+
+/**
+ * After the crawl read a board on a supported platform that the catalog does not hold, and found
+ * jobs there: adds it as `new` (with the board count, refused once the catalog is full), so only
+ * a board that really answered joins. Only while the catalog is on. Who read it is never written;
+ * a failure is logged, never the person's problem.
+ */
+export async function addReadBoard(
+  board: Board,
+  gate: Extract<BoardGate, { kind: 'read' }>,
+  discoveredBy: 'user' | 'list',
+  deps: CrawlCatalogDeps,
+): Promise<void> {
+  if (gate.known || !gate.switches.enabled) return;
+  const { job: _, ...ref } = board;
+  const target = boardTarget(ref);
+  if (target.boardKey.startsWith(TEST_BOARD_PREFIX)) return;
+  try {
+    const added = await deps.addBoard(
+      {
+        boardKey: target.boardKey,
+        adapter: target.adapter.id,
+        ref: ref as unknown as Record<string, unknown>,
+        lane: target.adapter.host(ref),
+        discoveredBy,
+      },
+      gate.switches.maxBoards,
+    );
+    logger.info('Board read by a person’s crawl', { boardKey: target.boardKey, added });
+  } catch (error) {
+    logger.error('Could not add a board', { boardKey: target.boardKey, error: error as Error });
+  }
+}

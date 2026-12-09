@@ -242,7 +242,8 @@ export type PartialReason = 'max_jobs' | 'max_pages' | 'time_budget' | 'page_fai
 export interface CrawlExtraction {
   /** `read`: a job board or schema.org data was read (possibly with no jobs). */
   outcome: 'read' | 'no_readable_jobs';
-  method?: 'ats_feed' | 'schema_org';
+  /** #374: `catalog` when the jobs came from the shared catalog, with no request to the site. */
+  method?: 'ats_feed' | 'schema_org' | 'catalog';
   /** The board read, for example `greenhouse:acme`. */
   board?: string;
   /** Listings without a title or a usable link. */
@@ -316,7 +317,8 @@ export const USAGE_DAY_TTL_SECONDS = 7 * 24 * 60 * 60;
 export type FinishOutcome =
   | {
       status: 'succeeded';
-      result: CrawlResult;
+      /** The page read; none when the catalog answered (#374), which reads no page. */
+      result?: CrawlResult;
       stats?: CrawlStats;
       candidates?: string[];
       extraction?: CrawlExtraction;
@@ -660,6 +662,8 @@ export class CrawlRepository {
     const now = at.toISOString();
     // Both `result` and `error` are DynamoDB reserved words: always use placeholders.
     const field = outcome.status === 'succeeded' ? '#result' : '#error';
+    // #374: a crawl the catalog answered read no page, so it has no `result`.
+    const written = outcome.status === 'failed' || outcome.result !== undefined;
     const extra =
       outcome.status === 'succeeded'
         ? {
@@ -681,17 +685,25 @@ export class CrawlRepository {
             Update: {
               TableName: this.tables.crawls,
               Key: { userId, crawlId },
-              UpdateExpression: `SET #status = :status, ${field} = :outcome${extraSet}, finishedAt = :now, updatedAt = :now REMOVE lastError`,
+              UpdateExpression: `SET #status = :status${written ? `, ${field} = :outcome` : ''}${extraSet}, finishedAt = :now, updatedAt = :now REMOVE lastError`,
               ConditionExpression: '#status IN (:queued, :running)',
               ExpressionAttributeNames: {
                 '#status': 'status',
-                ...(outcome.status === 'failed' ? { '#error': 'error' } : { '#result': 'result' }),
+                ...(!written
+                  ? {}
+                  : outcome.status === 'failed'
+                    ? { '#error': 'error' }
+                    : { '#result': 'result' }),
                 ...extraNames,
               },
               ExpressionAttributeValues: {
                 ':status': outcome.status,
-                ':outcome':
-                  outcome.status === 'succeeded' ? outcome.result : trimError(outcome.error),
+                ...(written
+                  ? {
+                      ':outcome':
+                        outcome.status === 'succeeded' ? outcome.result : trimError(outcome.error),
+                    }
+                  : {}),
                 ':queued': 'queued',
                 ':running': 'running',
                 ':now': now,

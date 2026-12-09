@@ -103,6 +103,21 @@ describe('JobRepository.save', () => {
     expect(cmd.input.ReturnValues).toBe('UPDATED_OLD');
   });
 
+  it('keeps how a job first reached the person, and its catalog job (#374)', async () => {
+    const { c, send } = client();
+    const ref = { boardKey: 'greenhouse:acme', jobId: 'c'.repeat(32) };
+    await repo(c).save(USER, [posting({ origin: 'catalog', catalogRef: ref })], CONTEXT);
+    const { byName } = readable(firstSent<UpdateCommand>(send));
+    expect(byName.origin).toEqual({ value: 'catalog', onlyIfMissing: true });
+    expect(byName.catalogRef).toEqual({ value: ref, onlyIfMissing: false });
+    // A crawl's job writes neither.
+    const crawled = client();
+    await repo(crawled.c).save(USER, [posting()], CONTEXT);
+    const plain = readable(firstSent<UpdateCommand>(crawled.send)).byName;
+    expect(plain).not.toHaveProperty('origin');
+    expect(plain).not.toHaveProperty('catalogRef');
+  });
+
   it('never removes or blanks a field this crawl did not read', async () => {
     const { c, send } = client();
     await repo(c).save(USER, [posting({ locations: [] })], CONTEXT);

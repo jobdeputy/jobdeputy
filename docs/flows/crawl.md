@@ -54,7 +54,7 @@ sequenceDiagram
   opt a board on a supported platform (#374, flows/catalog.md)
     API->>SSM: Catalog switches (cached 5 min)
     API->>DB: catalog-boards: the board; catalog-jobs: the posting (key only); ADAPTER# trip
-    alt opted out, paused, adapter off, failing or blocked, or a posting not seen
+    alt opted out, paused, adapter off, or a posting not seen on a failing or blocked board
       API-->>User: 409 not_read / not_seen (the page's running crawl, if any, instead)
     else the catalog cannot be read
       API-->>User: 503 catalog-unavailable (the page's running crawl, if any, instead)
@@ -112,11 +112,19 @@ sequenceDiagram
   Q->>W: { userId, crawlId }
   W->>DB: Account being deleted? Crawl still queued or running?
   W->>DB: Claim the attempt (status = running, attempts + 1)
-  W->>F: readJobs(url)
-  F->>Site: robots.txt, then the page or the board's feed
-  Site-->>F: HTML or JSON (at most 5 MB, 20 s)
-  F-->>W: page, extracted jobs, board, complete or partial
-  W->>S3: Store the fetched page (expires after 30 days)
+  alt the API answered the link from the catalog (crawl.catalog, #374)
+    W->>DB: catalog-jobs: the board's open jobs, or the one job (no request to the site)
+  else
+    W->>F: readJobs(url)
+    F->>Site: robots.txt, then the page or the board's feed
+    opt before any board is read: the link's, a redirect's, an embed's (#374)
+      W->>DB: Catalog switches; catalog-boards: the board and its adapter's trip
+      Note over W: opted out, paused or adapter off: failed, not_read<br/>failing or blocked: the catalog's jobs instead, as above
+    end
+    Site-->>F: HTML or JSON (at most 5 MB, 20 s)
+    F-->>W: page, extracted jobs, board, complete or partial
+    W->>S3: Store the fetched page (expires after 30 days)
+  end
   W->>DB: Load roles, search settings, profile, limits
   W->>W: T08c keyword filter, rank each company's candidates
   opt the board's list has no descriptions (T08d3)
@@ -128,7 +136,12 @@ sequenceDiagram
     W->>DB: Close jobs this page no longer lists
   end
   W->>DB: Finish: crawl succeeded with stats, source updated,<br/>ACTIVE slot freed, audit crawl.succeeded
+  opt a board the catalog lacks, read, with jobs, and the catalog on (#374)
+    W->>DB: catalog-boards: add it as new, with the board count (one transaction; a failure only logged)
+  end
 ```
+
+A crawl the catalog answered (#374) makes no request: its jobs are the catalog's, saved with `origin: catalog` and `catalogRef`, under the same `jobId` a crawl of the board makes, and filtered and ranked as any crawl's. It reads no descriptions (the catalog's stay in S3), closes nothing (the catalog's list is not a read of the board), and has no `result` (no page). A `failing` or `blocked` board's jobs are what the catalog last read; the search page says so, with the date. A catalog that cannot be read is retried, then the crawl fails `internal`: a board is never read on a guess.
 
 ### How a link is read (T07a)
 

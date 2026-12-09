@@ -355,9 +355,23 @@ function Outcome({ crawl, host }: { crawl: Crawl; host: string }) {
       {unreadable && (
         <p className="m-0 text-sm text-muted-foreground">{text.result.unreadableHint}</p>
       )}
+      <HeldNote crawl={crawl} />
       <NoScore crawl={crawl} />
     </>
   );
+}
+
+/** #374: the catalog answered for a board it cannot read now: say the jobs are as of its last read. */
+function HeldNote({ crawl }: { crawl: Crawl }) {
+  if (!crawl.catalog?.held) return null;
+  const at = crawl.catalog.readAt ? new Date(crawl.catalog.readAt) : undefined;
+  const line =
+    at && !Number.isNaN(at.getTime())
+      ? fill(text.result.heldNote, {
+          date: at.toLocaleDateString(undefined, { month: 'short', day: 'numeric' }),
+        })
+      : text.result.heldNoteUndated;
+  return <p className="m-0 text-sm text-muted-foreground">{line}</p>;
 }
 
 /** Why the AI didn't score a crawl's jobs, when it didn't: the deputy ranked them by keywords. */

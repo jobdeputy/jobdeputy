@@ -81,8 +81,8 @@ function visitRequester(boards: CatalogBoardRepository): NonNullable<CatalogDeps
 /** What the crawl request does with the catalog's answer. */
 export interface CatalogPlan {
   /**
-   * Set when the catalog answers. Until the worker reads the catalog (#374 PR B) it still reads
-   * the site for such a crawl; a `held` board is refused before it gets here.
+   * Set when the catalog answers: the worker saves the catalog's jobs and reads nothing of the
+   * site (a `held` board's are what the catalog last read, as of `readAt`).
    */
   catalog?: CrawlCatalog;
   /** A visit to ask for once the crawl is queued (it rides on that crawl's daily count). */
@@ -103,7 +103,8 @@ const neverRead = (requestId: string) =>
 
 /**
  * Asks the catalog what to do with a link. Undefined deps, or a link on no supported platform:
- * today's crawl. A board the catalog does not read: refused (409). A read of the catalog that
+ * today's crawl. A board or job the catalog holds: answered from it by the worker. A board the
+ * catalog does not read: refused (409). A read of the catalog that
  * fails: 503, rather than reading a board its employer may have asked us not to read.
  */
 export async function catalogFirst(
@@ -151,15 +152,6 @@ function plan(
   board: CatalogBoard | undefined,
   requestId: string,
 ): CatalogPlan | HttpResponse {
-  // A failing or blocked board is never read on demand. Until the worker answers from what the
-  // catalog last read (#374 PR B), the link is refused here, before a crawl is counted.
-  if (answer.kind === 'catalog' && answer.held) {
-    return problem(409, 'This job board is not read', {
-      detail: CRAWL_ERRORS.not_read,
-      code: 'not_read',
-      requestId,
-    });
-  }
   if (answer.kind === 'not_read') {
     if (answer.why === 'never_read') return neverRead(requestId);
     if (answer.why === 'not_seen') {

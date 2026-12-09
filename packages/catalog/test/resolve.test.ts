@@ -2,6 +2,8 @@ import { CATALOG_OFF, type CatalogSwitches, catalogSwitches } from '@jobdeputy/s
 import { describe, expect, it } from 'vitest';
 import { hashId } from '../src/job.js';
 import {
+  boardRefusal,
+  boardTarget,
   catalogJobId,
   type LinkTarget,
   linkTarget,
@@ -216,5 +218,55 @@ describe('what a pasted link does', () => {
       kind: 'catalog',
       boardKey: 'greenhouse:acme',
     });
+  });
+});
+
+describe('a board the crawl worker reaches some other way (#374 PR B)', () => {
+  const refusal = (status: ResolverBoard['status'] | undefined, over: Partial<ResolveInput> = {}) =>
+    boardRefusal({
+      target: boardTarget({ ats: 'greenhouse', slug: 'acme' }),
+      board: status === undefined ? undefined : { status },
+      switches: ON,
+      costMode: 'normal',
+      tripped: false,
+      ...over,
+    });
+
+  it('keys a board as a link to it does', () => {
+    const t = boardTarget({ ats: 'greenhouse', slug: 'acme', job: '4012345' });
+    expect(t).toMatchObject({
+      boardKey: target(JOB).boardKey,
+      jobId: target(JOB).jobId,
+      posting: true,
+    });
+  });
+
+  it('refuses what a pasted link is refused, and nothing else', () => {
+    expect(refusal('opted_out', { switches: CATALOG_OFF })).toBe('opted_out');
+    expect(refusal('paused', { costMode: 'paused' })).toBe('paused');
+    expect(refusal('ok', { switches: { ...ON, adapters: {} } })).toBe('adapter_off');
+    expect(refusal('weird' as ResolverBoard['status'])).toBe('unknown_status');
+    // A board the catalog lacks, the catalog off or paused, or only a trip: read as before.
+    expect(refusal(undefined, { switches: { ...ON, adapters: {} } })).toBeUndefined();
+    expect(refusal('ok', { switches: { ...CATALOG_OFF, adapters: {} } })).toBeUndefined();
+    expect(
+      refusal('ok', { costMode: 'paused', switches: { ...ON, adapters: {} } }),
+    ).toBeUndefined();
+    for (const status of ['new', 'ok', 'failing', 'blocked', 'removed'] as const) {
+      expect(refusal(status, { tripped: true })).toBeUndefined();
+    }
+  });
+
+  it('agrees with resolveLink for every status', () => {
+    const statuses = ['new', 'ok', 'failing', 'blocked', 'opted_out', 'paused', 'removed'] as const;
+    for (const switches of [ON, CATALOG_OFF, { ...ON, adapters: {} }]) {
+      for (const status of statuses) {
+        const answer = resolve(BOARD, { board: board({ status }), switches });
+        const refused = refusal(status, { switches });
+        expect(refused !== undefined, `${status}`).toBe(
+          answer.kind === 'not_read' && answer.why !== 'not_seen',
+        );
+      }
+    }
   });
 });
