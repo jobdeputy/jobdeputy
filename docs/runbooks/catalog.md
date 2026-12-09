@@ -133,7 +133,7 @@ A board that passes joins as `new` (`discoveredBy: list`), with `homeCountry` (t
 
 **The order and the limit.** Boards with a posting in the last 30 days (or no dates) first, then the larger (the feed's total, else the jobs on its first page), then by key. `--limit N` is how many of the list's boards the catalog should hold after the run: boards already there count. The `maxBoards` switch is the hard cap: set it first (see "Change the other fields"), or nothing is added.
 
-**Before you run it.** The cost mode must not be `paused` (the import stops). An adapter that switched itself off is not checked. The catalog and adapter switches may stay off: import first, then switch on.
+**Before you run it.** The cost mode must not be `paused`: the import stops, also when it is set while the import runs (read at most once a minute; the checks so far are kept). An adapter that switched itself off is not checked. The catalog and adapter switches may stay off: import first, then switch on.
 
 ```sh
 # A dry run (the default): checks a sample of 5 boards a platform, adds nothing, and says what it would add.
