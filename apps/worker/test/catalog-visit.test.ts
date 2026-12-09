@@ -1046,6 +1046,22 @@ describe('a site that refuses or fails (#372)', () => {
     });
     expect(w.calls.continued).toEqual([]);
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
+    // One unreadable listing on the page that comes again does not hide it.
+    const odd = page(['1', '2'], { skipped: 1, complete: false, next: '2' });
+    const stuck = world({ answers: { [LIST]: odd, [`https://${HOST}/list?page=2`]: odd } });
+    await expect(stuck.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'unreadable_feed',
+      requests: 3,
+    });
+    // Nor does a page that is not the last and lists nothing.
+    const empty = world({
+      answers: {
+        [LIST]: page(['1', '2'], { complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: page([], { complete: false, next: '2' }),
+      },
+    });
+    await expect(empty.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreadable_feed' });
   });
 
   it('holds back what a read with unreadable listings missed: one of them may be that job', async () => {
@@ -1156,6 +1172,16 @@ describe('a site that refuses or fails (#372)', () => {
     };
     await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreadable_feed' });
     expect(w.calls.counted).toEqual([{ boardKey: BOARD, formatFailure: true }]);
+  });
+
+  it('ends the visit though it could not be counted: the message does not come back for a count', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    w.deps.visits.countVisit = async () => {
+      throw new Error('DynamoDB is throttling');
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', written: 1 });
+    expect(w.calls.ended).toHaveLength(1);
+    expect(w.calls.logs).toContainEqual(['error', expect.stringContaining('Could not count')]);
   });
 
   it('comes back when a setting could not be read, and ends for the next wave on its last delivery', async () => {

@@ -298,13 +298,24 @@ export async function runVisit(
     });
     if (ended !== 'lost' && options.count) {
       const { adapter, failed } = options.count;
-      const hour = await deps.visits.countVisit(
-        adapter,
-        { boardKey, formatFailure: failed },
-        ADAPTER_TRIP.boards,
-      );
-      if (!hour.tripped && adapterTrips(hour) && (await deps.visits.tripAdapter(adapter))) {
-        deps.log('error', ADAPTER_TRIPPED, { adapter, ...hour });
+      // The visit has ended: a count that cannot be written is logged, not thrown. Thrown,
+      // the message would come back to a board that is no longer its own, and count nothing.
+      try {
+        const hour = await deps.visits.countVisit(
+          adapter,
+          { boardKey, formatFailure: failed },
+          ADAPTER_TRIP.boards,
+        );
+        if (!hour.tripped && adapterTrips(hour) && (await deps.visits.tripAdapter(adapter))) {
+          deps.log('error', ADAPTER_TRIPPED, { adapter, ...hour });
+        }
+      } catch (error) {
+        deps.log('error', 'Could not count a catalog visit for its adapter', {
+          boardKey,
+          adapter,
+          formatFailure: failed,
+          error: error as Error,
+        });
       }
     }
     // The files last, after the board's write and the count: a failure here leaves a file too
@@ -579,9 +590,10 @@ export async function runVisit(
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
       // ever.
-      // (A page of nothing but unreadable listings names none either: those are counted
-      // above, and are not a feed that stands still.)
-      if (!page.complete && page.skipped === 0 && !diff.seen.some((id) => !named.has(id))) {
+      // (Only a page of nothing but unreadable listings is let by: it names no job at all,
+      // and such listings are counted above until they are a changed format.)
+      const unreadableOnly = diff.seen.length === 0 && page.skipped > 0;
+      if (!page.complete && !unreadableOnly && !diff.seen.some((id) => !named.has(id))) {
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of diff.seen) named.add(id);

@@ -8,7 +8,6 @@ import {
   CatalogVisitFiles,
   CatalogVisitStore,
   documentClient,
-  SWITCHES_RETRY_MS,
   ssmCatalogSwitches,
   ssmCostMode,
 } from '@jobdeputy/db';
@@ -21,11 +20,18 @@ import { LIST_FETCH_LIMITS } from './lists/read-list.js';
 const logger = createLogger('catalog-visit');
 
 /**
- * How long a message that failed waits before the queue delivers it again. Without this it
- * would wait the queue's whole visibility timeout (15 minutes), and its lane with it: the
- * queue hands out nothing else for that host meanwhile.
+ * How long a message that failed waits before the queue delivers it again: a minute after
+ * its first failure, five after a later one, so a fault of a few minutes (DynamoDB or S3 not
+ * answering) is outlasted before the message's last delivery. Without this it would wait the
+ * queue's whole visibility timeout (15 minutes), and its lane with it: the queue hands out
+ * nothing else for that host meanwhile.
  */
-export const RETRY_AFTER_SECONDS = 60;
+export const RETRY_AFTER_SECONDS = [60, 300] as const;
+
+/** The wait after the delivery with this receive count (1 for the first) failed. */
+export function retryAfterSeconds(receives: number): number {
+  return receives > 1 ? RETRY_AFTER_SECONDS[1] : RETRY_AFTER_SECONDS[0];
+}
 /**
  * A visit's limits for one answer. Some platforms send a board's whole list in one answer,
  * descriptions included (Ashby), and a large employer's is well past a page's 5 MB and 20
@@ -74,26 +80,24 @@ export function costModeOrThrow(
 /**
  * The switches for a visit. After a failed read the reader answers the last setting it read
  * (for 10 minutes, then all off: switching off holds while SSM cannot be read) and does not
- * read again for `SWITCHES_RETRY_MS`. Both are settings, and used as they are. Only a
+ * read again for 30 seconds. Both are settings, and used as they are. Only a
  * container that has never read the switches has nothing but a guess: its answer throws, and
- * the visit comes back. The reader starts its wait just after it reports the failure, so a
- * call after the wait (and a moment, for that order) is one for which it has read again.
+ * the visit comes back. The reader says when a read answered (a missing parameter is an
+ * answer too).
  */
 export function switchesOrThrow(
-  make: (onReadFailure: () => void) => () => Promise<CatalogSwitches>,
-  now: () => number = Date.now,
+  make: (onReadFailure: () => void, onReadSuccess: () => void) => () => Promise<CatalogSwitches>,
 ): () => Promise<CatalogSwitches> {
-  let failedAt = Number.NEGATIVE_INFINITY;
   let everRead = false;
-  const read = make(() => {
-    failedAt = now();
-  });
+  const read = make(
+    () => {},
+    () => {
+      everRead = true;
+    },
+  );
   return async () => {
     const switches = await read();
-    if (now() - failedAt >= SWITCHES_RETRY_MS + 50) everRead = true;
-    else if (!everRead) {
-      throw new SettingsUnreadableError('The catalog switches could not be read');
-    }
+    if (!everRead) throw new SettingsUnreadableError('The catalog switches could not be read');
     return switches;
   };
 }
@@ -123,7 +127,7 @@ function visitDeps(): VisitDeps {
     files: new CatalogVisitFiles(new S3Client({}), bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
     // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
-    switches: switchesOrThrow((failed) => ssmCatalogSwitches(switches, failed)),
+    switches: switchesOrThrow((failed, answered) => ssmCatalogSwitches(switches, failed, answered)),
     costMode: keptFor(
       costModeOrThrow((failed) => ssmCostMode(limits, failed)),
       COST_MODE_CACHE_MS,
@@ -225,7 +229,7 @@ export async function visitRecord(
 /**
  * #372 (docs/flows/catalog.md, "Visits"): the visit queue's consumer. One message at a time
  * (the queue hands out one per lane; the event source takes one per invocation). An error is
- * thrown, so the queue delivers the message again, a minute later: it then finds its own visit
+ * thrown, so the queue delivers the message again, a minute later (then five): it then finds its own visit
  * `running` and goes on from the saved place. After the queue's retries the message goes to
  * the dead-letter queue, which alarms.
  */
@@ -235,7 +239,8 @@ export async function handler(event: SQSEvent, context: Context) {
   for (const record of event.Records) {
     await visitRecord(record, deps, {
       hold: () => hideFor(record, hiddenSeconds()),
-      retry: () => hideFor(record, RETRY_AFTER_SECONDS),
+      retry: () =>
+        hideFor(record, retryAfterSeconds(Number(record.attributes.ApproximateReceiveCount))),
     });
   }
 }

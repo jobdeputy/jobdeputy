@@ -4,6 +4,7 @@ import {
   costModeOrThrow,
   keptFor,
   RETRY_AFTER_SECONDS,
+  retryAfterSeconds,
   switchesOrThrow,
   visitRecord,
 } from '../src/catalog-visit-worker.js';
@@ -69,8 +70,12 @@ describe('the visit worker’s handler (#372)', () => {
     await expect(visitRecord(record(body), deps, { hold, retry: failing })).rejects.toThrow(
       'DynamoDB is not answering',
     );
-    // Well inside the queue's 15 minutes, which the lane would otherwise wait.
-    expect(RETRY_AFTER_SECONDS).toBeLessThanOrEqual(120);
+    // Soon the first time, longer after that (a fault of a few minutes is outlasted), and
+    // always well inside the queue's 15 minutes, which the lane would otherwise wait.
+    expect(retryAfterSeconds(1)).toBe(60);
+    expect(retryAfterSeconds(2)).toBe(300);
+    expect(retryAfterSeconds(Number.NaN)).toBe(60);
+    expect(Math.max(...RETRY_AFTER_SECONDS)).toBeLessThan(900);
   });
 
   it('throws a cost mode that could not be read, and reads again for the next visit', async () => {
@@ -104,24 +109,21 @@ describe('the visit worker’s handler (#372)', () => {
   });
 
   it('throws switches a new container could not read, and uses the reader’s answer once it has read', async () => {
-    let at = 0;
     let fail = () => {};
+    let answer = () => {};
     const off = { enabled: false } as never;
-    const switches = switchesOrThrow(
-      (failed) => {
-        fail = failed;
-        return async () => off;
-      },
-      () => at,
-    );
+    const switches = switchesOrThrow((failed, answered) => {
+      fail = failed;
+      answer = answered;
+      return async () => off;
+    });
     // The first read failed: "all off" is a guess.
     fail();
     await expect(switches()).rejects.toThrow(SettingsUnreadableError);
-    // Still inside the reader's wait before it reads again.
-    at = 30_000;
+    // Still inside the reader's wait before it reads again: nothing has answered yet.
     await expect(switches()).rejects.toThrow(SettingsUnreadableError);
     // It has read: off is the setting.
-    at = 31_000;
+    answer();
     await expect(switches()).resolves.toMatchObject({ enabled: false });
     // A later failed read: the reader's own fallback (the last setting, then off) is used.
     fail();
