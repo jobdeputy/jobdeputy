@@ -95,6 +95,9 @@ async function main() {
   }
   console.log(`Read ${candidates.length} boards; left out: ${JSON.stringify(dropped)}`);
 
+  // The results file can be written (made if it is not there), before any site is read.
+  await appendFile(resultsPath, '');
+
   const client = documentClient();
   const table = `${stack}-catalog-boards`;
   const switches = await ssmCatalogSwitchesOrThrow(`/jobdeputy/${stack}/catalog-switches`)();
