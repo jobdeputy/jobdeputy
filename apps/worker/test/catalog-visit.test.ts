@@ -249,6 +249,7 @@ function world(given: World = {}) {
         return {
           truncated: false,
           retryAfter: null,
+          host: HOST,
           ...(robots as { status: number; text: string }),
         };
       },
@@ -967,10 +968,29 @@ describe('a site that refuses or fails (#372)', () => {
     expect(w.calls.requests.filter((url) => url.endsWith('/robots.txt'))).toHaveLength(1);
   });
 
+  it('does not make the lane wait for a robots.txt another host answered', async () => {
+    // The lane's robots.txt redirects to the employer's own site, which is busy (or down).
+    for (const robots of [
+      { status: 429, text: '', retryAfter: '86400', host: 'www.corp.example.test' },
+      Object.assign(new FetchError('timeout', true), { host: 'www.corp.example.test' }),
+    ]) {
+      const w = world({ robots, answers: { [LIST]: page(['1']) } });
+      await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });
+      expect(w.calls.backOff).toEqual([]);
+    }
+  });
+
+  it('takes a robots.txt answer of the lane’s host as the host answering', async () => {
+    const w = world({ robots: { status: 404, text: '' }, answers: { [LIST]: page(['1']) } });
+    w.lane({ timedOutAt: iso(NOW - 25_000) });
+    await w.run();
+    expect(w.calls.timeouts[0]).toBe('cleared');
+  });
+
   it('reads a robots.txt that answers 503, or cannot be reached, as "not now"', async () => {
     for (const robots of [
       { status: 503, text: '', retryAfter: '300' },
-      new FetchError('timeout', true),
+      Object.assign(new FetchError('timeout', true), { host: HOST }),
     ]) {
       const w = world({ robots, answers: { [LIST]: page(['1']) } });
       await expect(w.run()).resolves.toMatchObject({ outcome: 'not_now' });

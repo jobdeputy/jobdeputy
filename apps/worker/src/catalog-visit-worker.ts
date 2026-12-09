@@ -28,8 +28,13 @@ const logger = createLogger('catalog-visit');
  */
 export const RETRY_AFTER_SECONDS = [60, 300] as const;
 
-/** The wait after the delivery with this receive count (1 for the first) failed. */
-export function retryAfterSeconds(receives: number): number {
+/**
+ * The wait after the delivery with this receive count (1 for the first) failed. None after
+ * the last of `deliveries`: no delivery follows, and the message should reach the dead-letter
+ * queue (and its lane go on) at once.
+ */
+export function retryAfterSeconds(receives: number, deliveries: number): number {
+  if (receives >= deliveries) return 0;
   return receives > 1 ? RETRY_AFTER_SECONDS[1] : RETRY_AFTER_SECONDS[0];
 }
 /**
@@ -240,7 +245,10 @@ export async function handler(event: SQSEvent, context: Context) {
     await visitRecord(record, deps, {
       hold: () => hideFor(record, hiddenSeconds()),
       retry: () =>
-        hideFor(record, retryAfterSeconds(Number(record.attributes.ApproximateReceiveCount))),
+        hideFor(
+          record,
+          retryAfterSeconds(Number(record.attributes.ApproximateReceiveCount), deliveries()),
+        ),
     });
   }
 }

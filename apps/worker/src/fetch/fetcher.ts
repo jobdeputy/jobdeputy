@@ -265,6 +265,8 @@ export interface RobotsFetched {
   truncated: boolean;
   /** The `Retry-After` header as sent, with a 429 or a 5xx. */
   retryAfter: string | null;
+  /** The host that answered: another than the one asked, when robots.txt redirects. */
+  host: string;
 }
 
 /**
@@ -526,8 +528,11 @@ export function createFetcher(options: FetcherOptions = {}) {
     const deadline = deadlineIn(limits.totalTimeoutMs);
     const start = checkUrl(rawUrl, false);
     let response: Response;
+    let host: string;
     try {
-      ({ response } = await follow(start, { method: 'GET' }, deadline, async () => {}));
+      const answered = await follow(start, { method: 'GET' }, deadline, async () => {});
+      response = answered.response;
+      host = answered.url.hostname;
     } catch (error) {
       // A redirect that cannot be followed (too many, no `Location`, a place we never go to).
       // A host that resolves to an address we never call is not one: that request failed.
@@ -536,14 +541,14 @@ export function createFetcher(options: FetcherOptions = {}) {
         error.unfollowable &&
         !(error instanceof RefusedHostError)
       ) {
-        return { status: 302, text: '', truncated: false, retryAfter: null };
+        return { status: 302, text: '', truncated: false, retryAfter: null, host: start.hostname };
       }
       throw error;
     }
     const retryAfter = response.headers.get('retry-after');
     if (response.status < 200 || response.status >= 300) {
       await response.body?.cancel();
-      return { status: response.status, text: '', truncated: false, retryAfter };
+      return { status: response.status, text: '', truncated: false, retryAfter, host };
     }
     // One byte past the limit says whether there was more.
     const body = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
@@ -555,6 +560,7 @@ export function createFetcher(options: FetcherOptions = {}) {
       text: new TextDecoder('utf-8').decode(body.subarray(0, MAX_ROBOTS_BYTES)),
       truncated,
       retryAfter,
+      host,
     };
   }
 

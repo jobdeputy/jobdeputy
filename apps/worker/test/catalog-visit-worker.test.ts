@@ -72,9 +72,11 @@ describe('the visit worker’s handler (#372)', () => {
     );
     // Soon the first time, longer after that (a fault of a few minutes is outlasted), and
     // always well inside the queue's 15 minutes, which the lane would otherwise wait.
-    expect(retryAfterSeconds(1)).toBe(60);
-    expect(retryAfterSeconds(2)).toBe(300);
-    expect(retryAfterSeconds(Number.NaN)).toBe(60);
+    expect(retryAfterSeconds(1, 3)).toBe(60);
+    expect(retryAfterSeconds(2, 3)).toBe(300);
+    expect(retryAfterSeconds(Number.NaN, 3)).toBe(60);
+    // After the last delivery nothing follows: the dead-letter queue has it at once.
+    expect(retryAfterSeconds(3, 3)).toBe(0);
     expect(Math.max(...RETRY_AFTER_SECONDS)).toBeLessThan(900);
   });
 

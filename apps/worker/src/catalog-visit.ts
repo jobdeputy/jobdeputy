@@ -430,6 +430,8 @@ export async function runVisit(
     await deps.visits.clearTimeout(host);
   };
   let robotsRetryAfter: string | null = null;
+  /** The host the last robots.txt answer, or failure to answer, came from. */
+  let robotsBy: string | undefined;
   const backOff = (retryAfter: string | null) =>
     deps.visits.backOff(host, backoffUntil(deps.now(), retryAfter));
   /** Waits until the lane is free: the adapter's gap since the last request. */
@@ -442,8 +444,9 @@ export async function runVisit(
     if (verdict === 'disallowed') throw new Stop('blocked', 'blocked_by_robots');
     if (verdict === 'not_now') {
       // The lane waits as after any 429, when it is the lane's own host that said so: a host
-      // a redirect led to never makes the lane's other boards wait.
-      if (url.hostname === host) await backOff(robotsRetryAfter);
+      // a redirect led to (the page's, or its robots.txt's own) never makes the lane's other
+      // boards wait.
+      if (robotsBy === host) await backOff(robotsRetryAfter);
       throw new Stop('not_now');
     }
   };
@@ -493,6 +496,9 @@ export async function runVisit(
       await waitForGap();
       const answer = await fetcher.fetchRobots(robotsUrl);
       robotsRetryAfter = answer.retryAfter;
+      robotsBy = answer.host;
+      // Any answer of the lane's host says it is there, its robots.txt's too.
+      if (answer.host === host) await hostAnswered();
       if (answer.status !== 429 && answer.status < 500) answered.set(robotsUrl, answer);
       return answer;
     } catch (error) {
@@ -503,6 +509,7 @@ export async function runVisit(
         ['timeout', 'unreachable', 'tls_error'].includes(error.code)
       ) {
         robotsRetryAfter = null;
+        robotsBy = error.host;
         throw new RobotsUnreachable(error.message);
       }
       throw error;

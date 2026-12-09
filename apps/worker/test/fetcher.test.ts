@@ -665,6 +665,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       text: 'User-agent: *\nDisallow: /x\n',
       truncated: false,
       retryAfter: null,
+      host: new URL(SITE).hostname,
     });
     site
       .intercept({ path: '/robots.txt' })
@@ -674,6 +675,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       text: '',
       truncated: false,
       retryAfter: '90',
+      host: new URL(SITE).hostname,
     });
     site.intercept({ path: '/robots.txt' }).reply(404, 'none');
     await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
@@ -693,6 +695,23 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     expect([cut.truncated, cut.text.length]).toEqual([true, limit]);
   });
 
+  it('names the host that answered a robots.txt, when it redirects to another', async () => {
+    const { fetcher, site } = visit();
+    site
+      .intercept({ path: '/robots.txt' })
+      .reply(301, '', { headers: { location: 'https://www.example.org/robots.txt' } });
+    agent
+      .get('https://www.example.org')
+      .intercept({ path: '/robots.txt' })
+      .reply(429, 'busy', { headers: { 'retry-after': '86400' } });
+    // The lane of the first host must not wait for what the second one asks.
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
+      status: 429,
+      retryAfter: '86400',
+      host: 'www.example.org',
+    });
+  });
+
   it('answers a robots.txt redirect it cannot follow with a 3xx, and throws a refused host', async () => {
     const { fetcher, site } = visit();
     site
@@ -703,6 +722,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
       text: '',
       truncated: false,
       retryAfter: null,
+      host: new URL(SITE).hostname,
     });
     // A redirect that names no place, or an address we never call: no rules either, not a
     // failure of every board on the host.
