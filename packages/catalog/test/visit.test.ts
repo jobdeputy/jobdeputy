@@ -1127,19 +1127,16 @@ describe('the board after a visit (#372)', () => {
 
   it('#387: a checked board’s first read keeps the newest posting its check saw', () => {
     // Added from a list: never read to the end, with the newest posting as its last change.
+    const { lastVisitAt: _, ...unvisited } = board({ status: 'new' });
     const quiet = boardResult(
-      board({ status: 'new', lastChangeAt: ago(60 * DAY), lastVisitAt: undefined }),
+      { ...unvisited, lastChangeAt: ago(60 * DAY) },
       read({ changed: true }),
       NOW,
     );
     expect(quiet).toMatchObject({ status: 'ok', tier: 'quiet', lastCompleteAt: NOW.toISOString() });
     expect(quiet).not.toHaveProperty('lastChangeAt');
     // Any other board's first read is a change: one a person's crawl added has no seed.
-    const added = boardResult(
-      board({ status: 'new', lastVisitAt: undefined }),
-      read({ changed: true }),
-      NOW,
-    );
+    const added = boardResult(unvisited, read({ changed: true }), NOW);
     expect(added).toMatchObject({ tier: 'hot', lastChangeAt: NOW.toISOString() });
     // After its first complete read, a change is a change.
     const later = boardResult(
