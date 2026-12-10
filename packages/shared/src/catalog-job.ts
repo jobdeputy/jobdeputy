@@ -61,9 +61,15 @@ export interface CatalogJob {
   descriptionHash?: string;
   /**
    * `goneAt` (#381): when its posting answered 404 or 410 though the board still lists it.
-   * `triedAt` (#381): when a wanted text last failed, so the next visit tries the others first.
+   * `triedAt`, `tries` (#381): when a wanted text last failed, so the next visit tries the
+   * others first, and how many visits it failed in (at `TEXT_TRIES` it is waited for no more).
    */
-  detail: { state: 'wanted' | 'fetched' | 'not_needed'; goneAt?: string; triedAt?: string };
+  detail: {
+    state: 'wanted' | 'fetched' | 'not_needed';
+    goneAt?: string;
+    triedAt?: string;
+    tries?: number;
+  };
   source: { adapter: string; credit?: string };
   schemaVersion: 1;
 }

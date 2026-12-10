@@ -84,6 +84,12 @@ export class Documents extends Construct {
                 prefix: `catalog/pending/${TEST_BOARD_PREFIX}`,
                 expiration: Duration.days(1),
               },
+              // #381: the descriptions a test board's visit stored.
+              {
+                id: 'ExpireCatalogTestDescriptions',
+                prefix: `catalog/descriptions/${TEST_BOARD_PREFIX}`,
+                expiration: Duration.days(1),
+              },
             ]),
       ],
       // Résumé uploads come straight from the browser (a presigned POST), from the site only.

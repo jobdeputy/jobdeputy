@@ -532,7 +532,11 @@ export function diffListed(
         // A list without descriptions keeps the hash of the text fetched earlier, while that
         // text is still taken to be the job's: a job that changed has no known text until it
         // is fetched again, and must not be matched (as a repost, as a duplicate) by the old.
-        ...(next.descriptionHash === undefined && old.descriptionHash !== undefined && !newText
+        // A revision alone changes nothing the hash stands for (the same title, places, links)
+        // until the text read again replaces it.
+        ...(next.descriptionHash === undefined &&
+        old.descriptionHash !== undefined &&
+        (!newText || revisedOnly)
           ? { descriptionHash: old.descriptionHash }
           : {}),
         // What the description step read from the text stays while the text does.

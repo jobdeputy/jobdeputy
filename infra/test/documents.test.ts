@@ -62,6 +62,13 @@ describe('documents (T05c)', () => {
             Prefix: 'catalog/pending/greenhouse:jd-test-',
             Status: 'Enabled',
           }),
+          // #381, dev only: a test board's stored descriptions.
+          Match.objectLike({
+            Id: 'ExpireCatalogTestDescriptions',
+            ExpirationInDays: 1,
+            Prefix: 'catalog/descriptions/greenhouse:jd-test-',
+            Status: 'Enabled',
+          }),
         ],
       },
     });
@@ -195,6 +202,9 @@ describe('documents (T05c)', () => {
     // #372: the rule that expires a test's left-behind file is for dev stacks only.
     expect(JSON.stringify(prod.findResources('AWS::S3::Bucket'))).not.toContain(
       'ExpireCatalogTestPending',
+    );
+    expect(JSON.stringify(prod.findResources('AWS::S3::Bucket'))).not.toContain(
+      'ExpireCatalogTestDescriptions',
     );
     prod.resourceCountIs('Custom::S3AutoDeleteObjects', 0);
   });

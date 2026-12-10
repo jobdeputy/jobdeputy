@@ -1029,6 +1029,24 @@ describe('descriptions (#381)', () => {
     expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'], queueDetails: true });
   });
 
+  it('waits no more for a list-carried text of a job the whole list no longer names', async () => {
+    const w = world({
+      switches: IT_ON,
+      board: { counts: { open: 10, detailsWanted: 1 }, detailsRequested: ['job-3'] },
+      // Eight of ten gone at once: the mass-close guard holds them open.
+      jobs: Array.from({ length: 10 }, (_, i) =>
+        waitingJob(String(i + 1), { detail: { state: i === 2 ? 'wanted' : 'fetched' } }),
+      ),
+      answers: { [LIST]: page(['1', '2']) },
+    });
+    await expect(w.run()).resolves.toMatchObject({ held: 8 });
+    expect(w.jobs.get('job-3')).toMatchObject({
+      detail: { state: 'not_needed', goneAt: iso(NOW) },
+    });
+    expect(w.jobs.get('job-3')?.closedAt).toBeUndefined();
+    expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-3'] });
+  });
+
   it('settles a requested job its list gives no text for', async () => {
     const w = world({
       board: { detailsRequested: ['job-1', 'job-2'] },
@@ -1170,8 +1188,26 @@ describe('descriptions (#381)', () => {
           outcome: 'described',
           texts: { stored: 1, failed: 1 },
         });
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+        expect(w.jobs.get('job-1')?.detail).toEqual({
+          state: 'wanted',
+          triedAt: iso(NOW),
+          tries: 1,
+        });
         expect(w.calls.ended).toEqual([{ detailsWanted: 1, detailsDone: ['job-2'] }]);
+        // At its last try, a posting that keeps failing is waited for no more.
+        const last = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [
+            waitingJob('1', { detail: { state: 'wanted', triedAt: iso(NOW - DAY), tries: 2 } }),
+          ],
+          answers: { [posting('1')]: httpError('http_error', 500) },
+        });
+        await last.run();
+        expect(last.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+        expect(last.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-1'] });
         expect(w.calls.counted).toEqual([]);
       } finally {
         adapterMode.inList = true;
@@ -1207,7 +1243,11 @@ describe('descriptions (#381)', () => {
           texts: { stored: 1, gone: 1, failed: 1 },
         });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
+        expect(w.jobs.get('job-2')?.detail).toEqual({
+          state: 'wanted',
+          triedAt: iso(NOW),
+          tries: 1,
+        });
         expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {

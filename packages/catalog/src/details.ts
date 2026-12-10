@@ -106,9 +106,21 @@ export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
   };
 }
 
-/** A wanted job whose text failed this visit: still wanted, tried after the others next time. */
-export function triedTextJob(job: CatalogJob, now: Date): CatalogJob {
-  return { ...job, detail: { ...job.detail, triedAt: now.toISOString() }, rev: job.rev + 1 };
+/** Visits whose fetch of one text failed before it is waited for no more (`goneAt`). */
+export const TEXT_TRIES = 3;
+
+/**
+ * A wanted job whose text failed this visit: still wanted, tried after the others next time;
+ * `undefined` once it has failed `TEXT_TRIES` times (the caller then waits for it no more).
+ */
+export function triedTextJob(job: CatalogJob, now: Date): CatalogJob | undefined {
+  const tries = (job.detail.tries ?? 0) + 1;
+  if (tries >= TEXT_TRIES) return undefined;
+  return {
+    ...job,
+    detail: { ...job.detail, triedAt: now.toISOString(), tries },
+    rev: job.rev + 1,
+  };
 }
 
 /**

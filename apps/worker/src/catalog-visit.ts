@@ -706,6 +706,16 @@ export async function runVisit(
   };
 
   /**
+   * A wanted job whose text failed this visit: tried after the others next time, and after
+   * `TEXT_TRIES` visits waited for no more (a posting that always fails is not asked for ever).
+   */
+  const failedText = (job: CatalogJob, rev?: number): CatalogJob => {
+    const tried = triedTextJob(job, at);
+    if (tried === undefined) return noText(job, rev);
+    return rev === undefined ? tried : { ...tried, rev };
+  };
+
+  /**
    * A page's jobs to write: the list's changes, with the text of every listed job whose
    * description is wanted (one being written keeps the rev it was given; one unchanged is
    * written again, with the next).
@@ -735,8 +745,7 @@ export async function runVisit(
         continue;
       }
       const described = await storeText(job, listedJob.description, written?.rev);
-      const tried = triedTextJob(job, at);
-      out.set(job.jobId, described ?? (written ? { ...tried, rev: written.rev } : tried));
+      out.set(job.jobId, described ?? failedText(job, written?.rev));
     }
     return [...out.values()];
   };
@@ -826,7 +835,7 @@ export async function runVisit(
         }
         if (stopped.kind !== 'failed') return done(false);
         report.texts.failed += 1;
-        await save([triedTextJob(job, at)], 'written');
+        await save([failedText(job)], 'written');
         // The host itself failing (unreachable, a 5xx), not this posting: a struggling host is
         // not asked 50 times.
         const hostFault =
@@ -856,7 +865,7 @@ export async function runVisit(
           ? { ...text, revisedAt: read.revisedAt }
           : text;
       if (described === undefined) {
-        await save([triedTextJob(job, at)], 'written');
+        await save([failedText(job)], 'written');
         continue;
       }
       await save([described], 'written');
@@ -1099,6 +1108,21 @@ export async function runVisit(
     );
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
+  }
+  // A list that carries the texts, read whole: a wanted job it no longer names (held open by
+  // the mass-close guard) will get none from it, and a request for one is settled, so neither
+  // keeps every later visit from its "unchanged" answer.
+  if (inList && stored !== undefined && result.end.kind === 'read' && seen.size > 0) {
+    const listChanged = changed;
+    const unlisted = textsToFetch(stored.values(), requested).filter(
+      (job) => !seen.has(job.jobId) && !settled.has(job.jobId),
+    );
+    for (const job of unlisted) if (job.detail.state !== 'wanted') settled.add(job.jobId);
+    await save(
+      unlisted.filter((job) => job.detail.state === 'wanted').map((job) => noText(job)),
+      'written',
+    );
+    changed = listChanged;
   }
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
   // the read already did, or descriptions are known to be waiting.
