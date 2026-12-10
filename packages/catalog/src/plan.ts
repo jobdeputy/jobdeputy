@@ -5,6 +5,7 @@ import {
   type CatalogSwitches,
   type CostMode,
   isCatalogLane,
+  tierByChange,
 } from '@jobdeputy/shared';
 import { visitBlockedBy } from './visit-gate.js';
 
@@ -269,12 +270,7 @@ export function boardTier(
   now: Date,
 ): BoardTier {
   if (board.status === 'blocked' || board.failures >= FAILING_AFTER) return 'failing';
-  const changed = board.lastChangeAt === undefined ? Number.NaN : Date.parse(board.lastChangeAt);
-  if (Number.isNaN(changed)) return 'quiet';
-  const age = now.getTime() - changed;
-  if (age < 7 * DAY_MS) return 'hot';
-  if (age < 30 * DAY_MS) return 'daily';
-  return 'quiet';
+  return tierByChange(board.lastChangeAt, now);
 }
 
 /**
