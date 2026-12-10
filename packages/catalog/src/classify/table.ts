@@ -49,6 +49,12 @@ export interface TitleTable {
  */
 export const CLOSE_ENOUGH = 0.6;
 const EXTRA_WORD = 0.5;
+/**
+ * A role is named by its last word. A table title whose last word stands elsewhere in the
+ * posting ("project assistant" for "Assistant Project Manager") counts for this much less,
+ * so it is taken only when no title that ends as the posting does is close.
+ */
+const NAME_ELSEWHERE = 0.75;
 /** A word no title in the table has (a product, a team) says little about the occupation. */
 const UNKNOWN_WORD = 1.5;
 
@@ -102,6 +108,7 @@ export function loadTitleTable(data: TitleTableData): TitleTable {
       if (words.length === 0) return undefined;
       const { byLast, weight } = indexed();
       const mine = new Set(words);
+      const own = words[words.length - 1];
       const weigh = (word: string) => weight.get(word) ?? UNKNOWN_WORD;
       let total = 0;
       for (const word of mine) total += weigh(word);
@@ -117,7 +124,9 @@ export function loadTitleTable(data: TitleTableData): TitleTable {
             if (mine.has(word)) shared += weigh(word);
             else missing += weigh(word);
           }
-          const score = shared / (shared + missing + EXTRA_WORD * (total - shared));
+          const score =
+            (shared / (shared + missing + EXTRA_WORD * (total - shared))) *
+            (last === own ? 1 : NAME_ELSEWHERE);
           if (score < CLOSE_ENOUGH) continue;
           const better =
             best === undefined ||

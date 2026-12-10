@@ -43,6 +43,10 @@ describe('the words of a title (#376)', () => {
       'ios',
     ]);
     expect(titleWords('Of Counsel')).toEqual(['counsel']);
+    // Whom a role serves comes first too; "to" alone names the work.
+    expect(titleWords('Executive Assistant to the CEO')).toEqual(['ceo', 'executive', 'assistant']);
+    expect(titleWords('Chief of Staff to the President')).toEqual(['president', 'staff', 'chief']);
+    expect(titleWords('Procure to Pay Specialist')).toEqual(['procure', 'pay', 'specialist']);
   });
 
   it('joins two words the table also knows as one', () => {

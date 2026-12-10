@@ -59,11 +59,11 @@ const IDS = [
   /\b(?:req(?:uisition)?|ref(?:erence)?|job|position|posting)\.?\s*(?:id|no|number)?\.?\s*[:#-]\s*[a-z]{0,4}-?\d+\b/gi,
   /#\s*\d+\b/g,
   /\b[a-z]{1,4}-?\d{4,}\b/gi,
-  /\b\d{4,}\b/g,
+  /\b\d{4,}[a-z]{0,3}\b/gi,
 ];
 /** "(m/f/d)", "w/m/x", "all genders": a legal note of German and other postings, not the job. */
 const GENDERS = [
-  /\(?\s*\b[mwfdx]\s*[/|]\s*[mwfdx](?:\s*[/|]\s*[mwfdx*])?(?![a-z])\s*\)?/gi,
+  /\(?\s*\b[mwfdx]\s*[/|]\s*[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|divers|diverse))?(?![a-z])\s*\)?/gi,
   /\(?\s*\ball genders\b\s*\)?/gi,
   /\(\s*gn\s*\)/gi,
 ];
@@ -89,6 +89,12 @@ const WORKPLACES: readonly (readonly [Workplace, Words[]])[] = [
 ];
 /** "Remote Sensing Scientist" is not a remote job. */
 const REMOTE_OF_THE_ROLE = new Set(['sensing', 'pilot', 'control', 'controlled', 'operated']);
+/** "Hybrid Cloud Architect" works on hybrid clouds, wherever from. */
+const HYBRID_OF_THE_ROLE = new Set(
+  'cloud clouds vehicle vehicles electric engine battery powertrain system systems infrastructure integration it event events mobile app apps storage network networks solution solutions technology technologies learning'.split(
+    ' ',
+  ),
+);
 
 // --- Job type ---
 
@@ -112,6 +118,12 @@ const JOB_TYPES: readonly (readonly [EmploymentType, Words[]])[] = [
   ],
   ['temporary', phrases('temp to perm', 'temp to hire', 'temporary', 'seasonal', 'temp')],
 ];
+/** "Internship Program Manager" runs the interns' programme: there the word stays. */
+const INTERNS_OF_THE_ROLE = new Set(
+  'program programs programme programmes coordinator manager director recruiter recruiting recruitment specialist office supervisor'.split(
+    ' ',
+  ),
+);
 /** "Contract Manager" and "Contracts Administrator" are roles: there the word stays. */
 const CONTRACT_ROLES = new Set(
   'manager administrator specialist analyst negotiator attorney officer lawyer coordinator associate director counsel paralegal management compliance law'.split(
@@ -140,9 +152,23 @@ const LEVEL_WORDS: readonly (readonly [JobLevel, Words[]])[] = [
   ['mid', phrases('mid level', 'midlevel', 'intermediate', 'mid')],
   ['principal', phrases('distinguished')],
 ];
+/** Level words that are the role's own before these: "Mid-Market", "Junior High", "Graduate School". */
+const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
+  mid: new Set(
+    'market atlantic west south cap size sized office century range rise city town state coast america valley'.split(
+      ' ',
+    ),
+  ),
+  junior: new Set('high college school league achievement varsity kindergarten'.split(' ')),
+  graduate: new Set(
+    'program programs programme programmes admission admissions school studies student students education recruitment recruiter assistant teaching research medical college division affairs'.split(
+      ' ',
+    ),
+  ),
+};
 /** After "senior" these are care for older people ("Senior Living Advisor"), not a level. */
 const SENIOR_OF_THE_ROLE = new Set(
-  'living care center service citizen housing companion community home'.split(' '),
+  'living care center centre citizen citizens companion'.split(' '),
 );
 /** After "associate" these make another role ("Associate Professor"), not a junior one. */
 const ASSOCIATE_OF_THE_ROLE = new Set(
@@ -184,7 +210,10 @@ const NOT_PEOPLE_MANAGERS: Words[] = phrases(
 );
 /** A "director" of these is the craft's own name. */
 const NOT_DIRECTORS = new Set('art creative funeral music casting stage choir'.split(' '));
-const EXECUTIVES = new Set('chief ceo cto cfo coo cio ciso cmo cpo cro president'.split(' '));
+/** Short forms that are an executive's whole title ("CTO", "CFO and Co-Founder"). */
+const EXECUTIVES = new Set('ceo cto cfo coo cio ciso cmo cpo cro'.split(' '));
+/** Before an executive's title these say the job serves one: "Assistant to the CEO". */
+const SERVES = new Set('to for assistant secretary aide office'.split(' '));
 
 /** From the lowest to the highest: the highest a title names is its level. */
 const RANK: readonly JobLevel[] = [
@@ -199,7 +228,10 @@ const RANK: readonly JobLevel[] = [
   'executive',
 ];
 
-const ROMAN: Readonly<Record<string, number>> = { i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6 };
+// A map: a title's word may be "constructor" or another name every object has.
+const ROMAN: ReadonlyMap<string, number> = new Map(
+  Object.entries({ i: 1, ii: 2, iii: 3, iv: 4, v: 5, vi: 6 }),
+);
 /** "Engineer II": 1 is junior, 2 mid, 3 and above senior. Ladders differ; the grade is kept. */
 const NUMBERED: readonly JobLevel[] = ['junior', 'mid', 'senior'];
 const GRADE_WORDS = new Set(['level', 'grade', 'band', 'tier']);
@@ -260,28 +292,48 @@ const REGIONS = new Set(
 );
 
 const SEASONS = new Set(['summer', 'fall', 'autumn', 'winter', 'spring']);
+/** The size of the customers a role sells to or serves: never the role's name. */
+const SEGMENTS: Words[] = phrases('mid market', 'midmarket');
+/** The legal form after an employer's name. */
+const COMPANY_FORMS = new Set(
+  'inc incorporated llc ltd limited corp corporation co company gmbh plc ag sa bv nv pvt private llp lp pty'.split(
+    ' ',
+  ),
+);
+/** A title with these is a school's: its "Principal" is the role, not a level. */
+const SCHOOLS =
+  /\b(?:schools?|elementary|academy|kindergarten|k-?12|primary|secondary|district)\b/i;
+
+interface PartOptions extends CleanOptions {
+  school?: boolean;
+}
 
 /**
  * One part of the title (between dashes, commas or brackets): what it says is put in `found`,
  * and the words that name the role are returned. A part that is only a place, an ID or such
  * words returns nothing.
  */
-function readPart(text: string, places: Words[], options: CleanOptions, found: Found): string[] {
+function readPart(text: string, places: Words[], options: PartOptions, found: Found): string[] {
   if (options.isPlace?.(text)) return [];
   const words = rawWords(text, options.spellings);
+  for (const phrase of SEGMENTS) take(words, phrase);
+  // "Engineering" alone is the department ("Engineering - Data Analyst"), not an engineer.
+  if (words.length === 1 && words[0] === 'engineer' && /engineering/i.test(text)) return [];
 
   for (const [workplace, list] of WORKPLACES) {
     for (const phrase of list) {
       const role = (at: number) =>
         phrase.length === 1 &&
-        phrase[0] === 'remote' &&
-        REMOTE_OF_THE_ROLE.has(words[at + 1] ?? '');
+        ((phrase[0] === 'remote' && REMOTE_OF_THE_ROLE.has(words[at + 1] ?? '')) ||
+          (phrase[0] === 'hybrid' && HYBRID_OF_THE_ROLE.has(words[at + 1] ?? '')));
       if (take(words, phrase, role)) found.workplace ??= workplace;
     }
   }
   for (const [type, list] of JOB_TYPES) {
     for (const phrase of list) {
-      if (take(words, phrase)) {
+      const role = (at: number) =>
+        type === 'internship' && INTERNS_OF_THE_ROLE.has(words[at + phrase.length] ?? '');
+      if (take(words, phrase, role)) {
         found.employmentType ??= type;
         if (type === 'internship') found.levels.add('intern');
       }
@@ -321,10 +373,10 @@ function readPart(text: string, places: Words[], options: CleanOptions, found: F
   for (let i = 0; i < words.length; i++) {
     const word = words[i] as string;
     const number = (text: string | undefined) =>
-      text === undefined ? undefined : /^\d{1,2}$/.test(text) ? Number(text) : ROMAN[text];
+      text === undefined ? undefined : /^\d{1,2}$/.test(text) ? Number(text) : ROMAN.get(text);
     if (GRADE_WORDS.has(word) && number(words[i + 1]) !== undefined) {
       const value = words[i + 1] as string;
-      found.grade ??= `${word[0]?.toUpperCase()}${word.slice(1)} ${ROMAN[value] ? value.toUpperCase() : value}`;
+      found.grade ??= `${word[0]?.toUpperCase()}${word.slice(1)} ${ROMAN.has(value) ? value.toUpperCase() : value}`;
       words.splice(i, 2);
       i -= 1;
     } else if (/^(?:l|ic)\d{1,2}$/.test(word)) {
@@ -333,20 +385,34 @@ function readPart(text: string, places: Words[], options: CleanOptions, found: F
       i -= 1;
     }
   }
-  const last = words[words.length - 1];
-  const step = last === undefined ? undefined : /^[1-6]$/.test(last) ? Number(last) : ROMAN[last];
-  if (step !== undefined && words.length > 1) {
-    found.grade ??= ROMAN[last as string] ? (last as string).toUpperCase() : (last as string);
-    found.numbered ??= NUMBERED[Math.min(step, NUMBERED.length) - 1] as JobLevel;
-    words.pop();
+  // The steps after the role: "Engineer II", and a range ("Engineer I/II") as it is written.
+  const stepOf = (word: string | undefined) =>
+    word === undefined ? undefined : /^[1-6]$/.test(word) ? Number(word) : ROMAN.get(word);
+  const steps: string[] = [];
+  let lowest: number | undefined;
+  for (let step = stepOf(words.at(-1)); step !== undefined && words.length > 1; ) {
+    const written = words.pop() as string;
+    steps.unshift(ROMAN.has(written) ? written.toUpperCase() : written);
+    lowest = Math.min(lowest ?? step, step);
+    step = stepOf(words.at(-1));
+  }
+  if (lowest !== undefined) {
+    found.grade ??= steps.join('/');
+    found.numbered ??= NUMBERED[Math.min(lowest, NUMBERED.length) - 1] as JobLevel;
   }
 
   for (const [level, list] of LEVEL_WORDS) {
-    for (const phrase of list) if (take(words, phrase)) found.levels.add(level);
+    for (const phrase of list) {
+      const role = (at: number) =>
+        phrase.length === 1 &&
+        LEVEL_OF_THE_ROLE[phrase[0] as string]?.has(words[at + 1] ?? '') === true;
+      if (take(words, phrase, role)) found.levels.add(level);
+    }
   }
-  if (take(words, ['senior'], (at) => SENIOR_OF_THE_ROLE.has(words[at + 1] ?? ''))) {
-    found.levels.add('senior');
-  }
+  const elders = (at: number) =>
+    SENIOR_OF_THE_ROLE.has(words[at + 1] ?? '') ||
+    ((words[at + 1] === 'home' || words[at + 1] === 'day') && words[at + 2] === 'care');
+  if (take(words, ['senior'], elders)) found.levels.add('senior');
   // "Associate Engineer" is a junior engineer; "Sales Associate" and "Associate Director" are
   // roles of their own.
   const associate = words.indexOf('associate');
@@ -370,8 +436,8 @@ function readPart(text: string, places: Words[], options: CleanOptions, found: F
       found.levels.add(level);
     } else if (word === 'lead' && words.length > 1) {
       found.levels.add(level);
-    } else if (words.length === 1) {
-      // The whole part: "Software Engineer, Lead".
+    } else if (words.length === 1 && !(word === 'principal' && options.school === true)) {
+      // The whole part: "Software Engineer, Lead". Not a school's principal.
       words.length = 0;
       found.aside.add(level);
     }
@@ -379,11 +445,31 @@ function readPart(text: string, places: Words[], options: CleanOptions, found: F
   return words;
 }
 
-/** The level the role's own words name: "Engineering Manager", "Head of Data", "CTO". */
-function levelOfRole(parts: readonly Words[], levels: Set<JobLevel>): void {
-  for (const part of parts) {
+/** Whether the words as written name an executive, and not a job that serves or mentions one. */
+function executive(written: readonly string[]): boolean {
+  return written.some((word, at) => {
+    if (written.slice(0, at).some((before) => SERVES.has(before))) return false;
+    // "Chief Technology Officer", "Chief Executive", "Chief of Staff": not a "Chief Engineer".
+    if (word === 'chief') {
+      const rest = written.slice(at + 1);
+      return rest.includes('officer') || rest[0] === 'executive' || rest.join(' ') === 'of staff';
+    }
+    if (word === 'president') return true;
+    // A short form is the title itself, or starts it: "CTO", "CFO and Co-Founder", "CEO of …".
+    const next = written[at + 1];
+    return EXECUTIVES.has(word) && (next === undefined || next === 'and' || next === 'of');
+  });
+}
+
+/**
+ * The level the role's own words name: "Engineering Manager", "Head of Data", "CTO". Read
+ * from the words before the table's joins ("team leader" is one word to the table).
+ */
+function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
+  for (const words of written) {
+    const part = comparable(words);
     const last = part[part.length - 1];
-    if (part.some((word) => EXECUTIVES.has(word))) levels.add('executive');
+    if (executive(words)) levels.add('executive');
     const director = part.indexOf('director');
     if (director >= 0 && !NOT_DIRECTORS.has(part[director - 1] ?? '')) levels.add('director');
     // "Head of Data" (the name comes last once compared), not "Head Chef".
@@ -426,10 +512,14 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const places = placeWords(options.locations);
   const employer = rawWords(options.employer ?? '');
   if (employer.length > 0) places.push(employer);
+  // "Acme, Inc." is "Acme" in a title.
+  const named = employer.filter((word) => !COMPANY_FORMS.has(word));
+  if (named.length > 0 && named.length < employer.length) places.push(named);
   const found: Found = { levels: new Set(), aside: new Set() };
+  const reading: PartOptions = { ...options, school: SCHOOLS.test(title) };
   let raw: string[][] = [];
   for (const part of split(title)) {
-    const words = readPart(part.text, places, options, found);
+    const words = readPart(part.text, places, reading, found);
     if (words.length > 0) raw.push(words);
   }
   if (raw.length === 0) {
@@ -453,10 +543,13 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const parts = raw
     .map((words) => comparable(words, options.joins))
     .filter((words) => words.length > 0);
-  levelOfRole(parts, found.levels);
+  levelOfRole(raw, found.levels);
 
   let level: JobLevel | undefined;
-  if (found.levels.has('intern')) level = 'intern';
+  // An intern is an intern whatever else the title says, unless its role runs something
+  // ("Director, Internship Programs" keeps the word, and is no intern).
+  const runs = (['manager', 'director', 'executive'] as const).some((l) => found.levels.has(l));
+  if (found.levels.has('intern') && !runs) level = 'intern';
   else {
     for (const rank of RANK) if (found.levels.has(rank)) level = rank;
     level ??= found.numbered;

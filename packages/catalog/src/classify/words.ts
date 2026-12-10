@@ -120,8 +120,16 @@ export function rawWords(text: string, spellings?: Spellings): string[] {
   return out;
 }
 
-/** "Director of Engineering" as "Engineering Director": the role's name comes last. */
+/**
+ * "Director of Engineering" as "Engineering Director", and "Assistant to the CEO" as "CEO
+ * Assistant": the role's name comes last.
+ */
 function nameLast(words: readonly string[]): readonly string[] {
+  // Whom the role serves: only "to the", since "Procure to Pay" and the like name the work.
+  const to = words.findIndex((word, i) => i > 0 && word === 'to' && words[i + 1] === 'the');
+  if (to > 0 && to + 2 < words.length) {
+    return [...nameLast(words.slice(to + 2)), ...nameLast(words.slice(0, to))];
+  }
   const at = words.indexOf('of');
   if (at <= 0 || at === words.length - 1) return words.filter((word) => word !== 'of');
   const name = words.slice(0, at);

@@ -129,6 +129,30 @@ describe('the closest title (#376, step 4)', () => {
     expect(table.closest(words('Staff Frontend Engineer'))?.key).toBe('frontend engineer');
   });
 
+  it('prefers the title that ends as the posting does', () => {
+    const roles = loadTitleTable(
+      buildTitleTable(
+        {
+          onet: lines(
+            '43-6011.00 | r | Project Assistant',
+            '11-9199.00 | r | Project Manager',
+            '43-6014.00 | r | Store Assistant',
+          ),
+          ukSoc: '',
+          esco: '',
+        },
+        'test',
+      ),
+    );
+    // Both have "project" and one more of its words; the posting is a manager.
+    expect(roles.closest(['assistant', 'project', 'manager'])?.key).toBe('project manager');
+    // Only a title that ends elsewhere in the posting: taken, as less close than its words say.
+    expect(roles.closest(['assistant', 'store'])).toMatchObject({
+      key: 'store assistant',
+      score: 0.75,
+    });
+  });
+
   it('does not take a title that says something the posting does not', () => {
     // "Sales Manager" has "sales", which the posting lacks.
     expect(table.closest(words('Bakery Manager'))).toBeUndefined();

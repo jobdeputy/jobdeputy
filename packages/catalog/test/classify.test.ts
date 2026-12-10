@@ -27,6 +27,8 @@ const table = loadTitleTable(
         '15-1252.00 | a2 | Engineer',
         '13-1111.00 | a3 | Analyst',
         '15-1211.00 | a1 | Analyst',
+        '33-9032.00 | r | Security',
+        '43-6011.00 | r | Executive Assistant',
       ),
       ukSoc: lines('2134 | p | Software developer', '9252 | p | Warehouse operative'),
       esco: lines('2512 | p | software developer', '2513 | p | web developer'),
@@ -105,6 +107,12 @@ describe('classifying a job in code (#376)', () => {
     });
     // A pack's own spelling is read before the title is looked up.
     expect(of('SWE').occ).toMatchObject({ onet: '15-1252.00', method: 'exact' });
+    // However the pack wrote it.
+    const upper = createClassifier({
+      packs: [{ ...IT, spellings: { SDE: 'software developer' } }],
+      table,
+    });
+    expect(upper({ title: 'SDE' }).occ.method).toBe('exact');
   });
 
   it('keeps the code of a job that is no pack’s, as unclassified', () => {
@@ -131,6 +139,38 @@ describe('classifying a job in code (#376)', () => {
       onet: '15-1254.00',
       method: 'exact',
       confidence: 0.81,
+    });
+  });
+
+  it('asks the first part for its closest title before a later part is asked anything', () => {
+    // "Security" is a guard's title in the tables, and here the team.
+    expect(of('Founding Account Executive, Security').occ).toMatchObject({
+      onet: '41-3091.00',
+      method: 'close',
+    });
+    // A later part of one word is not looked up alone, also when the first says nothing.
+    expect(of('Wizard of Light Bulb Moments, Security').occ.method).toBe('none');
+    // A pack's own rule may still read it.
+    expect(of('Wizard of Light Bulb Moments - DevOps')).toMatchObject({
+      family: 'cloud',
+      occ: { method: 'rule', confidence: 0.81 },
+    });
+  });
+
+  it('lets a first part of one word give way to a later known title of several', () => {
+    expect(of('Security - Software Developer').occ).toMatchObject({
+      onet: '15-1252.00',
+      method: 'exact',
+      confidence: 0.81,
+    });
+    // Not to a later part that is no title: the one word is the role.
+    expect(of('Recruiter - Night Shift').occ).toMatchObject({
+      onet: '13-1071.00',
+      confidence: 0.9,
+    });
+    expect(of('Executive Assistant to the CEO').occ).toMatchObject({
+      onet: '43-6011.00',
+      method: 'close',
     });
   });
 
@@ -213,6 +253,18 @@ describe('classifying a job in code (#376)', () => {
       'names a family it does not have: hardware',
     );
     expect(wrong({ rules: [{ family: 'software' }] })).toThrow('matches nothing');
+    // Words that are nothing once a title's words are read: the rule would match every title.
+    expect(wrong({ rules: [{ family: 'software', phrase: 'of the' }] })).toThrow(
+      'no word a title is compared by',
+    );
+    expect(wrong({ rules: [{ family: 'software', all: ['&'] }] })).toThrow(
+      'no word a title is compared by',
+    );
+    // A level word is gone from a title before its rules are asked.
+    expect(wrong({ rules: [{ family: 'software', phrase: 'principal engineer' }] })).toThrow(
+      'has a word no cleaned title keeps',
+    );
+    expect(wrong({ hints: [{ phrase: '&', family: 'data' }] })).toThrow('has no word');
     expect(wrong({ occupations: { isco: { '2512': 'games' } } })).toThrow('games');
   });
 

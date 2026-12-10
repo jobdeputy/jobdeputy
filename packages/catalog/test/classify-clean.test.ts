@@ -26,6 +26,7 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('VP of Sales, EMEA')).toBe('sale vice president');
     expect(role('Software Engineer at Acme', { employer: 'Acme' })).toBe('software engineer');
     expect(role('Acme - Software Engineer', { employer: 'Acme' })).toBe('software engineer');
+    expect(role('Software Engineer at Acme', { employer: 'Acme, Inc.' })).toBe('software engineer');
     // A place name that is the role's own word stays: a "Mobile Developer" in Mobile.
     expect(role('Mobile Developer', { locations: [{ city: 'Mobile' }] })).toBe('mobile developer');
     // A two-letter code is a place only when it stands alone.
@@ -43,6 +44,8 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Software Engineer #4411')).toBe('software engineer');
     expect(role('Graduate Analyst 2027')).toBe('analyst');
     expect(role('Softwareentwickler (m/w/d)')).toBe('softwareentwickler');
+    expect(role('Softwareentwickler (m/w/divers)')).toBe('softwareentwickler');
+    expect(role('Nurse 12345BR')).toBe('nurse');
     expect(role('Developer f/m/x - all genders')).toBe('developer');
     // Numbers that belong to the role stay.
     expect(role('Dynamics 365 Consultant')).toBe('dynamics 365 consultant');
@@ -55,6 +58,11 @@ describe('cleaning a job title (#376, step 1)', () => {
       workplace: 'remote',
     });
     expect(clean('Hybrid Account Manager').workplace).toBe('hybrid');
+    // A hybrid cloud is no workplace.
+    expect(clean('Hybrid Cloud Architect')).toEqual({
+      words: ['hybrid', 'cloud', 'architect'],
+      parts: [['hybrid', 'cloud', 'architect']],
+    });
     expect(clean('On-Site Property Manager')).toMatchObject({
       words: ['property', 'manager'],
       workplace: 'onsite',
@@ -85,6 +93,13 @@ describe('cleaning a job title (#376, step 1)', () => {
       parts: [['contract', 'manager']],
     });
     expect(clean('Senior Contracts Administrator').employmentType).toBeUndefined();
+    // Who runs the interns' programme is no intern.
+    expect(clean('Director, Internship Programs')).toEqual({
+      words: ['internship', 'program', 'director'],
+      parts: [['internship', 'program', 'director']],
+      level: 'director',
+    });
+    expect(clean('Intern Program Coordinator').employmentType).toBeUndefined();
   });
 
   it('reads the level from the words around the role', () => {
@@ -109,6 +124,28 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(level('Head of Data')).toBe('director');
     expect(level('VP of Sales')).toBe('executive');
     expect(level('Chief Technology Officer')).toBe('executive');
+    expect(level('CTO')).toBe('executive');
+    expect(level('CFO and Co-Founder')).toBe('executive');
+    expect(level('Chief of Staff')).toBe('executive');
+  });
+
+  it('does not make an executive of a job that serves or mentions one', () => {
+    const level = (title: string) => clean(title).level;
+    expect(level('Executive Assistant to the CEO')).toBeUndefined();
+    expect(level('Assistant to the President')).toBeUndefined();
+    // Conversion rate optimisation, and a ship's or a plant's chief engineer.
+    expect(level('CRO Specialist')).toBeUndefined();
+    expect(level('Chief Engineer')).toBeUndefined();
+  });
+
+  it('reads the level before the table joins two words into one', () => {
+    const joins = new Map([['team leader', 'teamleader']]);
+    expect(cleanTitle('Team Leader', { joins })).toEqual({
+      words: ['teamleader'],
+      parts: [['teamleader']],
+      level: 'lead',
+    });
+    expect(cleanTitle('Sales Team Leader', { joins }).level).toBe('lead');
   });
 
   it('does not take a role’s own word for a level', () => {
@@ -123,6 +160,22 @@ describe('cleaning a job title (#376, step 1)', () => {
       parts: [['data', 'entry', 'clerk']],
     });
     expect(clean('Senior Living Advisor').level).toBeUndefined();
+    expect(clean('Senior Home Care Aide').level).toBeUndefined();
+    // "Senior" before a general word is still the level.
+    expect(clean('Senior Service Technician')).toMatchObject({
+      words: ['service', 'technician'],
+      level: 'senior',
+    });
+    expect(level('Senior Community Manager')).toBe('senior');
+    expect(level('Senior Housing Officer')).toBe('senior');
+    // Words that are a level elsewhere and the role's own here.
+    expect(clean('Mid-Market Account Executive')).toEqual({
+      words: ['account', 'executive'],
+      parts: [['account', 'executive']],
+    });
+    expect(clean('Junior High Math Teacher').level).toBeUndefined();
+    expect(clean('Graduate Admissions Counselor').level).toBeUndefined();
+    expect(level('Graduate Software Engineer')).toBe('junior');
     expect(clean('Lead Generation Specialist').level).toBeUndefined();
     expect(clean('Sales Associate')).toEqual({
       words: ['sale', 'associate'],
@@ -132,6 +185,15 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(level('Art Director')).toBeUndefined();
     expect(level('Head Chef')).toBeUndefined();
     expect(level('School Principal')).toBeUndefined();
+    // A school's principal first, and the role of a title that is an engineer's after it.
+    expect(clean('Principal - Elementary School')).toEqual({
+      words: ['principal', 'elementary', 'school'],
+      parts: [['principal'], ['elementary', 'school']],
+    });
+    expect(clean('Principal, Software Engineering')).toMatchObject({
+      words: ['software', 'engineer'],
+      level: 'principal',
+    });
     expect(level('Principal Investigator')).toBeUndefined();
     // A title that is nothing but such a word is the role.
     expect(clean('Principal')).toEqual({ words: ['principal'], parts: [['principal']] });
@@ -144,6 +206,18 @@ describe('cleaning a job title (#376, step 1)', () => {
       grade: 'II',
     });
     expect(clean('Technician 1')).toMatchObject({ level: 'junior', grade: '1' });
+    // A range, as written; the level of its lower step.
+    expect(clean('Software Engineer I/II')).toEqual({
+      words: ['software', 'engineer'],
+      parts: [['software', 'engineer']],
+      level: 'junior',
+      grade: 'I/II',
+    });
+    // A word every object has a property for is a word like any other.
+    expect(clean('Road Constructor')).toEqual({
+      words: ['road', 'constructor'],
+      parts: [['road', 'constructor']],
+    });
     expect(clean('Engineer IV')).toMatchObject({ level: 'senior', grade: 'IV' });
     // A word says more than a number.
     expect(clean('Senior Engineer I')).toMatchObject({ level: 'senior', grade: 'I' });
@@ -166,6 +240,11 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Analyst - Data Science')).toBe('data science analyst');
     // Not when the first part already names a role.
     expect(role('Software Engineer, Backend')).toBe('software engineer | backend');
+    // "Engineering" alone is the department, not the bare role "Engineer".
+    expect(role('Engineering - Data Analyst')).toBe('data analyst');
+    expect(role('Technical Sourcer - Engineering')).toBe('technical sourcer');
+    expect(role('Engineering | Software Engineer')).toBe('software engineer');
+    expect(role('Engineering')).toBe('engineer');
   });
 
   it('gives no words for a title that has none', () => {

@@ -1,13 +1,20 @@
 /**
  * #376 (docs/flows/catalog.md, "Classifying a job, in code"; decision 0034, section 4): a job's
  * field, family, occupation code, level, job type and workplace, from its title and what the
- * feed gave. Lookup tables and word lists only: no network call, no AI, a fraction of a
- * millisecond a job.
+ * feed gave. Lookup tables and word lists only: no network call, no AI. A title the tables
+ * have takes a few hundredths of a millisecond; one that needs the closest title, up to a few
+ * milliseconds.
  *
  * The steps, in order: 1. clean the title; 2. a field pack's own title rules; 3. an exact
  * match (a pack's names, then the title tables); 4. the table's closest title by its words,
  * above a threshold; 5. the source's hints; 6. otherwise `unclassified`. How a job matched
  * and how sure the match is are kept with the code, so weak matches can be found and fixed.
+ *
+ * A title's first part names the role ("Account Executive, Software Tools"), so steps 2 to 4
+ * are asked of it before any later part. Two exceptions: a first part of one word gives way
+ * to a later part of several words that is a known title ("Security - Software Engineer"),
+ * and a later part of one word is a team or a place more often than a role ("…, Security"),
+ * so the tables are not asked about it alone.
  */
 import type { JobField, JobLevel } from '@jobdeputy/shared';
 import type { EmploymentType, Workplace } from '../job.js';
@@ -114,12 +121,36 @@ export function createClassifier(
   const joins = table.joins;
   const spellings: Spellings = new Map(
     (options.packs ?? []).flatMap((pack) =>
-      Object.entries(pack.spellings ?? {}).map(([word, as]) => [word, rawWords(as)] as const),
+      Object.entries(pack.spellings ?? {}).map(
+        ([word, as]) => [word.toLowerCase(), rawWords(as)] as const,
+      ),
     ),
   );
   const words = (text: string) => titleWords(text, joins, spellings);
   const packs: Pack[] = (options.packs ?? []).map((pack) => {
     checkPack(pack);
+    // And what only shows once the words are read as a title's are.
+    const wrong = (what: string) => new Error(`The ${pack.id} pack: ${what}`);
+    for (const rule of pack.rules) {
+      const phrase = rule.phrase === undefined ? undefined : words(rule.phrase);
+      const all = (rule.all ?? []).flatMap(words);
+      if (phrase?.length === 0 || (phrase === undefined && all.length === 0)) {
+        throw wrong(`a rule for ${rule.family} has no word a title is compared by`);
+      }
+      // Cleaning takes level, place and contract words out before a rule is asked.
+      const cleaned = cleanTitle(rule.phrase ?? '', { joins, spellings }).words;
+      if (phrase !== undefined && titleKey(cleaned) !== titleKey(phrase)) {
+        throw wrong(`the rule "${rule.phrase}" has a word no cleaned title keeps`);
+      }
+    }
+    for (const hint of pack.hints ?? []) {
+      if (words(hint.phrase).length === 0) throw wrong(`the hint "${hint.phrase}" has no word`);
+    }
+    for (const level of pack.levels ?? []) {
+      if (rawWords(level.phrase, spellings).length === 0) {
+        throw wrong(`the level "${level.phrase}" has no word`);
+      }
+    }
     return {
       id: pack.id,
       rules: pack.rules.map((rule) => ({
@@ -259,22 +290,38 @@ export function createClassifier(
 
   const occupation = (cleaned: CleanedTitle, hints: readonly string[][]): Found => {
     const hint = hinted(hints);
-    // Steps 2 and 3, part by part: the first part that is a known title names the role, so
-    // "Account Executive, Software Tools" is an account executive.
-    for (const [at, part] of cleaned.parts.entries()) {
-      const sure = at === 0 ? 1 : LATER_PART;
+    const [first, ...later] = cleaned.parts;
+    /** Steps 2 and 3 for one part. The tables are not asked about a later part of one word. */
+    const known = (part: readonly string[], sure: number, tables: boolean): Found | undefined => {
       const found = byRule(part, sure) ?? byAlias(part, sure);
-      if (found) return found;
+      if (found || !tables) return found;
       const entry = table.exact(part);
-      if (entry) return byEntry(entry, 'exact', SURE.exact * sure, hint);
+      return entry && byEntry(entry, 'exact', SURE.exact * sure, hint);
+    };
+    if (first !== undefined) {
+      // "Security - Software Engineer": one word, then a known title of several.
+      if (first.length === 1) {
+        for (const part of later) {
+          const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
+          if (found) return found;
+        }
+      }
+      // The first part names the role: steps 2 and 3, then step 4, before any later part.
+      const found = known(first, 1, true);
+      if (found) return found;
+      const close = table.closest(first);
+      if (close) return byEntry(close.entry, 'close', SURE.close * close.score, hint);
     }
-    // Step 4: the closest title, of each part and of all the words together.
+    for (const part of later) {
+      const found = known(part, LATER_PART, part.length > 1);
+      if (found) return found;
+    }
+    // Step 4 for the rest: the closest title of a later part, and of all the words together.
     let best: { entry: TitleEntry; sure: number } | undefined;
-    const units = cleaned.parts.length > 1 ? [...cleaned.parts, cleaned.words] : cleaned.parts;
-    for (const [at, unit] of units.entries()) {
-      const close = table.closest(unit);
+    for (const unit of later.length > 0 ? [...later, cleaned.words] : []) {
+      const close = unit.length > 1 ? table.closest(unit) : undefined;
       if (close === undefined) continue;
-      const sure = SURE.close * close.score * (at === 0 ? 1 : LATER_PART);
+      const sure = SURE.close * close.score * LATER_PART;
       if (best === undefined || sure > best.sure) best = { entry: close.entry, sure };
     }
     if (best) return byEntry(best.entry, 'close', best.sure, hint);
