@@ -220,5 +220,7 @@ describe('POST /test/catalog-plan, the visit case (#373)', () => {
     expect(d.boards.putTestBoard).not.toHaveBeenCalled();
     const all = { ...d, fixture: fixture() } as unknown as TestCatalogPlanDeps;
     expect((await route(visit('check', 'greenhouse:acme'), all)).statusCode).toBe(400);
+    expect((await route(visit('check'), all)).statusCode).toBe(400);
+    expect((await route(visit('change', 'greenhouse:jd-test-x'), all)).statusCode).toBe(400);
   });
 });

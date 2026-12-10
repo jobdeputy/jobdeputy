@@ -295,6 +295,13 @@ describe('the catalog tables (#369)', () => {
     // lists; never on the shared stack, whose worker's visits are real ones.
     expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false, fixtures: true });
     expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false, fixtures: false });
+    // And only there is the worker told of the fake board: the shared stack's never reads one.
+    const workerSite = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('CatalogVisitsWorkerFn'))
+        .map(([, fn]) => 'TEST_SITE_URL' in (fn.Properties.Environment.Variables ?? {}));
+    expect(workerSite(pr)).toEqual([true]);
+    expect(workerSite(t)).toEqual([false]);
   });
 
   it('give the visit worker the queue, one message at a time, and only what a visit writes (#372)', () => {

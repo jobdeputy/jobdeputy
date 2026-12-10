@@ -74,6 +74,11 @@ export class CatalogVisits extends Construct {
   readonly worker: AppFunction;
   /** Dev stacks only: `POST /test/catalog-plan`. */
   readonly testRoute: AppFunction | undefined;
+  /**
+   * #373: whether this stack's visits of test boards go to the fake board (personal and PR
+   * stacks, no alarm topic). The cell stack then gives the worker its test site's URL.
+   */
+  readonly visitCheck: boolean;
 
   constructor(scope: Construct, id: string, props: CatalogVisitsProps) {
     super(scope, id);
@@ -326,6 +331,7 @@ export class CatalogVisits extends Construct {
 
     // Dev stacks only (never prod): POST /test/catalog-plan runs the planner's code on a board of
     // the test's own (`greenhouse:jd-test-…`), for the test-users group only.
+    this.visitCheck = props.stage === 'dev' && !props.alarmTopic;
     this.testRoute =
       props.stage === 'dev'
         ? new AppFunction(this, 'TestPlanApi', {
@@ -397,7 +403,7 @@ export class CatalogVisits extends Construct {
       // what the visits wrote. That proves the stream, the Pipe, the queue, the worker, the
       // fetcher, the diff and the close rule together. Never on a shared stack, where the
       // worker's visits are real ones.
-      if (!props.alarmTopic) {
+      if (this.visitCheck) {
         this.testRoute.fn.addEnvironment('CATALOG_VISIT_CHECK', '1');
         // The fake board's list, which the test site serves.
         this.testRoute.fn.addToRolePolicy(

@@ -41,7 +41,11 @@ const body = z.union([
   z.strictObject({
     case: z.literal('visit'),
     step: z.enum(['start', 'change', 'check', 'remove']),
-    boardKey: z.string().startsWith(TEST_BOARD_PREFIX).max(100).optional(),
+    // A test board's key as `start` makes it: a UUID after the prefix.
+    boardKey: z
+      .string()
+      .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
+      .optional(),
   }),
 ]);
 
@@ -152,6 +156,13 @@ export async function route(
     logger.info('Test storage walk', { ...walk.keys, ended: walk.ended });
     return json(200, walk);
   }
+  if (parsed.case === 'visit' && parsed.step !== 'start' && parsed.boardKey === undefined) {
+    return problem(400, 'Bad request', {
+      code: 'invalid-body',
+      detail: 'Send the boardKey that `start` answered.',
+      requestId,
+    });
+  }
   if (parsed.case === 'visit') {
     if (!deps.fixture) {
       return problem(409, 'Conflict', {
@@ -226,11 +237,17 @@ async function fixtureVisit(
   }
   if (input.step === 'start') {
     await fixture.write(slug, FIXTURE_V1);
-    await boards.putTestBoard(
-      boardKey,
-      { status: 'new', counts: { open: 0, detailsWanted: 0 } },
-      { piped: true, lane: fixture.site.host.toLowerCase() },
-    );
+    try {
+      await boards.putTestBoard(
+        boardKey,
+        { status: 'new', counts: { open: 0, detailsWanted: 0 } },
+        { piped: true, lane: fixture.site.host.toLowerCase() },
+      );
+    } catch (error) {
+      // The caller never learns this board's key: nothing would remove its list.
+      await fixture.remove(slug).catch(() => {});
+      throw error;
+    }
   } else if (input.step === 'change') {
     await fixture.write(slug, FIXTURE_V2);
   }

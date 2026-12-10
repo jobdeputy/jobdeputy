@@ -112,7 +112,9 @@ describe('the catalog planner (deployed, #371)', () => {
         // The list changes: 102 retitled, 103 gone, 104 new. One request, a sure read: 103
         // closes at once (one of three is under the mass-close guard's five).
         expect((await visit('change', boardKey)).seq).toBe(2);
-        const second = await ended(boardKey, 2, 120_000);
+        // The lane is the test site's host, which the crawl tests also call: a 429 there backs
+        // the lane off, so this waits longer than the first visit's try.
+        const second = await ended(boardKey, 2, 240_000);
         expect(second?.board?.status).toBe('ok');
         expect(second?.jobs).toEqual([
           { externalId: '101', title: 'Backend Engineer', closed: false },
@@ -124,7 +126,7 @@ describe('the catalog planner (deployed, #371)', () => {
         if (boardKey) await visit('remove', boardKey);
       }
     },
-    PIPE_TIMEOUT_MS + 240_000,
+    PIPE_TIMEOUT_MS + 360_000,
   );
 
   // The route's own group check (403 outside the test-users group) is unit-tested.

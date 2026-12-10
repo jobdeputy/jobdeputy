@@ -521,7 +521,7 @@ catalog/snapshots/v1/<country>/<field>/manifest.json                     familie
 catalog/archive/<yyyy-mm>/...                                            summaries of expired jobs, for statistics
 catalog/visits/<boardKey>/<visitId>.json                                 a long visit's place, kept across its continuations (deleted after 2 days): {at, seen, changed}, the visit's one time, the job IDs listed so far, and whether an earlier run wrote a job
 catalog/pending/<boardKey>.json                                          a pending close (removed when the close is settled): {visitId, at, jobIds}, the held-back job IDs
-test-fixtures/<slug>.json                                                #373, dev and PR stacks only: a test board's fake list (Greenhouse's feed format), written by the dev test route, served by the test site; removed with its board
+test-fixtures/<slug>.json                                                #373, dev and PR stacks only: a test board's fake list (Greenhouse's feed format), written by the dev test route, served by the test site; removed with its board (the jobs its visits wrote stay, on that stack only)
 ```
 
 - **`users/`** holds what users upload. GuardDuty scans every new object there and tags it `GuardDutyMalwareScanStatus`; the API can only read an `original` tagged `NO_THREATS_FOUND` (bucket policy).

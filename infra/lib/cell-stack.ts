@@ -1710,6 +1710,14 @@ export class CellStack extends Stack {
           resources: [documents.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
         }),
       );
+      // So that a missing list reads as NoSuchKey (a 404), not AccessDenied.
+      testSite.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:ListBucket'],
+          resources: [documents.bucket.bucketArn],
+          conditions: { StringLike: { 's3:prefix': [`${TEST_FIXTURES_PREFIX}*`] } },
+        }),
+      );
       const testSiteApi = new HttpApi(this, 'TestSiteApi', {
         apiName: `${id}-test-site`,
         createDefaultStage: false,
@@ -1728,8 +1736,11 @@ export class CellStack extends Stack {
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
       // #373: the visit worker reads the fake board (test boards only) on this site, and the test
       // route puts test boards in its lane.
-      catalogVisits.worker.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
-      catalogVisits.testRoute?.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+      // Personal and PR stacks only: the shared stack's worker never reads a test board.
+      if (catalogVisits.visitCheck) {
+        catalogVisits.worker.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+        catalogVisits.testRoute?.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+      }
       // #50: this test site's list pages are lists (integration tests); no other host is.
       testListHost = `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`;
       crawlsApi.fn.addEnvironment('TEST_LIST_HOST', testListHost);
