@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
 import type { ExtractedJob } from './job.js';
 import { isNeverRead } from './never-read.js';
+import type { SitemapBoard } from './sitemap-adapter.js';
 
 /**
  * A source adapter reads one kind of job source (decision 0034, docs/flows/catalog.md): it
@@ -26,8 +27,13 @@ export type CatalogOnlyBoard = {
   [A in (typeof CATALOG_ONLY_ATS)[number]]: { ats: A; slug: string; job?: string };
 }[(typeof CATALOG_ONLY_ATS)[number]];
 
-/** The board, and the posting when a link points at one: then only that posting is read. */
-export type BoardRef = Board | CatalogOnlyBoard;
+/**
+ * The board, and the posting when a link points at one: then only that posting is read. #391: a
+ * site read through its sitemap (`SitemapBoard`) is a board of the catalog's only too, but not a
+ * `CatalogOnlyBoard`: no link names one (its `boardFromUrl` gives none), so the per-person paths
+ * that refuse a catalog-only board never meet it.
+ */
+export type BoardRef = Board | CatalogOnlyBoard | SitemapBoard;
 
 /** #392: a board only the catalog reads (see `CATALOG_ONLY_ATS`). */
 export function isCatalogOnly(ref: BoardRef): ref is CatalogOnlyBoard {
@@ -52,6 +58,17 @@ export interface AdapterContext {
    * changes (they differ only on Workday's shared host, 0034).
    */
   companyKey?: string;
+  /**
+   * #391, a catalog visit only: which of these job IDs the catalog holds open for the board. A
+   * sitemap adapter does not read again a page it holds whose `lastmod` has not moved, and names
+   * it in `kept` instead. Absent (the per-person crawl, the import's check): none are held.
+   */
+  heldOpen?: (jobIds: readonly string[]) => Promise<ReadonlySet<string>>;
+  /**
+   * #391, a catalog visit only: when the board's every open job was last seen (its last
+   * complete read, `lastCompleteAt`). A sitemap adapter's fallback when no validator was saved.
+   */
+  since?: Date;
 }
 
 /** Where a read of a board's list starts, and what the last complete read saved. */
@@ -76,6 +93,28 @@ export type ListResult =
       validator?: string;
       /** The board's total, when the feed says. */
       total?: number;
+      /**
+       * #391: IDs of jobs the list names but did not read again (`heldOpen` said the catalog
+       * holds them open, and their page has not changed). The visit counts them as listed and
+       * unchanged; one the catalog does not hold open is ignored.
+       */
+      kept?: string[];
+      /**
+       * #391, an adapter that reads a page per job: the pages this call read to an answer (a job,
+       * or a page that is gone or expired). The visit counts them as listings read, and a call
+       * that read one has moved on, even when it named no job.
+       */
+      pagesRead?: number;
+      /**
+       * #391: the read may have missed a job the list still names (a page it could not read this
+       * time, or a list longer than the adapter keeps). The visit holds back what it misses.
+       */
+      unsure?: boolean;
+      /**
+       * #391: pages the list names past what the adapter keeps: a known limit, not a doubt (the
+       * read stays sure). The visit logs it.
+       */
+      overCap?: number;
     };
 
 /** A job as its list gave it: Workday reads a posting by its path, so the ID alone is not enough. */
@@ -94,10 +133,13 @@ export interface SourceAdapter {
   policy: {
     /** Between two requests to one host (the per-person crawl keeps its own, CRAWL_LIMITS). */
     minGapMs: number;
-    /** Where the source says what may be read. */
-    termsUrl: string;
-    /** When someone last read those terms (YYYY-MM-DD). */
-    reviewedOn: string;
+    /**
+     * Where the source says what may be read, and when someone last read it (YYYY-MM-DD). An
+     * adapter whose sources are reviewed one by one (#391, the sitemap adapter) has neither: its
+     * `reviewed` is the gate.
+     */
+    termsUrl?: string;
+    reviewedOn?: string;
   };
   supports: {
     descriptionInList: boolean;
@@ -113,6 +155,12 @@ export interface SourceAdapter {
   host(ref: BoardRef): string;
   /** One page of the board's list, or the one posting a ref with `job` names. */
   listJobs(ref: BoardRef, from: ListFrom, ctx: AdapterContext): Promise<ListResult>;
+  /**
+   * #391: whether this board's terms were reviewed, for an adapter that reviews its sources one
+   * by one. False: the visit skips the board without a request and changes nothing of it.
+   * Absent: the adapter's own review covers every board.
+   */
+  reviewed?(ref: BoardRef): boolean;
   /** One posting with its description, for a list that has none. */
   readJob?(ref: BoardRef, job: ListedJob, ctx: AdapterContext): Promise<ExtractedJob | undefined>;
 }
@@ -120,6 +168,20 @@ export interface SourceAdapter {
 /** A request to a host the adapter does not declare. Never retried: it is a bug. */
 export class ForeignHostError extends Error {
   override name = 'ForeignHostError';
+}
+
+/**
+ * #391: the site's robots.txt disallows everything this board would be read from (its sitemaps,
+ * or every job page). The visit ends `blocked` (`blocked_by_robots`), as a feed robots.txt
+ * disallows does.
+ */
+export class BlockedByRobotsError extends Error {
+  override name = 'BlockedByRobotsError';
+}
+
+/** #391: a board whose terms nobody has reviewed (`reviewed`). Never read. */
+export class NotReviewedError extends Error {
+  override name = 'NotReviewedError';
 }
 
 /**

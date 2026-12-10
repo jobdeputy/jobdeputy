@@ -29,11 +29,17 @@ if [[ ! "$board" =~ $key_pattern ]] || (($(printf %s "$board" | LC_ALL=C wc -c) 
   exit 1
 fi
 # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-adapters="greenhouse lever ashby workable workday gem"
+adapters="greenhouse lever ashby workable workday gem sitemap"
 adapter="${board%%:*}"
 known=false
 for a in $adapters; do [[ "$adapter" == "$a" ]] && known=true; done
 [[ "$known" == true ]] || { echo "Unknown adapter $adapter (one of: $adapters)" >&2; exit 1; }
+# #391: a sitemap board's row would stop the catalog only. A person's crawl finds such a site by
+# its host, not by this key, and would go on reading it: not a whole opt-out yet (#462).
+if [[ "$adapter" == sitemap ]]; then
+  echo "Refusing $board: an opt-out of a sitemap board does not stop a person's crawl of its host yet (#462). See docs/runbooks/catalog.md, 'The sitemap adapter'." >&2
+  exit 1
+fi
 command -v jq >/dev/null || { echo "jq is needed" >&2; exit 1; }
 new_board=false
 aws_opts=()
