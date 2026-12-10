@@ -66,7 +66,8 @@ export interface CountryPack {
   /**
    * What the catalog's figures for the country do and do not say, meant to show beside its
    * jobs. Draft wording, not approved for display; nothing shows it today (a test keeps
-   * every reader inside the packs until the maintainer approves the words).
+   * every reader inside the packs until the maintainer approves the words). So never send a
+   * whole pack object to a client, in an API answer or a page: pick the fields it needs.
    */
   legalNote: string;
 }

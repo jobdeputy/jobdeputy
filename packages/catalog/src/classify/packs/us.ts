@@ -186,6 +186,7 @@ Rochester|MN
 Worcester|MA
 Little Rock|AR
 Tallahassee|FL
+Panama City|FL
 Yonkers|NY
 Akron|OH
 Vancouver|WA
@@ -337,6 +338,30 @@ export const usPack: CountryPack = {
     Georgia: 'GE',
     // County Durham, and Durham, England (each under 50,000 as a city; the county is larger).
     Durham: 'GB',
+    // The large cities of countries whose ISO code is also a state's ("Casablanca, MA" is
+    // Morocco's), so a town we do not list beside "MA", "MD" or "PA" can stay a US town.
+    // From GeoNames, 300,000 people or more. Panama City, Florida, is listed as a city.
+    Casablanca: 'MA',
+    Rabat: 'MA',
+    Fes: 'MA',
+    Fez: 'MA',
+    Tangier: 'MA',
+    Marrakesh: 'MA',
+    Marrakech: 'MA',
+    Chisinau: 'MD',
+    Tirana: 'AL',
+    'Panama City': 'PA',
+    'San Miguelito': 'PA',
+    Libreville: 'GA',
+    Baku: 'AZ',
+    Vientiane: 'LA',
+    'Ulan Bator': 'MN',
+    Ulaanbaatar: 'MN',
+    Niamey: 'NE',
+    Khartoum: 'SD',
+    Omdurman: 'SD',
+    Tunis: 'TN',
+    Podgorica: 'ME',
   },
   currency: 'USD',
   money: { own: ['US$', 'USD'], shared: ['$'] },

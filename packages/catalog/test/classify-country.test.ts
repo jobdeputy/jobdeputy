@@ -1,4 +1,5 @@
-import { spawnSync } from 'node:child_process';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createClassifier } from '../src/classify/classify.js';
@@ -19,6 +20,9 @@ import { VISIT_TIME_ZONES } from '../src/plan.js';
 import {
   GB_PLACES,
   IN_PLACES,
+  LAST_PAY,
+  LAST_PLACES,
+  LAST_WORKPLACE,
   PAY_CASES,
   type PlaceCase,
   REVIEW_PAY,
@@ -54,14 +58,24 @@ describe('the country packs (#378)', () => {
   // The notes are draft wording, not approved for display: nothing outside the packs reads them.
   it('keep their legal notes to themselves', () => {
     const root = fileURLToPath(new URL('../../../', import.meta.url));
-    const out = spawnSync('git', ['grep', '-l', 'legalNote', '--', 'apps', 'packages', 'infra'], {
-      cwd: root,
-      encoding: 'utf8',
-    });
-    const readers = out.stdout
-      .split('\n')
-      .filter((file) => file !== '' && !file.startsWith('packages/catalog/src/classify/packs/'))
-      .filter((file) => !file.startsWith('packages/catalog/test/classify-country'));
+    const sources: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(join(root, dir), { withFileTypes: true })) {
+        const path = `${dir}/${entry.name}`;
+        if (entry.isDirectory()) {
+          if (!/^(?:node_modules|dist|cdk\.out|coverage|\..*)$/.test(entry.name)) walk(path);
+        } else if (/\.(?:ts|tsx|js|mjs)$/.test(entry.name)) {
+          sources.push(path);
+        }
+      }
+    };
+    for (const dir of ['apps', 'packages', 'infra']) walk(dir);
+    // The search itself must have found the packs, or it proves nothing.
+    expect(sources).toContain('packages/catalog/src/classify/packs/country.ts');
+    const readers = sources
+      .filter((file) => !file.startsWith('packages/catalog/src/classify/packs/'))
+      .filter((file) => !file.startsWith('packages/catalog/test/classify-country'))
+      .filter((file) => readFileSync(join(root, file), 'utf8').includes('legalNote'));
     expect(readers).toEqual([]);
   });
 
@@ -101,7 +115,7 @@ describe('places', () => {
   it.each(placeCases(IN_PLACES))('India: %s', (text, one) => {
     expect(readPlace(text), one.why).toEqual(one.place ?? undefined);
   });
-  it.each(placeCases(REVIEW_PLACES))('review: %s', (text, one) => {
+  it.each(placeCases([...REVIEW_PLACES, ...LAST_PLACES]))('review: %s', (text, one) => {
     expect(readPlace(text), one.why).toEqual(one.place ?? undefined);
   });
 
@@ -150,7 +164,7 @@ describe('the classifier core’s isPlace', () => {
 });
 
 describe('pay', () => {
-  it.each([...PAY_CASES, ...REVIEW_PAY].map((one) => [one.text, one] as const))(
+  it.each([...PAY_CASES, ...REVIEW_PAY, ...LAST_PAY].map((one) => [one.text, one] as const))(
     '%s',
     (text, one) => {
       expect(readPay(text, COUNTRY_PACKS, one.countries), one.why).toEqual(one.pay ?? undefined);
@@ -192,7 +206,9 @@ describe('pay', () => {
 
 describe('workplace', () => {
   it.each(
-    [...WORKPLACE_CASES, ...REVIEW_WORKPLACE].map((one) => [one.source, one.text, one] as const),
+    [...WORKPLACE_CASES, ...REVIEW_WORKPLACE, ...LAST_WORKPLACE].map(
+      (one) => [one.source, one.text, one] as const,
+    ),
   )('%s: %s', (source, text, one) => {
     const got = source === 'field' ? readWorkplaceField(text) : readWorkplaceDescription(text);
     expect(got.workplace).toBe(one.workplace ?? undefined);

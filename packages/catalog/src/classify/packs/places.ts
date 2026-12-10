@@ -210,6 +210,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     // A town the packs do not know there, before a state or a country they do ("Malvern, PA").
     const townIn = (): PackPlace | undefined => {
       if (quals.length === 0) return undefined;
+      // "Casablanca, MA" is Morocco's, not a town in Massachusetts.
+      if (elsewhere.has(head)) return undefined;
       const sure = rest.every(
         (part) =>
           !elsewhere.has(part) &&

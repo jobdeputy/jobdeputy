@@ -9,9 +9,9 @@
  *   too, so they are read only for a job whose every country is the pack's; "12 LPA" or
  *   "CTC 8,00,000" with no sign only for a job in India. "C$", "HK$", "R$", or another
  *   currency's code beside the amount ("CAD $120,000", "$120,000 (AUD)"): not read.
- * - A figure counts only beside a pay word ("salary", "pay", "CTC", "rate") or "LPA"; a
- *   period alone ("per hour") is enough only for a figure that opens its line. A bonus, a
- *   shift differential, revenue, funding, a budget, an allowance, commission, on-target
+ * - A figure counts only beside a pay word ("salary", "pay", "CTC", "rate", "we offer",
+ *   "DOE") or "LPA"; a period alone ("per hour"), or rupees in lakhs ("₹3.5L"), is enough
+ *   only for a figure that opens its line or sentence. A bonus, a shift differential, revenue, funding, a budget, an allowance, commission, on-target
  *   earnings or an amount in millions is not pay, whether the word is before or after it.
  * - The first figure that passes is kept; the ones before it that fail are passed over.
  * - With no period, only a large amount is read, as a year (10,000 dollars or pounds; 2 lakh
@@ -44,20 +44,21 @@ const AFTER = 30;
 // A sign or code, an amount (with "," or Indian "8,00,000" grouping), a multiplier, a code
 // after it. The amount's characters are bounded, so no match runs on.
 const AMOUNT =
-  /(\bUS\$|\bUSD|\bGBP|\bINR|\bRs\.?|₹|£|\$)?\s?(\d(?:[\d,]{0,13}\d)?(?:\.\d{1,2})?)(?:\s?(k|lakhs?|lacs?|lpa|cr|crores?|mn|m|million|bn|billion)\b)?(?:\s?(USD|GBP|INR)\b)?/gi;
+  /(\bUS\$|\bUSD|\bGBP|\bINR|\bRs\.?|₹|£|\$)?\s?(\d(?:[\d,]{0,13}\d)?(?:\.\d{1,2})?)(?:\s?(k|lakhs?|lacs?|lpa|l|cr|crores?|mn|m|million|bn|billion)\b)?(?:\s?(USD|GBP|INR)\b)?/gi;
 /** Between the two ends of a range. */
 const BETWEEN = /^\s{0,3}(?:-|–|—|to|and)\s{0,3}$/i;
 
 const PAY_WORDS =
-  /\b(?:salary|salaries|pay|pays|paid|compensation|remuneration|wage|wages|rate|ctc|lpa|stipend|earn|earnings|package|base|range)\b/gi;
+  /\b(?:salary|salaries|pay|pays|paid|compensation|remuneration|wage|wages|rate|ctc|lpa|stipend|earn|earnings|package|base|range|offer|offers|offering|make|makes|starting|starts|hourly)\b/gi;
 const NOT_PAY_WORDS =
-  'bonus|bonuses|sign-on|signing|revenue|revenues|arr|funding|funded|raised|raise|series|valuation|valued|investment|investors?|budget|allowances?|reimburse\\w{0,6}|relocation|equity|stock|rsus?|401\\(?k|match|matching|assets|aum|turnover|gmv|loan|grant|prize|award|referral|tuition|insurance|deals?|quota|spend|customers?|users?|differentials?|premiums?|wellness|internet|commissions?|per diem|mileage|perks?|benefits? worth|stipend for|seed';
+  'bonus|bonuses|sign-on|signing|revenue|revenues|arr|funding|funded|raised|raise|series|valuation|valued|investment|investors?|budget|allowances?|reimburse\\w{0,6}|relocation|equity|stock|rsus?|401\\(?k|match|matching|assets|aum|turnover|gmv|loan|grant|prize|award|referral|tuition|insurance|deals?|quota|spend|customers?|users?|differentials?|premiums?|wellness|internet|commissions?|per diem|mileage|perks?|commut\\w{0,3}|transit|childcare|benefits? worth|stipend for|seed';
 const NOT_PAY = new RegExp(`\\b(?:${NOT_PAY_WORDS})\\b`, 'gi');
 /** The rest of the amount's own clause, up to a mark or a word that joins another thing. */
 const CLAUSE = /^[^.;,+\n(]{0,40}?(?=[.;,+\n(]| plus | and | with |$)/i;
 const NOT_PAY_AFTER = new RegExp(`\\b(?:${NOT_PAY_WORDS})\\b`, 'i');
 /** A pay word right after the amount: "£45,000 salary", "$150k base". */
-const PAY_AFTER = /^\s{0,2}\)?\s{0,2}(?:salary|base|ctc|stipend|pay)\b/i;
+const PAY_AFTER =
+  /^\s{0,2}\)?\s{0,2}(?:salary|base|ctc|stipend|pay|doe|depending on experience)\b/i;
 /** On-target earnings are no base pay: "up to $200k OTE", "On-target earnings of $180,000". */
 const OTE_BEFORE = /\b(?:ote|on[- ]target(?: earnings)?)\b[^.;\n]{0,12}$/i;
 const OTE_AFTER = /^\s{0,2}(?:ote|on[- ]target)\b/i;
@@ -84,12 +85,12 @@ const MAX_CANDIDATES = 500;
 const UP_TO = /\b(?:up to|upto|max(?:imum)?|not more than)[:\s]{0,3}$/i;
 
 const PERIOD_AFTER: readonly (readonly [RegExp, SalaryPeriod])[] = [
-  [/^\s{0,2}(?:\/|per|an|a|p\/)\s{0,2}(?:hour|hr)\b|^\s{0,2}(?:hourly|ph)\b/i, 'hour'],
+  [/^\s{0,2}(?:\/|per|an|a|p\/)\s{0,2}(?:hour|hr|h)\b|^\s{0,2}(?:hourly|ph)\b/i, 'hour'],
   [/^\s{0,2}(?:\/|per|a)\s{0,2}day\b|^\s{0,2}(?:daily|day rate|pd)\b/i, 'day'],
   [/^\s{0,2}(?:\/|per|a)\s{0,2}(?:week|wk)\b|^\s{0,2}(?:weekly|pw)\b/i, 'week'],
   [/^\s{0,2}(?:\/|per|a)\s{0,2}(?:month|mo|mth)\b|^\s{0,2}(?:monthly|pm|pcm)\b/i, 'month'],
   [
-    /^\s{0,2}(?:\/|per|an|a)\s{0,2}(?:year|yr|annum)\b|^\s{0,2}(?:p\.a\.|pa|annually|yearly|ctc)(?![a-z])/i,
+    /^\s{0,2}(?:\/|per|an|a)\s{0,2}(?:year|yr|annum)\b|^\s{0,2}(?:p\.a\.|pa|annually|yearly|ctc|pro[- ]rata)(?![a-z])/i,
     'year',
   ],
 ];
@@ -127,6 +128,7 @@ const MULTIPLY: Record<string, number> = {
   lac: 100_000,
   lacs: 100_000,
   lpa: 100_000,
+  l: 100_000,
   cr: 10_000_000,
   crore: 10_000_000,
   crores: 10_000_000,
@@ -159,7 +161,7 @@ function amountOf(match: RegExpExecArray, packs: readonly CountryPack[]): Amount
     ...(multiplier !== undefined ? { unit: multiplier } : {}),
     ...(currency !== undefined ? { currency } : {}),
     ...(shared !== undefined ? { shared } : {}),
-    ...(unit !== undefined && /^(?:lakhs?|lacs?|lpa|cr|crores?)$/.test(unit)
+    ...(unit !== undefined && /^(?:lakhs?|lacs?|lpa|l|cr|crores?)$/.test(unit)
       ? { lakhs: true }
       : {}),
     ...(unit === 'lpa' ? { lpa: true } : {}),
@@ -286,10 +288,18 @@ export function readPay(
         }
       }
     }
-    // A period alone is enough only for a figure that opens its line: "£45,000 per annum".
+    // A period alone is enough only for a figure that opens its line or sentence:
+    // "£45,000 per annum", "About the role. $20/hour, full time".
     const opensLine =
-      /\n[\s*•·:-]{0,6}$/.test(before) || (low.start <= BEFORE && /^[\s*•·:-]{0,6}$/.test(before));
-    if (pay < 0 && !ctc && !payAfter && !(period !== undefined && opensLine)) continue;
+      /(?:\n|[.!?]\s{1,3})[\s*•·:-]{0,6}$/.test(before) ||
+      (low.start <= BEFORE && /^[\s*•·:-]{0,6}$/.test(before));
+    if (
+      pay < 0 &&
+      !ctc &&
+      !payAfter &&
+      !((period !== undefined || (low.lakhs && currency === 'INR')) && opensLine)
+    )
+      continue;
     if (high && high.value < low.value) continue;
     const floors = (FLOORS[currency] ?? FLOORS.USD) as (typeof FLOORS)[string];
     if (period === undefined) {

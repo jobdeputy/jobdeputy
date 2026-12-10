@@ -630,3 +630,67 @@ export const REVIEW_WORKPLACE: readonly WorkplaceCase[] = [
     places: [at('US', 'CA'), at('US', 'NY'), at('US', 'TX')],
   },
 ];
+
+// --- Rows from the third review of #464, each checked by running it. ---
+
+export const LAST_PLACES: readonly PlaceCase[] = [
+  // Other countries' codes that are also US states' (item 1).
+  ...none('Morocco', 'Casablanca, MA', 'Rabat, MA'),
+  ...none('Moldova', 'Chisinau, MD'),
+  ...none('Panama', 'Panama City, PA', 'Panama City'),
+  ...none('Albania', 'Tirana, AL'),
+  { text: 'Panama City, FL', place: at('US', 'FL', 'Panama City') },
+  { text: 'Malvern, PA', place: at('US', 'PA') },
+  { text: 'Burlington, MA', place: at('US', 'MA') },
+  { text: 'Columbia, MD', place: at('US', 'MD') },
+  // Item 4.
+  {
+    text: 'Hyderabad, AP',
+    place: null,
+    why: 'Hyderabad has been in Telangana since 2014; "AP" beside it is left for #379',
+  },
+];
+
+export const LAST_PAY: readonly PayCase[] = [
+  // Pay words (item 3).
+  { text: 'We offer $20/hour', countries: US, pay: pay('USD', 'hour', 20) },
+  { text: 'You will make $25 per hour', countries: US, pay: pay('USD', 'hour', 25) },
+  { text: 'Starting at $18/hour', countries: US, pay: pay('USD', 'hour', 18) },
+  { text: 'Hourly: $22', countries: US, pay: pay('USD', 'hour', 22) },
+  {
+    text: 'About the role. $20/hour, full time',
+    countries: US,
+    pay: pay('USD', 'hour', 20),
+  },
+  {
+    text: 'Benefits: $65,000 - $75,000 per year',
+    countries: US,
+    pay: null,
+    why: 'no pay word, and not the start of a line or sentence (left unread, as agreed)',
+  },
+  { text: 'We offer $500 per month toward your commute.', countries: US, pay: null },
+  // Item 4.
+  { text: '£45k-£55k DOE', countries: GB, pay: pay('GBP', 'year', 45_000, 55_000) },
+  { text: '£30,000 pro rata', countries: GB, pay: pay('GBP', 'year', 30_000) },
+  { text: '₹3.5L - ₹4.5L', countries: IN, pay: pay('INR', 'year', 350_000, 450_000) },
+  { text: 'INR 25L', countries: IN, pay: pay('INR', 'year', 2_500_000) },
+  { text: '$50/h', countries: US, pay: pay('USD', 'hour', 50) },
+];
+
+export const LAST_WORKPLACE: readonly WorkplaceCase[] = [
+  // Negation after the phrase is the phrase's own (item 2).
+  { text: 'Remote (not eligible in CO)', source: 'field', workplace: 'remote' },
+  ...[
+    'This is a remote position (not eligible in CO, NY)',
+    'This is a fully remote role, not hybrid or on-site.',
+    'Remote job - you do not need to relocate',
+    'Remote role, with a laptop and equipment provided',
+    'Remote role (UK) with flexible working policy',
+    'Work from home 5 days a week',
+  ].map((text) => ({ text, source: 'description' as const, workplace: 'remote' as const })),
+  ...['Hybrid role, not remote', 'Hybrid working - not fully remote'].map((text) => ({
+    text,
+    source: 'description' as const,
+    workplace: 'hybrid' as const,
+  })),
+];

@@ -68,14 +68,18 @@ const MAX_PHRASES = 50;
 /** "not a remote role", "not eligible for remote work": a "not" shortly before. */
 const NEGATION_BEFORE =
   /\b(?:not|no|non|never|isn'?t|aren'?t|cannot|can'?t|without)\b[^.;:\n]{0,20}$/i;
-/** "remote work is not available", "telecommute not available", "fully remote: no". */
+/**
+ * "remote work is not available", "telecommute not available", "fully remote: no": a negation
+ * of the phrase itself, in its own clause. "Remote (not eligible in CO)" and "remote, not
+ * hybrid" are still remote.
+ */
 const NEGATION_AFTER =
-  /^(?:\s{0,2}:\s{0,2}no\b|[^.;\n]{0,25}?\b(?:not|isn'?t|unavailable|never)\b)/i;
+  /^(?:\s{0,2}:\s{0,2}no\b|[^.;,()\n]{0,25}?\b(?:is not|isn'?t|are not|aren'?t|not (?:available|possible|offered|an option|supported|permitted|allowed)|unavailable)\b)/i;
 /** Some remote work, not a remote job: "occasional", "option to", "flexible … 1 day a week". */
 const PARTLY_BEFORE =
   /\b(?:occasional(?:ly)?|option(?:al)?|flexible|flexibility|some|partial(?:ly)?|ad[- ]hoc|sometimes|limited)\b[^.;:\n]{0,20}$/i;
 const PARTLY_AFTER =
-  /^[^.;\n]{0,40}?\b(?:allowance|stipend|policy|tools?|software|equipment|set-?up|days?|fridays?|mondays?|occasionally|emergenc(?:y|ies)|on request)\b/i;
+  /^[^.;,()\n]{0,40}?\b(?:allowance|stipend|policy|tools?|software|equipment|set-?up|(?:[1-4]|one|two|three|four|a) days?|fridays?|mondays?|occasionally|emergenc(?:y|ies)|on request)\b/i;
 /** In a place field: "No remote", "not hybrid". */
 const FIELD_NEGATION = /\b(?:no|not|non)[\s-]{0,3}$/i;
 /** The word after a phrase that makes it a thing, not the job: "remote sites", "hybrid cloud". */
