@@ -84,7 +84,7 @@ describe('the catalog probe (#375)', () => {
         asked.push(url);
         const { hostname, search } = new URL(url);
         if (hostname.startsWith('nvidia.')) throw robots429();
-        if (hostname.endsWith('myworkdayjobs.com')) throw listed403(hostname);
+        if (hostname.endsWith('.myworkdayjobs.com')) throw listed403(hostname);
         if (hostname === 'boards-api.greenhouse.io') {
           if (!search.includes('content=true')) return { url, text: greenhouseList };
           // The second read with descriptions differs in one posting's title.
