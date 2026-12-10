@@ -40,6 +40,12 @@ describe('scrubPersonalData (#381)', () => {
       'Reference R0012345678 in your application.',
       'Version 1.2.3.4 of the SDK.',
       'Open 9:00 - 17:00, 5 days a week.',
+      'Compensation range: 120000 - 180000 USD',
+      'Salary range 1500000 - 2500000 INR',
+      'Base 1200000 a year.',
+      'Step 2: Hiring Manager Interview (45 min)',
+      'Recruiter Screen, then a take-home.',
+      'Contact Lens experience preferred.',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);
   });

@@ -240,21 +240,26 @@ describe('ending a visit (#372)', () => {
     });
     expect(visit.visitId).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
     expect(visit.visitId).not.toBe(OWN.visitId);
-    expect(condition(input())).toBe(OURS('running'));
+    expect(condition(input())).toBe(
+      `${OURS('running')} AND NOT (status IN ("opted_out", "paused", "removed"))`,
+    );
+    expect(update(input())).not.toContain('status =');
   });
 
   it('never queues one on a board a person paused, opted out or removed meanwhile (#381)', async () => {
-    const { store, input } = client((_, call) => {
-      if (call === 0) throw conditionFailed();
-      return { Attributes: {} };
-    });
-    await expect(store.endVisit(BOARD, OWN, { status: 'ok', queueDetails: true })).resolves.toBe(
-      'status_kept',
-    );
-    expect(update(input(0))).toContain('"state":"queued"');
-    expect(update(input(1))).toContain(
-      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
-    );
+    for (const end of [{ status: 'ok' as const }, {}]) {
+      const { store, input } = client((_, call) => {
+        if (call === 0) throw conditionFailed();
+        return { Attributes: {} };
+      });
+      await expect(store.endVisit(BOARD, OWN, { ...end, queueDetails: true })).resolves.toBe(
+        'status_kept',
+      );
+      expect(update(input(0))).toContain('"state":"queued"');
+      expect(update(input(1))).toContain(
+        'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
+      );
+    }
   });
 
   it('records a pending close', async () => {

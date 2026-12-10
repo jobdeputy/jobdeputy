@@ -112,6 +112,11 @@ describe('a job once its description is stored (#381)', () => {
     expect(described).not.toHaveProperty('facets');
   });
 
+  it('stores at most 32,000 characters, the cut’s mark included', () => {
+    expect(storedText(`${'x'.repeat(32_000)}…`)).toHaveLength(32_000);
+    expect(storedText('short')).toBe('short');
+  });
+
   it('waits no more for a posting that is gone', () => {
     expect(goneTextJob(job('a'), NOW)).toMatchObject({
       detail: { state: 'not_needed', goneAt: NOW.toISOString() },

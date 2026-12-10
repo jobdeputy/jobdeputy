@@ -29,7 +29,11 @@ const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
 const PHONE = /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .‐-–-]{1,3}\(?\d{1,12}\)?){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
-  /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay)\b[\s.:#-]*|#)\s*$/iu;
+  /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend)\b[\s.:#-]*|#)\s*$/iu;
+/** After a number that is not a phone's: a currency or an amount's unit. */
+const NOT_A_PHONE_AFTER = /^\s?(?:usd|inr|gbp|eur|cad|aud|lpa|lakhs?|k|per|a year|annually)\b/iu;
+/** Two numbers joined by a dash between spaces: a range (of pay, of years), not one number. */
+const RANGE = /^\d+ [‐-–-] \d+$/u;
 
 /** Words that introduce whom to contact; the name, if any, comes right after. */
 const CONTACT =
@@ -91,6 +95,27 @@ const NOT_NAMES = new Set([
   'and',
   'or',
   'to',
+  // What follows a title in a process or a requirement, not a name ("Hiring Manager
+  // Interview", "Recruiter Screen", "Contact Lens experience").
+  'interview',
+  'interviews',
+  'screen',
+  'screening',
+  'round',
+  'call',
+  'chat',
+  'conversation',
+  'review',
+  'stage',
+  'step',
+  'meeting',
+  'panel',
+  'assessment',
+  'director',
+  'lens',
+  'lenses',
+  'form',
+  'details',
 ]);
 /** A contact line longer than this is a paragraph, not a line about one person. */
 const CONTACT_LINE_CHARS = 300;
@@ -104,6 +129,7 @@ function isPhone(match: string, before: string, after: string): boolean {
   if (digits < (marked ? 8 : 10)) return false;
   // Joined to a word, a code or a link's path: part of something else.
   if (/[\p{L}\p{N}_/=&?]$/u.test(before) || /^[\p{L}\p{N}_/]/u.test(after)) return false;
+  if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
   return !NOT_A_PHONE_BEFORE.test(before);
 }
 
@@ -115,7 +141,7 @@ function removePhones(line: string): { text: string; found: boolean } {
     const start = offset + match.indexOf(core);
     const end = start + core.length;
     const before = line.slice(Math.max(0, start - 16), start);
-    if (!isPhone(core, before, line.slice(end, end + 1))) return match;
+    if (!isPhone(core, before, line.slice(end, end + 12))) return match;
     found = true;
     return match.slice(0, match.indexOf(core)) + match.slice(match.indexOf(core) + core.length);
   });

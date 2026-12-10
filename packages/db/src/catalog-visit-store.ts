@@ -366,7 +366,7 @@ export class CatalogVisitStore {
         const statuses = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
         const isKept = `${update.path('status')} IN (${statuses})`;
         condition += kept ? ` AND ${isKept}` : ` AND NOT (${isKept})`;
-        if (!kept) update.set('status', end.status);
+        if (!kept && end.status !== undefined) update.set('status', end.status);
       }
       update
         .put('tier', end.tier)
@@ -395,8 +395,10 @@ export class CatalogVisitStore {
     };
     // Another round only when a person changed the status between the two writes of one,
     // which then both failed while the visit is still ours: `END_ROUNDS` at most.
+    // A status proposed, or a `details` visit to queue (#381): both depend on the status.
+    const guarded = end.status !== undefined || details !== undefined;
     for (let round = 0; round < END_ROUNDS; round++) {
-      if (end.status === undefined) {
+      if (!guarded) {
         if ((await write(undefined)) !== undefined) return 'ended';
       } else {
         if ((await write(false)) !== undefined) return 'ended';
@@ -410,7 +412,7 @@ export class CatalogVisitStore {
       const visit = now?.visit;
       const ours =
         visit?.state === 'running' && visit.visitId === own.visitId && visit.seq === own.seq;
-      if (!ours || end.status === undefined) return 'lost';
+      if (!ours || !guarded) return 'lost';
     }
     throw new Error(`The status of ${boardKey} kept changing while its visit ended`);
   }

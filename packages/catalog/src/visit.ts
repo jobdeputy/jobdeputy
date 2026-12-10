@@ -268,12 +268,14 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
     stored.source.credit !== listed.source.credit ||
     (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
     (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash) ||
-    (listed.revisedAt !== undefined && stored.revisedAt !== listed.revisedAt)
+    revised(stored, listed)
   );
 }
 
-/** The posting was edited since it was stored, by its own revision (a job stored without one
- * was not: the first visit that reads revisions only records them). */
+/**
+ * The posting was edited since it was stored, by its own revision. A job stored without one was
+ * not: it is not rewritten for that alone, and records its revision at its next write.
+ */
 const revised = (stored: Pick<CatalogJob, 'revisedAt'>, listed: Pick<CatalogJob, 'revisedAt'>) =>
   stored.revisedAt !== undefined &&
   listed.revisedAt !== undefined &&

@@ -603,11 +603,36 @@ export async function runVisit(
   /** Descriptions are known to be waiting (a `details` visit is queued for them). */
   const waiting = reason === 'details' || requested.size > 0 || board.counts.detailsWanted > 0;
 
-  /** Stores a job's text (personal data removed first), and gives the job as it then is. */
+  /**
+   * Stores a job's text (personal data removed first), and gives the job as it then is; or
+   * `undefined` when the file could not be written: that job's failure, never the board's (it
+   * stays wanted for a later visit).
+   */
   const storeText = async (job: CatalogJob, description: string, rev?: number) => {
-    await deps.descriptions.save(boardKey, job.jobId, storedText(description));
+    try {
+      await deps.descriptions.save(boardKey, job.jobId, storedText(description));
+    } catch (error) {
+      report.texts.failed += 1;
+      deps.log('warn', 'A catalog job’s description could not be stored', {
+        boardKey,
+        jobId: job.jobId,
+        error: error as Error,
+      });
+      return undefined;
+    }
     report.texts.stored += 1;
     return describedJob(job, description, at, rev);
+  };
+  /**
+   * A wanted job its source gives no text for (a posting that answered 404 or 410, a listing or
+   * posting without one): not asked for again until its listing changes, and a request for it
+   * is settled.
+   */
+  const noText = (job: CatalogJob, rev?: number): CatalogJob => {
+    gone.add(job.jobId);
+    report.texts.gone += 1;
+    const marked = goneTextJob(job, at);
+    return rev === undefined ? marked : { ...marked, rev };
   };
 
   /**
@@ -623,11 +648,16 @@ export async function runVisit(
     if (!inList) return [...out.values()];
     const all = await load();
     for (const listedJob of listedJobs) {
-      if (listedJob.description === undefined) continue;
       const written = out.get(listedJob.jobId);
       const job = written ?? all.get(listedJob.jobId);
       if (job === undefined || !wantsText(job, requested)) continue;
-      out.set(job.jobId, await storeText(job, listedJob.description, written?.rev));
+      // The list carries the texts: one it gives none is none, never fetched another way.
+      if (listedJob.description === undefined) {
+        out.set(job.jobId, noText(job, written?.rev));
+        continue;
+      }
+      const described = await storeText(job, listedJob.description, written?.rev);
+      if (described !== undefined) out.set(job.jobId, described);
     }
     return [...out.values()];
   };
@@ -665,12 +695,15 @@ export async function runVisit(
       } catch (error) {
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
-          gone.add(job.jobId);
-          report.texts.gone += 1;
-          await save([goneTextJob(job, at)], 'written');
+          await save([noText(job)], 'written');
           continue;
         }
-        const stopped = await stoppedBy(error);
+        // A fault nobody expected in one posting (a reader that throws on its answer) is that
+        // job's failure too: the list's result is still written.
+        const stopped = await stoppedBy(error).catch((fault: unknown) => ({
+          kind: 'failed' as const,
+          code: fault instanceof Error ? fault.name : 'unknown',
+        }));
         if (stopped.kind !== 'failed') return done(false);
         report.texts.failed += 1;
         deps.log('warn', 'A catalog job’s description could not be read', {
@@ -680,18 +713,21 @@ export async function runVisit(
         });
         continue;
       }
+      // A posting the adapter cannot name, or one without a text: none to wait for.
       if (read?.description === undefined) {
-        report.texts.failed += 1;
+        await save([noText(job)], 'written');
         continue;
       }
-      await save([await storeText(job, read.description)], 'written');
+      const described = await storeText(job, read.description);
+      if (described === undefined) continue;
+      await save([described], 'written');
       fetched += 1;
     }
     return done(false);
   };
 
-  /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
-  const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
+  /** The board's row fits its adapter, or a `BadRowError` (before any request of the visit). */
+  const checkRow = () => {
     // A row that names one platform's adapter and another's board: the adapter would throw,
     // the message would come back, and its lane would wait each time. A fault of the row.
     const platform = (board.ref as { ats?: unknown } | null | undefined)?.ats;
@@ -720,6 +756,11 @@ export async function runVisit(
     if (names !== boardKey) {
       throw new BadRowError(`The row ${boardKey} holds the board ${String(names)}`);
     }
+  };
+
+  /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
+  const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
+    checkRow();
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {
       boardKey,
@@ -791,7 +832,10 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of diff.seen) named.add(id);
+      // Texts stored for jobs the list did not change are no change of the list.
+      const listChanged = changed;
       await save(await withListedTexts(page.jobs, diff.writes), 'written');
+      if (diff.writes.length === 0) changed = listChanged;
       for (const id of diff.seen) seen.add(id);
       if (page.complete) {
         listed = page.validator;
@@ -863,6 +907,16 @@ export async function runVisit(
     // On a board whose list carries no descriptions it reads no list: step 6 alone. (Where the
     // list carries them, it is read in full below: that is how they are given.)
     if (!inList) {
+      try {
+        checkRow();
+      } catch (error) {
+        if (!(error instanceof BadRowError)) throw error;
+        deps.log('error', 'A catalog board’s row does not fit its adapter', {
+          boardKey,
+          detail: error.message,
+        });
+        return endDetails('skipped', 'invalid_board');
+      }
       const { more } = await fetchTexts();
       return endDetails('described', undefined, more);
     }

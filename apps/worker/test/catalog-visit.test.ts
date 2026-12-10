@@ -891,6 +891,23 @@ describe('descriptions (#381)', () => {
     expect(w.texts.get('job-1')).toBe(STORED);
   });
 
+  it('settles a requested job its list gives no text for', async () => {
+    const w = world({
+      board: { detailsRequested: ['job-1', 'job-2'] },
+      jobs: [
+        waitingJob('1', { detail: { state: 'not_needed' }, field: 'unclassified' }),
+        waitingJob('2', { detail: { state: 'not_needed' }, field: 'unclassified' }),
+      ],
+      answers: {
+        [LIST]: { ...page(['1', '2']), jobs: [listed('1'), listed('2', { description: TEXT })] },
+      },
+    });
+    await w.run();
+    expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+    expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'fetched' });
+    expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1', 'job-2'] });
+  });
+
   describe('on a board whose list has none', () => {
     it('fetches each waiting posting after the list, in the lane, and stores its text', async () => {
       adapterMode.inList = false;
@@ -1018,6 +1035,63 @@ describe('descriptions (#381)', () => {
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted' });
         expect(w.calls.ended).toEqual([{ detailsWanted: 1, detailsDone: ['job-2'] }]);
         expect(w.calls.counted).toEqual([]);
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('settles a posting without a text, and lives through a fault in one posting', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: { counts: { open: 3, detailsWanted: 3 }, listHash: 'list:same' },
+          jobs: [
+            waitingJob('1', { changedAt: iso(NOW - 3 * DAY) }),
+            waitingJob('2', { changedAt: iso(NOW - 2 * DAY) }),
+            waitingJob('3'),
+          ],
+          answers: {
+            [LIST]: { unchanged: true },
+            [posting('1')]: {},
+            [posting('2')]: { description: TEXT },
+            [posting('3')]: { description: TEXT },
+          },
+        });
+        // The bucket fails once: that job's failure, not the visit's.
+        const save = w.deps.descriptions.save;
+        let calls = 0;
+        w.deps.descriptions.save = async (...args) => {
+          if (calls++ === 0) throw new Error('SlowDown');
+          await save(...args);
+        };
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'read',
+          texts: { stored: 1, gone: 1, failed: 1 },
+        });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted' });
+        expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
+        expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('a details visit makes no request for a row that does not fit its adapter', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            lane: 'other.example.test',
+          },
+          jobs: [waitingJob('1')],
+        });
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'skipped',
+          why: 'invalid_board',
+          requests: 0,
+        });
       } finally {
         adapterMode.inList = true;
       }

@@ -1,7 +1,8 @@
 import type { CatalogJob } from '@jobdeputy/shared';
 import { readFacets } from './facets.js';
-import { descriptionHash } from './job.js';
+import { descriptionHash, JOB_LIMITS } from './job.js';
 import { scrubPersonalData } from './scrub.js';
+import { truncate } from './text.js';
 
 /**
  * #381 (docs/flows/catalog.md, "Descriptions"; data-model section 20): step 6 of a visit, the
@@ -44,7 +45,13 @@ export function textsToFetch(
 }
 
 /** The text as the catalog stores it: plain, at most 32,000 characters, no personal data. */
-export const storedText = (description: string) => scrubPersonalData(description);
+export function storedText(description: string): string {
+  const text = scrubPersonalData(description);
+  // A cut text carries its "…" past the limit (`truncate`): cut once more to fit.
+  return text.length <= JOB_LIMITS.descriptionChars
+    ? text
+    : truncate(text, JOB_LIMITS.descriptionChars - 1).text;
+}
 
 /**
  * The job once its description is stored. `description` is the text as the adapter read it
@@ -70,9 +77,10 @@ export function describedJob(
 }
 
 /**
- * A job whose posting answered 404 or 410 while its board still lists it: no text is waited
- * for any more (it would be asked for at every visit), and a field's launch does not ask again
- * (`goneAt`). A later change of the listing wants it again, as for any job.
+ * A job whose source gives no text while its board still lists it (its posting answered 404 or
+ * 410, or the posting or listing has none): no text is waited for any more (it would be asked
+ * for at every visit), and a field's launch does not ask again (`goneAt`). A later change of
+ * the listing wants it again, as for any job.
  */
 export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
   return {
