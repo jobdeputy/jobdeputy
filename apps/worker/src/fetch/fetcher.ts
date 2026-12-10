@@ -360,6 +360,8 @@ export function createFetcher(options: FetcherOptions = {}) {
     init: { method: string; body?: string },
     deadline: Deadline,
     beforeEach: (url: URL) => Promise<void>,
+    /** #374: a page's hops (`beforeHop` is asked), not a robots.txt's: its host's page passed. */
+    page = true,
   ) {
     let url = start;
     let request = init;
@@ -367,7 +369,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     for (;;) {
       if (options.refuseHost?.(url.hostname)) throw new RefusedHostError(url.hostname);
       const { beforeHop } = options;
-      if (beforeHop) await deadline.outside(() => beforeHop(url));
+      if (beforeHop && page) await deadline.outside(() => beforeHop(url));
       await beforeEach(url);
       const response = await send(url, request, deadline);
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };
@@ -416,7 +418,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     const start = new URL('/robots.txt', origin);
     let response: Response;
     try {
-      ({ response } = await follow(start, { method: 'GET' }, deadline, async () => {}));
+      ({ response } = await follow(start, { method: 'GET' }, deadline, async () => {}, false));
     } catch (error) {
       // RFC 9309 §2.3.1.2: a robots.txt we cannot follow to the end counts as unavailable
       // (allow). Blocked addresses, timeouts, and outages still fail the fetch.
@@ -538,7 +540,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     let response: Response;
     let host: string;
     try {
-      const answered = await follow(start, { method: 'GET' }, deadline, async () => {});
+      const answered = await follow(start, { method: 'GET' }, deadline, async () => {}, false);
       response = answered.response;
       host = answered.url.hostname;
     } catch (error) {

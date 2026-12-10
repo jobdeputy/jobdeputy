@@ -168,6 +168,9 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
       if (error instanceof Stop) partial = error.reason;
       else if (
         error instanceof FetchError ||
+        // #374: a later page that redirects into a board the catalog answers for: this board's
+        // first pages stand, the rest is not read.
+        error instanceof AnswerFromCatalog ||
         error instanceof FeedFormatError ||
         error instanceof ForeignHostError
       )

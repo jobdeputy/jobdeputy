@@ -589,8 +589,8 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
     // No /careers intercept: a request for it would fail the test.
     await expect(fetcher.fetch(`${SITE}/old`)).rejects.toThrow('The catalog refuses this board');
-    // robots.txt is fetched as a page of its own, so it is asked too; /careers is never requested.
-    expect(hops).toEqual(['/old', '/robots.txt', '/careers']);
+    // A robots.txt is not a page: its host's page hop was asked first. /careers is never requested.
+    expect(hops).toEqual(['/old', '/careers']);
     expect(sent).toEqual(['/robots.txt', '/old']);
   });
 

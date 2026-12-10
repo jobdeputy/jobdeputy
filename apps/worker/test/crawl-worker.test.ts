@@ -913,7 +913,7 @@ describe('crawl worker: the catalog (#374)', () => {
     const catalog = {
       switches: vi.fn(async () => options.switches ?? ON),
       costMode: vi.fn(async () => 'normal' as const),
-      board: vi.fn(async () => board),
+      board: vi.fn(async (_key: string) => board),
       jobs: vi.fn(async (_b: string, jobId?: string) =>
         jobId ? [catalogJob('77')] : [catalogJob('77'), catalogJob('78', { closedAt: 'x' })],
       ),
@@ -1056,6 +1056,26 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(requested.slice(0, 3)).toEqual([URL_, BOARD_URL, LIST]);
     expect(requested.length).toBeGreaterThan(3);
     expect(ctx.catalog.board).toHaveBeenCalledTimes(1);
+  });
+
+  it("counts a posting that redirects into a held board as a description not read, the crawl's own jobs kept", async () => {
+    const ctx = withCatalog(BOARD_URL, undefined);
+    ctx.catalog.board.mockImplementation(async (key: string) =>
+      key === 'greenhouse:other' ? row({ boardKey: key, status: 'blocked' }) : undefined,
+    );
+    ctx.deps.newFetcher.mockImplementation(
+      (beforeHop?: (url: URL) => Promise<void>) => async (url: string) => {
+        await beforeHop?.(new URL(url));
+        if (url === LIST) return json(url, fixture('greenhouse-list.json'));
+        // Each posting redirects to another employer's board, which the catalog holds as blocked.
+        await beforeHop?.(new URL('https://job-boards.greenhouse.io/other'));
+        throw new Error('requested a held board');
+      },
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    expect(ctx.saved().length).toBeGreaterThan(0);
+    expect(ctx.saved().every((j) => j.origin === undefined)).toBe(true);
+    expect(ctx.state.stats?.descriptions?.failed).toBeGreaterThan(0);
   });
 
   it('answers a failing board it was redirected to from the catalog, never reading it', async () => {
