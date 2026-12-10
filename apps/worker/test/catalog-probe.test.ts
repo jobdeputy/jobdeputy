@@ -128,6 +128,25 @@ describe('the catalog probe (#375)', () => {
     expect(report.greenhouse.withDescriptions.same).toBeUndefined();
   });
 
+  it('keeps the size and hash of an answer that is not the list', async () => {
+    const report = await runProbe({
+      now: () => new Date(),
+      fetch: async (url) => {
+        if (new URL(url).search.includes('content=true')) return { url, text: '<html>down</html>' };
+        throw new FetchError('timeout', true);
+      },
+    });
+    expect(report.greenhouse.withDescriptions.reads).toEqual([
+      { bytes: 17, hash: expect.any(String) },
+    ]);
+  });
+
+  it('compares postings without an ID by their place', () => {
+    const a = JSON.stringify({ jobs: [{ t: 'a' }, { t: 'b' }] });
+    const b = JSON.stringify({ jobs: [{ t: 'a' }, { t: 'c' }] });
+    expect(compareLists(a, b)).toEqual({ changedJobs: 1, onlyInOne: 0, changedFields: ['t'] });
+  });
+
   it('names postings found in only one of two lists', () => {
     const a = JSON.stringify({ jobs: [{ id: 1, t: 'a' }, { id: 2 }] });
     const b = JSON.stringify({ jobs: [{ id: 1, t: 'b' }, { id: 3 }] });

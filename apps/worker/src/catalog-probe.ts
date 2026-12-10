@@ -174,7 +174,8 @@ const hash = (text: string) => createHash('sha256').update(text).digest('hex').s
 
 export interface WithDescriptions {
   url: string;
-  reads: Array<{ bytes: number; jobs: number; hash: string } | ProbeFailure>;
+  /** `jobs` is absent when the answer was not the list's JSON (a maintenance page, say). */
+  reads: Array<{ bytes: number; jobs?: number; hash: string } | ProbeFailure>;
   /** Both reads arrived and were the same, byte for byte. */
   same?: boolean;
   /** When they were not: the postings that differ, and the fields that did. */
@@ -185,7 +186,10 @@ export interface WithDescriptions {
 
 function postings(text: string): Map<string, Record<string, unknown>> {
   const data = JSON.parse(text) as { jobs?: Array<Record<string, unknown>> };
-  return new Map((data.jobs ?? []).map((job) => [String(job.id), job]));
+  // A posting without an ID is keyed by its place, so none hides another.
+  return new Map(
+    (data.jobs ?? []).map((job, i) => [job.id === undefined ? `#${i}` : String(job.id), job]),
+  );
 }
 
 /** What differs between two answers of Greenhouse's list: postings, and their fields. */
@@ -220,18 +224,26 @@ async function greenhouseWithDescriptions(deps: ProbeDeps, slug: string) {
   const texts: string[] = [];
   const result: WithDescriptions = { url, reads: [] };
   for (let i = 0; i < 2; i += 1) {
+    let text: string;
     try {
-      const { text } = await deps.fetch(url);
-      texts.push(text);
-      result.reads.push({
-        bytes: Buffer.byteLength(text),
-        jobs: postings(text).size,
-        hash: hash(text),
-      });
+      ({ text } = await deps.fetch(url));
     } catch (error) {
       result.reads.push(probeFailure(error));
       return result;
     }
+    let jobs: number | undefined;
+    try {
+      jobs = postings(text).size;
+    } catch {
+      jobs = undefined;
+    }
+    texts.push(text);
+    result.reads.push({
+      bytes: Buffer.byteLength(text),
+      ...(jobs !== undefined ? { jobs } : {}),
+      hash: hash(text),
+    });
+    if (jobs === undefined) return result;
   }
   const [a, b] = texts as [string, string];
   result.same = a === b;
@@ -302,6 +314,11 @@ export async function handler(_event: unknown, context: Context): Promise<ProbeR
   });
   const report = await runProbe({
     fetch: async (url, options) => {
+      // A page may take a minute (a list's limit): none starts that could outlast the function,
+      // so the report built so far is always returned and logged.
+      if (context.getRemainingTimeInMillis() < LIST_FETCH_LIMITS.totalTimeoutMs + 10_000) {
+        throw new Error('Out of time: not asked');
+      }
       lastRequest = undefined;
       try {
         const page = await fetcher.fetch(url, options);
