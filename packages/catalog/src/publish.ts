@@ -143,8 +143,10 @@ export interface SnapshotLine {
   dupOf?: string;
   /**
    * On a duplicate: no reader was ever shown it as a job. `entered`: it came into the file as
-   * a duplicate. `pending`: it was hidden before the write that brought it was committed
-   * (taken back by the next writer if that write had been committed after all).
+   * a duplicate. `pending`: it was hidden before the write that brought it was committed, as
+   * far as the publisher that hid it could tell. (One that held an older manifest marks a line
+   * readers were shown; that line is then told a second time, which is accepted. Nothing in
+   * the files tells the two apart afterwards, so the mark is never taken back.)
    */
   unseen?: 'entered' | 'pending';
 }
@@ -487,18 +489,10 @@ export function applyToFamily(
   for (const [name, file] of files) {
     const lines = new Map<string, SnapshotLine>();
     let changed = false;
-    // The file's last write is not committed: what it took for not committed may have been,
-    // if its writer held an older manifest.
-    const open = (file?.seq ?? 0) > committed(name);
     for (const line of file?.lines ?? []) {
       const again = line.seq > committed(name) && line.seq <= (family?.seq ?? 0);
-      const copy = again ? { ...line, seq: stamp } : { ...line };
       if (again) changed = true;
-      if (open && copy.unseen === 'pending' && line.seq <= committed(name)) {
-        delete copy.unseen;
-        changed = true;
-      }
-      lines.set(line.jobId, copy);
+      lines.set(line.jobId, again ? { ...line, seq: stamp } : { ...line });
     }
     // A mark holds for two days, whether or not the file was written since: a posting listed
     // again after its closed item expired starts at `rev` 1, and must not be kept out.

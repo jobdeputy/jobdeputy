@@ -455,8 +455,9 @@ describe('duplicates', () => {
     });
   });
 
-  it('take back that mark when the write had been committed after all', () => {
-    // The publisher held an older manifest: y was committed at 2 when it hid y at 3.
+  it('keep that mark through a later attempt, whatever the manifest says by then', () => {
+    // Nothing in the files tells a line hidden before its commit from one whose commit the
+    // publisher had not seen: the mark stays, and at worst a job is told a second time.
     const y = twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' });
     const x = twin('x');
     const stale = {
@@ -473,13 +474,14 @@ describe('duplicates', () => {
     };
     const add = [{ jobId: x.jobId, rev: 1, job: x, dupKeys: [x.dupKey] }];
     const first = applyToFamily(stale, new Map([['1-0', file]]), add, NOW);
-    expect(first.write[0]?.file.lines.find((l) => l.jobId === y.jobId)?.unseen).toBe('pending');
-    // Its manifest write is refused; the next attempt reads the manifest as it is.
     const current = { ...stale, seq: 2, files: { '1-0': { seq: 2, jobs: 1 } } };
     const second = applyToFamily(current, new Map([['1-0', first.write[0]?.file]]), add, NOW);
-    const line = second.write[0]?.file.lines.find((l) => l.jobId === y.jobId);
-    expect(line).toMatchObject({ dupOf: x.jobId, seq: 2 });
-    expect(line?.unseen).toBeUndefined();
+    expect(second.write).toEqual([]);
+    expect(second.family).toMatchObject({ seq: 3, files: { '1-0': { seq: 3, jobs: 1 } } });
+    expect(first.write[0]?.file.lines.find((l) => l.jobId === y.jobId)).toMatchObject({
+      dupOf: x.jobId,
+      unseen: 'pending',
+    });
   });
 
   it('never leave a job readers saw below the number of the job that hid it', async () => {
