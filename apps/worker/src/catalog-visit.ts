@@ -26,6 +26,7 @@ import {
   type RobotsCache,
   RobotsUnreachable,
   robotsVerdict,
+  type SourceAdapter,
   takeDecision,
   type VisitBlock,
   type VisitEnd,
@@ -44,6 +45,7 @@ import {
 } from '@jobdeputy/db';
 import {
   CATALOG_ADAPTER_TRIPPED,
+  CATALOG_OFF,
   type CatalogSwitches,
   type CostMode,
   TEST_BOARD_PREFIX,
@@ -110,6 +112,12 @@ export interface VisitDeps {
    */
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
+  /**
+   * #373, dev and PR stacks only: the fake board the end-to-end test reads, on the stack's own
+   * test site. Given, a test board (`greenhouse:jd-test-…`) is read through it; absent (prod and
+   * any stack without a test site), a test board is never read.
+   */
+  fixture?: SourceAdapter;
   /** The safe fetcher, never reading a never-read host, with the visit's hooks. */
   fetcher: (hooks: VisitFetchHooks) => VisitFetcher;
   now: () => Date;
@@ -362,11 +370,13 @@ export async function runVisit(
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
   }
 
-  // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request
-  // for one, whatever the stack's switches say.
-  if (boardKey.startsWith(TEST_BOARD_PREFIX)) return skip('test_board');
+  // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request to
+  // a real site for one. Only the stack's own fake board (#373) reads them, whatever the
+  // switches and the cost mode say (it calls nobody else).
+  const testBoard = boardKey.startsWith(TEST_BOARD_PREFIX);
+  if (testBoard && deps.fixture === undefined) return skip('test_board');
 
-  const adapter = adapterById(board.adapter);
+  const adapter = testBoard ? deps.fixture : adapterById(board.adapter);
   if (adapter === undefined) {
     deps.log('error', 'A catalog board names an adapter that does not exist', {
       boardKey,
@@ -374,11 +384,10 @@ export async function runVisit(
     });
     return skip('no_adapter');
   }
-  const settings = await Promise.all([
-    deps.switches(),
-    deps.costMode(),
-    deps.visits.adapterTripped(adapter.id),
-  ]).catch((error: unknown) => {
+  const settings = await (testBoard
+    ? Promise.resolve([CATALOG_OFF, 'normal' as CostMode, false] as const)
+    : Promise.all([deps.switches(), deps.costMode(), deps.visits.adapterTripped(adapter.id)])
+  ).catch((error: unknown) => {
     if (error instanceof SettingsUnreadableError && lastTry) return undefined;
     throw error;
   });
@@ -389,7 +398,7 @@ export async function runVisit(
     return skip('settings_unreadable');
   }
   const [switches, costMode, tripped] = settings;
-  const block = visitBlockedBy(switches, costMode, adapter, host, tripped);
+  const block = testBoard ? undefined : visitBlockedBy(switches, costMode, adapter, host, tripped);
   // The board's own host is one we never read (it was put on the list after the board was
   // added). No switch will change that, so the board is not skipped until the next wave for
   // ever with its jobs open: it is blocked, as one that now redirects to such a host.
@@ -521,7 +530,8 @@ export async function runVisit(
     // A row that names one platform's adapter and another's board: the adapter would throw,
     // the message would come back, and its lane would wait each time. A fault of the row.
     const platform = (board.ref as { ats?: unknown } | null | undefined)?.ats;
-    if (platform !== adapter.id) {
+    // The fake board (#373) is a Greenhouse-shaped one.
+    if (platform !== (testBoard ? 'greenhouse' : adapter.id)) {
       throw new BadRowError(`${adapter.id} cannot read a ${String(platform)} board`);
     }
     // And one whose lane is not the host its requests go to: the gap and the back-off of the

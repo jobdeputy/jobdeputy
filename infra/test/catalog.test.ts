@@ -282,12 +282,19 @@ describe('the catalog tables (#369)', () => {
       const variables = fn?.[1].Properties.Environment.Variables ?? {};
       return {
         sqs: actions,
-        check: variables.CATALOG_PIPE_CHECK ?? null,
+        check: variables.CATALOG_VISIT_CHECK ?? null,
         queue: 'CATALOG_VISIT_QUEUE_URL' in variables,
+        fixtures: JSON.stringify(
+          Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+            id.startsWith('CatalogVisitsTestPlanApiFn'),
+          ),
+        ).includes('test-fixtures/*'),
       };
     };
-    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false });
-    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false });
+    // #373: the fake board's visits on personal and PR stacks only, where the route writes its
+    // lists; never on the shared stack, whose worker's visits are real ones.
+    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false, fixtures: true });
+    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false, fixtures: false });
   });
 
   it('give the visit worker the queue, one message at a time, and only what a visit writes (#372)', () => {

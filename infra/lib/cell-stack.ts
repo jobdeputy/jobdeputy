@@ -7,6 +7,7 @@ import {
   MONITOR_CLIENT_ID_ENV,
   SCANNED_PREFIX,
   TEST_CATALOG_PLAN_PATH,
+  TEST_FIXTURES_PREFIX,
   TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
@@ -1700,8 +1701,15 @@ export class CellStack extends Stack {
         entry: 'apps/api/src/test-site.ts',
         timeout: Duration.seconds(5),
         removalPolicy,
-        environment: { STAGE: props.stage },
+        // #373: it reads the fake catalog board's lists (`test-fixtures/`), and nothing else.
+        environment: { STAGE: props.stage, DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName },
       });
+      testSite.fn.addToRolePolicy(
+        new PolicyStatement({
+          actions: ['s3:GetObject'],
+          resources: [documents.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+        }),
+      );
       const testSiteApi = new HttpApi(this, 'TestSiteApi', {
         apiName: `${id}-test-site`,
         createDefaultStage: false,
@@ -1718,6 +1726,10 @@ export class CellStack extends Stack {
         integration: new HttpLambdaIntegration('TestSiteIntegration', testSite.fn),
       });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
+      // #373: the visit worker reads the fake board (test boards only) on this site, and the test
+      // route puts test boards in its lane.
+      catalogVisits.worker.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+      catalogVisits.testRoute?.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
       // #50: this test site's list pages are lists (integration tests); no other host is.
       testListHost = `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`;
       crawlsApi.fn.addEnvironment('TEST_LIST_HOST', testListHost);

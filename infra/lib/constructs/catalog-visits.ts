@@ -2,6 +2,7 @@ import {
   CATALOG_ADAPTER_TRIPPED,
   CATALOG_PIPED_DISCOVERED_BY,
   TEST_BOARD_PREFIX,
+  TEST_FIXTURES_PREFIX,
   TEST_LANE_PREFIX,
 } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
@@ -390,11 +391,22 @@ export class CatalogVisits extends Construct {
           conditions: { StringLike: { 's3:prefix': testFiles } },
         }),
       );
-      // Personal and PR stacks only (no schedule, no real boards): the route's `pipe` case makes
-      // a board the Pipe passes and waits for the visit worker to end its visit, which proves
-      // the stream, the Pipe, the queue and the worker together on a deployed stack. Never on a
-      // shared stack, where the worker's visits are real ones.
-      if (!props.alarmTopic) this.testRoute.fn.addEnvironment('CATALOG_PIPE_CHECK', '1');
+      // #373, personal and PR stacks only (no schedule, no real boards): the route's `visit`
+      // case makes a board the Pipe passes, which the visit worker reads through the fixture
+      // adapter on the stack's own test site (the cell stack gives both its URL), and reads back
+      // what the visits wrote. That proves the stream, the Pipe, the queue, the worker, the
+      // fetcher, the diff and the close rule together. Never on a shared stack, where the
+      // worker's visits are real ones.
+      if (!props.alarmTopic) {
+        this.testRoute.fn.addEnvironment('CATALOG_VISIT_CHECK', '1');
+        // The fake board's list, which the test site serves.
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:PutObject', 's3:DeleteObject'],
+            resources: [props.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+          }),
+        );
+      }
     }
   }
 }

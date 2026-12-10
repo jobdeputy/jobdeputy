@@ -1,7 +1,12 @@
 import type { BoardVisit, CatalogBoard } from '@jobdeputy/db';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { PIPE_WAIT_MS, route, type TestCatalogPlanDeps } from '../src/test-catalog-plan.js';
+import {
+  FIXTURE_V1,
+  FIXTURE_V2,
+  route,
+  type TestCatalogPlanDeps,
+} from '../src/test-catalog-plan.js';
 
 function event(groups: string | undefined, body?: unknown) {
   return {
@@ -28,12 +33,12 @@ function deps(stage = 'dev') {
         async (
           boardKey: string,
           over: Pick<CatalogBoard, 'status' | 'counts'>,
-          options?: { piped?: boolean },
+          options?: { piped?: boolean; lane?: string },
         ) => {
           boards.set(boardKey, {
             boardKey,
             adapter: 'greenhouse',
-            lane: 'x.example.test',
+            lane: options?.lane ?? 'x.example.test',
             // As the real write.
             discoveredBy: options?.piped ? 'seed' : 'test',
             visit: { state: 'idle', seq: 0 },
@@ -156,71 +161,64 @@ describe('POST /test/catalog-plan, the caller and the body (#371 review)', () =>
   });
 });
 
-describe('POST /test/catalog-plan, the pipe case (#371 review, #372)', () => {
-  /** A clock the route's waits move. */
-  const pipeCheck = (onSleep: () => void = () => {}) => {
-    let at = 0;
-    return {
-      now: () => at,
-      sleep: vi.fn(async (ms: number) => {
-        at += ms;
-        onSleep();
-      }),
-    };
-  };
-
-  it('makes a board the Pipe passes and waits for the visit worker to end its visit', async () => {
-    const { d, boards } = deps();
-    // The worker ends the visit while the route waits a second time.
-    let waits = 0;
-    const check = pipeCheck(() => {
-      waits += 1;
-      if (waits < 2) return;
-      for (const board of boards.values()) {
-        board.visit = { state: 'idle', seq: board.visit.seq, endedAt: '2026-12-08T04:30:00.000Z' };
-        board.nextVisitAt = '2026-12-08T07:00:00.000Z';
-      }
-    });
-    const res = await route(event(TEST, { case: 'pipe' }), { ...d, pipeCheck: check });
-    expect(res.statusCode).toBe(200);
-    const key = d.boards.putTestBoard.mock.calls[0]?.[0];
-    expect(d.boards.putTestBoard.mock.calls[0]?.[2]).toEqual({ piped: true });
-    expect(check.sleep).toHaveBeenCalledTimes(2);
-    expect(JSON.parse(String(res.body))).toMatchObject({
-      passes: [{ schedule: 1 }, { schedule: 0 }],
-      visit: { state: 'queued', seq: 1 },
-      boardKey: key,
-      ended: {
-        state: 'idle',
-        seq: 1,
-        endedAt: '2026-12-08T04:30:00.000Z',
-        nextVisitAt: '2026-12-08T07:00:00.000Z',
-      },
-    });
-    expect(boards.size).toBe(0);
+describe('POST /test/catalog-plan, the visit case (#373)', () => {
+  const SITE = new URL('https://site.example.test/');
+  const fixture = () => ({
+    site: SITE,
+    write: vi.fn(async (_slug: string, _jobs: unknown) => {}),
+    remove: vi.fn(async (_slug: string) => {}),
+    jobs: vi.fn(async (_boardKey: string) => [
+      { externalId: '102', title: 'Frontend Engineer' },
+      { externalId: '101', title: 'Backend Engineer', closedAt: 'x' },
+    ]),
   });
+  const visit = (step: string, boardKey?: string) =>
+    event(TEST, { case: 'visit', step, ...(boardKey ? { boardKey } : {}) });
 
-  it('answers that no visit ended when the worker did not get to it in time', async () => {
-    const { d, boards } = deps();
-    const check = pipeCheck();
-    const res = await route(event(TEST, { case: 'pipe' }), { ...d, pipeCheck: check });
-    expect(res.statusCode).toBe(200);
-    expect(JSON.parse(String(res.body))).toMatchObject({ visit: { state: 'queued' }, ended: null });
-    // It waited its whole time, and still removed its board.
-    expect(check.sleep).toHaveBeenCalledTimes(PIPE_WAIT_MS / 500);
-    expect(boards.size).toBe(0);
-  });
-
-  it('refuses where the worker’s visits are real ones, before writing anything', async () => {
+  it('makes a board the Pipe passes, in the test site’s lane, with its first list, and queues it', async () => {
     const { d } = deps();
-    const res = await route(event(TEST, { case: 'pipe' }), d);
-    expect(res.statusCode).toBe(409);
+    const f = fixture();
+    const res = await route(visit('start'), { ...d, fixture: f } as unknown as TestCatalogPlanDeps);
+    const body = JSON.parse(res.body as string);
+    expect(res.statusCode).toBe(200);
+    expect(body.seq).toBe(1);
+    expect(body.boardKey).toMatch(/^greenhouse:jd-test-/);
+    expect(f.write).toHaveBeenCalledWith(body.boardKey.slice('greenhouse:'.length), FIXTURE_V1);
+    expect(d.boards.putTestBoard.mock.calls[0]?.[2]).toEqual({
+      piped: true,
+      lane: 'site.example.test',
+    });
+    // Kept for the next steps.
+    expect(d.boards.deleteTestBoard).not.toHaveBeenCalled();
+  });
+
+  it('changes the list and queues the next visit, reads back, and removes', async () => {
+    const { d } = deps();
+    const f = fixture();
+    const all = { ...d, fixture: f } as unknown as TestCatalogPlanDeps;
+    const { boardKey } = JSON.parse((await route(visit('start'), all)).body as string);
+    // The worker ended the first visit.
+    const board = await d.boards.getBoard(boardKey);
+    if (board) board.visit = { state: 'idle', seq: 1, endedAt: 'then' } as BoardVisit;
+    const changed = JSON.parse((await route(visit('change', boardKey), all)).body as string);
+    expect(changed.seq).toBe(2);
+    expect(f.write).toHaveBeenLastCalledWith(boardKey.slice('greenhouse:'.length), FIXTURE_V2);
+    const checked = JSON.parse((await route(visit('check', boardKey), all)).body as string);
+    expect(checked.board.visit).toMatchObject({ state: 'queued', seq: 2 });
+    expect(checked.jobs).toEqual([
+      { externalId: '101', title: 'Backend Engineer', closed: true },
+      { externalId: '102', title: 'Frontend Engineer', closed: false },
+    ]);
+    await route(visit('remove', boardKey), all);
+    expect(d.boards.deleteTestBoard).toHaveBeenCalledWith(boardKey);
+    expect(f.remove).toHaveBeenCalledWith(boardKey.slice('greenhouse:'.length));
+  });
+
+  it('refuses where the worker’s visits are real ones, and a board that is not a test one', async () => {
+    const { d } = deps();
+    expect((await route(visit('start'), d)).statusCode).toBe(409);
     expect(d.boards.putTestBoard).not.toHaveBeenCalled();
-  });
-
-  it('never marks the other cases’ boards for the Pipe', async () => {
-    const { d } = deps();
-    await route(event(TEST, { case: 'on' }), d);
-    expect(d.boards.putTestBoard.mock.calls[0]?.[2]).toEqual({ piped: false });
+    const all = { ...d, fixture: fixture() } as unknown as TestCatalogPlanDeps;
+    expect((await route(visit('check', 'greenhouse:acme'), all)).statusCode).toBe(400);
   });
 });
