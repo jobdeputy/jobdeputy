@@ -394,6 +394,37 @@ describe('a host’s lane (#372)', () => {
     expect(LANE_TTL_SECONDS * 1000).toBeGreaterThan(LANE_MAX_WAIT_MS);
   });
 
+  it('marks a timeout on the lane, and removes the mark only where there is one', async () => {
+    const { store, input } = client();
+    const at = new Date('2026-12-08T04:29:58.000Z');
+    await store.noteTimeout(HOST, at);
+    expect(input().Key).toEqual({ boardKey: `LANE#${HOST}` });
+    expect(update(input())).toBe(
+      `SET timedOutAt = "${at.toISOString()}", ttl = ${seconds(NOW) + LANE_TTL_SECONDS}, schemaVersion = 1`,
+    );
+    expect(input().ConditionExpression).toBeUndefined();
+    const cleared = client();
+    await cleared.store.clearTimeout(HOST);
+    expect(update(cleared.input())).toBe(
+      `SET ttl = ${seconds(NOW) + LANE_TTL_SECONDS}, schemaVersion = 1 REMOVE timedOutAt`,
+    );
+    // Never a write that makes a lane item, and no error where the mark is gone.
+    expect(condition(cleared.input())).toBe('attribute_exists(timedOutAt)');
+    await expect(client(fails).store.clearTimeout(HOST)).resolves.toBeUndefined();
+    // Read back with the lane.
+    const read = client(() => ({
+      Item: {
+        ttl: seconds(NOW) + 60,
+        timedOutAt: at.toISOString(),
+        lastRequestAt: at.toISOString(),
+      },
+    }));
+    await expect(read.store.lane(HOST)).resolves.toEqual({
+      lastRequestAt: at.toISOString(),
+      timedOutAt: at.toISOString(),
+    });
+  });
+
   it('refuses a lane that is not a host', async () => {
     const { store, send } = client();
     await expect(store.lane('Has Space')).rejects.toThrow(RangeError);

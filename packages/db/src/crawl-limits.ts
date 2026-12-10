@@ -100,8 +100,12 @@ export const COST_MODE_READ_TIMEOUT_MS = 3000;
  */
 export function strictCostMode(
   read: () => Promise<string | undefined>,
-  /** Told of each read that failed or timed out, or found no readable cost mode (the planner then fails its run). */
-  onReadFailure: () => void = () => {},
+  /**
+   * Told of each read that failed or timed out (`unread`), or found no readable cost mode
+   * (`unusable`: a setting that is missing or broken). The planner fails its run on either; a
+   * visit comes back after `unread` only (#372).
+   */
+  onReadFailure: (why: 'unread' | 'unusable') => void = () => {},
 ): () => Promise<CrawlLimitsConfig['costMode']> {
   return async () => {
     let raw: string | undefined;
@@ -120,7 +124,7 @@ export function strictCostMode(
       logger.error('Could not read the crawl limits; taking the cost mode as paused', {
         error: error as Error,
       });
-      onReadFailure();
+      onReadFailure('unread');
       return 'paused';
     } finally {
       clearTimeout(timer);
@@ -139,14 +143,14 @@ export function strictCostMode(
     }
     logger.error('The crawl limits have no readable cost mode; taking it as paused');
     // Missing or broken: as bad as a failed read for the planner, which then alarms.
-    onReadFailure();
+    onReadFailure('unusable');
     return 'paused';
   };
 }
 
 export function ssmCostMode(
   parameterName: string,
-  onReadFailure: () => void = () => {},
+  onReadFailure: (why: 'unread' | 'unusable') => void = () => {},
 ): () => Promise<CrawlLimitsConfig['costMode']> {
   const ssm = new SSMClient({});
   return strictCostMode(async () => {

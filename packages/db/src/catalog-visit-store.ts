@@ -70,6 +70,8 @@ const END_ROUNDS = 3;
 export interface StoredLane {
   lastRequestAt?: string;
   waitUntil?: string;
+  /** #372: when a visit's page last timed out at this host, with no visit read since. */
+  timedOutAt?: string;
 }
 
 /** A lane item outlives its longest back-off: written again by every visit, gone after this. */
@@ -382,7 +384,27 @@ export class CatalogVisitStore {
     return {
       ...(typeof Item.lastRequestAt === 'string' ? { lastRequestAt: Item.lastRequestAt } : {}),
       ...(typeof Item.waitUntil === 'string' ? { waitUntil: Item.waitUntil } : {}),
+      ...(typeof Item.timedOutAt === 'string' ? { timedOutAt: Item.timedOutAt } : {}),
     };
+  }
+
+  /**
+   * A page of a visit timed out at the host. One board that is slow says nothing of the host;
+   * the next visit in the lane that times out too finds this mark, and the lane then waits.
+   */
+  async noteTimeout(host: string, at: Date): Promise<void> {
+    const update = new Update();
+    update.set('timedOutAt', at.toISOString());
+    this.stamp(update, at);
+    await this.update(laneKey(host), update);
+  }
+
+  /** A visit read the host: its last timeout was one board's. Nothing is written without a mark. */
+  async clearTimeout(host: string): Promise<void> {
+    const update = new Update();
+    update.remove('timedOutAt');
+    this.stamp(update, this.now());
+    await this.update(laneKey(host), update, `attribute_exists(${update.path('timedOutAt')})`);
   }
 
   /**

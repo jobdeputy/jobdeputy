@@ -1,6 +1,6 @@
 import { gzipSync } from 'node:zlib';
-import { Headers, MockAgent } from 'undici';
-import { afterEach, describe, expect, it } from 'vitest';
+import { Dispatcher, Headers, MockAgent } from 'undici';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlockedAddressError, createSafeDispatcher } from '../src/fetch/address.js';
 import {
   classifyNetworkError,
@@ -547,5 +547,229 @@ describe('classifyStatus and parseRetryAfter', () => {
     ['soon', undefined],
   ])('Retry-After %s → %s', (value, expected) => {
     expect(parseRetryAfter(value, NOW, 120)).toBe(expected);
+  });
+});
+
+describe('createFetcher: what a catalog visit needs (#372)', () => {
+  const visit = (over: Parameters<typeof createFetcher>[0] = {}) => {
+    newAgent();
+    agent.disableNetConnect();
+    const site = agent.get(SITE);
+    const fetcher = createFetcher({ dispatcher: agent, now: () => NOW, ...over });
+    return { fetcher, site };
+  };
+
+  it('tells the caller before every request that goes out, a redirect’s hops and robots.txt too', async () => {
+    const sent: string[] = [];
+    const { fetcher, site } = visit({
+      beforeRequest: async (url) => {
+        sent.push(url.pathname);
+      },
+    });
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+    await fetcher.fetch(`${SITE}/old`);
+    expect(sent).toEqual(['/robots.txt', '/old', '/careers']);
+  });
+
+  it('asks the caller’s robots.txt rule for every hop, and reads no robots.txt itself', async () => {
+    const asked: string[] = [];
+    const { fetcher, site } = visit({
+      allows: async (url) => {
+        asked.push(url.pathname);
+        if (url.pathname === '/private') throw new Error('The caller refuses /private');
+      },
+    });
+    // No robots.txt is set up: a request for it would fail the test.
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+    await fetcher.fetch(`${SITE}/old`);
+    expect(asked).toEqual(['/old', '/careers']);
+    // What the caller throws comes out as it is.
+    await expect(fetcher.fetch(`${SITE}/private`)).rejects.toThrow('The caller refuses /private');
+  });
+
+  it('does not count the caller’s waits against the page’s time limit, on any hop', async () => {
+    // No real waiting: each hook moves the clock on by more than the page's whole limit.
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    try {
+      const wait = async () => {
+        await vi.advanceTimersByTimeAsync(600);
+      };
+      const { fetcher, site } = visit({
+        limits: { ...FETCH_LIMITS, totalTimeoutMs: 500 },
+        // A lane's gap before each request, and a robots.txt rule that takes its time.
+        beforeRequest: wait,
+        allows: wait,
+      });
+      site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+      site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+      await expect(fetcher.fetch(`${SITE}/old`)).resolves.toMatchObject({ status: 200 });
+      // The site's own time still counts.
+      site.intercept({ path: '/slow' }).reply(200, PAGE, { headers: HTML }).delay(60_000);
+      const slow = failureOf(fetcher.fetch(`${SITE}/slow`));
+      // The hooks move the clock themselves; then the limit runs out while the site is silent.
+      for (let i = 0; i < 20; i += 1) await vi.advanceTimersByTimeAsync(100);
+      // With the host that did not answer: the visit makes only its own lane wait.
+      expect(await slow).toMatchObject({
+        code: 'timeout',
+        retriable: true,
+        host: new URL(SITE).hostname,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says what the site answered: a 429 and a 403 share a code, not a status', async () => {
+    const { fetcher, site } = visit({ allows: async () => {} });
+    site.intercept({ path: '/a' }).reply(429, '', { headers: { 'retry-after': '3600' } });
+    site.intercept({ path: '/b' }).reply(403, '');
+    site.intercept({ path: '/c' }).reply(503, '', { headers: { 'cf-mitigated': 'challenge' } });
+    const busy = await failureOf(fetcher.fetch(`${SITE}/a`));
+    expect(busy).toMatchObject({
+      code: 'blocked',
+      // As the site sent it: the capped hint is the per-person crawl's.
+      http: { status: 429, retryAfter: '3600', challenge: false },
+    });
+    expect((await failureOf(fetcher.fetch(`${SITE}/b`))).http).toEqual({
+      status: 403,
+      retryAfter: null,
+      challenge: false,
+      host: new URL(SITE).hostname,
+    });
+    expect((await failureOf(fetcher.fetch(`${SITE}/c`))).http).toMatchObject({
+      status: 503,
+      challenge: true,
+    });
+    // An answer we cannot use names the host that sent it, without a status to tell apart.
+    site.intercept({ path: '/d' }).reply(200, 'x', { headers: { 'content-type': 'image/png' } });
+    expect(await failureOf(fetcher.fetch(`${SITE}/d`))).toMatchObject({
+      code: 'unsupported_content',
+      answeredBy: new URL(SITE).hostname,
+    });
+    // A failure that is not the site's answer has none.
+    const { fetcher: none } = visit({
+      allows: async () => {},
+      refuseHost: (host) => host === 'jobs.example.com',
+    });
+    expect((await failureOf(none.fetch(`${SITE}/a`))).http).toBeUndefined();
+  });
+
+  it('fetches a robots.txt as it answered', async () => {
+    const { fetcher, site } = visit();
+    site.intercept({ path: '/robots.txt' }).reply(200, 'User-agent: *\nDisallow: /x\n');
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toEqual({
+      status: 200,
+      text: 'User-agent: *\nDisallow: /x\n',
+      truncated: false,
+      retryAfter: null,
+      host: new URL(SITE).hostname,
+    });
+    site
+      .intercept({ path: '/robots.txt' })
+      .reply(503, 'busy', { headers: { 'retry-after': '90' } });
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toEqual({
+      status: 503,
+      text: '',
+      truncated: false,
+      retryAfter: '90',
+      host: new URL(SITE).hostname,
+    });
+    site.intercept({ path: '/robots.txt' }).reply(404, 'none');
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
+      status: 404,
+      text: '',
+    });
+  });
+
+  it('says when a robots.txt is longer than the limit, and reads no more of it', async () => {
+    const { fetcher, site } = visit();
+    const limit = 500 * 1024;
+    site.intercept({ path: '/robots.txt' }).reply(200, 'a'.repeat(limit));
+    const whole = await fetcher.fetchRobots(`${SITE}/robots.txt`);
+    expect([whole.truncated, whole.text.length]).toEqual([false, limit]);
+    site.intercept({ path: '/robots.txt' }).reply(200, 'a'.repeat(limit + 10));
+    const cut = await fetcher.fetchRobots(`${SITE}/robots.txt`);
+    expect([cut.truncated, cut.text.length]).toEqual([true, limit]);
+  });
+
+  it('names the host whose robots.txt began to arrive and then broke off', async () => {
+    // A site that sends its status and a first piece of the body, and then drops the line.
+    class BreaksOff extends Dispatcher {
+      override dispatch(_request: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler) {
+        handler.onConnect?.(() => {});
+        handler.onHeaders?.(
+          200,
+          [Buffer.from('content-type'), Buffer.from('text/plain')],
+          () => {},
+          'OK',
+        );
+        handler.onData?.(Buffer.from('User-agent: *\n'));
+        setTimeout(() => handler.onError?.(new Error('socket hang up')), 5);
+        return true;
+      }
+    }
+    const fetcher = createFetcher({ dispatcher: new BreaksOff(), now: () => NOW });
+    // With the host, as a page's body that did not arrive: the visit makes its lane wait.
+    expect(await failureOf(fetcher.fetchRobots(`${SITE}/robots.txt`))).toMatchObject({
+      code: 'unreachable',
+      host: new URL(SITE).hostname,
+    });
+  });
+
+  it('names the host that answered a robots.txt, when it redirects to another', async () => {
+    const { fetcher, site } = visit();
+    site
+      .intercept({ path: '/robots.txt' })
+      .reply(301, '', { headers: { location: 'https://www.example.org/robots.txt' } });
+    agent
+      .get('https://www.example.org')
+      .intercept({ path: '/robots.txt' })
+      .reply(429, 'busy', { headers: { 'retry-after': '86400' } });
+    // The lane of the first host must not wait for what the second one asks.
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
+      status: 429,
+      retryAfter: '86400',
+      host: 'www.example.org',
+    });
+  });
+
+  it('answers a robots.txt redirect it cannot follow with a 3xx, and throws a refused host', async () => {
+    const { fetcher, site } = visit();
+    site
+      .intercept({ path: '/robots.txt' })
+      .reply(302, '', { headers: { location: 'https://jobs.example.com/login' } });
+    await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toEqual({
+      status: 302,
+      text: '',
+      truncated: false,
+      retryAfter: null,
+      host: new URL(SITE).hostname,
+    });
+    // A redirect that names no place, or an address we never call: no rules either, not a
+    // failure of every board on the host.
+    for (const headers of [{}, { location: 'http://10.0.0.1/robots.txt' }]) {
+      site.intercept({ path: '/robots.txt' }).reply(302, '', { headers });
+      await expect(fetcher.fetchRobots(`${SITE}/robots.txt`)).resolves.toMatchObject({
+        status: 302,
+        text: '',
+      });
+    }
+    const { fetcher: strict, site: other } = visit({
+      refuseHost: (host) => host === 'never.example.com',
+    });
+    other
+      .intercept({ path: '/robots.txt' })
+      .reply(301, '', { headers: { location: 'https://never.example.com/robots.txt' } });
+    await expect(strict.fetchRobots(`${SITE}/robots.txt`)).rejects.toBeInstanceOf(RefusedHostError);
+  });
+
+  it('throws a robots.txt that cannot be reached', async () => {
+    const { fetcher, site } = visit();
+    site.intercept({ path: '/robots.txt' }).replyWithError(new Error('socket hang up'));
+    const error = await failureOf(fetcher.fetchRobots(`${SITE}/robots.txt`));
+    expect(error).toMatchObject({ code: 'unreachable', retriable: true });
   });
 });

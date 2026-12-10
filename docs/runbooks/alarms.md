@@ -39,7 +39,7 @@ Queue health line: `<queue>: N message(s) in the dead-letter queue (work failed 
 | `document-scans` | A résumé is stuck or failed; the user sees "failed, upload again" | Within a day |
 | `crawls` | Our own failure (a bug, S3 or DynamoDB errors) 3 times in a row. Sites that block us, time out, or are down never reach the DLQ: those crawls end as `failed` with a reason. The crawl already shows `failed` (`internal`), so the user can submit again. | Within a day. After a fix, submit again rather than redrive: a redriven message finds the crawl finished and does nothing. |
 | `relevance` | AI scoring failed 3 times in a row for a reason the worker did not expect (not a provider outage or a bad key: those end the run as `failed` with a reason). The crawl's jobs keep the keyword filter's verdict, so nothing is lost; its `relevance.status` stays `running`. | Within a day. After a fix, submitting the page again scores its jobs; a redriven message resumes the run where it stopped. |
-| `catalog-visits` | A catalog visit failed 3 times in the visit worker (#372; until then nothing reads the queue, so nothing lands here). The board stays `queued` and the planner takes the visit back after 48 hours, so nothing is lost | Within a day. Fix the cause; a redrive is optional, the planner queues the board again anyway |
+| `catalog-visits` | A catalog visit failed 3 times in the visit worker (#372): it threw each time (the log lines `A catalog visit failed and will be delivered again` and `A catalog visit failed on its last delivery` have the error). The board usually stays `running` (`queued` if the visit was never taken) and the planner takes the visit back after 48 hours, so nothing is lost. A message whose third delivery could not be held (the warning `Could not hold a visit message on its last delivery`, then SQS's error) arrives here too, with its visit already given back to the next wave and its board `idle` ([catalog.md](catalog.md)) | Within a day. Fix the cause; a redrive is optional, the planner queues the board again anyway |
 | `catalog-visits-pipe` | The Pipe could not send a queued board to the visit queue (for example a `lane` SQS refuses as a message group). The parked message holds only a position in the table's stream, which expires after 24 hours: it cannot be redriven | Within a day. Find the board in the planner's logs ([catalog.md](catalog.md#the-planner)), fix its row, and delete the parked message; the planner takes the visit back after 48 hours |
 | `ping-jobs` | Test scaffolding only | Whenever convenient; usually from a forced-failure test |
 
@@ -88,6 +88,18 @@ This alarm notifies through the same topic, so if the topic itself is broken (it
 `…CatalogVisitsPlannerErrorAlarm…`
 
 **Meaning:** two runs in a row of the catalog planner (twice an hour, shared stacks) failed: it could not read its settings, or could not write some visits. One failed run does not alarm, as the next run is its retry. What the logs say and what to do: [catalog.md](catalog.md#the-planner).
+
+## A catalog visit has waited a day
+
+`…CatalogVisitsOldestVisitAlarm…`
+
+**Meaning:** the oldest message of the visit queue is a day old (shared stacks). The visit worker is failing, throttled or stuck, or one host's lane holds more than a day of visits. What to look at: [catalog.md](catalog.md#the-visit-worker).
+
+## A catalog adapter switched itself off
+
+`…CatalogVisitsAdapterTrippedAlarm…`
+
+**Meaning:** one platform's feed stopped reading on many boards within an hour, so its adapter is off until a person clears it. Nothing of that platform is read meanwhile; its jobs stay as they are. What to do: [catalog.md](catalog.md#an-adapter-that-switched-itself-off).
 
 ## Test-data reaper failed or found leftovers (dev only)
 
