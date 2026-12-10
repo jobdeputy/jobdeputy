@@ -365,6 +365,8 @@ export async function runVisit(
    * #381: the board's count of waiting descriptions and the requests settled, once its jobs
    * were read in this run (a run that did not read them leaves both as they are).
    */
+  /** Only a `new` or `ok` board gets a `details` visit, as the planner queues them. */
+  const queuable = (status: string | undefined) => status === 'new' || status === 'ok';
   const textsEnd = (more = false) =>
     stored === undefined
       ? {}
@@ -395,7 +397,7 @@ export async function runVisit(
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
-      ...textsEnd(options.more),
+      ...textsEnd(options.more === true && queuable(result.status ?? board.status)),
     });
     if (ended !== 'lost' && options.count) {
       const { adapter, failed } = options.count;
@@ -445,7 +447,11 @@ export async function runVisit(
    * result, and the board's list visit stays when it was due.
    */
   const endDetails = async (outcome: 'described' | 'skipped', why?: string, more = false) => {
-    const ended = await deps.visits.endVisit(boardKey, own, textsEnd(more));
+    const ended = await deps.visits.endVisit(
+      boardKey,
+      own,
+      textsEnd(more && queuable(board.status)),
+    );
     return {
       ...report,
       outcome: ended === 'lost' ? ('lost' as const) : outcome,
@@ -764,12 +770,15 @@ export async function runVisit(
           progressed += 1;
           continue;
         }
-        // A fault nobody expected in one posting (a reader that throws on its answer) is that
-        // job's failure too: the list's result is still written.
-        const stopped = await stoppedBy(error).catch((fault: unknown) => ({
-          kind: 'failed' as const,
-          code: fault instanceof Error ? fault.name : 'unknown',
-        }));
+        // A reader that throws on one posting's answer (a body it cannot parse) is that job's
+        // failure too: the list's result is still written. Any other fault (our own storage,
+        // say) fails the message, as anywhere else in the visit.
+        const stopped = await stoppedBy(error).catch((fault: unknown) => {
+          if (fault instanceof SyntaxError || fault instanceof TypeError) {
+            return { kind: 'failed' as const, code: fault.name };
+          }
+          throw fault;
+        });
         // robots.txt refuses this one posting's path: no text, as for a 404; the rest go on.
         if (stopped.kind === 'blocked' && stopped.code === 'blocked_by_robots') {
           await save([noText(job)], 'written');

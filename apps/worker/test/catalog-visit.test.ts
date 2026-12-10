@@ -1170,6 +1170,35 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('counts a posting its reader cannot parse as that job’s failure, and fails on our own', async () => {
+      adapterMode.inList = false;
+      try {
+        const make = () =>
+          world({
+            board: {
+              visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+              detailsRequested: ['job-1', 'job-2'],
+            },
+            jobs: [waitingJob('1'), waitingJob('2')],
+            // `null`: the reader reads a field of nothing (a TypeError).
+            answers: { [posting('1')]: null, [posting('2')]: { description: TEXT } },
+          });
+        const w = make();
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'described',
+          texts: { stored: 1, failed: 1 },
+        });
+        // A fault of our own (the lane's record) is no posting's: the message comes back.
+        const broken = make();
+        broken.deps.visits.noteRequest = async () => {
+          throw new Error('ProvisionedThroughputExceeded');
+        };
+        await expect(broken.run()).rejects.toThrow('ProvisionedThroughputExceeded');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('a details visit makes no request for a row that does not fit its adapter', async () => {
       adapterMode.inList = false;
       try {
