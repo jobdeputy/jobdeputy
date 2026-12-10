@@ -29,7 +29,8 @@ const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
  * A run of digits and separators that may be a phone number. Each part is bounded, so the match
  * cannot backtrack for long.
  */
-const PHONE = /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .‐-–-]{1,3}\(?\d{1,12}\)?){0,6}/g;
+const PHONE =
+  /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
   /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
@@ -45,7 +46,7 @@ const UNMARKED_PHONE =
 /** After a number that is not a phone's: a currency or an amount's unit. */
 const NOT_A_PHONE_AFTER = /^\s?(?:usd|inr|gbp|eur|cad|aud|lpa|lakhs?|k|per|a year|annually)\b/iu;
 /** Two numbers joined by a dash between spaces: a range (of pay, of years), not one number. */
-const RANGE = /^\d+ [‐-–-] \d+$/u;
+const RANGE = /^\d+ [\u2010\u2011\u2012\u2013\u2014-] \d+$/u;
 
 /** Words that introduce whom to contact; the name, if any, comes right after. */
 const CONTACT =
@@ -178,7 +179,7 @@ function isPhone(match: string, before: string, after: string): boolean {
 }
 
 /** A phone match's last group and the separator before it. */
-const LAST_GROUP = /[ .‐-–-]{1,3}\(?\d{1,12}\)?$/u;
+const LAST_GROUP = /[ .\u2010\u2011\u2012\u2013\u2014-]{1,3}\(?\d{1,12}\)?$/u;
 
 function removePhones(line: string): { text: string; found: boolean } {
   let found = false;

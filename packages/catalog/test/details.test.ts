@@ -49,6 +49,19 @@ describe('which descriptions a visit fetches (#381)', () => {
     expect(wantsText(job('a', { closedAt: ago(1), ttl: 1 }), new Set(['a']))).toBe(false);
   });
 
+  it('tries a text that failed before after every one not tried, a request too', () => {
+    const jobs = [
+      job('asked-failed', { detail: { state: 'wanted', triedAt: ago(1), tries: 1 } }),
+      job('plain'),
+      job('asked'),
+    ];
+    expect(textsToFetch(jobs, new Set(['asked', 'asked-failed'])).map((j) => j.jobId)).toEqual([
+      'asked',
+      'plain',
+      'asked-failed',
+    ]);
+  });
+
   it('fetches a person’s requests first, then the oldest change first', () => {
     const jobs = [
       job('new', { changedAt: ago(1) }),

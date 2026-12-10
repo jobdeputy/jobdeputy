@@ -31,6 +31,7 @@ describe('scrubPersonalData (#381)', () => {
       '+44 20 7946 0958',
       '+91 98765 43210',
       '+91-9876543210',
+      '+44 20—7946—0958',
       '9876543210',
     ]) {
       // A phone's own label is no ID's ("number", "No.").

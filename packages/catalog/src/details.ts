@@ -48,8 +48,10 @@ export function textsToFetch(
     .filter((job) => wantsText(job, requested))
     .sort(
       (a, b) =>
+        // One that failed before goes after every one not tried, a request too, so it cannot
+        // hold them back; then a person's requests, then the oldest failure.
+        Number(a.detail.triedAt !== undefined) - Number(b.detail.triedAt !== undefined) ||
         Number(requested.has(b.jobId)) - Number(requested.has(a.jobId)) ||
-        // One that failed last goes after the ones not tried, so it cannot hold them back.
         (a.detail.triedAt ?? '').localeCompare(b.detail.triedAt ?? '') ||
         (a.changedAt < b.changedAt ? -1 : a.changedAt > b.changedAt ? 1 : 0) ||
         (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0),

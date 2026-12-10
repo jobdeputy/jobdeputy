@@ -521,7 +521,7 @@ export function diffListed(
     const had = old.detail.state === 'fetched';
     const waiting = old.detail.state === 'wanted';
     const detail: CatalogJob['detail'] =
-      had && !newText
+      (had && !newText) || (waiting && revisedOnly)
         ? old.detail
         : wanted || had || waiting
           ? { state: 'wanted' }

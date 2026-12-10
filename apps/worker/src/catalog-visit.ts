@@ -681,6 +681,8 @@ export async function runVisit(
     try {
       await deps.descriptions.save(boardKey, job.jobId, text);
     } catch (error) {
+      // A key or a text our own rules refuse is a bug: the message fails.
+      if (error instanceof RangeError) throw error;
       report.texts.failed += 1;
       deps.log('warn', 'A catalog job’s description could not be stored', {
         boardKey,
@@ -841,7 +843,9 @@ export async function runVisit(
         }
         if (stopped.kind !== 'failed') {
           // Behind the others next time, so a posting that always answers so holds none back.
-          await save([failedText(job, undefined, false)], 'written');
+          // A refusal of this posting counts toward giving up; "not now" is the host's.
+          if (stopped.kind === 'blocked') report.texts.failed += 1;
+          await save([failedText(job, undefined, stopped.kind === 'blocked')], 'written');
           return done(false);
         }
         report.texts.failed += 1;
