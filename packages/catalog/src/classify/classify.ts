@@ -229,6 +229,11 @@ export function createClassifier(
       never: (pack.never ?? []).flatMap((word) => {
         const read = words(word);
         if (read.length !== 1) throw wrong(`the word "${word}" of \`never\` is not one word`);
+        // As a rule's words: a word cleaning takes out of every title would refuse nothing.
+        const kept = [`widget ${word} widget`, `widget ${word}`].some((title) =>
+          has(cleanTitle(title, { joins, spellings }).words, read),
+        );
+        if (!kept) throw wrong(`the word "${word}" of \`never\` is in no cleaned title`);
         return read;
       }),
       hints: (pack.hints ?? []).map((hint) => ({
@@ -261,10 +266,10 @@ export function createClassifier(
   /** The pack and family a source's hints name, if any. */
   const hinted = (
     hints: readonly string[][],
+    /** The words that may refuse the pack: the title's first part. */
     title: readonly string[],
   ): { pack: Pack; family: string } | undefined => {
     for (const pack of packs) {
-      // A hint says nothing of the title's own words: any part may refuse it.
       if (refuses(pack, title)) continue;
       for (const hint of pack.hints) {
         if (hints.some((given) => has(given, hint.phrase))) return { pack, family: hint.family };
@@ -353,7 +358,7 @@ export function createClassifier(
       // The title's likeliest O*NET code says its field. Its likeliest ISCO code does only
       // where no O*NET code can: the title has none, or the pack names none.
       const likeliest = o === 0 || (i === 0 && (entry.onet.length === 0 || pack.onet.size === 0));
-      if (!likeliest && !((o > 0 || i > 0) && hint?.pack === pack)) continue;
+      if (!likeliest && !((o > 0 || i >= 0) && hint?.pack === pack)) continue;
       // The pack's own code of each kind. Where the title has none of the pack's, the title's
       // likeliest only if the pack names no codes of that kind: never another field's code
       // beside the pack's.
@@ -394,7 +399,8 @@ export function createClassifier(
   });
 
   const occupation = (cleaned: CleanedTitle, hints: readonly string[][]): Found => {
-    const hint = hinted(hints, cleaned.words);
+    // The part that names the role may refuse the hint; a later part says where the job is.
+    const hint = hinted(hints, cleaned.parts[0] ?? cleaned.words);
     const [first, ...later] = cleaned.parts;
     /** Steps 2 and 3 for one part. The tables are not asked about a later part of one word. */
     const own = (part: readonly string[], sure: number) =>

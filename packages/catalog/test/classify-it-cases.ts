@@ -584,6 +584,12 @@ export const REVIEW_CASES: readonly TitleCase[] = [
     'marketing data scientist',
   ),
   ...not(
+    'A word of another field in the part that names the role, though the tables hold the rest as a software job.',
+    'Marketing Software Engineer',
+    'Sales Developer',
+    'Civil Software Developer',
+  ),
+  ...not(
     'Securities are a finance word, not the plural of security.',
     'Securities Analyst',
     'Securities Lawyer',

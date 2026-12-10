@@ -400,11 +400,20 @@ describe('classifying a job in code (#376)', () => {
     expect(of('Member of Technical Staff').field).toBe('it');
     expect(picky({ title: 'Member of Technical Staff' }).field).toBe('unclassified');
     expect(picky({ title: 'Web DevOps' }).field).toBe('unclassified');
-    // A hint, whatever part has the word; and the word is read as a title's words are.
+    // A hint, when the part that names the role has the word; and the word is read as a
+    // title's words are.
     expect(of('Zookeeper', { hints: ['Engineering'] }).occ.method).toBe('hint');
     expect(picky({ title: 'Zookeeper', hints: ['Engineering'] }).field).toBe('unclassified');
     expect(picky({ title: 'Backend Recruiter', hints: ['Engineering'] }).field).toBe(
       'unclassified',
+    );
+    expect(picky({ title: 'Gardener - Web', hints: ['Engineering'] })).toMatchObject({
+      field: 'it',
+      occ: { method: 'hint' },
+    });
+    // A word cleaning takes out of every title would refuse nothing.
+    expect(() => createClassifier({ packs: [{ ...IT, never: ['senior'] }], table })).toThrow(
+      'is in no cleaned title',
     );
     expect(() => createClassifier({ packs: [{ ...IT, never: ['two words'] }], table })).toThrow(
       'is not one word',
@@ -423,6 +432,11 @@ describe('classifying a job in code (#376)', () => {
     expect(one({ title: 'Web Seller' })).toMatchObject({
       field: 'unclassified',
       occ: { onet: '41-3091.00', isco: '2134' },
+    });
+    // With the source's hint it is, as a code that is not the likeliest is.
+    expect(one({ title: 'Web Seller', hints: ['Engineering'] })).toMatchObject({
+      field: 'it',
+      occ: { isco: '2134', method: 'exact' },
     });
     // No O*NET code at all: the ISCO code is all there is.
     expect(one({ title: 'Page Builder' })).toMatchObject({ field: 'it', occ: { isco: '2134' } });

@@ -57,7 +57,7 @@ export interface FieldPack {
   /**
    * Words that make a title another field's, whichever step would give it to the pack: a
    * rule, a name or a code of the tables, when the part of the title the answer is read from
-   * has the word; a hint, when any part has it. "IT Auditor" is an auditor though the tables
+   * has the word; a hint, when the title's first part has it. "IT Auditor" is an auditor though the tables
    * hold it under a computing code; "Software Engineer, Marketing Platform" is still an
    * engineer. One word each.
    */

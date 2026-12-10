@@ -8,8 +8,8 @@
  *
  * Precision over coverage: IT titles are named by rules, each with its own codes and the
  * words that make a title another field's; the pack claims one occupation code from the
- * tables (software developers), because the core asks the tables without a rule's excluded
- * words. A title no rule names stays `unclassified`. What is left out on purpose is in the
+ * tables (software developers), because the tables file many titles of other fields under
+ * the computing codes. A title no rule names stays `unclassified`. What is left out on purpose is in the
  * tests (`test/classify-it-cases.ts`), so the labelled set (#379) can measure it. Hardware
  * and electrical engineering are not IT here.
  */
@@ -30,9 +30,11 @@ export const IT_FAMILIES = [
 export type ItFamily = (typeof IT_FAMILIES)[number];
 
 /**
- * Words that make a title another field's, wherever the title has them: who hires, sells to,
- * teaches or audits engineers, and the engineering that is not software. A rule's own `none`
- * adds to these.
+ * Words that make a title another field's: who hires, sells to, teaches or audits engineers,
+ * and the engineering that is not software. A rule refuses them wherever the title has them,
+ * and its own `none` adds to these. As the pack's `never` they also hold for the tables, the
+ * pack's names and a hint, in the part of the title that is read ("Marketing Software
+ * Engineer" is no IT job; "Software Engineer, Marketing Platform" is).
  */
 const NOT_IT = [
   'recruiter',
@@ -291,7 +293,6 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'information assurance' },
       { phrase: 'security operations center' },
       { phrase: 'soc analyst' },
-      // "Securities Analyst" reads the same (a known limit of the core's plurals).
       { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
       { phrase: 'threat intelligence' },
       { phrase: 'threat hunter' },
@@ -599,9 +600,10 @@ const IT_ALIASES: FieldPack['aliases'] = {
 
 /**
  * The occupation codes that are IT's, each with its family: a title the tables give one of
- * these as its likeliest code is IT's, whatever else the title says. The core asks the tables
- * without a rule's excluded words ("Platform Engineer - Oil and Gas" is the tables' computer
- * systems engineer), so a code is claimed here only when nearly every title the tables give
+ * these as its likeliest code is IT's, unless the part that is read has one of the pack's
+ * `never` words. The core does not ask a later part ("Platform Engineer - Oil and Gas" is the
+ * tables' computer systems engineer), and the tables file many other fields' titles under the
+ * computing codes, so a code is claimed here only when nearly every title the tables give
  * it is IT's, and those are software developers alone. The sweep of the whole table that
  * found the rest wrong ("IT Account Manager", "Customer Liaison", "Digital Analyst", "Data
  * Administrator", "Web Producer", "Support Engineer (HVAC)" and more) is in #461. Every
