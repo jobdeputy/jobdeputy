@@ -33,6 +33,13 @@ export const CRAWL_LIMITS = {
   /** From the first request; a new request starts only if it can finish within it. */
   budgetMs: 150_000,
 } as const;
+/**
+ * #384: the longest one fetch can take, for the time budgets: the fetcher's own time limit, and
+ * the host gap it waits outside that limit before each request (robots.txt and the page, on the
+ * first hop and on each redirect).
+ */
+export const REQUEST_MS =
+  FETCH_LIMITS.totalTimeoutMs + 2 * (FETCH_LIMITS.maxRedirects + 1) * FETCH_LIMITS.hostGapMs;
 /** Bumped when extraction changes in a way worth re-reading jobs for. */
 export const EXTRACTION_VERSION = 1;
 
@@ -43,7 +50,7 @@ export interface ReadOptions {
   /** Milliseconds, for the gap and the budget. Tests pass a fake clock. */
   clock?: () => number;
   sleep?: (ms: number) => Promise<void>;
-  /** The longest one request can take (the fetcher's total timeout). */
+  /** The longest one request can take (`REQUEST_MS`). */
   requestMs?: number;
   /**
    * #374: asked before any board is read, however the crawl reached it (the link, a redirect,
@@ -103,7 +110,7 @@ class Stop extends Error {
 function pacer(fetch: FetchFn, options: ReadOptions) {
   const clock = options.clock ?? Date.now;
   const sleep = options.sleep ?? ((ms: number) => new Promise((r) => setTimeout(r, ms)));
-  const requestMs = options.requestMs ?? FETCH_LIMITS.totalTimeoutMs;
+  const requestMs = options.requestMs ?? REQUEST_MS;
   const started = clock();
   const lastByHost = new Map<string, number>();
   let requests = 0;
