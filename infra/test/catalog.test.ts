@@ -243,10 +243,12 @@ describe('the catalog tables (#369)', () => {
       for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
     }
     // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
-    // #372: the visit worker; #374: the crawl API and the MCP server. No role grants a table
+    // #372: the visit worker; #374: the crawl API and the MCP server; #383: the daily report
+    // (the adapters' trip marks only: catalog-monitoring.test.ts). No role grants a table
     // wildcard that would reach the catalog.
     expect(touching.map((d) => name(d.id)).sort()).toEqual(
       [
+        'CatalogMonitoringReportFnServiceRoleDefaultPolicy',
         'CatalogVisitsPipeRole',
         'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
         'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',

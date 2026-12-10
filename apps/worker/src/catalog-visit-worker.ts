@@ -11,9 +11,15 @@ import {
   ssmCatalogSwitches,
   ssmCostMode,
 } from '@jobdeputy/db';
-import { type CatalogSwitches, type CostMode, createLogger } from '@jobdeputy/shared';
+import {
+  CATALOG_VISIT_LOGGED,
+  type CatalogSwitches,
+  type CostMode,
+  createLogger,
+} from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import {
+  newVisitReport,
   runVisit,
   SettingsUnreadableError,
   type VisitDeps,
@@ -214,6 +220,9 @@ export async function visitRecord(
 ) {
   // The queue moves a message to its dead-letter queue after this many deliveries.
   const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
+  // #383: what the run wrote, logged even when it throws (see the catch).
+  const partial = newVisitReport();
+  let running = false;
   try {
     // First: a message that can no longer be held has been, or is about to be, delivered
     // again, and that delivery makes the visit. So a failure is thrown. Not on the last
@@ -230,15 +239,23 @@ export async function visitRecord(
         messageId: record.messageId,
       });
     });
+    running = true;
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
       lastTry: last,
       ...(unheld === undefined ? {} : { release: 'not_held' }),
+      report: partial,
     });
-    logger.info('Catalog visit', { ...report });
+    running = false;
+    logger.info(CATALOG_VISIT_LOGGED, { ...report });
     if (unheld !== undefined) throw unheld;
     return report;
   } catch (error) {
+    // #383: the visit's line all the same, with what this run wrote: the next delivery finds
+    // those jobs stored and does not count them again, so the dashboard and the daily report
+    // would otherwise miss them. Not for a hold that failed after the visit was logged. A hold
+    // of the mass-close guard is left to the delivery that ends the visit, so it counts once.
+    if (running) logger.info(CATALOG_VISIT_LOGGED, { ...partial, held: 0, outcome: 'error' });
     // On its last delivery the queue moves the message to its dead-letter queue, and the
     // board stays as it is until the planner takes the visit back.
     logger.error(

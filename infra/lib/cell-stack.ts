@@ -82,6 +82,7 @@ import type { StageName } from '../config/stages.js';
 import { AiKeys } from './constructs/ai-keys.js';
 import { AsyncPipeline } from './constructs/async-pipeline.js';
 import { Auth, googleSignInParameters } from './constructs/auth.js';
+import { CatalogMonitoring } from './constructs/catalog-monitoring.js';
 import { CatalogVisits } from './constructs/catalog-visits.js';
 import { Documents } from './constructs/documents.js';
 import { LlmMonitoring } from './constructs/llm-monitoring.js';
@@ -973,6 +974,18 @@ export class CellStack extends Stack {
       health: queueHealth,
       limitsParameter: crawlLimits,
     });
+    // #383: the catalog's dashboard and daily report, in shared stacks only.
+    if (sharedAlarms && queueHealth) {
+      new CatalogMonitoring(this, 'CatalogMonitoring', {
+        namePrefix: id,
+        stage: props.stage,
+        visits: catalogVisits,
+        boards: catalogBoardsTable,
+        alarmTopic: sharedAlarms,
+        health: queueHealth,
+        removalPolicy,
+      });
+    }
     // T08b3: the LLM dashboard and alarms, in shared stacks only (like the other alarms).
     if (sharedAlarms) {
       new LlmMonitoring(this, 'LlmMonitoring', {

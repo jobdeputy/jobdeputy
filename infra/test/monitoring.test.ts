@@ -83,6 +83,8 @@ describe('monitoring (T13)', () => {
     const { names, backlogs } = watched(t);
     expect(names).toEqual([
       'account-deletions',
+      // #383: the catalog daily report's failures (watched as both queue and dead letters).
+      'catalog-report-failures',
       'catalog-visits',
       'catalog-visits-pipe',
       'crawls',
@@ -127,7 +129,8 @@ describe('monitoring (T13)', () => {
     // Seven queues and their dead-letter queues: counts only.
     const sqs = statements.filter((s) => [s.Action].flat().includes('sqs:GetQueueAttributes'));
     // #371: the visit queue, its dead-letter queue, and the Pipe's (watched as both).
-    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(17);
+    // #383: and the catalog report's failure queue.
+    expect(sqs.flatMap((s) => [s.Resource].flat())).toHaveLength(18);
   });
 
   it('has no queue health check in personal, PR, or (for now) any stack without alarms', () => {

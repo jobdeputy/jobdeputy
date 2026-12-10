@@ -131,13 +131,25 @@ export interface VisitDeps {
 }
 
 /**
- * How the message ended. `dropped`: it took nothing (a copy, out of date, or not a message).
+ * How the message ended. `error` (#383): the run threw and the message comes back; only the
+ * worker logs it, with what the run wrote before. `dropped`: it took nothing (a copy, out of date, or not a message).
  * `continued`: a long board, queued again with its place saved. `ended`: a `details` or
  * `reclassify` visit, which does nothing yet (#381, #380). `lost`: the planner took the visit
  * back while it ran, so nothing of the board was written at the end. Otherwise the kind of
  * `VisitEnd` the board's result was made from.
  */
-export type VisitOutcome = 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+export type VisitOutcome = 'error' | 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+
+/** A report before anything is done. #383: the caller may pass its own, to log what a run that throws wrote. */
+export const newVisitReport = (): VisitReport => ({
+  outcome: 'dropped',
+  requests: 0,
+  written: 0,
+  added: 0,
+  unclassified: 0,
+  closed: 0,
+  held: 0,
+});
 
 export interface VisitReport {
   outcome: VisitOutcome;
@@ -150,6 +162,10 @@ export interface VisitReport {
   requests: number;
   /** Jobs written: new, changed, reopened, relinked. */
   written: number;
+  /** #383: of `written`, the jobs seen for the first time (or again after their expiry). */
+  added: number;
+  /** #383: of `added`, the jobs the classifier left `unclassified` (the dashboard's share). */
+  unclassified: number;
   closed: number;
   /** Jobs the mass-close guard holds back. */
   held: number;
@@ -210,14 +226,20 @@ export async function runVisit(
     group,
     lastTry = false,
     release,
+    report: given,
   }: {
     group?: string | undefined;
     lastTry?: boolean;
     /** Ends the visit as skipped for this reason, without a request: the board's next wave makes it. */
     release?: string;
+    /**
+     * #383: filled in as the run goes, so a caller whose run threw can still log what it wrote
+     * (a message delivered again finds those jobs stored, and would not count them as new).
+     */
+    report?: VisitReport;
   } = {},
 ): Promise<VisitReport> {
-  const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
+  const report = given ?? newVisitReport();
   const message = parseVisitMessage(body);
   // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
   if (!message || !isVisitId(message.visitId) || !isBoardKey(message.boardKey)) {
@@ -271,7 +293,12 @@ export async function runVisit(
   };
   const openJobs = (jobs: Map<string, CatalogJob>) =>
     [...jobs.values()].filter((job) => job.closedAt === undefined);
-  const save = async (jobs: readonly CatalogJob[], count: 'written' | 'closed') => {
+  /** `added`: the IDs among `jobs` that are new to the board (#383 counts them). */
+  const save = async (
+    jobs: readonly CatalogJob[],
+    count: 'written' | 'closed',
+    added: ReadonlySet<string> = new Set(),
+  ) => {
     const all = await load();
     for (let i = 0; i < jobs.length; i += WRITES_AT_ONCE) {
       await Promise.all(
@@ -283,6 +310,10 @@ export async function runVisit(
           all.set(job.jobId, job);
           changed = true;
           report[count] += 1;
+          if (added.has(job.jobId)) {
+            report.added += 1;
+            if (job.field === 'unclassified') report.unclassified += 1;
+          }
         }),
       );
     }
@@ -646,6 +677,9 @@ export async function runVisit(
       await save(
         diff.writes.map((write) => write.job),
         'written',
+        new Set(
+          diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
+        ),
       );
       for (const id of diff.seen) seen.add(id);
       if (page.complete) {

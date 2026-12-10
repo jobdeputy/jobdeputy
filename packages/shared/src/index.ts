@@ -6,6 +6,7 @@ export * from './applications.js';
 export * from './auth.js';
 export * from './auto-apply.js';
 export * from './catalog-job.js';
+export * from './catalog-monitoring.js';
 export * from './catalog-switches.js';
 export * from './company-rank.js';
 export * from './cover-letter.js';

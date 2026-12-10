@@ -1,6 +1,6 @@
 # Runbook: the shared job catalog
 
-How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), the planner (twice an hour) with the visit queue (#371), the visit worker that reads the queue (#372), and the board import with its checking tool (#387). What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
+How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), the planner (twice an hour) with the visit queue (#371), the visit worker that reads the queue (#372), the board import with its checking tool (#387), and the dashboard and daily report (#383). What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
 
 ## The switches
 
@@ -66,7 +66,7 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 
 ## The visit worker
 
-`<stack>-CatalogVisitsWorker…` reads `<stack>-catalog-visits.fifo`, one message per invocation and at most five lanes at once (the rules: [flows/catalog.md](../flows/catalog.md#visits), "What a visit does"). Each message logs one line, `Catalog visit`, with the board, the visit's ID and `seq`, the `outcome`, and how many requests it sent and jobs it wrote, closed and held back:
+`<stack>-CatalogVisitsWorker…` reads `<stack>-catalog-visits.fifo`, one message per invocation and at most five lanes at once (the rules: [flows/catalog.md](../flows/catalog.md#visits), "What a visit does"). Each delivery of a message logs one line, `Catalog visit`, with the board, the visit's ID and `seq`, the `outcome`, and how many requests it sent and jobs it wrote (of them `added`, new to the board, and of those `unclassified`, #383), closed and held back:
 
 | `outcome` | What happened |
 |---|---|
@@ -79,10 +79,28 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 | `ended` | A `details` or `reclassify` visit, which does nothing until #381 and #380 |
 | `dropped` | The message took nothing: a copy, or out of date |
 | `lost` | The planner took the visit back while it ran |
+| `error` | #383: the run threw and the message comes back (the error is on the next line, `A catalog visit failed …`); the counts are what it wrote before, which the next delivery does not count again |
 
 A run that throws (DynamoDB or S3 not answering, a setting in SSM that could not be read, a fault in the code) logs `A catalog visit failed and will be delivered again` (the third time, `A catalog visit failed on its last delivery`) and is delivered again twice, a minute later and then five minutes later (so a fault of a few minutes is outlasted; after the third failure it goes to the dead-letter queue at once; a run whose message could not be hidden again makes no visit, and on the third delivery, which no other follows, it gives the visit back without a request to the site: the warning `Could not hold a visit message on its last delivery; its visit moves on`, a `Catalog visit` line with `skipped` / `not_held`, and the board is visited at its next wave): it finds its own visit `running` and goes on. Its lane waits with it. A run that Lambda stops at its 10 minutes comes back after the queue's 15. A message that arrives in a lane other than its board's (`arrived in the lane …`) is refused the same way: the Pipe's message group no longer follows the board's `lane`, which is a fault to fix before any visit is made. After the retries the message is in `<stack>-catalog-visits-dlq.fifo`, the queue health check emails ([alarms.md](alarms.md#dead-letter-queue-not-empty)), and the board stays `running` until the planner takes its visit back 48 hours after it was taken. Read the worker's error first; the board needs nothing done to it. One case leaves no `running` board: after the warning `Could not hold a visit message on its last delivery`, the visit was given back (`skipped` / `not_held`), the board is `idle`, and the run then failed with SQS's own error, so the message is in the dead-letter queue. Find why SQS refused or did not answer (a permission taken from the worker's role, throttling) or why the run started so late (Lambda throttled).
 
 **A visit has waited a day** (`…CatalogVisitsOldestVisitAlarm…`): visits are not being made. Either the worker fails or is throttled (its errors, and the dead-letter queue), or one lane holds more than a day of visits (the `Catalog visit` lines of one host, one after another, with no errors). For a lane that is too long, lengthen nothing: lower how many of its boards are due at once (their tiers), or raise the lane's share only after reading the source's terms again.
+
+## The dashboard and the daily report
+
+On the shared stacks (#383): the CloudWatch dashboard `<stack>-catalog` (for example `jobdeputy-dev-iad-catalog`), and a daily email at 07:15 UTC from `<stack>-CatalogMonitoringReport…`. Both read the visit worker's `Catalog visit` lines with Logs Insights, so they show nothing while the catalog is off, and the report then sends nothing. What each line of the email means and what to do: [alarms.md](alarms.md#the-catalog-daily-report).
+
+| Watched (flows/catalog.md) | Where |
+|---|---|
+| Boards visited, failed and blocked per adapter | One count per delivery: a run that threw counts as `error`, and its next delivery once more. Dashboard: "Visits per adapter and outcome" (over the time range chosen) and "Visits per day"; the report's visit lines. The adapter is the board key's prefix |
+| Jobs new, changed and closed per day | Dashboard: "Jobs new, changed, closed …"; the report. `changed` is every write that is not a new job: a change, a reopening, a repost linked |
+| The age of the oldest waiting visit | Dashboard: "Oldest waiting visit", with its alarm at a day |
+| The share of `unclassified` | Of the jobs new that day: dashboard and report (all of them until #380) |
+| Mass-close guard hits | Dashboard: "Mass-close guard"; the report. A hold counts once, on the visit that makes it |
+| Catalog cost per day | The report's estimate (Lambda GB-seconds and runs of the worker and planner, and one write unit per job written or closed and per visit); the dashboard shows the GB-seconds. The bill is the truth |
+| Adapters switched off, dead letters | Their own alarm and the queue health check; also charted, and the report lists a switched-off adapter every day until it is cleared |
+| Snapshot age, rebuild differences, the snapshot targets | Not yet: they come with the publisher ([#382](https://github.com/jobdeputy/jobdeputy/issues/382)) |
+
+Logs Insights bills each query by the data it scans (half a cent per gigabyte; a day of the worker's logs is far less); the logs are kept 14 days, so the dashboard's widest useful range is two weeks. To run the report now, invoke the function with an empty event (`{}`): it emails only if there was a visit in the last 24 hours or an adapter is switched off.
 
 ## An adapter that switched itself off
 
