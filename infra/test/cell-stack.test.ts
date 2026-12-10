@@ -19,6 +19,7 @@ import { CfnFunction } from 'aws-cdk-lib/aws-lambda';
 import { LogGroup } from 'aws-cdk-lib/aws-logs';
 import { describe, expect, it } from 'vitest';
 import { MAX_RECEIVES as WORKER_MAX_RECEIVES } from '../../apps/worker/src/ping-worker.js';
+import { STAGES } from '../config/stages.js';
 import {
   buildApp,
   parseAlertEmails,
@@ -1162,6 +1163,17 @@ describe('HTTP API (T04)', () => {
       );
     expect(names(prod).filter((n) => /ping-jobs|idempotency/.test(n))).toEqual([]);
     expect(JSON.stringify(prod.toJSON())).not.toMatch(/ping-jobs|ping-worker|PingPipeline/);
+    // #375: the catalog probe calls real boards by hand; never in any prod cell, nor on a PR stack.
+    const prodApp = buildApp({ stage: 'prod', env: {} });
+    for (const cell of STAGES.prod.cells) {
+      const stack = prodApp.node.findChild(`jobdeputy-prod-${cell}`) as never;
+      expect(JSON.stringify(Template.fromStack(stack).toJSON())).not.toMatch(/CatalogProbe/);
+    }
+    const prStack = buildApp({ stage: 'dev', env: {}, owner: 'pr123' }).node.findChild(
+      'jobdeputy-dev-pr123-iad',
+    ) as never;
+    expect(JSON.stringify(Template.fromStack(prStack).toJSON())).not.toMatch(/CatalogProbe/);
+    expect(JSON.stringify(t.toJSON())).toMatch(/CatalogProbe/);
     expect(
       names(t)
         .filter((n) => /ping-jobs|idempotency/.test(n))
