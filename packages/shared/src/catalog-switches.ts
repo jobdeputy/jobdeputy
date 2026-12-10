@@ -82,3 +82,22 @@ export const CATALOG_BOARD_STATUSES = [
  * queues only these: a board the Pipe would drop is reported, never left waiting.
  */
 export const CATALOG_PIPED_DISCOVERED_BY = ['seed', 'list', 'user'] as const;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * #387: a healthy board's tier from when it last changed: within 7 days `hot`, within 30
+ * `daily`, older (or not known) `quiet`. One rule for the visit rules (`boardTier`) and for the
+ * write that adds a board with the change date its check saw.
+ */
+export function tierByChange(
+  lastChangeAt: string | undefined,
+  now: Date,
+): 'hot' | 'daily' | 'quiet' {
+  const changed = lastChangeAt === undefined ? Number.NaN : Date.parse(lastChangeAt);
+  if (Number.isNaN(changed)) return 'quiet';
+  const age = now.getTime() - changed;
+  if (age < 7 * DAY_MS) return 'hot';
+  if (age < 30 * DAY_MS) return 'daily';
+  return 'quiet';
+}

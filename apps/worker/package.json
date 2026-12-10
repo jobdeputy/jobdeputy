@@ -6,7 +6,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "test:live": "vitest run --config vitest.live.config.ts",
-    "seed:catalog": "tsx scripts/catalog-seed.ts"
+    "seed:catalog": "tsx scripts/catalog-seed.ts",
+    "catalog-import": "tsx src/catalog-import-run.ts"
   },
   "dependencies": {
     "@aws-lambda-powertools/batch": "2.35.0",
