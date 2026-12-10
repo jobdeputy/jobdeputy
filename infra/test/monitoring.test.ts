@@ -1,3 +1,4 @@
+import { CATALOG_ADAPTER_TRIPPED } from '@jobdeputy/shared';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
 import { buildApp } from '../lib/build-app.js';
@@ -46,6 +47,9 @@ describe('monitoring (T13)', () => {
     // so new queues add no alarm. The two LLM alarms (T08b3) are back within the free 10.
     expect(names).toEqual([
       'ApiServerErrorAlarm',
+      // #372: an adapter switched itself off; a visit has waited a day in its queue.
+      'CatalogVisitsAdapterTrippedAlarm',
+      'CatalogVisitsOldestVisitAlarm',
       // #371: the catalog planner (twice an hour) failed.
       'CatalogVisitsPlannerErrorAlarm',
       'LlmMonitoringRejectedOutputsAlarm',
@@ -239,8 +243,9 @@ describe('the catalog visit queue (#371 review)', () => {
     });
   });
 
-  it('has no alarm on waiting messages until a worker reads it (#372)', () => {
-    // With no reader, the first queued visit would hold such an alarm on and block releases.
+  it('alarms when a visit has waited a day, and on nothing else of the queue (#372)', () => {
+    // The worker reads the queue now. A message expires at 47 hours without reaching a
+    // dead-letter queue, so its age is the only sign that visits are not being made.
     for (const [stage, name] of [
       ['dev', 'jobdeputy-dev-iad'],
       ['prod', 'jobdeputy-prod-iad'],
@@ -248,7 +253,47 @@ describe('the catalog visit queue (#371 review)', () => {
       const sqsAlarms = Object.values(
         stack(stage, name).findResources('AWS::CloudWatch::Alarm'),
       ).filter((a) => a.Properties.Namespace === 'AWS/SQS');
-      expect(sqsAlarms, stage).toEqual([]);
+      expect(sqsAlarms, stage).toHaveLength(1);
+      expect(sqsAlarms[0]?.Properties, stage).toMatchObject({
+        MetricName: 'ApproximateAgeOfOldestMessage',
+        Statistic: 'Maximum',
+        Threshold: 24 * 60 * 60,
+        ComparisonOperator: 'GreaterThanOrEqualToThreshold',
+        TreatMissingData: 'notBreaching',
+      });
+      expect(JSON.stringify(sqsAlarms[0]?.Properties.Dimensions), stage).toContain(
+        'CatalogVisitsQueue',
+      );
     }
+  });
+
+  it('alarms when an adapter switches itself off, on the line the worker logs (#372)', () => {
+    const t = stack('dev', 'jobdeputy-dev-iad');
+    const filters = Object.values(t.findResources('AWS::Logs::MetricFilter')).filter(
+      (f) => f.Properties.MetricTransformations[0].MetricName === 'AdapterTripped',
+    );
+    expect(filters).toHaveLength(1);
+    expect(filters[0]?.Properties).toMatchObject({
+      FilterPattern: `{ $.message = "${CATALOG_ADAPTER_TRIPPED}" }`,
+      MetricTransformations: [{ MetricNamespace: 'JobDeputy/Catalog', MetricValue: '1' }],
+    });
+    expect(JSON.stringify(filters[0]?.Properties.LogGroupName)).toContain('CatalogVisitsWorker');
+    const alarms = Object.entries(t.findResources('AWS::CloudWatch::Alarm')).filter(([id]) =>
+      id.startsWith('CatalogVisitsAdapterTrippedAlarm'),
+    );
+    expect(alarms[0]?.[1].Properties).toMatchObject({
+      MetricName: 'AdapterTripped',
+      Namespace: 'JobDeputy/Catalog',
+      Threshold: 1,
+      EvaluationPeriods: 1,
+      TreatMissingData: 'notBreaching',
+    });
+    // Personal and PR stacks have no subscribers, so no filter and no alarm.
+    const pr = stack('dev', 'jobdeputy-dev-pr42-iad', 'pr42');
+    expect(
+      Object.values(pr.findResources('AWS::Logs::MetricFilter')).filter(
+        (f) => f.Properties.MetricTransformations[0].MetricName === 'AdapterTripped',
+      ),
+    ).toEqual([]);
   });
 });
