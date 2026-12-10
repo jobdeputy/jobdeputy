@@ -44,6 +44,7 @@ describe('the catalog probe (#375)', () => {
       status: 403,
       atRobots: false,
       challenge: true,
+      retryAfter: null,
     });
     expect(probeFailure(new FetchError('blocked_by_robots', false))).toMatchObject({
       outcome: 'refused',
@@ -139,6 +140,16 @@ describe('the catalog probe (#375)', () => {
     expect(report.greenhouse.withDescriptions.reads).toEqual([
       { bytes: 17, hash: expect.any(String) },
     ]);
+  });
+
+  it('names a change outside the postings', () => {
+    const a = JSON.stringify({ jobs: [{ id: 1 }], meta: { total: 1 } });
+    const b = JSON.stringify({ jobs: [{ id: 1 }], meta: { total: 2 } });
+    expect(compareLists(a, b)).toEqual({
+      changedJobs: 0,
+      onlyInOne: 0,
+      changedFields: ['list.meta'],
+    });
   });
 
   it('compares postings without an ID by their place', () => {

@@ -1,5 +1,11 @@
 import { createHash } from 'node:crypto';
-import { type AdapterFetch, adapterById, isNeverRead, type ListResult } from '@jobdeputy/catalog';
+import {
+  type AdapterFetch,
+  adapterById,
+  isNeverRead,
+  type ListResult,
+  NeverReadError,
+} from '@jobdeputy/catalog';
 import { createLogger } from '@jobdeputy/shared';
 import type { Context } from 'aws-lambda';
 import {
@@ -57,6 +63,8 @@ export interface ProbeFailure {
   /** robots.txt answered it, so the list itself was never asked for. */
   atRobots: boolean;
   retryAfterSeconds?: number;
+  /** The list's own `Retry-After`, as sent (null: none). */
+  retryAfter?: string | null;
   challenge?: boolean;
 }
 
@@ -77,8 +85,14 @@ export function markAtRobots(error: unknown): void {
  * "not now"; a 403, a challenge, robots.txt's no, or a host we never read is refused.
  */
 export function probeFailure(error: unknown): ProbeFailure {
-  if (error instanceof RefusedHostError) {
-    return { outcome: 'refused', code: 'never_read', message: error.message, atRobots: false };
+  // The fetcher's refusal (any hop, robots.txt's too), or the adapter's before any request.
+  if (error instanceof RefusedHostError || error instanceof NeverReadError) {
+    return {
+      outcome: 'refused',
+      code: 'never_read',
+      message: error.message,
+      atRobots: failedAtRobots.has(error),
+    };
   }
   if (!(error instanceof FetchError)) {
     return {
@@ -106,7 +120,8 @@ export function probeFailure(error: unknown): ProbeFailure {
     ...(error.retryAfterSeconds !== undefined
       ? { retryAfterSeconds: error.retryAfterSeconds }
       : {}),
-    ...(error.http ? { challenge: error.http.challenge } : {}),
+    // A list's 429 or 503 keeps its `Retry-After` only as sent.
+    ...(error.http ? { challenge: error.http.challenge, retryAfter: error.http.retryAfter } : {}),
   };
 }
 
@@ -215,6 +230,12 @@ export function compareLists(a: string, b: string) {
     if (changed) changedJobs += 1;
   }
   for (const id of right.keys()) if (!left.has(id)) onlyInOne += 1;
+  // Outside the postings (Greenhouse's `meta`, say), named as `list.<key>`.
+  const [top, otherTop] = [JSON.parse(a), JSON.parse(b)] as Array<Record<string, unknown>>;
+  for (const key of new Set([...Object.keys(top ?? {}), ...Object.keys(otherTop ?? {})])) {
+    if (key !== 'jobs' && JSON.stringify(top?.[key]) !== JSON.stringify(otherTop?.[key]))
+      fields.add(`list.${key}`);
+  }
   return { changedJobs, onlyInOne, changedFields: [...fields].sort() };
 }
 
