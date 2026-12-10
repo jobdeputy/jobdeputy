@@ -30,6 +30,9 @@ describe('the words of a title (#376)', () => {
   it('drops filler words, makes plurals singular and puts the role’s name last', () => {
     expect(titleWords('Director of Engineering')).toEqual(['engineer', 'director']);
     expect(titleWords('Head of People Operations')).toEqual(['people', 'operation', 'head']);
+    // Not every -ies is the plural of a -y.
+    expect(titleWords('Securities Analyst')).toEqual(['securities', 'analyst']);
+    expect(titleWords('Facilities Manager')).toEqual(['facility', 'manager']);
     expect(titleWords('Analysts and Testers for the Systems')).toEqual([
       'analyst',
       'tester',
