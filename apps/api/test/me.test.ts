@@ -1,3 +1,4 @@
+import { fixedTestAccount, INTEGRATION_SLOTS } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { type MeDeps, route } from '../src/me.js';
@@ -97,19 +98,20 @@ describe('DELETE /me', () => {
     expect(d.account.requestDeletion).not.toHaveBeenCalled();
   });
 
-  it.each(['fixed-main@example.com', 'Fixed-Premium@Example.com '])(
-    'refuses a shared test account (%s), changing nothing (#232)',
-    async (email) => {
-      const d = deps(email);
-      const res = await route(
-        event('DELETE /me', { ...claims(), 'cognito:groups': '[integration-tests]' }, confirm),
-        d,
-      );
-      expect(res.statusCode).toBe(403);
-      expect(JSON.parse(res.body).code).toBe('fixed-test-account');
-      expect(d.account.requestDeletion).not.toHaveBeenCalled();
-    },
-  );
+  it.each([
+    'fixed-main@example.com',
+    'Fixed-Premium@Example.com ',
+    fixedTestAccount('spare', INTEGRATION_SLOTS),
+  ])('refuses a shared test account (%s), changing nothing (#232)', async (email) => {
+    const d = deps(email);
+    const res = await route(
+      event('DELETE /me', { ...claims(), 'cognito:groups': '[integration-tests]' }, confirm),
+      d,
+    );
+    expect(res.statusCode).toBe(403);
+    expect(JSON.parse(res.body).code).toBe('fixed-test-account');
+    expect(d.account.requestDeletion).not.toHaveBeenCalled();
+  });
 
   it('deletes anyone outside the test group as before, without looking up their address', async () => {
     const d = deps('fixed-main@example.com');

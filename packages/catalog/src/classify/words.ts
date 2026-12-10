@@ -85,9 +85,12 @@ export type Joins = ReadonlyMap<string, string>;
 /** Who assists somebody: the role's name in "Assistant to the CEO". */
 export const AIDES: ReadonlySet<string> = new Set('assistant secretary aide pa ea'.split(' '));
 
+/** Words in -ies that are not the plural of the word in -y: "securities" is not "security". */
+const NOT_PLURAL: ReadonlySet<string> = new Set(['securities', 'series', 'species']);
+
 /** A plural as its singular, for the common English endings only. */
 function singular(word: string): string {
-  if (word.length < 5) return word;
+  if (word.length < 5 || NOT_PLURAL.has(word)) return word;
   if (word.endsWith('ies')) return `${word.slice(0, -3)}y`;
   if (/(ss|us|is|os|ics)$/.test(word)) return word;
   if (word.endsWith('s')) return word.slice(0, -1);
