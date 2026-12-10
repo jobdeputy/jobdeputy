@@ -453,6 +453,15 @@ export async function runVisit(
       own,
       textsEnd(more && queuable(board.status)),
     );
+    // A list-carried `details` visit that continued and then stopped leaves no place behind.
+    if (board.visit.cursor !== undefined) {
+      await deps.files.deletePlace(boardKey, own.visitId).catch((error: unknown) => {
+        deps.log('warn', 'Could not remove a catalog visit’s file', {
+          boardKey,
+          error: error as Error,
+        });
+      });
+    }
     return {
       ...report,
       outcome: ended === 'lost' ? ('lost' as const) : outcome,
@@ -745,11 +754,21 @@ export async function runVisit(
     const ctx = { fetch: fetchPage, now: at };
     let fetched = 0;
     let reads = 0;
+    /** Postings in a row the host could not serve (a 5xx, unreachable): two stop the step. */
+    let hostFaults = 0;
     /** Jobs this run stored or settled: without one, a request left over waits for the planner. */
     let progressed = 0;
     const done = async (more: boolean) => {
-      // A posting's first text may make it a repost of a closed job (#372's rule).
-      if (fetched > 0) await save(linkReposts([...all.values()], at), 'written');
+      // A posting's first text may make it a repost of a closed job (#372's rule). Linked
+      // after the list's result, it keeps when each job last changed: a run delivered again
+      // must not take it for a change of the list.
+      if (fetched > 0) {
+        const linked = linkReposts([...all.values()], at).map((job) => ({
+          ...job,
+          changedAt: all.get(job.jobId)?.changedAt ?? job.changedAt,
+        }));
+        await save(linked, 'written');
+      }
       return { more };
     };
     for (const job of textsToFetch(all.values(), requested)) {
@@ -793,13 +812,18 @@ export async function runVisit(
         }
         if (stopped.kind !== 'failed') return done(false);
         report.texts.failed += 1;
+        // The host itself failing, not this posting: a struggling host is not asked 50 times.
+        const hostFault = error instanceof FetchError && error.code !== 'not_found';
+        hostFaults = hostFault ? hostFaults + 1 : 0;
         deps.log('warn', 'A catalog job’s description could not be read', {
           boardKey,
           jobId: job.jobId,
           code: stopped.code,
         });
+        if (hostFaults >= 2) return done(false);
         continue;
       }
+      hostFaults = 0;
       // A posting the adapter cannot name, or one without a text: none to wait for.
       if (read?.description === undefined) {
         await save([noText(job)], 'written');

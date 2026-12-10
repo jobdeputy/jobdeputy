@@ -426,7 +426,8 @@ describe('comparing the list with the stored jobs (#372)', () => {
     const same = diffListed([listed('1', { revisedAt: ago(5 * DAY) })], byId(fetched), SOURCE, NOW);
     expect(same.writes).toEqual([]);
     // Edited (its description alone, as far as the list shows): its text is wanted again, and
-    // the old text's hash and facts go with it.
+    // the old text's hash goes with it (no repost is matched by it); its facts stay until the
+    // text read again replaces them.
     const edited = diffListed(
       [listed('1', { revisedAt: ago(DAY) })],
       byId(fetched),
@@ -442,7 +443,7 @@ describe('comparing the list with the stored jobs (#372)', () => {
       changedAt: fetched.changedAt,
     });
     expect(edited.writes[0]?.job).not.toHaveProperty('descriptionHash');
-    expect(edited.writes[0]?.job).not.toHaveProperty('facets');
+    expect(edited.writes[0]?.job?.facets).toEqual({ skills: ['Python'] });
     // A job stored before revisions were read is not rewritten for that alone, and records its
     // revision at its next write, without fetching its text again.
     const { revisedAt: _, ...older } = fetched;

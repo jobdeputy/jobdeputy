@@ -20,8 +20,9 @@
 const EMAIL =
   /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,7}\.\p{L}{2,63}(?![\p{L}\p{N}-])/gu;
 /** `jane [at] example [dot] com`, `jane(at)example.com`: the brackets make it an address. */
+// Spaced out, the dots must be spelled too ("experience (at) Amazon.com" is a sentence).
 const SPELLED_EMAIL =
-  /[\p{L}\p{N}._%+-]{1,64} ?[[(] ?at ?[\])] ?[\p{L}\p{N}-]{1,63}(?:(?: ?[[(] ?dot ?[\])] ?|\.)[\p{L}\p{N}-]{1,63}){1,8}/giu;
+  /[\p{L}\p{N}._%+-]{1,64}(?: ?[[(] ?at ?[\])] ?[\p{L}\p{N}-]{1,63}(?: ?[[(] ?dot ?[\])] ?[\p{L}\p{N}-]{1,63}){1,8}|[[(]at[\])][\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8})/giu;
 const PROFILE = /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s)\]]{1,200}/giu;
 const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
 /**
@@ -160,6 +161,8 @@ function isPhone(match: string, before: string, after: string): boolean {
   // Joined to a word, a code or a link's path: part of something else.
   if (/[\p{L}\p{N}_/=&?]$/u.test(before) || /^[\p{L}\p{N}_/]/u.test(after)) return false;
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
+  // An address (192.168.100.200) or a dotted date range (1.1.2026 - 31.12.2026).
+  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(match) || /\d\.\d{1,2}\.\d{4}/.test(match)) return false;
   return PHONE_LABEL_BEFORE.test(before) || !NOT_A_PHONE_BEFORE.test(before);
 }
 

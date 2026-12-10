@@ -536,7 +536,8 @@ export function diffListed(
           ? { descriptionHash: old.descriptionHash }
           : {}),
         // What the description step read from the text stays while the text does.
-        ...(next.facets === undefined && old.facets !== undefined && !newText
+        // So do they through a revision alone, until the text read again replaces them.
+        ...(next.facets === undefined && old.facets !== undefined && (!newText || revisedOnly)
           ? { facets: old.facets }
           : {}),
         ...(next.remoteCountries === undefined && old.remoteCountries !== undefined && !newText
