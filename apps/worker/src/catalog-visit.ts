@@ -652,8 +652,9 @@ export async function runVisit(
    * stays wanted for a later visit).
    */
   const storeText = async (job: CatalogJob, description: string, rev?: number) => {
+    const text = storedText(description);
     try {
-      await deps.descriptions.save(boardKey, job.jobId, storedText(description));
+      await deps.descriptions.save(boardKey, job.jobId, text);
     } catch (error) {
       report.texts.failed += 1;
       deps.log('warn', 'A catalog job’s description could not be stored', {
@@ -664,7 +665,7 @@ export async function runVisit(
       return undefined;
     }
     report.texts.stored += 1;
-    return describedJob(job, description, at, rev);
+    return describedJob(job, description, text, rev);
   };
   /**
    * A wanted job its source gives no text for (a posting that answered 404 or 410, a listing or
@@ -968,7 +969,7 @@ export async function runVisit(
       isLaunched(switches, field, countries);
     // Not a change of the board's jobs that a reader sees: the list's result does not say so.
     const listChanged = changed;
-    await save(launchedTexts(all.values(), launched, at), 'written');
+    await save(launchedTexts(all.values(), launched), 'written');
     changed = listChanged;
     // On a board whose list carries no descriptions it reads no list: step 6 alone. (Where the
     // list carries them, it is read in full below: that is how they are given.)

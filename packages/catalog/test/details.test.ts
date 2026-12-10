@@ -90,13 +90,15 @@ describe('a job once its description is stored (#381)', () => {
   const TEXT = 'We use Python and AWS.\nContact Jane Doe for details.';
 
   it('hashes the text as the site gave it, and reads the facts from the scrubbed text', () => {
-    const described = describedJob(job('a', { facets: { skills: ['Old'] } }), TEXT, NOW);
-    expect(storedText(TEXT)).toBe('We use Python and AWS.');
+    const stored = storedText(TEXT);
+    const described = describedJob(job('a', { facets: { skills: ['Old'] } }), TEXT, stored);
+    expect(stored).toBe('We use Python and AWS.');
     expect(described).toMatchObject({
       descriptionHash: descriptionHash(TEXT),
       facets: { skills: ['Python', 'AWS'] },
       detail: { state: 'fetched' },
-      changedAt: NOW.toISOString(),
+      // A text is no change of the listing.
+      changedAt: ago(5),
       rev: 4,
     });
   });
@@ -105,7 +107,7 @@ describe('a job once its description is stored (#381)', () => {
     const described = describedJob(
       job('a', { field: 'unclassified', facets: { skills: ['Old'] } }),
       TEXT,
-      NOW,
+      storedText(TEXT),
       3,
     );
     expect(described.rev).toBe(3);
@@ -121,7 +123,7 @@ describe('a job once its description is stored (#381)', () => {
     expect(goneTextJob(job('a'), NOW)).toMatchObject({
       detail: { state: 'not_needed', goneAt: NOW.toISOString() },
       rev: 4,
-      changedAt: NOW.toISOString(),
+      changedAt: ago(5),
     });
   });
 
@@ -147,7 +149,6 @@ describe('a job once its description is stored (#381)', () => {
         job('has-text', { detail: { state: 'fetched' }, countries: ['US'] }),
       ],
       launched,
-      NOW,
     );
     expect(marked.map((j) => [j.jobId, j.detail, j.rev])).toEqual([
       ['yes', { state: 'wanted' }, 4],

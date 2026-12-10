@@ -50,6 +50,8 @@ describe('scrubPersonalData (#381)', () => {
       'Serve as Point of Contact Between teams',
       'Recruiter Responsibilities',
       'Contact Centre Operations',
+      '- Experience with CRM Contact Management, Lead Scoring',
+      'Hiring Manager: VP Engineering',
       'Experience with react@18.2 and node@20.11',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);

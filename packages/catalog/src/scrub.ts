@@ -121,6 +121,28 @@ const NOT_NAMES = new Set([
   'lenses',
   'form',
   'details',
+  // A team or a role named after a colon ("Hiring Manager: VP Engineering").
+  'vp',
+  'head',
+  'engineering',
+  'management',
+  'sales',
+  'marketing',
+  'product',
+  'design',
+  'finance',
+  'legal',
+  'security',
+  'success',
+  'customer',
+  'customers',
+  'lead',
+  'leads',
+  'senior',
+  'chief',
+  'officer',
+  'of',
+  'tbd',
 ]);
 /** A contact line longer than this is a paragraph, not a line about one person. */
 const CONTACT_LINE_CHARS = 300;
@@ -170,7 +192,12 @@ function namesContact(line: string): boolean {
     // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
     // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of
     // Contact Between teams" and the heading "Recruiter Responsibilities" name nobody.
-    if (found?.[1] !== undefined || ASKS.test(keyword[0])) return true;
+    if (found?.[1] !== undefined) return true;
+    // With no colon, one capitalised word is a name only after "… to" ("reach out to Alex") or
+    // at a sentence's end ("contact Priya."): "Contact Management, Lead Scoring" names nobody.
+    if (!ASKS.test(keyword[0])) continue;
+    const rest = after.slice(found?.[0].length ?? 0);
+    if (words.length > 1 || /to$/i.test(keyword[0]) || /^\s*(?:[.!?]|$)/.test(rest)) return true;
   }
   return false;
 }

@@ -65,23 +65,27 @@ export function storedText(description: string): string {
 
 /**
  * The job once its description is stored. `description` is the text as the adapter read it
- * (plain, already cut to 32,000 characters). `rev`: the job's next one; a job this same visit
- * is already writing keeps the rev it was given (pass `job.rev`).
+ * (plain, already cut to 32,000 characters); `stored`, that text as stored (`storedText`), which
+ * the facts are read from. `rev`: the job's next one; a job this same visit is already writing
+ * keeps the rev it was given (pass `job.rev`).
+ *
+ * A text is no change of the listing: `changedAt` stays (a visit reads a job carrying its own
+ * time as a change of the board it made before, on a message delivered again). So for the
+ * job's other text-only writes, below.
  */
 export function describedJob(
   job: CatalogJob,
   description: string,
-  now: Date,
+  stored: string,
   rev = job.rev + 1,
 ): CatalogJob {
   const { facets: _, ...rest } = job;
-  const facets = readFacets(job.field, storedText(description));
+  const facets = readFacets(job.field, stored);
   return {
     ...rest,
     descriptionHash: descriptionHash(description),
     ...(facets !== undefined ? { facets } : {}),
     detail: { state: 'fetched' },
-    changedAt: now.toISOString(),
     rev,
   };
 }
@@ -96,7 +100,6 @@ export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
   return {
     ...job,
     detail: { state: 'not_needed', goneAt: now.toISOString() },
-    changedAt: now.toISOString(),
     rev: job.rev + 1,
   };
 }
@@ -109,7 +112,6 @@ export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
 export function launchedTexts(
   jobs: Iterable<CatalogJob>,
   launched: (field: string, countries: readonly string[]) => boolean,
-  now: Date,
 ): CatalogJob[] {
   const marked: CatalogJob[] = [];
   for (const job of jobs) {
@@ -118,7 +120,6 @@ export function launchedTexts(
     marked.push({
       ...job,
       detail: { state: 'wanted' },
-      changedAt: now.toISOString(),
       rev: job.rev + 1,
     });
   }
