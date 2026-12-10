@@ -537,9 +537,14 @@ export async function runVisit(
     }
     // And one whose board is another's of the same platform: its jobs would be stored under
     // this row's key, and this board's own jobs closed as no longer listed.
-    const names = adapter.boardKey(board.ref as unknown as BoardRef);
+    let names: string | undefined;
+    try {
+      names = adapter.boardKey(board.ref as unknown as BoardRef);
+    } catch {
+      // Not a board this adapter can name: below.
+    }
     if (names !== boardKey) {
-      throw new BadRowError(`The row ${boardKey} holds the board ${names}`);
+      throw new BadRowError(`The row ${boardKey} holds the board ${String(names)}`);
     }
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {

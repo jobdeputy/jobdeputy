@@ -5,6 +5,7 @@ import {
   keptFor,
   RETRY_AFTER_SECONDS,
   retryAfterSeconds,
+  stillInFlight,
   switchesOrThrow,
   visitRecord,
 } from '../src/catalog-visit-worker.js';
@@ -33,10 +34,55 @@ describe('the visit worker’s handler (#372)', () => {
     expect(takeVisit).not.toHaveBeenCalled();
   });
 
-  it('makes the visit on the last delivery though the message cannot be held: no other follows', async () => {
+  it('knows a hold that failed with the message still in flight from one whose time ran out', () => {
+    const answer = (name: string, status: number, fault: 'client' | 'server') =>
+      Object.assign(new Error(name), {
+        name,
+        $fault: fault,
+        $metadata: { httpStatusCode: status },
+      });
+    expect(stillInFlight(answer('RequestThrottled', 403, 'client'))).toBe(true);
+    expect(stillInFlight(answer('ThrottlingException', 400, 'client'))).toBe(true);
+    expect(stillInFlight(answer('InternalError', 500, 'server'))).toBe(true);
+    expect(stillInFlight(answer('ServiceUnavailable', 503, 'server'))).toBe(true);
+    // No answer at all.
+    expect(
+      stillInFlight(Object.assign(new Error('socket hang up'), { name: 'TimeoutError' })),
+    ).toBe(true);
+    // The queue no longer holds it for us.
+    expect(stillInFlight(answer('MessageNotInflight', 400, 'client'))).toBe(false);
+    expect(stillInFlight(answer('ReceiptHandleIsInvalid', 404, 'client'))).toBe(false);
+    expect(stillInFlight(answer('InvalidParameterValue', 400, 'client'))).toBe(false);
+    expect(stillInFlight(answer('AccessDenied', 403, 'client'))).toBe(false);
+    expect(stillInFlight(undefined)).toBe(false);
+  });
+
+  it('makes no visit on the last delivery either for a message whose time ran out', async () => {
+    const retry = vi.fn(async () => {});
+    const expired = async () => {
+      throw Object.assign(new Error('The message is not in flight'), {
+        name: 'MessageNotInflight',
+        $fault: 'client',
+        $metadata: { httpStatusCode: 400 },
+      });
+    };
+    const last = {
+      ...record('not json'),
+      attributes: { MessageGroupId: 'boards.example.test', ApproximateReceiveCount: '3' } as never,
+    };
+    await expect(visitRecord(last, {} as VisitDeps, { hold: expired, retry })).rejects.toThrow(
+      'The message is not in flight',
+    );
+  });
+
+  it('makes the visit on the last delivery when SQS could not be asked to hold it: no other follows', async () => {
     const retry = vi.fn(async () => {});
     const gone = async () => {
-      throw new Error('Throttled');
+      throw Object.assign(new Error('Rate exceeded'), {
+        name: 'RequestThrottled',
+        $fault: 'client',
+        $metadata: { httpStatusCode: 403 },
+      });
     };
     const last = {
       ...record('not json'),
