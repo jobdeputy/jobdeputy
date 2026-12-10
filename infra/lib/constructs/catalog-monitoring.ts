@@ -141,7 +141,9 @@ export class CatalogMonitoring extends Construct {
     const failuresName = `${props.namePrefix}-catalog-report-failures`;
     this.reportFailures = new Queue(this, 'ReportFailures', {
       queueName: failuresName,
-      retentionPeriod: Duration.days(14),
+      // Gone before the next day's run, so the queue health check sees it empty in between and
+      // emails each day's failure (it emails only when a queue goes from empty to not).
+      retentionPeriod: Duration.hours(20),
       encryption: QueueEncryption.SQS_MANAGED,
       enforceSSL: true,
     });

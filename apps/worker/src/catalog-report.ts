@@ -105,7 +105,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     `The shared job catalog on ${input.stackName}, the 24 hours to ${input.end.toISOString()}.`,
     '',
     ...(attention.length > 0 ? ['Needs a look:', ...attention, ''] : []),
-    `Visits: ${total}, by adapter and outcome:`,
+    `Visit runs: ${total} (a long board's runs, and a failed delivery, count one each), by adapter and outcome:`,
     ...(adapterLines.length > 0 ? adapterLines : ['  none']),
     '',
     `Jobs: ${newJobs} new, ${changedJobs} changed, ${closedJobs} closed.`,
@@ -161,7 +161,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {
     sent: report !== undefined,
-    visits: visits.length,
+    rows: visits.length,
     tripped: tripped.length,
   });
   return { sent: report !== undefined };

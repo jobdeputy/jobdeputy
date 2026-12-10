@@ -628,8 +628,6 @@ export async function runVisit(
         // validator, so this is only a board whose pending close could not be read away).
         // The stored jobs are not read for this: one request and one write. (A message
         // delivered again has read them, and counts what its first delivery wrote.)
-        // #383: the jobs it still holds back count as the guard's hit for this visit too.
-        report.held = board.pendingClose?.count ?? 0;
         return {
           end: {
             kind: 'read',

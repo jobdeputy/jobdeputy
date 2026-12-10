@@ -50,7 +50,7 @@ describe('catalogReport (#383)', () => {
     );
     const text = report?.text ?? '';
     expect(text).toContain('the 24 hours to 2026-12-09T07:00:00.000Z');
-    expect(text).toContain('Visits: 144, by adapter and outcome:');
+    expect(text).toContain('Visit runs: 144 (');
     // Adapters and outcomes in a fixed order.
     expect(text).toContain('  greenhouse: 1 blocked, 3 failed, 100 read\n  workday: 40 read');
     expect(text).toContain('Jobs: 20 new, 5 changed, 4 closed.');
@@ -68,7 +68,7 @@ describe('catalogReport (#383)', () => {
       '[jobdeputy-dev-iad] Catalog daily report: 1 adapter(s) switched off',
     );
     expect(report?.text).toMatch(/^.*\n\nNeeds a look:\n- The workday adapter is switched off/);
-    expect(report?.text).toContain('Visits: 0, by adapter and outcome:\n  none');
+    expect(report?.text).toContain('by adapter and outcome:\n  none');
     expect(report?.text).toContain('Unclassified: 0 of 0 new jobs (none new).');
   });
 });

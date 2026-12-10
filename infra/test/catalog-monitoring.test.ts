@@ -84,6 +84,8 @@ describe('the catalog daily report (#383)', () => {
       t.hasResourceProperties('AWS::SQS::Queue', {
         QueueName: `${name}-catalog-report-failures`,
         SqsManagedSseEnabled: true,
+        // Gone before the next run: each day's failure is emailed again.
+        MessageRetentionPeriod: 20 * 60 * 60,
       });
       // The queue health check watches the failure queue.
       const checker = Object.values(t.findResources('AWS::Lambda::Function')).find(

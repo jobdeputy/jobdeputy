@@ -246,8 +246,9 @@ export async function visitRecord(
   } catch (error) {
     // #383: the visit's line all the same, with what this run wrote: the next delivery finds
     // those jobs stored and does not count them again, so the dashboard and the daily report
-    // would otherwise miss them. Not for a hold that failed after the visit was logged.
-    if (running) logger.info(CATALOG_VISIT_LOGGED, { ...partial, outcome: 'error' });
+    // would otherwise miss them. Not for a hold that failed after the visit was logged. A hold
+    // of the mass-close guard is left to the delivery that ends the visit, so it counts once.
+    if (running) logger.info(CATALOG_VISIT_LOGGED, { ...partial, held: 0, outcome: 'error' });
     // On its last delivery the queue moves the message to its dead-letter queue, and the
     // board stays as it is until the planner takes the visit back.
     logger.error(
