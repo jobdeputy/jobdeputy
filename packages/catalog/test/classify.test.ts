@@ -202,6 +202,13 @@ describe('classifying a job in code (#376)', () => {
     expect(
       real({ title: 'PA - Pharmacist', locations: [{ city: 'Pittsburgh', region: 'PA' }] }).occ,
     ).toMatchObject({ onet: '29-1051.00' });
+    // A team's name after a role of several words is not asked.
+    expect(
+      real({ title: 'CA - Detection Engineer, Security', locations: [{ region: 'CA' }] }).occ
+        .confidence,
+    ).toBeLessThan(0.8);
+    // A guard's posting with its job type is as sure as without.
+    expect(real({ title: 'Security - Part Time' }).occ.confidence).toBe(0.9);
     // A role beside the department, in either order, is as sure as alone.
     expect(real({ title: 'Recruiter - Engineering' }).occ.confidence).toBe(0.9);
     expect(real({ title: 'Engineering - Electrician' }).occ.confidence).toBe(0.9);

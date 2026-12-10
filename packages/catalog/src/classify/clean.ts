@@ -288,7 +288,8 @@ interface Found {
   levels: Set<JobLevel>;
   /** Levels from a part that was nothing else ("…, Principal"): none if it is the whole title. */
   aside: Set<JobLevel>;
-  leadsWithPlace?: boolean;
+  /** The first part's words, when they are a short code of the job's own place. */
+  leadsWithPlace?: string[];
   /** Parts of several words that end in a department's name ("Software Engineering"). */
   fields: Set<string[]>;
   /** Parts that are only a department's name ("Engineering"). */
@@ -434,7 +435,7 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
         // At the start of the title it may name the role ("PA - Urgent Care"): it stays,
         // and gives way to a later part that names one (`leadsWithPlace`).
         if (code && at === 0 && options.lead === true) {
-          found.leadsWithPlace = true;
+          found.leadsWithPlace = words;
           continue;
         }
         words.splice(at, place.length);
@@ -617,7 +618,7 @@ function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
 }
 
 /** What is read of a title: real ones are far shorter. */
-const MAX_TITLE = 300;
+export const MAX_TITLE = 300;
 const MAX_PLACES = 50;
 
 /** Splits a title where an employer separates the role from the rest. */
@@ -625,7 +626,7 @@ function split(title: string): { text: string; aside: boolean }[] {
   let text = title.replace(/[\u2010-\u2015\u2212]/g, '-');
   // No title is longer, and one space between words: the patterns below then have nothing
   // to try again and again on a long run of spaces.
-  text = text.slice(0, MAX_TITLE).split(/\s+/).join(' ');
+  text = text.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE);
   // Before the parts are cut: "(m/f/d)" and "R-12345" hold the signs the parts are cut at.
   for (const pattern of [...GENDERS, ...MONEY, ...IDS]) text = text.replace(pattern, ' ');
   text = text.split(/\s+/).join(' ').trim();
@@ -739,7 +740,11 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     ...(found.grade !== undefined ? { grade: found.grade } : {}),
     ...(found.employmentType !== undefined ? { employmentType: found.employmentType } : {}),
     ...(found.workplace !== undefined ? { workplace: found.workplace } : {}),
-    ...(found.leadsWithPlace === true && parts.length > 1 && parts[0]?.length === 1
+    // Only while the code is still the first part: "US - Recruiter" drops a region.
+    ...(found.leadsWithPlace !== undefined &&
+    raw[0] === found.leadsWithPlace &&
+    parts.length > 1 &&
+    parts[0]?.length === 1
       ? { leadsWithPlace: true as const }
       : {}),
     ...(team ? { team: true as const } : {}),

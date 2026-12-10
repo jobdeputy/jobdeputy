@@ -15,11 +15,13 @@
  * to a later part of several words that is a known title ("Security - Software Engineer"),
  * and a later part of one word is a team or a place more often than a role ("…, Security"),
  * so the tables are not asked about it alone, unless a department stands first and the
- * word is a role's bare name ("Security - Analyst").
+ * word is a role's bare name ("Engineering - Developer"), or the job's own state stands first
+ * ("PA - Pharmacist"). A department and any one word after it are asked as one title
+ * ("Security - Analyst").
  */
 import type { JobField, JobLevel } from '@jobdeputy/shared';
 import type { EmploymentType, Workplace } from '../job.js';
-import { BARE_ROLES, type CleanedTitle, cleanTitle, type TitlePlace } from './clean.js';
+import { BARE_ROLES, type CleanedTitle, cleanTitle, MAX_TITLE, type TitlePlace } from './clean.js';
 import { checkPack, type FieldPack, type PackField } from './pack.js';
 import type { TitleEntry, TitleTable } from './table.js';
 import { titleTable } from './titles.js';
@@ -386,9 +388,7 @@ export function createClassifier(
         asked?.pack === undefined &&
         DEPARTMENTS.has(first[0] as string) &&
         // "Engineer II" is a role as written; "Engineering" alone was a department (`team`).
-        (cleaned.team === true ||
-          (first[0] !== 'engineer' &&
-            (cleaned.level !== undefined || cleaned.employmentType !== undefined)));
+        (cleaned.team === true || (first[0] !== 'engineer' && cleaned.level === 'intern'));
       const role = alone && asked !== undefined ? unsure(asked) : asked;
       // "Security - Software Engineer": one word that is a department's name, or that nothing
       // knows, gives way to a later known title of several words. A known role does not
@@ -406,8 +406,8 @@ export function createClassifier(
         }
         // A department and a role's bare name are one title ("Security - Analyst"), or the
         // role stands alone ("Engineering - Developer"). What a pack knows of either comes
-        // first: the lists join some pairs oddly ("Engineer and architect"). Never a later
-        // word that is no role: "IT - Security" names two teams.
+        // first: the lists join some pairs oddly ("Engineer and architect"). A later
+        // word that is no role is never asked alone: "IT - Security" names two teams.
         if (DEPARTMENTS.has(first[0] as string)) {
           const roles = later.filter(
             (part) => part.length === 1 && BARE_ROLES.has(part[0] as string),
@@ -433,12 +433,17 @@ export function createClassifier(
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
         // Or close to any title, when the first word is the team or the job's own state and
         // not the role: "Security - Detection Engineer" is no security guard.
-        // After the job's own state a later word is the role: "PA - Pharmacist".
-        if (cleaned.leadsWithPlace === true) {
-          for (const part of later) {
-            const found = part.length === 1 ? known(part, LATER_PART, true) : undefined;
-            if (found) return found;
-          }
+        // After the job's own state the next word is the role ("PA - Pharmacist"): only the
+        // next, only when no later part has several words, and no team's name.
+        const next = later[0];
+        if (
+          cleaned.leadsWithPlace === true &&
+          next?.length === 1 &&
+          !DEPARTMENTS.has(next[0] as string) &&
+          later.every((part) => part.length === 1)
+        ) {
+          const found = known(next, LATER_PART, true);
+          if (found) return found;
         }
         const aside =
           cleaned.leadsWithPlace === true ||
@@ -534,7 +539,11 @@ export function createClassifier(
     // The sector's own level words, once the job's field is known.
     let { level, grade } = cleaned;
     if (pack && pack.levels.length > 0) {
-      const written = rawWords(job.title, spellings);
+      // As much of the title as cleaning read.
+      const written = rawWords(
+        job.title.split(/\s+/).join(' ').trim().slice(0, MAX_TITLE),
+        spellings,
+      );
       for (const own of pack.levels) {
         if (!has(written, own.phrase)) continue;
         if (own.grade) grade = own.text;

@@ -34,6 +34,11 @@ describe('cleaning a job title (#376, step 1)', () => {
     const pittsburgh = { locations: [{ city: 'Pittsburgh', region: 'PA' }] };
     expect(clean('PA - Urgent Care', pittsburgh).parts).toEqual([['pa'], ['urgent', 'care']]);
     expect(clean('PA - Urgent Care', pittsburgh).leadsWithPlace).toBe(true);
+    // Not when the code went as a region: the role is the first part again.
+    expect(clean('US - Recruiter - Product', { locations: [{ country: 'US' }] })).toEqual({
+      words: ['recruiter', 'product'],
+      parts: [['recruiter'], ['product']],
+    });
     expect(role('Software Engineer - PA', pittsburgh)).toBe('software engineer');
     // The role's own letters stay beside a place of several words.
     expect(
@@ -406,6 +411,8 @@ describe('cleaning a job title (#376, step 1)', () => {
     const many = performance.now();
     clean('PA - Nurse', { locations: [{ text: 'PA,'.repeat(20_000) }] });
     expect(performance.now() - many).toBeLessThan(500);
+    // Spaces do not count towards what is read of a title.
+    expect(role(`${' '.repeat(400)}Software Engineer`)).toBe('software engineer');
     // A long run of spaces or dots costs nothing.
     const started = performance.now();
     clean(`Engineer${' '.repeat(50_000)}req${'.'.repeat(50_000)}`);
