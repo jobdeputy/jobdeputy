@@ -13,6 +13,7 @@ import {
   isCatalogLane,
   TEST_BOARD_PREFIX,
   TEST_LANE_PREFIX,
+  tierByChange,
 } from '@jobdeputy/shared';
 import { cancelledAt, isConditionFailure } from './client.js';
 import { transactWrite } from './transact.js';
@@ -65,6 +66,11 @@ export interface CatalogBoard {
   lastVisitAt?: string;
   lastCompleteAt?: string;
   lastChangeAt?: string;
+  /**
+   * #387: a board added from a list, until its first complete read: the newest posting its
+   * check saw. Its first visits keep its tier to it; that read replaces it with `lastChangeAt`.
+   */
+  seededChangeAt?: string;
   failures: number;
   lastError?: string;
   /** #372: when it became `failing` or `blocked`, and its `failures` then. */
@@ -150,7 +156,27 @@ export interface VisitRequest {
 export type NewBoard = Pick<
   CatalogBoard,
   'boardKey' | 'adapter' | 'ref' | 'lane' | 'name' | 'homeCountry'
-> & { discoveredBy: Exclude<CatalogBoard['discoveredBy'], 'test'> };
+> & {
+  discoveredBy: Exclude<CatalogBoard['discoveredBy'], 'test'>;
+  /**
+   * #387: what the board import's check found: the newest posting it saw (`seededChangeAt`),
+   * which sets the first tier, so a board that has posted nothing for months is not visited at
+   * every wave for its first week. Without a date, `tier` (`daily` when not given).
+   */
+  tier?: Exclude<BoardTier, 'failing'>;
+  seededChangeAt?: string;
+};
+
+/** #387: a first tier: never `failing`, which only visits make. */
+const FIRST_TIERS: readonly string[] = ['hot', 'daily', 'quiet'];
+
+/** #387: `2026-12-09T07:10:00Z` (or with milliseconds), naming a time that exists. */
+export function isUtcTime(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(text)) return false;
+  const at = Date.parse(text);
+  // `Date` rolls 31 February over to 3 March: the round trip shows it.
+  return !Number.isNaN(at) && new Date(at).toISOString().slice(0, 19) === text.slice(0, 19);
+}
 
 /** #371: the dev test route's boards (`@jobdeputy/shared`), re-exported for its callers. */
 export { TEST_BOARD_PREFIX };
@@ -228,7 +254,17 @@ export class CatalogBoardRepository {
     }
     if (!Number.isInteger(maxBoards) || maxBoards < 0)
       throw new RangeError(`Bad cap: ${maxBoards}`);
+    if (input.tier !== undefined && !FIRST_TIERS.includes(input.tier)) {
+      throw new RangeError(`Not a first tier: ${String(input.tier)}`);
+    }
     const now = this.now().toISOString();
+    const seed = input.seededChangeAt;
+    // A UTC time that is a real one (no 31 February), not after now: the visit rules read it.
+    if (seed !== undefined && !(isUtcTime(seed) && Date.parse(seed) <= Date.parse(now))) {
+      throw new RangeError(`Not a past time: ${seed}`);
+    }
+    // The tier follows the date, as a visit's would; `tier` only for a board with no date.
+    const tier = seed !== undefined ? tierByChange(seed, this.now()) : (input.tier ?? 'daily');
     // Field by field, never a spread: nothing else a caller holds (a user ID) reaches this table.
     const board: CatalogBoard = {
       boardKey: input.boardKey,
@@ -239,7 +275,8 @@ export class CatalogBoardRepository {
       ...(input.name !== undefined ? { name: input.name } : {}),
       ...(input.homeCountry !== undefined ? { homeCountry: input.homeCountry } : {}),
       status: 'new',
-      tier: 'daily',
+      tier,
+      ...(seed !== undefined ? { seededChangeAt: seed } : {}),
       visit: { state: 'idle', seq: 0 },
       nextVisitAt: now,
       failures: 0,
@@ -459,8 +496,11 @@ export class CatalogBoardRepository {
   async putTestBoard(
     boardKey: string,
     over: Pick<CatalogBoard, 'status' | 'counts'>,
-    /** `piped`: one the visit Pipe passes (as a seeded board), to test the Pipe itself. */
-    options: { piped?: boolean } = {},
+    /**
+     * `piped`: one the visit Pipe passes (as a seeded board), to test the Pipe itself. `lane`
+     * (#373): the host its visits call, for a board the fixture adapter reads.
+     */
+    options: { piped?: boolean; lane?: string } = {},
   ): Promise<void> {
     if (!boardKey.startsWith(TEST_BOARD_PREFIX) || !isBoardKey(boardKey)) {
       throw new RangeError(`Not a test board: ${boardKey}`);
@@ -472,7 +512,9 @@ export class CatalogBoardRepository {
       ref: { ats: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
       // A lane of its own, so its visits never wait behind real ones, and one a test's role
       // may write (`LANE#jd-test-…`, #372).
-      lane: `${TEST_LANE_PREFIX}${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
+      lane:
+        options.lane ??
+        `${TEST_LANE_PREFIX}${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
       status: over.status,
       tier: 'daily',
       visit: { state: 'idle', seq: 0 },

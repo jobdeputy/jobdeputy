@@ -1,24 +1,30 @@
 import { BatchProcessor, EventType, processPartialResponse } from '@aws-lambda-powertools/batch';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { type Board, isNeverRead } from '@jobdeputy/catalog';
+import { type Board, boardKey, isNeverRead } from '@jobdeputy/catalog';
 import {
   AccountRepository,
   type AuditInput,
+  CatalogBoardRepository,
+  type CatalogJob,
+  CatalogJobRepository,
   type ClosedJob,
   CompanyLimitRepository,
   type Crawl,
+  type CrawlCatalog,
   type CrawlError,
   CrawlRepository,
   CrawlSettingsRepository,
   documentClient,
   type JobPosting,
   JobRepository,
+  type JobSighting,
   ListRunRepository,
   PreferencesRepository,
   ProfileRepository,
   type SaveContext,
   type SaveStats,
+  ssmCatalogSwitchesOrThrow,
   ssmCrawlLimits,
 } from '@jobdeputy/db';
 import {
@@ -33,8 +39,24 @@ import type { Context, SQSBatchResponse, SQSEvent, SQSRecord } from 'aws-lambda'
 import { ulid } from 'ulid';
 import { withDeadline } from './deadline.js';
 import { createFetcher, FetchError, type FetchedPage, RefusedHostError } from './fetch/fetcher.js';
-import { type FetchFn, readJobs } from './jobs/crawl-jobs.js';
+import {
+  addReadBoard,
+  CatalogUnreadableError,
+  type CrawlCatalogDeps,
+  gateBoard,
+  gateOncePerBoard,
+  postingsFromCatalog,
+  refusedBoard,
+} from './jobs/catalog-answer.js';
+import {
+  AnswerFromCatalog,
+  CRAWL_LIMITS,
+  type CrawlReading,
+  type FetchFn,
+  readJobs,
+} from './jobs/crawl-jobs.js';
 import { type DescriptionReading, readDescriptions } from './jobs/descriptions.js';
+import { boardForUrl } from './jobs/read-page.js';
 import { advanceList, type ListRunDeps, type ListRunSummary, runList } from './lists/list-run.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
 import {
@@ -63,11 +85,17 @@ export interface CrawlWorkerDeps {
   /** #50: marks a running list run as still moving (its `updatedAt`). */
   touchList: (userId: string, listId: string) => Promise<void>;
   isBeingDeleted: (userId: string) => Promise<boolean>;
-  /** A fresh fetcher for one crawl attempt (its robots.txt memory lasts that attempt). */
-  newFetcher: () => FetchFn;
+  /**
+   * A fresh fetcher for one crawl attempt (its robots.txt memory lasts that attempt). #374:
+   * `beforeHop` is asked of each hop of a page before anything is requested for it (its robots.txt
+   * included), each hop of a redirect included.
+   */
+  newFetcher: (beforeHop?: (url: URL, hop: { pageRequested: boolean }) => Promise<void>) => FetchFn;
   storePage: (key: string, page: FetchedPage) => Promise<void>;
   /** T07b: creates or updates the jobs (idempotent, so a retried crawl is safe). */
   saveJobs: (userId: string, jobs: JobPosting[], context: SaveContext) => Promise<SaveStats>;
+  /** #374: the person's own jobs among these: when each was read and closed. */
+  sightings: (userId: string, jobIds: string[]) => Promise<Map<string, JobSighting>>;
   /** T07c: the jobs the source listed as of its earlier crawls. */
   listedJobIds: (userId: string, sourceId: string) => Promise<string[]>;
   /**
@@ -79,6 +107,8 @@ export interface CrawlWorkerDeps {
     sourceId: string,
     jobIds: string[],
     expiresAt: number,
+    /** #374: a catalog answer's read: its closes are dated by it. */
+    closedAt?: string,
   ) => Promise<ClosedJob[]>;
   /** T08d3: which of these jobs already have a description. */
   withDescription: (userId: string, jobIds: string[]) => Promise<Set<string>>;
@@ -92,6 +122,8 @@ export interface CrawlWorkerDeps {
   };
   /** T08c: jobs pushed out of their company's shown list by this crawl. */
   markOverLimit: (userId: string, jobIds: string[], expiresAt: number) => Promise<void>;
+  /** #374: the shared catalog, where this function's env names it. */
+  catalog?: CrawlCatalogDeps;
   /** Waits between requests to one host. */
   sleep: (ms: number) => Promise<void>;
   now: () => Date;
@@ -174,6 +206,143 @@ async function describeCandidates(
     remainingMs: deps.remainingMs,
     sleep: deps.sleep,
   });
+}
+
+/** What a crawl read: from the site, or (`answered`) from the catalog with no request. */
+type Reading = Omit<CrawlReading, 'page'> & {
+  page?: FetchedPage;
+  answered?: CrawlCatalog;
+  /** #374: an answer from the catalog, as of its last whole read (none for a held posting). */
+  asOf?: { readAt?: string };
+};
+
+/** The board a pasted link names (the API answered it from the catalog, so it names one). */
+function linkedBoard(url: string): Board {
+  const board = boardForUrl(url);
+  // A bug, never the person's: our own failure (logged, dead-lettered).
+  if (board === undefined) throw new Error('No board in a catalog link');
+  return board;
+}
+
+/**
+ * #374: the catalog's open jobs of the board (or the one job the link names), with no request to
+ * the site. A `failing` or `blocked` board's are what the catalog last read (`readAt`).
+ */
+async function fromCatalog(
+  answer: CrawlCatalog,
+  board: Board,
+  deps: CrawlWorkerDeps,
+  before?: { page?: FetchedPage | undefined; requests: number },
+): Promise<Reading | undefined> {
+  // Deployed with the catalog's API, so absent only in a misconfigured stage: never read the site.
+  if (!deps.catalog) throw new CatalogUnreadableError(new Error('No catalog in this function'));
+  let found: CatalogJob[];
+  let row: Awaited<ReturnType<CrawlCatalogDeps['board']>>;
+  try {
+    [found, row] = await Promise.all([
+      deps.catalog.jobs(answer.boardKey, answer.jobId),
+      deps.catalog.board(answer.boardKey),
+    ]);
+  } catch (error) {
+    throw new CatalogUnreadableError(error);
+  }
+  // Opted out or paused since the API answered: nothing of the board is given out any more.
+  if (row?.status === 'opted_out' || row?.status === 'paused') throw refusedBoard(row.status);
+  const open = found.filter((j) => j.closedAt === undefined);
+  // The one posting closed since the API answered: a held board asks for the job's text, as the
+  // API would now; otherwise the crawl reads the posting itself (undefined).
+  if (answer.jobId !== undefined && open.length === 0) {
+    if (answer.held || row?.status === 'failing' || row?.status === 'blocked') {
+      throw new FetchError('not_seen', false);
+    }
+    return undefined;
+  }
+  // Newest first, so a board with more open jobs than a crawl keeps holds its newest.
+  const all = postingsFromCatalog(found, board).sort((a, b) =>
+    (b.postedAt ?? '').localeCompare(a.postedAt ?? ''),
+  );
+  // The crawl's own cap: a catalog answer never saves more than a read of the board would.
+  const jobs = all.slice(0, CRAWL_LIMITS.maxJobs);
+  const capped = all.length > jobs.length;
+  // Complete only as the catalog's own read of the whole board (its mass-close guard included):
+  // the open list of an `ok` board, every job of it kept. Otherwise the jobs it gives are added
+  // to what the page listed, and nothing is closed. Each job is weighed against the person's own
+  // reads after (`asOf`): an older read never undoes a newer one.
+  const whole =
+    answer.jobId === undefined &&
+    !answer.held &&
+    !capped &&
+    all.length === open.length &&
+    row?.status === 'ok' &&
+    row.lastCompleteAt !== undefined;
+  return {
+    ...(before?.page ? { page: before.page } : {}),
+    jobs,
+    extraction: {
+      outcome: 'read',
+      method: 'catalog',
+      board: boardKey(board),
+      skipped: found.length - all.length,
+      ...(capped ? { partial: { reason: 'max_jobs' as const } } : {}),
+    },
+    board,
+    requests: before?.requests ?? 0,
+    complete: whole,
+    answered: answer,
+    asOf: row?.lastCompleteAt !== undefined ? { readAt: row.lastCompleteAt } : {},
+  };
+}
+
+/** `a` strictly later than the catalog's read `readAt` (any time is, when it has none). */
+const later = (a: string, readAt: string | undefined) =>
+  readAt === undefined || Date.parse(a) > Date.parse(readAt);
+
+/**
+ * #374: weighs an answer's jobs against the person's own: a job they closed after the catalog's
+ * read (or hold closed, with no read to weigh) is left out, and so is one they read after it,
+ * which the answer may not change (`newer`, still listed by this page). Neither takes part in
+ * ranking, so the shown lists and the candidates are the person's newer reads'.
+ */
+async function weigh(
+  userId: string,
+  jobs: JobPosting[],
+  asOf: { readAt?: string },
+  deps: CrawlWorkerDeps,
+): Promise<{ fresh: JobPosting[]; newer: string[] }> {
+  if (jobs.length === 0) return { fresh: jobs, newer: [] };
+  const held = await deps.sightings(
+    userId,
+    jobs.map((j) => j.jobId),
+  );
+  const fresh: JobPosting[] = [];
+  const newer: string[] = [];
+  for (const j of jobs) {
+    const s = held.get(j.jobId);
+    if (s?.closedAt !== undefined && later(s.closedAt, asOf.readAt)) continue;
+    if (s !== undefined && s.closedAt === undefined && later(s.readAt, asOf.readAt)) {
+      newer.push(j.jobId);
+      continue;
+    }
+    fresh.push(j);
+  }
+  return { fresh, newer };
+}
+
+/** #374: the jobs among these the person read strictly after the catalog's read. */
+async function readAfter(
+  userId: string,
+  jobIds: string[],
+  asOf: { readAt?: string },
+  deps: CrawlWorkerDeps,
+): Promise<Set<string>> {
+  if (jobIds.length === 0) return new Set();
+  const held = await deps.sightings(userId, jobIds);
+  return new Set(
+    jobIds.filter((id) => {
+      const s = held.get(id);
+      return s !== undefined && later(s.readAt, asOf.readAt);
+    }),
+  );
 }
 
 export async function processRecord(
@@ -271,12 +440,25 @@ export async function processRecord(
     throw new RetryLaterError(reason);
   };
 
-  // #374: a board the catalog holds as `failing` or `blocked` is never read on demand. Until the
-  // worker answers from the catalog (#374 PR B), such a crawl ends without a request.
-  if (crawl.catalog?.held) return fail({ code: 'not_read', message: CRAWL_ERRORS.not_read });
-
+  const { catalog } = deps;
+  // #374: the catalog is asked once per board in this attempt, before the board is requested at
+  // all: by the link, by a page that embeds it, and on the redirect hop that would reach it.
+  const gateOf = catalog ? gateOncePerBoard((b) => gateBoard(b, catalog)) : undefined;
   // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
-  const fetch = deps.newFetcher();
+  const fetch = deps.newFetcher(
+    gateOf
+      ? async (url, hop) => {
+          // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
+          if (url.pathname === '/robots.txt') return;
+          const board = boardForUrl(url.href);
+          if (board === undefined) return;
+          const answer = await gateOf(board);
+          // A redirect into a `failing` or `blocked` board: the catalog answers, nothing is asked.
+          if (answer.kind === 'catalog')
+            throw new AnswerFromCatalog(answer.catalog, board, undefined, 0, hop.pageRequested);
+        }
+      : undefined,
+  );
   try {
     if (crawl.kind === 'list') {
       const summary = await withDeadline(
@@ -286,34 +468,76 @@ export async function processRecord(
       logger.info('List run started', { crawlId, attempts: crawl.attempts, ...summary });
       return 'succeeded';
     }
-    const { page, jobs, extraction, board, requests, complete } = await withDeadline(
-      (async () => {
-        const reading = await readJobs(crawl.url, fetch, {
-          now: deps.now(),
-          sleep: deps.sleep,
-        });
-        await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
-        return reading;
+    const {
+      page,
+      jobs: read,
+      extraction,
+      board,
+      requests,
+      complete,
+      gate,
+      answered,
+      asOf,
+    } = await withDeadline(
+      (async (): Promise<Reading> => {
+        // #374: the API found the link's board or job in the catalog: no request to the site
+        // (unless the one job closed since, on a board that is read: then its posting is).
+        if (crawl.catalog) {
+          const answered = await fromCatalog(crawl.catalog, linkedBoard(crawl.url), deps);
+          if (answered) return answered;
+        }
+        try {
+          const reading = await readJobs(crawl.url, fetch, {
+            now: deps.now(),
+            sleep: deps.sleep,
+            ...(gateOf ? { gate: gateOf } : {}),
+          });
+          await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
+          return reading;
+        } catch (error) {
+          // A `failing` or `blocked` board, reached through a redirect, an embed or a list.
+          if (error instanceof AnswerFromCatalog) {
+            // The page that led there was read (a redirect or an embed): it is kept and counted.
+            if (error.page) await deps.storePage(crawlKeys(userId, crawlId).page, error.page);
+            const answered = await fromCatalog(error.catalog, error.board, deps, error);
+            // Only a held board answers here, and it never leaves the posting to the site.
+            if (!answered) throw new FetchError('not_seen', false);
+            return answered;
+          }
+          throw error;
+        }
       })(),
       deps.remainingMs() - SAFETY_MARGIN_MS,
     );
     const key = crawlKeys(userId, crawlId).page;
     const { saved, closed, listedJobIds, fit, share, described } = await withDeadline(
       (async () => {
+        // #374: a catalog answer leaves out the jobs the person closed after its read (or holds
+        // closed, with no read to weigh): they keep no place among the shown or the candidates.
+        const { fresh: jobs, newer: kept } = asOf
+          ? await weigh(userId, read, asOf, deps)
+          : { fresh: read, newer: [] as string[] };
         // T08c: filter every job, rank each company's candidates, then save with the result.
         const inputs = await deps.fitInputs(userId);
         // #50: a list's company crawl keeps only its share of the list's one AI run.
         const share = crawl.listShare ?? inputs.relevanceMaxJobs;
         const expiresAt = Math.floor(deps.now().getTime() / 1000) + inputs.expiryDays * 86_400;
         const fit = await fitJobs(userId, jobs, inputs, deps.shown);
-        // T08d3: the top candidates' descriptions, where the board's list has none.
-        const described = board
-          ? await describeCandidates(userId, board, fit, share, fetch, deps)
-          : undefined;
+        // T08d3: the top candidates' descriptions, where the board's list has none (never for
+        // a catalog answer, which makes no request to the site).
+        const described =
+          board && !answered
+            ? await describeCandidates(userId, board, fit, share, fetch, deps)
+            : undefined;
         const found = described
           ? fit.jobs.map((j) => ({ ...j, ...described.descriptions.get(j.jobId) }))
           : fit.jobs;
-        const context = { sourceId: crawl.sourceId, crawlId, expiresAt };
+        const context = {
+          sourceId: crawl.sourceId,
+          crawlId,
+          expiresAt,
+          ...(asOf ? { asOf } : {}),
+        };
         const saved = await deps.saveJobs(userId, found, context);
         await deps.markOverLimit(userId, fit.pushedOut, expiresAt);
         // Closed jobs free their places in their company's shown list.
@@ -337,14 +561,22 @@ export async function processRecord(
         if (extraction.outcome !== 'read') return { ...done, closed: 0 };
         // T07c: what this page lists now. Only a complete crawl can tell a job is gone;
         // a partial one keeps what it knew and adds what it read.
-        const seen = jobs.map((j) => j.jobId);
+        const seen = [...jobs.map((j) => j.jobId), ...kept];
         const previous = await deps.listedJobIds(userId, crawl.sourceId);
         if (!complete) return { ...done, closed: 0, listedJobIds: listed(seen, previous) };
         const current = new Set(seen);
         const missing = previous.filter((id) => !current.has(id));
-        const closedJobs = await deps.closeJobs(userId, crawl.sourceId, missing, expiresAt);
+        // #374: the catalog's read closes only what the person last read before it; a job a
+        // newer read of theirs found stays listed.
+        const newer = asOf ? await readAfter(userId, missing, asOf, deps) : new Set<string>();
+        const gone = missing.filter((id) => !newer.has(id));
+        // As of the catalog's read, so its next answer of that read can open them again.
+        const closedJobs =
+          asOf?.readAt !== undefined
+            ? await deps.closeJobs(userId, crawl.sourceId, gone, expiresAt, asOf.readAt)
+            : await deps.closeJobs(userId, crawl.sourceId, gone, expiresAt);
         await release(closedJobs);
-        return { ...done, closed: closedJobs.length, listedJobIds: seen };
+        return { ...done, closed: closedJobs.length, listedJobIds: [...seen, ...newer] };
       })(),
       deps.remainingMs() - SAFETY_MARGIN_MS,
     );
@@ -363,13 +595,17 @@ export async function processRecord(
       crawl,
       {
         status: 'succeeded',
-        result: {
-          finalUrl: page.url,
-          httpStatus: page.status,
-          contentType: page.contentType,
-          bytes: page.body.byteLength,
-          s3Key: key,
-        },
+        ...(page
+          ? {
+              result: {
+                finalUrl: page.url,
+                httpStatus: page.status,
+                contentType: page.contentType,
+                bytes: page.body.byteLength,
+                s3Key: key,
+              },
+            }
+          : {}),
         stats,
         // T08d: what the LLM scores next, when this crawl has an AI source. #50: a company
         // crawl of a list keeps its share for the list's AI run.
@@ -377,6 +613,9 @@ export async function processRecord(
           ? { candidates: fit.ranked.filter((id) => !gone.has(id)).slice(0, share) }
           : {}),
         extraction,
+        // #374: what the catalog answered (a held board's read date, for the search page), when
+        // the worker found it itself: a redirect, an embed or a list run's company.
+        ...(answered && !crawl.catalog ? { catalog: answered } : {}),
         source: {
           kind: board ? 'ats_board' : 'unknown',
           ...(board ? { ats: board.ats } : {}),
@@ -385,7 +624,7 @@ export async function processRecord(
         },
       },
       audit('crawl.succeeded', `Crawl succeeded: ${host}, ${saved.found} jobs`, {
-        bytes: page.body.byteLength,
+        bytes: page?.body.byteLength ?? 0,
         jobsFound: saved.found,
         jobsNew: saved.created,
         jobsClosed: closed,
@@ -393,9 +632,13 @@ export async function processRecord(
         jobsOverLimit: fit.overLimit,
       }),
     );
+    // #374: a board the catalog does not hold, read and found to list jobs, joins it.
+    if (catalog && gate && board && read.length > 0) {
+      await addReadBoard(board, gate, crawl.parentCrawlId ? 'list' : 'user', catalog);
+    }
     logger.info('Crawl succeeded', {
       crawlId,
-      bytes: page.body.byteLength,
+      bytes: page?.body.byteLength ?? 0,
       attempts: crawl.attempts,
       ...stats,
       outcome: extraction.outcome,
@@ -445,6 +688,37 @@ function queueUrlFromArn(arn: string): string {
   const [, , , region, account, name] = arn.split(':');
   return `https://sqs.${region}.amazonaws.com/${account}/${name}`;
 }
+
+/**
+ * #374: the catalog's deps, where this function's env names the catalog (it always does once
+ * deployed; tests and old stacks have none, and then no board is answered from or added to it).
+ */
+export function crawlCatalogDeps(
+  client: ReturnType<typeof documentClient>,
+  costMode: CrawlCatalogDeps['costMode'],
+): CrawlCatalogDeps | undefined {
+  const { CATALOG_BOARDS_TABLE_NAME, CATALOG_JOBS_TABLE_NAME, CATALOG_SWITCHES_PARAMETER } =
+    process.env;
+  if (!CATALOG_BOARDS_TABLE_NAME || !CATALOG_JOBS_TABLE_NAME || !CATALOG_SWITCHES_PARAMETER) {
+    return undefined;
+  }
+  const boards = new CatalogBoardRepository(client, CATALOG_BOARDS_TABLE_NAME);
+  const catalogJobs = new CatalogJobRepository(client, CATALOG_JOBS_TABLE_NAME);
+  return {
+    // Throws while they cannot be read: the board is then not read on a guess.
+    switches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER),
+    costMode,
+    board: (key) => boards.getBoard(key),
+    jobs: async (key, jobId) => {
+      if (jobId === undefined) return catalogJobs.openJobs(key);
+      const job = await catalogJobs.getJob(key, jobId);
+      return job ? [job] : [];
+    },
+    addBoard: (board, maxBoards) => boards.addBoard(board, maxBoards),
+  };
+}
+
+const withCatalog = (catalog: CrawlCatalogDeps | undefined) => (catalog ? { catalog } : {});
 
 let deps: CrawlWorkerDeps | undefined;
 let currentContext: Context | undefined;
@@ -532,18 +806,24 @@ function defaultDeps(): CrawlWorkerDeps {
     advanceList: (userId, listId) => advanceList(userId, listId, lists),
     touchList: (userId, listId) => listRuns.touch(userId, listId),
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
-    newFetcher: () => {
-      // #374: a site on the never-read list is never called, on any hop (a redirect included).
-      const fetcher = createFetcher({ refuseHost: refusedHost });
+    newFetcher: (beforeHop) => {
+      // #374: a site on the never-read list is never called, on any hop (a redirect included),
+      // nor a board the catalog says is not read, its robots.txt included (`beforeHop`).
+      const fetcher = createFetcher({
+        refuseHost: refusedHost,
+        ...(beforeHop ? { beforeHop } : {}),
+      });
       return (url, options) => fetcher.fetch(url, options);
     },
+    ...withCatalog(crawlCatalogDeps(client, async () => (await limits()).costMode)),
     saveJobs: (userId, found, context) => jobs.save(userId, found, context),
+    sightings: (userId, jobIds) => jobs.sightings(userId, jobIds),
     listedJobIds: async (userId, sourceId) => {
       const source = await crawls.getSource(userId, sourceId);
       return [...(source?.listedJobIds ?? [])];
     },
-    closeJobs: (userId, sourceId, jobIds, expiresAt) =>
-      jobs.closeMissing(userId, sourceId, jobIds, expiresAt),
+    closeJobs: (userId, sourceId, jobIds, expiresAt, closedAt) =>
+      jobs.closeMissing(userId, sourceId, jobIds, expiresAt, closedAt),
     withDescription: (userId, jobIds) => jobs.withDescription(userId, jobIds),
     closeGone: (userId, jobIds, expiresAt) => jobs.closeGone(userId, jobIds, expiresAt),
     fitInputs,

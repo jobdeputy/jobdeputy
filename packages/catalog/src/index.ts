@@ -5,8 +5,11 @@
  */
 export * from './adapter.js';
 export * from './adapters.js';
+export * from './board-check.js';
+export * from './board-list.js';
 export * from './boards.js';
 export * from './feeds.js';
+export * from './fixture.js';
 export * from './job.js';
 export * from './never-read.js';
 export * from './plan.js';
