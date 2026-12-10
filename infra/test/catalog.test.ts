@@ -508,6 +508,8 @@ describe('the catalog tables (#369)', () => {
       },
     ]);
     expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).enabled).toBe(false);
+    // #374: and the catalog answers no one's link until the maintainer turns answers on (#381).
+    expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).answers).toBe(false);
     const [id] = Object.keys(t.findResources('AWS::SSM::Parameter')).filter((k) =>
       k.startsWith('CatalogSwitches'),
     );

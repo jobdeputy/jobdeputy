@@ -100,7 +100,13 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
     costMode !== 'paused' &&
     (switches.adapters as Record<string, { enabled?: boolean } | undefined>)[target.adapter.id]
       ?.enabled === true;
-  if (live && row !== undefined && (row.status === 'failing' || row.status === 'blocked')) {
+  // A held board is answered only while the catalog answers (#374): otherwise it is read.
+  if (
+    live &&
+    switches.answers &&
+    row !== undefined &&
+    (row.status === 'failing' || row.status === 'blocked')
+  ) {
     // A posting the catalog has not seen on a board it cannot read: ask for the job's text, as
     // the API does (409 `not_seen`).
     if (target.posting) {

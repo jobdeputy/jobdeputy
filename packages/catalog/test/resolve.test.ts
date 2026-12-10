@@ -20,6 +20,7 @@ import {
 const ON: CatalogSwitches = catalogSwitches.parse({
   enabled: true,
   adapters: { greenhouse: { enabled: true }, workday: { enabled: true } },
+  answers: true,
   maxBoards: 500,
 });
 const NOW = new Date('2026-12-07T12:00:00Z');
@@ -173,6 +174,22 @@ describe('what a pasted link does', () => {
       jobId: expect.any(String),
       held: true,
     });
+  });
+
+  it('answers nothing while answers are off: the crawl reads the site, refusals still hold (#374)', () => {
+    const quiet = { ...ON, answers: false };
+    const on = (over: Parameters<typeof board>[0]) =>
+      resolve(BOARD, { board: board(over), switches: quiet });
+    expect(on({ status: 'ok', lastVisitAt: ago(60_000) })).toEqual({ kind: 'crawl' });
+    // A paste still queues the catalog's own visit of a stale board.
+    expect(on({ status: 'ok', lastVisitAt: ago(30 * 86_400_000) })).toMatchObject({
+      kind: 'crawl',
+      visit: 'refresh',
+    });
+    expect(on({ status: 'failing' })).toEqual({ kind: 'crawl' });
+    expect(on({ status: 'blocked' })).toEqual({ kind: 'crawl' });
+    expect(on({ status: 'opted_out' })).toEqual({ kind: 'not_read', why: 'opted_out' });
+    expect(on({ status: 'paused' })).toEqual({ kind: 'not_read', why: 'paused' });
   });
 
   it('crawls a board new to the catalog (the worker may add it after a good read)', () => {

@@ -220,6 +220,8 @@ No reader queries `catalog-jobs` by country or field.
 
 Our crawler reads only sources that allow it. A person may still bring any job they found anywhere. That job is theirs: it is stored in their own data and never copied into the catalog.
 
+While the `answers` switch is off (#374, until #381 stores descriptions), the catalog answers none of these: a link to a board it holds is crawled as before, `opted_out`, `paused` and adapter-off boards are still refused, and a paste still queues a stale board's visit.
+
 | The person gives us | What we do |
 |---|---|
 | A link to a job or board the catalog has read | Answer from the catalog. Nothing is crawled. (An `ok` board not visited in the last 12 hours gets a visit queued, as in 0018.) |

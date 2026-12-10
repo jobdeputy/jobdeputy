@@ -1285,6 +1285,7 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
   const ON = catalogSwitches.parse({
     enabled: true,
     adapters: { greenhouse: { enabled: true } },
+    answers: true,
     maxBoards: 10,
   });
   const board = (over: Partial<CatalogBoard> = {}): CatalogBoard =>

@@ -878,6 +878,7 @@ describe('crawl worker: the catalog (#374)', () => {
     ...CATALOG_OFF,
     enabled: true,
     adapters: { greenhouse: { enabled: true } },
+    answers: true,
     maxBoards: 100,
   };
   const row = (over: Partial<CatalogBoard> = {}) =>
@@ -1219,6 +1220,27 @@ describe('crawl worker: the catalog (#374)', () => {
     newer.deps.sourceReadAt.mockResolvedValue('2026-09-29T09:00:00Z');
     expect(await context(newer)).not.toHaveProperty('keepClosed');
   });
+
+  it('reads a held board it was redirected to while the catalog does not answer (#374)', async () => {
+    const ctx = withCatalog(URL_, row({ status: 'blocked', lastCompleteAt: 'then' }), {
+      switches: { ...ON, answers: false },
+    });
+    const requested = hops(ctx);
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    expect(requested.slice(0, 3)).toEqual([URL_, BOARD_URL, LIST]);
+    expect(ctx.saved().every((j) => j.origin === undefined)).toBe(true);
+  });
+
+  it.each(['opted_out', 'paused'] as const)(
+    'still never reads a %s board while the catalog does not answer',
+    async (status) => {
+      const ctx = withCatalog(URL_, row({ status }), { switches: { ...ON, answers: false } });
+      const requested = hops(ctx);
+      expect(await processRecord(record(), ctx.deps)).toBe('failed');
+      expect(ctx.state.error?.code).toBe('not_read');
+      expect(requested).toEqual([URL_]);
+    },
+  );
 
   it('refuses a held board the catalog never read whole, by any path', async () => {
     const ctx = withCatalog(URL_, row({ status: 'blocked' }));

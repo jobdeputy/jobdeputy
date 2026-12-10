@@ -23,6 +23,7 @@ describe('the catalog switches (#370)', () => {
     const value = {
       enabled: true,
       adapters: { greenhouse: { enabled: true, minGapMs: 2000 }, workday: { enabled: false } },
+      answers: true,
       maxBoards: 2000,
       launched: { fields: ['it'], countries: ['US', 'GB', 'IN'] },
     };

@@ -206,6 +206,8 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
   switch (board.status) {
     case 'failing':
     case 'blocked': {
+      // #374: the catalog does not answer yet: the person's crawl reads the site, as before it.
+      if (!switches.answers) return { kind: 'crawl' };
       // Never read on demand: what the catalog last read, and when, or ask for the text.
       if (unknownPosting) return { kind: 'not_read', why: 'not_seen' };
       // As of its last whole read only (a failed visit's time is not when it read the jobs); a
@@ -230,7 +232,11 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
       if (unknownPosting) return { kind: 'crawl' };
       const last = board.lastVisitAt ? Date.parse(board.lastVisitAt) : Number.NaN;
       const stale = Number.isNaN(last) || now.getTime() - last >= PASTE_FRESH_MS;
-      return answer(canQueue && stale ? { visit: 'refresh' } : {});
+      const visit = canQueue && stale ? { visit: 'refresh' as const } : {};
+      // #374: the catalog does not answer yet: the person's crawl reads the site, and the paste
+      // still queues the catalog's own visit.
+      if (!switches.answers) return { kind: 'crawl', ...visit };
+      return answer(visit);
     }
     default:
       // A status this code does not know (the planner reports such a row): read nothing.
