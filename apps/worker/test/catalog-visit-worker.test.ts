@@ -33,23 +33,6 @@ describe('the visit worker’s handler (#372)', () => {
     expect(takeVisit).not.toHaveBeenCalled();
   });
 
-  it('does not throw on the last delivery when its message cannot be held: no other follows', async () => {
-    const retry = vi.fn(async () => {});
-    const gone = async () => {
-      throw new Error('The message is not in flight');
-    };
-    const last = {
-      ...record('not json'),
-      attributes: { MessageGroupId: 'boards.example.test', ApproximateReceiveCount: '3' } as never,
-    };
-    // The message is read (this one is none, and dropped); a visit is given back, without a
-    // request, by `runVisit`'s `release` (catalog-visit.test.ts).
-    await expect(visitRecord(last, {} as VisitDeps, { hold: gone, retry })).resolves.toMatchObject({
-      outcome: 'dropped',
-    });
-    expect(retry).not.toHaveBeenCalled();
-  });
-
   it('ends a message that takes nothing without asking for it again', async () => {
     const retry = vi.fn(async () => {});
     // Not a visit message: dropped before anything is read.

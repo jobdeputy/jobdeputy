@@ -8,6 +8,7 @@ import {
   SettingsUnreadableError,
   type VisitDeps,
 } from '../src/catalog-visit.js';
+import { visitRecord } from '../src/catalog-visit-worker.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 
 // The real rules and the real host check, with one adapter of the test's own: its list is the
@@ -1155,6 +1156,39 @@ describe('a site that refuses or fails (#372)', () => {
     expect(w.calls.backOff).toEqual([]);
     // As any skipped visit: nothing counted against the board.
     expect(w.calls.counted).toEqual([]);
+  });
+
+  it('gives the visit back on the last delivery whose message cannot be held, and still fails it', async () => {
+    const gone = async () => {
+      throw new Error('The message is not in flight');
+    };
+    const record = (w: ReturnType<typeof world>, receives: string) => ({
+      body: w.message(),
+      messageId: 'm-1',
+      attributes: { MessageGroupId: HOST, ApproximateReceiveCount: receives } as never,
+    });
+    const retry = async () => {};
+    // An earlier delivery: no visit, nothing ended; the next delivery makes it.
+    const early = world({ answers: { [LIST]: page(['1']) } });
+    await expect(
+      visitRecord(record(early, '2'), early.deps, { hold: gone, retry }),
+    ).rejects.toThrow('The message is not in flight');
+    expect(early.calls.ended).toEqual([]);
+    // The last: the visit is ended as skipped without a request, and the failure is thrown,
+    // so the message reaches the dead-letter queue and its alarm.
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    await expect(visitRecord(record(w, '3'), w.deps, { hold: gone, retry })).rejects.toThrow(
+      'The message is not in flight',
+    );
+    expect(w.calls.requests).toEqual([]);
+    expect(w.calls.ended).toHaveLength(1);
+  });
+
+  it('closes an opted-out board’s jobs though its message could not be held: that makes no request', async () => {
+    const w = world({ board: { status: 'opted_out' }, answers: { [LIST]: page(['1']) } });
+    await expect(
+      runVisit(w.deps, w.message(), { lastTry: true, release: 'not_held' }),
+    ).resolves.toMatchObject({ outcome: 'closed_out', requests: 0 });
   });
 
   it('fails a row that holds another board of the same platform and host', async () => {

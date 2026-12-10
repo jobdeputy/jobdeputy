@@ -209,21 +209,23 @@ export async function visitRecord(
     // delivery, which no other follows: there the visit is given back without a request to
     // the site (its lane may already be handing out the next message), so the board is
     // visited at the next wave and not two days later, when the planner would take it back.
-    let held = true;
+    // The failure is thrown after that, so the message still reaches the dead-letter queue
+    // and its alarm: a hold that fails for good (a permission taken away) must not go unseen.
+    let unheld: unknown;
     await hold().catch((error: unknown) => {
       if (!last) throw error;
-      held = false;
+      unheld = error;
       logger.warn('Could not hold a visit message on its last delivery; its visit moves on', {
         messageId: record.messageId,
-        error: error as Error,
       });
     });
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
       lastTry: last,
-      ...(held ? {} : { release: 'not_held' }),
+      ...(unheld === undefined ? {} : { release: 'not_held' }),
     });
     logger.info('Catalog visit', { ...report });
+    if (unheld !== undefined) throw unheld;
     return report;
   } catch (error) {
     // On its last delivery the queue moves the message to its dead-letter queue, and the

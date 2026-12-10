@@ -354,8 +354,6 @@ export async function runVisit(
   // A message delivered again: what its first delivery wrote is read before anything is
   // decided, so the board's result carries it however this delivery ends.
   if (!took) await load();
-  // The worker could not keep the message to itself: no request is made in its name.
-  if (release !== undefined) return skip(release);
 
   // Step 1, the status first: an opted-out board's visit makes no request and closes its jobs.
   if (board.status === 'opted_out') {
@@ -363,6 +361,9 @@ export async function runVisit(
     return finish({ kind: 'closed_out' }, board.pendingClose ? { pending: null } : {});
   }
   if (board.status === 'paused' || board.status === 'removed') return skip(board.status);
+  // The worker could not keep the message to itself: no request is made in its name. After
+  // the cases above, which make none: an opted-out board's jobs are closed all the same.
+  if (release !== undefined) return skip(release);
   const reason = board.visit.reason;
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
