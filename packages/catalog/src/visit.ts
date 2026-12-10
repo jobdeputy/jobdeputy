@@ -500,6 +500,7 @@ export function diffListed(
       !reopened &&
       !changed &&
       revised(old, next) &&
+      old.detail.goneAt === undefined &&
       (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted');
     if (!reopened && !changed && !revisedOnly) {
       diff.unchanged++;

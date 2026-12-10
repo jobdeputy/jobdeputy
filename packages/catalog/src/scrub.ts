@@ -165,7 +165,9 @@ function isPhone(match: string, before: string, after: string): boolean {
   const marked = match.startsWith('+') || /\(\d{1,5}\)/.test(match);
   if (digits < (marked ? 8 : 10)) return false;
   // Joined to a word, a code or a link's path: part of something else.
-  if (/[\p{L}\p{N}_/=&?]$/u.test(before) || /^[\p{L}\p{N}_/]/u.test(after)) return false;
+  // (An extension right after is still the phone's: "4155550100x22".)
+  if (/[\p{L}\p{N}_/=&?]$/u.test(before)) return false;
+  if (/^[\p{L}\p{N}_/]/u.test(after) && !/^(?:x|ext\.?) ?\d/iu.test(after)) return false;
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
   if (PHONE_LABEL_BEFORE.test(before)) return true;
   if (NOT_A_PHONE_BEFORE.test(before)) return false;
@@ -175,17 +177,26 @@ function isPhone(match: string, before: string, after: string): boolean {
   return marked || UNMARKED_PHONE.test(match);
 }
 
+/** A phone match's last group and the separator before it. */
+const LAST_GROUP = /[ .‐-–-]{1,3}\(?\d{1,12}\)?$/u;
+
 function removePhones(line: string): { text: string; found: boolean } {
   let found = false;
   const text = line.replace(PHONE, (match: string, offset: number) => {
     // Keep a space the match took at either end: only the number goes.
-    const core = match.trim();
+    let core = match.trim();
     const start = offset + match.indexOf(core);
-    const end = start + core.length;
     const before = line.slice(Math.max(0, start - 24), start);
-    if (!isPhone(core, before, line.slice(end, end + 12))) return match;
+    // The match may have taken in a number that follows the phone ("98765 43210 9am",
+    // "(415) 555-0100 24/7"): its shorter forms are tried, last group off each time.
+    while (!isPhone(core, before, line.slice(start + core.length, start + core.length + 12))) {
+      const shorter = core.replace(LAST_GROUP, '');
+      if (shorter === core) return match;
+      core = shorter;
+    }
     found = true;
-    return match.slice(0, match.indexOf(core)) + match.slice(match.indexOf(core) + core.length);
+    const at = match.indexOf(core);
+    return match.slice(0, at) + match.slice(at + core.length);
   });
   return { text, found };
 }

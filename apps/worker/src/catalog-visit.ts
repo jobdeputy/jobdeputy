@@ -709,9 +709,13 @@ export async function runVisit(
    * A wanted job whose text failed this visit: tried after the others next time, and after
    * `TEXT_TRIES` visits waited for no more (a posting that always fails is not asked for ever).
    */
-  const failedText = (job: CatalogJob, rev?: number): CatalogJob => {
-    const tried = triedTextJob(job, at);
-    if (tried === undefined) return noText(job, rev);
+  const failedText = (job: CatalogJob, rev?: number, counted = true): CatalogJob => {
+    const tried = triedTextJob(job, at, counted);
+    if (tried === undefined) {
+      // Counted once, as given up.
+      report.texts.failed -= 1;
+      return noText(job, rev);
+    }
     return rev === undefined ? tried : { ...tried, rev };
   };
 
@@ -720,6 +724,8 @@ export async function runVisit(
    * description is wanted (one being written keeps the rev it was given; one unchanged is
    * written again, with the next).
    */
+  /** The last whole read was unsure (several runs, or listings it could not read). */
+  let readUnsure = true;
   /** A list-carried text a person asked for, left by this run for want of time. */
   let listedLeft = false;
   const withListedTexts = async (
@@ -745,7 +751,7 @@ export async function runVisit(
         continue;
       }
       const described = await storeText(job, listedJob.description, written?.rev);
-      out.set(job.jobId, described ?? failedText(job, written?.rev));
+      out.set(job.jobId, described ?? failedText(job, written?.rev, false));
     }
     return [...out.values()];
   };
@@ -833,7 +839,11 @@ export async function runVisit(
           hostFaults = 0;
           continue;
         }
-        if (stopped.kind !== 'failed') return done(false);
+        if (stopped.kind !== 'failed') {
+          // Behind the others next time, so a posting that always answers so holds none back.
+          await save([failedText(job, undefined, false)], 'written');
+          return done(false);
+        }
         report.texts.failed += 1;
         await save([failedText(job)], 'written');
         // The host itself failing (unreachable, a 5xx), not this posting: a struggling host is
@@ -865,7 +875,7 @@ export async function runVisit(
           ? { ...text, revisedAt: read.revisedAt }
           : text;
       if (described === undefined) {
-        await save([failedText(job)], 'written');
+        await save([failedText(job, undefined, false)], 'written');
         continue;
       }
       await save([described], 'written');
@@ -1017,6 +1027,7 @@ export async function runVisit(
     // the board's pending close means. The guard then starts again from this read.
     const file = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
     const heldBack = file?.visitId === board.pendingClose?.visitId ? file : undefined;
+    readUnsure = unsure;
     const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined, unsure);
     await save(
       plan.close.flatMap((id) => {
@@ -1112,7 +1123,13 @@ export async function runVisit(
   // A list that carries the texts, read whole: a wanted job it no longer names (held open by
   // the mass-close guard) will get none from it, and a request for one is settled, so neither
   // keeps every later visit from its "unchanged" answer.
-  if (inList && stored !== undefined && result.end.kind === 'read' && seen.size > 0) {
+  if (
+    inList &&
+    !readUnsure &&
+    stored !== undefined &&
+    result.end.kind === 'read' &&
+    seen.size > 0
+  ) {
     const listChanged = changed;
     const unlisted = textsToFetch(stored.values(), requested).filter(
       (job) => !seen.has(job.jobId) && !settled.has(job.jobId),

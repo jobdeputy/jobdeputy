@@ -111,14 +111,16 @@ export const TEXT_TRIES = 3;
 
 /**
  * A wanted job whose text failed this visit: still wanted, tried after the others next time;
- * `undefined` once it has failed `TEXT_TRIES` times (the caller then waits for it no more).
+ * `undefined` once its posting has failed `TEXT_TRIES` times (the caller then waits for it no
+ * more). `counted`: false for a failure that is not the posting's (our own storage, the host
+ * saying "not now"), which only moves it behind the others.
  */
-export function triedTextJob(job: CatalogJob, now: Date): CatalogJob | undefined {
-  const tries = (job.detail.tries ?? 0) + 1;
+export function triedTextJob(job: CatalogJob, now: Date, counted = true): CatalogJob | undefined {
+  const tries = (job.detail.tries ?? 0) + (counted ? 1 : 0);
   if (tries >= TEXT_TRIES) return undefined;
   return {
     ...job,
-    detail: { ...job.detail, triedAt: now.toISOString(), tries },
+    detail: { ...job.detail, triedAt: now.toISOString(), ...(tries > 0 ? { tries } : {}) },
     rev: job.rev + 1,
   };
 }

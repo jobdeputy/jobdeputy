@@ -1243,11 +1243,8 @@ describe('descriptions (#381)', () => {
           texts: { stored: 1, gone: 1, failed: 1 },
         });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-        expect(w.jobs.get('job-2')?.detail).toEqual({
-          state: 'wanted',
-          triedAt: iso(NOW),
-          tries: 1,
-        });
+        // Our own storage failing is not the posting's: not counted toward giving up.
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
         expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {

@@ -13,6 +13,16 @@ describe('scrubPersonalData (#381)', () => {
   });
 
   it('removes phone numbers in the usual forms', () => {
+    // A number or word right after the phone does not hide it.
+    for (const [line, kept] of <[string, string][]>[
+      ['Mobile: 98765 43210 9am to 6pm IST', '9am to 6pm IST'],
+      ['Call (415) 555-0100 24/7', '24/7'],
+      ['Phone: 415-555-0100 2nd option', '2nd option'],
+    ]) {
+      const out = scrubPersonalData(line);
+      expect(out, line).not.toMatch(/\d{4}/);
+      expect(out, line).toContain(kept);
+    }
     for (const phone of [
       '+1 (555) 010-0199',
       '(555) 010-0199',
