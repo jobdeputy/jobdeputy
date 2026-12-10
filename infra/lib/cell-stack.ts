@@ -7,6 +7,7 @@ import {
   MONITOR_CLIENT_ID_ENV,
   SCANNED_PREFIX,
   TEST_CATALOG_PLAN_PATH,
+  TEST_FIXTURES_PREFIX,
   TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
@@ -1764,8 +1765,26 @@ export class CellStack extends Stack {
         entry: 'apps/api/src/test-site.ts',
         timeout: Duration.seconds(5),
         removalPolicy,
+        // #373: it reads the fake catalog board's lists (`test-fixtures/`), and nothing else.
         environment: { STAGE: props.stage },
       });
+      if (catalogVisits.visitCheck) {
+        testSite.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject'],
+            resources: [documents.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+          }),
+        );
+        // So that a missing list reads as NoSuchKey (a 404), not AccessDenied.
+        testSite.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:ListBucket'],
+            resources: [documents.bucket.bucketArn],
+            conditions: { StringLike: { 's3:prefix': [`${TEST_FIXTURES_PREFIX}*`] } },
+          }),
+        );
+        testSite.fn.addEnvironment('DOCUMENTS_BUCKET_NAME', documents.bucket.bucketName);
+      }
       const testSiteApi = new HttpApi(this, 'TestSiteApi', {
         apiName: `${id}-test-site`,
         createDefaultStage: false,
@@ -1781,7 +1800,22 @@ export class CellStack extends Stack {
         methods: [HttpMethod.GET],
         integration: new HttpLambdaIntegration('TestSiteIntegration', testSite.fn),
       });
+      // #373: the fake catalog board's list, on a route of its own: its throttle is apart from the
+      // crawl tests' pages, whose bursts would otherwise answer a visit 429 and hold its lane.
+      if (catalogVisits.visitCheck)
+        testSiteApi.addRoutes({
+          path: '/test-site/catalog/{slug}',
+          methods: [HttpMethod.GET],
+          integration: new HttpLambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
+        });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
+      // #373: the visit worker reads the fake board (test boards only) on this site, and the test
+      // route puts test boards in its lane.
+      // Personal and PR stacks only: the shared stack's worker never reads a test board.
+      if (catalogVisits.visitCheck) {
+        catalogVisits.worker.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+        catalogVisits.testRoute?.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+      }
       // #50: this test site's list pages are lists (integration tests); no other host is.
       testListHost = `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`;
       crawlsApi.fn.addEnvironment('TEST_LIST_HOST', testListHost);

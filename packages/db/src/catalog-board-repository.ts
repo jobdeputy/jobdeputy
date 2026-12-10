@@ -496,8 +496,11 @@ export class CatalogBoardRepository {
   async putTestBoard(
     boardKey: string,
     over: Pick<CatalogBoard, 'status' | 'counts'>,
-    /** `piped`: one the visit Pipe passes (as a seeded board), to test the Pipe itself. */
-    options: { piped?: boolean } = {},
+    /**
+     * `piped`: one the visit Pipe passes (as a seeded board), to test the Pipe itself. `lane`
+     * (#373): the host its visits call, for a board the fixture adapter reads.
+     */
+    options: { piped?: boolean; lane?: string } = {},
   ): Promise<void> {
     if (!boardKey.startsWith(TEST_BOARD_PREFIX) || !isBoardKey(boardKey)) {
       throw new RangeError(`Not a test board: ${boardKey}`);
@@ -509,7 +512,9 @@ export class CatalogBoardRepository {
       ref: { ats: 'greenhouse', slug: boardKey.slice('greenhouse:'.length) },
       // A lane of its own, so its visits never wait behind real ones, and one a test's role
       // may write (`LANE#jd-test-…`, #372).
-      lane: `${TEST_LANE_PREFIX}${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
+      lane:
+        options.lane ??
+        `${TEST_LANE_PREFIX}${boardKey.slice(TEST_BOARD_PREFIX.length)}.example.test`,
       status: over.status,
       tier: 'daily',
       visit: { state: 'idle', seq: 0 },

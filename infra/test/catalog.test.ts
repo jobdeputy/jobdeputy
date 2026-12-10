@@ -352,12 +352,40 @@ describe('the catalog tables (#369)', () => {
       const variables = fn?.[1].Properties.Environment.Variables ?? {};
       return {
         sqs: actions,
-        check: variables.CATALOG_PIPE_CHECK ?? null,
+        check: variables.CATALOG_VISIT_CHECK ?? null,
         queue: 'CATALOG_VISIT_QUEUE_URL' in variables,
+        fixtures: JSON.stringify(
+          Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+            id.startsWith('CatalogVisitsTestPlanApiFn'),
+          ),
+        ).includes('test-fixtures/*'),
       };
     };
-    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false });
-    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false });
+    // #373: the fake board's visits on personal and PR stacks only, where the route writes its
+    // lists; never on the shared stack, whose worker's visits are real ones.
+    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false, fixtures: true });
+    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false, fixtures: false });
+    // And only there is the worker told of the fake board: the shared stack's never reads one.
+    const workerSite = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('CatalogVisitsWorkerFn'))
+        .map(([, fn]) => 'TEST_SITE_URL' in (fn.Properties.Environment.Variables ?? {}));
+    expect(workerSite(pr)).toEqual([true]);
+    expect(workerSite(t)).toEqual([false]);
+    // The test site's own route for the fake board's list (its throttle apart from the crawl
+    // pages), and its read of the lists: there too, and nowhere else.
+    const siteCatalog = (template: Template) => ({
+      route: Object.values(template.findResources('AWS::ApiGatewayV2::Route')).some(
+        (r) => r.Properties.RouteKey === 'GET /test-site/catalog/{slug}',
+      ),
+      reads: JSON.stringify(
+        Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+          id.startsWith('TestSite'),
+        ),
+      ).includes('test-fixtures/*'),
+    });
+    expect(siteCatalog(pr)).toEqual({ route: true, reads: true });
+    expect(siteCatalog(t)).toEqual({ route: false, reads: false });
   });
 
   it('give the visit worker the queue, one message at a time, and only what a visit writes (#372)', () => {
@@ -508,6 +536,23 @@ describe('the catalog tables (#369)', () => {
       },
     ]);
     expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).enabled).toBe(false);
+    // #374: and the catalog answers no one's link until the maintainer turns answers on (#381).
+    expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).answers).toBe(false);
+    // Prod's is pinned the same way: a deploy (an auto-release too) never rewrites its switches.
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    const prodParams = Object.entries(prod.findResources('AWS::SSM::Parameter')).filter(([k]) =>
+      k.startsWith('CatalogSwitches'),
+    );
+    expect(prodParams.map(([, r]) => r.Properties)).toEqual([
+      {
+        Name: '/jobdeputy/jobdeputy-prod-iad/catalog-switches',
+        Type: 'String',
+        Value: '{"enabled":false}',
+        Tags: { cell: 'iad', project: 'jobdeputy', stage: 'prod' },
+      },
+    ]);
     const [id] = Object.keys(t.findResources('AWS::SSM::Parameter')).filter((k) =>
       k.startsWith('CatalogSwitches'),
     );

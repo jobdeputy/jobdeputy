@@ -20,6 +20,7 @@ import {
 const ON: CatalogSwitches = catalogSwitches.parse({
   enabled: true,
   adapters: { greenhouse: { enabled: true }, workday: { enabled: true } },
+  answers: true,
   maxBoards: 500,
 });
 const NOW = new Date('2026-12-07T12:00:00Z');
@@ -173,6 +174,56 @@ describe('what a pasted link does', () => {
       jobId: expect.any(String),
       held: true,
     });
+  });
+
+  it('answers nothing while answers are off: the crawl reads the site, refusals still hold (#374)', () => {
+    const quiet = { ...ON, answers: false };
+    const on = (over: Parameters<typeof board>[0]) =>
+      resolve(BOARD, { board: board(over), switches: quiet });
+    expect(on({ status: 'ok', lastVisitAt: ago(60_000) })).toEqual({ kind: 'crawl' });
+    // A paste still queues the catalog's own visit of a stale board.
+    expect(on({ status: 'ok', lastVisitAt: ago(30 * 86_400_000) })).toMatchObject({
+      kind: 'crawl',
+      visit: 'refresh',
+    });
+    expect(on({ status: 'failing' })).toEqual({ kind: 'crawl' });
+    expect(on({ status: 'blocked' })).toEqual({ kind: 'crawl' });
+    expect(on({ status: 'opted_out' })).toEqual({ kind: 'not_read', why: 'opted_out' });
+    expect(on({ status: 'paused' })).toEqual({ kind: 'not_read', why: 'paused' });
+  });
+
+  it('with answers off, still refuses what it refuses, and queues only an idle board (#374)', () => {
+    const quiet = { ...ON, answers: false };
+    const adapterOff = catalogSwitches.parse({
+      ...quiet,
+      adapters: { greenhouse: { enabled: false } },
+    });
+    for (const status of ['ok', 'failing', 'blocked'] as const) {
+      expect(resolve(BOARD, { board: board({ status }), switches: adapterOff })).toEqual({
+        kind: 'not_read',
+        why: 'adapter_off',
+      });
+      // A posting the catalog has not seen: crawled, not `not_seen`.
+      expect(resolve(JOB, { board: board({ status }), jobKnown: false, switches: quiet })).toEqual({
+        kind: 'crawl',
+      });
+    }
+    const odd = { ...board(), status: 'archived' } as unknown as ResolverBoard;
+    expect(resolve(BOARD, { board: odd, switches: quiet })).toEqual({
+      kind: 'not_read',
+      why: 'unknown_status',
+    });
+    const busy = board({ lastVisitAt: ago(30 * 86_400_000), visit: { state: 'queued' } });
+    expect(resolve(BOARD, { board: busy, switches: quiet })).toEqual({ kind: 'crawl' });
+  });
+
+  it('answers nothing with answers on but the catalog off (#374)', () => {
+    const off = { ...ON, enabled: false, answers: true };
+    for (const status of ['ok', 'failing', 'blocked'] as const) {
+      expect(resolve(BOARD, { board: board({ status }), switches: off })).toEqual({
+        kind: 'crawl',
+      });
+    }
   });
 
   it('crawls a board new to the catalog (the worker may add it after a good read)', () => {

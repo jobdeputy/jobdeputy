@@ -26,6 +26,13 @@ export const catalogSwitches = z.strictObject({
       }),
     )
     .default({}),
+  /**
+   * #374: the catalog answers a person's pasted link (or a board their crawl reaches) from what
+   * it holds. Off: visits run as the switches above say, and a person's crawl reads the site as
+   * before the catalog; an `opted_out` or `paused` board, or one whose adapter is off, is still
+   * never read. Not before #381: an answer must carry the job's description.
+   */
+  answers: z.boolean().default(false),
   /** The largest number of boards the catalog may hold (`META#boards`). */
   maxBoards: z.number().int().min(0).max(100_000).default(0),
   /** The fields and countries that are launched: their descriptions are fetched and published. */
@@ -48,6 +55,7 @@ export type CatalogSwitches = z.infer<typeof catalogSwitches>;
 export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   enabled: false,
   adapters: Object.freeze({}),
+  answers: false,
   maxBoards: 0,
   launched: Object.freeze({ fields: Object.freeze([]), countries: Object.freeze([]) }),
 }) as unknown as CatalogSwitches;

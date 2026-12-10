@@ -13,6 +13,7 @@ One SSM parameter per stack, `/jobdeputy/<stack>/catalog-switches` (for example 
     "greenhouse": { "enabled": true },
     "lever": { "enabled": true, "minGapMs": 2000 }
   },
+  "answers": false,
   "maxBoards": 500,
   "launched": { "fields": ["it"], "countries": ["US", "GB", "IN"] }
 }
@@ -20,9 +21,10 @@ One SSM parameter per stack, `/jobdeputy/<stack>/catalog-switches` (for example 
 
 | Field | What it does | When left out |
 |---|---|---|
-| `enabled` | The whole catalog. Off: the planner queues nothing and a waiting visit ends without a request. A pasted link is then crawled as before the catalog, except an `opted_out` or `paused` board, which is refused, and not read by any path, whatever the switches say (#374). On: a link to a board or job the catalog holds is answered from it, with no request to the site; a `failing` or `blocked` board's jobs are what it last read; a person's crawl that reads a board the catalog lacks, and finds jobs there, adds it (up to `maxBoards`). While the switches or a board cannot be read, a person's crawl of a board is retried and then fails; it never reads the board on a guess. **Not before #381:** answers from the catalog must carry the job's description for scoring and tailoring, so the catalog may answer links only after #381 stores descriptions. Today this one switch turns on visits and answers together (decision on #374, 2026-12-09) | off |
+| `enabled` | The whole catalog. Off: the planner queues nothing and a waiting visit ends without a request. A pasted link is then crawled as before the catalog, except an `opted_out` or `paused` board, which is refused, and not read by any path, whatever the switches say (#374). On: a link to a board or job the catalog holds is answered from it, with no request to the site; a `failing` or `blocked` board's jobs are what it last read; a person's crawl that reads a board the catalog lacks, and finds jobs there, adds it (up to `maxBoards`). While the switches or a board cannot be read, a person's crawl of a board is retried and then fails; it never reads the board on a guess. The answers in this row need `answers` on too | off |
 | `adapters.<id>.enabled` | One adapter (`greenhouse`, `lever`, `ashby`, `workable`, `workday`). Off: its boards are not planned, and a waiting visit ends without a request. With the catalog on, it also blocks pasted links to the boards the catalog holds on that platform (409 `not_read`, #374), and a person's crawl reads none of them by any path (a redirect, an embed, a list run); a board it does not hold yet is still crawled for the person who pasted it | off |
 | `adapters.<id>.minGapMs` | The gap between two requests to one host, in milliseconds (0 to 60,000). It can only make the adapter slower: the gap used is the larger of this and the adapter's reviewed gap | the reviewed gap |
+| `answers` | The catalog answers people's links from what it holds (#374). Off: the catalog only visits; a pasted link to a board it holds, `ok`, `failing` or `blocked`, is crawled as before the catalog (a stale `ok` board still gets a visit queued), and a person's crawl never answers from the catalog. An `opted_out` or `paused` board, or one whose adapter is off, is still refused. Has no effect unless `enabled` and the board's adapter are on. While it is off, a stale `ok` board can be read twice, by the person's crawl and then by the visit the paste queued, at most once in 12 hours a board. **Not before #381:** answers must carry the job's description for scoring and tailoring, so turn this on only after #381 stores descriptions (decision on #374, 2026-12-09). **Not before this field is deployed everywhere (#451):** the setting is strict, so a build from before #451 reads a setting with `answers` in it as all off. Add the key only once #451 is deployed on every stack; a rollback past #451 (a prod auto-rollback too) switches the catalog off until the key is removed | off |
 | `maxBoards` | The largest number of boards the catalog may hold (`META#boards`); a new board past it is not added | 0 (no board is added) |
 | `launched.fields`, `launched.countries` | Where descriptions are fetched and jobs published: a job in a launched field with a launched country. Fields: `it` | none |
 
@@ -38,6 +40,8 @@ The **cost mode** is not here. It is in the crawl limits ([crawl-limits.md](craw
 scripts/catalog-switch.sh jobdeputy-dev-iad catalog off --profile jobdeputy-dev-iad
 scripts/catalog-switch.sh jobdeputy-dev-iad adapter workday off --profile jobdeputy-dev-iad
 scripts/catalog-switch.sh jobdeputy-dev-iad adapter workday on --profile jobdeputy-dev-iad
+# #374: only after #381 stores descriptions, and only once #451 is deployed on every stack
+scripts/catalog-switch.sh jobdeputy-dev-iad answers on --profile jobdeputy-dev-iad
 ```
 
 The script keeps every other field, and prints the switch before and after. Run one switch at a time: SSM has no conditional write, so two run together can undo each other (check the value after). To stop everything at once, switch the catalog off: the adapters keep their own switches, so switching the catalog on again brings back the same adapters.
@@ -70,7 +74,7 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 | `continued` | A long board: the place is saved and the visit queued again |
 | `failed`, `blocked` | The site or its feed failed, or refuses us; `why` is the board's `lastError`. `blocked` with `never_read`: the board's own host is now on the never-read list, or the board or its robots.txt redirects to one. `failed` with `invalid_board` or `invalid_url`: the board's row does not fit its adapter (logged as an error); fix or remove the row |
 | `not_now` | A 429, a 503, a page that timed out, or a robots.txt that could not be read: nothing counts against the board, and the lane waits (after a timeout only when the visit before in the lane timed out too: then 15 minutes). Any other fault of the site (a 500, a host that cannot be reached) is `failed` |
-| `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the lane was told to wait (`lane_waiting`), the board is the dev test route's (`test_board`), the settings could not be read on the message's last delivery (`settings_unreadable`), or the message could not be held on its last delivery (`not_held`) |
+| `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the lane was told to wait (`lane_waiting`), the board is the dev test route's and the stack has no fake board (`test_board`; on personal and PR stacks the worker reads test boards through the fake board on the stack's own test site, #373), the settings could not be read on the message's last delivery (`settings_unreadable`), or the message could not be held on its last delivery (`not_held`) |
 | `closed_out` | An opted-out board's open jobs were closed |
 | `ended` | A `details` or `reclassify` visit, which does nothing until #381 and #380 |
 | `dropped` | The message took nothing: a copy, or out of date |
@@ -109,8 +113,28 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 |---|---|---|
 | Switch the catalog or an adapter on or off | `scripts/catalog-switch.sh` | #370 |
 | An employer asks us to stop: set its board to `opted_out` (one closing visit then closes its jobs without a request) | `scripts/catalog-opt-out.sh` ([below](#an-employer-asks-us-to-stop-384)) | [#384](https://github.com/jobdeputy/jobdeputy/issues/384) |
+| A stage's first boards (dev; prod's are [#389](https://github.com/jobdeputy/jobdeputy/issues/389)) | `apps/worker/scripts/catalog-seed.ts` | #373 |
 | A stage's boards: check a list's boards and add those that pass (below) | `pnpm --filter @jobdeputy/worker catalog-import` | [#387](https://github.com/jobdeputy/jobdeputy/issues/387) (used by #389, #390) |
 | Classify a board's stored jobs again | the reclassify script | [#380](https://github.com/jobdeputy/jobdeputy/issues/380) |
+
+## Seeding dev's first boards
+
+`apps/worker/scripts/catalog-seed-dev.txt` lists the shared dev stack's first boards, one public board address a line (large employers' boards, about 25 at most, a few per adapter). The script adds each as `new`, discovered by `seed`, through the same add the app uses (the cap and its count included). It refuses a prod stack.
+
+1. Look first, with no AWS call: `pnpm --filter @jobdeputy/worker seed:catalog jobdeputy-dev-iad scripts/catalog-seed-dev.txt --dry-run`. Each line names the board and its lane; a board on the never-read list, or one no adapter reads, stops the script before anything is written.
+2. Raise the stack's cap (`maxBoards` in the switches; 0 until then) to at least the number of boards, in the same setting `scripts/catalog-switch.sh` edits.
+3. Add them: `AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker seed:catalog jobdeputy-dev-iad scripts/catalog-seed-dev.txt`. It prints `added`, `exists` or `full` for each board; run it again at any time. `full` (exit 2): the cap was reached.
+4. **Nothing is visited yet.** The planner queues a board only while the catalog and its adapter are switched on. Switching dev's catalog on for real employers' boards is the maintainer's decision, made apart from seeding (`scripts/catalog-switch.sh`).
+
+## The nightly real-board check
+
+Every night ([nightly.yml](../../.github/workflows/nightly.yml), job *Nightly real-board check*, no AWS) one public board per adapter is read once with the real adapter and fetcher: `JobDeputyBot`'s honest user agent, robots.txt first, one request for the list's first page. The boards are in `apps/worker/test-live/catalog-boards.live.ts`; run it locally with `pnpm --filter @jobdeputy/worker test:live`. The result is in the nightly email. When it fails:
+
+1. **No jobs read, or all listings skipped:** the platform's format changed. Fix the adapter's parser (and its recorded answers in `packages/catalog/test/`) before the catalog's visits trip the adapter.
+2. **A 404 or a board with no jobs:** that employer closed or moved its board. Replace it in the test file with another board on the same platform.
+3. **A 403 (even on robots.txt):** the host refuses our bot. The catalog's visits to that platform would be `blocked` the same way. Note it on the adapter's issue; do not change the user agent to get past it.
+
+A 429 or 503 (even on robots.txt) does not fail the check: as for a visit, it is "not now". That board is skipped: the nightly email's *Real boards* line names it ("Not checked tonight"), and the run's summary page shows a warning. A warning every night for one platform is the question of [#375](https://github.com/jobdeputy/jobdeputy/issues/375) (Workday rate-limits `JobDeputyBot`; seen 2026-12-09).
 
 ## A stage's boards (#387)
 
