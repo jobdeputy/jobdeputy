@@ -1,0 +1,1358 @@
+id	label	family
+r0001	not	
+r0002	not	
+r0003	it	software
+r0004	not	
+r0005	not	
+r0006	it	software
+r0007	not	
+r0008	it	cloud
+r0009	not	
+r0010	it	product
+r0011	not	
+r0012	not	
+r0013	not	
+r0014	it	it-support
+r0015	it	software
+r0016	it	it-support
+r0017	it	design
+r0018	it	software
+r0019	it	data
+r0020	not	
+r0021	not	
+r0022	not	
+r0023	not	
+r0024	not	
+r0025	it	cloud
+r0026	it	software
+r0027	it	software
+r0028	not	
+r0029	not	
+r0030	not	
+r0031	it	it-support
+r0032	not	
+r0033	not	
+r0034	it	software
+r0035	not	
+r0036	not	
+r0037	it	data
+r0038	it	product
+r0039	unsure	
+r0040	not	
+r0041	it	software
+r0042	it	software
+r0043	it	software
+r0044	not	
+r0045	not	
+r0046	not	
+r0047	not	
+r0048	not	
+r0049	not	
+r0050	not	
+r0051	not	
+r0052	not	
+r0053	not	
+r0054	unsure	
+r0055	not	
+r0056	not	
+r0057	it	software
+r0058	not	
+r0059	not	
+r0060	not	
+r0061	not	
+r0062	not	
+r0063	not	
+r0064	it	software
+r0065	not	
+r0066	it	data
+r0067	not	
+r0068	it	software
+r0069	not	
+r0070	not	
+r0071	not	
+r0072	not	
+r0073	not	
+r0074	not	
+r0075	not	
+r0076	not	
+r0077	unsure	
+r0078	not	
+r0079	unsure	
+r0080	it	product
+r0081	not	
+r0082	not	
+r0083	it	data
+r0084	not	
+r0085	it	software
+r0086	not	
+r0087	not	
+r0088	it	data
+r0089	it	software
+r0090	not	
+r0091	unsure	
+r0092	not	
+r0093	not	
+r0094	not	
+r0095	not	
+r0096	not	
+r0097	not	
+r0098	not	
+r0099	it	software
+r0100	it	software
+r0101	it	security
+r0102	unsure	
+r0103	not	
+r0104	not	
+r0105	not	
+r0106	it	security
+r0107	it	data
+r0108	not	
+r0109	not	
+r0110	not	
+r0111	not	
+r0112	not	
+r0113	not	
+r0114	it	software
+r0115	not	
+r0116	it	data
+r0117	not	
+r0118	not	
+r0119	not	
+r0120	it	product
+r0121	it	data
+r0122	not	
+r0123	not	
+r0124	not	
+r0125	not	
+r0126	it	software
+r0127	it	software
+r0128	not	
+r0129	not	
+r0130	not	
+r0131	not	
+r0132	it	software
+r0133	not	
+r0134	not	
+r0135	not	
+r0136	it	design
+r0137	not	
+r0138	it	software
+r0139	not	
+r0140	it	data
+r0141	not	
+r0142	not	
+r0143	not	
+r0144	not	
+r0145	not	
+r0146	not	
+r0147	not	
+r0148	not	
+r0149	it	software
+r0150	it	data
+r0151	not	
+r0152	not	
+r0153	not	
+r0154	it	data
+r0155	not	
+r0156	not	
+r0157	it	data
+r0158	not	
+r0159	not	
+r0160	not	
+r0161	not	
+r0162	not	
+r0163	unsure	
+r0164	it	data
+r0165	not	
+r0166	not	
+r0167	not	
+r0168	not	
+r0169	not	
+r0170	not	
+r0171	not	
+r0172	not	
+r0173	not	
+r0174	not	
+r0175	not	
+r0176	it	product
+r0177	not	
+r0178	not	
+r0179	not	
+r0180	not	
+r0181	it	security
+r0182	not	
+r0183	unsure	
+r0184	not	
+r0185	not	
+r0186	not	
+r0187	it	software
+r0188	unsure	
+r0189	not	
+r0190	it	software
+r0191	it	data
+r0192	not	
+r0193	not	
+r0194	it	software
+r0195	not	
+r0196	not	
+r0197	not	
+r0198	unsure	
+r0199	not	
+r0200	it	cloud
+r0201	it	data
+r0202	it	software
+r0203	it	software
+r0204	it	cloud
+r0205	it	cloud
+r0206	it	tpm
+r0207	not	
+r0208	not	
+r0209	not	
+r0210	not	
+r0211	it	software
+r0212	not	
+r0213	it	software
+r0214	not	
+r0215	not	
+r0216	not	
+r0217	not	
+r0218	it	data
+r0219	it	product
+r0220	not	
+r0221	not	
+r0222	it	security
+r0223	it	data
+r0224	not	
+r0225	not	
+r0226	not	
+r0227	not	
+r0228	unsure	
+r0229	not	
+r0230	not	
+r0231	not	
+r0232	not	
+r0233	not	
+r0234	not	
+r0235	not	
+r0236	not	
+r0237	not	
+r0238	it	product
+r0239	not	
+r0240	it	security
+r0241	not	
+r0242	it	software
+r0243	not	
+r0244	it	software
+r0245	not	
+r0246	not	
+r0247	it	cloud
+r0248	not	
+r0249	not	
+r0250	not	
+r0251	not	
+r0252	it	data
+r0253	it	design
+r0254	not	
+r0255	it	software
+r0256	not	
+r0257	not	
+r0258	not	
+r0259	it	product
+r0260	not	
+r0261	unsure	
+r0262	not	
+r0263	it	data
+r0264	it	data
+r0265	not	
+r0266	not	
+r0267	not	
+r0268	it	product
+r0269	not	
+r0270	not	
+r0271	it	software
+r0272	not	
+r0273	it	software
+r0274	not	
+r0275	not	
+r0276	not	
+r0277	not	
+r0278	not	
+r0279	it	data
+r0280	it	software
+r0281	not	
+r0282	not	
+r0283	it	security
+r0284	not	
+r0285	not	
+r0286	it	it-support
+r0287	not	
+r0288	not	
+r0289	not	
+r0290	not	
+r0291	it	product
+r0292	not	
+r0293	not	
+r0294	not	
+r0295	it	software
+r0296	it	product
+r0297	not	
+r0298	not	
+r0299	not	
+r0300	it	software
+r0301	it	it-support
+r0302	not	
+r0303	it	software
+r0304	not	
+r0305	not	
+r0306	it	it-support
+r0307	not	
+r0308	not	
+r0309	it	tpm
+r0310	not	
+r0311	not	
+r0312	it	software
+r0313	not	
+r0314	it	security
+r0315	not	
+r0316	it	software
+r0317	not	
+r0318	not	
+r0319	not	
+r0320	it	data
+r0321	not	
+r0322	not	
+r0323	not	
+r0324	not	
+r0325	not	
+r0326	it	software
+r0327	not	
+r0328	it	software
+r0329	not	
+r0330	not	
+r0331	not	
+r0332	not	
+r0333	it	security
+r0334	unsure	
+r0335	not	
+r0336	unsure	
+r0337	it	software
+r0338	not	
+r0339	not	
+r0340	it	product
+r0341	it	data
+r0342	it	security
+r0343	unsure	
+r0344	not	
+r0345	unsure	
+r0346	not	
+r0347	not	
+r0348	not	
+r0349	it	data
+r0350	it	software
+r0351	not	
+r0352	not	
+r0353	it	software
+r0354	not	
+r0355	not	
+r0356	it	product
+r0357	not	
+r0358	it	software
+r0359	it	software
+r0360	it	software
+r0361	unsure	
+r0362	it	software
+r0363	not	
+r0364	not	
+r0365	not	
+r0366	it	it-support
+r0367	not	
+r0368	not	
+r0369	not	
+r0370	it	security
+r0371	not	
+r0372	it	software
+r0373	it	product
+r0374	not	
+r0375	not	
+r0376	not	
+r0377	not	
+r0378	not	
+r0379	it	data
+r0380	not	
+r0381	not	
+r0382	not	
+r0383	not	
+r0384	it	data
+r0385	not	
+r0386	not	
+r0387	not	
+r0388	unsure	
+r0389	not	
+r0390	not	
+r0391	not	
+r0392	not	
+r0393	not	
+r0394	not	
+r0395	it	cloud
+r0396	not	
+r0397	it	product
+r0398	not	
+r0399	not	
+r0400	not	
+r0401	it	software
+r0402	it	software
+r0403	unsure	
+r0404	it	data
+r0405	it	design
+r0406	not	
+r0407	not	
+r0408	not	
+r0409	not	
+r0410	not	
+r0411	not	
+r0412	not	
+r0413	not	
+r0414	it	software
+r0415	not	
+r0416	not	
+r0417	unsure	
+r0418	not	
+r0419	not	
+r0420	unsure	
+r0421	not	
+r0422	not	
+r0423	not	
+r0424	not	
+r0425	it	product
+r0426	not	
+r0427	it	it-support
+r0428	it	software
+r0429	not	
+r0430	not	
+r0431	it	data
+r0432	not	
+r0433	not	
+r0434	not	
+r0435	not	
+r0436	it	cloud
+r0437	not	
+r0438	unsure	
+r0439	not	
+r0440	not	
+r0441	not	
+r0442	it	data
+r0443	not	
+r0444	it	software
+r0445	not	
+r0446	it	data
+r0447	it	software
+r0448	not	
+r0449	unsure	
+r0450	it	software
+r0451	not	
+r0452	not	
+r0453	not	
+r0454	not	
+r0455	not	
+r0456	not	
+r0457	it	cloud
+r0458	not	
+r0459	not	
+r0460	not	
+r0461	not	
+r0462	it	software
+r0463	not	
+r0464	not	
+r0465	not	
+r0466	not	
+r0467	not	
+r0468	not	
+r0469	not	
+r0470	not	
+r0471	not	
+r0472	it	data
+r0473	not	
+r0474	not	
+r0475	it	product
+r0476	not	
+r0477	it	data
+r0478	not	
+r0479	not	
+r0480	unsure	
+r0481	it	software
+r0482	it	software
+r0483	not	
+r0484	not	
+r0485	it	software
+r0486	not	
+r0487	it	product
+r0488	not	
+r0489	not	
+r0490	not	
+r0491	not	
+r0492	not	
+r0493	it	software
+r0494	it	software
+r0495	not	
+r0496	not	
+r0497	it	software
+r0498	it	data
+r0499	not	
+r0500	not	
+r0501	it	product
+r0502	it	product
+r0503	it	software
+r0504	it	design
+r0505	not	
+r0506	not	
+r0507	not	
+r0508	it	data
+r0509	it	software
+r0510	not	
+r0511	it	data
+r0512	not	
+r0513	not	
+r0514	not	
+r0515	not	
+r0516	not	
+r0517	not	
+r0518	not	
+r0519	not	
+r0520	it	data
+r0521	not	
+r0522	not	
+r0523	not	
+r0524	not	
+r0525	not	
+r0526	not	
+r0527	not	
+r0528	it	software
+r0529	not	
+r0530	not	
+r0531	not	
+r0532	not	
+r0533	unsure	
+r0534	it	software
+r0535	not	
+r0536	it	security
+r0537	not	
+r0538	not	
+r0539	not	
+r0540	it	data
+r0541	it	software
+r0542	not	
+r0543	not	
+r0544	not	
+r0545	not	
+r0546	not	
+r0547	not	
+r0548	it	product
+r0549	it	software
+r0550	it	software
+r0551	not	
+r0552	not	
+r0553	not	
+r0554	not	
+r0555	not	
+r0556	it	cloud
+r0557	not	
+r0558	it	product
+r0559	not	
+r0560	not	
+r0562	not	
+r0563	unsure	
+r0564	it	software
+r0565	not	
+r0566	it	design
+r0567	not	
+r0568	not	
+r0569	not	
+r0570	it	data
+r0571	unsure	
+r0572	not	
+r0573	not	
+r0574	it	product
+r0575	unsure	
+r0576	it	tpm
+r0577	it	security
+r0578	it	software
+r0579	not	
+r0580	not	
+r0581	it	data
+r0582	not	
+r0583	not	
+r0584	not	
+r0585	not	
+r0586	not	
+r0587	it	security
+r0588	not	
+r0589	not	
+r0590	it	data
+r0591	not	
+r0592	not	
+r0593	not	
+r0594	it	data
+r0595	not	
+r0596	not	
+r0597	it	data
+r0598	it	product
+r0599	not	
+r0600	not	
+r0601	not	
+r0602	not	
+r0603	it	software
+r0604	not	
+r0605	it	software
+r0606	it	software
+r0607	not	
+r0608	not	
+r0609	not	
+r0610	it	design
+r0611	it	security
+r0612	not	
+r0613	it	it-support
+r0614	unsure	
+r0615	not	
+r0616	not	
+r0617	not	
+r0618	not	
+r0619	it	software
+r0620	not	
+r0621	it	product
+r0622	not	
+r0623	not	
+r0624	not	
+r0625	not	
+r0626	not	
+r0627	not	
+r0628	it	software
+r0629	not	
+r0630	not	
+r0631	not	
+r0632	not	
+r0633	not	
+r0634	it	design
+r0635	not	
+r0636	not	
+r0637	it	data
+r0638	not	
+r0639	not	
+r0640	it	data
+r0641	not	
+r0642	not	
+r0643	not	
+r0644	it	data
+r0645	not	
+r0646	not	
+r0647	not	
+r0648	not	
+r0649	not	
+r0650	it	data
+r0651	not	
+r0652	not	
+r0653	it	software
+r0654	not	
+r0655	not	
+r0656	it	data
+r0657	it	cloud
+r0658	not	
+r0659	it	product
+r0660	not	
+r0661	not	
+r0662	it	cloud
+r0663	not	
+r0664	not	
+r0665	not	
+r0666	not	
+r0667	not	
+r0668	not	
+r0669	not	
+r0670	not	
+r0671	not	
+r0672	it	data
+r0673	not	
+r0674	not	
+r0675	not	
+r0676	not	
+r0677	not	
+r0678	not	
+r0679	it	software
+r0680	not	
+r0681	not	
+r0682	it	design
+r0683	unsure	
+r0684	it	software
+r0685	it	cloud
+r0686	not	
+r0687	not	
+r0688	not	
+r0689	not	
+r0690	not	
+r0691	it	software
+r0692	not	
+r0693	not	
+r0694	it	data
+r0695	not	
+r0696	not	
+r0697	not	
+r0698	not	
+r0699	not	
+r0700	not	
+r0701	it	product
+r0702	not	
+r0703	it	software
+r0704	not	
+r0705	it	software
+r0706	not	
+r0707	not	
+r0708	not	
+r0709	not	
+r0710	not	
+r0711	not	
+r0712	it	design
+r0713	not	
+r0714	not	
+r0715	not	
+r0716	not	
+r0717	it	data
+r0718	not	
+r0719	not	
+r0720	it	design
+r0721	not	
+r0722	not	
+r0723	not	
+r0724	not	
+r0725	not	
+r0726	unsure	
+r0727	not	
+r0728	it	data
+r0729	not	
+r0730	it	product
+r0731	not	
+r0732	it	software
+r0733	not	
+r0734	it	software
+r0735	it	data
+r0736	it	data
+r0737	not	
+r0738	not	
+r0739	unsure	
+r0740	not	
+r0741	not	
+r0742	not	
+r0743	not	
+r0744	not	
+r0745	not	
+r0746	not	
+r0747	it	security
+r0748	not	
+r0749	not	
+r0750	not	
+r0751	not	
+r0752	it	software
+r0753	not	
+r0754	not	
+r0755	it	software
+r0756	it	software
+r0757	not	
+r0758	unsure	
+r0759	not	
+r0760	not	
+r0761	it	software
+r0762	not	
+r0763	not	
+r0764	not	
+r0765	not	
+r0766	unsure	
+r0767	not	
+r0768	not	
+r0769	not	
+r0770	it	software
+r0771	it	software
+r0772	not	
+r0774	not	
+r0775	it	data
+r0776	it	data
+r0777	not	
+r0778	unsure	
+r0779	it	product
+r0780	it	software
+r0781	not	
+r0782	not	
+r0783	it	product
+r0784	not	
+r0785	not	
+r0786	not	
+r0787	not	
+r0788	it	design
+r0789	not	
+r0790	not	
+r0791	not	
+r0792	not	
+r0793	not	
+r0794	not	
+r0795	it	software
+r0796	it	cloud
+r0797	not	
+r0798	not	
+r0799	not	
+r0800	it	cloud
+r0801	not	
+r0802	it	data
+r0803	it	product
+r0804	not	
+r0805	not	
+r0806	it	data
+r0807	it	data
+r0808	not	
+r0809	it	product
+r0810	not	
+r0811	it	data
+r0812	not	
+r0813	not	
+r0814	it	data
+r0815	not	
+r0816	not	
+r0817	not	
+r0818	not	
+r0819	it	tpm
+r0820	not	
+r0821	not	
+r0822	it	data
+r0823	it	software
+r0824	not	
+r0825	not	
+r0826	not	
+r0827	not	
+r0828	not	
+r0829	not	
+r0830	unsure	
+r0831	not	
+r0832	not	
+r0833	not	
+r0834	not	
+r0835	not	
+r0836	it	software
+r0837	not	
+r0838	it	product
+r0839	not	
+r0840	not	
+r0841	it	software
+r0842	not	
+r0843	it	software
+r0844	it	software
+r0845	not	
+r0846	it	data
+r0847	not	
+r0848	not	
+r0849	not	
+r0850	it	product
+r0851	not	
+r0852	not	
+r0853	not	
+r0854	not	
+r0855	not	
+r0856	it	software
+r0857	it	software
+r0858	not	
+r0859	not	
+r0860	not	
+r0861	not	
+r0862	not	
+r0863	not	
+r0864	it	data
+r0865	unsure	
+r0866	not	
+r0867	not	
+r0868	not	
+r0869	not	
+r0870	not	
+r0871	not	
+r0872	not	
+r0873	not	
+r0874	not	
+r0875	not	
+r0876	not	
+r0878	not	
+r0879	not	
+r0880	unsure	
+r0881	not	
+r0882	unsure	
+r0883	not	
+r0884	not	
+r0885	not	
+r0886	it	security
+r0887	not	
+r0888	not	
+r0889	not	
+r0890	not	
+r0891	not	
+r0892	it	data
+r0893	not	
+r0894	not	
+r0895	not	
+r0896	it	software
+r0897	it	tpm
+r0898	not	
+r0899	not	
+r0900	not	
+r0901	unsure	
+r0902	not	
+r0903	it	product
+r0904	not	
+r0905	not	
+r0906	not	
+r0907	it	software
+r0908	not	
+r0909	not	
+r0910	not	
+r0911	not	
+r0912	not	
+r0913	it	data
+r0914	it	software
+r0915	not	
+r0916	not	
+r0917	not	
+r0918	not	
+r0919	not	
+r0920	it	design
+r0921	not	
+r0922	not	
+r0923	it	software
+r0924	not	
+r0925	not	
+r0926	not	
+r0927	it	data
+r0928	not	
+r0929	not	
+r0930	not	
+r0931	not	
+r0932	not	
+r0933	not	
+r0934	it	software
+r0935	it	data
+r0936	not	
+r0937	not	
+r0938	not	
+r0939	it	design
+r0940	not	
+r0941	not	
+r0942	not	
+r0943	it	data
+r0944	not	
+r0945	not	
+r0946	not	
+r0947	not	
+r0948	not	
+r0949	it	data
+r0950	not	
+r0951	not	
+r0952	not	
+r0953	it	product
+r0954	not	
+r0956	unsure	
+r0957	not	
+r0958	it	data
+r0959	it	product
+r0960	not	
+r0961	not	
+r0962	it	data
+r0963	not	
+r0964	not	
+r0965	not	
+r0966	not	
+r0967	not	
+r0968	not	
+r0969	not	
+r0970	not	
+r0971	not	
+r0972	not	
+r0973	not	
+r0974	not	
+r0975	it	software
+r0976	not	
+r0977	not	
+r0978	unsure	
+r0979	not	
+r0980	it	it-support
+r0981	it	data
+r0982	not	
+r0983	not	
+r0984	not	
+r0985	not	
+r0986	not	
+r0987	it	data
+r0988	not	
+r0989	it	data
+r0990	not	
+r0991	not	
+r0992	not	
+r0993	not	
+r0994	it	data
+r0995	it	software
+r0996	not	
+r0997	it	data
+r0998	it	security
+r0999	not	
+r1000	not	
+r1001	it	data
+r1002	it	software
+r1003	not	
+r1004	not	
+r1005	it	security
+r1006	not	
+r1007	it	product
+r1008	not	
+r1009	not	
+r1010	not	
+r1011	not	
+r1012	not	
+r1013	not	
+r1014	not	
+r1015	unsure	
+r1016	not	
+r1017	not	
+r1018	it	software
+r1019	not	
+r1020	not	
+r1021	it	software
+r1022	not	
+r1023	not	
+r1024	not	
+r1025	it	it-support
+r1026	it	software
+r1027	it	security
+r1028	not	
+r1029	it	data
+r1030	not	
+r1031	it	data
+r1032	not	
+r1033	not	
+r1034	not	
+r1035	it	data
+r1036	it	data
+r1037	not	
+r1038	it	design
+r1039	not	
+r1040	it	software
+r1041	not	
+r1042	not	
+r1043	not	
+r1044	not	
+r1045	not	
+r1046	it	product
+r1047	not	
+r1048	not	
+r1049	not	
+r1050	it	software
+r1051	not	
+r1052	not	
+r1053	it	software
+r1054	not	
+r1055	it	software
+r1056	it	security
+r1057	it	software
+r1058	not	
+r1059	it	software
+r1060	it	it-support
+r1061	not	
+r1062	it	security
+r1063	it	software
+r1064	not	
+r1065	not	
+r1066	not	
+r1067	not	
+r1068	unsure	
+r1069	it	software
+r1070	not	
+r1071	not	
+r1072	not	
+r1073	it	security
+r1074	not	
+r1075	it	data
+r1076	unsure	
+r1077	it	software
+r1078	it	software
+r1079	it	software
+r1080	not	
+r1081	it	software
+r1082	not	
+r1083	not	
+r1084	it	software
+r1085	not	
+r1086	it	data
+r1087	not	
+r1088	not	
+r1089	not	
+r1090	not	
+r1091	not	
+r1092	not	
+r1093	not	
+r1094	not	
+r1095	not	
+r1096	unsure	
+r1097	not	
+r1098	not	
+r1099	it	software
+r1100	it	security
+r1101	unsure	
+r1102	not	
+r1103	not	
+r1104	unsure	
+r1105	not	
+r1106	not	
+r1107	not	
+r1108	not	
+r1109	not	
+r1110	not	
+r1111	not	
+r1112	not	
+r1113	not	
+r1114	it	product
+r1115	not	
+r1116	not	
+r1117	not	
+r1118	not	
+r1119	not	
+r1120	unsure	
+r1121	not	
+r1122	not	
+r1123	not	
+r1124	it	security
+r1125	it	security
+r1126	not	
+r1127	it	design
+r1128	not	
+r1129	not	
+r1130	not	
+r1131	not	
+r1132	not	
+r1133	it	product
+r1134	not	
+r1135	not	
+r1136	it	data
+r1137	not	
+r1138	not	
+r1139	it	product
+r1140	not	
+r1141	not	
+r1142	not	
+r1143	not	
+r1144	it	data
+r1145	not	
+r1146	it	security
+r1147	not	
+r1148	it	security
+r1149	not	
+r1150	not	
+r1151	it	software
+r1152	not	
+r1153	it	software
+r1154	not	
+r1155	not	
+r1156	not	
+r1157	not	
+r1158	not	
+r1159	it	product
+r1160	not	
+r1161	not	
+r1162	not	
+r1163	it	product
+r1164	not	
+r1165	not	
+r1166	not	
+r1167	not	
+r1168	not	
+r1169	not	
+r1170	not	
+r1171	not	
+r1172	it	data
+r1173	not	
+r1174	not	
+r1175	not	
+r1176	it	cloud
+r1177	not	
+r1178	not	
+r1179	not	
+r1180	it	cloud
+r1181	it	data
+r1182	not	
+r1183	not	
+r1184	not	
+r1185	it	security
+r1186	not	
+r1187	not	
+r1188	not	
+r1189	not	
+r1190	not	
+r1191	it	cloud
+r1192	unsure	
+r1193	not	
+r1194	not	
+r1195	not	
+r1196	it	software
+r1197	not	
+r1198	not	
+r1199	it	cloud
+r1200	not	
+r1201	not	
+r1202	not	
+r1203	not	
+r1204	it	software
+r1205	it	it-support
+r1206	not	
+r1207	not	
+r1208	not	
+r1209	not	
+r1210	not	
+r1211	it	data
+r1212	not	
+r1213	not	
+r1214	not	
+r1215	it	software
+r1216	not	
+r1217	not	
+r1218	not	
+r1219	not	
+r1220	it	software
+r1221	it	software
+r1222	not	
+r1223	not	
+r1224	not	
+r1225	not	
+r1226	not	
+r1227	not	
+r1228	not	
+r1229	not	
+r1230	it	cloud
+r1231	not	
+r1232	it	software
+r1233	it	software
+r1234	not	
+r1235	not	
+r1236	not	
+r1237	it	product
+r1238	not	
+r1239	not	
+r1240	not	
+r1241	not	
+r1242	not	
+r1243	not	
+r1244	not	
+r1245	it	software
+r1246	not	
+r1247	not	
+r1248	unsure	
+r1249	it	design
+r1250	not	
+r1251	not	
+r1252	not	
+r1253	it	product
+r1254	it	security
+r1255	not	
+r1256	it	software
+r1257	it	design
+r1258	not	
+r1259	not	
+r1260	not	
+r1261	not	
+r1262	not	
+r1263	unsure	
+r1264	it	data
+r1265	not	
+r1266	not	
+r1267	not	
+r1268	not	
+r1269	not	
+r1270	not	
+r1271	not	
+r1272	not	
+r1273	not	
+r1274	not	
+r1275	it	software
+r1276	not	
+r1277	not	
+r1278	not	
+r1279	not	
+r1280	not	
+r1281	not	
+r1282	it	design
+r1283	not	
+r1284	not	
+r1285	not	
+r1286	not	
+r1287	not	
+r1288	not	
+r1289	it	software
+r1290	not	
+r1291	not	
+r1292	it	software
+r1293	not	
+r1294	it	cloud
+r1295	not	
+r1296	not	
+r1297	not	
+r1298	not	
+r1299	it	software
+r1300	not	
+r1301	unsure	
+r1302	not	
+r1303	not	
+r1304	it	security
+r1305	it	data
+r1306	it	data
+r1307	not	
+r1308	not	
+r1309	it	software
+r1310	it	software
+r1311	not	
+r1312	it	data
+r1313	not	
+r1314	it	security
+r1315	not	
+r1316	it	data
+r1317	not	
+r1318	it	software
+r1319	it	cloud
+r1320	not	
+r1321	it	data
+r1322	not	
+r1323	not	
+r1324	not	
+r1325	it	software
+r1326	it	software
+r1327	not	
+r1328	not	
+r1329	it	software
+r1330	not	
+r1331	not	
+r1332	it	software
+r1333	not	
+r1334	not	
+r1335	not	
+r1336	not	
+r1337	not	
+r1338	not	
+r1339	it	software
+r1340	it	it-support
+r1341	not	
+r1342	not	
+r1343	not	
+r1344	it	data
+r1345	it	product
+r1346	it	software
+r1347	not	
+r1348	unsure	
+r1349	not	
+r1350	it	cloud
+r1351	not	
+r1352	not	
+r1353	not	
+r1354	not	
+r1355	not	
+r1356	it	it-support
+r1357	it	product
+r1358	not	
+r1359	not	
+r1360	not	
+r1361	it	software

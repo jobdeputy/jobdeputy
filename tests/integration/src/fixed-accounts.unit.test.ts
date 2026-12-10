@@ -4,12 +4,14 @@ import {
   AdminInitiateAuthCommand,
   AdminSetUserPasswordCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
-import { describe, expect, it, vi } from 'vitest';
+import { fixedTestAccount, INTEGRATION_SLOTS } from '@jobdeputy/shared';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkGroups,
   ensureFixedAccount,
   isBusy,
   signInFixed,
+  testSlot,
   tokenGroups,
 } from './fixed-accounts.js';
 
@@ -40,6 +42,50 @@ function existing(email: string, change: Record<string, unknown> = {}) {
   const idToken = `h.${Buffer.from(JSON.stringify(claims)).toString('base64url')}.s`;
   return { AuthenticationResult: { AccessToken: token([]), IdToken: idToken } };
 }
+
+describe("the run's Integration slot (decision 0026, #456)", () => {
+  it('is slot 1 without JD_SLOT (Nightly, deploy checks, the load test, personal stacks)', () => {
+    expect(testSlot({})).toBe(1);
+    expect(testSlot({ JD_SLOT: '' })).toBe(1);
+  });
+
+  it('is the slot the Integration lock gave the run', () => {
+    expect(testSlot({ JD_SLOT: '1' })).toBe(1);
+    expect(testSlot({ JD_SLOT: ` ${INTEGRATION_SLOTS} ` })).toBe(INTEGRATION_SLOTS);
+  });
+
+  it("refuses a slot that does not exist, rather than share another run's accounts", () => {
+    for (const JD_SLOT of ['0', String(INTEGRATION_SLOTS + 1), 'two', '1.5', '-1']) {
+      expect(() => testSlot({ JD_SLOT }), JD_SLOT).toThrow('JD_SLOT must be a slot');
+    }
+  });
+
+  it("makes, signs in and checks that slot's accounts", async () => {
+    const email = fixedTestAccount('main', INTEGRATION_SLOTS);
+    vi.stubEnv('JD_SLOT', String(INTEGRATION_SLOTS));
+    try {
+      const { client, sent } = cognito((c) =>
+        c instanceof AdminInitiateAuthCommand ? existing(email) : {},
+      );
+      await ensureFixedAccount(outputs, 'main', client);
+      expect((sent[0] as AdminCreateUserCommand).input).toMatchObject({ Username: email });
+      await signInFixed(outputs, 'main', client);
+      const set = sent.find((c) => c instanceof AdminSetUserPasswordCommand);
+      expect((set as AdminSetUserPasswordCommand).input.Username).toBe(email);
+      expect(() => checkGroups('main', token([]))).toThrow(email);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+});
+
+// The cases below expect slot 1's addresses, whatever JD_SLOT the shell running them has.
+beforeEach(() => {
+  vi.stubEnv('JD_SLOT', '');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
+});
 
 describe('ensureFixedAccount (#232)', () => {
   it('creates the account confirmed and silently, then puts it in the test-users group', async () => {

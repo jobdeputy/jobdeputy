@@ -1,3 +1,4 @@
+import { fixedTestAccount, INTEGRATION_SLOTS } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
 import { route, type TestResetDeps } from '../src/test-reset.js';
@@ -51,6 +52,18 @@ describe('POST /test/reset', () => {
     const d = deps({ emailOf: vi.fn(async () => 'fixed-premium@example.com') });
     const res = await route(event(testCaller('["integration-tests","premium"]')), d);
     expect(res.statusCode).toBe(200);
+  });
+
+  it("accepts another Integration slot's accounts (decision 0026, #456)", async () => {
+    const d = deps({ emailOf: vi.fn(async () => fixedTestAccount('other', INTEGRATION_SLOTS)) });
+    expect((await route(event(testCaller()), d)).statusCode).toBe(200);
+    expect(d.eraseItems).toHaveBeenCalledWith('user-a');
+  });
+
+  it('refuses an address outside the slots', async () => {
+    const d = deps({ emailOf: vi.fn(async () => 'fixed-main-s9@example.com') });
+    expect((await route(event(testCaller()), d)).statusCode).toBe(403);
+    expect(d.eraseItems).not.toHaveBeenCalled();
   });
 
   it('refuses outside dev, before reading anything', async () => {

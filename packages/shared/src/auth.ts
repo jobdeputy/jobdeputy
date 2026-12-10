@@ -180,9 +180,31 @@ export const FIXED_TEST_ACCOUNTS = {
 
 export type FixedTestRole = keyof typeof FIXED_TEST_ACCOUNTS;
 
+/**
+ * Decision 0026, amended 2026-12-10: how many PR Integration runs may go at once. Each run holds
+ * one slot, and each slot has its own four fixed accounts (`fixedTestAccount`). Slot 1's are the
+ * addresses above, the only ones Nightly, deploy checks, the load test and personal stacks use.
+ * The slot count is reviewed before launch (#456). `scripts/integration-lock.sh` reads this line.
+ */
+export const INTEGRATION_SLOTS = 3;
+
+/** A fixed account's address in a slot: slot 1 is `fixed-main@…`, slot 2 `fixed-main-s2@…`. */
+export function fixedTestAccount(role: FixedTestRole, slot = 1): string {
+  if (!Number.isInteger(slot) || slot < 1 || slot > INTEGRATION_SLOTS) {
+    throw new Error(`No Integration slot ${slot}: slots are 1 to ${INTEGRATION_SLOTS}`);
+  }
+  const address = FIXED_TEST_ACCOUNTS[role];
+  return slot === 1 ? address : address.replace('@', `-s${slot}@`);
+}
+
+/** Every slot's fixed accounts: `DELETE /me` refuses them and only they may `POST /test/reset`. */
 export function isFixedTestAccount(email: string): boolean {
   const normalized = email.trim().toLowerCase();
-  return Object.values(FIXED_TEST_ACCOUNTS).some((fixed) => fixed === normalized);
+  const roles = Object.keys(FIXED_TEST_ACCOUNTS) as FixedTestRole[];
+  for (let slot = 1; slot <= INTEGRATION_SLOTS; slot += 1) {
+    if (roles.some((role) => fixedTestAccount(role, slot) === normalized)) return true;
+  }
+  return false;
 }
 
 /** #232: the dev-only route that wipes a fixed test account's own data. Never in prod. */

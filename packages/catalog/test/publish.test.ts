@@ -132,6 +132,37 @@ describe('where a job is published', () => {
     expect(placements(plain)).toEqual([{ country: 'us', field: 'unclassified', family: 'none' }]);
   });
 
+  it('gives a reader only the attributes a line is made of', async () => {
+    // What a visit keeps for itself (the feed's own values, #380's `asListed`) is not for
+    // readers: a new attribute reaches a line only when `lineOf` names it.
+    const { store, shard } = memory();
+    const kept = { ...job('1'), asListed: { text: 'as the feed gave it' } } as CatalogJob;
+    await publish(store, [{ new: kept }]);
+    const line = shard()?.lines[0] as unknown as Record<string, unknown>;
+    expect(line.asListed).toBeUndefined();
+    expect(Object.keys(line).sort()).toEqual(
+      [
+        'boardKey',
+        'changedAt',
+        'classifierVersion',
+        'countries',
+        'dupKey',
+        'family',
+        'field',
+        'firstSeenAt',
+        'hasDescription',
+        'jobId',
+        'jobUrl',
+        'locations',
+        'occ',
+        'rev',
+        'seq',
+        'source',
+        'title',
+      ].sort(),
+    );
+  });
+
   it('names its keys', () => {
     expect(manifestKey('us', 'it')).toBe('catalog/snapshots/v1/us/it/manifest.json');
     expect(shardKey(US, shardName(2, 1))).toBe('catalog/snapshots/v1/us/it/software/2-1.jsonl.gz');

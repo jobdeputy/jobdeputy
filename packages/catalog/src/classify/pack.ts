@@ -54,6 +54,14 @@ export interface FieldPack {
     onet?: Readonly<Record<string, string>>;
     isco?: Readonly<Record<string, string>>;
   };
+  /**
+   * Words that make a title another field's, whichever step would give it to the pack: a
+   * rule, a name or a code of the tables, when the part of the title the answer is read from
+   * has the word; a hint, when the title's first part has it. "IT Auditor" is an auditor though the tables
+   * hold it under a computing code; "Software Engineer, Marketing Platform" is still an
+   * engineer. One word each.
+   */
+  never?: readonly string[];
   /** Step 5: what a source's department or job family says ("Engineering", "IT"). */
   hints?: readonly { phrase: string; family: string }[];
   levels?: readonly PackLevel[];
