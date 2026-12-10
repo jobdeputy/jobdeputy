@@ -60,7 +60,7 @@ export function fixedEmail(role: FixedTestRole): string {
 const SIGN_IN_TRIES = 4;
 
 /**
- * Up to 3 PR runs sign in on the one shared test pool at once (decision 0026, amended), so a
+ * Up to INTEGRATION_SLOTS PR runs sign in on the one shared test pool at once (decision 0026, amended), so a
  * throttled admin call is retried longer than the SDK's default 3 attempts, with adaptive backoff.
  */
 export const COGNITO_RETRY = { maxAttempts: 8, retryMode: 'adaptive' } as const;

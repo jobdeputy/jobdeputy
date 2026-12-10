@@ -181,7 +181,9 @@ take() {
           if [ -n "${GITHUB_OUTPUT:-}" ]; then echo "slot=$n" >>"$GITHUB_OUTPUT"; fi
           return 0
         fi
-        continue # another run took it first: try the next one
+        # Another run took it first: read the slots again (one may have come free meanwhile).
+        sleep "$SETTLE"
+        continue 2
       fi
       age=$(age_of "$message")
       if [ -n "$age" ] && [ "$age" -gt "$STALE" ]; then

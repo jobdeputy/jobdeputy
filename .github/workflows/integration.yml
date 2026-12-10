@@ -22,7 +22,7 @@ concurrency:
 
 jobs:
   # #232 (decision 0026, amended 2026-12-10): PR stacks share one test user pool. Each run takes
-  # one of INTEGRATION_SLOTS slots (packages/shared/src/auth.ts, 3 until #456), and the tests sign
+  # one of INTEGRATION_SLOTS slots (packages/shared/src/auth.ts; #456 reviews the count), and the tests sign
   # in as that slot's own fixed accounts. A slot is a tag only these two jobs may write; the job
   # that runs the PR's code against AWS stays read-only.
   lock:
@@ -223,8 +223,10 @@ jobs:
           deploy() {
             pnpm cdk deploy "$STACK" -c stage=dev -c owner="$OWNER" -c cliCredentials=true \
               --role-arn "$exec_role" --require-approval never 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+            # This shell has no pipefail: the deploy's own status, not tee's.
+            return "${PIPESTATUS[0]}"
           }
-          # Decision 0026 (amended): up to 3 PR stacks add and remove their clients on the one
+          # Decision 0026 (amended): up to INTEGRATION_SLOTS PR stacks add and remove their clients on the one
           # shared test pool at once. If Cognito refused a change only because another stack was
           # changing the pool, deploy once more (cdk replaces a stack whose creation failed).
           # Any other failure fails the step as before.
