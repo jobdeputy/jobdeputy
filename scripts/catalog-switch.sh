@@ -4,6 +4,7 @@
 #
 #   catalog-switch.sh <stack> catalog on|off            [aws options, e.g. --profile jobdeputy-dev-iad]
 #   catalog-switch.sh <stack> adapter <adapter id> on|off [aws options]
+#   catalog-switch.sh <stack> answers on|off            [aws options]  (#374: not on before #381)
 #
 # Every other field of the setting is kept as it is. Takes effect within 5 minutes (the
 # switches' cache), with no deploy. Prints the switch before and after. Safe to repeat.
@@ -11,11 +12,12 @@
 set -euo pipefail
 
 stack="${1:?stack name, for example jobdeputy-dev-iad}"
-what="${2:?catalog or adapter}"
+what="${2:?catalog, answers or adapter}"
 shift 2
 case "$stack" in jobdeputy-*) ;; *) echo "Refusing $stack"; exit 1 ;; esac
 case "$what" in
   catalog) path='.enabled' ;;
+  answers) path='.answers' ;;
   adapter)
     id="${1:?adapter id, for example greenhouse}"
     shift
@@ -26,7 +28,7 @@ case "$what" in
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
     path=".adapters[\"$id\"].enabled"
     ;;
-  *) echo "Unknown switch $what: catalog or adapter"; exit 1 ;;
+  *) echo "Unknown switch $what: catalog, answers or adapter"; exit 1 ;;
 esac
 state="${1:?on or off}"
 shift
@@ -45,8 +47,9 @@ echo "$current" | jq -e 'type == "object"' >/dev/null || {
 echo "Before: $(echo "$current" | jq -c "$path // false")"
 next=$(echo "$current" | jq -c "$path = $value")
 # A setting the readers would refuse switches the whole catalog off: say so before writing.
+# The fields of catalogSwitches (packages/shared; a test keeps this list the same).
 echo "$next" | jq -e '
-  ((keys - ["enabled", "adapters", "maxBoards", "launched"]) == [])
+  ((keys - ["enabled", "adapters", "answers", "maxBoards", "launched"]) == [])
   and ([(.adapters // {})[] | (keys - ["enabled", "minGapMs"]) == []] | all)
   and (((.launched // {}) | keys) - ["fields", "countries"] == [])' >/dev/null ||
   echo "Warning: the setting has an unknown field, so the catalog reads as off (docs/runbooks/catalog.md)" >&2

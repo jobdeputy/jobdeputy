@@ -536,6 +536,23 @@ describe('the catalog tables (#369)', () => {
       },
     ]);
     expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).enabled).toBe(false);
+    // #374: and the catalog answers no one's link until the maintainer turns answers on (#381).
+    expect(catalogSwitches.parse(JSON.parse('{"enabled":false}')).answers).toBe(false);
+    // Prod's is pinned the same way: a deploy (an auto-release too) never rewrites its switches.
+    const prod = Template.fromStack(
+      buildApp({ stage: 'prod', env: {} }).node.findChild('jobdeputy-prod-iad') as never,
+    );
+    const prodParams = Object.entries(prod.findResources('AWS::SSM::Parameter')).filter(([k]) =>
+      k.startsWith('CatalogSwitches'),
+    );
+    expect(prodParams.map(([, r]) => r.Properties)).toEqual([
+      {
+        Name: '/jobdeputy/jobdeputy-prod-iad/catalog-switches',
+        Type: 'String',
+        Value: '{"enabled":false}',
+        Tags: { cell: 'iad', project: 'jobdeputy', stage: 'prod' },
+      },
+    ]);
     const [id] = Object.keys(t.findResources('AWS::SSM::Parameter')).filter((k) =>
       k.startsWith('CatalogSwitches'),
     );
