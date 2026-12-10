@@ -132,6 +132,12 @@ describe('continuing a long visit (#372)', () => {
     );
   });
 
+  it('takes the requests its run settled out of the set (#381)', async () => {
+    const { store, input } = client();
+    await store.continueVisit(BOARD, OWN, 'page:7', ['j1']);
+    expect(update(input())).toContain('DELETE detailsRequested {j1}');
+  });
+
   it('answers nothing when the visit is no longer ours, and needs a place', async () => {
     for (const visit of [
       undefined,

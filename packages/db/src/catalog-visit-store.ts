@@ -295,6 +295,8 @@ export class CatalogVisitStore {
     boardKey: string,
     own: OwnVisit,
     cursor: string,
+    /** #381: requested descriptions this run settled, out of `detailsRequested` now. */
+    detailsDone: readonly string[] = [],
   ): Promise<OwnVisit | undefined> {
     checkOwn(boardKey, own);
     if (cursor === '') throw new RangeError('A continued visit needs its place');
@@ -310,6 +312,7 @@ export class CatalogVisitStore {
       .set('visit.continueId', continueId)
       // A queued visit is timed from `queuedAt`; the next take writes `startedAt` again.
       .remove('visit.startedAt');
+    if (detailsDone.length > 0) update.deleteFrom('detailsRequested', detailsDone);
     if ((await this.update({ boardKey }, update, condition)) !== undefined) return next;
     // Still there when the next run has already taken the visit: a take leaves it.
     return (await this.current(boardKey))?.visit.continueId === continueId ? next : undefined;

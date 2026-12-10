@@ -459,8 +459,10 @@ export async function runVisit(
       ...(why !== undefined ? { why } : {}),
     };
   };
+  // A `details` visit that read a list (where the list carries the texts) and was delivered
+  // again: what its first delivery wrote is the board's result, as for any list visit.
   const skip = async (why: VisitBlock | string) =>
-    reason === 'details'
+    reason === 'details' && !changed
       ? endDetails('skipped', why)
       : finish({ kind: 'skipped', ...(await part()) }, { why });
 
@@ -662,6 +664,8 @@ export async function runVisit(
    */
   const storeText = async (job: CatalogJob, description: string, rev?: number) => {
     const text = storedText(description);
+    // Nothing left once personal data is removed (a body that only named whom to contact).
+    if (text.trim() === '') return noText(job, rev);
     try {
       await deps.descriptions.save(boardKey, job.jobId, text);
     } catch (error) {
@@ -1035,7 +1039,13 @@ export async function runVisit(
   if (result === undefined) {
     // A long board: the place, then the same visit queued again with the next `seq`.
     await deps.files.savePlace(boardKey, own.visitId, { at: atIso, seen: [...seen], changed });
-    const next = await deps.visits.continueVisit(boardKey, own, cursor as string);
+    // A request this run settled is out of the set now: the next run does not know of it.
+    const next = await deps.visits.continueVisit(
+      boardKey,
+      own,
+      cursor as string,
+      stored === undefined ? [] : requestsDone(requested, stored, settled),
+    );
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }

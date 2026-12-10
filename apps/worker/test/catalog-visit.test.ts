@@ -180,9 +180,14 @@ function world(given: World = {}) {
         board.visit = { ...board.visit, state: 'running', startedAt: iso(clock) };
         return true;
       },
-      continueVisit: async (_key, own, cursor) => {
+      continueVisit: async (_key, own, cursor, done = []) => {
         if (given.ended === 'lost' || !ours(own, 'running')) return undefined;
         calls.continued.push(cursor);
+        if (done.length > 0) {
+          board.detailsRequested = (board.detailsRequested ?? []).filter(
+            (id) => !done.includes(id),
+          );
+        }
         const { startedAt: _, ...visit } = board.visit;
         board.visit = { ...visit, state: 'queued', seq: own.seq + 1, cursor };
         return { visitId: own.visitId, seq: own.seq + 1 };
@@ -982,6 +987,27 @@ describe('descriptions (#381)', () => {
     });
     await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 1 } });
     expect(w.texts.get('job-1')).toBe(STORED);
+  });
+
+  it('settles a request when its run continues, so a later run need not know of it', async () => {
+    const w = world({
+      board: { detailsRequested: ['job-1', 'job-3'] },
+      // job-3 is listed on a later page: its request stays for the run that reads it.
+      jobs: [waitingJob('3', { detail: { state: 'not_needed' }, field: 'unclassified' })],
+      answers: {
+        [LIST]: {
+          ...page(['1', '2'], { complete: false, next: '2' }),
+          jobs: [listed('1', { description: TEXT }), listed('2')],
+        },
+      },
+    });
+    const save = w.deps.descriptions.save;
+    w.deps.descriptions.save = async (...args) => {
+      await save(...args);
+      w.tick(VISIT_BUDGET_MS);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', texts: { stored: 1 } });
+    expect(w.board.detailsRequested).toEqual(['job-3']);
   });
 
   it('settles a requested job its list gives no text for', async () => {
