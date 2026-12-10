@@ -1733,6 +1733,13 @@ export class CellStack extends Stack {
         methods: [HttpMethod.GET],
         integration: new HttpLambdaIntegration('TestSiteIntegration', testSite.fn),
       });
+      // #373: the fake catalog board's list, on a route of its own: its throttle is apart from the
+      // crawl tests' pages, whose bursts would otherwise answer a visit 429 and hold its lane.
+      testSiteApi.addRoutes({
+        path: '/test-site/catalog/{slug}',
+        methods: [HttpMethod.GET],
+        integration: new HttpLambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
+      });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
       // #373: the visit worker reads the fake board (test boards only) on this site, and the test
       // route puts test boards in its lane.

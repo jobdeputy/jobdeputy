@@ -229,6 +229,13 @@ async function fixtureVisit(
   const boardKey = input.step === 'start' ? `${TEST_BOARD_PREFIX}${randomUUID()}` : input.boardKey;
   if (boardKey === undefined) throw new RangeError('This step needs the boardKey');
   const slug = boardKey.slice('greenhouse:'.length);
+  const queue = async (key: string, step: string, seen?: BoardVisit) => {
+    const visit = seen ?? (await boards.getBoard(key))?.visit;
+    if (visit === undefined) return { boardKey: key, board: null };
+    const queued = await boards.requestVisit(key, { reason: 'schedule', seen: visit });
+    logger.info('Test fixture visit queued', { boardKey: key, step, seq: queued?.seq });
+    return { boardKey: key, seq: queued?.seq ?? null };
+  };
   if (input.step === 'remove') {
     // Its jobs stay (the stack's own, no one's to read); the board and its list go.
     await boards.deleteTestBoard(boardKey);
@@ -243,20 +250,21 @@ async function fixtureVisit(
         { status: 'new', counts: { open: 0, detailsWanted: 0 } },
         { piped: true, lane: fixture.site.host.toLowerCase() },
       );
+      return await queue(boardKey, input.step);
     } catch (error) {
-      // The caller never learns this board's key: nothing would remove its list.
+      // The caller never learns this board's key: nothing else would remove it or its list.
+      await boards.deleteTestBoard(boardKey).catch(() => {});
       await fixture.remove(slug).catch(() => {});
       throw error;
     }
-  } else if (input.step === 'change') {
-    await fixture.write(slug, FIXTURE_V2);
   }
   const board = await boards.getBoard(boardKey);
   if (board === undefined) return { boardKey, board: null };
-  if (input.step !== 'check') {
-    const queued = await boards.requestVisit(boardKey, { reason: 'schedule', seen: board.visit });
-    logger.info('Test fixture visit queued', { boardKey, step: input.step, seq: queued?.seq });
-    return { boardKey, seq: queued?.seq ?? null };
+  if (input.step === 'change') {
+    // Only between visits: a change while one runs would take its visit from the worker.
+    if (board.visit.state !== 'idle') return { boardKey, busy: board.visit.state };
+    await fixture.write(slug, FIXTURE_V2);
+    return queue(boardKey, input.step, board.visit);
   }
   const jobs = await fixture.jobs(boardKey);
   return {

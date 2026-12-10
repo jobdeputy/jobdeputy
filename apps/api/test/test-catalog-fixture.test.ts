@@ -28,7 +28,7 @@ describe('the fake catalog board (#373)', () => {
       },
     };
     const read = await adapter.listJobs({ ats: 'greenhouse', slug: SLUG }, {}, ctx);
-    expect(asked).toEqual([`https://site.example.test/test-site/catalog-${SLUG}`]);
+    expect(asked).toEqual([`https://site.example.test/test-site/catalog/${SLUG}`]);
     expect(read).toMatchObject({ complete: true, skipped: 0 });
     expect(('jobs' in read ? read.jobs : []).map((j) => [j.externalId, j.title])).toEqual([
       ['7', 'Engineer'],

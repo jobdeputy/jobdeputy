@@ -7,9 +7,9 @@ import {
 import { TEST_BOARD_PREFIX, TEST_FIXTURES_PREFIX } from '@jobdeputy/shared';
 
 /**
- * #373, dev stacks only: the fake board the visit worker's end-to-end test reads. The test route
+ * #373, personal and PR stacks only: the fake board the visit worker's end-to-end test reads. The test route
  * writes a test board's list, in Greenhouse's feed format, to `test-fixtures/<slug>.json` in the
- * documents bucket; the test site serves it at `/test-site/catalog-<slug>`, where the fixture
+ * documents bucket; the test site serves it at `/test-site/catalog/<slug>`, where the fixture
  * adapter reads it. Only test boards' slugs are ever a key.
  */
 export const FIXTURE_PREFIX = TEST_FIXTURES_PREFIX;

@@ -760,7 +760,7 @@ describe('a visit that makes no request (#372)', () => {
   it('reads a test board through the fake board only, whatever the switches and the cost mode (#373)', async () => {
     const slug = 'jd-test-0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
     const site = 'site.example.test';
-    const url = `https://${site}/test-site/catalog-${slug}`;
+    const url = `https://${site}/test-site/catalog/${slug}`;
     const feed = {
       jobs: [
         {

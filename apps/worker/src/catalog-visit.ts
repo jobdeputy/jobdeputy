@@ -113,7 +113,7 @@ export interface VisitDeps {
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
   /**
-   * #373, dev and PR stacks only: the fake board the end-to-end test reads, on the stack's own
+   * #373, personal and PR stacks only: the fake board the end-to-end test reads, on the stack's own
    * test site. Given, a test board (`greenhouse:jd-test-…`) is read through it; absent (prod and
    * any stack without a test site), a test board is never read.
    */

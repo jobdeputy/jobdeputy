@@ -1,5 +1,4 @@
 import { S3Client } from '@aws-sdk/client-s3';
-import { FIXTURE_PAGE_PREFIX } from '@jobdeputy/catalog';
 import type { HttpResponse } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2 } from 'aws-lambda';
 import { readFixture } from './test-catalog-fixture.js';
@@ -8,7 +7,7 @@ import { readFixture } from './test-catalog-fixture.js';
  * Dev stacks only (T06b): fixed public pages the crawl integration tests fetch, so they
  * never depend on someone else's site. Holds no data and reads nothing. Its URL is the
  * stack's own API, which resolves to public addresses like any website. #373: one exception,
- * `catalog-<slug>`, serves a test board's fake list from the documents bucket.
+ * `catalog/<slug>` (a route of its own), serves a test board's fake list from the documents bucket.
  */
 
 const html = (
@@ -254,14 +253,20 @@ export const PAGES: Record<string, (event: APIGatewayProxyEventV2) => HttpRespon
 let s3: S3Client | undefined;
 
 /**
- * #373: a test board's fake list (`catalog-<slug>`), as the test route last wrote it, in
+ * #373: a test board's fake list (`catalog/<slug>`), as the test route last wrote it, in
  * Greenhouse's feed format. Read from the documents bucket's `test-fixtures/` only.
  */
 async function fixturePage(slug: string): Promise<HttpResponse> {
   const bucket = process.env.DOCUMENTS_BUCKET_NAME;
   if (!bucket) return html(404, '<h1>Not found</h1>');
   s3 ??= new S3Client({});
-  const body = await readFixture(s3, bucket, slug);
+  let body: string | undefined;
+  try {
+    body = await readFixture(s3, bucket, slug);
+  } catch (error) {
+    console.error('Could not read a fake board list', { slug, error: (error as Error).name });
+    return html(503, '<h1>Not now</h1>');
+  }
   if (body === undefined) return html(404, '<h1>Not found</h1>');
   return {
     statusCode: 200,
@@ -273,9 +278,9 @@ async function fixturePage(slug: string): Promise<HttpResponse> {
 export async function handler(event: APIGatewayProxyEventV2): Promise<HttpResponse> {
   if (process.env.STAGE !== 'dev') return html(404, 'Not found');
   const name = event.pathParameters?.page ?? '';
-  if (name.startsWith(FIXTURE_PAGE_PREFIX)) {
-    return fixturePage(name.slice(FIXTURE_PAGE_PREFIX.length));
-  }
+  // #373: `GET /test-site/catalog/{slug}`, the fake board's own route.
+  const slug = event.pathParameters?.slug;
+  if (slug !== undefined) return fixturePage(slug);
   const load = loadPage(name);
   if (load) return load;
   // Own keys only: `constructor` and friends are not pages.

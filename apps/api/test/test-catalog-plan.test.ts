@@ -197,6 +197,10 @@ describe('POST /test/catalog-plan, the visit case (#373)', () => {
     const f = fixture();
     const all = { ...d, fixture: f } as unknown as TestCatalogPlanDeps;
     const { boardKey } = JSON.parse((await route(visit('start'), all)).body as string);
+    // Not while the first visit is queued or running: its list stays as it is.
+    const busy = JSON.parse((await route(visit('change', boardKey), all)).body as string);
+    expect(busy).toEqual({ boardKey, busy: 'queued' });
+    expect(f.write).toHaveBeenCalledTimes(1);
     // The worker ended the first visit.
     const board = await d.boards.getBoard(boardKey);
     if (board) board.visit = { state: 'idle', seq: 1, endedAt: 'then' } as BoardVisit;

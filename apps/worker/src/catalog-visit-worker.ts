@@ -132,7 +132,7 @@ function visitDeps(): VisitDeps {
     jobs: new CatalogJobRepository(client, jobsTable),
     files: new CatalogVisitFiles(new S3Client({}), bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
-    // #373, dev stacks only (an infra test keeps it out of prod): the end-to-end test's fake
+    // #373, personal and PR stacks only (infra tests keep it off the shared stacks and prod): the end-to-end test's fake
     // board, on the stack's own test site.
     ...(testSite ? { fixture: fixtureAdapter(new URL(testSite)) } : {}),
     // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
