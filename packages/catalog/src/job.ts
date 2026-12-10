@@ -8,7 +8,10 @@ import { decodeEntities, htmlToText, oneLine, tidy, truncate } from './text.js';
  * `RawJob`s; `finalizeJob` validates and bounds them, and gives each its dedupe key.
  */
 
-/** Job boards whose public data feeds we read (#392: Gem and Rippling by the catalog only). */
+/**
+ * Job boards whose public data feeds we read (#392: Gem and Rippling by the catalog only).
+ * `sitemap` (#391): a site's job pages, by its sitemap.
+ */
 export const ATS = [
   'greenhouse',
   'lever',
@@ -17,6 +20,7 @@ export const ATS = [
   'workable',
   'gem',
   'rippling',
+  'sitemap',
 ] as const;
 export type Ats = (typeof ATS)[number];
 
