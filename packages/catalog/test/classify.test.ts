@@ -180,6 +180,12 @@ describe('classifying a job in code (#376)', () => {
       field: 'it',
       occ: { method: 'close' },
     });
+    // A list's bracketed note is no title of its own: "social worker (mental health)".
+    expect(of('Mental Health - Registered Nurse').occ.onet).toBe('29-1141.00');
+    // Nor does the job's own state, though the tables know the letters as a title.
+    expect(
+      of('MD - Software Engineer', { locations: [{ city: 'Baltimore', region: 'MD' }] }).occ,
+    ).toMatchObject({ onet: '15-1252.00', confidence: 0.81 });
     // Not a word that is itself a role: the later part is what it works on.
     expect(of('Recruiter - Software Developer').occ).toMatchObject({
       onet: '13-1071.00',
@@ -313,6 +319,15 @@ describe('classifying a job in code (#376)', () => {
       wrong({ aliases: { 'Reliability Engineer - Platform': { family: 'software' } } }),
     ).toThrow('is not one part');
     expect(wrong({ spellings: { 'ml ops': 'mlops' } })).toThrow('is not one word');
+    // A rule's word is found in the two words the tables write as one.
+    const cyber = createClassifier({
+      packs: [{ ...IT, rules: [{ family: 'software', all: ['security', 'engineer'] }] }],
+      table,
+    });
+    expect(cyber({ title: 'Cyber Security Engineer' }).occ.method).toBe('rule');
+    // A spelling is kept as a title's word is read.
+    const net = createClassifier({ packs: [{ ...IT, spellings: { '.NET': 'dotnet' } }], table });
+    expect(net({ title: '.NET Developer' })).toBeDefined();
     // A word that stays in some place of a title is a rule's to name.
     expect(wrong({ rules: [{ family: 'software', all: ['tech', 'lead'] }] })).not.toThrow();
     expect(wrong({ aliases: { 'Lead Developer': { family: 'software' } } })).toThrow(

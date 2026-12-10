@@ -47,9 +47,18 @@ function spellings(title: string): string[][] {
   const plain = title.replace(/,?\s+except\b.*$/i, '');
   const inside = [...plain.matchAll(/\(([^()]*)\)/g)].map((m) => m[1] as string);
   const outside = plain.replace(/\([^()]*\)/g, ' ');
-  return [outside, ...inside.filter((text) => text.trim().includes(' '))]
-    .map((text) => rawWords(text))
-    .filter((words) => words.length > 0);
+  const name = rawWords(outside);
+  // A name of its own is the title's longer or shorter form: it ends as the title does
+  // ("CEO (Chief Executive Officer)" does by its initials). Not a note of what the job is in:
+  // "social worker (mental health)".
+  const same = (words: string[]) =>
+    words.length > 1 &&
+    (words[words.length - 1] === name[name.length - 1] ||
+      words.map((word) => word[0]).join('') === name.join('') ||
+      name.map((word) => word[0]).join('') === words.join(''));
+  return [name, ...inside.map((text) => rawWords(text)).filter(same)].filter(
+    (words) => words.length > 0,
+  );
 }
 
 function lines(text: string, system: Line['system'], weights: Record<string, number>): Line[] {

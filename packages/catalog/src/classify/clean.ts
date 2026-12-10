@@ -39,6 +39,11 @@ export interface CleanedTitle {
   grade?: string;
   employmentType?: EmploymentType;
   workplace?: Workplace;
+  /**
+   * The first part is a short code that is also the job's own place ("MD - Registered Nurse"
+   * in Maryland): the role's name only if no later part names one.
+   */
+  leadsWithPlace?: true;
 }
 
 type Words = readonly string[];
@@ -63,7 +68,11 @@ const IDS = [
 ];
 /** "(m/f/d)", "w/m/x", "all genders": a legal note of German and other postings, not the job. */
 const GENDERS = [
-  /\(?\s*\b[mwfdx]\s*[/|]\s*[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|divers|diverse))?(?![a-z])\s*\)?/gi,
+  // In brackets; three letters or more; or two where a part of the title ends. Not the
+  // letters of a role: "F/X Artist", "H/W / F/W Engineer".
+  /\(\s*[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){1,4}\s*\)/gi,
+  /(?<![a-z/])[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){2,4}(?![a-z/])/gi,
+  /(?<![a-z/])[mwfdx]\s*[/|]\s*[mwfdx*](?=\s*(?:$|[-,|(]))/gi,
   /\(?\s*\ball genders\b\s*\)?/gi,
   /\(\s*gn\s*\)/gi,
 ];
@@ -152,11 +161,7 @@ const LEVEL_WORDS: readonly (readonly [JobLevel, Words[]])[] = [
   ['mid', phrases('mid level', 'midlevel', 'intermediate', 'mid')],
   ['principal', phrases('distinguished')],
 ];
-const STAFFED = new Set(
-  'program programs programme programmes scheme schemes assessor tutor trainer coach recruiter'.split(
-    ' ',
-  ),
-);
+const STAFFED = new Set('program programs programme programmes scheme schemes'.split(' '));
 /** Level words that are the role's own before these: "Mid-Market", "Junior High", "Graduate School". */
 const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
   mid: new Set(
@@ -233,7 +238,7 @@ const ASSISTANTS = new Set('assistant secretary aide pa ea advisor adviser'.spli
 const AIDES = new Set('assistant secretary aide pa ea'.split(' '));
 /** A number after these counts something else than the role's step: "Shift 2", "Grades 3-5". */
 const NOT_STEPS = new Set(
-  'shift year years grades class zone unit team phase stage room line site area region district store k route ward floor building plant lot dock gate terminal'.split(
+  'shift year years grades class zone unit team phase stage room line site area region district store k route ward floor building plant lot dock gate terminal station title tier type part'.split(
     ' ',
   ),
 );
@@ -270,6 +275,7 @@ interface Found {
   levels: Set<JobLevel>;
   /** Levels from a part that was nothing else ("…, Principal"): none if it is the whole title. */
   aside: Set<JobLevel>;
+  leadsWithPlace?: boolean;
   /** Parts that are only a department's name ("Engineering"). */
   departments: Set<string[]>;
   numbered?: JobLevel;
@@ -335,6 +341,8 @@ interface PartOptions extends CleanOptions {
   open?: boolean;
   /** The first part of the title. */
   lead?: boolean;
+  /** The part that names the role: the first, or the one after a first part of one word. */
+  role?: boolean;
   employers?: Words[];
 }
 /** Words of who heads something: "Vice President", "Senior Manager", "Managing Director". */
@@ -398,9 +406,20 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
       if (at >= 0 && find(words, place, at) === at) {
         // A short code ("IN", "OR") is a place only when nothing else is left of the part.
         const code = place.length === 1 && (place[0] as string).length < 3;
-        if (code && at > 0) continue;
-        // Nor at the start of the title, where it names the role: "PA - Urgent Care".
-        if (code && options.lead === true) continue;
+        // Or the job's own place stands before it: "Store Manager Pittsburgh PA".
+        const after = places.some(
+          (other) =>
+            other !== place &&
+            (other.length > 1 || (other[0] as string).length > 2) &&
+            find(words, other, at - other.length) === at - other.length,
+        );
+        if (code && at > 0 && !after) continue;
+        // At the start of the title it may name the role ("PA - Urgent Care"): it stays,
+        // and gives way to a later part that names one (`leadsWithPlace`).
+        if (code && at === 0 && options.lead === true) {
+          found.leadsWithPlace = true;
+          continue;
+        }
         words.splice(at, place.length);
         if (words[words.length - 1] === 'in' || words[words.length - 1] === 'at') words.pop();
         again = words.length > 0;
@@ -446,7 +465,11 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
   let lowest: number | undefined;
   let from = words.length;
   while (from > 0 && stepOf(words[from - 1]) !== undefined) from -= 1;
-  const role = options.open === true || from === 0;
+  // Elsewhere only a Roman step after the part's words ("Platform - Engineer II" where the
+  // first part is long): a number there counts a tool or a site ("… - Python 3").
+  const roman = words.slice(from).every((word) => ROMAN.has(word) && word !== 'i');
+  const role =
+    from === 0 ? options.lead !== true : options.role === true || (options.open === true && roman);
   if (from < words.length && role && !NOT_STEPS.has(words[from - 1] ?? '')) {
     for (const written of words.splice(from)) {
       steps.push(ROMAN.has(written) ? written.toUpperCase() : written);
@@ -520,7 +543,7 @@ function executive(written: readonly string[]): boolean {
  */
 function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
   // Who assists says whom in a later part too: "Executive Assistant, CEO".
-  const assists = written[0]?.some((word) => ASSISTANTS.has(word)) === true;
+  const assists = AIDES.has(written[0]?.[written[0].length - 1] ?? '');
   for (const words of assists ? written.slice(0, 1) : written) {
     // "Assistant - Director of Nursing", its role's name put last.
     if (words.length > 1 && AIDES.has(words[words.length - 1] as string)) continue;
@@ -584,7 +607,9 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const reading: PartOptions = { ...options, school: SCHOOLS.test(title), employers };
   let raw: string[][] = [];
   for (const part of split(title)) {
-    const at = { open: !part.aside, lead: raw.length === 0 && !part.aside };
+    const lead = raw.length === 0 && !part.aside;
+    const role = !part.aside && (lead || (raw.length === 1 && raw[0]?.length === 1));
+    const at = { open: !part.aside, lead, role };
     const words = readPart(part.text, places, { ...reading, ...at }, found);
     if (words.length > 0) raw.push(words);
   }
@@ -605,7 +630,12 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const [first, second, ...others] = raw;
   const department = (words: string[] | undefined) =>
     words !== undefined && found.departments.has(words);
-  if (first && second && !department(first)) {
+  if (first && second && department(first)) {
+    // "Engineering - Director": who heads the department, written after it.
+    if (second.every((word) => HEADS.has(word) || BARE_ROLES.has(word))) {
+      raw = [[...first, ...second], ...others];
+    }
+  } else if (first && second) {
     if (first.length === 1 && first[0] === 'associate') {
       // "Associate, Software Engineering" is a junior of what follows.
       found.levels.add('junior');
@@ -639,5 +669,8 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     ...(found.grade !== undefined ? { grade: found.grade } : {}),
     ...(found.employmentType !== undefined ? { employmentType: found.employmentType } : {}),
     ...(found.workplace !== undefined ? { workplace: found.workplace } : {}),
+    ...(found.leadsWithPlace === true && parts.length > 1 && parts[0]?.length === 1
+      ? { leadsWithPlace: true as const }
+      : {}),
   };
 }

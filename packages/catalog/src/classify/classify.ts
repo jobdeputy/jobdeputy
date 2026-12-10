@@ -133,7 +133,8 @@ export function createClassifier(
         if (rawWords(word).length !== 1) {
           throw new Error(`The ${pack.id} pack: the spelling "${word}" is not one word`);
         }
-        return [word.toLowerCase(), rawWords(as)] as const;
+        // Under the word as a title's is read: ".NET" is "net" there.
+        return [rawWords(word)[0] as string, rawWords(as)] as const;
       }),
     ),
   );
@@ -226,6 +227,8 @@ export function createClassifier(
   };
 
   type Found = Pick<Classification, 'field' | 'family' | 'occ'> & { pack?: Pack };
+  /** A joined word's two words. */
+  const apart = new Map([...joins].map(([pair, one]) => [one, pair.split(' ')] as const));
 
   /** Step 2: a pack's own rule, on one part of the title. */
   const byRule = (
@@ -236,9 +239,12 @@ export function createClassifier(
     for (const pack of packs) {
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
-        if (!rule.all.every((word) => part.includes(word))) continue;
+        // A rule's word is also in the two words the tables write as one ("cyber security").
+        const says = (words: readonly string[], word: string) =>
+          words.some((said) => said === word || apart.get(said)?.includes(word) === true);
+        if (!rule.all.every((word) => says(part, word))) continue;
         // A word the rule excludes counts wherever the title has it ("Recruiter - Backend").
-        if (rule.none.some((word) => title.includes(word))) continue;
+        if (rule.none.some((word) => says(title, word))) continue;
         // The rule's own codes. A rule that names none takes the table's for this title, when
         // they are the pack's: its codes are never mixed with a looser match's.
         const own = rule.onet !== undefined || rule.isco !== undefined;
@@ -353,6 +359,7 @@ export function createClassifier(
       const team =
         first.length === 1 &&
         (role === undefined ||
+          cleaned.leadsWithPlace === true ||
           DEPARTMENTS.has(first[0] as string) ||
           hinted([first]) !== undefined);
       if (team) {

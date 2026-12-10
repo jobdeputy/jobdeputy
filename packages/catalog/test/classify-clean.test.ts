@@ -33,7 +33,14 @@ describe('cleaning a job title (#376, step 1)', () => {
     // A short code that starts the title names the role, not the job's state.
     const pittsburgh = { locations: [{ city: 'Pittsburgh', region: 'PA' }] };
     expect(clean('PA - Urgent Care', pittsburgh).parts).toEqual([['pa'], ['urgent', 'care']]);
+    expect(clean('PA - Urgent Care', pittsburgh).leadsWithPlace).toBe(true);
     expect(role('Software Engineer - PA', pittsburgh)).toBe('software engineer');
+    // After the city without a comma.
+    expect(
+      role('Store Manager Pittsburgh PA', {
+        locations: [{ text: 'Pittsburgh, PA', city: 'Pittsburgh', region: 'PA' }],
+      }),
+    ).toBe('store manager');
     // The employer's words are the role's own when they are not set apart.
     expect(role('Head of Software', { employer: 'Software AG' })).toBe('software head');
     expect(role('Director of Public Health', { employer: 'SA Health' })).toBe(
@@ -58,6 +65,11 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Graduate Analyst 2027')).toBe('analyst');
     expect(role('Softwareentwickler (m/w/d)')).toBe('softwareentwickler');
     expect(role('Softwareentwickler (m/w/divers)')).toBe('softwareentwickler');
+    expect(role('Software Engineer (m/w/d/x)')).toBe('software engineer');
+    expect(role('Software Engineer (f/m/div)')).toBe('software engineer');
+    expect(role('Software Engineer m/w - Berlin')).toBe('software engineer | berlin');
+    // The letters of a role are no gender note.
+    expect(role('F/X Artist')).toBe('f x artist');
     expect(role('Nurse 12345BR')).toBe('nurse');
     expect(role('Developer f/m/x - all genders')).toBe('developer');
     // Numbers that belong to the role stay.
@@ -124,6 +136,7 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(clean('Trainee Program Manager').level).toBeUndefined();
     expect(clean('Director of Apprentice Programs').level).toBe('director');
     expect(clean('Trainee Manager').level).toBe('intern');
+    expect(clean('Trainee Recruiter')).toMatchObject({ words: ['recruiter'], level: 'intern' });
     // A trainee or an intern is one, whatever role they train for.
     expect(clean('Store Manager Trainee')).toMatchObject({
       words: ['store', 'manager'],
@@ -177,6 +190,9 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(level('Executive Assistant (CEO)')).toBeUndefined();
     expect(level('Assistant - Director of Nursing')).toBeUndefined();
     expect(level('Security - Engineering Manager')).toBe('manager');
+    // Only who assists: an advisor's or a professor's later part is read.
+    expect(level('Financial Advisor - Branch Manager')).toBe('manager');
+    expect(level('Assistant Professor, Department Head')).toBe('director');
     // A lead of the team that finds leads.
     expect(level('Lead Generation Lead')).toBe('lead');
     expect(level('Lead Generation Specialist')).toBeUndefined();
@@ -275,6 +291,18 @@ describe('cleaning a job title (#376, step 1)', () => {
       words: ['software', 'engineer'],
       grade: 'II',
     });
+    expect(clean('Security - Software Engineer 2')).toMatchObject({ level: 'mid', grade: '2' });
+    // A number after a later part's words counts a tool or a site.
+    for (const title of [
+      'Software Engineer - Python 3',
+      'Firefighter - Station 4',
+      'Teacher - Title I',
+      'Registered Nurse - ICU 2',
+      'IV / PICC Nurse',
+    ]) {
+      expect(clean(title).grade, title).toBeUndefined();
+      expect(clean(title).level, title).toBeUndefined();
+    }
     // A number that counts something else is no step.
     for (const title of [
       'Forklift Driver - Shift 2',
@@ -318,6 +346,11 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Technical Sourcer - Engineering')).toBe('technical sourcer');
     expect(role('Engineering | Software Engineer')).toBe('software engineer');
     expect(role('Engineering')).toBe('engineer');
+    expect(role('Engineering - Director')).toBe('engineer director');
+    expect(clean('Engineering: Senior Manager')).toMatchObject({
+      words: ['engineer', 'manager'],
+      level: 'manager',
+    });
     // Who heads the department keeps it.
     expect(role('Director, Engineering')).toBe('engineer director');
     expect(clean('Senior Manager, Engineering')).toMatchObject({
