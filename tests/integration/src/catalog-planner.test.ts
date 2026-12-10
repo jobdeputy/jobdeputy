@@ -30,6 +30,18 @@ const plan = async (c: 'on' | 'off' | 'paused' | 'closing') => {
 };
 const NONE = { schedule: 0, details: 0, close: 0 };
 
+/** The `visit` case's `check` step (#373). */
+interface Checked {
+  boardKey: string;
+  board: {
+    status: string;
+    visit: { state: string; seq: number; endedAt: string | null };
+    lastCompleteAt: string | null;
+    lastError: string | null;
+  } | null;
+  jobs: { externalId: string; title: string; closed: boolean }[];
+}
+
 describe('the catalog planner (deployed, #371)', () => {
   it('queues a due board exactly once', async () => {
     const result = await plan('on');
@@ -54,46 +66,85 @@ describe('the catalog planner (deployed, #371)', () => {
   // On the shared dev stack the worker's visits are real ones: there the route refuses this case
   // (409, unit-tested), and the PR's own stack is the proof.
   it.skipIf(stackName() === 'jobdeputy-dev-iad')(
-    'sends a queued board through the Pipe and the visit queue to the visit worker, which ends its visit',
+    'visits the fake board end to end: its jobs, then a changed, a new and a dropped one (#373)',
     async () => {
+      const visit = async (step: string, boardKey?: string) => {
+        const res = await callApi(api, 'POST', 'test/catalog-plan', caller.accessToken, {
+          case: 'visit',
+          step,
+          ...(boardKey ? { boardKey } : {}),
+        });
+        expect(res.status).toBe(200);
+        return res.body as Checked & { seq?: number | null };
+      };
+      // The visit `seq` has ended: the worker took it and wrote what it read.
+      const ended = async (boardKey: string, seq: number, timeoutMs: number) =>
+        waitFor(
+          async () => {
+            const body = await visit('check', boardKey);
+            const v = body.board?.visit;
+            return v?.state === 'idle' && v.seq === seq && v.endedAt ? body : undefined;
+          },
+          { timeoutMs, intervalMs: 2_000 },
+        ).catch(() => undefined);
       // A new stack's Pipe can take minutes to start, and reads its stream from then on: each
-      // try sends a new board, until the worker has ended one's visit.
+      // try makes a new board, until the worker has ended one's first visit.
       const before = Date.now();
-      const visited = await waitFor(
-        async () => {
-          const res = await callApi(api, 'POST', 'test/catalog-plan', caller.accessToken, {
-            case: 'pipe',
-          });
-          expect(res.status).toBe(200);
-          const body = res.body as {
-            boardKey: string;
-            visitId: string;
-            visit: { state: string; seq: number };
-            ended: {
-              state: string;
-              seq: number;
-              endedAt: string;
-              status: string;
-              nextVisitAt: string;
-            } | null;
-          };
-          // The worker may have taken the visit, or ended it, before the route read it back.
-          expect(body.visit.seq).toBe(1);
-          expect(['queued', 'running', 'idle']).toContain(body.visit.state);
-          return body.ended ?? undefined;
-        },
-        { timeoutMs: PIPE_TIMEOUT_MS, intervalMs: 1_000 },
-      );
-      // The worker (#372) read the message as the Pipe wrote it (`seq` arrives as a string of
-      // digits), found it in the board's own lane (it refuses any other message group, so a
-      // Pipe that grouped by anything else would never get here), took the visit for that ID
-      // and `seq`, and ended it: idle again, the same `seq`. It makes no request for a test
-      // board, so the status stays and the next visit is planned.
-      expect(visited).toMatchObject({ state: 'idle', seq: 1, status: 'ok' });
-      expect(Date.parse(visited.endedAt)).toBeGreaterThanOrEqual(before - 60_000);
-      expect(Date.parse(visited.nextVisitAt)).toBeGreaterThan(before);
+      let boardKey = '';
+      let first: Checked | undefined;
+      while (first === undefined && Date.now() - before < PIPE_TIMEOUT_MS) {
+        if (boardKey) await visit('remove', boardKey);
+        const started = await visit('start');
+        expect(started.seq).toBe(1);
+        boardKey = started.boardKey;
+        first = await ended(boardKey, 1, 60_000);
+      }
+      try {
+        if (first === undefined) throw new Error('No visit of the fake board ended');
+        // A visit that ended without reading the list (not now, a lane that waits) says why.
+        if (first.board?.lastCompleteAt == null) {
+          throw new Error(`The first visit read nothing: ${JSON.stringify(first.board)}`);
+        }
+        // Read through the fixture adapter on the stack's test site, the real fetcher and the
+        // diff: its three jobs, open.
+        expect(first.board?.status).toBe('ok');
+        expect(first.board?.lastCompleteAt).not.toBeNull();
+        expect(first.jobs).toEqual([
+          { externalId: '101', title: 'Backend Engineer', closed: false },
+          { externalId: '102', title: 'Frontend Engineer', closed: false },
+          { externalId: '103', title: 'Data Engineer', closed: false },
+        ]);
+        // The list changes: 102 retitled, 103 gone, 104 new. One request, a sure read: 103
+        // closes at once (one of three is under the mass-close guard's five).
+        // A visit that ends without a complete read (the test site's own throttle answered
+        // 429) is asked for again while there is time; then the test fails, naming why.
+        const until = Date.now() + 240_000;
+        let seq = 1;
+        let second: Checked | undefined;
+        while (second === undefined && Date.now() < until) {
+          const changed = await visit('change', boardKey);
+          expect(changed.seq).toBe(seq + 1);
+          seq += 1;
+          const read = await ended(boardKey, seq, until - Date.now());
+          if (read === undefined) break;
+          if (read.board?.lastCompleteAt !== first.board.lastCompleteAt) second = read;
+          else if (Date.now() >= until) {
+            throw new Error(`The change was never read: ${JSON.stringify(read.board)}`);
+          }
+        }
+        if (second === undefined) throw new Error(`No visit after the change ended (seq ${seq})`);
+        expect(second.board?.status).toBe('ok');
+        expect(second.jobs).toEqual([
+          { externalId: '101', title: 'Backend Engineer', closed: false },
+          { externalId: '102', title: 'Senior Frontend Engineer', closed: false },
+          { externalId: '103', title: 'Data Engineer', closed: true },
+          { externalId: '104', title: 'Platform Engineer', closed: false },
+        ]);
+      } finally {
+        if (boardKey) await visit('remove', boardKey);
+      }
     },
-    PIPE_TIMEOUT_MS + 60_000,
+    PIPE_TIMEOUT_MS + 360_000,
   );
 
   // The route's own group check (403 outside the test-users group) is unit-tested.

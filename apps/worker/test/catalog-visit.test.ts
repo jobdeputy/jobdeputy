@@ -1,6 +1,6 @@
-import type { ExtractedJob, ListResult } from '@jobdeputy/catalog';
+import { type ExtractedJob, fixtureAdapter, type ListResult } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
-import type { CatalogSwitches } from '@jobdeputy/shared';
+import { CATALOG_OFF, type CatalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ADAPTER_TRIPPED,
@@ -787,6 +787,52 @@ describe('a visit that makes no request (#372)', () => {
       requests: 0,
     });
     expect(Date.parse(w.calls.ended[0]?.nextVisitAt ?? '')).toBeGreaterThan(NOW);
+  });
+
+  it('reads a test board through the fake board only, whatever the switches, but not while the cost mode is paused (#373)', async () => {
+    const slug = 'jd-test-0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
+    const site = 'site.example.test';
+    const url = `https://${site}/test-site/catalog/${slug}`;
+    const feed = {
+      jobs: [
+        {
+          id: 101,
+          company_name: 'Example Test Co',
+          title: 'Backend Engineer',
+          location: { name: 'Pune, India' },
+          updated_at: '2026-12-01T10:00:00Z',
+          absolute_url: `https://job-boards.greenhouse.io/${slug}/jobs/101`,
+        },
+      ],
+    };
+    const w = world({
+      board: {
+        boardKey: `greenhouse:${slug}`,
+        ref: { ats: 'greenhouse', slug },
+        lane: site,
+        status: 'new',
+      },
+      answers: { [url]: feed },
+    });
+    w.deps.switches = async () => CATALOG_OFF;
+    w.deps.fixture = fixtureAdapter(new URL(`https://${site}/`));
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 2 });
+    // Its own site only (robots.txt, then the list), and the job saved, open.
+    expect(w.calls.requests).toEqual([`https://${site}/robots.txt`, url]);
+    expect(w.calls.saved.map((j) => [j.externalId, j.title, j.closedAt])).toEqual([
+      ['101', 'Backend Engineer', undefined],
+    ]);
+    expect(w.calls.ended[0]).toMatchObject({ status: 'ok' });
+    // Counted as the fixture's, never as a real adapter's.
+    expect(w.calls.counted).toHaveLength(1);
+    // The stack's cost mode still holds.
+    const paused = world({
+      board: { boardKey: `greenhouse:${slug}`, ref: { ats: 'greenhouse', slug }, lane: site },
+      answers: { [url]: feed },
+    });
+    paused.deps.costMode = async () => 'paused';
+    paused.deps.fixture = w.deps.fixture;
+    await expect(paused.run()).resolves.toMatchObject({ why: 'cost_paused', requests: 0 });
   });
 
   it('skips while the adapter is tripped or the cost mode is paused', async () => {
