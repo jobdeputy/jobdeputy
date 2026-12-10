@@ -12,21 +12,24 @@ import {
   type Board,
   boardFromUrl,
   boardKey,
+  type FeedRequest,
   feedRequest,
   WORKDAY_HOST,
   WORKDAY_SITE_HOST,
 } from './boards.js';
-import { parseFeed } from './feeds.js';
+import { type FeedPage, parseFeed } from './feeds.js';
 import type { ExtractedJob } from './job.js';
 
 /**
  * The five job-board feeds the crawl has read since T07a (decision 0008, #64 for Workable),
  * behind the source adapter interface. Each one's requests and parsing stay in boards.ts and
- * feeds.ts; an adapter adds its hosts, its lane, the catalog's key and the validator.
+ * feeds.ts; an adapter adds its hosts, its lane, the catalog's key and the validator. A
+ * platform only the catalog reads (#392: gem.ts, rippling.ts) brings its own links, requests
+ * and reader to the same `feedAdapter`.
  */
 
-type Ats = Board['ats'];
-type RefOf<A extends Ats> = Extract<Board, { ats: A }>;
+type Ats = BoardRef['ats'];
+type RefOf<A extends Ats> = Extract<BoardRef, { ats: A }>;
 
 /** A cursor is the number of jobs already read (the feed's own offset). */
 const CURSOR = /^\d{1,7}$/;
@@ -37,7 +40,7 @@ function offsetOf(from: ListFrom): number {
   return Number(from.cursor);
 }
 
-interface FeedConfig<A extends Ats> {
+export interface FeedConfig<A extends Ats> {
   id: A;
   hosts: RegExp[];
   termsUrl: string;
@@ -52,9 +55,25 @@ interface FeedConfig<A extends Ats> {
   catalogKey?(ref: RefOf<A>): string;
   /** The posting a listed job is read from, when the board has an endpoint for one. */
   posting?(ref: RefOf<A>, job: ListedJob): string | undefined;
+  /**
+   * #392: a platform the per-person crawl does not read brings its own links, requests and
+   * reader. Without them, boards.ts and feeds.ts (the crawl's five platforms) are used.
+   */
+  own?: {
+    boardFromUrl(url: URL): RefOf<A> | undefined;
+    request(ref: RefOf<A>, offset: number): FeedRequest;
+    parse(ref: RefOf<A>, body: string, offset: number, now: Date, companyKey: string): FeedPage;
+  };
 }
 
-function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
+/** One feed adapter: hosts, lane, key, validator and paging around a platform's reader. */
+export function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
+  const request = (ref: RefOf<A>, offset = 0): FeedRequest =>
+    config.own ? config.own.request(ref, offset) : feedRequest(ref as Board, offset);
+  const parse = (ref: RefOf<A>, body: string, offset: number, now: Date, key: string) =>
+    config.own
+      ? config.own.parse(ref, body, offset, now, key)
+      : parseFeed(ref as Board, body, offset, now, key);
   const own = (ref: BoardRef): RefOf<A> => {
     if (ref.ats !== config.id) throw new TypeError(`${config.id} cannot read a ${ref.ats} board`);
     return ref as RefOf<A>;
@@ -66,12 +85,12 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
     policy: { minGapMs: 1_000, termsUrl: config.termsUrl, reviewedOn: config.reviewedOn },
     supports: config.supports,
     boardFromUrl(url: URL) {
-      const found = boardFromUrl(url);
+      const found = config.own ? config.own.boardFromUrl(url) : boardFromUrl(url);
       return found?.ats === config.id ? found : undefined;
     },
     boardKey(ref: BoardRef) {
       const board = own(ref);
-      return config.catalogKey ? config.catalogKey(board) : boardKey(board);
+      return config.catalogKey ? config.catalogKey(board) : boardKey(board as Board);
     },
     host(ref: BoardRef) {
       return config.host(own(ref)).toLowerCase();
@@ -80,12 +99,12 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
       const board = own(ref);
       const offset = offsetOf(from);
       const fetch = hostChecked(adapter, ctx.fetch);
-      const request = feedRequest(board, offset);
+      const sent = request(board, offset);
       const response = await fetch(
-        request.url,
-        request.json !== undefined ? { json: request.json } : undefined,
+        sent.url,
+        sent.json !== undefined ? { json: sent.json } : undefined,
       );
-      const page = parseFeed(
+      const page = parse(
         board,
         response.text,
         offset,
@@ -125,8 +144,8 @@ function feedAdapter<A extends Ats>(config: FeedConfig<A>): SourceAdapter {
       if (!id) return undefined;
       const target = { ...board, job: id } as RefOf<A>;
       const fetch = hostChecked(adapter, ctx.fetch);
-      const response = await fetch(feedRequest(target).url);
-      return parseFeed(target, response.text, 0, ctx.now, ctx.companyKey ?? adapter.boardKey(board))
+      const response = await fetch(request(target).url);
+      return parse(target, response.text, 0, ctx.now, ctx.companyKey ?? adapter.boardKey(board))
         .jobs[0];
     };
   }
