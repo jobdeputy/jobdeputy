@@ -603,20 +603,90 @@ describe('jobs a list names without reading them (#391)', () => {
     });
   });
 
-  it('skips a board nobody reviewed, with no request, leaving it as it is', async () => {
-    const jobs = await visitedOnce(['1']);
-    const w = world({
-      jobs,
-      board: { ref: { ats: 'greenhouse', unreviewed: true } as unknown as CatalogBoard['ref'] },
-      answers: { [LIST]: page([]) },
-    });
+  const unreviewed = { ats: 'greenhouse', unreviewed: true } as unknown as CatalogBoard['ref'];
+
+  it('skips a board nobody reviewed that holds no job, and asks again only in a week', async () => {
+    const w = world({ board: { ref: unreviewed }, answers: { [LIST]: page([]) } });
     await expect(w.run()).resolves.toMatchObject({
       outcome: 'skipped',
       why: 'not_reviewed',
       requests: 0,
     });
-    expect(w.jobs.get('job-1')?.closedAt).toBeUndefined();
+    // Not at every wave for ever.
+    expect(w.calls.ended[0]).toMatchObject({ nextVisitAt: iso(NOW + 7 * DAY) });
+    expect(w.calls.ended[0]).not.toHaveProperty('status');
     expect(w.calls.counted).toEqual([]);
+  });
+
+  it('blocks a board nobody reviewed that holds open jobs, as a never-read host', async () => {
+    const jobs = await visitedOnce(['1']);
+    const w = world({
+      jobs,
+      board: { ref: unreviewed, counts: { open: 1, detailsWanted: 0 } },
+      answers: { [LIST]: page([]) },
+    });
+    // Skipped, its jobs would stay open for ever: blocked, tried weekly, closed after 30 days.
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'blocked',
+      why: 'not_reviewed',
+      requests: 0,
+    });
+    expect(w.calls.ended[0]).toMatchObject({ status: 'blocked', lastError: 'not_reviewed' });
+    expect(w.jobs.get('job-1')?.closedAt).toBeUndefined();
+  });
+
+  it('makes no request for a details or reclassify visit of a board nobody reviewed', async () => {
+    // These end before the review check; a step that adds requests to them must move it first.
+    for (const reason of ['details', 'reclassify'] as const) {
+      const w = world({
+        board: { ref: unreviewed, visit: { state: 'queued', seq: 1, visitId: VISIT, reason } },
+        answers: { [LIST]: page(['1']) },
+      });
+      await expect(w.run()).resolves.toMatchObject({ requests: 0 });
+      expect(w.calls.requests).toEqual([]);
+    }
+  });
+
+  it('stops pages read in place: pagesRead with the cursor it was given is no moving on', async () => {
+    const same = page([], { pagesRead: 10, complete: false, next: '2' });
+    const w = world({ answers: { [LIST]: same, [`https://${HOST}/list?page=2`]: same } });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'failed', why: 'unreadable_feed' });
+  });
+
+  it('reads a board over its adapter’s cap as sure, visit after visit, and says so', async () => {
+    let jobs = await visitedOnce(['1', '2', '3', '4', '5']);
+    let at = NOW;
+    for (const gone of ['1', '2', '3']) {
+      const left = ['1', '2', '3', '4', '5'].filter((id) => id > gone);
+      const w = world({
+        jobs,
+        answers: {
+          // 4 and 5 are past the cap: named as they stand, never read.
+          [LIST]: page(
+            left.filter((id) => id < '4'),
+            {
+              kept: ['job-4', 'job-5'],
+              overCap: 2,
+              validator: `v-${gone}`,
+            },
+          ),
+        },
+      });
+      w.tick(at - NOW);
+      const report = await w.run();
+      expect(report).toMatchObject({ outcome: 'read', closed: 1, held: 0 });
+      expect(w.jobs.get(`job-${gone}`)?.closedReason).toBe('not_listed');
+      for (const id of ['job-4', 'job-5']) expect(w.jobs.get(id)?.closedAt).toBeUndefined();
+      // Sure: the validator is kept and the last complete read moves on.
+      expect(w.calls.ended[0]).toMatchObject({ validator: `v-${gone}` });
+      expect(Date.parse(w.calls.ended[0]?.lastCompleteAt ?? '')).toBeGreaterThanOrEqual(at);
+      expect(w.calls.logs).toContainEqual([
+        'warn',
+        'A catalog board lists more pages than its adapter keeps',
+      ]);
+      jobs = [...w.jobs.values()];
+      at += DAY;
+    }
   });
 
   it('takes a page of nothing but kept jobs as one that moves on', async () => {

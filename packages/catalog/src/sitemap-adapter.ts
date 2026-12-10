@@ -266,13 +266,18 @@ interface RunState {
   newest?: number;
   /** The jobs of the list the catalog holds open. */
   held: ReadonlySet<string>;
-  /** Entries the sitemap had that could not be read, or job pages past `maxUrls`. */
+  /** Entries the sitemap had that could not be read: the read is unsure. */
   partial: boolean;
+  /** Held jobs whose pages are past `maxUrls`. */
+  heldPastCap: string[];
+  /** Job pages past `maxUrls`. */
+  overCap: number;
 }
 
 /**
  * Where a visit is, across calls and runs:
- * `<offset>.<read>.<through>.<deferMin>.<flags>.<hash>.<turn>.<turnStop>` (flags: 1 deferred, 2
+ * `<offset>.<read>.<through>.<deferMin>.<flags>.<hash>.<turn>.<turnStop>.<width>.<turnAt>`
+ * (flags: 1 deferred, 2
  * the mark is a saved validator's). The offset counts
  * the list once for new and changed pages, then once more for the pages read again.
  */
@@ -298,10 +303,14 @@ interface Place {
   turn: number;
   /** Where its re-reads stopped short (the visit's pages ran out), if they did. */
   turnStop?: number;
+  /** The share of the round this visit reads again (millionths), fixed at its first call. */
+  width: number;
+  /** When the round last moved on (ms); the share is the time since, over `rereadMs`. */
+  turnAt?: number;
 }
 
 const CURSOR =
-  /^(\d{1,6})\.(\d{1,6})\.(\d{0,15})\.(\d{0,15})\.([0-3])\.([0-9a-f]{8})\.(\d{1,7})\.(\d{0,7})$/;
+  /^(\d{1,6})\.(\d{1,6})\.(\d{0,15})\.(\d{0,15})\.([0-3])\.([0-9a-f]{8})\.(\d{1,7})\.(\d{0,7})\.(\d{1,7})\.(\d{0,15})$/;
 
 function parseCursor(cursor: string | undefined): Place | undefined {
   if (cursor === undefined) return undefined;
@@ -311,6 +320,7 @@ function parseCursor(cursor: string | undefined): Place | undefined {
   const through = num(m[3]);
   const deferMin = num(m[4]);
   const turnStop = num(m[8]);
+  const turnAt = num(m[10]);
   return {
     offset: Number(m[1]),
     read: Number(m[2]),
@@ -321,18 +331,21 @@ function parseCursor(cursor: string | undefined): Place | undefined {
     hash: m[6] as string,
     turn: Number(m[7]) % TURN,
     ...(turnStop !== undefined ? { turnStop: turnStop % TURN } : {}),
+    width: Math.min(TURN, Number(m[9])),
+    ...(turnAt !== undefined ? { turnAt } : {}),
   };
 }
 
 const cursorOf = (p: Place) =>
-  `${p.offset}.${p.read}.${p.through ?? ''}.${p.deferMin ?? ''}.${(p.deferred ? 1 : 0) + (p.saved ? 2 : 0)}.${p.hash}.${p.turn}.${p.turnStop ?? ''}`;
+  `${p.offset}.${p.read}.${p.through ?? ''}.${p.deferMin ?? ''}.${(p.deferred ? 1 : 0) + (p.saved ? 2 : 0)}.${p.hash}.${p.turn}.${p.turnStop ?? ''}.${p.width}.${p.turnAt ?? ''}`;
 
 /**
- * The validator: the list's hash, its mark, and where the next round of re-reads starts
- * (`sitemap:<hash>:<through>:<turn>`). A visit that could not read every page it should have
+ * The validator: the list's hash, its mark, where the next round of re-reads starts, and when
+ * the round last moved on (`sitemap:<hash>:<through>:<turn>:<turnAt>`). An "unchanged" visit
+ * keeps it as it is, so on a quiet board the time since `turnAt` grows until a page is due. A visit that could not read every page it should have
  * gives no hash, so the next one is never "unchanged".
  */
-const VALIDATOR = /^sitemap:([0-9a-f]{32}|x):(\d{0,15})(?::(\d{1,7}))?$/;
+const VALIDATOR = /^sitemap:([0-9a-f]{32}|x):(\d{0,15})(?::(\d{1,7})(?::(\d{1,15}))?)?$/;
 
 function parseValidator(validator: string | undefined) {
   const m = validator === undefined ? null : VALIDATOR.exec(validator);
@@ -341,6 +354,7 @@ function parseValidator(validator: string | undefined) {
     hash: m[1] as string,
     through: m[2] === '' ? undefined : Number(m[2]),
     turn: m[3] === undefined ? 0 : Number(m[3]) % TURN,
+    ...(m[4] !== undefined ? { turnAt: Number(m[4]) } : {}),
   };
 }
 
@@ -462,11 +476,13 @@ export function sitemapAdapter(
       const saved = place === undefined ? parseValidator(from.validator) : undefined;
       const since = ctx.since?.getTime();
       const hasSince = since !== undefined && !Number.isNaN(since);
-      // The share of the held pages read again this visit: the time since the last complete
-      // read over `rereadMs` (a day's share when that is not known).
-      const elapsed = hasSince ? Math.max(0, ctx.now.getTime() - since) : DAY_MS;
-      const width = Math.min(TURN, Math.ceil((TURN * elapsed) / rereadMs));
-      const due = (entry: Entry, at: Place) => along(entry.jobId, at.turn) < width;
+      // The share of the held pages read again this visit: the time since the round last moved
+      // on (else the last complete read; a day's share when neither is known) over `rereadMs`.
+      // Fixed at the visit's first call, and carried in its place.
+      const turnAt = saved?.turnAt ?? (hasSince ? since : undefined);
+      const elapsed = turnAt !== undefined ? Math.max(0, ctx.now.getTime() - turnAt) : DAY_MS;
+      const width = place?.width ?? Math.min(TURN, Math.ceil((TURN * elapsed) / rereadMs));
+      const due = (entry: Entry, at: Place) => along(entry.jobId, at.turn) < at.width;
 
       if (place !== undefined && place.hash !== run.hash.slice(0, 8)) {
         // The list changed between two runs of the visit: its offsets mean nothing now, so it
@@ -480,6 +496,8 @@ export function sitemapAdapter(
         saved: saved?.through !== undefined,
         hash: run.hash.slice(0, 8),
         turn: saved?.turn ?? 0,
+        width,
+        ...(turnAt !== undefined ? { turnAt } : {}),
         ...(saved !== undefined
           ? saved.through !== undefined
             ? { through: saved.through }
@@ -517,6 +535,9 @@ export function sitemapAdapter(
       let pagesRead = 0;
       let readNow = 0;
       let unsure = run.partial;
+      // Held jobs past what is kept (a board over the cap): named as they stand, once a visit,
+      // so a known limit never closes them.
+      if (place === undefined) kept.push(...run.heldPastCap);
       let failures = 0;
       const defer = (entry: Entry) => {
         at.deferred = true;
@@ -588,16 +609,20 @@ export function sitemapAdapter(
         ...(kept.length > 0 ? { kept } : {}),
         ...(pagesRead > 0 ? { pagesRead } : {}),
         ...(unsure ? { unsure: true } : {}),
+        ...(place === undefined && run.overCap > 0 ? { overCap: run.overCap } : {}),
       };
       if (i < n + rereads.length) {
         return { ...result, complete: false, next: cursorOf({ ...at, offset: i }) };
       }
       const through = at.deferMin ?? run.newest;
-      const turn = at.turnStop ?? (at.turn + width) % TURN;
+      // The round moves on by the visit's share, and its time with it; a round its pages cut
+      // short starts where it stopped, and keeps its time (the next share is the larger).
+      const turn = at.turnStop ?? (at.turn + at.width) % TURN;
+      const movedAt = at.turnStop === undefined ? ctx.now.getTime() : at.turnAt;
       return {
         ...result,
         complete: true,
-        validator: `sitemap:${at.deferred ? 'x' : run.hash}:${through ?? ''}:${turn}`,
+        validator: `sitemap:${at.deferred ? 'x' : run.hash}:${through ?? ''}:${turn}${movedAt !== undefined ? `:${movedAt}` : ''}`,
         total: n,
       };
     },
@@ -719,7 +744,14 @@ export function sitemapAdapter(
       ...all.filter((e) => held.has(e.jobId)).sort(byUrl),
       ...all.filter((e) => !held.has(e.jobId)).sort(byUrl),
     ].slice(0, SITEMAP_ADAPTER_LIMITS.maxUrls);
-    const partial = dropped > 0 || all.length > entries.length;
+    // Entries dropped as malformed are a doubt: any may be a job page. A list longer than is
+    // kept is a known limit: the held ones past it are named as they stand.
+    const partial = dropped > 0;
+    const keptIds = new Set(entries.map((e) => e.jobId));
+    const heldPastCap = all
+      .filter((e) => held.has(e.jobId) && !keptIds.has(e.jobId))
+      .map((e) => e.jobId);
+    const overCap = all.length - entries.length;
 
     // A sitemap that dates its pages when it is asked for says nothing of which page changed:
     // its dates are not used. Every page in one minute, or most of them within `freshMs` of now.
@@ -753,6 +785,8 @@ export function sitemapAdapter(
       ...(newest !== undefined ? { newest } : {}),
       held,
       partial,
+      heldPastCap,
+      overCap,
     };
   }
 }

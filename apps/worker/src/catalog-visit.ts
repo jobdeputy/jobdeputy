@@ -195,6 +195,9 @@ export class SettingsUnreadableError extends Error {
   override name = 'SettingsUnreadableError';
 }
 
+/** #391: a board nobody reviewed, holding no job, is asked about again after this. */
+export const UNREVIEWED_WAIT_MS = 7 * 86_400_000;
+
 /** Fewer unreadable listings than this are the board's own odd postings, not the feed's format. */
 export const UNREADABLE_AT_LEAST = 5;
 
@@ -337,9 +340,16 @@ export async function runVisit(
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
     end: VisitEnd,
-    options: { why?: string; pending?: Pending; count?: { adapter: string; failed: boolean } } = {},
+    options: {
+      why?: string;
+      pending?: Pending;
+      count?: { adapter: string; failed: boolean };
+      /** #391: when the board is next due, past the rules' own (a skip that would come back). */
+      nextVisitAt?: string;
+    } = {},
   ): Promise<VisitReport> => {
     const { closeAll: reason, ...result } = boardResult(visited(board), end, deps.now());
+    if (options.nextVisitAt !== undefined) result.nextVisitAt = options.nextVisitAt;
     let pending = options.pending;
     if (reason !== undefined) {
       await closeAll(reason);
@@ -413,7 +423,10 @@ export async function runVisit(
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
   // Descriptions (#381) and classifying again (#380) come with their own steps: until then
-  // such a visit ends as it began, and the board's list visit stays when it was due.
+  // such a visit ends as it began, and the board's list visit stays when it was due. They make
+  // no request, so they come before the switches and the adapter's `reviewed` (#391). A step
+  // that adds requests must move below those checks first: a test (`details` of a board nobody
+  // reviewed) fails if it makes one here.
   if (reason === 'details' || reason === 'reclassify') {
     const ended = await deps.visits.endVisit(boardKey, own, {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
@@ -464,7 +477,9 @@ export async function runVisit(
   }
   if (block !== undefined) return skip(block);
   // #391: a board whose own terms nobody reviewed (an adapter that reviews its sources one by
-  // one) is never read, and is left as it is: no request, no failure, nothing closed.
+  // one) is never read. One that holds open jobs (its review was withdrawn) is blocked, as a
+  // host later put on the never-read list is: tried weekly, its jobs closed after 30 days. One
+  // that holds none is skipped, and not asked about again for a week.
   // (A row the adapter cannot read at all is the row checks' to fail, below.)
   let reviewed = true;
   try {
@@ -472,7 +487,21 @@ export async function runVisit(
   } catch {
     // Below.
   }
-  if (!reviewed) return skip('not_reviewed');
+  if (!reviewed) {
+    if (board.counts.open > 0) {
+      return finish(
+        { kind: 'blocked', code: 'not_reviewed', ...(await part()) },
+        { count: { adapter: adapter.id, failed: false } },
+      );
+    }
+    return finish(
+      { kind: 'skipped', ...(await part()) },
+      {
+        why: 'not_reviewed',
+        nextVisitAt: new Date(deps.now().getTime() + UNREVIEWED_WAIT_MS).toISOString(),
+      },
+    );
+  }
 
   // The lane: a host that asked us to wait is not asked again by the visits already queued.
   // Such a visit made no request, so it says nothing of the board.
@@ -698,6 +727,14 @@ export async function runVisit(
         );
       }
       if (page.skipped > 0 || page.unsure === true) unsure = true;
+      if (page.overCap !== undefined && page.overCap > 0) {
+        // A known limit, not a doubt: the read stays sure (#391).
+        deps.log('warn', 'A catalog board lists more pages than its adapter keeps', {
+          boardKey,
+          adapter: adapter.id,
+          overCap: page.overCap,
+        });
+      }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
@@ -706,8 +743,9 @@ export async function runVisit(
       // and such listings are counted above until they are a changed format.)
       const listedIds = [...diff.seen, ...kept];
       const unreadableOnly = listedIds.length === 0 && page.skipped > 0;
-      // #391: and a call that read pages has moved on, though they named nothing (gone pages).
-      const readPages = (page.pagesRead ?? 0) > 0;
+      // #391: and a call that read pages has moved on, though they named nothing (gone pages),
+      // when its place moved on too.
+      const readPages = (page.pagesRead ?? 0) > 0 && page.next !== cursor;
       if (
         !page.complete &&
         !unreadableOnly &&

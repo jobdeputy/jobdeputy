@@ -90,6 +90,11 @@ export type ListResult =
        * time, or a list longer than the adapter keeps). The visit holds back what it misses.
        */
       unsure?: boolean;
+      /**
+       * #391: pages the list names past what the adapter keeps: a known limit, not a doubt (the
+       * read stays sure). The visit logs it.
+       */
+      overCap?: number;
     };
 
 /** A job as its list gave it: Workday reads a posting by its path, so the ID alone is not enough. */

@@ -232,7 +232,7 @@ describe.each(CASES)('$name, through its sitemap', (c) => {
     expect(result.skipped).toBe(c.skipped);
     expect(result.complete).toBe(true);
     expect(result.next).toBeUndefined();
-    expect(result.validator).toMatch(/^sitemap:[0-9a-f]{32}:\d+:\d+$/);
+    expect(result.validator).toMatch(/^sitemap:[0-9a-f]{32}:\d+:\d+:\d+$/);
     for (const job of result.jobs) {
       expect(job.method).toBe('schema_org');
       expect(job.dedupeKey).toBe(`ats:${c.key}:${job.externalId}`);
@@ -461,7 +461,8 @@ describe('reading only new or changed pages (#391)', () => {
     // A whole round since the last complete read: every held page is due.
     const result = await rereading.listJobs(
       icims,
-      { validator: first.validator as string },
+      // The round last moved a whole round ago (the validator's time taken off: `since` then).
+      { validator: (first.validator as string).replace(/:\d+$/, '') },
       ctx(fetch, {
         heldOpen: holding([ID_1001, ID_1002]),
         since: new Date(NOW.getTime() - SITEMAP_ADAPTER_LIMITS.rereadMs),
@@ -564,7 +565,7 @@ describe('the caps (#391)', () => {
     const first = await read(icimsNamed, {}, context);
     expect(first.jobs).toHaveLength(SITEMAP_ADAPTER_LIMITS.pagesPerCall);
     expect(first.complete).toBe(false);
-    expect(first.next).toMatch(/^10\.10\.\.\.0\.[0-9a-f]{8}\.0\.$/);
+    expect(first.next).toMatch(/^10\.10\.\.\.0\.[0-9a-f]{8}\.0\.\.0\.$/);
     const second = await read(icimsNamed, { cursor: first.next }, context);
     const third = await read(icimsNamed, { cursor: second.next }, context);
     expect(third.complete).toBe(true);
@@ -595,7 +596,7 @@ describe('the caps (#391)', () => {
     expect(result.unsure).toBe(true);
     // No "unchanged" next time, and the mark is the oldest page left.
     expect(result.validator).toBe(
-      `sitemap:x:${Date.UTC(2026, 10, 1, 0, SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit)}:0`,
+      `sitemap:x:${Date.UTC(2026, 10, 1, 0, SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit)}:0:${NOW.getTime()}`,
     );
     const next = serve(site.answers);
     const after = await read(
@@ -622,7 +623,9 @@ describe('the caps (#391)', () => {
       { validator: `sitemap:${'0'.repeat(32)}:${newest}:0` },
       context,
     );
-    expect(result.unsure).toBe(true);
+    // A known limit, not a doubt.
+    expect(result.unsure).toBeUndefined();
+    expect(result.overCap).toBe(3);
     const kept = [...(result.kept ?? [])];
     while (!result.complete) {
       result = await read(icimsNamed, { cursor: result.next }, context);
@@ -630,6 +633,68 @@ describe('the caps (#391)', () => {
     }
     expect(result.total).toBe(SITEMAP_ADAPTER_LIMITS.maxUrls);
     expect(kept.sort()).toEqual([...held].sort());
+  });
+
+  it('reads a board over its cap visit after visit: sure, its held jobs past the cap named', async () => {
+    const n = SITEMAP_ADAPTER_LIMITS.maxUrls + 3;
+    const site = bigSite(n);
+    const xml = site.answers[`https://${ICIMS_HOST}/sitemap.xml`] as string;
+    // The catalog holds every one: more than the adapter keeps.
+    const held = new Set(Array.from({ length: n }, (_, i) => site.id(i)));
+    let validator = `sitemap:${'0'.repeat(32)}:${Date.UTC(2026, 10, 1, 0, n - 1)}:0:${NOW.getTime()}`;
+    let list = xml;
+    for (let visit = 0; visit < 3; visit++) {
+      // One job really gone at each visit: its page leaves the sitemap.
+      list = list.replace(
+        new RegExp(`<url><loc>${site.loc(visit)}</loc><lastmod>[^<]*</lastmod></url>`),
+        '',
+      );
+      const context = ctx(serve({ ...site.answers, [`https://${ICIMS_HOST}/sitemap.xml`]: list }), {
+        heldOpen: holding(held),
+      });
+      let result = await read(icimsNamed, { validator }, context);
+      const named = new Set([...(result.kept ?? []), ...result.jobs.map((j) => j.jobId)]);
+      expect(result.overCap ?? 0).toBe(n - 1 - visit - SITEMAP_ADAPTER_LIMITS.maxUrls);
+      while (!result.complete) {
+        expect(result.unsure).toBeUndefined();
+        result = await read(icimsNamed, { cursor: result.next }, context);
+        for (const id of [...(result.kept ?? []), ...result.jobs.map((j) => j.jobId)])
+          named.add(id);
+      }
+      expect(result.unsure).toBeUndefined();
+      // Saved: a sure, whole read.
+      expect(result.validator).toMatch(/^sitemap:[0-9a-f]{32}:/);
+      validator = result.validator as string;
+      // The gone job is not named, so it closes by the normal rule; every other held job is.
+      const gone = site.id(visit);
+      expect(named.has(gone)).toBe(false);
+      held.delete(gone);
+      for (const id of held) expect(named.has(id)).toBe(true);
+    }
+  });
+
+  it('keeps the round of re-reads moving on a quiet board answering "unchanged"', async () => {
+    const site = bigSite(20);
+    const held = Array.from({ length: 20 }, (_, i) => site.id(i));
+    const first = await rereading.listJobs(icimsNamed, {}, ctx(serve(site.answers)));
+    if ('unchanged' in first) throw new Error('Not a read');
+    let validator = first.validator as string;
+    const read = new Set<string>();
+    const hours = SITEMAP_ADAPTER_LIMITS.rereadMs / 3_600_000;
+    for (let hour = 1; hour <= hours; hour++) {
+      const now = new Date(NOW.getTime() + hour * 3_600_000);
+      const fetch = serve(site.answers);
+      const result = await rereading.listJobs(
+        icimsNamed,
+        { validator },
+        // The board's last complete read moves on at every visit, "unchanged" ones too.
+        ctx(fetch, { now, heldOpen: holding(held), since: new Date(now.getTime() - 3_600_000) }),
+      );
+      for (const url of urls(fetch)) if (url.includes('/jobs/')) read.add(url);
+      // An "unchanged" visit keeps the validator as it is.
+      if (!('unchanged' in result)) validator = result.validator as string;
+    }
+    expect(read.size).toBe(20);
   });
 
   it('reads at most its sitemap files, and fails rather than read part of a list', async () => {
