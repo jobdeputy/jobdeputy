@@ -584,6 +584,11 @@ export const REVIEW_CASES: readonly TitleCase[] = [
     'marketing data scientist',
   ),
   ...not(
+    'Securities are a finance word, not the plural of security.',
+    'Securities Analyst',
+    'Securities Lawyer',
+  ),
+  ...not(
     'Engineering of roads, pipes and plants.',
     'transportation infrastructure engineer',
     'Civil Infrastructure Engineer',
@@ -698,11 +703,6 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
  * None can be fixed in the pack alone: see the reasons.
  */
 export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
-  {
-    title: 'Securities Analyst',
-    field: 'unclassified',
-    why: 'The core reads "securities" as the plural of "security", so the title is "Security Analyst" (an information security analyst in the tables).',
-  },
   {
     title: 'Software Engineering - Product Manager',
     field: 'it',

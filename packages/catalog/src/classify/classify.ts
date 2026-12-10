@@ -126,6 +126,8 @@ interface Pack {
   isco: ReadonlyMap<string, string>;
   hints: { phrase: string[]; family: string }[];
   levels: { phrase: string[]; text: string; level?: JobLevel; grade: boolean }[];
+  /** Words that make a title another field's, whichever step would give it to the pack. */
+  never: string[];
 }
 
 function has(words: readonly string[], phrase: readonly string[]): boolean {
@@ -224,6 +226,11 @@ export function createClassifier(
       ),
       onet: new Map(Object.entries(pack.occupations.onet ?? {})),
       isco: new Map(Object.entries(pack.occupations.isco ?? {})),
+      never: (pack.never ?? []).flatMap((word) => {
+        const read = words(word);
+        if (read.length !== 1) throw wrong(`the word "${word}" of \`never\` is not one word`);
+        return read;
+      }),
       hints: (pack.hints ?? []).map((hint) => ({
         phrase: words(hint.phrase),
         family: hint.family,
@@ -237,19 +244,34 @@ export function createClassifier(
     };
   });
 
+  type Found = Pick<Classification, 'field' | 'family' | 'occ'> & { pack?: Pack };
+  /** A joined word's two words. */
+  const apart = new Map([...joins].map(([pair, one]) => [one, pair.split(' ')] as const));
+  /** A word is in these words, or in the two words the tables write as one ("cyber security"). */
+  const says = (words: readonly string[], word: string) =>
+    words.some((said) => said === word || apart.get(said)?.includes(word) === true);
+  /**
+   * Whether the pack refuses these words: they hold one of its `never` words. Asked of the
+   * part an answer is read from, so "IT Auditor" is no job of the IT field though the tables
+   * hold it under a computing code, while "Software Engineer, Marketing Platform" is one.
+   */
+  const refuses = (pack: Pack, read: readonly string[]) =>
+    pack.never.some((word) => says(read, word));
+
   /** The pack and family a source's hints name, if any. */
-  const hinted = (hints: readonly string[][]): { pack: Pack; family: string } | undefined => {
+  const hinted = (
+    hints: readonly string[][],
+    title: readonly string[],
+  ): { pack: Pack; family: string } | undefined => {
     for (const pack of packs) {
+      // A hint says nothing of the title's own words: any part may refuse it.
+      if (refuses(pack, title)) continue;
       for (const hint of pack.hints) {
         if (hints.some((given) => has(given, hint.phrase))) return { pack, family: hint.family };
       }
     }
     return undefined;
   };
-
-  type Found = Pick<Classification, 'field' | 'family' | 'occ'> & { pack?: Pack };
-  /** A joined word's two words. */
-  const apart = new Map([...joins].map(([pair, one]) => [one, pair.split(' ')] as const));
 
   /** Step 2: a pack's own rule, on one part of the title. */
   const byRule = (
@@ -258,11 +280,9 @@ export function createClassifier(
     title: readonly string[],
   ): Found | undefined => {
     for (const pack of packs) {
+      if (refuses(pack, part)) continue;
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
-        // A rule's word is also in the two words the tables write as one ("cyber security").
-        const says = (words: readonly string[], word: string) =>
-          words.some((said) => said === word || apart.get(said)?.includes(word) === true);
         if (!rule.all.every((word) => says(part, word))) continue;
         // A word the rule excludes counts wherever the title has it ("Recruiter - Backend").
         if (rule.none.some((word) => says(title, word))) continue;
@@ -292,6 +312,7 @@ export function createClassifier(
   const byAlias = (part: readonly string[], sure: number): Found | undefined => {
     const key = titleKey(part);
     for (const pack of packs) {
+      if (refuses(pack, part)) continue;
       const alias = pack.aliases.get(key);
       if (alias === undefined) continue;
       return {
@@ -318,13 +339,20 @@ export function createClassifier(
     method: 'exact' | 'close',
     sure: number,
     hint: { pack: Pack } | undefined,
+    /** The words the entry was found for. */
+    read: readonly string[],
   ): Found => {
     const several = entry.onet.length > 1 || (entry.onet.length === 0 && entry.isco.length > 1);
     const confidence = round(sure * (several ? SEVERAL_CODES : 1));
     for (const pack of packs) {
+      // A word the pack refuses beats a code of the tables: the title keeps the codes, and
+      // is no job of the pack's field ("IT Auditor").
+      if (refuses(pack, read)) continue;
       const o = entry.onet.findIndex((code) => pack.onet.has(code));
       const i = entry.isco.findIndex((code) => pack.isco.has(code));
-      const likeliest = o === 0 || i === 0;
+      // The title's likeliest O*NET code says its field. Its likeliest ISCO code does only
+      // where no O*NET code can: the title has none, or the pack names none.
+      const likeliest = o === 0 || (i === 0 && (entry.onet.length === 0 || pack.onet.size === 0));
       if (!likeliest && !((o > 0 || i > 0) && hint?.pack === pack)) continue;
       // The pack's own code of each kind. Where the title has none of the pack's, the title's
       // likeliest only if the pack names no codes of that kind: never another field's code
@@ -366,7 +394,7 @@ export function createClassifier(
   });
 
   const occupation = (cleaned: CleanedTitle, hints: readonly string[][]): Found => {
-    const hint = hinted(hints);
+    const hint = hinted(hints, cleaned.words);
     const [first, ...later] = cleaned.parts;
     /** Steps 2 and 3 for one part. The tables are not asked about a later part of one word. */
     const own = (part: readonly string[], sure: number) =>
@@ -375,7 +403,7 @@ export function createClassifier(
       const found = own(part, sure);
       if (found || !tables) return found;
       const entry = table.exact(part);
-      return entry && byEntry(entry, 'exact', SURE.exact * sure, hint);
+      return entry && byEntry(entry, 'exact', SURE.exact * sure, hint, part);
     };
     if (first !== undefined) {
       // The first part names the role: steps 2 and 3 for it before any later part.
@@ -396,7 +424,7 @@ export function createClassifier(
         first.length === 1 &&
         (role === undefined ||
           DEPARTMENTS.has(first[0] as string) ||
-          hinted([first]) !== undefined);
+          hinted([first], []) !== undefined);
       if (team) {
         for (const part of later) {
           const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
@@ -431,12 +459,18 @@ export function createClassifier(
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
         // Or close to any title, when the first word is the team and
         // not the role: "Security - Detection Engineer" is no security guard.
-        const aside = DEPARTMENTS.has(first[0] as string) || hinted([first]) !== undefined;
+        const aside = DEPARTMENTS.has(first[0] as string) || hinted([first], []) !== undefined;
         let other: Found | undefined;
         for (const part of later) {
           const close = part.length > 1 ? table.closest(part) : undefined;
           if (close === undefined) continue;
-          const found = byEntry(close.entry, 'close', SURE.close * close.score * LATER_PART, hint);
+          const found = byEntry(
+            close.entry,
+            'close',
+            SURE.close * close.score * LATER_PART,
+            hint,
+            part,
+          );
           if (found.pack !== undefined) return found;
           other ??= found;
         }
@@ -454,7 +488,7 @@ export function createClassifier(
       // a title of several words with its code ("Founding Team Member - Software Engineer").
       const close = table.closest(first);
       if (close) {
-        const found = byEntry(close.entry, 'close', SURE.close * close.score, hint);
+        const found = byEntry(close.entry, 'close', SURE.close * close.score, hint, first);
         if (found.pack !== undefined) return found;
         for (const part of later) {
           const packs = known(part, LATER_PART, part.length > 1);
@@ -468,14 +502,14 @@ export function createClassifier(
       if (found) return found;
     }
     // Step 4 for the rest: the closest title of a later part, and of all the words together.
-    let best: { entry: TitleEntry; sure: number } | undefined;
+    let best: { entry: TitleEntry; sure: number; unit: readonly string[] } | undefined;
     for (const unit of later.length > 0 ? [...later, cleaned.words] : []) {
       const close = unit.length > 1 ? table.closest(unit) : undefined;
       if (close === undefined) continue;
       const sure = SURE.close * close.score * LATER_PART;
-      if (best === undefined || sure > best.sure) best = { entry: close.entry, sure };
+      if (best === undefined || sure > best.sure) best = { entry: close.entry, sure, unit };
     }
-    if (best) return byEntry(best.entry, 'close', best.sure, hint);
+    if (best) return byEntry(best.entry, 'close', best.sure, hint, best.unit);
     // Step 5: what the source says of the job.
     if (hint) {
       return {

@@ -689,6 +689,7 @@ export const itPack: FieldPack = {
     k8s: 'kubernetes',
   },
   occupations: { onet: IT_ONET },
+  never: NOT_IT,
   hints: IT_HINTS,
   levels: IT_LEVELS,
 };
