@@ -195,25 +195,6 @@ export interface MessageActions {
   retry: () => Promise<void>;
 }
 
-/**
- * Whether a hold that failed left the message in flight: SQS was throttling, failing itself,
- * or not reached. Any other answer (the message is no longer in flight, its handle is no
- * longer valid) says its time ran out: it has been, or is about to be, handed out again.
- */
-export function stillInFlight(error: unknown): boolean {
-  const failure = error as {
-    name?: string;
-    $fault?: string;
-    $metadata?: { httpStatusCode?: number };
-  } | null;
-  if (failure === null || typeof failure !== 'object') return false;
-  if (/throttl/i.test(failure.name ?? '')) return true;
-  const status = failure.$metadata?.httpStatusCode;
-  if (failure.$fault === 'server' || (status !== undefined && status >= 500)) return true;
-  // No answer of the service at all: a network error or a timeout.
-  return failure.$fault === undefined && status === undefined;
-}
-
 /** One record. */
 export async function visitRecord(
   record: Pick<SQSRecord, 'body' | 'attributes' | 'messageId'>,
@@ -223,15 +204,16 @@ export async function visitRecord(
   // The queue moves a message to its dead-letter queue after this many deliveries.
   const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
   try {
-    // First, and thrown when it fails: a message that can no longer be held has been, or is
-    // about to be, delivered again, and that delivery makes the visit. One exception: on the
-    // last delivery, a hold that failed while the message stayed in flight (SQS throttling or
-    // not answering). No other delivery follows, so this run makes the visit or nobody does
-    // for two days (the planner's take-back). A message whose time has run out is never
-    // visited here: its lane may already be handing out the next one.
+    // First: a message that can no longer be held has been, or is about to be, delivered
+    // again, and that delivery makes the visit. So a failure is thrown. Not on the last
+    // delivery, which no other follows: there the visit is given back without a request to
+    // the site (its lane may already be handing out the next message), so the board is
+    // visited at the next wave and not two days later, when the planner would take it back.
+    let held = true;
     await hold().catch((error: unknown) => {
-      if (!last || !stillInFlight(error)) throw error;
-      logger.warn('Could not hold a visit message on its last delivery; making the visit', {
+      if (!last) throw error;
+      held = false;
+      logger.warn('Could not hold a visit message on its last delivery; its visit moves on', {
         messageId: record.messageId,
         error: error as Error,
       });
@@ -239,6 +221,7 @@ export async function visitRecord(
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
       lastTry: last,
+      ...(held ? {} : { release: 'not_held' }),
     });
     logger.info('Catalog visit', { ...report });
     return report;

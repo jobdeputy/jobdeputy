@@ -1146,6 +1146,17 @@ describe('a site that refuses or fails (#372)', () => {
     }
   });
 
+  it('gives a visit back without a request when the worker could not hold its message', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    await expect(
+      runVisit(w.deps, w.message(), { lastTry: true, release: 'not_held' }),
+    ).resolves.toMatchObject({ outcome: 'skipped', why: 'not_held', requests: 0 });
+    expect(w.calls.requests).toEqual([]);
+    expect(w.calls.backOff).toEqual([]);
+    // As any skipped visit: nothing counted against the board.
+    expect(w.calls.counted).toEqual([]);
+  });
+
   it('fails a row that holds another board of the same platform and host', async () => {
     // The adapter reads the row's board as `greenhouse:acme`: not this row's key.
     const w = world({ board: { boardKey: 'greenhouse:other' }, answers: { [LIST]: page(['1']) } });

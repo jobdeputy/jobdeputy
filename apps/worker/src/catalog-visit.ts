@@ -197,7 +197,16 @@ export function mostlyUnreadable(read: number, skipped: number, whole: boolean):
 export async function runVisit(
   deps: VisitDeps,
   body: string,
-  { group, lastTry = false }: { group?: string | undefined; lastTry?: boolean } = {},
+  {
+    group,
+    lastTry = false,
+    release,
+  }: {
+    group?: string | undefined;
+    lastTry?: boolean;
+    /** Ends the visit as skipped for this reason, without a request: the board's next wave makes it. */
+    release?: string;
+  } = {},
 ): Promise<VisitReport> {
   const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
   const message = parseVisitMessage(body);
@@ -345,6 +354,8 @@ export async function runVisit(
   // A message delivered again: what its first delivery wrote is read before anything is
   // decided, so the board's result carries it however this delivery ends.
   if (!took) await load();
+  // The worker could not keep the message to itself: no request is made in its name.
+  if (release !== undefined) return skip(release);
 
   // Step 1, the status first: an opted-out board's visit makes no request and closes its jobs.
   if (board.status === 'opted_out') {
