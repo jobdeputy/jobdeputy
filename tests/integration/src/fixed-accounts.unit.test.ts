@@ -5,7 +5,7 @@ import {
   AdminSetUserPasswordCommand,
 } from '@aws-sdk/client-cognito-identity-provider';
 import { fixedTestAccount, INTEGRATION_SLOTS } from '@jobdeputy/shared';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   checkGroups,
   ensureFixedAccount,
@@ -77,6 +77,14 @@ describe("the run's Integration slot (decision 0026, #456)", () => {
       vi.unstubAllEnvs();
     }
   });
+});
+
+// The cases below expect slot 1's addresses, whatever JD_SLOT the shell running them has.
+beforeEach(() => {
+  vi.stubEnv('JD_SLOT', '');
+});
+afterEach(() => {
+  vi.unstubAllEnvs();
 });
 
 describe('ensureFixedAccount (#232)', () => {

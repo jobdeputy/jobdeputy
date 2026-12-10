@@ -25,7 +25,7 @@ set -euo pipefail
 
 : "${GH_TOKEN:?}" "${REPO:?}" "${HOLDER:?}"
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
-SLOTS=${INTEGRATION_SLOTS:-$(sed -nE 's/^export const INTEGRATION_SLOTS = ([0-9]+);$/\1/p' \
+SLOTS=${INTEGRATION_SLOTS:-$(sed -nE 's/^export const INTEGRATION_SLOTS *= *([0-9]+)([^0-9].*)?$/\1/p' \
   "$ROOT/packages/shared/src/auth.ts")}
 if ! [[ "$SLOTS" =~ ^[1-9][0-9]*$ ]]; then
   echo "::error::Could not read INTEGRATION_SLOTS from packages/shared/src/auth.ts ('$SLOTS')." >&2

@@ -228,7 +228,8 @@ jobs:
           }
           # Decision 0026 (amended): up to INTEGRATION_SLOTS PR stacks add and remove their clients on the one
           # shared test pool at once. If Cognito refused a change only because another stack was
-          # changing the pool, deploy once more (cdk replaces a stack whose creation failed).
+          # changing the pool, deploy once more (cdk replaces a stack whose creation rolled back; one whose rollback also
+          # failed still fails the run).
           # Any other failure fails the step as before.
           if ! deploy; then
             if ! grep -qE 'ConcurrentModificationException|TooManyRequestsException' "$RUNNER_TEMP/deploy.log"; then
