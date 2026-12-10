@@ -1010,6 +1010,25 @@ describe('descriptions (#381)', () => {
     expect(w.board.detailsRequested).toEqual(['job-3']);
   });
 
+  it('queues a details visit for a list-carried request its time did not reach', async () => {
+    const w = world({
+      board: { detailsRequested: ['job-1', 'job-2'] },
+      answers: {
+        [LIST]: {
+          ...page(['1', '2']),
+          jobs: [listed('1', { description: TEXT }), listed('2', { description: TEXT })],
+        },
+      },
+    });
+    const save = w.deps.descriptions.save;
+    w.deps.descriptions.save = async (...args) => {
+      await save(...args);
+      w.tick(VISIT_BUDGET_MS);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 1 } });
+    expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'], queueDetails: true });
+  });
+
   it('settles a requested job its list gives no text for', async () => {
     const w = world({
       board: { detailsRequested: ['job-1', 'job-2'] },

@@ -36,6 +36,12 @@ const NOT_A_PHONE_BEFORE =
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
   /\b(?:phone|tel|telephone|mobile|cell|call|whatsapp|fax|contact)\b[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?$/iu;
+/**
+ * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
+ * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
+ */
+const UNMARKED_PHONE =
+  /^(?:\d{10,11}|\d{3}([-. ])\d{3}\1\d{4}|\d{5} \d{5,6}|\d{4} \d{3} \d{3,4}|\d{3} \d{4} \d{4})$/u;
 /** After a number that is not a phone's: a currency or an amount's unit. */
 const NOT_A_PHONE_AFTER = /^\s?(?:usd|inr|gbp|eur|cad|aud|lpa|lakhs?|k|per|a year|annually)\b/iu;
 /** Two numbers joined by a dash between spaces: a range (of pay, of years), not one number. */
@@ -161,11 +167,12 @@ function isPhone(match: string, before: string, after: string): boolean {
   // Joined to a word, a code or a link's path: part of something else.
   if (/[\p{L}\p{N}_/=&?]$/u.test(before) || /^[\p{L}\p{N}_/]/u.test(after)) return false;
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
-  // Thousands written apart (1 000 000 000), unless a "+" or an area code says phone.
-  if (!marked && /^\d{1,3}(?: \d{3})+$/.test(match)) return false;
-  // An address (192.168.100.200) or a dotted date range (1.1.2026 - 31.12.2026).
-  if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(match) || /\d\.\d{1,2}\.\d{4}/.test(match)) return false;
-  return PHONE_LABEL_BEFORE.test(before) || !NOT_A_PHONE_BEFORE.test(before);
+  if (PHONE_LABEL_BEFORE.test(before)) return true;
+  if (NOT_A_PHONE_BEFORE.test(before)) return false;
+  // With no "+", area code or label, only the usual national shapes are phones: dates, times,
+  // years, addresses and amounts written apart ("2026-12-31 23", "2019 2020 2021",
+  // "1 000 000 000", "192.168.100.200") are not.
+  return marked || UNMARKED_PHONE.test(match);
 }
 
 function removePhones(line: string): { text: string; found: boolean } {
@@ -200,7 +207,13 @@ function namesContact(line: string): boolean {
     // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
     // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of
     // Contact Between teams" and the heading "Recruiter Responsibilities" name nobody.
-    if (found?.[1] !== undefined) return true;
+    // After a colon, only when the words before it are the line's label ("Recruiter: Jane
+    // Doe"), never inside a sentence ("Experience as a Recruiter: Greenhouse, Lever").
+    const label = /^[\s\p{P}]*$/u.test(line.slice(0, keyword.index ?? 0));
+    if (found?.[1] !== undefined) {
+      if (label) return true;
+      continue;
+    }
     // With no colon, one capitalised word is a name only at a sentence's end ("reach out to
     // Alex.", "contact Priya"): "Contact Management, Lead Scoring" and "reach out to Microsoft
     // for escalations" name nobody.

@@ -708,6 +708,8 @@ export async function runVisit(
    * description is wanted (one being written keeps the rev it was given; one unchanged is
    * written again, with the next).
    */
+  /** A list-carried text a person asked for, left by this run for want of time. */
+  let listedLeft = false;
   const withListedTexts = async (
     listedJobs: readonly ExtractedJob[],
     writes: readonly JobWrite[],
@@ -719,15 +721,20 @@ export async function runVisit(
       const written = out.get(listedJob.jobId);
       const job = written ?? all.get(listedJob.jobId);
       if (job === undefined || !wantsText(job, requested)) continue;
-      // Out of time: the rest stay wanted for the next run (a run's page is written whole).
-      if (overBudget(started, deps.now().getTime())) continue;
+      // Out of time: the rest stay wanted for the next run (a run's page is written whole); a
+      // person's request left so queues a `details` visit at once.
+      if (overBudget(started, deps.now().getTime())) {
+        if (requested.has(job.jobId)) listedLeft = true;
+        continue;
+      }
       // The list carries the texts: one it gives none is none, never fetched another way.
       if (listedJob.description === undefined) {
         out.set(job.jobId, noText(job, written?.rev));
         continue;
       }
       const described = await storeText(job, listedJob.description, written?.rev);
-      if (described !== undefined) out.set(job.jobId, described);
+      const tried = triedTextJob(job, at);
+      out.set(job.jobId, described ?? (written ? { ...tried, rev: written.rev } : tried));
     }
     return [...out.values()];
   };
@@ -796,6 +803,7 @@ export async function runVisit(
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
           await save([noText(job)], 'written');
           progressed += 1;
+          hostFaults = 0;
           continue;
         }
         // A reader that throws on one posting's answer (a body it cannot parse) is that job's
@@ -811,6 +819,7 @@ export async function runVisit(
         if (stopped.kind === 'blocked' && stopped.code === 'blocked_by_robots') {
           await save([noText(job)], 'written');
           progressed += 1;
+          hostFaults = 0;
           continue;
         }
         if (stopped.kind !== 'failed') return done(false);
@@ -1086,7 +1095,9 @@ export async function runVisit(
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
   // the read already did, or descriptions are known to be waiting.
   const { more } =
-    !inList && (stored !== undefined || waiting) ? await fetchTexts() : { more: false };
+    !inList && (stored !== undefined || waiting)
+      ? await fetchTexts()
+      : { more: listedLeft && settled.size > 0 };
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },
