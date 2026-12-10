@@ -307,6 +307,13 @@ describe('cleaning a job title (#376, step 1)', () => {
       parts: [['occupational', 'therapist']],
       grade: 'Band 5/6',
     });
+    expect(clean('Help Desk Technician Tier 1/2/3')).toMatchObject({ grade: 'Tier 1/2/3' });
+    expect(clean('Help Desk Technician Tier 1/2/3').level).toBeUndefined();
+    expect(clean('Occupational Therapist (Band 5/6)')).toEqual({
+      words: ['occupational', 'therapist'],
+      parts: [['occupational', 'therapist']],
+      grade: 'Band 5/6',
+    });
     // Not what merely follows the grade.
     expect(clean('Teaching Assistant Level 3 30 hours').grade).toBe('Level 3');
     expect(clean('Level 3 I&E Technician').grade).toBe('Level 3');
@@ -392,6 +399,12 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Engineering - Executive Assistant')).toBe('executive assistant');
     // A role of one word stays beside it, for the tables to say if the two are one title.
     expect(clean('Engineering - Architect').parts).toEqual([['engineer'], ['architect']]);
+    expect(clean('Engineering - Security')).toMatchObject({ parts: [['security']], team: true });
+    expect(clean('Software Engineering - Product Manager').departmentFirst).toBe(true);
+    // A long run of spaces or dots costs nothing.
+    const started = performance.now();
+    clean(`Engineer${' '.repeat(50_000)}req${'.'.repeat(50_000)}`);
+    expect(performance.now() - started).toBeLessThan(500);
     // Not a team or a place: the department says nothing of the job.
     expect(clean('Engineering - Payments').parts).toEqual([['payment']]);
     // A department of several words and who heads it, in either order.

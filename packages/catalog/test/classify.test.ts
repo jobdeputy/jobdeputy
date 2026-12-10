@@ -190,6 +190,20 @@ describe('classifying a job in code (#376)', () => {
       onet: '11-9041.00',
       confidence: 0.9,
     });
+    // Whatever the later word, when the two are a title the tables know.
+    expect(real({ title: 'Security - Tester' }).occ).toMatchObject({
+      onet: '15-1299.04',
+      confidence: 0.9,
+    });
+    // A team's name alone is a guess.
+    expect(real({ title: 'Engineering - Security' }).occ.confidence).toBe(0.45);
+    expect(real({ title: 'Security Intern' }).occ.confidence).toBe(0.45);
+    // After the job's own state the later word is the role.
+    expect(
+      real({ title: 'PA - Pharmacist', locations: [{ city: 'Pittsburgh', region: 'PA' }] }).occ,
+    ).toMatchObject({ onet: '29-1051.00' });
+    // A department of several words gives way to a later known title.
+    expect(real({ title: 'Software Engineering - Product Manager' }).occ.onet).toBe('11-2021.00');
     // Two teams name no role: the tables are not asked about the second alone.
     expect(real({ title: 'IT - Security' }).occ.method).not.toBe('exact');
     // The team's own entry is a guess beside a later part no table knows.

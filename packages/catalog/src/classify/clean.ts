@@ -46,6 +46,10 @@ export interface CleanedTitle {
    * in Maryland): the role's name only if no later part names one.
    */
   leadsWithPlace?: true;
+  /** The only part is one word left beside a department: "Engineering - Security". */
+  team?: true;
+  /** The first part ends in a department's name: "Software Engineering - Product Manager". */
+  departmentFirst?: true;
 }
 
 type Words = readonly string[];
@@ -63,15 +67,15 @@ function find(words: Words, phrase: Words, from = 0): number {
 
 /** Requisition numbers and the like: "(R-12345)", "#4411", "Req ID: 88", "JR100234", "2026". */
 const IDS = [
-  /\b(?:req(?:uisition)?|ref(?:erence)?|job|position|posting)\.?\s*(?:id|no|number)?\.?\s*[:#-]\s*[a-z]{0,4}-?\d+\b/gi,
-  /#\s*\d+\b/g,
+  /\b(?:req(?:uisition)?|ref(?:erence)?|job|position|posting)\.? ?(?:id|no|number)?\.? ?[:#-] ?[a-z]{0,4}-?\d+\b/gi,
+  /# ?\d+\b/g,
   /\b[a-z]{1,4}-?\d{4,}\b/gi,
   /\b\d{4,}[a-z]{0,3}\b/gi,
 ];
 /** Money in a title: "$5,000 Sign-On Bonus", "£30k". Its digits are no step and no part. */
 const MONEY = [
   // With what it is paid by: "$15/hr", "£12 per hour".
-  /[$£€]\s*\d[\d,.]*\s*k?\b(?:\s*(?:\/|per|an|a)\s*(?:hr|hour|wk|week|mo|month|yr|year|annum|day)\b)?/gi,
+  /[$£€] ?\d[\d,.]* ?k?\b(?: ?(?:\/|per|an|a) ?(?:hr|hour|wk|week|mo|month|yr|year|annum|day)\b)?/gi,
   /\b\d{1,3}(?:,\d{3})+\b/g,
   /\b\d+k\b/gi,
 ];
@@ -79,14 +83,14 @@ const MONEY = [
 const GENDERS = [
   // In brackets; three letters or more; or two where a part of the title ends. Not the
   // letters of a role: "F/X Artist", "H/W / F/W Engineer".
-  /\(\s*[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){1,4}\s*\)/gi,
-  /(?<![a-z/])[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){2,4}(?![a-z/])/gi,
-  /(?<![a-z/])[mwfdx]\s*[/|]\s*[mwfdx*](?=\s*(?:$|[-,|()]))/gi,
+  /\( ?[mwfdx](?: ?[/|] ?(?:[mwfdx*]|div|divers|diverse)){1,4} ?\)/gi,
+  /(?<![a-z/])[mwfdx](?: ?[/|] ?(?:[mwfdx*]|div|divers|diverse)){2,4}(?![a-z/])/gi,
+  /(?<![a-z/])[mwfdx] ?[/|] ?[mwfdx*](?= ?(?:$|[-,|()]))/gi,
   // Or between the title's words: "Sales Manager m/f Germany".
   // Not "F/W" (firmware): one of the two is "m".
-  /(?<=[a-z]\s)(?:m\s*\/\s*[wf]|[wf]\s*\/\s*m)(?=\s+[a-z])/gi,
-  /\(?\s*\ball genders\b\s*\)?/gi,
-  /\(\s*gn\s*\)/gi,
+  /(?<=[a-z]\s)(?:m ?\/ ?[wf]|[wf] ?\/ ?m)(?= [a-z])/gi,
+  /\(? ?\ball genders\b ?\)?/gi,
+  /\( ?gn ?\)/gi,
 ];
 
 // --- Workplace ---
@@ -460,8 +464,13 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
       text === undefined ? undefined : /^\d{1,2}$/.test(text) ? Number(text) : ROMAN.get(text);
     if (GRADE_WORDS.has(word) && number(words[i + 1]) !== undefined) {
       // A range, when the title writes one: "Band 5/6", not "Level 3 30 hours".
-      const range = new RegExp(`\\b${word}\\s*\\w{1,3}\\s*[/-]\\s*\\w{1,3}\\b`, 'i').test(text);
-      const end = range && number(words[i + 2]) !== undefined ? i + 2 : i + 1;
+      // As many values as it writes with a sign between them: "Tier 1/2/3".
+      const range = new RegExp(`\\b${word} ?\\w{1,3}((?: ?[/-] ?\\w{1,3}\\b){1,3})`, 'i').exec(
+        text,
+      );
+      const more = range?.[1]?.split(/[/-]/).length ?? 1;
+      let end = i + 1;
+      while (end < i + more && number(words[end + 1]) !== undefined) end += 1;
       const values = words
         .slice(i + 1, end + 1)
         .map((value) => (ROMAN.has(value) ? value.toUpperCase() : value));
@@ -608,12 +617,18 @@ function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
   }
 }
 
+/** What is read of a title: real ones are far shorter. */
+const MAX_TITLE = 300;
+
 /** Splits a title where an employer separates the role from the rest. */
 function split(title: string): { text: string; aside: boolean }[] {
   let text = title.replace(/[\u2010-\u2015\u2212]/g, '-');
+  // No title is longer, and one space between words: the patterns below then have nothing
+  // to try again and again on a long run of spaces.
+  text = text.slice(0, MAX_TITLE).split(/\s+/).join(' ');
   // Before the parts are cut: "(m/f/d)" and "R-12345" hold the signs the parts are cut at.
   for (const pattern of [...GENDERS, ...MONEY, ...IDS]) text = text.replace(pattern, ' ');
-  text = text.replace(/\s+/g, ' ').trim();
+  text = text.split(/\s+/).join(' ').trim();
   const asides: string[] = [];
   const main = text.replace(/[([{]([^()[\]{}]*)[)\]}]/g, (_, inside: string) => {
     asides.push(inside);
@@ -623,7 +638,8 @@ function split(title: string): { text: string; aside: boolean }[] {
     .split(/\s+[-|:•·@/]+\s+|\s*[;,|•·]\s*|:\s+|\s+-+(?=\S)|(?<=\S)-+\s+|\s+at\s+(?=\S+$)/i)
     .map((part) => ({ text: part.trim(), aside: false }));
   for (const aside of asides) {
-    for (const part of aside.split(/\s*[;,|/]\s*|\s+-\s+/))
+    // Not at the sign of a range: "(Band 5/6)".
+    for (const part of aside.split(/ ?[;,|] ?|(?<!\d) ?\/ ?| ?\/ ?(?!\d)| - /))
       parts.push({ text: part.trim(), aside: true });
   }
   return parts.filter((part) => part.text !== '');
@@ -698,7 +714,11 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     }
   }
   // Beside a part that names a role, the department says nothing of it.
-  if (raw.some((words) => !department(words))) raw = raw.filter((words) => !department(words));
+  const beside = raw.some(department) && raw.some((words) => !department(words));
+  if (beside) raw = raw.filter((words) => !department(words));
+  // "Engineering - Security": what is left is the team's name more often than a role.
+  const team = beside && raw.length === 1 && raw[0]?.length === 1;
+  const field = first !== undefined && raw[0] === first && found.fields.has(first);
   const parts = raw
     .map((words) => comparable(words, options.joins))
     .filter((words) => words.length > 0);
@@ -722,5 +742,7 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     ...(found.leadsWithPlace === true && parts.length > 1 && parts[0]?.length === 1
       ? { leadsWithPlace: true as const }
       : {}),
+    ...(team ? { team: true as const } : {}),
+    ...(field && parts.length > 1 ? { departmentFirst: true as const } : {}),
   };
 }

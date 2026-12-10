@@ -113,6 +113,15 @@ export function rawWords(text: string, spellings?: Spellings): string[] {
   return out;
 }
 
+/** A word without the signs before it and the dots after it: ".net" and "inc." */
+function bare(word: string): string {
+  let from = 0;
+  let to = word.length;
+  while (from < to && '.+#'.includes(word[from] as string)) from += 1;
+  while (to > from && word[to - 1] === '.') to -= 1;
+  return word.slice(from, to);
+}
+
 /** The words before any spelling is applied: what a pack's spelling is looked up by. */
 export function writtenWords(text: string): string[] {
   return text
@@ -123,7 +132,7 @@ export function writtenWords(text: string): string[] {
     .replace(/&/g, ' and ')
     .replace(/[^a-z0-9+#.\s]/g, ' ')
     .split(/\s+/)
-    .map((word) => word.replace(/^[.+#]+|\.+$/g, ''))
+    .map(bare)
     .filter(Boolean);
 }
 

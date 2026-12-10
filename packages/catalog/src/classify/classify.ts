@@ -349,6 +349,12 @@ export function createClassifier(
     };
   };
 
+  /** A guess: half as sure. */
+  const unsure = (one: Found): Found => ({
+    ...one,
+    occ: { ...one.occ, confidence: round(one.occ.confidence * UNREAD_PART) },
+  });
+
   const occupation = (cleaned: CleanedTitle, hints: readonly string[][]): Found => {
     const hint = hinted(hints);
     const [first, ...later] = cleaned.parts;
@@ -362,8 +368,25 @@ export function createClassifier(
       return entry && byEntry(entry, 'exact', SURE.exact * sure, hint);
     };
     if (first !== undefined) {
+      // A department of several words gives way to a later known title: "Software
+      // Engineering - Product Manager".
+      if (cleaned.departmentFirst === true) {
+        for (const part of later) {
+          const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
+          if (found) return found;
+        }
+      }
       // The first part names the role: steps 2 and 3 for it before any later part.
-      const role = known(first, 1, true);
+      const asked = known(first, 1, true);
+      // A team's name standing alone is a guess: "Engineering - Security", "Product Intern".
+      const alone =
+        later.length === 0 &&
+        first.length === 1 &&
+        asked?.pack === undefined &&
+        (cleaned.team === true ||
+          (DEPARTMENTS.has(first[0] as string) &&
+            (cleaned.level !== undefined || cleaned.employmentType !== undefined)));
+      const role = alone && asked !== undefined ? unsure(asked) : asked;
       // "Security - Software Engineer": one word that is a department's name, or that nothing
       // knows, gives way to a later known title of several words. A known role does not
       // ("Recruiter - Software Engineering").
@@ -394,16 +417,26 @@ export function createClassifier(
                   ...one,
                   occ: { ...one.occ, confidence: round(one.occ.confidence * UNREAD_PART) },
                 };
-          const asked = roles.flatMap((part) => [
-            known([...first, ...part], 1, true),
-            guess(known(part, LATER_PART, true)),
-          ]);
+          const asked = [
+            // The two as one title, whatever the later word: "Security - Tester".
+            ...later
+              .filter((part) => part.length === 1)
+              .map((part) => known([...first, ...part], 1, true)),
+            ...roles.map((part) => guess(known(part, LATER_PART, true))),
+          ];
           const found = asked.find((one) => one?.pack !== undefined) ?? asked.find(Boolean);
           if (found) return found;
         }
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
         // Or close to any title, when the first word is the team or the job's own state and
         // not the role: "Security - Detection Engineer" is no security guard.
+        // After the job's own state a later word is the role: "PA - Pharmacist".
+        if (cleaned.leadsWithPlace === true) {
+          for (const part of later) {
+            const found = part.length === 1 ? known(part, LATER_PART, true) : undefined;
+            if (found) return found;
+          }
+        }
         const aside =
           cleaned.leadsWithPlace === true ||
           DEPARTMENTS.has(first[0] as string) ||
@@ -416,20 +449,12 @@ export function createClassifier(
           if (found.pack !== undefined) return found;
           other ??= found;
         }
-        // The team's own table entry is a guess while a later part of several words went
-        // unread ("Security - GRC Analyst"); a pack's own rule for the word still decides.
+        // The team's own table entry is a guess while a later part went unread ("Security -
+        // GRC Analyst"), and a later part's closest title comes before it; a pack's own rule
+        // for the word still decides.
         if (aside && role?.pack === undefined) {
-          const guess =
-            role !== undefined && later.some((part) => part.length > 1)
-              ? {
-                  ...role,
-                  occ: { ...role.occ, confidence: round(role.occ.confidence * UNREAD_PART) },
-                }
-              : role;
-          if (other !== undefined && other.occ.confidence > (guess?.occ.confidence ?? 0)) {
-            return other;
-          }
-          if (guess !== undefined) return guess;
+          if (other !== undefined) return other;
+          if (role !== undefined && later.length > 0) return unsure(role);
         }
       }
       if (role) return role;
@@ -479,7 +504,8 @@ export function createClassifier(
     return (
       table.exact(part) !== undefined ||
       byAlias(part, 1) !== undefined ||
-      (BARE_ROLES.has(part[part.length - 1] ?? '') && byRule(part, 1, part) !== undefined)
+      // A rule for words that say more than its own: "Python Programmer 2", not "Python 3".
+      (part.length > 1 && byRule(part, 1, part) !== undefined)
     );
   };
   return (job) => {
