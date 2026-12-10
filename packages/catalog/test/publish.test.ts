@@ -253,8 +253,13 @@ describe('a batch of changes', () => {
     await publish(store, [{ old: job('5'), new: job('5', { rev: 2, closedAt: 'x' }) }]);
     await publish(store, [{ new: job('5') }]);
     expect(shard()?.lines).toEqual([]);
-    // Two days on the marks go with the file's next write.
+    // Two days on a mark no longer holds, though nothing wrote the file since: the posting is
+    // listed again after its closed item expired, and starts at `rev` 1.
     const later = new Date(NOW.getTime() + 49 * 3_600_000);
+    const [back] = groupChanges([{ new: job('1') }]);
+    await publishGroups(store, 'us', 'it', [back as GroupChanges], later);
+    expect(shard()?.lines.map((line) => [line.jobId, line.rev])).toEqual([[job('1').jobId, 1]]);
+    // And the marks go with the file's next write.
     const [first] = groupChanges([{ new: job('6') }]);
     await publishGroups(store, 'us', 'it', [first as GroupChanges], later);
     expect(shard()?.gone).toEqual([]);
@@ -362,6 +367,44 @@ describe('duplicates', () => {
       seq: 3,
     });
     expect(shard()?.lines.every((line) => line.dupOf === undefined)).toBe(true);
+  });
+
+  it('keep the number of a job readers saw before it was hidden, when the two come apart', async () => {
+    const { store, shard } = memory();
+    const plain = (board: string, over: Partial<CatalogJob> = {}) => {
+      const one = twin(board, over);
+      if (over.descriptionHash === undefined) delete one.descriptionHash;
+      return one;
+    };
+    // Both visible first (a list without descriptions), then the same text is stored on both.
+    await publish(store, [{ new: plain('x') }, { new: plain('y') }]);
+    await publish(store, [
+      { old: plain('x'), new: twin('x', { rev: 2 }) },
+      { old: plain('y'), new: twin('y', { rev: 2 }) },
+    ]);
+    const y = () => shard()?.lines.find((line) => line.boardKey === 'greenhouse:y');
+    expect(y()).toMatchObject({ dupOf: 'ats:greenhouse:x:1', seq: 1 });
+    expect(y()?.unseen).toBeUndefined();
+    // The other's text changes: this one is a job of its own again, and not new.
+    await publish(store, [{ old: twin('x', { rev: 2 }), new: plain('x', { rev: 3 }) }]);
+    expect(y()).toMatchObject({ seq: 1 });
+    expect(y()?.dupOf).toBeUndefined();
+  });
+
+  it('give a duplicate the place and the number of the job it named, when that job leaves', async () => {
+    const { store, shard } = memory();
+    await publish(store, [{ new: twin('x') }]);
+    await publish(store, [{ new: job('8') }, { new: job('9') }]);
+    await publish(store, [{ new: twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' }) }]);
+    expect(shard()?.lines.find((l) => l.boardKey === 'greenhouse:y')).toMatchObject({
+      seq: 3,
+      unseen: true,
+    });
+    await publish(store, [{ old: twin('x'), new: twin('x', { rev: 2, closedAt: 'x' }) }]);
+    const y = shard()?.lines.find((l) => l.boardKey === 'greenhouse:y');
+    expect(y).toMatchObject({ seq: 1 });
+    expect(y?.dupOf).toBeUndefined();
+    expect(y?.unseen).toBeUndefined();
   });
 
   it('never collapse two jobs of one board, or jobs without the same description', async () => {

@@ -140,6 +140,8 @@ export interface SnapshotLine {
   seq: number;
   /** The job this one duplicates (another board of the same employer); readers skip the line. */
   dupOf?: string;
+  /** On a duplicate: it entered the file as one, so no reader was ever shown it. */
+  unseen?: true;
 }
 
 function lineOf(job: CatalogJob, seq: number): SnapshotLine {
@@ -386,10 +388,13 @@ export function shardsTouched(
  * title and the city) and the same description. Never two jobs of one board: a board's first
  * such job stands for the other boards' first, its second for their second, and so on. Of the
  * boards, the one whose job was first seen is kept (then the lower ID); the others' lines name
- * its job in `dupOf`. Returns the lines that changed, and of those the ones that were a
- * duplicate and are a job of their own now though the job they named is still there.
+ * its job in `dupOf`. Returns whether a line changed, and the lines that were a duplicate and
+ * are a job of their own now, each with the job it named.
  */
-function markDuplicates(lines: SnapshotLine[]): { changed: boolean; apart: SnapshotLine[] } {
+function markDuplicates(lines: SnapshotLine[]): {
+  changed: boolean;
+  shown: { line: SnapshotLine; named: string }[];
+} {
   const older = (a: SnapshotLine, b: SnapshotLine) =>
     (a.firstSeenAt < b.firstSeenAt ? -1 : a.firstSeenAt > b.firstSeenAt ? 1 : 0) ||
     (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0) ||
@@ -420,19 +425,18 @@ function markDuplicates(lines: SnapshotLine[]): { changed: boolean; apart: Snaps
       for (const line of here.slice(1)) dupOf.set(line, kept.jobId);
     }
   }
-  const present = new Set(lines.map((line) => line.jobId));
-  const apart: SnapshotLine[] = [];
+  const shown: { line: SnapshotLine; named: string }[] = [];
   let changed = false;
   for (const line of lines) {
     const now = dupOf.get(line);
     if (line.dupOf === now) continue;
     changed = true;
     if (now === undefined) {
-      if (line.dupOf !== undefined && present.has(line.dupOf)) apart.push(line);
+      shown.push({ line, named: line.dupOf as string });
       delete line.dupOf;
     } else line.dupOf = now;
   }
-  return { changed, apart };
+  return { changed, shown };
 }
 
 export interface FamilyResult {
@@ -468,6 +472,9 @@ export function applyToFamily(
   interface Shard {
     lines: Map<string, SnapshotLine>;
     gone: Map<string, GoneMark>;
+    /** The numbers of the lines this batch took out, and the jobs it put in as new lines. */
+    left: Map<string, number>;
+    entered: Set<string>;
     changed: boolean;
     seq: number;
   }
@@ -480,8 +487,21 @@ export function applyToFamily(
       if (again) changed = true;
       lines.set(line.jobId, again ? { ...line, seq: stamp } : { ...line });
     }
-    const gone = new Map((file?.gone ?? []).map((mark) => [mark.gone, mark]));
-    state.set(name, { lines, gone, changed, seq: file?.seq ?? 0 });
+    // A mark holds for two days, whether or not the file was written since: a posting listed
+    // again after its closed item expired starts at `rev` 1, and must not be kept out.
+    const gone = new Map(
+      (file?.gone ?? [])
+        .filter((mark) => now.getTime() - Date.parse(mark.at) < GONE_KEPT_MS)
+        .map((mark) => [mark.gone, mark]),
+    );
+    state.set(name, {
+      lines,
+      gone,
+      left: new Map(),
+      entered: new Set(),
+      changed,
+      seq: file?.seq ?? 0,
+    });
   }
   const at = (dupKey: string) => {
     const name = shardName(shards, shardOf(dupKey, shards));
@@ -507,12 +527,15 @@ export function applyToFamily(
         shard.lines.set(change.jobId, {
           ...lineOf(change.job, line?.seq ?? stamp),
           ...(line?.dupOf !== undefined ? { dupOf: line.dupOf } : {}),
+          ...(line?.unseen ? { unseen: true as const } : {}),
         });
         shard.gone.delete(change.jobId);
+        if (line === undefined) shard.entered.add(change.jobId);
         shard.changed = true;
       } else {
         if (line !== undefined && line.rev > change.rev) continue;
         if (line === undefined && mark !== undefined && mark.rev >= change.rev) continue;
+        if (line !== undefined) shard.left.set(change.jobId, line.seq);
         shard.lines.delete(change.jobId);
         shard.gone.set(change.jobId, {
           gone: change.jobId,
@@ -539,14 +562,22 @@ export function applyToFamily(
     );
     const marked = markDuplicates(lines);
     if (marked.changed) shard.changed = true;
-    // A line that was hidden as a duplicate and is a job of its own beside the one it named:
-    // no reader was shown it, so it is new.
-    for (const line of marked.apart) line.seq = stamp;
+    // A line that entered the file as a duplicate was shown to no reader.
+    for (const line of lines) {
+      if (line.dupOf !== undefined && shard.entered.has(line.jobId)) line.unseen = true;
+    }
+    // A duplicate that is a job of its own now. Where the job it named has just left, it takes
+    // that job's place and its number: a reader that was shown the one is not told the other
+    // is new. Otherwise it is new only if no reader was ever shown it.
+    for (const { line, named } of marked.shown) {
+      const place = shard.left.get(named);
+      if (place !== undefined) line.seq = place;
+      else if (line.unseen) line.seq = stamp;
+      delete line.unseen;
+    }
     const seq = shard.changed ? stamp : shard.seq;
     if (shard.changed) {
-      const gone = [...shard.gone.values()]
-        .filter((mark) => now.getTime() - Date.parse(mark.at) < GONE_KEPT_MS)
-        .sort((a, b) => (a.gone < b.gone ? -1 : 1));
+      const gone = [...shard.gone.values()].sort((a, b) => (a.gone < b.gone ? -1 : 1));
       write.push({ name, file: { seq, lines, gone } });
     }
     // A file that was written and never committed (its writer stopped) is committed here,
@@ -600,9 +631,13 @@ export interface PublishReport {
 
 /**
  * Applies changes to one country and field: every family's files, then the one manifest. A
- * lost conditional write (another publisher was there) starts again from the manifest; what
- * this attempt already wrote stays in the files as lines that are not committed, and the next
- * attempt, or whoever else writes the file, stamps them again.
+ * lost conditional write (another publisher was there) starts again from the manifest. What
+ * this attempt already wrote stays in the files as lines that are not committed; the next
+ * attempt, or whoever else writes the file, commits them as they are, and stamps them again
+ * only if the family's number has reached theirs meanwhile.
+ *
+ * Between two file writes of one attempt a job that moves from one shard to another is in
+ * both files or in neither: a reader keeps one line per job, the one with the highest `rev`.
  */
 export async function publishGroups(
   store: SnapshotStore,
@@ -613,6 +648,17 @@ export async function publishGroups(
 ): Promise<PublishReport> {
   const report: PublishReport = { files: 0, retries: 0 };
   const key = manifestKey(country, field);
+  // Before anything is written.
+  const named = new Set<string>();
+  for (const { placement } of groups) {
+    if (placement.country !== country || placement.field !== field) {
+      throw new Error(`A change of ${placementId(placement)} is not of ${country}/${field}`);
+    }
+    if (named.has(placement.family)) {
+      throw new Error(`Two groups of changes name ${placementId(placement)}`);
+    }
+    named.add(placement.family);
+  }
   attempts: for (let attempt = 0; attempt < PUBLISH_ATTEMPTS; attempt += 1) {
     if (attempt > 0) report.retries += 1;
     const stored = await store.get(key);
@@ -621,15 +667,7 @@ export async function publishGroups(
       : { v: 1, country, field, updatedAt: now.toISOString(), families: {} };
     const families = { ...manifest.families };
     let commit = false;
-    const done = new Set<string>();
     for (const { placement, changes } of groups) {
-      if (placement.country !== country || placement.field !== field) {
-        throw new Error(`A change of ${placementId(placement)} is not of ${country}/${field}`);
-      }
-      if (done.has(placement.family)) {
-        throw new Error(`Two groups of changes name ${placementId(placement)}`);
-      }
-      done.add(placement.family);
       // Its own entry only: `constructor` is a name a family may have.
       const family = Object.hasOwn(manifest.families, placement.family)
         ? manifest.families[placement.family]
