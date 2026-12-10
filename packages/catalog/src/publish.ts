@@ -13,10 +13,14 @@
  * - A writer stamps new lines with one more than the larger of the family's number and the
  *   headers of the files it read. It writes each file on condition that the file has not
  *   changed, then the manifest on condition that the manifest has not changed: the commit.
- * - A line whose number is above its shard's committed number is not committed. Whoever reads
- *   such a line to write the file stamps it again, so a write whose publisher stopped before
- *   the commit is finished by the next one.
+ * - A line whose number is above its shard's committed number is not committed. The next
+ *   writer of the file commits it with its own write, so a write whose publisher stopped
+ *   before the commit is finished by the next one. It stamps such a line again only when the
+ *   family's number has reached the line's since (another shard was committed meanwhile).
  * So a line is never committed with a number a reader could already hold as a marker.
+ *
+ * A job that leaves a file leaves a mark there with its `rev` for two days, so an older record
+ * of the stream that comes again does not put the job back.
  */
 import type { CatalogJob } from '@jobdeputy/shared';
 import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
@@ -28,6 +32,11 @@ export const SHARD_JOBS = 50_000;
 export const NO_FAMILY = 'none';
 /** A writer that keeps losing its conditional writes gives up, and its batch is tried again. */
 export const PUBLISH_ATTEMPTS = 8;
+/**
+ * How long a file remembers a job that left it. The stream keeps a record a day, so no record
+ * older than the mark can come again after this.
+ */
+export const GONE_KEPT_MS = 48 * 3_600_000;
 
 // ---------------------------------------------------------------------------------------------
 // Where a job is published
@@ -167,26 +176,55 @@ function lineOf(job: CatalogJob, seq: number): SnapshotLine {
   };
 }
 
-/** A shard as it is stored: its number, then its lines. */
+/** A job that left the file: an older record of it is not applied. Not a job, for a reader. */
+export interface GoneMark {
+  gone: string;
+  rev: number;
+  at: string;
+}
+
+/** A shard as it is stored: its number, its lines, and the jobs that left it of late. */
 export interface ShardFile {
   seq: number;
   lines: SnapshotLine[];
+  gone: GoneMark[];
 }
 
-/** The file's text: a header line, then one job a line. */
+/** The file's text: a header line, one job a line, then one line for each job that left. */
 export function shardText(file: ShardFile): string {
   const header = JSON.stringify({ v: 1, seq: file.seq, jobs: file.lines.length });
-  return `${[header, ...file.lines.map((line) => JSON.stringify(line))].join('\n')}\n`;
+  const rows = [header, ...file.lines.map((line) => JSON.stringify(line))];
+  for (const mark of file.gone) rows.push(JSON.stringify(mark));
+  return `${rows.join('\n')}\n`;
 }
 
 /** Throws on a file that is not one of ours: the batch fails, and the weekly repair rebuilds. */
 export function readShard(text: string): ShardFile {
   const rows = text.split('\n').filter((row) => row !== '');
-  const header = JSON.parse(rows[0] ?? 'null') as { v?: unknown; seq?: unknown } | null;
-  if (header?.v !== 1 || !Number.isSafeInteger(header.seq)) {
+  const header = JSON.parse(rows[0] ?? 'null') as {
+    v?: unknown;
+    seq?: unknown;
+    jobs?: unknown;
+  } | null;
+  if (header?.v !== 1 || !Number.isSafeInteger(header.seq) || !Number.isSafeInteger(header.jobs)) {
     throw new Error('Not a snapshot file: no header');
   }
-  const lines = rows.slice(1).map((row) => {
+  const lines: SnapshotLine[] = [];
+  const gone: GoneMark[] = [];
+  const jobs = header.jobs;
+  for (const [index, row] of rows.slice(1).entries()) {
+    if (index >= (jobs as number)) {
+      const mark = JSON.parse(row) as GoneMark;
+      if (
+        typeof mark?.gone !== 'string' ||
+        !Number.isSafeInteger(mark.rev) ||
+        typeof mark.at !== 'string'
+      ) {
+        throw new Error('Not a snapshot file: a line is not a job that left');
+      }
+      gone.push(mark);
+      continue;
+    }
     const line = JSON.parse(row) as SnapshotLine;
     if (
       typeof line?.jobId !== 'string' ||
@@ -197,9 +235,10 @@ export function readShard(text: string): ShardFile {
     ) {
       throw new Error('Not a snapshot file: a line is not a job');
     }
-    return line;
-  });
-  return { seq: header.seq as number, lines };
+    lines.push(line);
+  }
+  if (jobs !== lines.length) throw new Error('Not a snapshot file: it is cut short');
+  return { seq: header.seq as number, lines, gone };
 }
 
 export interface ManifestFamily {
@@ -343,11 +382,18 @@ export function shardsTouched(
 }
 
 /**
- * Marks duplicates: two jobs on different boards with one `dupKey` (the employer, the cleaned
- * title and the city) and the same description. Never two jobs of one board. The one first
- * seen stays (then the lower ID); the others name it in `dupOf`. Returns whether a line changed.
+ * Marks duplicates: jobs on different boards with one `dupKey` (the employer, the cleaned
+ * title and the city) and the same description. Never two jobs of one board: a board's first
+ * such job stands for the other boards' first, its second for their second, and so on. Of the
+ * boards, the one whose job was first seen is kept (then the lower ID); the others' lines name
+ * its job in `dupOf`. Returns the lines that changed, and of those the ones that were a
+ * duplicate and are a job of their own now though the job they named is still there.
  */
-function markDuplicates(lines: SnapshotLine[]): boolean {
+function markDuplicates(lines: SnapshotLine[]): { changed: boolean; apart: SnapshotLine[] } {
+  const older = (a: SnapshotLine, b: SnapshotLine) =>
+    (a.firstSeenAt < b.firstSeenAt ? -1 : a.firstSeenAt > b.firstSeenAt ? 1 : 0) ||
+    (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0) ||
+    (a.boardKey < b.boardKey ? -1 : a.boardKey > b.boardKey ? 1 : 0);
   const groups = new Map<string, SnapshotLine[]>();
   for (const line of lines) {
     if (line.descriptionHash === undefined) continue;
@@ -358,29 +404,35 @@ function markDuplicates(lines: SnapshotLine[]): boolean {
   }
   const dupOf = new Map<SnapshotLine, string>();
   for (const group of groups.values()) {
-    if (group.length < 2) continue;
-    const order = [...group].sort(
-      (a, b) =>
-        (a.firstSeenAt < b.firstSeenAt ? -1 : a.firstSeenAt > b.firstSeenAt ? 1 : 0) ||
-        (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0) ||
-        (a.boardKey < b.boardKey ? -1 : 1),
-    );
-    // One line stays per board; a later board's line names the first board's.
-    const kept = order[0] as SnapshotLine;
-    for (const line of order.slice(1)) {
-      if (line.boardKey !== kept.boardKey) dupOf.set(line, kept.jobId);
+    const boards = new Map<string, SnapshotLine[]>();
+    for (const line of [...group].sort(older)) {
+      const board = boards.get(line.boardKey);
+      if (board) board.push(line);
+      else boards.set(line.boardKey, [line]);
+    }
+    if (boards.size < 2) continue;
+    // The boards in the order of their first job; each place in a board's list has one keeper.
+    const lists = [...boards.values()];
+    const longest = Math.max(...lists.map((list) => list.length));
+    for (let place = 0; place < longest; place += 1) {
+      const here = lists.flatMap((list) => (list[place] ? [list[place] as SnapshotLine] : []));
+      const kept = here[0] as SnapshotLine;
+      for (const line of here.slice(1)) dupOf.set(line, kept.jobId);
     }
   }
+  const present = new Set(lines.map((line) => line.jobId));
+  const apart: SnapshotLine[] = [];
   let changed = false;
   for (const line of lines) {
     const now = dupOf.get(line);
-    if (line.dupOf !== now) {
-      changed = true;
-      if (now === undefined) delete line.dupOf;
-      else line.dupOf = now;
-    }
+    if (line.dupOf === now) continue;
+    changed = true;
+    if (now === undefined) {
+      if (line.dupOf !== undefined && present.has(line.dupOf)) apart.push(line);
+      delete line.dupOf;
+    } else line.dupOf = now;
   }
-  return changed;
+  return { changed, apart };
 }
 
 export interface FamilyResult {
@@ -396,8 +448,9 @@ export interface FamilyResult {
  * Applies a batch's changes to a family's files. `files` holds every shard `shardsTouched`
  * named, as read (absent: no such file yet). Nothing given is changed in place.
  *
- * A change is skipped when the file's line for the job is as new already (a replayed record).
- * A removal takes a line only when the line is no newer than it.
+ * A change is skipped when the file's line for the job is as new already (a replayed record),
+ * or when the job has left the file since. A removal takes a line only when the line is no
+ * newer than it.
  */
 export function applyToFamily(
   family: ManifestFamily | undefined,
@@ -410,20 +463,25 @@ export function applyToFamily(
   const stamp = Math.max(family?.seq ?? 0, ...headers) + 1;
   const committed = (name: string) => family?.files[name]?.seq ?? 0;
 
-  // Each file's lines by job; a line that is not committed is stamped again.
-  const state = new Map<
-    string,
-    { lines: Map<string, SnapshotLine>; changed: boolean; seq: number }
-  >();
+  // Each file's lines by job. A line that is not committed keeps its number while no reader
+  // can hold it as a marker: once the family's number has reached it, it is stamped again.
+  interface Shard {
+    lines: Map<string, SnapshotLine>;
+    gone: Map<string, GoneMark>;
+    changed: boolean;
+    seq: number;
+  }
+  const state = new Map<string, Shard>();
   for (const [name, file] of files) {
     const lines = new Map<string, SnapshotLine>();
     let changed = false;
     for (const line of file?.lines ?? []) {
-      const pending = line.seq > committed(name);
-      if (pending) changed = true;
-      lines.set(line.jobId, pending ? { ...line, seq: stamp } : { ...line });
+      const again = line.seq > committed(name) && line.seq <= (family?.seq ?? 0);
+      if (again) changed = true;
+      lines.set(line.jobId, again ? { ...line, seq: stamp } : { ...line });
     }
-    state.set(name, { lines, changed, seq: file?.seq ?? 0 });
+    const gone = new Map((file?.gone ?? []).map((mark) => [mark.gone, mark]));
+    state.set(name, { lines, gone, changed, seq: file?.seq ?? 0 });
   }
   const at = (dupKey: string) => {
     const name = shardName(shards, shardOf(dupKey, shards));
@@ -432,29 +490,35 @@ export function applyToFamily(
     return shard;
   };
 
+  // Each shard on its own, so a write that held in one file and was lost in another is put
+  // right by the batch's next attempt. A job whose `dupKey` moves it to another shard leaves
+  // the one and enters the other with a new number.
   for (const change of changes) {
-    const places = [...new Set([...change.dupKeys, ...(change.job ? [change.job.dupKey] : [])])]
-      .map(at)
-      .filter((shard, index, all) => all.indexOf(shard) === index);
-    const held = places.flatMap((shard) => {
+    const target = change.job ? at(change.job.dupKey) : undefined;
+    const places = new Set([...change.dupKeys.map(at), ...(target ? [target] : [])]);
+    for (const shard of places) {
       const line = shard.lines.get(change.jobId);
-      return line ? [{ shard, line }] : [];
-    });
-    const newest = held.reduce<SnapshotLine | undefined>(
-      (best, { line }) => (best === undefined || line.rev > best.rev ? line : best),
-      undefined,
-    );
-    if (change.job !== undefined) {
-      if (newest !== undefined && newest.rev >= change.job.rev) continue;
-      for (const { shard } of held) shard.lines.delete(change.jobId);
-      const target = at(change.job.dupKey);
-      target.lines.set(change.jobId, lineOf(change.job, newest?.seq ?? stamp));
-      for (const { shard } of held) shard.changed = true;
-      target.changed = true;
-    } else {
-      for (const { shard, line } of held) {
-        if (line.rev > change.rev) continue;
+      const mark = shard.gone.get(change.jobId);
+      if (shard === target && change.job !== undefined) {
+        // As new already, or an older record of a job that has left since.
+        if (line !== undefined && line.rev >= change.job.rev) continue;
+        if (mark !== undefined && mark.rev >= change.job.rev) continue;
+        // `dupOf` stays until the duplicates are marked again below, which sees it change.
+        shard.lines.set(change.jobId, {
+          ...lineOf(change.job, line?.seq ?? stamp),
+          ...(line?.dupOf !== undefined ? { dupOf: line.dupOf } : {}),
+        });
+        shard.gone.delete(change.jobId);
+        shard.changed = true;
+      } else {
+        if (line !== undefined && line.rev > change.rev) continue;
+        if (line === undefined && mark !== undefined && mark.rev >= change.rev) continue;
         shard.lines.delete(change.jobId);
+        shard.gone.set(change.jobId, {
+          gone: change.jobId,
+          rev: Math.max(change.rev, mark?.rev ?? 0),
+          at: now.toISOString(),
+        });
         shard.changed = true;
       }
     }
@@ -473,9 +537,18 @@ export function applyToFamily(
     const lines = [...shard.lines.values()].sort((a, b) =>
       a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0,
     );
-    if (markDuplicates(lines)) shard.changed = true;
+    const marked = markDuplicates(lines);
+    if (marked.changed) shard.changed = true;
+    // A line that was hidden as a duplicate and is a job of its own beside the one it named:
+    // no reader was shown it, so it is new.
+    for (const line of marked.apart) line.seq = stamp;
     const seq = shard.changed ? stamp : shard.seq;
-    if (shard.changed) write.push({ name, file: { seq, lines } });
+    if (shard.changed) {
+      const gone = [...shard.gone.values()]
+        .filter((mark) => now.getTime() - Date.parse(mark.at) < GONE_KEPT_MS)
+        .sort((a, b) => (a.gone < b.gone ? -1 : 1));
+      write.push({ name, file: { seq, lines, gone } });
+    }
     // A file that was written and never committed (its writer stopped) is committed here,
     // though this batch changes nothing in it.
     if (seq !== committed(name) && (shard.changed || files.get(name) !== undefined)) {
@@ -548,8 +621,19 @@ export async function publishGroups(
       : { v: 1, country, field, updatedAt: now.toISOString(), families: {} };
     const families = { ...manifest.families };
     let commit = false;
+    const done = new Set<string>();
     for (const { placement, changes } of groups) {
-      const family = manifest.families[placement.family];
+      if (placement.country !== country || placement.field !== field) {
+        throw new Error(`A change of ${placementId(placement)} is not of ${country}/${field}`);
+      }
+      if (done.has(placement.family)) {
+        throw new Error(`Two groups of changes name ${placementId(placement)}`);
+      }
+      done.add(placement.family);
+      // Its own entry only: `constructor` is a name a family may have.
+      const family = Object.hasOwn(manifest.families, placement.family)
+        ? manifest.families[placement.family]
+        : undefined;
       const names = shardsTouched(family, changes);
       const read = await Promise.all(names.map((name) => store.get(shardKey(placement, name))));
       const files = new Map(

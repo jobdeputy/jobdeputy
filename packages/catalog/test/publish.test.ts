@@ -77,6 +77,15 @@ function memory() {
   return { store, objects, manifest, shard };
 }
 
+/** A file holding these jobs, as a first write makes it. */
+const written = (...jobs: CatalogJob[]): ShardFile =>
+  applyToFamily(
+    undefined,
+    new Map([['1-0', undefined]]),
+    jobs.map((j) => ({ jobId: j.jobId, rev: j.rev, job: j, dupKeys: [j.dupKey] })),
+    NOW,
+  ).write[0]?.file as ShardFile;
+
 const publish = (store: SnapshotStore, records: Parameters<typeof groupChanges>[0]) => {
   const groups = groupChanges(records);
   const byManifest = new Map<string, GroupChanges[]>();
@@ -145,7 +154,12 @@ describe('a file', () => {
     expect(readShard(shardText(file))).toEqual(file);
     expect(() => readShard('')).toThrow('no header');
     expect(() => readShard('{"v":2,"seq":1}\n')).toThrow('no header');
-    expect(() => readShard('{"v":1,"seq":1}\n{"jobId":"x"}\n')).toThrow('not a job');
+    expect(() => readShard('{"v":1,"seq":1}\n')).toThrow('no header');
+    expect(() => readShard('{"v":1,"seq":1,"jobs":1}\n{"jobId":"x"}\n')).toThrow('not a job');
+    expect(() => readShard('{"v":1,"seq":1,"jobs":1}\n')).toThrow('cut short');
+    expect(() => readShard('{"v":1,"seq":1,"jobs":0}\n{"gone":1}\n')).toThrow('that left');
+    const left = { seq: 2, lines: [], gone: [{ gone: 'j', rev: 3, at: NOW.toISOString() }] };
+    expect(readShard(shardText(left))).toEqual(left);
     expect(() => readManifest('{"v":1}')).toThrow('Not a snapshot manifest');
     expect(() => readManifest('{"v":1,"families":{"a":{"seq":1,"shards":0,"files":{}}}}')).toThrow(
       'not readable',
@@ -222,6 +236,44 @@ describe('a batch of changes', () => {
     expect(shard()?.lines).toEqual([]);
   });
 
+  it('does not put back a job that left, when an older record comes again', async () => {
+    const { store, shard, objects } = memory();
+    const gb = { country: 'gb', field: 'it', family: 'software' };
+    const both = job('1', { countries: ['US', 'GB'] });
+    await publish(store, [{ new: both }]);
+    await publish(store, [{ old: both, new: job('1', { rev: 2 }) }]);
+    await publish(store, [{ old: job('1', { rev: 2 }), new: job('1', { rev: 3, closedAt: 'x' }) }]);
+    expect(shard()?.gone).toEqual([{ gone: job('1').jobId, rev: 3, at: NOW.toISOString() }]);
+    const before = new Map(objects);
+    await publish(store, [{ new: both }]);
+    await publish(store, [{ old: both, new: job('1', { rev: 2 }) }]);
+    expect(objects).toEqual(before);
+    expect(shard('1-0', gb)?.lines).toEqual([]);
+    // A close that comes before the record it follows leaves its mark all the same.
+    await publish(store, [{ old: job('5'), new: job('5', { rev: 2, closedAt: 'x' }) }]);
+    await publish(store, [{ new: job('5') }]);
+    expect(shard()?.lines).toEqual([]);
+    // Two days on the marks go with the file's next write.
+    const later = new Date(NOW.getTime() + 49 * 3_600_000);
+    const [first] = groupChanges([{ new: job('6') }]);
+    await publishGroups(store, 'us', 'it', [first as GroupChanges], later);
+    expect(shard()?.gone).toEqual([]);
+  });
+
+  it('takes a family of any name, and refuses groups that are not its own', async () => {
+    const { store, manifest } = memory();
+    await publish(store, [{ new: job('1', { family: 'constructor' }) }]);
+    await publish(store, [{ new: job('2', { family: 'constructor' }) }]);
+    expect(manifest()?.families.constructor).toMatchObject({ seq: 2, jobs: 2 });
+    const [group] = groupChanges([{ new: job('3') }]);
+    await expect(publishGroups(store, 'gb', 'it', [group as GroupChanges], NOW)).rejects.toThrow(
+      'is not of gb/it',
+    );
+    await expect(
+      publishGroups(store, 'us', 'it', [group as GroupChanges, group as GroupChanges], NOW),
+    ).rejects.toThrow('Two groups');
+  });
+
   it('gives a job that comes back a new number', async () => {
     const { store, shard } = memory();
     await publish(store, [{ new: job('1') }]);
@@ -273,6 +325,45 @@ describe('duplicates', () => {
     expect(shard()?.lines[0]?.dupOf).toBeUndefined();
   });
 
+  it('pair a board with two such jobs against another board one by one', async () => {
+    const { store, shard, manifest } = memory();
+    await publish(store, [
+      { new: twin('x') },
+      { new: twin('y', { firstSeenAt: '2026-12-02T00:00:00.000Z' }) },
+      {
+        new: twin('y', { jobId: 'ats:greenhouse:y:2', firstSeenAt: '2026-12-03T00:00:00.000Z' }),
+      },
+      { new: twin('z', { firstSeenAt: '2026-12-04T00:00:00.000Z' }) },
+      {
+        new: twin('z', { jobId: 'ats:greenhouse:z:2', firstSeenAt: '2026-12-04T00:00:00.000Z' }),
+      },
+    ]);
+    expect(
+      Object.fromEntries((shard()?.lines ?? []).map((line) => [line.jobId, line.dupOf])),
+    ).toEqual({
+      'ats:greenhouse:x:1': undefined,
+      'ats:greenhouse:y:1': 'ats:greenhouse:x:1',
+      'ats:greenhouse:y:2': undefined,
+      'ats:greenhouse:z:1': 'ats:greenhouse:x:1',
+      'ats:greenhouse:z:2': 'ats:greenhouse:y:2',
+    });
+    expect(manifest()?.families.software?.jobs).toBe(2);
+  });
+
+  it('give a duplicate whose text comes apart a new number: no reader was shown it', async () => {
+    const { store, shard } = memory();
+    await publish(store, [{ new: twin('x') }, { new: twin('y') }]);
+    await publish(store, [{ new: job('9') }]);
+    await publish(store, [
+      { old: twin('y'), new: twin('y', { rev: 2, descriptionHash: 'another' }) },
+    ]);
+    expect(shard()?.lines.find((line) => line.boardKey === 'greenhouse:y')).toMatchObject({
+      rev: 2,
+      seq: 3,
+    });
+    expect(shard()?.lines.every((line) => line.dupOf === undefined)).toBe(true);
+  });
+
   it('never collapse two jobs of one board, or jobs without the same description', async () => {
     const { store, shard } = memory();
     await publish(store, [
@@ -303,7 +394,7 @@ describe('shards', () => {
     expect(shardsTouched(undefined, [{ jobId: 'j', rev: 2, dupKeys: [one] }])).toEqual(['1-0']);
   });
 
-  it('moves a job whose key changed to its new shard, with its number', () => {
+  it('moves a job whose key changed to its new shard, as a job that left and one that came', () => {
     const other = ['b', 'c', 'd', 'e'].find((k) => shardOf(k, 2) !== shardOf('a', 2)) as string;
     const from = shardName(2, shardOf('a', 2));
     const to = shardName(2, shardOf(other, 2));
@@ -314,26 +405,41 @@ describe('shards', () => {
       NOW,
     );
     expect(first.family.seq).toBe(5);
+    const move = {
+      jobId: job('1').jobId,
+      rev: 2,
+      job: job('1', { rev: 2, dupKey: other }),
+      dupKeys: ['a', other],
+    };
     const moved = applyToFamily(
       first.family,
       new Map([
         [from, first.write[0]?.file],
         [to, undefined],
       ]),
-      [
-        {
-          jobId: job('1').jobId,
-          rev: 2,
-          job: job('1', { rev: 2, dupKey: other }),
-          dupKeys: ['a', other],
-        },
-      ],
+      [move],
       NOW,
     );
     const files = new Map(moved.write.map(({ name, file }) => [name, file]));
-    expect(files.get(from)?.lines).toEqual([]);
-    expect(files.get(to)?.lines[0]).toMatchObject({ rev: 2, seq: 5 });
+    expect(files.get(from)).toMatchObject({ lines: [], gone: [{ gone: job('1').jobId, rev: 2 }] });
+    // A number no reader holds yet, whatever the shard's committed number was.
+    expect(files.get(to)?.lines[0]).toMatchObject({ rev: 2, seq: 6 });
     expect(moved.family).toMatchObject({ seq: 6, jobs: 1 });
+
+    // The write of the new shard held and the old shard's was lost: the next attempt finds
+    // the job in its new shard already, and still takes it out of the old one.
+    const again = applyToFamily(
+      first.family,
+      new Map([
+        [from, first.write[0]?.file],
+        [to, files.get(to)],
+      ]),
+      [move],
+      NOW,
+    );
+    expect(again.write.map(({ name }) => name)).toEqual([from]);
+    expect(again.write[0]?.file.lines).toEqual([]);
+    expect(again.family).toMatchObject({ jobs: 1, files: { [to]: { seq: 6, jobs: 1 } } });
     expect(() =>
       applyToFamily(family(2), new Map(), [{ jobId: 'j', rev: 1, dupKeys: ['a'] }], NOW),
     ).toThrow('was not read');
@@ -363,10 +469,10 @@ describe('the sequence numbers', () => {
 
     // The batch is tried again: its record is as new as the line, yet the line is committed.
     const [report] = await publish(store, [{ new: job('2') }]);
-    expect(report?.files).toBe(1);
-    expect(shard()?.lines.map((line) => line.seq)).toEqual([1, 3]);
-    expect(manifest()?.families.software).toMatchObject({ seq: 3, files: { '1-0': { seq: 3 } } });
-    expect(readLines(shard() as ShardFile, 3, 1).fresh.map((line) => line.jobId)).toEqual([
+    expect(report?.files).toBe(0);
+    expect(shard()?.lines.map((line) => line.seq)).toEqual([1, 2]);
+    expect(manifest()?.families.software).toMatchObject({ seq: 2, files: { '1-0': { seq: 2 } } });
+    expect(readLines(shard() as ShardFile, 2, 1).fresh.map((line) => line.jobId)).toEqual([
       job('2').jobId,
     ]);
   });
@@ -396,16 +502,46 @@ describe('the sequence numbers', () => {
   it('give up when the files keep changing', async () => {
     const { store } = memory();
     let n = 0;
+    let tries = 0;
     const busy: SnapshotStore = {
       get: store.get,
       put: async (key, text, version) => {
-        if (key.endsWith('manifest.json')) return false;
+        if (key.endsWith('manifest.json')) {
+          tries += 1;
+          return false;
+        }
         n += 1;
         return store.put(key, text, version);
       },
     };
     await expect(publish(busy, [{ new: job('1') }])).rejects.toBeInstanceOf(PublishContendedError);
-    expect(n).toBe(PUBLISH_ATTEMPTS);
+    // The file is written once: every later attempt finds its own line there.
+    expect(n).toBe(1);
+    expect(tries).toBe(PUBLISH_ATTEMPTS);
+  });
+
+  it('stamp a line again only when the family has passed its number', () => {
+    const line = (seq: number) => ({
+      ...(written(job('1')).lines[0] as ShardFile['lines'][0]),
+      seq,
+    });
+    const file = { seq: 2, lines: [line(2)], gone: [] };
+    const entry = (seq: number) => ({
+      seq,
+      shards: 1,
+      files: { '1-0': { seq: 1, jobs: 0 } },
+      jobs: 0,
+      updatedAt: '',
+    });
+    // Written and not committed, by a publisher that may yet commit it: left as it is. (A
+    // publisher holding an old manifest sees a committed line this way too.)
+    const kept = applyToFamily(entry(1), new Map([['1-0', file]]), [], NOW);
+    expect(kept.write).toEqual([]);
+    expect(kept).toMatchObject({ commit: true, family: { seq: 2, files: { '1-0': { seq: 2 } } } });
+    // Another shard was committed with that number meanwhile: a reader may hold it.
+    const again = applyToFamily(entry(2), new Map([['1-0', file]]), [], NOW);
+    expect(again.write[0]?.file).toMatchObject({ seq: 3, lines: [{ seq: 3 }] });
+    expect(again.family).toMatchObject({ seq: 3, files: { '1-0': { seq: 3, jobs: 1 } } });
   });
 
   /**
@@ -491,11 +627,12 @@ describe('the sequence numbers', () => {
         ]);
         const done = new Set<string>();
         const next = () => {
-          while (at < order.length && done.has(order[at] as string)) at += 1;
-          const who = at < order.length ? (order[at] as string) : undefined;
-          const queue = who ? waiting.get(who) : [...waiting.values()].find((q) => q.length > 0);
-          const go = queue?.shift();
-          if (go) {
+          for (;;) {
+            while (at < order.length && done.has(order[at] as string)) at += 1;
+            const who = at < order.length ? (order[at] as string) : undefined;
+            const queue = who ? waiting.get(who) : [...waiting.values()].find((q) => q.length > 0);
+            const go = queue?.shift();
+            if (go === undefined) return;
             if (who) at += 1;
             read();
             go();
@@ -520,7 +657,13 @@ describe('the sequence numbers', () => {
           },
         });
         const run = async (who: string, id: string) => {
-          const [report] = await publish(gated(who), [{ new: keyed(id) }]);
+          const [report] = await publish(gated(who), [
+            { new: keyed(id) },
+            // With two shards, the second publisher also moves the first job to the other shard.
+            ...(shards > 1 && id === '2'
+              ? [{ old: keyed('0'), new: job('0', { rev: 2, dupKey: far }) }]
+              : []),
+          ]);
           retried += report?.retries ?? 0;
           done.add(who);
           queueMicrotask(next);
