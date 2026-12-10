@@ -6,7 +6,7 @@
  */
 import type { JobLevel } from '@jobdeputy/shared';
 import type { EmploymentType, Workplace } from '../job.js';
-import { comparable, type Joins, rawWords, type Spellings } from './words.js';
+import { AIDES, comparable, type Joins, rawWords, type Spellings } from './words.js';
 
 /** A place of the job, as the feed gave it (`JobLocation`). */
 export interface TitlePlace {
@@ -23,6 +23,8 @@ export interface CleanOptions {
   employer?: string | undefined;
   /** A country pack's place names (#378): whether these words are a place. */
   isPlace?: ((text: string) => boolean) | undefined;
+  /** Whether these words, as written, are a title the tables know: decides "… Engineer 2". */
+  isTitle?: ((words: readonly string[]) => boolean) | undefined;
   /** The title table's joined words. */
   joins?: Joins | undefined;
   /** The field packs' own spellings. */
@@ -66,13 +68,17 @@ const IDS = [
   /\b[a-z]{1,4}-?\d{4,}\b/gi,
   /\b\d{4,}[a-z]{0,3}\b/gi,
 ];
+/** Money in a title: "$5,000 Sign-On Bonus", "£30k". Its digits are no step and no part. */
+const MONEY = [/[$£€]\s*\d[\d,.]*\s*k?\b/gi, /\b\d{1,3}(?:,\d{3})+\b/g, /\b\d+k\b/gi];
 /** "(m/f/d)", "w/m/x", "all genders": a legal note of German and other postings, not the job. */
 const GENDERS = [
   // In brackets; three letters or more; or two where a part of the title ends. Not the
   // letters of a role: "F/X Artist", "H/W / F/W Engineer".
   /\(\s*[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){1,4}\s*\)/gi,
   /(?<![a-z/])[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){2,4}(?![a-z/])/gi,
-  /(?<![a-z/])[mwfdx]\s*[/|]\s*[mwfdx*](?=\s*(?:$|[-,|(]))/gi,
+  /(?<![a-z/])[mwfdx]\s*[/|]\s*[mwfdx*](?=\s*(?:$|[-,|()]))/gi,
+  // Or between the title's words: "Sales Manager m/f Germany".
+  /(?<=[a-z]\s)[mwf]\s*\/\s*[mwf](?=\s+[a-z])/gi,
   /\(?\s*\ball genders\b\s*\)?/gi,
   /\(\s*gn\s*\)/gi,
 ];
@@ -235,7 +241,6 @@ const EXECUTIVES = new Set('ceo cto cfo coo cio ciso cmo cpo cro'.split(' '));
 const SERVES = new Set('to for assistant secretary aide office'.split(' '));
 /** Who serves a manager or a director: "Assistant to the General Manager", "PA to Director". */
 const ASSISTANTS = new Set('assistant secretary aide pa ea advisor adviser'.split(' '));
-const AIDES = new Set('assistant secretary aide pa ea'.split(' '));
 /** A number after these counts something else than the role's step: "Shift 2", "Grades 3-5". */
 const NOT_STEPS = new Set(
   'shift year years grades class zone unit team phase stage room line site area region district store k route ward floor building plant lot dock gate terminal station title tier type part'.split(
@@ -411,6 +416,7 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
           (other) =>
             other !== place &&
             (other.length > 1 || (other[0] as string).length > 2) &&
+            at >= other.length &&
             find(words, other, at - other.length) === at - other.length,
         );
         if (code && at > 0 && !after) continue;
@@ -465,12 +471,21 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
   let lowest: number | undefined;
   let from = words.length;
   while (from > 0 && stepOf(words[from - 1]) !== undefined) from -= 1;
-  // Elsewhere only a Roman step after the part's words ("Platform - Engineer II" where the
-  // first part is long): a number there counts a tool or a site ("… - Python 3").
+  // Elsewhere after the part's words when they are a known title ("Acme Cloud - Software
+  // Engineer 2") or the step is Roman; any other number there counts a tool or a site
+  // ("… - Python 3") and is no word of the role.
   const roman = words.slice(from).every((word) => ROMAN.has(word) && word !== 'i');
+  const counted = NOT_STEPS.has(words[from - 1] ?? '');
   const role =
-    from === 0 ? options.lead !== true : options.role === true || (options.open === true && roman);
-  if (from < words.length && role && !NOT_STEPS.has(words[from - 1] ?? '')) {
+    from === 0
+      ? options.lead !== true
+      : options.lead === true ||
+        (options.open === true &&
+          (roman || (options.isTitle?.(words.slice(0, from)) ?? options.role === true)));
+  if (from > 0 && from < words.length && !role && !counted && options.open === true) {
+    words.splice(from);
+  }
+  if (from < words.length && role && !counted) {
     for (const written of words.splice(from)) {
       steps.push(ROMAN.has(written) ? written.toUpperCase() : written);
       lowest = Math.min(lowest ?? 9, stepOf(written) as number);
@@ -543,7 +558,10 @@ function executive(written: readonly string[]): boolean {
  */
 function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
   // Who assists says whom in a later part too: "Executive Assistant, CEO".
-  const assists = AIDES.has(written[0]?.[written[0].length - 1] ?? '');
+  const lead = written[0] ?? [];
+  const assists =
+    AIDES.has(lead[lead.length - 1] ?? '') ||
+    lead.some((word, at) => word === 'to' && lead.slice(0, at).some((w) => AIDES.has(w)));
   for (const words of assists ? written.slice(0, 1) : written) {
     // "Assistant - Director of Nursing", its role's name put last.
     if (words.length > 1 && AIDES.has(words[words.length - 1] as string)) continue;
@@ -577,7 +595,7 @@ function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
 function split(title: string): { text: string; aside: boolean }[] {
   let text = title.replace(/[\u2010-\u2015\u2212]/g, '-');
   // Before the parts are cut: "(m/f/d)" and "R-12345" hold the signs the parts are cut at.
-  for (const pattern of [...GENDERS, ...IDS]) text = text.replace(pattern, ' ');
+  for (const pattern of [...GENDERS, ...MONEY, ...IDS]) text = text.replace(pattern, ' ');
   text = text.replace(/\s+/g, ' ').trim();
   const asides: string[] = [];
   const main = text.replace(/[([{]([^()[\]{}]*)[)\]}]/g, (_, inside: string) => {
@@ -632,7 +650,8 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     words !== undefined && found.departments.has(words);
   if (first && second && department(first)) {
     // "Engineering - Director": who heads the department, written after it.
-    if (second.every((word) => HEADS.has(word) || BARE_ROLES.has(word))) {
+    const heads = /^(manager|director|head|president|lead)$/.test(second.at(-1) ?? '');
+    if (heads && second.every((word) => HEADS.has(word))) {
       raw = [[...first, ...second], ...others];
     }
   } else if (first && second) {

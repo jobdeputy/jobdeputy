@@ -180,6 +180,17 @@ describe('classifying a job in code (#376)', () => {
       field: 'it',
       occ: { method: 'close' },
     });
+    // A department and a role of one word are one title.
+    const real = createClassifier({});
+    expect(real({ title: 'Security - Analyst' }).occ).toMatchObject({
+      onet: '15-1212.00',
+      method: 'exact',
+    });
+    // A list's long form in brackets is a title: "X-Ray Tech (X-Ray Technologist)".
+    expect(real({ title: 'X-Ray Technologist' }).occ).toMatchObject({
+      onet: '29-2034.00',
+      method: 'exact',
+    });
     // A list's bracketed note is no title of its own: "social worker (mental health)".
     expect(of('Mental Health - Registered Nurse').occ.onet).toBe('29-1141.00');
     // Nor does the job's own state, though the tables know the letters as a title.
@@ -326,8 +337,23 @@ describe('classifying a job in code (#376)', () => {
     });
     expect(cyber({ title: 'Cyber Security Engineer' }).occ.method).toBe('rule');
     // A spelling is kept as a title's word is read.
-    const net = createClassifier({ packs: [{ ...IT, spellings: { '.NET': 'dotnet' } }], table });
-    expect(net({ title: '.NET Developer' })).toBeDefined();
+    const net = createClassifier({
+      packs: [
+        {
+          ...IT,
+          spellings: { '.NET': 'dotnet', ops: 'devops' },
+          rules: [
+            { family: 'software', all: ['dotnet'] },
+            { family: 'data', all: ['devops'] },
+          ],
+        },
+      ],
+      table,
+    });
+    expect(net({ title: '.NET Developer' }).occ.method).toBe('rule');
+    // As written: the short form, not the word the classifier's own spelling makes of it.
+    expect(net({ title: 'Ops Engineer' }).family).toBe('data');
+    expect(net({ title: 'Operations Manager' }).occ.method).not.toBe('rule');
     // A word that stays in some place of a title is a rule's to name.
     expect(wrong({ rules: [{ family: 'software', all: ['tech', 'lead'] }] })).not.toThrow();
     expect(wrong({ aliases: { 'Lead Developer': { family: 'software' } } })).toThrow(

@@ -22,7 +22,14 @@ import { type CleanedTitle, cleanTitle, type TitlePlace } from './clean.js';
 import { checkPack, type FieldPack, type PackField } from './pack.js';
 import type { TitleEntry, TitleTable } from './table.js';
 import { titleTable } from './titles.js';
-import { rawWords, type Spellings, titleKey, titleWords } from './words.js';
+import {
+  comparable,
+  rawWords,
+  type Spellings,
+  titleKey,
+  titleWords,
+  writtenWords,
+} from './words.js';
 
 /**
  * Stored with every job. Raise it when the steps, the tables or a pack change what a title
@@ -130,11 +137,12 @@ export function createClassifier(
     (options.packs ?? []).flatMap((pack) =>
       Object.entries(pack.spellings ?? {}).map(([word, as]) => {
         // A spelling is looked up word by word.
-        if (rawWords(word).length !== 1) {
+        const written = writtenWords(word);
+        if (written.length !== 1) {
           throw new Error(`The ${pack.id} pack: the spelling "${word}" is not one word`);
         }
-        // Under the word as a title's is read: ".NET" is "net" there.
-        return [rawWords(word)[0] as string, rawWords(as)] as const;
+        // Under the word as a title's is written: ".NET" is "net" there.
+        return [written[0] as string, rawWords(as)] as const;
       }),
     ),
   );
@@ -367,6 +375,13 @@ export function createClassifier(
           const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
           if (found) return found;
         }
+        // A department and a role of one word are one title: "Security - Analyst".
+        if (DEPARTMENTS.has(first[0] as string)) {
+          for (const part of later) {
+            const found = part.length === 1 ? known([...first, ...part], 1, true) : undefined;
+            if (found) return found;
+          }
+        }
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
         for (const part of later) {
           const close = part.length > 1 ? table.closest(part) : undefined;
@@ -415,11 +430,14 @@ export function createClassifier(
     return { field: 'unclassified', occ: { method: 'none', confidence: 0 } };
   };
 
+  const isTitle = (written: readonly string[]) =>
+    table.exact(comparable(written, joins)) !== undefined;
   return (job) => {
     const cleaned = cleanTitle(job.title, {
       locations: job.locations,
       employer: job.employer,
       isPlace: options.isPlace,
+      isTitle,
       joins,
       spellings,
     });

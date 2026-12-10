@@ -82,6 +82,9 @@ const CANONICAL: ReadonlyMap<string, string> = new Map(
 /** Two words written as one, or one as two: "front end" and "frontend" (from the table). */
 export type Joins = ReadonlyMap<string, string>;
 
+/** Who assists somebody: the role's name in "Assistant to the CEO". */
+export const AIDES: ReadonlySet<string> = new Set('assistant secretary aide pa ea'.split(' '));
+
 /** A plural as its singular, for the common English endings only. */
 function singular(word: string): string {
   if (word.length < 5) return word;
@@ -99,18 +102,8 @@ export type Spellings = ReadonlyMap<string, readonly string[]>;
  * spelling. What names a technology keeps its signs ("c++", "c#", "node.js").
  */
 export function rawWords(text: string, spellings?: Spellings): string[] {
-  const words = text
-    .normalize('NFKD')
-    .replace(/[\u0300-\u036f]/g, '')
-    .toLowerCase()
-    .replace(/['’`]/g, '')
-    .replace(/&/g, ' and ')
-    .replace(/[^a-z0-9+#.\s]/g, ' ')
-    .split(/\s+/)
-    .map((word) => word.replace(/^[.+#]+|\.+$/g, ''))
-    .filter(Boolean);
   const out: string[] = [];
-  for (const word of words) {
+  for (const word of writtenWords(text)) {
     const own = spellings?.get(word);
     const canonical = CANONICAL.get(word);
     if (own !== undefined) out.push(...own);
@@ -120,15 +113,34 @@ export function rawWords(text: string, spellings?: Spellings): string[] {
   return out;
 }
 
+/** The words before any spelling is applied: what a pack's spelling is looked up by. */
+export function writtenWords(text: string): string[] {
+  return text
+    .normalize('NFKD')
+    .replace(/[\u0300-\u036f]/g, '')
+    .toLowerCase()
+    .replace(/['’`]/g, '')
+    .replace(/&/g, ' and ')
+    .replace(/[^a-z0-9+#.\s]/g, ' ')
+    .split(/\s+/)
+    .map((word) => word.replace(/^[.+#]+|\.+$/g, ''))
+    .filter(Boolean);
+}
+
 /**
  * "Director of Engineering" as "Engineering Director", and "Assistant to the CEO" as "CEO
  * Assistant": the role's name comes last.
  */
 function nameLast(words: readonly string[]): readonly string[] {
-  // Whom the role serves: only "to the", since "Procure to Pay" and the like name the work.
-  const to = words.findIndex((word, i) => i > 0 && word === 'to' && words[i + 1] === 'the');
-  if (to > 0 && to + 2 < words.length) {
-    return [...nameLast(words.slice(to + 2)), ...nameLast(words.slice(0, to))];
+  // Whom the role serves: "to the", or "to" after who assists ("Assistant to CEO"), since
+  // "Procure to Pay" and the like name the work.
+  const to = words.findIndex(
+    (word, i) =>
+      i > 0 && word === 'to' && (words[i + 1] === 'the' || AIDES.has(words[i - 1] as string)),
+  );
+  const whom = to + (words[to + 1] === 'the' ? 2 : 1);
+  if (to > 0 && whom < words.length) {
+    return [...nameLast(words.slice(whom)), ...nameLast(words.slice(0, to))];
   }
   const at = words.indexOf('of');
   if (at <= 0 || at === words.length - 1) return words.filter((word) => word !== 'of');

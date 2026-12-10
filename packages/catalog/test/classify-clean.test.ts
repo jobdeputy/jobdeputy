@@ -35,6 +35,10 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(clean('PA - Urgent Care', pittsburgh).parts).toEqual([['pa'], ['urgent', 'care']]);
     expect(clean('PA - Urgent Care', pittsburgh).leadsWithPlace).toBe(true);
     expect(role('Software Engineer - PA', pittsburgh)).toBe('software engineer');
+    // The role's own letters stay beside a place of several words.
+    expect(
+      role('Surgical PA', { locations: [{ text: 'Pittsburgh, PA, United States', region: 'PA' }] }),
+    ).toBe('surgical pa');
     // After the city without a comma.
     expect(
       role('Store Manager Pittsburgh PA', {
@@ -68,6 +72,16 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Software Engineer (m/w/d/x)')).toBe('software engineer');
     expect(role('Software Engineer (f/m/div)')).toBe('software engineer');
     expect(role('Software Engineer m/w - Berlin')).toBe('software engineer | berlin');
+    expect(role('Engineer (remote, m/f)')).toBe('engineer');
+    expect(role('Sales Manager m/f Germany')).toBe('sale manager germany');
+    // Money is no step and no part of the role.
+    expect(clean('Registered Nurse - $5,000 Sign-On Bonus')).toEqual({
+      words: ['registered', 'nurse', 'sign', 'bonus'],
+      parts: [
+        ['registered', 'nurse'],
+        ['sign', 'bonus'],
+      ],
+    });
     // The letters of a role are no gender note.
     expect(role('F/X Artist')).toBe('f x artist');
     expect(role('Nurse 12345BR')).toBe('nurse');
@@ -193,6 +207,9 @@ describe('cleaning a job title (#376, step 1)', () => {
     // Only who assists: an advisor's or a professor's later part is read.
     expect(level('Financial Advisor - Branch Manager')).toBe('manager');
     expect(level('Assistant Professor, Department Head')).toBe('director');
+    expect(level('Executive Assistant to the CEO, CFO')).toBeUndefined();
+    expect(role('Executive Assistant to CEO')).toBe('ceo executive assistant');
+    expect(role('Procure to Pay Analyst')).toBe('procure pay analyst');
     // A lead of the team that finds leads.
     expect(level('Lead Generation Lead')).toBe('lead');
     expect(level('Lead Generation Specialist')).toBeUndefined();
@@ -292,6 +309,18 @@ describe('cleaning a job title (#376, step 1)', () => {
       grade: 'II',
     });
     expect(clean('Security - Software Engineer 2')).toMatchObject({ level: 'mid', grade: '2' });
+    // After a long first part only when the tables know the words before it.
+    const known = {
+      isTitle: (words: readonly string[]) => words.join(' ') === 'software engineer',
+    };
+    expect(clean('Acme Cloud - Software Engineer 2', known)).toMatchObject({
+      level: 'mid',
+      grade: '2',
+    });
+    expect(clean('Software Engineer - Python 3', known)).toEqual({
+      words: ['software', 'engineer', 'python'],
+      parts: [['software', 'engineer'], ['python']],
+    });
     // A number after a later part's words counts a tool or a site.
     for (const title of [
       'Software Engineer - Python 3',
@@ -347,6 +376,7 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Engineering | Software Engineer')).toBe('software engineer');
     expect(role('Engineering')).toBe('engineer');
     expect(role('Engineering - Director')).toBe('engineer director');
+    expect(role('Engineering - Executive Assistant')).toBe('executive assistant');
     expect(clean('Engineering: Senior Manager')).toMatchObject({
       words: ['engineer', 'manager'],
       level: 'manager',

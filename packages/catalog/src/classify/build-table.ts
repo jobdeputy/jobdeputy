@@ -51,11 +51,23 @@ function spellings(title: string): string[][] {
   // A name of its own is the title's longer or shorter form: it ends as the title does
   // ("CEO (Chief Executive Officer)" does by its initials). Not a note of what the job is in:
   // "social worker (mental health)".
+  // Or it spells the title out word by word: "X-Ray Tech (X-Ray Technologist)", "Travel RN
+  // (Travel Registered Nurse)".
+  const spells = (short: string[], long: string[]): boolean => {
+    const [word, ...rest] = short;
+    if (word === undefined) return long.length === 0;
+    if (long[0]?.startsWith(word) && spells(rest, long.slice(1))) return true;
+    const initials = long
+      .slice(0, word.length)
+      .map((w) => w[0])
+      .join('');
+    return word.length > 1 && initials === word && spells(rest, long.slice(word.length));
+  };
   const same = (words: string[]) =>
     words.length > 1 &&
     (words[words.length - 1] === name[name.length - 1] ||
-      words.map((word) => word[0]).join('') === name.join('') ||
-      name.map((word) => word[0]).join('') === words.join(''));
+      spells(name, words) ||
+      spells(words, name));
   return [name, ...inside.map((text) => rawWords(text)).filter(same)].filter(
     (words) => words.length > 0,
   );
