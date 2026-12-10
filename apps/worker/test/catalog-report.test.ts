@@ -1,12 +1,14 @@
 import { GetQueryResultsCommand, StartQueryCommand } from '@aws-sdk/client-cloudwatch-logs';
-import { catalogQueries } from '@jobdeputy/shared';
+import { CATALOG_UNCLASSIFIED_LOGGED, catalogQueries } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   catalogReport,
+  REPORT_TITLE_CHARS,
   type ReportDeps,
   type ReportInput,
   runInsightsQuery,
   sendCatalogReport,
+  titleLines,
 } from '../src/catalog-report.js';
 
 const END = new Date('2026-12-09T07:00:00.000Z');
@@ -73,6 +75,51 @@ describe('catalogReport (#383)', () => {
   });
 });
 
+describe('the unclassified titles (#380)', () => {
+  it('lists the most common first, at most 20, each on one line and at most 100 characters', () => {
+    const rows = Array.from({ length: 30 }, (_, i) => ({
+      title: `Title ${i}`,
+      unclassifiedJobs: String(i + 1),
+    }));
+    rows.push({ title: `Long\nwith a\u0007 bell ${'Long '.repeat(40)}`, unclassifiedJobs: '100' });
+    const lines = titleLines(rows);
+    expect(lines).toHaveLength(20);
+    expect(lines[0]).toMatch(/^ {2}100 {2}Long with a bell Long Long/);
+    expect(lines[0]?.length).toBe('  100  '.length + REPORT_TITLE_CHARS);
+    expect(lines[1]).toBe('  30  Title 29');
+    expect(lines.at(-1)).toBe('  12  Title 11');
+    // An empty title or a row of nothing is no line.
+    expect(
+      titleLines([
+        { title: ' ', unclassifiedJobs: '3' },
+        { title: 'X', unclassifiedJobs: '0' },
+      ]),
+    ).toEqual([]);
+  });
+
+  it('puts them under the unclassified share, and nothing when there are none', () => {
+    const day = {
+      visits: [{ adapter: 'lever', outcome: 'read', visits: '2' }],
+      jobs: { newJobs: '3', unclassifiedJobs: '2' },
+    };
+    const text = catalogReport(
+      input({ ...day, titles: [{ title: 'Account Executive', unclassifiedJobs: '2' }] }),
+    )?.text;
+    expect(text).toContain(
+      'Unclassified: 2 of 3 new jobs (67%).\nThe most common unclassified titles (at most 20), with their new jobs:\n  2  Account Executive\n',
+    );
+    expect(catalogReport(input(day))?.text).not.toContain('most common unclassified');
+  });
+
+  it('reads them from the title lines, the most common first, without the test route’s boards', () => {
+    const query = catalogQueries.unclassifiedTitles();
+    expect(query).toContain(`filter message = "${CATALOG_UNCLASSIFIED_LOGGED}"`);
+    expect(query).toContain('boardKey not like "greenhouse:jd-test-"');
+    expect(query).toContain('stats sum(jobs) as unclassifiedJobs by title');
+    expect(query).toMatch(/sort unclassifiedJobs desc\n\| limit 20$/);
+  });
+});
+
 describe('sendCatalogReport (#383)', () => {
   const deps = (rows: Record<string, Record<string, string>[]>, tripped: string[] = []) => {
     const queries: [string[], string, Date, Date][] = [];
@@ -106,6 +153,7 @@ describe('sendCatalogReport (#383)', () => {
       [['worker-logs'], catalogQueries.jobs()],
       [['worker-logs'], catalogQueries.guard()],
       [['worker-logs', 'planner-logs'], catalogQueries.usage()],
+      [['worker-logs'], catalogQueries.unclassifiedTitles()],
     ]);
     for (const [, , start, end] of queries) {
       expect(end).toEqual(END);

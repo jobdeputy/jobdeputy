@@ -196,6 +196,14 @@ describe('ending a visit (#372)', () => {
     expect(said).not.toContain('status');
   });
 
+  it('#380: writes the classifier version a reclassify visit read every open job with, and nothing else', async () => {
+    const done = client();
+    await done.store.endVisit(BOARD, OWN, { classifierVersion: 2 });
+    expect(update(done.input())).toBe(
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", classifierVersion = 2',
+    );
+  });
+
   it('#387: removes a seeded board’s seed when told to, and only then', async () => {
     const seeded = client();
     await seeded.store.endVisit(BOARD, OWN, {

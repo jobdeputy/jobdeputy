@@ -13,6 +13,15 @@ import { TEST_BOARD_PREFIX } from './auth.js';
  */
 export const CATALOG_VISIT_LOGGED = 'Catalog visit';
 
+/**
+ * #380: one line per title a visit's run left `unclassified` among the jobs new to the board,
+ * with `boardKey`, `title` (one line, at most 100 characters) and `jobs` (how many had it).
+ */
+export const CATALOG_UNCLASSIFIED_LOGGED = 'Catalog unclassified title';
+
+/** The daily report's list of unclassified titles: this many, the most common first. */
+export const UNCLASSIFIED_REPORT_TITLES = 20;
+
 /** Visit lines, without the dev test route's own boards (never planned, never real work). */
 const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
 
@@ -39,6 +48,17 @@ export const catalogQueries = {
       VISIT_LINES,
       'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob',
       `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs${per(byDay)}`,
+    ].join('\n| '),
+  /**
+   * #380: the most common titles left `unclassified`, from the visit worker's title lines (no
+   * scan of the jobs table, no metric per title). The report's alone, not the dashboard's.
+   */
+  unclassifiedTitles: () =>
+    [
+      `filter message = "${CATALOG_UNCLASSIFIED_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}" and ispresent(title)`,
+      'stats sum(jobs) as unclassifiedJobs by title',
+      'sort unclassifiedJobs desc',
+      `limit ${UNCLASSIFIED_REPORT_TITLES}`,
     ].join('\n| '),
   /** The mass-close guard's hits: visits that held jobs back, and how many jobs they held. */
   guard: (byDay = false) =>

@@ -92,6 +92,12 @@ export interface CatalogBoard {
   /** #371: when the planner last queued the closing visit of an opted-out board. */
   closeQueuedAt?: string;
   revivedAt?: string;
+  /**
+   * #380: the classifier version the board's open jobs were last all read with, by a `reclassify`
+   * visit that reached their end. Absent: never. The reclassify script queues the boards where it
+   * is not the deployed `CLASSIFIER_VERSION`.
+   */
+  classifierVersion?: number;
   employerKey?: string;
   /** How we learned of it, never who; `test` only for the dev test route's boards. */
   discoveredBy: (typeof CATALOG_PIPED_DISCOVERED_BY)[number] | 'test';
@@ -114,6 +120,16 @@ export type ScannedBoard = Pick<
   | 'closeQueuedAt'
   | 'discoveredBy'
 >;
+
+/** #380: what the reclassify script reads of a board. */
+export interface ReclassifyBoard {
+  boardKey: string;
+  status: BoardStatus;
+  visit: BoardVisit;
+  /** Open jobs (`counts.open`). */
+  open: number;
+  classifierVersion?: number;
+}
 
 /** The table's other item kinds (data-model section 19). */
 const OTHER_ITEM = /^(ROBOTS|LANE|META|ADAPTER|MISSING)#/;
@@ -452,6 +468,88 @@ export class CatalogBoardRepository {
             ...(reason === 'close' ? { '#open': 'open' } : {}),
           },
           ExpressionAttributeValues: values,
+        }),
+      );
+      return visit;
+    } catch (error) {
+      if (isConditionFailure(error)) return undefined;
+      throw error;
+    }
+  }
+
+  /**
+   * #380: what the reclassify script reads of every board, in one scan of `catalog-boards` (the
+   * small table; `catalog-jobs` is never scanned): the status, the visit, the open jobs and the
+   * classifier version its jobs were last read with. The other item kinds and the dev test
+   * route's boards are skipped.
+   */
+  async reclassifyScan(): Promise<ReclassifyBoard[]> {
+    const boards: ReclassifyBoard[] = [];
+    let start: Record<string, unknown> | undefined;
+    do {
+      const page = await this.client.send(
+        new ScanCommand({
+          TableName: this.table,
+          ProjectionExpression: 'boardKey, #status, visit, counts, classifierVersion',
+          ExpressionAttributeNames: { '#status': 'status' },
+          ...(start !== undefined ? { ExclusiveStartKey: start } : {}),
+        }),
+      );
+      start = page.LastEvaluatedKey;
+      for (const item of page.Items ?? []) {
+        const key = String(item.boardKey);
+        if (!isBoardKey(key) || key.startsWith(TEST_BOARD_PREFIX)) continue;
+        const counts = item.counts as { open?: unknown } | undefined;
+        boards.push({
+          boardKey: key,
+          status: item.status as BoardStatus,
+          visit: item.visit as BoardVisit,
+          open: typeof counts?.open === 'number' ? counts.open : 0,
+          ...(typeof item.classifierVersion === 'number'
+            ? { classifierVersion: item.classifierVersion }
+            : {}),
+        });
+      }
+    } while (start !== undefined);
+    return boards;
+  }
+
+  /**
+   * #380: queues a `reclassify` visit (a new `visitId`, the next `seq`), as the planner queues
+   * one: only if the visit is still the idle one the script saw, and the board is `new`, `ok`,
+   * `failing` or `blocked` (never one a person stopped). The visit makes no request to the site.
+   * `undefined` when anything changed: the script says so and leaves the board for its next run.
+   */
+  async requestReclassify(
+    boardKey: string,
+    seen: Pick<BoardVisit, 'seq'>,
+  ): Promise<BoardVisit | undefined> {
+    if (!isBoardKey(boardKey)) throw new RangeError(`Not a board key: ${boardKey}`);
+    const visit: BoardVisit = {
+      state: 'queued',
+      seq: seen.seq + 1,
+      visitId: randomUUID(),
+      reason: 'reclassify',
+      queuedAt: this.now().toISOString(),
+    };
+    try {
+      await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { boardKey },
+          UpdateExpression: 'SET visit = :visit',
+          ConditionExpression:
+            'visit.#seq = :seq AND visit.#state = :idle AND #status IN (:s0, :s1, :s2, :s3)',
+          ExpressionAttributeNames: { '#seq': 'seq', '#state': 'state', '#status': 'status' },
+          ExpressionAttributeValues: {
+            ':visit': visit,
+            ':seq': seen.seq,
+            ':idle': 'idle',
+            ':s0': 'new',
+            ':s1': 'ok',
+            ':s2': 'failing',
+            ':s3': 'blocked',
+          },
         }),
       );
       return visit;

@@ -10,6 +10,7 @@ import {
   CATALOG_COST_PRICES,
   catalogQueries,
   createLogger,
+  UNCLASSIFIED_REPORT_TITLES,
 } from '@jobdeputy/shared';
 import type { Context } from 'aws-lambda';
 
@@ -49,6 +50,30 @@ export interface ReportInput {
   usage: Row | undefined;
   /** Adapters whose changed-format guard switched them off (`ADAPTER#<id>` tripped). */
   tripped: string[];
+  /** #380: the most common unclassified titles (`title`, `unclassifiedJobs`), most first. */
+  titles?: Row[];
+}
+
+/** #380: the longest title the report shows. */
+export const REPORT_TITLE_CHARS = 100;
+
+/**
+ * #380: the report's list of the most common unclassified titles: at most
+ * `UNCLASSIFIED_REPORT_TITLES`, each on one line and cut to `REPORT_TITLE_CHARS` characters
+ * (the log lines are cut already; a line is never trusted to be).
+ */
+export function titleLines(rows: readonly Row[]): string[] {
+  return rows
+    .map((row) => ({
+      title: Array.from((row.title ?? '').replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim())
+        .slice(0, REPORT_TITLE_CHARS)
+        .join(''),
+      jobs: num(row, 'unclassifiedJobs'),
+    }))
+    .filter((row) => row.title !== '' && row.jobs > 0)
+    .sort((a, b) => b.jobs - a.jobs)
+    .slice(0, UNCLASSIFIED_REPORT_TITLES)
+    .map((row) => `  ${row.jobs}  ${row.title}`);
 }
 
 const num = (row: Row | undefined, key: string) => {
@@ -110,6 +135,15 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     '',
     `Jobs: ${newJobs} new, ${changedJobs} changed, ${closedJobs} closed.`,
     `Unclassified: ${unclassified} of ${newJobs} new jobs (${percent(unclassified, newJobs)}).`,
+    ...(() => {
+      const titles = titleLines(input.titles ?? []);
+      return titles.length > 0
+        ? [
+            `The most common unclassified titles (at most ${UNCLASSIFIED_REPORT_TITLES}), with their new jobs:`,
+            ...titles,
+          ]
+        : [];
+    })(),
     `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
     `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job and board writes ${usd(writes)}, counted at one write unit each, the least they take). Lanes, S3, queues and logs are not counted: the bill is the truth.`,
     '',
@@ -139,11 +173,12 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
   const end = deps.now();
   const start = new Date(end.getTime() - DAY_MS);
   const visit = [deps.visitLogGroup];
-  const [visits, jobs, guard, usage, tripped] = await Promise.all([
+  const [visits, jobs, guard, usage, titles, tripped] = await Promise.all([
     deps.query(visit, catalogQueries.visits(), start, end),
     deps.query(visit, catalogQueries.jobs(), start, end),
     deps.query(visit, catalogQueries.guard(), start, end),
     deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
+    deps.query(visit, catalogQueries.unclassifiedTitles(), start, end),
     Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : []))).then(
       (ids) => ids.flat(),
     ),
@@ -157,6 +192,7 @@ export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boole
     guard: guard[0],
     usage: usage[0],
     tripped,
+    titles,
   });
   if (report) await deps.publish(report.subject, report.text);
   logger.info('Catalog daily report', {

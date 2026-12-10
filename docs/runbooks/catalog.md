@@ -66,7 +66,7 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 
 ## The visit worker
 
-`<stack>-CatalogVisitsWorker…` reads `<stack>-catalog-visits.fifo`, one message per invocation and at most five lanes at once (the rules: [flows/catalog.md](../flows/catalog.md#visits), "What a visit does"). Each delivery of a message logs one line, `Catalog visit`, with the board, the visit's ID and `seq`, the `outcome`, and how many requests it sent and jobs it wrote (of them `added`, new to the board, and of those `unclassified`, #383), closed and held back:
+`<stack>-CatalogVisitsWorker…` reads `<stack>-catalog-visits.fifo`, one message per invocation and at most five lanes at once (the rules: [flows/catalog.md](../flows/catalog.md#visits), "What a visit does"). Each delivery of a message logs one line, `Catalog visit`, with the board, the visit's ID and `seq`, the `outcome`, and how many requests it sent and jobs it wrote (of them `added`, new to the board, and of those `unclassified`, #383), closed and held back; #380: `reclassified`, the jobs a `reclassify` visit rewrote. After it, one line per title the run left `unclassified` among the jobs new to the board, `Catalog unclassified title`, with the board, the `title` (one line, at most 100 characters) and `jobs`, at most 50 titles a run:
 
 | `outcome` | What happened |
 |---|---|
@@ -76,7 +76,7 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 | `not_now` | A 429, a 503, a page that timed out, or a robots.txt that could not be read: nothing counts against the board, and the lane waits (after a timeout only when the visit before in the lane timed out too: then 15 minutes). Any other fault of the site (a 500, a host that cannot be reached) is `failed` |
 | `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the lane was told to wait (`lane_waiting`), the board is the dev test route's and the stack has no fake board (`test_board`; on personal and PR stacks the worker reads test boards through the fake board on the stack's own test site, #373), the settings could not be read on the message's last delivery (`settings_unreadable`), or the message could not be held on its last delivery (`not_held`) |
 | `closed_out` | An opted-out board's open jobs were closed |
-| `ended` | A `details` or `reclassify` visit, which does nothing until #381 and #380 |
+| `ended` | A `details` visit, which does nothing until #381; or a `reclassify` visit (#380): `why` is `reclassify` when it went through every open job (`reclassified` says how many it rewrote), `catalog_off` or `cost_paused` when it wrote nothing, `settings_unreadable` on a last delivery |
 | `dropped` | The message took nothing: a copy, or out of date |
 | `lost` | The planner took the visit back while it ran |
 | `error` | #383: the run threw and the message comes back (the error is on the next line, `A catalog visit failed …`); the counts are what it wrote before, which the next delivery does not count again |
@@ -94,7 +94,7 @@ On the shared stacks (#383): the CloudWatch dashboard `<stack>-catalog` (for exa
 | Boards visited, failed and blocked per adapter | One count per delivery: a run that threw counts as `error`, and its next delivery once more. Dashboard: "Visits per adapter and outcome" (over the time range chosen) and "Visits per day"; the report's visit lines. The adapter is the board key's prefix |
 | Jobs new, changed and closed per day | Dashboard: "Jobs new, changed, closed …"; the report. `changed` is every write that is not a new job: a change, a reopening, a repost linked |
 | The age of the oldest waiting visit | Dashboard: "Oldest waiting visit", with its alarm at a day |
-| The share of `unclassified` | Of the jobs new that day: dashboard and report (all of them until #380) |
+| The share of `unclassified` | Of the jobs new that day: dashboard and report. #380: the report also lists the 20 most common `unclassified` titles of the day, with their new jobs (from the `Catalog unclassified title` lines; no metric, no alarm). A title high on the list is a candidate for a pack's rule or alias, in a PR that raises `CLASSIFIER_VERSION`, then [a reclassify run](#classifying-the-stored-jobs-again-380) |
 | Mass-close guard hits | Dashboard: "Mass-close guard"; the report. A hold counts once, on the visit that makes it |
 | Catalog cost per day | The report's estimate (Lambda GB-seconds and runs of the worker and planner, and one write unit per job written or closed and per visit); the dashboard shows the GB-seconds. The bill is the truth |
 | Adapters switched off, dead letters | Their own alarm and the queue health check; also charted, and the report lists a switched-off adapter every day until it is cleared |
@@ -181,7 +181,17 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 | An employer asks us to stop: set its board to `opted_out` (one closing visit then closes its jobs without a request) | `scripts/catalog-opt-out.sh` ([below](#an-employer-asks-us-to-stop-384)) | [#384](https://github.com/jobdeputy/jobdeputy/issues/384) |
 | A stage's first boards (dev; prod's are [#389](https://github.com/jobdeputy/jobdeputy/issues/389)) | `apps/worker/scripts/catalog-seed.ts` | #373 |
 | A stage's boards: check a list's boards and add those that pass (below) | `pnpm --filter @jobdeputy/worker catalog-import` | [#387](https://github.com/jobdeputy/jobdeputy/issues/387) (used by #389, #390) |
-| Classify a board's stored jobs again | the reclassify script | [#380](https://github.com/jobdeputy/jobdeputy/issues/380) |
+| Classify the boards' stored jobs again after a classifier change | `pnpm --filter @jobdeputy/worker catalog-reclassify` ([below](#classifying-the-stored-jobs-again-380)) | [#380](https://github.com/jobdeputy/jobdeputy/issues/380) |
+
+## Classifying the stored jobs again (#380)
+
+Every job stores `classifierVersion`, and each board the version its open jobs were last all read with. A PR that changes what a title, a place or a pay gets (the classifier core, a field pack, a country pack, or `packages/catalog/src/classify/job.ts`) raises `CLASSIFIER_VERSION` (`packages/catalog/src/classify/classify.ts`) and the fingerprint in `packages/catalog/test/classify-job.test.ts`; that test fails when the answers change and the version does not. A list visit does not rewrite a job only because it would read it differently now (that would make every board look changed): the reclassify run does, once the PR is deployed on the stack.
+
+1. Look first, writing nothing: `AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-reclassify --stack jobdeputy-dev-iad`. One scan of `catalog-boards` (never of `catalog-jobs`): the boards due (open jobs, read with another version or never, visit idle), those busy with a visit, and those done.
+2. Queue them: add `--write` (`--limit <n>` for a part; a prod stack also needs `--write-prod`). Each board gets a `reclassify` visit through the usual path (stream, Pipe, its lane). The visit makes no request to the site, reads the board's open jobs again in ID order and writes only those whose result changed (`rev` up, so the snapshots follow); about 100 seconds a run, then it continues. It never changes the board's tier, dates, validator or close state.
+3. Run step 1 again until no board is due. A board busy with a list visit is left for the next run. While the catalog is switched off (or the cost mode is `paused`) a reclassify visit writes nothing (`ended` / `catalog_off`) and the board stays due.
+
+The script reads and writes only `catalog-boards` and changes nothing in SSM. A job whose places, workplace or pay came partly from its list's own description (`asListed.text`) keeps those as stored: the run has no text; only its title is read again.
 
 ## Seeding dev's first boards
 

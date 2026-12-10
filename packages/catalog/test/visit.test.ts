@@ -11,6 +11,7 @@ import {
   DEFAULT_GAP_MS,
   diffListed,
   dupKey,
+  feedReading,
   hostTimedOut,
   isExpired,
   laneWaitMs,
@@ -450,10 +451,27 @@ describe('comparing the list with the stored jobs (#372)', () => {
         },
       });
     }
+    // #380: a list that carries the same text was read with it, so where a remote job is open
+    // is that reading's whole answer: an earlier one does not stand.
+    const withText = diffListed(
+      [
+        listed('1', {
+          jobUrl: 'https://boards.greenhouse.io/acme/jobs/1-moved',
+          description: 'The text.',
+        }),
+      ],
+      byId(fetched),
+      SOURCE,
+      NOW,
+      { wantsDescription: () => true },
+    ).writes[0]?.job;
+    expect(withText).toMatchObject({ descriptionHash: fetched.descriptionHash });
+    expect(withText?.remoteCountries).toBeUndefined();
   });
 
   it('uses the classifier it is given', () => {
-    const classify = () => ({
+    const classify = (job: ExtractedJob) => ({
+      ...feedReading(job),
       field: 'it' as const,
       family: 'software',
       occ: { onet: '15-1252.00', method: 'exact', confidence: 1 },

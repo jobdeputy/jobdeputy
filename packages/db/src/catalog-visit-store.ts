@@ -58,6 +58,11 @@ export interface VisitEndWrite {
   notNows?: number | null;
   /** The mass-close guard holds a close back (its job IDs are in S3), or it is settled. */
   pendingClose?: NonNullable<CatalogBoard['pendingClose']> | null;
+  /**
+   * #380: a `reclassify` visit that reached the end of the board's open jobs: the classifier
+   * version they were all read with.
+   */
+  classifierVersion?: number;
 }
 
 /** `ended`; `status_kept` (ended, but a status set meanwhile stays); `lost` (no longer ours). */
@@ -345,7 +350,8 @@ export class CatalogVisitStore {
         .put('failingSince', end.failingSince)
         .put('failingFrom', end.failingFrom)
         .put('notNows', end.notNows)
-        .put('pendingClose', end.pendingClose);
+        .put('pendingClose', end.pendingClose)
+        .put('classifierVersion', end.classifierVersion);
       // One validator at a time: a list hash in `listHash`, anything else in `etag`.
       if (end.validator === null) update.remove('etag').remove('listHash');
       else if (end.validator !== undefined) {

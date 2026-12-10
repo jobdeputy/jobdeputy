@@ -34,6 +34,7 @@ import {
   type VisitEnd,
   visitBlockedBy,
 } from '@jobdeputy/catalog';
+import type { JobReaders } from '@jobdeputy/catalog/classify';
 import {
   type CatalogBoard,
   type CatalogBoardRepository,
@@ -52,6 +53,7 @@ import {
   type CostMode,
   TEST_BOARD_PREFIX,
 } from '@jobdeputy/shared';
+import { reclassifyVisit } from './catalog-reclassify.js';
 import { FetchError, RefusedHostError, type RobotsFetched } from './fetch/fetcher.js';
 
 /**
@@ -120,6 +122,12 @@ export interface VisitDeps {
    * any stack without a test site), a test board is never read.
    */
   fixture?: SourceAdapter;
+  /**
+   * #380: the classifier and the country packs, made once a container (`createJobReaders`): a
+   * list visit reads each listed job before it is compared, a `reclassify` visit reads the stored
+   * ones again.
+   */
+  readers: JobReaders;
   /** The safe fetcher, never reading a never-read host, with the visit's hooks. */
   fetcher: (hooks: VisitFetchHooks) => VisitFetcher;
   now: () => Date;
@@ -134,9 +142,9 @@ export interface VisitDeps {
 /**
  * How the message ended. `error` (#383): the run threw and the message comes back; only the
  * worker logs it, with what the run wrote before. `dropped`: it took nothing (a copy, out of date, or not a message).
- * `continued`: a long board, queued again with its place saved. `ended`: a `details` or
- * `reclassify` visit, which does nothing yet (#381, #380). `lost`: the planner took the visit
- * back while it ran, so nothing of the board was written at the end. Otherwise the kind of
+ * `continued`: a long board, queued again with its place saved. `ended`: a `details` visit,
+ * which does nothing yet (#381), or a `reclassify` visit (#380, `why` says how it ended).
+ * `lost`: the planner took the visit back while it ran, so nothing of the board was written at the end. Otherwise the kind of
  * `VisitEnd` the board's result was made from.
  */
 export type VisitOutcome = 'error' | 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
@@ -150,7 +158,22 @@ export const newVisitReport = (): VisitReport => ({
   unclassified: 0,
   closed: 0,
   held: 0,
+  reclassified: 0,
+  unclassifiedTitles: new Map(),
 });
+
+/** #380: titles a run notes for the unclassified report, and how much of each is kept. */
+export const UNCLASSIFIED_TITLES = Object.freeze({ perRun: 50, chars: 100 });
+
+/**
+ * #380: a title as the unclassified report counts it: one line, no control characters, at most
+ * `UNCLASSIFIED_TITLES.chars` characters. Posting text, never a person's data, and never a pack's.
+ */
+export function reportTitle(title: string): string {
+  return Array.from(title.replace(/[\p{Cc}\p{Cf}\s]+/gu, ' ').trim())
+    .slice(0, UNCLASSIFIED_TITLES.chars)
+    .join('');
+}
 
 export interface VisitReport {
   outcome: VisitOutcome;
@@ -170,6 +193,14 @@ export interface VisitReport {
   closed: number;
   /** Jobs the mass-close guard holds back. */
   held: number;
+  /** #380: jobs a `reclassify` visit rewrote (never counted in `written`). */
+  reclassified: number;
+  /**
+   * #380: of `unclassified`, how many had each title (`reportTitle`), for the daily report's most
+   * common unclassified titles; at most `UNCLASSIFIED_TITLES.perRun` titles a run. Not part of
+   * the visit's line: the worker logs one line a title (`CATALOG_UNCLASSIFIED_LOGGED`).
+   */
+  unclassifiedTitles: Map<string, number>;
 }
 
 /** A site's answer, or a rule of ours, that ends the visit: never a fault. */
@@ -320,7 +351,10 @@ export async function runVisit(
           report[count] += 1;
           if (added.has(job.jobId)) {
             report.added += 1;
-            if (job.field === 'unclassified') report.unclassified += 1;
+            if (job.field === 'unclassified') {
+              report.unclassified += 1;
+              noteUnclassified(report, job.title);
+            }
           }
         }),
       );
@@ -422,12 +456,27 @@ export async function runVisit(
   const reason = board.visit.reason;
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
-  // Descriptions (#381) and classifying again (#380) come with their own steps: until then
+  // #380: classifying the stored jobs again makes no request, so it comes before the switches'
+  // adapter checks and the adapter's `reviewed` (#391), as `details` does; it checks the
+  // catalog's switch and the cost mode itself. It never writes the board's result.
+  if (reason === 'reclassify') {
+    return reclassifyVisit({
+      deps,
+      board,
+      own,
+      report,
+      started,
+      lastTry,
+      load,
+      isUnreadable: (error) => error instanceof SettingsUnreadableError,
+    });
+  }
+  // Descriptions (#381) come with their own step: until then
   // such a visit ends as it began, and the board's list visit stays when it was due. They make
   // no request, so they come before the switches and the adapter's `reviewed` (#391). A step
   // that adds requests must move below those checks first: a test (`details` of a board nobody
   // reviewed) fails if it makes one here.
-  if (reason === 'details' || reason === 'reclassify') {
+  if (reason === 'details') {
     const ended = await deps.visits.endVisit(boardKey, own, {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
   }
@@ -670,6 +719,8 @@ export async function runVisit(
       ...(board.name !== undefined ? { employer: board.name } : {}),
     };
     const options = {
+      // #380: each listed job is read before it is compared (see `diffListed`).
+      classify: deps.readers.read,
       wantsDescription: (field: string, countries: readonly string[]) =>
         isLaunched(switches, field, countries),
     };
@@ -913,6 +964,16 @@ export async function runVisit(
     }
     throw error;
   }
+}
+
+/** #380: counts one more unclassified job of this title, within the run's cap. */
+function noteUnclassified(report: VisitReport, title: string) {
+  const key = reportTitle(title);
+  if (key === '') return;
+  const titles = report.unclassifiedTitles;
+  const count = titles.get(key);
+  if (count !== undefined) titles.set(key, count + 1);
+  else if (titles.size < UNCLASSIFIED_TITLES.perRun) titles.set(key, 1);
 }
 
 /** The visit's one time: the saved place's, else when it was taken, else this run's start. */

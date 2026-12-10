@@ -1,14 +1,23 @@
 import { type ExtractedJob, fixtureAdapter, type ListResult } from '@jobdeputy/catalog';
+import { createJobReaders } from '@jobdeputy/catalog/classify';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
-import { CATALOG_OFF, type CatalogSwitches } from '@jobdeputy/shared';
+import {
+  CATALOG_OFF,
+  CATALOG_UNCLASSIFIED_LOGGED,
+  CATALOG_VISIT_LOGGED,
+  type CatalogSwitches,
+} from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ADAPTER_TRIPPED,
+  newVisitReport,
+  reportTitle,
   runVisit,
   SettingsUnreadableError,
+  UNCLASSIFIED_TITLES,
   type VisitDeps,
 } from '../src/catalog-visit.js';
-import { visitRecord } from '../src/catalog-visit-worker.js';
+import { logVisit, visitRecord } from '../src/catalog-visit-worker.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 
 // The real rules and the real host check, with one adapter of the test's own: its list is the
@@ -46,6 +55,9 @@ vi.mock('@jobdeputy/catalog', async (original) => {
   };
   return { ...real, adapterById: (id: string) => (id === 'greenhouse' ? adapter : undefined) };
 });
+
+/** #380: the real classifier and country packs, made once for the file. */
+const READERS = createJobReaders();
 
 const NOW = Date.parse('2026-12-08T04:30:00.000Z');
 const DAY = 86_400_000;
@@ -237,6 +249,7 @@ function world(given: World = {}) {
     },
     switches: async () => given.switches ?? ON,
     costMode: async () => 'normal',
+    readers: READERS,
     fetcher: (hooks) => ({
       fetch: async (url) => {
         await hooks.allows(new URL(url));
@@ -1042,14 +1055,297 @@ describe('a visit that makes no request (#372)', () => {
     expect(w.calls.ended[0]).not.toHaveProperty('notNows');
   });
 
-  it('ends a description or reclassify visit as it began, until those steps exist', async () => {
-    for (const reason of ['details', 'reclassify'] as const) {
-      const w = world({
-        board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason } },
-      });
-      await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: reason, requests: 0 });
+  it('ends a description visit as it began, until that step exists', async () => {
+    const w = world({
+      board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+    });
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'details', requests: 0 });
+    expect(w.calls.ended).toEqual([{}]);
+  });
+});
+
+describe('classifying a listed job before the diff (#380)', () => {
+  const india = (id: string, over: Partial<ExtractedJob> = {}) =>
+    listed(id, {
+      title: 'Senior Software Engineer',
+      locations: [{ text: 'Bangalore, India' }],
+      ...over,
+    });
+
+  it('stores the field, family, level, occupation, places and pay it read', async () => {
+    const w = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: [
+            india('1', { description: 'Hybrid role. CTC: 25-35 LPA.' }),
+            listed('2', { title: 'Account Executive' }),
+          ],
+        },
+      },
+      switches: { ...ON, launched: { fields: ['it'], countries: ['IN'] } } as CatalogSwitches,
+    });
+    await expect(w.run()).resolves.toMatchObject({ written: 2, added: 2, unclassified: 1 });
+    const read = w.jobs.get('job-1');
+    expect(read).toMatchObject({
+      field: 'it',
+      family: 'software',
+      level: 'senior',
+      occ: { onet: '15-1252.00', method: 'rule' },
+      classifierVersion: 1,
+      locations: [
+        { text: 'Bangalore, India', city: 'Bengaluru', region: 'Karnataka', country: 'IN' },
+      ],
+      countries: ['IN'],
+      workplace: 'hybrid',
+      salary: { min: 2_500_000, max: 3_500_000, currency: 'INR', period: 'year', basis: 'ctc' },
+      // The feed's own values, for a reclassify run; the list's text changed what was read.
+      asListed: { locations: [{ text: 'Bangalore, India' }], text: true },
+      // Read before the diff: its field and country are launched, so its description is wanted.
+      detail: { state: 'wanted' },
+    });
+    expect(read).not.toHaveProperty('remoteCountries');
+    expect(w.jobs.get('job-2')).toMatchObject({
+      field: 'unclassified',
+      detail: { state: 'not_needed' },
+    });
+    // The duplicate key is the feed's, as before #380.
+    expect(read?.dupKey).toBe('acme|senior software engineer|bangalore india');
+  });
+
+  it('lets the feed’s own workplace, country and pay win over the text', async () => {
+    const w = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: [
+            listed('1', {
+              title: 'Backend Engineer',
+              locations: [{ text: 'Bangalore', country: 'GB' }],
+              workplace: 'onsite',
+              salary: { min: 50_000, currency: 'GBP', period: 'year' },
+              description: 'This is a remote role. CTC 25 LPA. Based in Bangalore, India.',
+            }),
+          ],
+        },
+      },
+    });
+    await w.run();
+    expect(w.jobs.get('job-1')).toMatchObject({
+      workplace: 'onsite',
+      salary: { min: 50_000, currency: 'GBP', period: 'year' },
+      countries: ['GB'],
+    });
+    expect(w.jobs.get('job-1')?.salary).not.toHaveProperty('basis');
+  });
+
+  it('notes the unclassified titles of new jobs for the daily report, within its caps', async () => {
+    const titles = Array.from({ length: 60 }, (_, i) => `Account Executive ${'x'.repeat(i)}`);
+    const w = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: [
+            ...titles.map((title, i) => listed(String(i), { title })),
+            listed('a', { title: 'Account  Executive\u0007' }),
+          ],
+        },
+      },
+    });
+    const report = await w.run();
+    expect(report.unclassified).toBe(61);
+    expect(report.unclassifiedTitles.size).toBe(UNCLASSIFIED_TITLES.perRun);
+    // One line, no control characters: the two spellings are one title.
+    expect(report.unclassifiedTitles.get('Account Executive')).toBe(2);
+    for (const title of report.unclassifiedTitles.keys()) {
+      expect(Array.from(title).length).toBeLessThanOrEqual(UNCLASSIFIED_TITLES.chars);
+    }
+    expect(reportTitle(`  A\n${'b'.repeat(300)}`)).toBe(`A ${'b'.repeat(98)}`);
+  });
+
+  it('logs the visit’s line without the titles, then one line a title', () => {
+    const lines: [string, Record<string, unknown>][] = [];
+    logVisit(
+      {
+        ...newVisitReport(),
+        boardKey: BOARD,
+        unclassified: 3,
+        unclassifiedTitles: new Map([
+          ['Account Executive', 2],
+          ['Barista', 1],
+        ]),
+      },
+      (message, detail) => lines.push([message, detail]),
+    );
+    expect(lines[0]?.[0]).toBe(CATALOG_VISIT_LOGGED);
+    expect(lines[0]?.[1]).not.toHaveProperty('unclassifiedTitles');
+    expect(lines.slice(1)).toEqual([
+      [CATALOG_UNCLASSIFIED_LOGGED, { boardKey: BOARD, title: 'Account Executive', jobs: 2 }],
+      [CATALOG_UNCLASSIFIED_LOGGED, { boardKey: BOARD, title: 'Barista', jobs: 1 }],
+    ]);
+  });
+
+  it('does not count a better reading alone as a change: nothing written, the board unchanged', async () => {
+    // A board read before #380: its jobs stored unclassified, with the feed's values only. The
+    // feed names no country; the packs now read India from the place's text.
+    const list = { ...page([]), jobs: [india('1'), india('2')] };
+    const first = world({ answers: { [LIST]: list } });
+    first.tick(-3 * DAY);
+    await first.run();
+    const before = [...first.jobs.values()].map((job) => {
+      const { family: _f, level: _l, grade: _g, asListed, countries: _c, ...rest } = job;
+      return {
+        ...rest,
+        locations: asListed?.locations ?? job.locations,
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+      } as CatalogJob;
+    });
+    expect(before[0]).not.toHaveProperty('countries');
+    const w = world({ jobs: before, answers: { [LIST]: list } });
+    w.cache.set(HOST, '');
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 0, added: 0 });
+    expect(w.calls.saved).toEqual([]);
+    // No change of the board: its `lastChangeAt`, and so its tier, stay.
+    expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
+  });
+});
+
+describe('a reclassify visit (#380)', () => {
+  const reclassify = { state: 'queued', seq: 1, visitId: VISIT, reason: 'reclassify' } as const;
+  /** Jobs as a classifier that knew nothing stored them, with a fetched description. */
+  const unread = (jobs: CatalogJob[]): CatalogJob[] =>
+    jobs.map((job) => {
+      const { family: _f, level: _l, grade: _g, asListed, countries: _c, ...rest } = job;
+      return {
+        ...rest,
+        locations: asListed?.locations ?? job.locations,
+        field: 'unclassified',
+        occ: { method: 'none', confidence: 0 },
+        classifierVersion: 0,
+        detail: { state: 'fetched' },
+        descriptionHash: 'd'.repeat(32),
+        facets: { skills: ['go'] },
+      } as CatalogJob;
+    });
+  const stored = async (ids: string[]) => {
+    const first = world({
+      answers: {
+        [LIST]: {
+          ...page([]),
+          jobs: ids.map((id) =>
+            listed(id, { title: 'Senior Software Engineer', locations: [{ text: 'Pune, India' }] }),
+          ),
+        },
+      },
+    });
+    first.tick(-3 * DAY);
+    await first.run();
+    return [...first.jobs.values()];
+  };
+
+  it('writes only the jobs whose result changed, with no request and no change to the board’s schedule', async () => {
+    const classified = await stored(['1', '2', '3']);
+    // Job 1 was read by an older classifier; 2 and 3 read as they are stored.
+    const jobs = [...unread(classified.slice(0, 1)), ...classified.slice(1)];
+    const w = world({ jobs, board: { visit: reclassify, counts: { open: 3, detailsWanted: 0 } } });
+    const report = await w.run();
+    expect(report).toMatchObject({
+      outcome: 'ended',
+      why: 'reclassify',
+      requests: 0,
+      reclassified: 1,
+      written: 0,
+      added: 0,
+    });
+    expect(w.calls.requests).toEqual([]);
+    expect(w.calls.saved.map((job) => job.jobId)).toEqual(['job-1']);
+    const old = jobs[0] as CatalogJob;
+    expect(w.jobs.get('job-1')).toMatchObject({
+      field: 'it',
+      family: 'software',
+      level: 'senior',
+      countries: ['IN'],
+      classifierVersion: 1,
+      rev: old.rev + 1,
+      // What the reading does not decide stays: the shard's key, the description and its facts.
+      dupKey: old.dupKey,
+      contentHash: old.contentHash,
+      firstSeenAt: old.firstSeenAt,
+      detail: { state: 'fetched' },
+      descriptionHash: 'd'.repeat(32),
+      facets: { skills: ['go'] },
+    });
+    // Only the visit's end and the version: no tier, dates, validator, failures or close.
+    expect(w.calls.ended).toEqual([{ classifierVersion: 1 }]);
+  });
+
+  it('is idempotent: a message delivered again after a failure writes each job once', async () => {
+    const jobs = unread(await stored(['1', '2', '3', '4', '5']));
+    const w = world({ jobs, board: { visit: reclassify } });
+    let failOnce = true;
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => {
+      if (job.jobId === 'job-4' && failOnce) {
+        failOnce = false;
+        throw new Error('DynamoDB is not answering');
+      }
+      return save(job);
+    };
+    await expect(w.run()).rejects.toThrow('DynamoDB is not answering');
+    // The same message again: its visit is still running, and it goes on.
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'ended', why: 'reclassify' });
+    expect([...w.jobs.values()].map((job) => job.rev)).toEqual(jobs.map((job) => job.rev + 1));
+    expect(new Set(w.calls.saved.map((job) => job.jobId)).size).toBe(w.calls.saved.length);
+    expect(w.calls.ended).toEqual([{ classifierVersion: 1 }]);
+    // And a second reclassify run of the same board finds nothing to write.
+    w.board.visit = { ...reclassify, seq: 5 };
+    await expect(w.run(5)).resolves.toMatchObject({ reclassified: 0 });
+  });
+
+  it('saves its place after its budget and goes on from it in the next run', async () => {
+    const ids = Array.from({ length: 25 }, (_, i) => String(i).padStart(2, '0'));
+    const jobs = unread(await stored(ids));
+    const w = world({ jobs, board: { visit: reclassify } });
+    const save = w.deps.jobs.saveJob;
+    w.deps.jobs.saveJob = async (job) => {
+      w.tick(6_000);
+      return save(job);
+    };
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'continued', reclassified: 20 });
+    expect(w.calls.continued).toEqual(['job-19']);
+    expect(w.calls.ended).toEqual([]);
+    await expect(w.run(2)).resolves.toMatchObject({ outcome: 'ended', reclassified: 5 });
+    expect(w.calls.saved.map((job) => job.jobId)).toEqual(ids.map((id) => `job-${id}`));
+    expect(w.calls.ended).toEqual([{ classifierVersion: 1 }]);
+    expect(w.calls.requests).toEqual([]);
+  });
+
+  it('writes nothing while the catalog is off or paused, and does not mark the board done', async () => {
+    const jobs = unread(await stored(['1']));
+    const off = world({ jobs, board: { visit: reclassify }, switches: CATALOG_OFF });
+    await expect(off.run()).resolves.toMatchObject({ outcome: 'ended', why: 'catalog_off' });
+    const paused = world({ jobs, board: { visit: reclassify } });
+    paused.deps.costMode = async () => 'paused';
+    await expect(paused.run()).resolves.toMatchObject({ outcome: 'ended', why: 'cost_paused' });
+    for (const w of [off, paused]) {
+      expect(w.calls.saved).toEqual([]);
       expect(w.calls.ended).toEqual([{}]);
     }
+  });
+
+  it('leaves closed jobs alone, and closes nothing', async () => {
+    const [job] = unread(await stored(['1']));
+    const closed = {
+      ...(job as CatalogJob),
+      closedAt: iso(NOW - DAY),
+      ttl: Math.floor(NOW / 1000) + 13 * 86_400,
+    };
+    const w = world({ jobs: [closed], board: { visit: reclassify } });
+    await expect(w.run()).resolves.toMatchObject({ reclassified: 0, closed: 0 });
+    expect(w.calls.saved).toEqual([]);
   });
 });
 
