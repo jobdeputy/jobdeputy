@@ -198,7 +198,16 @@ export function mostlyUnreadable(read: number, skipped: number, whole: boolean):
 export async function runVisit(
   deps: VisitDeps,
   body: string,
-  { group, lastTry = false }: { group?: string | undefined; lastTry?: boolean } = {},
+  {
+    group,
+    lastTry = false,
+    release,
+  }: {
+    group?: string | undefined;
+    lastTry?: boolean;
+    /** Ends the visit as skipped for this reason, without a request: the board's next wave makes it. */
+    release?: string;
+  } = {},
 ): Promise<VisitReport> {
   const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
   const message = parseVisitMessage(body);
@@ -353,6 +362,9 @@ export async function runVisit(
     return finish({ kind: 'closed_out' }, board.pendingClose ? { pending: null } : {});
   }
   if (board.status === 'paused' || board.status === 'removed') return skip(board.status);
+  // The worker could not keep the message to itself: no request is made in its name. After
+  // the cases above, which make none: an opted-out board's jobs are closed all the same.
+  if (release !== undefined) return skip(release);
   const reason = board.visit.reason;
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
@@ -535,6 +547,17 @@ export async function runVisit(
     }
     if (calls !== host) {
       throw new BadRowError(`The lane ${host} is not the host of the board (${String(calls)})`);
+    }
+    // And one whose board is another's of the same platform: its jobs would be stored under
+    // this row's key, and this board's own jobs closed as no longer listed.
+    let names: string | undefined;
+    try {
+      names = adapter.boardKey(board.ref as unknown as BoardRef);
+    } catch {
+      // Not a board this adapter can name: below.
+    }
+    if (names !== boardKey) {
+      throw new BadRowError(`The row ${boardKey} holds the board ${String(names)}`);
     }
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {

@@ -208,21 +208,35 @@ export async function visitRecord(
   deps: VisitDeps,
   { hold, retry }: MessageActions,
 ) {
+  // The queue moves a message to its dead-letter queue after this many deliveries.
+  const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
   try {
-    // First, and thrown when it fails: a message that can no longer be held has been, or is
-    // about to be, delivered again, and that delivery makes the visit.
-    await hold();
+    // First: a message that can no longer be held has been, or is about to be, delivered
+    // again, and that delivery makes the visit. So a failure is thrown. Not on the last
+    // delivery, which no other follows: there the visit is given back without a request to
+    // the site (its lane may already be handing out the next message), so the board is
+    // visited at the next wave and not two days later, when the planner would take it back.
+    // The failure is thrown after that, so the message still reaches the dead-letter queue
+    // and its alarm: a hold that fails for good (a permission taken away) must not go unseen.
+    let unheld: unknown;
+    await hold().catch((error: unknown) => {
+      if (!last) throw error;
+      unheld = error;
+      logger.warn('Could not hold a visit message on its last delivery; its visit moves on', {
+        messageId: record.messageId,
+      });
+    });
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
-      // The queue moves a message to its dead-letter queue after this many deliveries.
-      lastTry: Number(record.attributes.ApproximateReceiveCount) >= deliveries(),
+      lastTry: last,
+      ...(unheld === undefined ? {} : { release: 'not_held' }),
     });
     logger.info('Catalog visit', { ...report });
+    if (unheld !== undefined) throw unheld;
     return report;
   } catch (error) {
     // On its last delivery the queue moves the message to its dead-letter queue, and the
     // board stays as it is until the planner takes the visit back.
-    const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
     logger.error(
       last
         ? 'A catalog visit failed on its last delivery'
