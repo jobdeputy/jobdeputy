@@ -13,6 +13,7 @@ import {
   COUNTRIES,
   loadLabelledSet,
   measure,
+  precisionAt,
   type Scored,
   type Share,
   SOURCES,
@@ -60,6 +61,21 @@ for (const source of SOURCES)
     source,
     rows.filter((r) => r.source === source),
   );
+
+const all = measure(rows);
+console.log(
+  `\nNot-IT rows called IT: ${cell(all.notCalledIt)}. Precision depends on the set's IT share ` +
+    `(${pct(all.recall.of / (all.recall.of + all.notCalledIt.of))} here); at these rates it would be:\n`,
+);
+line('IT share of a feed', 'Precision at the measured rates', 'At the top of the not-IT interval');
+line('---', '---', '---');
+for (const itShare of [0.2, 0.1, 0.05]) {
+  line(
+    pct(itShare),
+    pct(precisionAt(itShare, all.recall.value, all.notCalledIt.value)),
+    pct(precisionAt(itShare, all.recall.value, all.notCalledIt.high)),
+  );
+}
 
 console.log('\n## By family\n');
 line(

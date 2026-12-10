@@ -1,6 +1,8 @@
 # How the titles are labelled
 
-The guide for `labels.tsv` (#379). It was written before any title was labelled, and every label follows it. It says what a person reading the title alone should answer, not what the IT pack does.
+The guide for `labels.tsv` (#379). It was written before any title was labelled, and every label follows it. It says what a reader of the title alone should answer, not what the IT pack does.
+
+**The current labels were made by an AI model (Claude Opus 5.5) following this guide, in one pass, from the title alone, before the classifier was run on the rows. No person has checked them yet;** `README.md` says how a person can spot-check them.
 
 ## The question
 
@@ -69,6 +71,17 @@ Where two families fit, take the one the role noun names ("Data Platform Enginee
 | Digital transformation, technology consultant, "Technology" roles in a bank with no role noun | `unsure` | |
 
 A title that names two roles is labelled by the first role it names, as the title's first part names the role ("Account Executive, Software Tools" is `not`).
+
+### Cases the labels already decided, named here later
+
+These were settled by the labels under the rules above but not named in the table when it was written. They are added in review so that the guide says what the labels do. No label changed.
+
+| Title | Label | Why |
+|---|---|---|
+| "MI analyst" (management information) as the role | `it`, `data` | Reporting and BI work, as "BI analyst". "Workforce Planning and MI Manager" is `not`: its first role is workforce planning |
+| "Decision science", "Risk & Decision Science" | `it`, `data` | Data science by another name |
+| Privacy or data-protection analyst, associate, business partner or counsel | `not` | Legal and compliance work on personal data; a privacy *engineer* is `security` |
+| "Insights" roles: insights manager or lead, head of customer insights, director of digital insights | `not` | Research and analysis in another field, as the analysts above. "Analytics" in the title makes it `data` |
 
 ## After the measurement
 

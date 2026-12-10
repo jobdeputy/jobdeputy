@@ -99,6 +99,17 @@ export interface Measure {
   recall: Share;
   /** Of the rows both call IT, the share in the same family. */
   sameFamily: Share;
+  /**
+   * Of the rows labelled `not`, the share the pack calls IT. Unlike precision it does not
+   * depend on how much of the set is IT (28.5% here, far less in a real feed).
+   */
+  notCalledIt: Share;
+}
+
+/** The precision `recall` and `notCalledIt` rates give when a share `itShare` of jobs is IT. */
+export function precisionAt(itShare: number, recall: number, notCalledIt: number): number {
+  const found = recall * itShare;
+  return found / (found + notCalledIt * (1 - itShare));
 }
 
 export function measure(rows: readonly Scored[]): Measure {
@@ -106,7 +117,12 @@ export function measure(rows: readonly Scored[]): Measure {
   const calledIt = sure.filter((row) => row.got.field === 'it');
   const truePositive = calledIt.filter((row) => row.label === 'it');
   const labelledIt = sure.filter((row) => row.label === 'it');
+  const labelledNot = sure.filter((row) => row.label === 'not');
   return {
+    notCalledIt: share(
+      labelledNot.filter((row) => row.got.field === 'it').length,
+      labelledNot.length,
+    ),
     precision: share(truePositive.length, calledIt.length),
     recall: share(truePositive.length, labelledIt.length),
     sameFamily: share(
