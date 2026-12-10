@@ -3,20 +3,31 @@ import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { ADAPTERS } from '../src/registry.js';
 
 /**
  * #384: the opt-out script (`scripts/catalog-opt-out.sh`), run against a stand-in `aws` that
- * answers `get-item` from a file and records every call, so no AWS account is reached.
+ * answers from a file and records every call, so no AWS account is reached. `FAKE_FAIL` names a
+ * command that fails as AWS would (a refused condition, a throttle).
  */
 const SCRIPT = new URL('../../../scripts/catalog-opt-out.sh', import.meta.url).pathname;
 const FAKE_AWS = `#!/usr/bin/env bash
-echo "$*" >> "$FAKE_LOG"
+printf '%s\\n' "$*" >> "$FAKE_LOG"
 for a in "$@"; do
   case "$a" in
     get-item) cat "$FAKE_STATE"; exit 0 ;;
-    update-item)
-      jq '.Item.status.S = "opted_out"' "$FAKE_STATE" > "$FAKE_STATE.new"
-      mv "$FAKE_STATE.new" "$FAKE_STATE"
+    put-item|update-item)
+      if [[ "$a" == "$FAKE_FAIL" ]]; then
+        echo "An error occurred (ConditionalCheckFailedException) when calling the $a operation" >&2
+        exit 254
+      fi
+      if [[ "$a" == put-item ]]; then
+        while [[ "$1" != --item ]]; do shift; done
+        jq -n --argjson item "$2" '{Item: $item}' > "$FAKE_STATE"
+      else
+        jq '.Item.status.S = "opted_out"' "$FAKE_STATE" > "$FAKE_STATE.new"
+        mv "$FAKE_STATE.new" "$FAKE_STATE"
+      fi
       echo '{}'; exit 0 ;;
   esac
 done
@@ -30,6 +41,7 @@ beforeEach(() => {
   writeFileSync(join(dir, 'aws'), FAKE_AWS);
   chmodSync(join(dir, 'aws'), 0o755);
   writeFileSync(join(dir, 'log'), '');
+  writeFileSync(join(dir, 'state'), '{}');
 });
 afterEach(() => rmSync(dir, { recursive: true, force: true }));
 
@@ -47,7 +59,7 @@ function board(status: string, open: number) {
   );
 }
 
-function run(...args: string[]) {
+function run(args: string[], fail?: string) {
   const result = spawnSync('bash', [SCRIPT, ...args], {
     encoding: 'utf8',
     env: {
@@ -55,14 +67,26 @@ function run(...args: string[]) {
       PATH: `${dir}:${process.env.PATH}`,
       FAKE_LOG: join(dir, 'log'),
       FAKE_STATE: join(dir, 'state'),
+      FAKE_FAIL: fail ?? '',
     },
   });
-  return { ...result, calls: readFileSync(join(dir, 'log'), 'utf8').trim().split('\n') };
+  const log = readFileSync(join(dir, 'log'), 'utf8').trim();
+  return { ...result, calls: log === '' ? [] : log.split('\n') };
 }
+
+const writes = (calls: string[]) =>
+  calls.filter((call) => call.includes('put-item') || call.includes('update-item'));
+const stored = () => JSON.parse(readFileSync(join(dir, 'state'), 'utf8')).Item;
 
 describe('the opt-out script (#384)', () => {
   it('is valid bash', () => {
     execFileSync('bash', ['-n', SCRIPT]);
+  });
+
+  it('knows exactly the adapters in the registry', () => {
+    const script = readFileSync(SCRIPT, 'utf8');
+    const listed = /adapters="([a-z0-9 -]+)"/.exec(script)?.[1]?.split(' ');
+    expect(listed?.sort()).toEqual(ADAPTERS.map((a) => a.id).sort());
   });
 
   it('refuses a stack that is not ours, and anything that is not a board key, before any call', () => {
@@ -73,43 +97,87 @@ describe('the opt-out script (#384)', () => {
       ['jobdeputy-dev-iad', 'greenhouse:Acme'],
       ['jobdeputy-dev-iad', 'greenhouse:ac me'],
       ['jobdeputy-dev-iad', 'greenhouse:a"b'],
+      ['jobdeputy-dev-iad', 'greenhouse:a\\b'],
       ['jobdeputy-dev-iad', 'acme'],
+      ['jobdeputy-dev-iad', 'green-house:acme'],
+      ['jobdeputy-dev-iad', 'smartrecruiters:acme'],
+      ['jobdeputy-dev-iad', 'greenhouse:jd-test-1234'],
       ['jobdeputy-dev-iad', `greenhouse:${'a'.repeat(500)}`],
     ]) {
-      const result = run(...args);
+      const result = run(args);
       expect(result.status, args.join(' ')).toBe(1);
-      expect(result.calls).toEqual(['']);
+      expect(result.calls, args.join(' ')).toEqual([]);
     }
   });
 
-  it.skipIf(!hasJq)('sets a board to opted_out, and says its jobs are still to close', () => {
+  it.skipIf(!hasJq)('sets a board it holds to opted_out, by its status only', () => {
     board('ok', 3);
-    const result = run('jobdeputy-dev-iad', 'greenhouse:acme', '--profile', 'jobdeputy-dev-iad');
+    const result = run(['jobdeputy-dev-iad', 'greenhouse:acme', '--profile', 'jobdeputy-dev-iad']);
     expect(result.status).toBe(0);
-    const update = result.calls.find((call) => call.includes('update-item'));
+    const [update, ...more] = writes(result.calls);
+    expect(more).toEqual([]);
     expect(update).toContain('--profile jobdeputy-dev-iad dynamodb update-item');
     expect(update).toContain('--table-name jobdeputy-dev-iad-catalog-boards');
     expect(update).toContain('{"boardKey":{"S":"greenhouse:acme"}}');
-    expect(update).toContain('SET #s = :o');
+    expect(update).toContain('--update-expression SET #s = :o');
+    expect(update).toContain('--condition-expression attribute_exists(boardKey)');
     expect(update).toContain('{":o": {"S": "opted_out"}}');
     expect(result.stdout).toContain('Before: status ok, open jobs 3');
     expect(result.stdout).toContain('After: status opted_out, open jobs 3');
     expect(result.stdout).toContain('Waiting:');
   });
 
-  it.skipIf(!hasJq)('changes nothing the second time, and says when no job is left open', () => {
-    board('opted_out', 0);
-    const result = run('jobdeputy-dev-iad', 'greenhouse:acme');
+  it.skipIf(!hasJq)('records a board the catalog does not hold, only where no row is', () => {
+    const result = run(['jobdeputy-dev-iad', 'lever:eu:acme']);
     expect(result.status).toBe(0);
-    expect(result.calls.some((call) => call.includes('update-item'))).toBe(false);
+    const [put, ...more] = writes(result.calls);
+    expect(more).toEqual([]);
+    expect(put).toContain('dynamodb put-item --table-name jobdeputy-dev-iad-catalog-boards');
+    expect(put).toContain('--condition-expression attribute_not_exists(boardKey)');
+    // The minimal row: what every reader needs to leave it alone, and nothing else.
+    expect(stored()).toEqual({
+      boardKey: { S: 'lever:eu:acme' },
+      adapter: { S: 'lever' },
+      status: { S: 'opted_out' },
+      visit: { M: { state: { S: 'idle' }, seq: { N: '0' } } },
+      counts: { M: { open: { N: '0' }, detailsWanted: { N: '0' } } },
+      schemaVersion: { N: '1' },
+    });
+    expect(result.stdout).toContain('Before: not in the catalog');
+    expect(result.stdout).toContain('After: status opted_out, open jobs 0, visit idle');
     expect(result.stdout).toContain('Done: no open job left');
   });
 
-  it.skipIf(!hasJq)('writes nothing for a board the catalog does not hold', () => {
-    writeFileSync(join(dir, 'state'), '{}');
-    const result = run('jobdeputy-dev-iad', 'greenhouse:acme');
-    expect(result.status).toBe(1);
-    expect(result.stderr).toContain('is not in jobdeputy-dev-iad-catalog-boards');
-    expect(result.calls.some((call) => call.includes('update-item'))).toBe(false);
+  it.skipIf(!hasJq)('changes nothing the second time, for a new board or one it held', () => {
+    run(['jobdeputy-dev-iad', 'greenhouse:acme']);
+    const again = run(['jobdeputy-dev-iad', 'greenhouse:acme']);
+    expect(again.status).toBe(0);
+    expect(writes(again.calls)).toHaveLength(1);
+    board('opted_out', 0);
+    writeFileSync(join(dir, 'log'), '');
+    const held = run(['jobdeputy-dev-iad', 'greenhouse:acme']);
+    expect(held.status).toBe(0);
+    expect(writes(held.calls)).toEqual([]);
+    expect(held.stdout).toContain('Done: no open job left');
+  });
+
+  it.skipIf(!hasJq)('never writes a new row over one that is there', () => {
+    board('ok', 2);
+    const result = run(['jobdeputy-dev-iad', 'greenhouse:acme']);
+    expect(result.calls.some((call) => call.includes('put-item'))).toBe(false);
+  });
+
+  it.skipIf(!hasJq)('stops with a clear message when AWS refuses the write', () => {
+    // A row written between the read and the put (the condition refuses it).
+    const put = run(['jobdeputy-dev-iad', 'greenhouse:acme'], 'put-item');
+    expect(put.status).toBe(1);
+    expect(put.stderr).toContain('Could not record greenhouse:acme');
+    expect(put.stdout).not.toContain('After:');
+    // The update refused or throttled.
+    board('ok', 1);
+    const update = run(['jobdeputy-dev-iad', 'greenhouse:acme'], 'update-item');
+    expect(update.status).toBe(1);
+    expect(update.stderr).toContain('Could not set greenhouse:acme to opted_out');
+    expect(update.stdout).not.toContain('After:');
   });
 });

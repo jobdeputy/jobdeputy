@@ -19,6 +19,8 @@ const SITE = 'https://jobs.example.com';
 const NOW = Date.parse('2026-09-28T12:00:00Z');
 const HTML = { 'content-type': 'text/html; charset=utf-8' };
 const PAGE = '<html><body><h1>Open roles</h1><ul><li>Engineer</li></ul></body></html>';
+/** The host gap (#384) waited out at once: the tests below that measure it pass their own. */
+const noSleep = async () => {};
 
 let agent: MockAgent;
 const agents: MockAgent[] = [];
@@ -39,6 +41,7 @@ function setup(limits: Partial<FetchLimits> = {}, robots: string | number = 404)
       .intercept({ path: '/robots.txt' })
       .reply(200, robots, { headers: { 'content-type': 'text/plain' } });
   const fetcher = createFetcher({
+    sleep: noSleep,
     dispatcher: agent,
     limits: { ...FETCH_LIMITS, ...limits },
     now: () => NOW,
@@ -143,7 +146,7 @@ describe('createFetcher: URL rules', () => {
       idleTimeoutMs: 2_000,
       resolve: async () => [{ address: '127.0.0.1', family: 4 }],
     });
-    const fetcher = createFetcher({ dispatcher });
+    const fetcher = createFetcher({ sleep: noSleep, dispatcher });
     const error = await failureOf(fetcher.fetch('http://internal.example.com/'));
     expect(error).toMatchObject({ code: 'blocked_address', retriable: false });
     await dispatcher.close();
@@ -196,7 +199,7 @@ describe('createFetcher: robots.txt', () => {
       .reply(301, '', { headers: { location: '/robots.txt' } })
       .times(6);
     site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
-    const fetcher = createFetcher({ dispatcher: agent });
+    const fetcher = createFetcher({ sleep: noSleep, dispatcher: agent });
     await expect(fetcher.fetch(`${SITE}/careers`)).resolves.toMatchObject({ status: 200 });
   });
 
@@ -223,6 +226,7 @@ describe('createFetcher: redirects', () => {
     });
     // No interceptor for the refused host: a request to it would fail the test differently.
     const fetcher = createFetcher({
+      sleep: noSleep,
       dispatcher: agent,
       now: () => NOW,
       refuseHost: (host) => host === 'de.indeed.com',
@@ -241,6 +245,7 @@ describe('createFetcher: redirects', () => {
       .intercept({ path: '/robots.txt' })
       .reply(301, '', { headers: { location: 'https://www.linkedin.com/robots.txt' } });
     const fetcher = createFetcher({
+      sleep: noSleep,
       dispatcher: agent,
       now: () => NOW,
       refuseHost: (host) => host === 'www.linkedin.com',
@@ -292,7 +297,7 @@ describe('createFetcher: redirects', () => {
     const secure = agent.get(SITE);
     secure.intercept({ path: '/robots.txt' }).reply(404, '');
     secure.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
-    const fetcher = createFetcher({ dispatcher: agent });
+    const fetcher = createFetcher({ sleep: noSleep, dispatcher: agent });
     await expect(fetcher.fetch('http://jobs.example.com/careers')).resolves.toMatchObject({
       url: `${SITE}/careers`,
     });
@@ -555,7 +560,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     newAgent();
     agent.disableNetConnect();
     const site = agent.get(SITE);
-    const fetcher = createFetcher({ dispatcher: agent, now: () => NOW, ...over });
+    const fetcher = createFetcher({ sleep: noSleep, dispatcher: agent, now: () => NOW, ...over });
     return { fetcher, site };
   };
 
@@ -711,7 +716,7 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
         return true;
       }
     }
-    const fetcher = createFetcher({ dispatcher: new BreaksOff(), now: () => NOW });
+    const fetcher = createFetcher({ sleep: noSleep, dispatcher: new BreaksOff(), now: () => NOW });
     // With the host, as a page's body that did not arrive: the visit makes its lane wait.
     expect(await failureOf(fetcher.fetchRobots(`${SITE}/robots.txt`))).toMatchObject({
       code: 'unreachable',
@@ -771,5 +776,92 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     site.intercept({ path: '/robots.txt' }).replyWithError(new Error('socket hang up'));
     const error = await failureOf(fetcher.fetchRobots(`${SITE}/robots.txt`));
     expect(error).toMatchObject({ code: 'unreachable', retriable: true });
+  });
+});
+
+describe('createFetcher: the gap between requests to one host (#384)', () => {
+  /** A clock that the gap's waits move on, and the waits it asked for, in order. */
+  function clock() {
+    let t = NOW;
+    const waits: number[] = [];
+    return {
+      now: () => t,
+      sleep: async (ms: number) => {
+        waits.push(ms);
+        t += ms;
+      },
+      waits,
+    };
+  }
+
+  it('keeps it before robots.txt, the page and each redirect hop, per host', async () => {
+    newAgent();
+    agent.disableNetConnect();
+    const site = agent.get(SITE);
+    const other = agent.get('https://other.example.com');
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/careers' }).reply(301, '', { headers: { location: `${SITE}/jobs` } });
+    site
+      .intercept({ path: '/jobs' })
+      .reply(302, '', { headers: { location: 'https://other.example.com/open' } });
+    other.intercept({ path: '/robots.txt' }).reply(404, '');
+    other.intercept({ path: '/open' }).reply(200, PAGE, { headers: HTML });
+    const time = clock();
+    const fetcher = createFetcher({ dispatcher: agent, now: time.now, sleep: time.sleep });
+
+    const page = await fetcher.fetch(`${SITE}/careers`);
+    expect(page.url).toBe('https://other.example.com/open');
+    // robots.txt goes first; the page, its redirect hop and the other host's page each wait a
+    // second after the request before them to the same host; the other host's robots.txt not.
+    expect(time.waits).toEqual([1_000, 1_000, 1_000]);
+    agent.assertNoPendingInterceptors();
+  });
+
+  it('keeps it between two pages of one crawl', async () => {
+    const time = clock();
+    newAgent();
+    agent.disableNetConnect();
+    const site = agent.get(SITE);
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/a' }).reply(200, PAGE, { headers: HTML });
+    site.intercept({ path: '/b' }).reply(200, PAGE, { headers: HTML });
+    const fetcher = createFetcher({ dispatcher: agent, now: time.now, sleep: time.sleep });
+    await fetcher.fetch(`${SITE}/a`);
+    await fetcher.fetch(`${SITE}/b`);
+    expect(time.waits).toEqual([1_000, 1_000]);
+  });
+
+  it('two requests asked for at once still go a gap apart', async () => {
+    const time = clock();
+    newAgent();
+    agent.disableNetConnect();
+    const site = agent.get(SITE);
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/a' }).reply(200, PAGE, { headers: HTML });
+    site.intercept({ path: '/b' }).reply(200, PAGE, { headers: HTML });
+    const fetcher = createFetcher({ dispatcher: agent, now: () => NOW, sleep: time.sleep });
+    await fetcher.fetch(`${SITE}/a`);
+    await Promise.all([fetcher.fetch(`${SITE}/b`), fetcher.fetch(`${SITE}/a`).catch(() => {})]);
+    // The clock stands still: each request takes the next free second.
+    expect(time.waits).toEqual([1_000, 2_000, 3_000]);
+  });
+
+  it('leaves the pacing to a caller that paces itself (a catalog visit), and to none at 0', async () => {
+    for (const options of [
+      { beforeRequest: async () => {} },
+      { limits: { ...FETCH_LIMITS, hostGapMs: 0 } },
+    ]) {
+      const time = clock();
+      const { site } = setup();
+      site.intercept({ path: '/careers' }).reply(200, PAGE, { headers: HTML });
+      const fetcher = createFetcher({
+        dispatcher: agent,
+        now: time.now,
+        sleep: time.sleep,
+        ...options,
+      });
+      await fetcher.fetch(`${SITE}/careers`);
+      expect(time.waits).toEqual([]);
+    }
   });
 });

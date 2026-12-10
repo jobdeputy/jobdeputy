@@ -117,18 +117,17 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`packages/shared/src/crawler.ts`), links to its public page, `/bot`. The page tells a site owner to use robots.txt, and an employer whose jobs are on a hiring platform to write to the support address with their board's address. Such a request comes here.
 
 1. **Find the board's key** from the address they sent: the platform and the company's name in it, lowercase. `boards.greenhouse.io/acme` is `greenhouse:acme`; `jobs.lever.co/acme` is `lever:acme` (`jobs.eu.lever.co/acme`: `lever:eu:acme`); `jobs.ashbyhq.com/acme` is `ashby:acme`; `apply.workable.com/acme` is `workable:acme`; `acme.wd5.myworkdayjobs.com/External` is `workday:acme.wd5.myworkdayjobs.com/external` (on `wdN.myworkdaysite.com`: `workday:<host>/<tenant>/<site>`). The rule in code is `boardKey(boardFromUrl(url))` in `packages/catalog/src/boards.ts`.
-2. **Run the script** for each stack that holds the board (prod; dev only if it matters there):
+2. **Run the script** in prod (and in dev only if it matters there):
 
    ```sh
    scripts/catalog-opt-out.sh jobdeputy-prod-iad greenhouse:acme --profile <prod profile>
    ```
 
-   It prints the board's status, open jobs and visit before and after, and sets only `status` to `opted_out`, whatever the visit state. A key the table does not hold is refused, and nothing is written: check the key. A visit already running finishes first (its last write leaves `opted_out` alone).
+   It prints the board's status, open jobs and visit before and after, and sets only `status` to `opted_out`, whatever the visit state. A board the table does not hold yet gets a minimal `opted_out` row, written only where no row is ([data-model.md](../data-model.md), section 19): nothing plans or visits it, and no crawl can add the board later. So check the key first: a wrong one records an opt-out for a board nobody asked about (delete that row by hand). A key that is not a board's, or whose platform has no adapter, is refused. A visit already running finishes first (its last write leaves `opted_out` alone).
 3. **Wait for the closing visit.** The planner queues it within 30 minutes (`reason: close`, at most once a day while jobs are open), even with the catalog, the adapter or the cost mode switched off. It closes every open job of the board (`closedReason: board_opted_out`) with no request to the site, normally within the hour, a few hours on the longest lane. Run the script again to check: it changes nothing the second time, and prints `Done: no open job left` when the board has none. After that the board is never queued again.
 4. **Reply** to the employer once it is done.
 
-What an opt-out covers: our catalog never visits the board again, and a link a person pastes to that board is refused (409 `not_read`, whatever the switches say). Not yet:
+What an opt-out covers: our catalog never visits the board again (the visit worker's closing visit closes its listings in the catalog; copies people already saved are not touched), a link a person pastes to that board is refused (409 `not_read`, whatever the switches say), and a board the catalog did not hold is recorded so that no crawl adds it. Not yet:
 
-- **The closing visit needs the visit worker** ([#372](https://github.com/jobdeputy/jobdeputy/issues/372), PR #443). Until it is deployed the status is set and the planner queues the closing visit, but nothing reads the queue; there are no catalog jobs to close either, since the worker is their only writer.
-- **A board reached another way** (a list run's company, or an employer's page that redirects to or embeds the board) is still read by a person's crawl until the worker answers from the catalog ([#374](https://github.com/jobdeputy/jobdeputy/issues/374) PR B).
-- **A board the catalog does not hold yet** cannot be opted out: the script refuses it. Nothing visits it on a schedule then, but a person's crawl can still read it, and could later add it. Tell the employer that robots.txt is the only way to stop every read of a site they run; for a board on a platform, note the request and run the script once the board is in the catalog.
+- **A board reached another way** (a list run's company, or an employer's page that redirects to or embeds the board) is still read by a person's crawl until the worker answers from the catalog ([#374](https://github.com/jobdeputy/jobdeputy/issues/374) PR B, #447). The page promises a stop on every read of an opted-out board, so #447 is merged before the page goes live.
+- **robots.txt is the only stop for a site the employer runs** that is not a board on a platform we read: the script takes board keys only.

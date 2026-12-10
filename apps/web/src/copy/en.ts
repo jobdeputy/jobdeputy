@@ -2792,7 +2792,7 @@ export const en = {
         blocks: [
           'A link a person gives us is read when they ask. Each person has a daily limit on the links they can give us.',
           'A job board in our catalog is visited as often as its listings change: twice a day on weekdays and once a day at weekends if they changed in the last 7 days, once a day if they changed in the last 30 days, and once a week after that. A person who gives us a link to the board can also start a visit, and we may come back once a day to read job descriptions.',
-          'Each visit, and each link a person gives us, is read one request at a time, with at least a second between two requests to the same site.',
+          'Each visit, and each link a person gives us, is read one request at a time, with at least a second between its requests to the same site.',
         ],
       },
       {
@@ -2811,8 +2811,8 @@ export const en = {
           'If you run your own site, add these two lines to your robots.txt. They stop every read of your site, by our catalog and for links people give us:',
           /** What a site writes in its robots.txt to stop every read (shown as code). */
           { code: 'User-agent: JobDeputyBot\nDisallow: /' },
-          'If your jobs are on a hiring platform, you can’t change its robots.txt. Write to us at {email} with the address of your job board. We then stop our catalog visiting that board, close the listings we hold from it, and stop reading it when a person gives us a link to it.',
-          'Closing the listings makes no request to your site. Once we have acted on your request, they close within a few hours.',
+          'If your jobs are on a hiring platform, you can’t change its robots.txt. Write to us at {email} with the address of your job board. We then stop our catalog visiting that board, close the listings in our shared catalog, and stop reading it when a person gives us a link to it.',
+          'Closing the listings makes no request to your site. Once we have acted on your request, they usually close within a day.',
         ],
       },
       {
