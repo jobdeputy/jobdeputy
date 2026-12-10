@@ -202,6 +202,11 @@ describe('classifying a job in code (#376)', () => {
     expect(
       real({ title: 'PA - Pharmacist', locations: [{ city: 'Pittsburgh', region: 'PA' }] }).occ,
     ).toMatchObject({ onet: '29-1051.00' });
+    // As the same title without the state, whatever follows it.
+    for (const title of ['Director, Nursing Services', 'Nursing - Director', 'PT - Shift Lead']) {
+      const state = real({ title: `TX - ${title}`, locations: [{ region: 'TX' }] });
+      expect(state, title).toEqual(real({ title }));
+    }
     // A team's name after a role of several words is not asked.
     expect(
       real({ title: 'CA - Detection Engineer, Security', locations: [{ region: 'CA' }] }).occ
@@ -248,7 +253,7 @@ describe('classifying a job in code (#376)', () => {
     // Nor does the job's own state, though the tables know the letters as a title.
     expect(
       of('MD - Software Engineer', { locations: [{ city: 'Baltimore', region: 'MD' }] }).occ,
-    ).toMatchObject({ onet: '15-1252.00', confidence: 0.81 });
+    ).toMatchObject({ onet: '15-1252.00', confidence: 0.9 });
     // Not a word that is itself a role: the later part is what it works on.
     expect(of('Recruiter - Software Developer').occ).toMatchObject({
       onet: '13-1071.00',

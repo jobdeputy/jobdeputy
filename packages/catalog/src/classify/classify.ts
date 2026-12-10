@@ -15,8 +15,7 @@
  * to a later part of several words that is a known title ("Security - Software Engineer"),
  * and a later part of one word is a team or a place more often than a role ("…, Security"),
  * so the tables are not asked about it alone, unless a department stands first and the
- * word is a role's bare name ("Engineering - Developer"), or the job's own state stands first
- * ("PA - Pharmacist"). A department and any one word after it are asked as one title
+ * word is a role's bare name ("Engineering - Developer"). A department and any one word after it are asked as one title
  * ("Security - Analyst").
  */
 import type { JobField, JobLevel } from '@jobdeputy/shared';
@@ -84,7 +83,7 @@ const ROLE_ENDS = new Set(
     ' ',
   ),
 );
-/** A guess: a team's or a state's own entry beside an unread part, a bare role's name alone. */
+/** A guess: a team's own entry beside an unread part, a bare role's name alone. */
 const UNREAD_PART = 0.5;
 /** One word before a role that names the team, though the tables know some as titles too. */
 const DEPARTMENTS = new Set(
@@ -396,7 +395,6 @@ export function createClassifier(
       const team =
         first.length === 1 &&
         (role === undefined ||
-          cleaned.leadsWithPlace === true ||
           DEPARTMENTS.has(first[0] as string) ||
           hinted([first]) !== undefined);
       if (team) {
@@ -431,23 +429,9 @@ export function createClassifier(
           if (found) return found;
         }
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
-        // Or close to any title, when the first word is the team or the job's own state and
+        // Or close to any title, when the first word is the team and
         // not the role: "Security - Detection Engineer" is no security guard.
-        // After the job's own state a word is the role ("PA - Pharmacist", "PA - Oncology -
-        // Pharmacist"): each in turn up to the first part of several words, which the steps
-        // below read, and never a team's name.
-        if (cleaned.leadsWithPlace === true) {
-          for (const part of later) {
-            if (part.length > 1) break;
-            if (DEPARTMENTS.has(part[0] as string)) continue;
-            const found = known(part, LATER_PART, true);
-            if (found) return found;
-          }
-        }
-        const aside =
-          cleaned.leadsWithPlace === true ||
-          DEPARTMENTS.has(first[0] as string) ||
-          hinted([first]) !== undefined;
+        const aside = DEPARTMENTS.has(first[0] as string) || hinted([first]) !== undefined;
         let other: Found | undefined;
         for (const part of later) {
           const close = part.length > 1 ? table.closest(part) : undefined;

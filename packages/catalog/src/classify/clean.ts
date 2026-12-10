@@ -41,11 +41,6 @@ export interface CleanedTitle {
   grade?: string;
   employmentType?: EmploymentType;
   workplace?: Workplace;
-  /**
-   * The first part is a short code that is also the job's own place ("MD - Registered Nurse"
-   * in Maryland): the role's name only if no later part names one.
-   */
-  leadsWithPlace?: true;
   /** The only part is one word left beside a department: "Engineering - Security". */
   team?: true;
 }
@@ -432,8 +427,8 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
             find(words, other, at - other.length) === at - other.length,
         );
         if (code && at > 0 && !after) continue;
-        // At the start of the title it may name the role ("PA - Urgent Care"): it stays,
-        // and gives way to a later part that names one (`leadsWithPlace`).
+        // At the start of the title it may be the whole role ("PA" in Pennsylvania): it
+        // stays for now, and goes when another part follows (`cleanTitle`).
         if (code && at === 0 && options.lead === true) {
           found.leadsWithPlace = words;
           continue;
@@ -670,6 +665,12 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     const words = readPart(part.text, places, { ...reading, ...at }, found);
     if (words.length > 0) raw.push(words);
   }
+  // "MD - Registered Nurse" in Maryland: before another part the job's own state or country
+  // is the place, as anywhere else in the title. (A physician assistant's "PA - Urgent Care"
+  // in Pennsylvania loses its role this way: rarer, and then not sure of a wrong one.)
+  if (found.leadsWithPlace !== undefined && raw[0] === found.leadsWithPlace && raw.length > 1) {
+    raw.shift();
+  }
   if (raw.length === 0) {
     // Nothing but level, place and contract words: the title is its own name ("Principal",
     // "Trainee"), and a word that stood alone is the role, not its level.
@@ -740,15 +741,6 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     ...(found.grade !== undefined ? { grade: found.grade } : {}),
     ...(found.employmentType !== undefined ? { employmentType: found.employmentType } : {}),
     ...(found.workplace !== undefined ? { workplace: found.workplace } : {}),
-    // Only while the code is still the first part: "US - Recruiter" drops a region.
-    ...(found.leadsWithPlace !== undefined &&
-    raw[0] === found.leadsWithPlace &&
-    // And is a word the tables compare: "IN" and "OR" are not.
-    comparable(found.leadsWithPlace, options.joins).length > 0 &&
-    parts.length > 1 &&
-    parts[0]?.length === 1
-      ? { leadsWithPlace: true as const }
-      : {}),
     ...(team ? { team: true as const } : {}),
   };
 }

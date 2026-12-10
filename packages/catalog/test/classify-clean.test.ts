@@ -32,8 +32,10 @@ describe('cleaning a job title (#376, step 1)', () => {
     );
     // A short code that starts the title names the role, not the job's state.
     const pittsburgh = { locations: [{ city: 'Pittsburgh', region: 'PA' }] };
-    expect(clean('PA - Urgent Care', pittsburgh).parts).toEqual([['pa'], ['urgent', 'care']]);
-    expect(clean('PA - Urgent Care', pittsburgh).leadsWithPlace).toBe(true);
+    // Alone the letters are the role; before another part they are the job's state.
+    expect(role('PA', pittsburgh)).toBe('pa');
+    expect(role('PA - Pharmacist - Night Shift', pittsburgh)).toBe('pharmacist | night shift');
+    expect(role('PA - Director, Human Resources', pittsburgh)).toBe('human resource director');
     // Not when the code went as a region: the role is the first part again.
     expect(clean('US - Recruiter - Product', { locations: [{ country: 'US' }] })).toEqual({
       words: ['recruiter', 'product'],
