@@ -201,21 +201,29 @@ export async function visitRecord(
   deps: VisitDeps,
   { hold, retry }: MessageActions,
 ) {
+  // The queue moves a message to its dead-letter queue after this many deliveries.
+  const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
   try {
     // First, and thrown when it fails: a message that can no longer be held has been, or is
-    // about to be, delivered again, and that delivery makes the visit.
-    await hold();
+    // about to be, delivered again, and that delivery makes the visit. Not on the last
+    // delivery: no other follows, so this run makes the visit or nobody does for two days
+    // (the planner's take-back), and no other run can be at the same visit meanwhile.
+    await hold().catch((error: unknown) => {
+      if (!last) throw error;
+      logger.warn('Could not hold a visit message on its last delivery; making the visit', {
+        messageId: record.messageId,
+        error: error as Error,
+      });
+    });
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
-      // The queue moves a message to its dead-letter queue after this many deliveries.
-      lastTry: Number(record.attributes.ApproximateReceiveCount) >= deliveries(),
+      lastTry: last,
     });
     logger.info('Catalog visit', { ...report });
     return report;
   } catch (error) {
     // On its last delivery the queue moves the message to its dead-letter queue, and the
     // board stays as it is until the planner takes the visit back.
-    const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
     logger.error(
       last
         ? 'A catalog visit failed on its last delivery'

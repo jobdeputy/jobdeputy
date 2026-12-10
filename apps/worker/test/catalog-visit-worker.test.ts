@@ -33,6 +33,22 @@ describe('the visit worker’s handler (#372)', () => {
     expect(takeVisit).not.toHaveBeenCalled();
   });
 
+  it('makes the visit on the last delivery though the message cannot be held: no other follows', async () => {
+    const retry = vi.fn(async () => {});
+    const gone = async () => {
+      throw new Error('Throttled');
+    };
+    const last = {
+      ...record('not json'),
+      attributes: { MessageGroupId: 'boards.example.test', ApproximateReceiveCount: '3' } as never,
+    };
+    // The visit ran: a message that is not one is read and dropped, not thrown.
+    await expect(visitRecord(last, {} as VisitDeps, { hold: gone, retry })).resolves.toMatchObject({
+      outcome: 'dropped',
+    });
+    expect(retry).not.toHaveBeenCalled();
+  });
+
   it('ends a message that takes nothing without asking for it again', async () => {
     const retry = vi.fn(async () => {});
     // Not a visit message: dropped before anything is read.

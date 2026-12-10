@@ -1146,6 +1146,17 @@ describe('a site that refuses or fails (#372)', () => {
     }
   });
 
+  it('fails a row that holds another board of the same platform and host', async () => {
+    // The adapter reads the row's board as `greenhouse:acme`: not this row's key.
+    const w = world({ board: { boardKey: 'greenhouse:other' }, answers: { [LIST]: page(['1']) } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'invalid_board',
+      requests: 0,
+    });
+    expect(w.calls.saved).toEqual([]);
+  });
+
   it('blocks a board whose own host is now one we never read, without a request', async () => {
     const w = world({ board: { lane: 'www.linkedin.com' }, answers: { [LIST]: page(['1']) } });
     // Skipped, it would be queued again at every wave with its jobs open for ever.

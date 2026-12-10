@@ -535,6 +535,12 @@ export async function runVisit(
     if (calls !== host) {
       throw new BadRowError(`The lane ${host} is not the host of the board (${String(calls)})`);
     }
+    // And one whose board is another's of the same platform: its jobs would be stored under
+    // this row's key, and this board's own jobs closed as no longer listed.
+    const names = adapter.boardKey(board.ref as unknown as BoardRef);
+    if (names !== boardKey) {
+      throw new BadRowError(`The row ${boardKey} holds the board ${names}`);
+    }
     const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
     const source = {
       boardKey,
