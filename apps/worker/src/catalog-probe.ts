@@ -213,9 +213,12 @@ function postings(text: string): Map<string, Record<string, unknown>> {
   // A posting without an ID, or with one already seen, is keyed by its place too, so none
   // hides another.
   const byId = new Map<string, Record<string, unknown>>();
+  const seen = new Map<string, number>();
   (data.jobs ?? []).forEach((job, i) => {
     const id = job.id === undefined ? `#${i}` : String(job.id);
-    byId.set(byId.has(id) ? `${id}#${i}` : id, job);
+    const repeat = (seen.get(id) ?? 0) + 1;
+    seen.set(id, repeat);
+    byId.set(repeat === 1 ? id : `${id}#${repeat}`, job);
   });
   return byId;
 }
