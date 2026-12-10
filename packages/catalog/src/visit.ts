@@ -545,7 +545,9 @@ export function diffListed(
         ...(next.facets === undefined && old.facets !== undefined && (!newText || revisedOnly)
           ? { facets: old.facets }
           : {}),
-        ...(next.remoteCountries === undefined && old.remoteCountries !== undefined && !newText
+        ...(next.remoteCountries === undefined &&
+        old.remoteCountries !== undefined &&
+        (!newText || revisedOnly)
           ? { remoteCountries: old.remoteCountries }
           : {}),
         firstSeenAt: old.firstSeenAt,

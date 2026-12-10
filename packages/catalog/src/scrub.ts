@@ -164,6 +164,19 @@ const NOT_NAMES = new Set([
   'data',
   'tools',
   'crm',
+  // Whom a role deals with ("reach out to Key Accounts", "contact Enterprise Customers").
+  'key',
+  'enterprise',
+  'accounts',
+  'account',
+  'customers',
+  'clients',
+  'client',
+  'partners',
+  'stakeholders',
+  'teams',
+  'vendors',
+  'candidates',
 ]);
 /** A contact line longer than this is a paragraph, not a line about one person. */
 const CONTACT_LINE_CHARS = 300;

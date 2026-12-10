@@ -733,8 +733,6 @@ export async function runVisit(
    */
   /** The whole read in this run skipped listings it could not read (it may miss a job). */
   let readSkipped = true;
-  /** A list-carried text a person asked for, left by this run for want of time. */
-  let listedLeft = false;
   const withListedTexts = async (
     listedJobs: readonly ExtractedJob[],
     writes: readonly JobWrite[],
@@ -749,7 +747,6 @@ export async function runVisit(
       // Out of time: the rest stay wanted for the next run (a run's page is written whole); a
       // person's request left so queues a `details` visit at once.
       if (overBudget(started, deps.now().getTime())) {
-        if (requested.has(job.jobId)) listedLeft = true;
         continue;
       }
       // The list carries the texts: one it gives none is none, never fetched another way.
@@ -852,15 +849,16 @@ export async function runVisit(
           continue;
         }
         if (stopped.kind !== 'failed') {
-          // A posting that times out, or refuses us, goes behind the others next time, so it
-          // holds none back; a refusal of this one posting (not a challenge of the whole host)
-          // counts toward giving up. A 429 or 503 is the host's: the posting keeps its place.
+          // Whatever stopped the step at this posting, it goes behind the others not tried next
+          // time, so it holds none back. A timeout or a refusal of this one posting counts
+          // toward giving up; a 429 or 503, a challenge of the whole host, or a redirect to a
+          // host we never read is the host's, and counts nothing.
           const http = error instanceof FetchError ? error.http : undefined;
-          const own =
-            stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true;
-          const timedOutHere = error instanceof FetchError && error.code === 'timeout';
-          if (own) report.texts.failed += 1;
-          if (own || timedOutHere) await save([failedText(job, undefined, own)], 'written');
+          const counted =
+            (error instanceof FetchError && error.code === 'timeout') ||
+            (stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true);
+          if (counted) report.texts.failed += 1;
+          await save([failedText(job, undefined, counted)], 'written');
           return done(false);
         }
         report.texts.failed += 1;
@@ -1170,7 +1168,16 @@ export async function runVisit(
   const { more } =
     !inList && (stored !== undefined || waiting)
       ? await fetchTexts()
-      : { more: listedLeft && settled.size > 0 };
+      : // A list that carries the texts: a request still open (this run, or an earlier one
+        // of a long visit, had no time for it) goes straight on, after a run that got
+        // somewhere. Requests the whole list does not name were settled above.
+        {
+          more:
+            inList &&
+            settled.size > 0 &&
+            stored !== undefined &&
+            requested.size > requestsDone(requested, stored, settled).length,
+        };
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },

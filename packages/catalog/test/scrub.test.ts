@@ -74,6 +74,8 @@ describe('scrubPersonalData (#381)', () => {
       'We serve 1 000 000 000 users',
       'Salesforce Contact Management Systems, HubSpot',
       'Experience with Contact Center AI',
+      'Proactively reach out to Key Accounts.',
+      'You will contact Enterprise Customers.',
       'Application deadline: 2026-12-31 23:59 GMT',
       'Awards in 2019 2020 2021 for design.',
       'Experience as a Recruiter: Greenhouse, Lever and Workday required',
