@@ -49,7 +49,7 @@ export function SignedInLayout({
         // #473: the set-up on the sign-in pages' background: their soft shapes on paper
         // (orange-soft top right, green-soft bottom right, blue-soft bottom left).
         !report &&
-          'bg-[radial-gradient(circle_at_87%_12%,var(--color-orange-soft),transparent_34%),radial-gradient(circle_at_80%_100%,var(--color-green-soft),transparent_32%),radial-gradient(circle_at_10%_92%,var(--color-blue-soft),transparent_36%)] bg-fixed',
+          'bg-[radial-gradient(circle_at_87%_12%,color-mix(in_oklab,var(--color-orange-soft)_55%,transparent),transparent_34%),radial-gradient(circle_at_80%_100%,color-mix(in_oklab,var(--color-green-soft)_55%,transparent),transparent_32%),radial-gradient(circle_at_10%_92%,color-mix(in_oklab,var(--color-blue-soft)_55%,transparent),transparent_36%)] bg-fixed',
       )}
     >
       <header
