@@ -69,7 +69,12 @@ const IDS = [
   /\b\d{4,}[a-z]{0,3}\b/gi,
 ];
 /** Money in a title: "$5,000 Sign-On Bonus", "£30k". Its digits are no step and no part. */
-const MONEY = [/[$£€]\s*\d[\d,.]*\s*k?\b/gi, /\b\d{1,3}(?:,\d{3})+\b/g, /\b\d+k\b/gi];
+const MONEY = [
+  // With what it is paid by: "$15/hr", "£12 per hour".
+  /[$£€]\s*\d[\d,.]*\s*k?\b(?:\s*(?:\/|per|an|a)\s*(?:hr|hour|wk|week|mo|month|yr|year|annum|day)\b)?/gi,
+  /\b\d{1,3}(?:,\d{3})+\b/g,
+  /\b\d+k\b/gi,
+];
 /** "(m/f/d)", "w/m/x", "all genders": a legal note of German and other postings, not the job. */
 const GENDERS = [
   // In brackets; three letters or more; or two where a part of the title ends. Not the
@@ -78,7 +83,8 @@ const GENDERS = [
   /(?<![a-z/])[mwfdx](?:\s*[/|]\s*(?:[mwfdx*]|div|divers|diverse)){2,4}(?![a-z/])/gi,
   /(?<![a-z/])[mwfdx]\s*[/|]\s*[mwfdx*](?=\s*(?:$|[-,|()]))/gi,
   // Or between the title's words: "Sales Manager m/f Germany".
-  /(?<=[a-z]\s)[mwf]\s*\/\s*[mwf](?=\s+[a-z])/gi,
+  // Not "F/W" (firmware): one of the two is "m".
+  /(?<=[a-z]\s)(?:m\s*\/\s*[wf]|[wf]\s*\/\s*m)(?=\s+[a-z])/gi,
   /\(?\s*\ball genders\b\s*\)?/gi,
   /\(\s*gn\s*\)/gi,
 ];
@@ -451,9 +457,14 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
     const number = (text: string | undefined) =>
       text === undefined ? undefined : /^\d{1,2}$/.test(text) ? Number(text) : ROMAN.get(text);
     if (GRADE_WORDS.has(word) && number(words[i + 1]) !== undefined) {
-      const value = words[i + 1] as string;
-      found.grade ??= `${word[0]?.toUpperCase()}${word.slice(1)} ${ROMAN.has(value) ? value.toUpperCase() : value}`;
-      words.splice(i, 2);
+      // A range as it is written: "Band 5/6".
+      let end = i + 1;
+      while (number(words[end + 1]) !== undefined) end += 1;
+      const values = words
+        .slice(i + 1, end + 1)
+        .map((value) => (ROMAN.has(value) ? value.toUpperCase() : value));
+      found.grade ??= `${word[0]?.toUpperCase()}${word.slice(1)} ${values.join('/')}`;
+      words.splice(i, end + 1 - i);
       i -= 1;
     } else if (/^(?:l|ic)\d{1,2}$/.test(word)) {
       found.grade ??= word.toUpperCase();
@@ -653,6 +664,10 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     const heads = /^(manager|director|head|president|lead)$/.test(second.at(-1) ?? '');
     if (heads && second.every((word) => HEADS.has(word))) {
       raw = [[...first, ...second], ...others];
+    } else if (second.length === 1) {
+      // "Engineering - Architect": the two stay apart, for the tables to say whether they
+      // are one title.
+      found.departments.delete(first);
     }
   } else if (first && second) {
     if (first.length === 1 && first[0] === 'associate') {

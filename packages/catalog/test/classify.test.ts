@@ -186,6 +186,15 @@ describe('classifying a job in code (#376)', () => {
       onet: '15-1212.00',
       method: 'exact',
     });
+    expect(real({ title: 'Engineering - Supervisor' }).occ).toMatchObject({
+      onet: '11-9041.00',
+      confidence: 0.9,
+    });
+    // The team's own entry is a guess beside a later part no table knows.
+    expect(real({ title: 'Security - GRC Analyst' }).occ).toMatchObject({
+      isco: '5414',
+      confidence: 0.45,
+    });
     // A list's long form in brackets is a title: "X-Ray Tech (X-Ray Technologist)".
     expect(real({ title: 'X-Ray Technologist' }).occ).toMatchObject({
       onet: '29-2034.00',
@@ -354,6 +363,11 @@ describe('classifying a job in code (#376)', () => {
     // As written: the short form, not the word the classifier's own spelling makes of it.
     expect(net({ title: 'Ops Engineer' }).family).toBe('data');
     expect(net({ title: 'Operations Manager' }).occ.method).not.toBe('rule');
+    // A step after words a pack's rule knows is the role's.
+    expect(of('Payments Platform - Backend Engineer 2')).toMatchObject({
+      level: 'mid',
+      grade: '2',
+    });
     // A word that stays in some place of a title is a rule's to name.
     expect(wrong({ rules: [{ family: 'software', all: ['tech', 'lead'] }] })).not.toThrow();
     expect(wrong({ aliases: { 'Lead Developer': { family: 'software' } } })).toThrow(

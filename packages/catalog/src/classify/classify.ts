@@ -72,9 +72,11 @@ export interface ClassifierOptions {
   isPlace?: (text: string) => boolean;
 }
 
+/** A team's or a state's own entry, when a later part of several words went unread. */
+const UNREAD_PART = 0.5;
 /** One word before a role that names the team, though the tables know some as titles too. */
 const DEPARTMENTS = new Set(
-  'security sale marketing finance operation product design data legal support people technology infrastructure platform research analytics commercial compliance risk growth payment it'.split(
+  'engineer security sale marketing finance operation product design data legal support people technology infrastructure platform research analytics commercial compliance risk growth payment it'.split(
     ' ',
   ),
 );
@@ -381,13 +383,33 @@ export function createClassifier(
             const found = part.length === 1 ? known([...first, ...part], 1, true) : undefined;
             if (found) return found;
           }
+          // Or the role alone: "Engineering - Developer".
+          for (const part of later) {
+            const found = part.length === 1 ? known(part, LATER_PART, true) : undefined;
+            if (found) return found;
+          }
         }
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
+        // Or close to any title, when the first word is the team or the job's own state and
+        // not the role: "Security - Detection Engineer" is no security guard.
+        const aside =
+          cleaned.leadsWithPlace === true ||
+          DEPARTMENTS.has(first[0] as string) ||
+          hinted([first]) !== undefined;
+        let other: Found | undefined;
         for (const part of later) {
           const close = part.length > 1 ? table.closest(part) : undefined;
           if (close === undefined) continue;
           const found = byEntry(close.entry, 'close', SURE.close * close.score * LATER_PART, hint);
           if (found.pack !== undefined) return found;
+          other ??= found;
+        }
+        if (aside && other !== undefined) return other;
+        // The team's own entry is a guess while a later part of several words says
+        // something no table knows ("Security - GRC Analyst").
+        if (aside && role !== undefined && later.some((part) => part.length > 1)) {
+          const confidence = round(role.occ.confidence * UNREAD_PART);
+          return { ...role, occ: { ...role.occ, confidence } };
         }
       }
       if (role) return role;
@@ -430,8 +452,15 @@ export function createClassifier(
     return { field: 'unclassified', occ: { method: 'none', confidence: 0 } };
   };
 
-  const isTitle = (written: readonly string[]) =>
-    table.exact(comparable(written, joins)) !== undefined;
+  // What the tables or a pack know by these words: a number after them is the role's step.
+  const isTitle = (written: readonly string[]) => {
+    const part = comparable(written, joins);
+    return (
+      table.exact(part) !== undefined ||
+      byRule(part, 1, part) !== undefined ||
+      byAlias(part, 1) !== undefined
+    );
+  };
   return (job) => {
     const cleaned = cleanTitle(job.title, {
       locations: job.locations,

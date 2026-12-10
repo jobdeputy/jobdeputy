@@ -74,6 +74,9 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Software Engineer m/w - Berlin')).toBe('software engineer | berlin');
     expect(role('Engineer (remote, m/f)')).toBe('engineer');
     expect(role('Sales Manager m/f Germany')).toBe('sale manager germany');
+    expect(role('Senior F/W Development Engineer')).toBe('f w development engineer');
+    expect(role('Cashier $15/hr')).toBe('cashier');
+    expect(role('Cook - $18 per hour')).toBe('cook');
     // Money is no step and no part of the role.
     expect(clean('Registered Nurse - $5,000 Sign-On Bonus')).toEqual({
       words: ['registered', 'nurse', 'sign', 'bonus'],
@@ -298,6 +301,12 @@ describe('cleaning a job title (#376, step 1)', () => {
       grade: 'II',
     });
     expect(clean('Software Engineer (III)')).toMatchObject({ level: 'senior', grade: 'III' });
+    // A range after a grade word, as it is written.
+    expect(clean('Band 5/6 Occupational Therapist')).toEqual({
+      words: ['occupational', 'therapist'],
+      parts: [['occupational', 'therapist']],
+      grade: 'Band 5/6',
+    });
     // Wherever the role stands.
     expect(clean('Security - Software Engineer II')).toMatchObject({
       parts: [['security'], ['software', 'engineer']],
@@ -377,6 +386,8 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Engineering')).toBe('engineer');
     expect(role('Engineering - Director')).toBe('engineer director');
     expect(role('Engineering - Executive Assistant')).toBe('executive assistant');
+    // A role of one word stays beside it, for the tables to say if the two are one title.
+    expect(clean('Engineering - Architect').parts).toEqual([['engineer'], ['architect']]);
     expect(clean('Engineering: Senior Manager')).toMatchObject({
       words: ['engineer', 'manager'],
       level: 'manager',
