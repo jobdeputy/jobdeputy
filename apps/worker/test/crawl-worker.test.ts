@@ -1321,6 +1321,8 @@ describe('crawl worker: the catalog (#374)', () => {
       expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
       expect(ctx.fetch).toHaveBeenCalledWith(LIST, expect.anything());
     });
+  });
+
   it('closes a job last read exactly at the catalog read it is missing from (#374)', async () => {
     const read = '2026-09-29T10:00:00Z';
     const ctx = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
