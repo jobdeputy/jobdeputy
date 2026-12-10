@@ -645,10 +645,9 @@ describe('the caps (#391)', () => {
     let list = xml;
     for (let visit = 0; visit < 3; visit++) {
       // One job really gone at each visit: its page leaves the sitemap.
-      list = list.replace(
-        new RegExp(`<url><loc>${site.loc(visit)}</loc><lastmod>[^<]*</lastmod></url>`),
-        '',
-      );
+      // (Cut as text: an address is no pattern.)
+      const from = list.indexOf(`<url><loc>${site.loc(visit)}</loc>`);
+      list = list.slice(0, from) + list.slice(list.indexOf('</url>', from) + '</url>'.length);
       const context = ctx(serve({ ...site.answers, [`https://${ICIMS_HOST}/sitemap.xml`]: list }), {
         heldOpen: holding(held),
       });
