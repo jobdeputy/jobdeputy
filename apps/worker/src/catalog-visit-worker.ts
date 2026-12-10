@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { isNeverRead } from '@jobdeputy/catalog';
+import { fixtureAdapter, isNeverRead } from '@jobdeputy/catalog';
 import {
   CatalogBoardRepository,
   CatalogJobRepository,
@@ -23,6 +23,8 @@ import {
   runVisit,
   SettingsUnreadableError,
   type VisitDeps,
+  type VisitFetcher,
+  type VisitFetchHooks,
 } from './catalog-visit.js';
 import { createFetcher, decodeBody, type FetchLimits } from './fetch/fetcher.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
@@ -117,6 +119,21 @@ export function switchesOrThrow(
   };
 }
 
+/**
+ * One fetcher a visit, with the visit's hooks. It never calls a host on the never-read list, on
+ * any hop. #387: the board import's check reads through it too.
+ */
+export function catalogFetcher(hooks: VisitFetchHooks): VisitFetcher {
+  const fetcher = createFetcher({ limits: VISIT_FETCH_LIMITS, refuseHost: isNeverRead, ...hooks });
+  return {
+    fetch: async (url, options) => {
+      const page = await fetcher.fetch(url, options);
+      return { url: page.url, text: decodeBody(page) };
+    },
+    fetchRobots: fetcher.fetchRobots,
+  };
+}
+
 let cached: VisitDeps | undefined;
 
 /** Built once per container: the switches and the cost mode are kept between visits. */
@@ -128,6 +145,7 @@ function visitDeps(): VisitDeps {
     DOCUMENTS_BUCKET_NAME: bucket,
     CATALOG_SWITCHES_PARAMETER: switches,
     CRAWL_LIMITS_PARAMETER: limits,
+    TEST_SITE_URL: testSite,
   } = process.env;
   if (!boardsTable || !jobsTable || !bucket || !switches || !limits) {
     throw new Error(
@@ -141,27 +159,16 @@ function visitDeps(): VisitDeps {
     jobs: new CatalogJobRepository(client, jobsTable),
     files: new CatalogVisitFiles(new S3Client({}), bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
+    // #373, personal and PR stacks only (infra tests keep it off the shared stacks and prod): the end-to-end test's fake
+    // board, on the stack's own test site.
+    ...(testSite ? { fixture: fixtureAdapter(new URL(testSite)) } : {}),
     // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
     switches: switchesOrThrow((failed, answered) => ssmCatalogSwitches(switches, failed, answered)),
     costMode: keptFor(
       costModeOrThrow((failed) => ssmCostMode(limits, failed)),
       COST_MODE_CACHE_MS,
     ),
-    fetcher: (hooks) => {
-      // One fetcher a visit. It never calls a host on the never-read list, on any hop.
-      const fetcher = createFetcher({
-        limits: VISIT_FETCH_LIMITS,
-        refuseHost: isNeverRead,
-        ...hooks,
-      });
-      return {
-        fetch: async (url, options) => {
-          const page = await fetcher.fetch(url, options);
-          return { url: page.url, text: decodeBody(page) };
-        },
-        fetchRobots: fetcher.fetchRobots,
-      };
-    },
+    fetcher: catalogFetcher,
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: (level, message, detail) => logger[level](message, detail ?? {}),

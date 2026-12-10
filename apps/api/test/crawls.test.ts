@@ -1285,6 +1285,7 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
   const ON = catalogSwitches.parse({
     enabled: true,
     adapters: { greenhouse: { enabled: true } },
+    answers: true,
     maxBoards: 10,
   });
   const board = (over: Partial<CatalogBoard> = {}): CatalogBoard =>
@@ -1361,6 +1362,21 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(catalog.tripped).not.toHaveBeenCalled();
   });
 
+  it('crawls a board it holds while answers are off, still queueing a stale one and refusing an opt-out (#374)', async () => {
+    const quiet = vi.fn(async () => ({ ...ON, answers: false }));
+    for (const status of ['ok', 'blocked'] as const) {
+      const { d, repo } = withCatalog(board({ status }), { switches: quiet });
+      expect((await route(post(JOB), d)).statusCode).toBe(202);
+      expect(sent(repo)?.catalog).toBeUndefined();
+    }
+    const stale = board({ lastVisitAt: '2026-01-01T00:00:00.000Z' });
+    const { d, catalog } = withCatalog(stale, { switches: quiet });
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(catalog.requestVisit).toHaveBeenCalledWith('greenhouse:acme', 'refresh', 4);
+    const { d: out } = withCatalog(board({ status: 'opted_out' }), { switches: quiet });
+    expect((await route(post(JOB), out)).statusCode).toBe(409);
+  });
+
   it("keeps an employer's opt-out while the catalog is off", async () => {
     const { d, repo } = withCatalog(board({ status: 'opted_out' }), {
       switches: vi.fn(async () => CATALOG_OFF),
@@ -1412,12 +1428,16 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(repo.request).not.toHaveBeenCalled();
   });
 
-  it('refuses a blocked board before counting a crawl, and an unseen job asks for another page', async () => {
-    const { d, repo } = withCatalog(board({ status: 'blocked' }));
+  it('answers a blocked board from what the catalog last read, and refuses an unseen job', async () => {
+    const readAt = new Date(NOW - 3 * 86_400_000).toISOString();
+    const { d, repo } = withCatalog(board({ status: 'blocked', lastCompleteAt: readAt }));
     const held = await route(post(JOB), d);
-    expect(held.statusCode).toBe(409);
-    expect(body(held).code).toBe('not_read');
-    expect(repo.request).not.toHaveBeenCalled();
+    expect(held.statusCode).toBe(202);
+    expect(repo.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        catalog: expect.objectContaining({ boardKey: 'greenhouse:acme', held: true, readAt }),
+      }),
+    );
     const { d: d2, repo: r2 } = withCatalog(board({ status: 'failing' }), {
       hasJob: vi.fn(async () => false),
     });

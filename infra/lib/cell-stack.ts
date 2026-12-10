@@ -7,6 +7,7 @@ import {
   MONITOR_CLIENT_ID_ENV,
   SCANNED_PREFIX,
   TEST_CATALOG_PLAN_PATH,
+  TEST_FIXTURES_PREFIX,
   TEST_RESET_PATH,
   VERSION_FACT_FIELDS,
   VOLUNTARY_KMS_PURPOSE,
@@ -109,6 +110,27 @@ const CATALOG_USER_VISIT_ATTRIBUTES = [
   'etag',
   'listHash',
 ] as const;
+/** #374: the attributes of a board a person's crawl adds (`addBoard`), and nothing else. */
+const CATALOG_ADDED_BOARD_ATTRIBUTES = [
+  'boardKey',
+  'adapter',
+  'ref',
+  'lane',
+  'discoveredBy',
+  'name',
+  'homeCountry',
+  'status',
+  'tier',
+  'visit',
+  'nextVisitAt',
+  'failures',
+  'counts',
+  'discoveredAt',
+  'schemaVersion',
+] as const;
+/** #374: what `addBoard` writes on the board count (`META#boards`). */
+const CATALOG_BOARD_COUNT_ATTRIBUTES = ['boardKey', 'count', 'updatedAt', 'schemaVersion'] as const;
+
 export interface CellStackProps extends StackProps {
   readonly stage: StageName;
   readonly cell: CellId;
@@ -1045,8 +1067,48 @@ export class CellStack extends Stack {
         DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName,
         PREFERENCES_TABLE_NAME: preferencesTable.tableName,
         CRAWL_LIMITS_PARAMETER: crawlLimits.parameterName,
+        // #374: answers from the catalog, checks a board before reading it, adds a new board.
+        CATALOG_BOARDS_TABLE_NAME: catalogBoardsTable.tableName,
+        CATALOG_JOBS_TABLE_NAME: catalogJobsTable.tableName,
+        CATALOG_SWITCHES_PARAMETER: catalogSwitches.parameterName,
       },
     });
+    // #374 (docs/flows/catalog.md, "Who may do what"): the crawl worker reads a board's row and
+    // the catalog's jobs, and adds a board it read with the board count
+    // (`addBoard`: one transaction). Nothing about the person: only a board's own attributes.
+    catalogBoardsTable.grant(crawlWorker.fn, 'dynamodb:GetItem');
+    catalogJobsTable.grant(crawlWorker.fn, 'dynamodb:GetItem', 'dynamodb:Query');
+    // The method's condition (`attribute_not_exists(boardKey)`), not IAM, keeps a board that is
+    // there (an opt-out) from being replaced; IAM keeps the write to a new board's attributes.
+    crawlWorker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:PutItem'],
+        resources: [catalogBoardsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:Attributes': [...CATALOG_ADDED_BOARD_ATTRIBUTES],
+          },
+          // Never the table's other items (the board count, an adapter's trip, a lane, robots).
+          'ForAllValues:StringNotLike': {
+            'dynamodb:LeadingKeys': ['META#*', 'ADAPTER#*', 'LANE#*', 'ROBOTS#*', 'MISSING#*'],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
+    crawlWorker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['dynamodb:UpdateItem'],
+        resources: [catalogBoardsTable.tableArn],
+        conditions: {
+          'ForAllValues:StringEquals': {
+            'dynamodb:LeadingKeys': ['META#boards'],
+            'dynamodb:Attributes': [...CATALOG_BOARD_COUNT_ATTRIBUTES],
+          },
+          StringEqualsIfExists: { 'dynamodb:ReturnValues': 'NONE' },
+        },
+      }),
+    );
     // T07b: creates or updates each job it read (one idempotent update per job); T07c:
     // closes jobs a page no longer lists (updates too, never deletes; T08c: expiry does).
     // T08d3: reads which candidates already have a description (BatchGetItem).
@@ -1066,9 +1128,12 @@ export class CellStack extends Stack {
     usageTable.grant(crawlWorker.fn, 'dynamodb:GetItem', 'dynamodb:PutItem', 'dynamodb:UpdateItem');
     // T08c: the user's roles (Query), search settings, and own limits, for the filter.
     preferencesTable.grant(crawlWorker.fn, 'dynamodb:GetItem', 'dynamodb:Query');
-    // T08c: the admin's jobs-per-company limit and expiry days.
+    // T08c: the admin's jobs-per-company limit and expiry days; #374: the catalog's switches.
     crawlWorker.fn.addToRolePolicy(
-      new PolicyStatement({ actions: ['ssm:GetParameter'], resources: [crawlLimits.parameterArn] }),
+      new PolicyStatement({
+        actions: ['ssm:GetParameter'],
+        resources: [crawlLimits.parameterArn, catalogSwitches.parameterArn],
+      }),
     );
     // T07c: reads which jobs the page listed before (GetItem), to close the ones now gone.
     sourcesTable.grant(crawlWorker.fn, 'dynamodb:GetItem', 'dynamodb:UpdateItem');
@@ -1713,8 +1778,26 @@ export class CellStack extends Stack {
         entry: 'apps/api/src/test-site.ts',
         timeout: Duration.seconds(5),
         removalPolicy,
+        // #373: it reads the fake catalog board's lists (`test-fixtures/`), and nothing else.
         environment: { STAGE: props.stage },
       });
+      if (catalogVisits.visitCheck) {
+        testSite.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject'],
+            resources: [documents.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+          }),
+        );
+        // So that a missing list reads as NoSuchKey (a 404), not AccessDenied.
+        testSite.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:ListBucket'],
+            resources: [documents.bucket.bucketArn],
+            conditions: { StringLike: { 's3:prefix': [`${TEST_FIXTURES_PREFIX}*`] } },
+          }),
+        );
+        testSite.fn.addEnvironment('DOCUMENTS_BUCKET_NAME', documents.bucket.bucketName);
+      }
       const testSiteApi = new HttpApi(this, 'TestSiteApi', {
         apiName: `${id}-test-site`,
         createDefaultStage: false,
@@ -1730,7 +1813,22 @@ export class CellStack extends Stack {
         methods: [HttpMethod.GET],
         integration: new HttpLambdaIntegration('TestSiteIntegration', testSite.fn),
       });
+      // #373: the fake catalog board's list, on a route of its own: its throttle is apart from the
+      // crawl tests' pages, whose bursts would otherwise answer a visit 429 and hold its lane.
+      if (catalogVisits.visitCheck)
+        testSiteApi.addRoutes({
+          path: '/test-site/catalog/{slug}',
+          methods: [HttpMethod.GET],
+          integration: new HttpLambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
+        });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
+      // #373: the visit worker reads the fake board (test boards only) on this site, and the test
+      // route puts test boards in its lane.
+      // Personal and PR stacks only: the shared stack's worker never reads a test board.
+      if (catalogVisits.visitCheck) {
+        catalogVisits.worker.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+        catalogVisits.testRoute?.fn.addEnvironment('TEST_SITE_URL', testSiteStage.url);
+      }
       // #50: this test site's list pages are lists (integration tests); no other host is.
       testListHost = `${testSiteApi.apiId}.execute-api.${this.region}.${this.urlSuffix}`;
       crawlsApi.fn.addEnvironment('TEST_LIST_HOST', testListHost);

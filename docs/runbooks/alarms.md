@@ -160,6 +160,10 @@ The audit checks the lockfile against advisories published since the last push. 
 
 **DID NOT RUN or "did not finish":** the npm registry was unreachable or `pnpm audit` broke. Re-run; if it repeats, run `pnpm audit` locally.
 
+## Nightly real-board check failed
+
+One public board per catalog adapter could not be read (#373). See [catalog.md](catalog.md#the-nightly-real-board-check).
+
 **GitHub's 60-day rule:** GitHub disables scheduled workflows (Nightly, and the daily Integration cleanup) after 60 days with no commits. It emails the repository admins first. To re-enable: Actions → the workflow → **Enable workflow**. The AWS alarms and the dev reaper run in AWS and are not affected.
 
 ## LLM tasks: rejected outputs or timeouts

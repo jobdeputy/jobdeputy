@@ -4,6 +4,7 @@ import { planVisits } from '@jobdeputy/catalog';
 import {
   type BoardVisit,
   CatalogBoardRepository,
+  type CatalogJob,
   CatalogJobRepository,
   CatalogVisitFiles,
   CatalogVisitStore,
@@ -26,22 +27,55 @@ import {
 } from '@jobdeputy/shared';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer, Context } from 'aws-lambda';
 import { z } from 'zod';
+import { deleteFixture, type FixtureJob, writeFixture } from './test-catalog-fixture.js';
 import { type StorageWalkDeps, storageWalk } from './test-catalog-storage.js';
 
 const logger = createLogger('api-test-catalog-plan');
 
 /** Which setting the planner runs under, and which board it finds. */
-const body = z.strictObject({
-  case: z.enum(['on', 'off', 'paused', 'closing', 'pipe', 'storage']),
-});
+const body = z.union([
+  z.strictObject({ case: z.enum(['on', 'off', 'paused', 'closing', 'storage']) }),
+  // #373: a visit of the fake board, end to end: `start` makes the board with its first list and
+  // queues its first visit; `change` changes its list and queues the next; `check` reads it back;
+  // `remove` deletes it.
+  z.strictObject({
+    case: z.literal('visit'),
+    step: z.enum(['start', 'change', 'check', 'remove']),
+    // A test board's key as `start` makes it: a UUID after the prefix.
+    boardKey: z
+      .string()
+      .regex(new RegExp(`^${TEST_BOARD_PREFIX}[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`))
+      .optional(),
+  }),
+]);
 
-/**
- * How long the `pipe` case waits for the Pipe to deliver and the visit worker to end the visit
- * (a few seconds, more when the worker starts cold). Short enough to answer within the API's
- * 30 seconds; the test asks again while a new Pipe starts.
- */
-export const PIPE_WAIT_MS = 15_000;
-const PIPE_POLL_MS = 500;
+/** #373: the fake board's first list, and its list after the change. */
+export const FIXTURE_V1: FixtureJob[] = [
+  {
+    id: 101,
+    title: 'Backend Engineer',
+    location: 'Pune, India',
+    updatedAt: '2026-12-01T10:00:00Z',
+  },
+  { id: 102, title: 'Frontend Engineer', location: 'Remote', updatedAt: '2026-12-01T10:00:00Z' },
+  { id: 103, title: 'Data Engineer', location: 'London, UK', updatedAt: '2026-12-01T10:00:00Z' },
+];
+/** 101 the same, 102 changed, 103 gone (closed), 104 new. */
+export const FIXTURE_V2: FixtureJob[] = [
+  FIXTURE_V1[0] as FixtureJob,
+  {
+    id: 102,
+    title: 'Senior Frontend Engineer',
+    location: 'Remote',
+    updatedAt: '2026-12-02T10:00:00Z',
+  },
+  {
+    id: 104,
+    title: 'Platform Engineer',
+    location: 'Pune, India',
+    updatedAt: '2026-12-02T10:00:00Z',
+  },
+];
 
 export interface TestCatalogPlanDeps {
   /** The stage this function runs in. It exists only on dev; anything else refuses. */
@@ -56,10 +90,16 @@ export interface TestCatalogPlanDeps {
     | 'plannerBoard'
   >;
   /**
-   * The `pipe` case: waits while the visit worker takes and ends the board's visit. Only on
-   * stacks with no real boards (personal and PR stacks); absent on the shared one.
+   * #373, the `visit` case: the fake board, its list in the bucket and the jobs its visits
+   * write. Only on stacks with no real boards (personal and PR stacks); absent on the shared one.
    */
-  pipeCheck?: { sleep: (ms: number) => Promise<void>; now: () => number };
+  fixture?: {
+    /** The stack's test site, whose host the fixture adapter calls. */
+    site: URL;
+    write: (slug: string, jobs: FixtureJob[]) => Promise<void>;
+    remove: (slug: string) => Promise<void>;
+    jobs: (boardKey: string) => Promise<CatalogJob[]>;
+  };
   /** #372, the `storage` case: the visit worker's writes, on the stack's tables and bucket. */
   storage?: Omit<StorageWalkDeps, 'boards'>;
 }
@@ -99,7 +139,8 @@ export async function route(
     parsed = body.parse(parseJsonBody(event.body, event.isBase64Encoded));
   } catch {
     return problem(400, 'Bad request', {
-      detail: 'Send {"case": "on" | "off" | "paused" | "closing" | "pipe" | "storage"}.',
+      detail:
+        'Send {"case": "on" | "off" | "paused" | "closing" | "storage"}, or {"case": "visit", "step": "start" | "change" | "check" | "remove", "boardKey"?}.',
       requestId,
     });
   }
@@ -115,21 +156,29 @@ export async function route(
     logger.info('Test storage walk', { ...walk.keys, ended: walk.ended });
     return json(200, walk);
   }
-  const piped = parsed.case === 'pipe';
-  if (piped && !deps.pipeCheck) {
-    return problem(409, 'Conflict', {
-      code: 'no-pipe-check',
-      detail: 'This stack does not check the visit Pipe: its worker’s visits are real ones.',
+  if (parsed.case === 'visit' && parsed.step !== 'start' && parsed.boardKey === undefined) {
+    return problem(400, 'Bad request', {
+      code: 'invalid-body',
+      detail: 'Send the boardKey that `start` answered.',
       requestId,
     });
   }
+  if (parsed.case === 'visit') {
+    if (!deps.fixture) {
+      return problem(409, 'Conflict', {
+        code: 'no-visit-check',
+        detail: 'This stack does not visit the fake board: its worker’s visits are real ones.',
+        requestId,
+      });
+    }
+    return json(200, await fixtureVisit(parsed, deps.fixture, deps.boards));
+  }
   const boardKey = `${TEST_BOARD_PREFIX}${randomUUID()}`;
   const closing = parsed.case === 'closing';
-  await deps.boards.putTestBoard(
-    boardKey,
-    { status: closing ? 'opted_out' : 'ok', counts: { open: 1, detailsWanted: 0 } },
-    { piped },
-  );
+  await deps.boards.putTestBoard(boardKey, {
+    status: closing ? 'opted_out' : 'ok',
+    counts: { open: 1, detailsWanted: 0 },
+  });
   try {
     const passes = [];
     for (let i = 0; i < 2; i++) {
@@ -158,27 +207,7 @@ export async function route(
       passes,
       visit: visit && { state: visit.state, seq: visit.seq, reason: visit.reason ?? null },
     };
-    if (!piped) return json(200, answer);
-    // The Pipe sends the queued board to the visit queue, and the visit worker ends its visit.
-    const check = deps.pipeCheck;
-    let ended: Record<string, unknown> | null = null;
-    for (const until = (check?.now() ?? 0) + PIPE_WAIT_MS; check && check.now() < until; ) {
-      const board = await deps.boards.getBoard(boardKey);
-      // The same visit, idle again, and ended by the worker (a board never visited has no
-      // `endedAt`).
-      if (board?.visit.state === 'idle' && board.visit.endedAt !== undefined) {
-        ended = {
-          state: board.visit.state,
-          seq: board.visit.seq,
-          endedAt: board.visit.endedAt,
-          status: board.status,
-          nextVisitAt: board.nextVisitAt,
-        };
-        break;
-      }
-      await check.sleep(PIPE_POLL_MS);
-    }
-    return json(200, { ...answer, boardKey, visitId: visit?.visitId ?? null, ended });
+    return json(200, answer);
   } finally {
     // A failed delete never hides the answer; the real planner skips test boards anyway.
     await deps.boards.deleteTestBoard(boardKey).catch((error: unknown) => {
@@ -187,7 +216,94 @@ export async function route(
   }
 }
 
+/**
+ * #373: one step of the fake board's end-to-end test. The visit Pipe passes the board (it is
+ * `seed`), the visit worker reads it through the fixture adapter on this stack's test site, and
+ * `check` reads back what the visit wrote: the board's visit and status, and its jobs.
+ */
+async function fixtureVisit(
+  input: { step: 'start' | 'change' | 'check' | 'remove'; boardKey?: string | undefined },
+  fixture: NonNullable<TestCatalogPlanDeps['fixture']>,
+  boards: TestCatalogPlanDeps['boards'],
+): Promise<Record<string, unknown>> {
+  const boardKey = input.step === 'start' ? `${TEST_BOARD_PREFIX}${randomUUID()}` : input.boardKey;
+  if (boardKey === undefined) throw new RangeError('This step needs the boardKey');
+  const slug = boardKey.slice('greenhouse:'.length);
+  const queue = async (key: string, step: string, seen?: BoardVisit) => {
+    const visit = seen ?? (await boards.getBoard(key))?.visit;
+    if (visit === undefined) return { boardKey: key, board: null };
+    const queued = await boards.requestVisit(key, { reason: 'schedule', seen: visit });
+    logger.info('Test fixture visit queued', { boardKey: key, step, seq: queued?.seq });
+    return { boardKey: key, seq: queued?.seq ?? null };
+  };
+  if (input.step === 'remove') {
+    // Its jobs stay (the stack's own, no one's to read); the board and its list go.
+    const [board, list] = await Promise.allSettled([
+      boards.deleteTestBoard(boardKey),
+      fixture.remove(slug),
+    ]);
+    if (board.status === 'rejected') throw board.reason;
+    if (list.status === 'rejected') throw list.reason;
+    return { boardKey, removed: true };
+  }
+  if (input.step === 'start') {
+    await fixture.write(slug, FIXTURE_V1);
+    try {
+      await boards.putTestBoard(
+        boardKey,
+        { status: 'new', counts: { open: 0, detailsWanted: 0 } },
+        { piped: true, lane: fixture.site.host.toLowerCase() },
+      );
+      return await queue(boardKey, input.step);
+    } catch (error) {
+      // The caller never learns this board's key: nothing else would remove it or its list.
+      await boards.deleteTestBoard(boardKey).catch(() => {});
+      await fixture.remove(slug).catch(() => {});
+      throw error;
+    }
+  }
+  const board = await boards.getBoard(boardKey);
+  if (board === undefined) return { boardKey, board: null };
+  if (input.step === 'change') {
+    // Only between visits: a change while one runs would take its visit from the worker.
+    if (board.visit.state !== 'idle') return { boardKey, busy: board.visit.state };
+    await fixture.write(slug, FIXTURE_V2);
+    const queued = await queue(boardKey, input.step, board.visit);
+    // Another change, or the worker, got there first: the list stays as the board last saw it.
+    if (queued.seq === null) await fixture.write(slug, FIXTURE_V1);
+    return queued;
+  }
+  const jobs = await fixture.jobs(boardKey);
+  return {
+    boardKey,
+    board: {
+      status: board.status,
+      visit: {
+        state: board.visit.state,
+        seq: board.visit.seq,
+        endedAt: board.visit.endedAt ?? null,
+      },
+      lastCompleteAt: board.lastCompleteAt ?? null,
+      // Why a visit ended without a complete read (a 429 is `not_now`, the lane waits).
+      lastError: board.lastError ?? null,
+      counts: board.counts,
+    },
+    jobs: jobs
+      .map((j) => ({
+        externalId: j.externalId,
+        title: j.title,
+        closed: j.closedAt !== undefined,
+      }))
+      .sort((a, b) => String(a.externalId).localeCompare(String(b.externalId))),
+  };
+}
+
 let deps: TestCatalogPlanDeps | undefined;
+let s3Client: S3Client | undefined;
+const s3 = () => {
+  s3Client ??= new S3Client({});
+  return s3Client;
+};
 
 export async function handler(
   event: APIGatewayProxyEventV2WithJWTAuthorizer,
@@ -199,7 +315,8 @@ export async function handler(
     const {
       STAGE,
       CATALOG_BOARDS_TABLE_NAME,
-      CATALOG_PIPE_CHECK,
+      CATALOG_VISIT_CHECK,
+      TEST_SITE_URL,
       CATALOG_JOBS_TABLE_NAME,
       DOCUMENTS_BUCKET_NAME,
     } = process.env;
@@ -209,11 +326,17 @@ export async function handler(
     deps ??= {
       stage: STAGE,
       boards: new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME),
-      ...(CATALOG_PIPE_CHECK
+      ...(CATALOG_VISIT_CHECK && TEST_SITE_URL && CATALOG_JOBS_TABLE_NAME && DOCUMENTS_BUCKET_NAME
         ? {
-            pipeCheck: {
-              sleep: (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
-              now: Date.now,
+            fixture: {
+              site: new URL(TEST_SITE_URL),
+              write: (slug: string, jobs: FixtureJob[]) =>
+                writeFixture(s3(), DOCUMENTS_BUCKET_NAME, slug, jobs),
+              remove: (slug: string) => deleteFixture(s3(), DOCUMENTS_BUCKET_NAME, slug),
+              jobs: (boardKey: string) =>
+                new CatalogJobRepository(documentClient(), CATALOG_JOBS_TABLE_NAME).boardJobs(
+                  boardKey,
+                ),
             },
           }
         : {}),

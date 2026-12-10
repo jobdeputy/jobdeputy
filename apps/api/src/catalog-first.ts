@@ -36,6 +36,7 @@ const logger = createLogger('api-catalog-first');
 export interface CatalogDeps {
   switches: () => Promise<CatalogSwitches>;
   board: (boardKey: string) => Promise<CatalogBoard | undefined>;
+  /** The catalog holds the posting, open (a closed one is not an answer). */
   hasJob: (boardKey: string, jobId: string) => Promise<boolean>;
   tripped: (adapterId: string) => Promise<boolean>;
   /** Absent where the function may only read the catalog (the MCP server). */
@@ -62,7 +63,7 @@ export function catalogDeps(client: ReturnType<typeof documentClient>): CatalogD
     // Throws while they cannot be read: the link is answered 503, never crawled on a guess.
     switches: ssmCatalogSwitchesOrThrow(CATALOG_SWITCHES_PARAMETER),
     board: (boardKey) => boards.getBoard(boardKey),
-    hasJob: (boardKey, jobId) => jobs.hasJob(boardKey, jobId),
+    hasJob: (boardKey, jobId) => jobs.hasOpenJob(boardKey, jobId),
     tripped: (adapterId) => boards.adapterTripped(adapterId),
     ...(CATALOG_READ_ONLY === 'true' ? {} : { requestVisit: visitRequester(boards) }),
   };
@@ -81,8 +82,8 @@ function visitRequester(boards: CatalogBoardRepository): NonNullable<CatalogDeps
 /** What the crawl request does with the catalog's answer. */
 export interface CatalogPlan {
   /**
-   * Set when the catalog answers. Until the worker reads the catalog (#374 PR B) it still reads
-   * the site for such a crawl; a `held` board is refused before it gets here.
+   * Set when the catalog answers: the worker saves the catalog's jobs and reads nothing of the
+   * site (a `held` board's are what the catalog last read, as of `readAt`).
    */
   catalog?: CrawlCatalog;
   /** A visit to ask for once the crawl is queued (it rides on that crawl's daily count). */
@@ -103,7 +104,8 @@ const neverRead = (requestId: string) =>
 
 /**
  * Asks the catalog what to do with a link. Undefined deps, or a link on no supported platform:
- * today's crawl. A board the catalog does not read: refused (409). A read of the catalog that
+ * today's crawl. A board or job the catalog holds: answered from it by the worker. A board the
+ * catalog does not read: refused (409). A read of the catalog that
  * fails: 503, rather than reading a board its employer may have asked us not to read.
  */
 export async function catalogFirst(
@@ -151,15 +153,6 @@ function plan(
   board: CatalogBoard | undefined,
   requestId: string,
 ): CatalogPlan | HttpResponse {
-  // A failing or blocked board is never read on demand. Until the worker answers from what the
-  // catalog last read (#374 PR B), the link is refused here, before a crawl is counted.
-  if (answer.kind === 'catalog' && answer.held) {
-    return problem(409, 'This job board is not read', {
-      detail: CRAWL_ERRORS.not_read,
-      code: 'not_read',
-      requestId,
-    });
-  }
   if (answer.kind === 'not_read') {
     if (answer.why === 'never_read') return neverRead(requestId);
     if (answer.why === 'not_seen') {

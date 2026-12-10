@@ -250,6 +250,12 @@ export interface FetcherOptions {
    */
   beforeRequest?: (url: URL) => Promise<void>;
   /**
+   * #374: asked of each hop of a page before anything is requested for it, its robots.txt
+   * included: a person's crawl asks the catalog here whether the board a hop reaches may be read.
+   * It throws to refuse. Its time does not count against the page's time limit.
+   */
+  beforeHop?: (url: URL, hop: { pageRequested: boolean }) => Promise<void>;
+  /**
    * #372: the caller's own robots.txt rule, asked for every hop of a page in place of this
    * fetcher's (which remembers a site's rules for one crawl). It throws to refuse. A catalog
    * visit passes the rules it keeps for 24 hours (`robotsVerdict`).
@@ -353,14 +359,25 @@ export function createFetcher(options: FetcherOptions = {}) {
     start: URL,
     init: { method: string; body?: string },
     deadline: Deadline,
-    beforeEach: (url: URL) => Promise<void>,
+    beforeEach: (url: URL, pageRequested: boolean) => Promise<void>,
+    /**
+     * #374: a page's hops are all asked of `beforeHop`. A robots.txt's first one is not (its
+     * host's page hop was asked), but every hop it is redirected to is.
+     */
+    page = true,
+    /** #374: for a robots.txt, whether the page's own first request went out before it. */
+    pageSent = false,
   ) {
     let url = start;
     let request = init;
     const redirects: string[] = [];
     for (;;) {
       if (options.refuseHost?.(url.hostname)) throw new RefusedHostError(url.hostname);
-      await beforeEach(url);
+      const { beforeHop } = options;
+      // Whether the page's own request went out before this hop (never, on its robots.txt's).
+      const hop = { pageRequested: page ? url !== start : pageSent };
+      if (beforeHop && (page || url !== start)) await deadline.outside(() => beforeHop(url, hop));
+      await beforeEach(url, hop.pageRequested);
       const response = await send(url, request, deadline);
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };
 
@@ -404,11 +421,22 @@ export function createFetcher(options: FetcherOptions = {}) {
    * unreachable site means "not now", which we report as that failure (retriable) rather
    * than as a robots refusal.
    */
-  async function loadRobots(origin: string, deadline: Deadline): Promise<string> {
+  async function loadRobots(
+    origin: string,
+    deadline: Deadline,
+    pageSent: boolean,
+  ): Promise<string> {
     const start = new URL('/robots.txt', origin);
     let response: Response;
     try {
-      ({ response } = await follow(start, { method: 'GET' }, deadline, async () => {}));
+      ({ response } = await follow(
+        start,
+        { method: 'GET' },
+        deadline,
+        async () => {},
+        false,
+        pageSent,
+      ));
     } catch (error) {
       // RFC 9309 §2.3.1.2: a robots.txt we cannot follow to the end counts as unavailable
       // (allow). Blocked addresses, timeouts, and outages still fail the fetch.
@@ -442,12 +470,12 @@ export function createFetcher(options: FetcherOptions = {}) {
     return new TextDecoder('utf-8').decode(body);
   }
 
-  async function checkRobots(url: URL, deadline: Deadline): Promise<void> {
+  async function checkRobots(url: URL, deadline: Deadline, pageSent: boolean): Promise<void> {
     const { allows } = options;
     if (allows) return deadline.outside(() => allows(url));
     let robots = robotsByOrigin.get(url.origin);
     if (robots === undefined) {
-      robots = loadRobots(url.origin, deadline);
+      robots = loadRobots(url.origin, deadline, pageSent);
       robotsByOrigin.set(url.origin, robots);
       // A failed load is not cached: the next fetch (a retry) tries again.
       robots.catch(() => robotsByOrigin.delete(url.origin));
@@ -469,8 +497,8 @@ export function createFetcher(options: FetcherOptions = {}) {
       init = { method: 'POST', body };
     }
 
-    const { url, response, redirects } = await follow(start, init, deadline, (hop) =>
-      checkRobots(hop, deadline),
+    const { url, response, redirects } = await follow(start, init, deadline, (hop, sent) =>
+      checkRobots(hop, deadline, sent),
     );
 
     const failure = classifyStatus(response.status, response.headers, limits, now());
@@ -530,7 +558,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     let response: Response;
     let host: string;
     try {
-      const answered = await follow(start, { method: 'GET' }, deadline, async () => {});
+      const answered = await follow(start, { method: 'GET' }, deadline, async () => {}, false);
       response = answered.response;
       host = answered.url.hostname;
     } catch (error) {

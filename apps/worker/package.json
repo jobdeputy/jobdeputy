@@ -4,7 +4,10 @@
   "type": "module",
   "scripts": {
     "typecheck": "tsc --noEmit",
-    "test": "vitest run"
+    "test": "vitest run",
+    "test:live": "vitest run --config vitest.live.config.ts",
+    "seed:catalog": "tsx scripts/catalog-seed.ts",
+    "catalog-import": "tsx src/catalog-import-run.ts"
   },
   "dependencies": {
     "@aws-lambda-powertools/batch": "2.35.0",
@@ -35,6 +38,7 @@
   "devDependencies": {
     "@jobdeputy/test-fixtures": "workspace:*",
     "@types/aws-lambda": "^8.10.163",
-    "@types/pdfmake": "^0.3.3"
+    "@types/pdfmake": "^0.3.3",
+    "tsx": "4.23.15"
   }
 }
