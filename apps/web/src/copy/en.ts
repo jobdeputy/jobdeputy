@@ -1823,6 +1823,11 @@ export const en = {
       /** Under doneUnreadable: the links it does read. */
       unreadableHint:
         'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+      /** #374: under the result, when the catalog answered for a board it cannot read now. */
+      heldNote:
+        'Your deputy can’t read this job board right now. These are the jobs it last saw there, on {date}.',
+      heldNoteUndated:
+        'Your deputy can’t read this job board right now. These are the jobs it last saw there.',
       stalled: 'Your deputy couldn’t finish {host}. Send the link again to start over.',
       doneNone: 'Done with {host}: no jobs there fit your roles.',
       noScore: 'Your deputy ranked them without AI: {reason}',

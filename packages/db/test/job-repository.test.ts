@@ -103,6 +103,32 @@ describe('JobRepository.save', () => {
     expect(cmd.input.ReturnValues).toBe('UPDATED_OLD');
   });
 
+  it('keeps how a job first reached the person, and its catalog job (#374)', async () => {
+    const { c, send } = client();
+    const ref = { boardKey: 'greenhouse:acme', jobId: 'c'.repeat(32) };
+    await repo(c).save(USER, [posting({ origin: 'catalog', catalogRef: ref })], CONTEXT);
+    const { byName } = readable(firstSent<UpdateCommand>(send));
+    expect(byName).not.toHaveProperty('origin');
+    expect(byName.catalogRef).toEqual({ value: ref, onlyIfMissing: false });
+    // A new item (no old values): its origin, only where this crawl made it and none is set.
+    const origin = send.mock.calls[1]?.[0] as UpdateCommand;
+    expect(origin.input).toMatchObject({
+      UpdateExpression: 'SET #origin = :origin',
+      ConditionExpression: '#first = :crawl AND attribute_not_exists(#origin)',
+      ExpressionAttributeValues: { ':origin': 'catalog', ':crawl': CONTEXT.crawlId },
+    });
+    // A job another crawl made first: no origin write.
+    const older = client(() => ({ Attributes: { type: 'job', firstCrawlId: 'C0' } }));
+    await repo(older.c).save(USER, [posting({ origin: 'catalog', catalogRef: ref })], CONTEXT);
+    expect(older.send).toHaveBeenCalledTimes(1);
+    // A crawl's job writes neither.
+    const crawled = client();
+    await repo(crawled.c).save(USER, [posting()], CONTEXT);
+    const plain = readable(firstSent<UpdateCommand>(crawled.send)).byName;
+    expect(plain).not.toHaveProperty('origin');
+    expect(plain).not.toHaveProperty('catalogRef');
+  });
+
   it('never removes or blanks a field this crawl did not read', async () => {
     const { c, send } = client();
     await repo(c).save(USER, [posting({ locations: [] })], CONTEXT);
@@ -221,6 +247,92 @@ describe('JobRepository reads', () => {
   });
 });
 
+describe('JobRepository.save: an answer from the catalog (#374)', () => {
+  it('writes only a job neither read nor closed after its read, and dates the content by it', async () => {
+    const { c, send } = client();
+    await repo(c).save(USER, [posting()], { ...CONTEXT, asOf: { readAt: '2026-09-29T09:00:00Z' } });
+    const cmd = firstSent<UpdateCommand>(send);
+    expect(cmd.input.ConditionExpression).toBe(
+      'attribute_not_exists(userId) OR ((#lastReadAt <= :readAt OR (attribute_not_exists(#lastReadAt) AND #lastSeenAt <= :readAt)) AND (attribute_not_exists(#closedAt) OR #closedAt <= :readAt))',
+    );
+    expect(cmd.input.ExpressionAttributeValues?.[':readAt']).toBe('2026-09-29T09:00:00Z');
+    expect(readable(cmd).byName.lastReadAt?.value).toBe('2026-09-29T09:00:00Z');
+  });
+
+  it('only creates with no read to weigh, and leaves a newer job as it is', async () => {
+    const { c, send } = client(() => {
+      throw Object.assign(new Error('newer'), { name: 'ConditionalCheckFailedException' });
+    });
+    const stats = await repo(c).save(USER, [posting()], { ...CONTEXT, asOf: {} });
+    expect(stats).toEqual({ found: 1, created: 0, updated: 0 });
+    const cmd = firstSent<UpdateCommand>(send);
+    expect(cmd.input.ConditionExpression).toBe('attribute_not_exists(userId)');
+    expect(readable(cmd).byName.lastReadAt).toBeUndefined();
+    // No other write: not the expiry (a job with no origin has none to mark).
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('still marks its origin when a retry of the crawl that made it is refused', async () => {
+    const { c, send } = client((cmd) => {
+      if ((cmd as UpdateCommand).input.ConditionExpression === 'attribute_not_exists(userId)') {
+        throw Object.assign(new Error('exists'), { name: 'ConditionalCheckFailedException' });
+      }
+      return {};
+    });
+    await repo(c).save(USER, [posting({ origin: 'catalog' })], { ...CONTEXT, asOf: {} });
+    const origin = (send.mock.calls[1]?.[0] as UpdateCommand | undefined)?.input;
+    expect(origin?.UpdateExpression).toBe('SET #origin = :origin');
+    expect(origin?.ExpressionAttributeValues).toMatchObject({ ':crawl': CONTEXT.crawlId });
+  });
+
+  it('asks nothing of a crawl of the site, whose content is read now', async () => {
+    const { c, send } = client();
+    await repo(c).save(USER, [posting()], CONTEXT);
+    const cmd = firstSent<UpdateCommand>(send);
+    expect(cmd.input.ConditionExpression).toBeUndefined();
+    expect(readable(cmd).byName.lastReadAt?.value).toBe(NOW.toISOString());
+  });
+});
+
+describe('JobRepository.closeMissing: dated by a catalog read (#374)', () => {
+  it("closes as of the catalog's read, and updates as of now", async () => {
+    const { c, send } = client((cmd) => {
+      const input = (cmd as UpdateCommand).input;
+      if (input.UpdateExpression?.startsWith('DELETE')) {
+        return { Attributes: { userId: USER, jobId: 'j', status: 'acted', companyKey: 'k' } };
+      }
+      return {};
+    });
+    const closed = await repo(c).closeMissing(USER, 'S1', ['j'], undefined, '2026-09-29T09:00:00Z');
+    expect(closed).toEqual([{ jobId: 'j', companyKey: 'k' }]);
+    const close = (send.mock.calls[1]?.[0] as UpdateCommand | undefined)?.input;
+    expect(close?.ExpressionAttributeValues).toMatchObject({
+      ':closedAt': '2026-09-29T09:00:00Z',
+      ':now': NOW.toISOString(),
+    });
+  });
+});
+
+describe('JobRepository.sightings (#374)', () => {
+  it('gives when each job was read (lastSeenAt before #374) and closed', async () => {
+    const { c } = client(() => ({
+      Responses: {
+        Jobs: [
+          { jobId: 'a', lastSeenAt: 's', lastReadAt: 'r', closedAt: 'c' },
+          { jobId: 'b', lastSeenAt: 's' },
+        ],
+      },
+    }));
+    const found = await repo(c).sightings(USER, ['a', 'b', 'x']);
+    expect(found).toEqual(
+      new Map([
+        ['a', { readAt: 'r', closedAt: 'c' }],
+        ['b', { readAt: 's' }],
+      ]),
+    );
+  });
+});
+
 describe('JobRepository.closeMissing (T07c)', () => {
   const named = (name: string) => Object.assign(new Error(name), { name });
 
@@ -304,14 +416,15 @@ describe('JobRepository.closeMissing (T07c)', () => {
     const byJob = Object.fromEntries(closes.map((i) => [i.Key?.jobId, i]));
     expect(byJob.untouched).toMatchObject({
       // Kept sooner if it was already hidden.
-      UpdateExpression: 'SET #closedAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :ttl)',
+      UpdateExpression:
+        'SET #closedAt = :closedAt, updatedAt = :now, #ttl = if_not_exists(#ttl, :ttl)',
       ExpressionAttributeNames: { '#ttl': 'ttl' },
       ExpressionAttributeValues: { ':ttl': 1_800_000_000 },
     });
     expect(byJob.untouched?.ConditionExpression).toBe(
       'attribute_not_exists(#sourceIds) AND attribute_not_exists(#closedAt) AND #status = :new',
     );
-    expect(byJob.acted?.UpdateExpression).toBe('SET #closedAt = :now, updatedAt = :now');
+    expect(byJob.acted?.UpdateExpression).toBe('SET #closedAt = :closedAt, updatedAt = :now');
     expect(byJob.acted?.ExpressionAttributeNames).not.toHaveProperty('#ttl');
   });
   it('#52: listed again or closed meanwhile: no second try', async () => {
@@ -354,8 +467,8 @@ describe('JobRepository.closeMissing (T07c)', () => {
       .map(([cmd]) => (cmd as UpdateCommand).input)
       .filter((i) => i.UpdateExpression?.startsWith('SET #closedAt'));
     expect(closes.map((i) => i.UpdateExpression)).toEqual([
-      'SET #closedAt = :now, updatedAt = :now, #ttl = if_not_exists(#ttl, :ttl)',
-      'SET #closedAt = :now, updatedAt = :now',
+      'SET #closedAt = :closedAt, updatedAt = :now, #ttl = if_not_exists(#ttl, :ttl)',
+      'SET #closedAt = :closedAt, updatedAt = :now',
     ]);
   });
 });

@@ -1412,12 +1412,16 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(repo.request).not.toHaveBeenCalled();
   });
 
-  it('refuses a blocked board before counting a crawl, and an unseen job asks for another page', async () => {
-    const { d, repo } = withCatalog(board({ status: 'blocked' }));
+  it('answers a blocked board from what the catalog last read, and refuses an unseen job', async () => {
+    const readAt = new Date(NOW - 3 * 86_400_000).toISOString();
+    const { d, repo } = withCatalog(board({ status: 'blocked', lastCompleteAt: readAt }));
     const held = await route(post(JOB), d);
-    expect(held.statusCode).toBe(409);
-    expect(body(held).code).toBe('not_read');
-    expect(repo.request).not.toHaveBeenCalled();
+    expect(held.statusCode).toBe(202);
+    expect(repo.request).toHaveBeenCalledWith(
+      expect.objectContaining({
+        catalog: expect.objectContaining({ boardKey: 'greenhouse:acme', held: true, readAt }),
+      }),
+    );
     const { d: d2, repo: r2 } = withCatalog(board({ status: 'failing' }), {
       hasJob: vi.fn(async () => false),
     });
