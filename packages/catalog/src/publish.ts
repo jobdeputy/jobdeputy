@@ -593,7 +593,10 @@ export function applyToFamily(
         place.dupOf === undefined &&
         place.dupKey === line.dupKey &&
         place.descriptionHash === line.descriptionHash;
-      if (line.unseen !== undefined) line.seq = twin ? place.seq : stamp;
+      // (A `pending` mark may be a mistake of a publisher that held an older manifest: such a
+      // line was committed with its own number, and is never moved below it.)
+      if (line.unseen === 'entered') line.seq = twin ? place.seq : stamp;
+      else if (line.unseen === 'pending') line.seq = twin ? Math.max(line.seq, place.seq) : stamp;
       else if (keeper !== undefined) line.seq = Math.max(line.seq, keeper.seq);
       delete line.unseen;
     }
