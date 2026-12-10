@@ -147,6 +147,10 @@ describe('CatalogBoardRepository (#369)', () => {
       await expect(repo.addBoard({ ...checked, ...bad }, 500)).rejects.toThrow(RangeError);
     }
     expect(send).toHaveBeenCalledTimes(1);
+    // Now itself, written without milliseconds, is not after now.
+    await expect(
+      repo.addBoard({ ...checked, lastChangeAt: '2026-12-06T09:00:00Z' }, 500),
+    ).resolves.toBe('added');
   });
 
   it('refuses a cap that is no count', async () => {

@@ -244,12 +244,12 @@ export class CatalogBoardRepository {
       throw new RangeError(`Not a first tier: ${String(input.tier)}`);
     }
     const now = this.now().toISOString();
-    // A time in the past, as the visit rules compare it (an ISO string, so it sorts as a time).
+    // A UTC time, not after now (the visit rules read it with `Date.parse`).
     if (
       input.lastChangeAt !== undefined &&
       !(
         /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{3})?Z$/.test(input.lastChangeAt) &&
-        input.lastChangeAt <= now
+        Date.parse(input.lastChangeAt) <= Date.parse(now)
       )
     ) {
       throw new RangeError(`Not a past time: ${input.lastChangeAt}`);
