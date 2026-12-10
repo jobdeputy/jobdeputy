@@ -1,0 +1,29 @@
+{
+  "absolute_url": "https://jobs.gem.com/acme/am9icG9zdDoT1vWK_HLHh0uQeFulPEmT",
+  "content": "<div><strong>ABOUT THE ROLE</strong></div><p>Lead partnerships with cloud providers.</p>",
+  "content_plain": "ABOUT THE ROLE\nLead partnerships with cloud providers.",
+  "created_at": "2026-10-01T16:20:00.000Z",
+  "departments": [
+    { "child_ids": [], "id": "ZGVwdDrA2PG_W06NNxLA", "name": "Sales", "parent_id": null }
+  ],
+  "employment_type": "full_time",
+  "first_published_at": "2026-10-02T15:00:00.000Z",
+  "id": "am9icG9zdDoT1vWK_HLHh0uQeFulPEmT",
+  "internal_job_id": "am9iOr5BtVXSFABj7-MyNJ0o0d4",
+  "location": { "name": "United States - Remote" },
+  "location_type": "remote",
+  "offices": [
+    {
+      "child_ids": [],
+      "child_office_external_ids": [],
+      "id": "bG9jOgElbPrlXPP5lgsVo86j5H0",
+      "location": { "name": "United States - Remote" },
+      "name": "Remote, US",
+      "parent_id": null,
+      "parent_office_external_id": null
+    }
+  ],
+  "requisition_id": "R614",
+  "title": "Director, Strategic Alliances",
+  "updated_at": "2026-12-01T10:00:00.000Z"
+}

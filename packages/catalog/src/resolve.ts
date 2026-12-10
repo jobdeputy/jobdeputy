@@ -1,6 +1,6 @@
 import { CATALOG_BOARD_STATUSES, type CatalogSwitches, type CostMode } from '@jobdeputy/shared';
 import { atsJobKey } from '@jobdeputy/shared/job-id';
-import type { BoardRef, SourceAdapter } from './adapter.js';
+import { type BoardRef, isCatalogOnly, type SourceAdapter } from './adapter.js';
 import { hashId } from './job.js';
 import { isNeverRead } from './never-read.js';
 import { adapterFor, adapterForUrl } from './registry.js';
@@ -115,6 +115,18 @@ export type LinkAnswer =
 /** Why no person's crawl may read a board, by any path; undefined when one may. */
 export type BoardRefusal = 'opted_out' | 'paused' | 'adapter_off' | 'unknown_status';
 
+/**
+ * #392: a board only the catalog reads (Gem): a person's crawl reads its links as pages, exactly as
+ * before the catalog had an adapter for it. The catalog only ever refuses it for an employer's
+ * opt-out or the maintainer's pause, whatever the switches say; it never answers for it, never
+ * queues its visit, and never refuses it because its adapter is off.
+ */
+export function catalogOnlyRefusal(
+  board: Pick<ResolverBoard, 'status'> | undefined,
+): 'opted_out' | 'paused' | undefined {
+  return board?.status === 'opted_out' || board?.status === 'paused' ? board.status : undefined;
+}
+
 function refusalOf(
   board: Pick<ResolverBoard, 'status'> | undefined,
   blocked: ReturnType<typeof visitBlockedBy>,
@@ -143,6 +155,7 @@ export function boardRefusal(input: {
   tripped: boolean;
 }): BoardRefusal | undefined {
   const { target, board, switches, costMode, tripped } = input;
+  if (isCatalogOnly(target.ref)) return catalogOnlyRefusal(board);
   const host = target.adapter.host(target.ref);
   return refusalOf(board, visitBlockedBy(switches, costMode, target.adapter, host, tripped));
 }
@@ -172,6 +185,11 @@ export interface ResolveInput {
  */
 export function resolveLink(input: ResolveInput): LinkAnswer {
   const { target, board, jobKnown, switches, costMode, tripped, now } = input;
+  // #392: only an opt-out or a pause; otherwise today's crawl, with no visit.
+  if (isCatalogOnly(target.ref)) {
+    const why = catalogOnlyRefusal(board);
+    return why !== undefined ? { kind: 'not_read', why } : { kind: 'crawl' };
+  }
   const blocked = visitBlockedBy(
     switches,
     costMode,

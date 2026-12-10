@@ -1,0 +1,51 @@
+{
+  "uuid": "b175beaa-c416-40c0-a1bb-6008d63a318a",
+  "name": "Analytics Engineer, Payments Data",
+  "description": {
+    "company": "<div><body><h2 style='font-family:Arial,sans-serif;font-size:15pt;'><b><strong>About Acme</strong></b></h2><p style='font-size:11pt;'><span>Acme gives businesses one place to run HR, IT, and Finance.</span></p></body></div>",
+    "role": "<div><body><h2 style='font-family:Arial,sans-serif;font-size:15pt;'><b><strong>About the role</strong></b></h2><p style='font-size:11pt;'><span>Build the data models behind payments.</span></p><h2><strong>What you will need</strong></h2><ul><li>SQL and dbt</li><li>5+ years in analytics engineering</li></ul></body></div>"
+  },
+  "workLocations": ["San Francisco, CA", "New York, NY"],
+  "department": {
+    "name": "Payments Data",
+    "base_department": "Finance",
+    "department_tree": ["Finance", "Fintech", "Payments Data"]
+  },
+  "employmentType": { "label": "SALARIED_FT", "id": "Salaried, full-time" },
+  "createdOn": "2026-12-09T10:24:55.955000-08:00",
+  "activeJobApplication": { "additionalQuestions": null, "basicQuestions": [] },
+  "eeocQuestionnaireEnabled": true,
+  "eeocQuestionnaireEnabledForJobPost": true,
+  "url": "https://ats.rippling.com/acme/jobs/b175beaa-c416-40c0-a1bb-6008d63a318a",
+  "board": {
+    "boardType": "CUSTOM",
+    "slug": "acme",
+    "logo": null,
+    "banner": null,
+    "title": "Current Openings",
+    "subtitle": null,
+    "boardURL": "https://www.example.com/careers",
+    "legalNotice": "<p>Acme is an equal opportunity employer.</p>",
+    "noOpeningsMessage": null,
+    "groupJobsByLocation": false,
+    "showBoardLogoOnJobPost": false,
+    "showCompanyInfoUnderJobPost": false,
+    "companyName": "Acme",
+    "isTest": false
+  },
+  "payRangeDetails": [
+    {
+      "location": "US Tier 1",
+      "currency": "USD",
+      "frequency": "YEAR",
+      "rangeStart": 130000.0,
+      "rangeEnd": 160000.0,
+      "isRemote": false
+    }
+  ],
+  "applicationConfirmationTemplate": "6348729c5a9a6e6df0bb6f64",
+  "hasAIEvaluationsEnabled": false,
+  "companyName": "Acme",
+  "unlistedFromSearch": false,
+  "jsonLd": null
+}
