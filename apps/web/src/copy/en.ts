@@ -652,6 +652,13 @@ export const en = {
           },
           { q: 'Which files work?', a: 'PDF or Word. You can add one later from Résumés.' },
         ],
+        /** #473: when they can start. */
+        start: [
+          {
+            q: 'Why do you ask when I can start?',
+            a: 'Most application forms ask for your notice period. I fill it in for you, and you can change it in Profile.',
+          },
+        ],
         terms: [
           {
             q: 'What am I agreeing to?',
@@ -672,15 +679,17 @@ export const en = {
      */
     deputy: {
       name: 'Hi! I’m your deputy. What should I call you?',
-      status: 'Nice to meet you, {name}! Where are you in your search?',
-      roles: 'Which job titles should I search for, {name}?',
+      status: 'How hard should I push? Tell me how actively you’re looking.',
+      roles: 'Pick your level, then the job titles. I search for each one.',
       level: 'I’ll skip roles that are too junior or too senior.',
       work: 'Remote, office, or a bit of both? I’ll stick to it.',
       place: 'Pick a city, or skip it and I’ll look everywhere.',
-      right: 'This decides which roles I can apply to for you, {name}.',
-      resume: 'Add your résumé and I’ll tailor it for every role.',
+      right: 'This decides which roles I can apply to for you.',
+      /** #473: when they can start. */
+      start: 'Employers ask this first. I’ll answer it on every form.',
+      resume: 'Start with your résumé. I tailor it for every role.',
       resumeWorking: 'Reading your résumé…',
-      resumeReady: 'Got it, {name}. That’s a strong start.',
+      resumeReady: 'Got it. That’s a strong start.',
       terms: 'Last step, {name}, then I start looking.',
     },
     name: {
@@ -699,9 +708,28 @@ export const en = {
       title: 'Add your résumé',
       line: 'A PDF or Word file. I tailor it for each role; you approve every change.',
     },
+    /** #473: the kind of roles: the level by experience, then the job titles. */
+    kind: {
+      title: 'What kind of roles are you looking for?',
+      line: 'Pick the level your experience fits, then add up to {max} job titles.',
+      level: 'Your level, by experience.',
+    },
+    /** #473: how soon they can start (the applicant answers' notice period). */
+    start: {
+      title: 'When can you start?',
+      line: 'Employers ask this on almost every application.',
+      options: {
+        '0': 'Immediately',
+        '15': 'In 15 days',
+        '30': 'In 30 days',
+        '60': 'In 60 days or more',
+      },
+    },
     status: {
-      title: 'Where are you in your search?',
+      title: 'How actively are you looking?',
       line: 'So your deputy knows how hard to push.',
+      /** #473: a quiet opt-in under the options. */
+      alerts: 'Email me new matches every day.',
       options: {
         active: 'Actively looking',
         open: 'Open to offers',
@@ -978,6 +1006,8 @@ export const en = {
       title: 'Add your résumé.',
       intro: 'I read it to judge fit and draft tailored versions. You can skip this for now.',
       speech: 'I check every file first.',
+      /** #473: Continue pressed on the set-up with no résumé in. */
+      required: 'Add your résumé to continue.',
       /** While the file is sent and checked: the deputy's line and status pill. */
       workingSpeech: 'I check it before reading.',
       workingStatus: 'Checking your file',

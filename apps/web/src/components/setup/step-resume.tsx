@@ -44,7 +44,10 @@ export function StepResume({
   onMood,
   checkEvery,
   intro = true,
+  required = false,
 }: {
+  /** #473: no Skip for now: Continue, which asks for a résumé until one is in. */
+  required?: boolean;
   /** #408: false where the screen shows its own title (the set-up flow). */
   intro?: boolean;
   onDone: () => void;
@@ -62,6 +65,11 @@ export function StepResume({
   // The footer is always there (the step is optional, so it never traps anyone): Skip for now
   // until the form shows a résumé to continue with.
   const canContinue = form?.canContinue ?? false;
+  const [missing, setMissing] = useState(false);
+  // A résumé in: the ask for one goes.
+  useEffect(() => {
+    if (canContinue) setMissing(false);
+  }, [canContinue]);
   return (
     <>
       {intro && <StepIntro eyebrow={text.eyebrow} title={text.title} intro={text.intro} />}
@@ -99,8 +107,23 @@ export function StepResume({
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
         <div className={FLOW_FOOTER}>
-          <Button className={FLOW_NEXT} onClick={onDone} aria-disabled={form?.busy || undefined}>
-            {canContinue ? copy.setUp.continue : text.skip}
+          {missing && (
+            <p role="alert" className="m-0 text-sm font-semibold text-danger-ink sm:me-auto">
+              {text.required}
+            </p>
+          )}
+          <Button
+            className={FLOW_NEXT}
+            onClick={() => {
+              if (required && !canContinue) {
+                setMissing(true);
+                return;
+              }
+              onDone();
+            }}
+            aria-disabled={form?.busy || (required && !canContinue) || undefined}
+          >
+            {canContinue || required ? copy.setUp.continue : text.skip}
           </Button>
         </div>
       )}
