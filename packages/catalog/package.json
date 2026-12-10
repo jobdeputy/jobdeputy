@@ -10,7 +10,8 @@
     "typecheck": "tsc --noEmit",
     "test": "vitest run",
     "import:titles": "tsx scripts/import-titles.ts",
-    "build:titles": "tsx scripts/build-titles.ts"
+    "build:titles": "tsx scripts/build-titles.ts",
+    "measure:labelled": "tsx scripts/measure-labelled.ts"
   },
   "dependencies": {
     "@jobdeputy/shared": "workspace:*"
