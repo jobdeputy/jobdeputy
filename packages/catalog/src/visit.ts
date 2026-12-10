@@ -494,7 +494,13 @@ export function diffListed(
 
     const reopened = old.closedAt !== undefined;
     const changed = differs(old, next);
-    const revisedOnly = !reopened && !changed && revised(old, next);
+    // Written only for a text that was or is to be fetched: a revision of a job nobody wants
+    // the text of changes nothing stored.
+    const revisedOnly =
+      !reopened &&
+      !changed &&
+      revised(old, next) &&
+      (wanted || old.detail.state === 'fetched' || old.detail.state === 'wanted');
     if (!reopened && !changed && !revisedOnly) {
       diff.unchanged++;
       continue;

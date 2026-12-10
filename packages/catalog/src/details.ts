@@ -30,9 +30,9 @@ export const DETAILS_PER_VISIT = 50;
 /** Whether an open job's description is to be fetched now. */
 export function wantsText(job: CatalogJob, requested: ReadonlySet<string>): boolean {
   if (job.closedAt !== undefined) return false;
-  return (
-    job.detail.state === 'wanted' || (requested.has(job.jobId) && job.detail.state !== 'fetched')
-  );
+  // A request asks again even for a text fetched before: the API asks only when it found none
+  // (and the publisher's repair, when the file is missing).
+  return job.detail.state === 'wanted' || requested.has(job.jobId);
 }
 
 /**
@@ -134,22 +134,18 @@ export function textsWanted(jobs: Iterable<CatalogJob>): number {
 }
 
 /**
- * The requested IDs a visit removes from `detailsRequested`: those whose job now has its text,
- * is closed, is gone from the table, or whose posting is gone (`gone`). The others wait for the
- * next day's try.
+ * The requested IDs a visit removes from `detailsRequested`: those it stored a text for or found
+ * none for (`settled`), and those whose job is closed or gone from the table. A text fetched by
+ * an earlier visit settles nothing: a request asks for it again (the file may be missing). The
+ * others wait for the next day's try.
  */
 export function requestsDone(
   requested: Iterable<string>,
   jobs: ReadonlyMap<string, CatalogJob>,
-  gone: ReadonlySet<string>,
+  settled: ReadonlySet<string>,
 ): string[] {
   return [...requested].filter((id) => {
     const job = jobs.get(id);
-    return (
-      job === undefined ||
-      job.closedAt !== undefined ||
-      job.detail.state === 'fetched' ||
-      gone.has(id)
-    );
+    return job === undefined || job.closedAt !== undefined || settled.has(id);
   });
 }

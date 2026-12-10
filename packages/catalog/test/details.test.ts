@@ -42,7 +42,9 @@ describe('which descriptions a visit fetches (#381)', () => {
     expect(wantsText(job('a'), none)).toBe(true);
     expect(wantsText(job('a', { detail: { state: 'not_needed' } }), none)).toBe(false);
     expect(wantsText(job('a', { detail: { state: 'not_needed' } }), new Set(['a']))).toBe(true);
-    expect(wantsText(job('a', { detail: { state: 'fetched' } }), new Set(['a']))).toBe(false);
+    // A request asks again for a text fetched before (its file may be missing).
+    expect(wantsText(job('a', { detail: { state: 'fetched' } }), new Set(['a']))).toBe(true);
+    expect(wantsText(job('a', { detail: { state: 'fetched' } }), none)).toBe(false);
     // Only open jobs.
     expect(wantsText(job('a', { closedAt: ago(1), ttl: 1 }), new Set(['a']))).toBe(false);
   });
@@ -71,7 +73,7 @@ describe('which descriptions a visit fetches (#381)', () => {
     ).toBe(1);
   });
 
-  it('settles a request once its job has text, is closed, gone, or its posting is gone', () => {
+  it('settles a request once this visit stored or found no text for it, or its job is gone', () => {
     const jobs = new Map(
       [
         job('fetched', { detail: { state: 'fetched' } }),
@@ -81,8 +83,12 @@ describe('which descriptions a visit fetches (#381)', () => {
       ].map((j) => [j.jobId, j]),
     );
     expect(
-      requestsDone(['fetched', 'waiting', 'closed', 'missing', '404'], jobs, new Set(['404'])),
-    ).toEqual(['fetched', 'closed', 'missing', '404']);
+      requestsDone(
+        ['fetched', 'waiting', 'closed', 'missing', '404', 'stored'],
+        jobs,
+        new Set(['404', 'stored']),
+      ),
+    ).toEqual(['closed', 'missing', '404', 'stored']);
   });
 });
 

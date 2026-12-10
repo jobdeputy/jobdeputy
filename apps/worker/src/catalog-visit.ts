@@ -308,9 +308,10 @@ export async function runVisit(
   let cursor = placed ? board.visit.cursor : undefined;
   const seen = new Set(placed?.seen ?? []);
   let changed = placed?.changed ?? false;
-  // #381: the descriptions a person's search asked for, and the postings found gone this run.
+  // #381: the descriptions a person's search asked for, and the jobs this run stored a text for
+  // or found none for (which settle a request).
   const requested = new Set(board.detailsRequested ?? []);
-  const gone = new Set<string>();
+  const settled = new Set<string>();
   const reason = board.visit.reason;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
@@ -372,7 +373,7 @@ export async function runVisit(
       ? {}
       : {
           detailsWanted: textsWanted(stored.values()),
-          detailsDone: requestsDone(requested, stored, gone),
+          detailsDone: requestsDone(requested, stored, settled),
           ...(more ? { queueDetails: true } : {}),
         };
 
@@ -673,6 +674,7 @@ export async function runVisit(
       return undefined;
     }
     report.texts.stored += 1;
+    settled.add(job.jobId);
     return describedJob(job, description, text, rev);
   };
   /**
@@ -681,7 +683,7 @@ export async function runVisit(
    * is settled.
    */
   const noText = (job: CatalogJob, rev?: number): CatalogJob => {
-    gone.add(job.jobId);
+    settled.add(job.jobId);
     report.texts.gone += 1;
     const marked = goneTextJob(job, at);
     return rev === undefined ? marked : { ...marked, rev };
