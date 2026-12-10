@@ -21,9 +21,10 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
-  # #232 (decision 0026): PR stacks share one test user pool and its fixed accounts, so one
-  # PR's run at a time. The lock is a tag only these two jobs may write; the job that runs
-  # the PR's code against AWS stays read-only.
+  # #232 (decision 0026, amended 2026-12-10): PR stacks share one test user pool. Each run takes
+  # one of INTEGRATION_SLOTS slots (packages/shared/src/auth.ts, 3 until #456), and the tests sign
+  # in as that slot's own fixed accounts. A slot is a tag only these two jobs may write; the job
+  # that runs the PR's code against AWS stays read-only.
   lock:
     name: Integration lock
     # Only runs that may reach AWS: not forks, not Dependabot's own (their tokens can't write the
@@ -35,9 +36,12 @@ jobs:
     timeout-minutes: 85
     permissions:
       contents: write
+    outputs:
+      slot: ${{ steps.take.outputs.slot }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Wait for the one PR Integration slot
+      - name: Wait for a free PR Integration slot
+        id: take
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
@@ -99,12 +103,13 @@ jobs:
         with:
           fetch-depth: 0
 
-      # "Re-run failed jobs" doesn't take the lock again: refuse unless this run still holds it.
-      - name: Check this run holds the Integration lock
+      # "Re-run failed jobs" doesn't take a slot again: refuse unless this run still holds its own.
+      - name: Check this run holds its Integration slot
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           HOLDER: ${{ github.run_id }}
+          SLOT: ${{ needs.lock.outputs.slot }}
         run: scripts/integration-lock.sh check
 
       - name: Decide whether to deploy
@@ -224,6 +229,8 @@ jobs:
           JD_STACK: ${{ env.STACK }}
           JD_FULL: '1'
           JD_NIGHTLY: ${{ steps.changes.outputs.deletion == 'true' && '1' || '' }}
+          # The slot's own fixed accounts (decision 0026): no other run uses them meanwhile.
+          JD_SLOT: ${{ needs.lock.outputs.slot }}
         run: pnpm test:integration
 
       - name: Delete the PR stack
@@ -232,12 +239,12 @@ jobs:
           scripts/delete-pr-stack.sh "$STACK"
           scripts/cleanup-log-groups.sh stack "$STACK"
 
-  # Gives the lock back however Integration ended (a lock left behind is taken over after 75 minutes).
+  # Gives the slot back however Integration ended (a slot left behind is taken over after 75 minutes).
   unlock:
     name: Integration unlock
     needs: [lock, integration]
-    # Also after a failed or cancelled lock job: it may have taken the lock just before it ended.
-    # Release deletes only a lock that names this run.
+    # Also after a failed or cancelled lock job: it may have taken a slot just before it ended.
+    # Release finds the slot by this run's ID (not the lock job's output) and frees only that.
     if: always() && needs.lock.result != 'skipped'
     runs-on: ubuntu-24.04
     timeout-minutes: 5
@@ -245,7 +252,7 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - name: Release the Integration lock
+      - name: Release this run's Integration slot
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}

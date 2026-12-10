@@ -322,7 +322,8 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | File | Role |
 |---|---|
 | `stack.ts`, `cleanup.ts` | stack outputs, test users, API calls, `waitFor`; test-user clean-up |
-| `fixed-accounts.ts`, `global-setup.ts`, `fixed-setup.ts` | the four fixed test accounts (#232): made once per pool, signed in with a fresh password, wiped through `POST /test/reset` before every file (`account('main')`, `resetAll()`) |
+| `fixed-accounts.ts`, `global-setup.ts`, `fixed-setup.ts` | the four fixed test accounts (#232): made once per pool, signed in with a fresh password, wiped through `POST /test/reset` before every file (`account('main')`, `resetAll()`); the set is the run's Integration slot's (`JD_SLOT`, slot 1 when unset; decision 0026) |
+| `integration-lock.unit.test.ts` | the Integration lock's slots (`scripts/integration-lock.sh`) against a stand-in `gh`: take, check, release, stale takeover, three runs at once |
 | `no-new-logins.unit.test.ts` | #234: fails if an integration test file makes a Cognito login; the allowed exceptions are listed in it |
 | `*.test.ts` | one file per deployed feature |
 | `load-limits.ts`; `../load/load.test.ts`, `../load/seed.ts`, `../load/mix.k6.js` | #168: the load test's bounds (up to 3 fixed accounts, rates, MCP calls a minute under each grant's limit); the runner (signs in, wipes and seeds the fixed accounts, runs k6, reads its summary per route, wipes them again), the seeding through the app's routes (a list run of the test site's `list-load` with no AI, applications, a grant) and the k6 web, extension and MCP scenarios (`pnpm test:load`, the **Load test** workflow) |
@@ -342,7 +343,7 @@ The public landing page so far (#14); screens come one at a time. Runs with `pnp
 | `.github/workflows/pipeline-view.yml` | #169: rewrites the pinned "Release pipeline" issue (`tests/smoke/src/pipeline-view-run.ts`) after every Deploy dev, Release prod and Rollback run and every 30 minutes; `issues: write`, `actions: read`, no AWS |
 | `.github/workflows/pipeline-site.yml` | #169: builds `tools/pipeline-site` and deploys it to [GitHub Pages](https://jobdeputy.github.io/jobdeputy/) on a change to it or the model; writes `config.json` (prod set up, soak length) from repository variables |
 | `.github/actions/deploy-assembly`, `.github/actions/post-deploy-checks` | #169: deploy a built assembly (`cdk deploy --app`, no new synth); the smoke, monitor and alarm checks after it |
-| `scripts/integration-lock.sh` | the PR Integration lock: one PR run at a time, since PR stacks share the test user pool (#232, decision 0026) |
+| `scripts/integration-lock.sh` | the PR Integration lock: up to `INTEGRATION_SLOTS` PR runs at once (3 until #456), one tag per slot, each slot with its own fixed accounts, since PR stacks share the test user pool (#232, decision 0026) |
 | `scripts/playwright-deps.sh` | CI: playwright's system libraries (apt) for the browser tests, with apt's own network timeouts and up to 3 tries of 8 minutes, a stalled try's apt killed so the next gets the dpkg lock |
 | `scripts/check-extension-manifest.mjs` | #54: the built extension's manifest asks only for what `src/manifest.ts` gives for the same build settings, and carries the dev `key` only outside a store build (Extension workflows) |
 | `scripts/extension-config.mjs` | #54: writes the extension's `.env.local` from a dev stack's outputs (`node scripts/extension-config.mjs jobdeputy-dev-<you>-iad`) |

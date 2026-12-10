@@ -9,7 +9,9 @@ import {
 import {
   FIXED_TEST_ACCOUNTS,
   type FixedTestRole,
+  fixedTestAccount,
   groupsFromClaim,
+  INTEGRATION_SLOTS,
   PREMIUM_GROUP,
   TEST_RESET_PATH,
   TEST_USERS_GROUP,
@@ -33,6 +35,26 @@ export interface FixedAccount {
 }
 
 export const FIXED_ROLES = Object.keys(FIXED_TEST_ACCOUNTS) as FixedTestRole[];
+
+/**
+ * Decision 0026 (amended 2026-12-10): the Integration slot this run holds, from `JD_SLOT` (set by
+ * the Integration workflow from the lock it took). Unset means slot 1: Nightly, deploy checks, the
+ * load test and personal stacks.
+ */
+export function testSlot(env: NodeJS.ProcessEnv = process.env): number {
+  const raw = env.JD_SLOT?.trim() ?? '';
+  if (raw === '') return 1;
+  const slot = Number(raw);
+  if (!/^[0-9]+$/.test(raw) || slot < 1 || slot > INTEGRATION_SLOTS) {
+    throw new Error(`JD_SLOT must be a slot from 1 to ${INTEGRATION_SLOTS}, not "${raw}"`);
+  }
+  return slot;
+}
+
+/** The address of this run's fixed account for a role (its slot's set). */
+export function fixedEmail(role: FixedTestRole): string {
+  return fixedTestAccount(role, testSlot());
+}
 
 /** Sign-in can lose a race with another run setting the password: try a few times. */
 const SIGN_IN_TRIES = 4;
@@ -59,7 +81,7 @@ export async function ensureFixedAccount(
   cognito: Pick<CognitoIdentityProviderClient, 'send'> = cognitoClient(),
 ): Promise<void> {
   const { UserPoolId } = poolAndClient(outputs);
-  const email = FIXED_TEST_ACCOUNTS[role];
+  const email = fixedEmail(role);
   try {
     await cognito.send(
       new AdminCreateUserCommand({
@@ -123,7 +145,7 @@ async function signInTokens(
   tries = SIGN_IN_TRIES,
 ): Promise<{ accessToken: string; idToken: string }> {
   const { UserPoolId, ClientId } = poolAndClient(outputs);
-  const email = FIXED_TEST_ACCOUNTS[role];
+  const email = fixedEmail(role);
   for (let attempt = 1; ; attempt += 1) {
     const password = `${randomBytes(18).toString('base64url')}-Aa1`;
     await cognito.send(
@@ -173,15 +195,15 @@ function tokenClaims(token: string): Record<string, unknown> {
 export function checkGroups(role: FixedTestRole, accessToken: string): void {
   const groups = tokenGroups(accessToken);
   if (!groups.includes(TEST_USERS_GROUP)) {
-    throw new Error(`${FIXED_TEST_ACCOUNTS[role]} is not in the ${TEST_USERS_GROUP} group`);
+    throw new Error(`${fixedEmail(role)} is not in the ${TEST_USERS_GROUP} group`);
   }
   const premium = groups.includes(PREMIUM_GROUP);
   if (role === 'premium' && !premium) {
-    throw new Error(`${FIXED_TEST_ACCOUNTS[role]} must be in the ${PREMIUM_GROUP} group`);
+    throw new Error(`${fixedEmail(role)} must be in the ${PREMIUM_GROUP} group`);
   }
   if (role !== 'premium' && premium) {
     throw new Error(
-      `${FIXED_TEST_ACCOUNTS[role]} must not be in the ${PREMIUM_GROUP} group: remove it in the Cognito console`,
+      `${fixedEmail(role)} must not be in the ${PREMIUM_GROUP} group: remove it in the Cognito console`,
     );
   }
 }
@@ -242,7 +264,7 @@ export async function fixedAccount(
   const signIn = () => signInFixed(outputs, role, cognito);
   const account: FixedAccount = {
     role,
-    email: FIXED_TEST_ACCOUNTS[role],
+    email: fixedEmail(role),
     accessToken: await signIn(),
     signIn: async () => {
       account.accessToken = await signIn();

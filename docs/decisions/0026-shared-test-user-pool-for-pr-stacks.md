@@ -1,6 +1,6 @@
 # 0026: One shared test user pool for PR stacks, and one PR Integration run at a time
 
-- **Status:** Accepted
+- **Status:** Accepted; amended 2026-12-10 (three Integration slots, [below](#amended-2026-12-10-three-integration-slots-456); reviewed before launch, #456)
 - **Date:** 2026-12-03
 - **Task:** #232
 
@@ -39,3 +39,17 @@ Option 2.
 - Revisit if PRs often wait long for the lock, or if pool settings start changing often.
 - Never delete `jobdeputy-dev-iad-test-users` by hand: the pool is kept but its pre-sign-up Lambda isn't, so the kept pool would point at a missing trigger. Remove the trigger first if the stack ever has to go.
 - To undo it, one PR points PR stacks back at their own pools. The shared pool is kept, empty apart from four test accounts, at no cost.
+
+## Amended 2026-12-10: three Integration slots (#456)
+
+**Change.** Up to `INTEGRATION_SLOTS` PR Integration runs at once instead of one. The number is one line in `packages/shared/src/auth.ts`, 3 for now (the maintainer's call, to clear a queue of PRs before launch). **The slot count is reviewed before launch, #456.**
+
+- **One tag per slot.** Slot 1 is the tag `integration-lock` (the one lock's name before, so nothing has to be migrated), slots 2 and 3 are `integration-lock-2` and `-3`. The lock job takes the first free slot; creating a ref is atomic, so two runs never hold one slot. A run waits while all are busy. `check` looks only at the run's own slot; `release` frees the slot that names the run, also after a crashed or cancelled lock job, and the 75-minute stale takeover stays.
+- **One account set per slot.** Slot 1 keeps `fixed-main@`, `-other@`, `-spare@`, `-premium@example.com`; slot n adds `-s<n>` (`fixed-main-s2@example.com`, … `fixed-premium-s3@example.com`). The Integration job passes the slot to the tests as `JD_SLOT`; without it a run is slot 1, so Nightly, the deploy checks, the load test and personal stacks are unchanged. `DELETE /me` refuses every slot's accounts, and only they may use `POST /test/reset`.
+- **The new accounts are made the same way:** by `ensureFixedAccount` on a slot's first run, in the dev test pool only. That is 8 more logins once, and none per run (the #234 guard is unchanged). Nothing in prod.
+
+**Why.** A run takes about 15 minutes, and the queue behind the one lock had grown longer than that wait. There are no users yet, so the extra accounts and stacks risk nothing live.
+
+**Cost and limits.** Still nothing that costs money while idle: each PR stack is deleted at the end of its run (and by the daily cleanup after 24 hours), so at most 3 exist at once instead of 1, each pay-per-use. Twelve fixed accounts are far below Cognito's free 10,000 monthly users. No dev limit is near: dev's Lambda concurrency is 1,000 with no reserved concurrency (decision 0005's guards forbid it), CloudFormation allows 2,000 stacks, and the shared pool allows 1,000 app clients and 25 resource servers (each PR stack adds a handful of clients and one resource server, deleted with it). Waiting runs poll once a minute with one API call, plus one for each newly taken slot.
+
+**To undo.** Set `INTEGRATION_SLOTS` to 1 (one line); the tags `integration-lock-2` and `-3` are then never taken, and a leftover one can be deleted. The 8 extra accounts are then ordinary test logins (no longer refused by `DELETE /me`): remove them through `scripts/request-account-deletion.sh`, as #456 asks.

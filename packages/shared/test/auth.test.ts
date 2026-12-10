@@ -2,7 +2,11 @@ import { describe, expect, it } from 'vitest';
 import { WEB_SCOPE } from '../src/extension.js';
 import {
   callerFromEvent,
+  FIXED_TEST_ACCOUNTS,
+  fixedTestAccount,
   groupsFromClaim,
+  INTEGRATION_SLOTS,
+  isFixedTestAccount,
   MONITOR_GROUP,
   MONITOR_ROUTES,
   monitorAllows,
@@ -193,5 +197,50 @@ describe('the monitor account (#250, decision 0029)', () => {
 
   it('only reads: every route on the list is a GET', () => {
     for (const route of MONITOR_ROUTES) expect(route).toMatch(/^GET \//);
+  });
+});
+
+describe('the fixed test accounts per Integration slot (decision 0026, #456)', () => {
+  it("keeps slot 1's addresses as they were, so Nightly and personal stacks are unchanged", () => {
+    expect(fixedTestAccount('main')).toBe('fixed-main@example.com');
+    expect(fixedTestAccount('premium', 1)).toBe(FIXED_TEST_ACCOUNTS.premium);
+  });
+
+  it('gives every other slot its own four accounts (fixed-main-s2@…)', () => {
+    const slots = Array.from({ length: INTEGRATION_SLOTS }, (_, i) => i + 1);
+    for (const slot of slots.slice(1)) {
+      expect(fixedTestAccount('main', slot)).toBe(`fixed-main-s${slot}@example.com`);
+      expect(fixedTestAccount('premium', slot)).toBe(`fixed-premium-s${slot}@example.com`);
+    }
+    const roles = Object.keys(FIXED_TEST_ACCOUNTS) as (keyof typeof FIXED_TEST_ACCOUNTS)[];
+    const all = slots.flatMap((slot) => roles.map((role) => fixedTestAccount(role, slot)));
+    expect(new Set(all).size).toBe(4 * INTEGRATION_SLOTS);
+  });
+
+  it('refuses a slot that does not exist', () => {
+    for (const slot of [0, INTEGRATION_SLOTS + 1, 1.5, Number.NaN]) {
+      expect(() => fixedTestAccount('main', slot)).toThrow('No Integration slot');
+    }
+  });
+
+  it("accepts every slot's accounts, in any case and with spaces", () => {
+    expect(isFixedTestAccount('fixed-main@example.com')).toBe(true);
+    for (let slot = 1; slot <= INTEGRATION_SLOTS; slot += 1) {
+      expect(isFixedTestAccount(` ${fixedTestAccount('spare', slot).toUpperCase()} `)).toBe(true);
+      expect(isFixedTestAccount(fixedTestAccount('premium', slot))).toBe(true);
+    }
+  });
+
+  it('refuses addresses outside the slots', () => {
+    for (const email of [
+      `fixed-main-s${INTEGRATION_SLOTS + 1}@example.com`,
+      'fixed-main-s1@example.com',
+      'fixed-main-s2@example.org',
+      'fixed-boss-s2@example.com',
+      'it-00000000-0000-0000-0000-000000000000@example.com',
+      'someone@gmail.com',
+    ]) {
+      expect(isFixedTestAccount(email), email).toBe(false);
+    }
   });
 });
