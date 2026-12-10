@@ -203,6 +203,34 @@ test.describe('with reduced motion', () => {
     await expect(page.locator('svg.hero-film .p-body')).toHaveCSS('animation-name', 'none');
   });
 
+  test('the app demo shows its shortlist still, never fading in (#466)', async ({ page }) => {
+    // Every transition the demo starts, counted from the first paint: it jumps to the shortlist
+    // as it mounts, so a fade would start before any check could look.
+    await page.addInitScript(() => {
+      const started: string[] = [];
+      (window as unknown as { demoTransitions: string[] }).demoTransitions = started;
+      document.addEventListener(
+        'transitionrun',
+        (event) => {
+          const target = event.target as Element;
+          if (target.closest('[aria-labelledby="matches-demo-title"]'))
+            started.push((event as TransitionEvent).propertyName);
+        },
+        true,
+      );
+    });
+    await openHome(page);
+    const demo = page.getByRole('region', { name: 'Applied today. Shortlisted tomorrow.' });
+    await demo.scrollIntoViewIfNeeded();
+    await expect(demo.getByText('Shortlisted at top companies')).toBeVisible();
+    // Mid-fade its heading was half see-through: axe's contrast check failed on it by chance.
+    expect(
+      await page.evaluate(
+        () => (window as unknown as { demoTransitions: string[] }).demoTransitions,
+      ),
+    ).toEqual([]);
+  });
+
   test('the sections under the hero show finished, fit, and pass axe', async ({ page }) => {
     await openHome(page);
     // Still and finished under reduced motion: the intro's calm end, the shortlist, every step.
