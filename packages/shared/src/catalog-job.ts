@@ -59,8 +59,11 @@ export interface CatalogJob {
   repostSeenAt?: string;
   dupKey: string;
   descriptionHash?: string;
-  /** `goneAt` (#381): when its posting answered 404 or 410 though the board still lists it. */
-  detail: { state: 'wanted' | 'fetched' | 'not_needed'; goneAt?: string };
+  /**
+   * `goneAt` (#381): when its posting answered 404 or 410 though the board still lists it.
+   * `triedAt` (#381): when a wanted text last failed, so the next visit tries the others first.
+   */
+  detail: { state: 'wanted' | 'fetched' | 'not_needed'; goneAt?: string; triedAt?: string };
   source: { adapter: string; credit?: string };
   schemaVersion: 1;
 }

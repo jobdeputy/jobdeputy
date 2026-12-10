@@ -1151,7 +1151,7 @@ describe('descriptions (#381)', () => {
           outcome: 'described',
           texts: { stored: 1, failed: 1 },
         });
-        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted' });
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
         expect(w.calls.ended).toEqual([{ detailsWanted: 1, detailsDone: ['job-2'] }]);
         expect(w.calls.counted).toEqual([]);
       } finally {
@@ -1188,7 +1188,7 @@ describe('descriptions (#381)', () => {
           texts: { stored: 1, gone: 1, failed: 1 },
         });
         expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'not_needed', goneAt: iso(NOW) });
-        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted' });
+        expect(w.jobs.get('job-2')?.detail).toEqual({ state: 'wanted', triedAt: iso(NOW) });
         expect(w.jobs.get('job-3')?.detail).toEqual({ state: 'fetched' });
         expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1 });
       } finally {
@@ -1220,6 +1220,36 @@ describe('descriptions (#381)', () => {
           throw new Error('ProvisionedThroughputExceeded');
         };
         await expect(broken.run()).rejects.toThrow('ProvisionedThroughputExceeded');
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('tries a posting that failed last after the ones not tried yet', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          switches: IT_ON,
+          board: { counts: { open: 2, detailsWanted: 2 }, listHash: 'list:same' },
+          jobs: [
+            waitingJob('1', {
+              changedAt: iso(NOW - 3 * DAY),
+              detail: { state: 'wanted', triedAt: iso(NOW - DAY) },
+            }),
+            waitingJob('2'),
+          ],
+          answers: {
+            [LIST]: { unchanged: true },
+            [posting('1')]: { description: TEXT },
+            [posting('2')]: { description: TEXT },
+          },
+        });
+        await w.run();
+        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toEqual([
+          posting('2'),
+          posting('1'),
+        ]);
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
       } finally {
         adapterMode.inList = true;
       }

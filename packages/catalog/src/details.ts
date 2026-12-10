@@ -49,6 +49,8 @@ export function textsToFetch(
     .sort(
       (a, b) =>
         Number(requested.has(b.jobId)) - Number(requested.has(a.jobId)) ||
+        // One that failed last goes after the ones not tried, so it cannot hold them back.
+        (a.detail.triedAt ?? '').localeCompare(b.detail.triedAt ?? '') ||
         (a.changedAt < b.changedAt ? -1 : a.changedAt > b.changedAt ? 1 : 0) ||
         (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0),
     );
@@ -102,6 +104,11 @@ export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
     detail: { state: 'not_needed', goneAt: now.toISOString() },
     rev: job.rev + 1,
   };
+}
+
+/** A wanted job whose text failed this visit: still wanted, tried after the others next time. */
+export function triedTextJob(job: CatalogJob, now: Date): CatalogJob {
+  return { ...job, detail: { ...job.detail, triedAt: now.toISOString() }, rev: job.rev + 1 };
 }
 
 /**

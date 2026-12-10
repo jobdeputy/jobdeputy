@@ -39,6 +39,7 @@ import {
   takeDecision,
   textsToFetch,
   textsWanted,
+  triedTextJob,
   type VisitBlock,
   type VisitEnd,
   visitBlockedBy,
@@ -362,12 +363,12 @@ export async function runVisit(
   /** What an earlier page or run already wrote, for a visit that stops before the list's end. */
   const part = async (): Promise<Part> =>
     changed ? { changed: true, open: openJobs(await load()).length } : {};
+  /** Only a `new` or `ok` board gets a `details` visit, as the planner queues them. */
+  const queuable = (status: string | undefined) => status === 'new' || status === 'ok';
   /**
    * #381: the board's count of waiting descriptions and the requests settled, once its jobs
    * were read in this run (a run that did not read them leaves both as they are).
    */
-  /** Only a `new` or `ok` board gets a `details` visit, as the planner queues them. */
-  const queuable = (status: string | undefined) => status === 'new' || status === 'ok';
   const textsEnd = (more = false) =>
     stored === undefined
       ? {}
@@ -718,6 +719,8 @@ export async function runVisit(
       const written = out.get(listedJob.jobId);
       const job = written ?? all.get(listedJob.jobId);
       if (job === undefined || !wantsText(job, requested)) continue;
+      // Out of time: the rest stay wanted for the next run (a run's page is written whole).
+      if (overBudget(started, deps.now().getTime())) continue;
       // The list carries the texts: one it gives none is none, never fetched another way.
       if (listedJob.description === undefined) {
         out.set(job.jobId, noText(job, written?.rev));
@@ -812,8 +815,12 @@ export async function runVisit(
         }
         if (stopped.kind !== 'failed') return done(false);
         report.texts.failed += 1;
-        // The host itself failing, not this posting: a struggling host is not asked 50 times.
-        const hostFault = error instanceof FetchError && error.code !== 'not_found';
+        await save([triedTextJob(job, at)], 'written');
+        // The host itself failing (unreachable, a 5xx), not this posting: a struggling host is
+        // not asked 50 times.
+        const hostFault =
+          error instanceof FetchError &&
+          (error.code === 'unreachable' || (error.http?.status ?? 0) >= 500);
         hostFaults = hostFault ? hostFaults + 1 : 0;
         deps.log('warn', 'A catalog job’s description could not be read', {
           boardKey,
@@ -831,7 +838,10 @@ export async function runVisit(
         continue;
       }
       const described = await storeText(job, read.description);
-      if (described === undefined) continue;
+      if (described === undefined) {
+        await save([triedTextJob(job, at)], 'written');
+        continue;
+      }
       await save([described], 'written');
       fetched += 1;
       progressed += 1;

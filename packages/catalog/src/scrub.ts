@@ -32,7 +32,7 @@ const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
 const PHONE = /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .‐-–-]{1,3}\(?\d{1,12}\)?){0,6}/g;
 /** Before a number that is not a phone's: a currency sign, or an ID's label. */
 const NOT_A_PHONE_BEFORE =
-  /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend)\b[\s.:#-]*|#)\s*$/iu;
+  /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
   /\b(?:phone|tel|telephone|mobile|cell|call|whatsapp|fax|contact)\b[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?$/iu;
@@ -161,6 +161,8 @@ function isPhone(match: string, before: string, after: string): boolean {
   // Joined to a word, a code or a link's path: part of something else.
   if (/[\p{L}\p{N}_/=&?]$/u.test(before) || /^[\p{L}\p{N}_/]/u.test(after)) return false;
   if (RANGE.test(match) || NOT_A_PHONE_AFTER.test(after)) return false;
+  // Thousands written apart (1 000 000 000), unless a "+" or an area code says phone.
+  if (!marked && /^\d{1,3}(?: \d{3})+$/.test(match)) return false;
   // An address (192.168.100.200) or a dotted date range (1.1.2026 - 31.12.2026).
   if (/^\d{1,3}(?:\.\d{1,3}){3}$/.test(match) || /\d\.\d{1,2}\.\d{4}/.test(match)) return false;
   return PHONE_LABEL_BEFORE.test(before) || !NOT_A_PHONE_BEFORE.test(before);
@@ -199,11 +201,12 @@ function namesContact(line: string): boolean {
     // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of
     // Contact Between teams" and the heading "Recruiter Responsibilities" name nobody.
     if (found?.[1] !== undefined) return true;
-    // With no colon, one capitalised word is a name only after "… to" ("reach out to Alex") or
-    // at a sentence's end ("contact Priya."): "Contact Management, Lead Scoring" names nobody.
+    // With no colon, one capitalised word is a name only at a sentence's end ("reach out to
+    // Alex.", "contact Priya"): "Contact Management, Lead Scoring" and "reach out to Microsoft
+    // for escalations" name nobody.
     if (!ASKS.test(keyword[0])) continue;
     const rest = after.slice(found?.[0].length ?? 0);
-    if (words.length > 1 || /to$/i.test(keyword[0]) || /^\s*(?:[.!?]|$)/.test(rest)) return true;
+    if (words.length > 1 || /^\s*(?:[.!?]|$)/.test(rest)) return true;
   }
   return false;
 }

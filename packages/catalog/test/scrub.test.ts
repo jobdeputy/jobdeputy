@@ -60,6 +60,8 @@ describe('scrubPersonalData (#381)', () => {
       'Team (at) Google. We offer perks',
       'Prior experience (at) Amazon.com or similar',
       'Configure the gateway at 192.168.100.200',
+      'We serve 1 000 000 000 users',
+      'In this role you will reach out to Microsoft for partner escalations.',
       'Contract period: 1.1.2026 - 31.12.2026',
       'Recruiter - Technical Hiring',
     ];
