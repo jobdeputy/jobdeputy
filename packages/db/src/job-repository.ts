@@ -188,6 +188,8 @@ export interface Job extends JobPosting {
   lastCrawlId: string;
   firstSeenAt: string;
   lastSeenAt: string;
+  /** #374: when its content was read (now, or the catalog's read it was answered from). */
+  lastReadAt?: string;
   closedAt?: string;
   filter?: JobFilterResult;
   limitState?: LimitState;
@@ -251,10 +253,18 @@ export interface SaveContext {
   /** T08c: epoch seconds a job hidden now is deleted at (kept if it was already hidden). */
   expiresAt?: number;
   /**
-   * #374: a job the person holds closed is left as it is, not reopened: the catalog's answer is
-   * not newer than their own last read, or is a held board's old read.
+   * #374: an answer from the catalog, as its read at `readAt` (its last whole read; absent for a
+   * held posting it never read whole). It creates a job, and changes or reopens one only if it
+   * was neither read nor closed after `readAt`: an older read never undoes a newer one.
    */
-  keepClosed?: boolean;
+  asOf?: { readAt?: string };
+}
+
+/** #374: what the person holds of a job, for weighing an answer from the catalog against it. */
+export interface JobSighting {
+  closedAt?: string;
+  /** When its content was last read (absent before #374: `lastSeenAt` then). */
+  readAt: string;
 }
 
 /** A job a crawl closed, so its company's shown list can free its place. */
@@ -300,6 +310,24 @@ export type JobSummaryItem = Pick<Job, (typeof SUMMARY_FIELDS)[number]> &
 /** DynamoDB's limit of keys per BatchGetItem. */
 const BATCH_GET_MAX = 100;
 const BATCH_GET_ATTEMPTS = 4;
+
+/**
+ * #374: an answer from the catalog as of `readAt` writes a job only if it is new, or was neither
+ * read nor closed after `readAt` (an item from before #374 has `lastSeenAt` only).
+ */
+function asOfCondition(
+  asOf: { readAt?: string },
+  names: Record<string, string>,
+  values: Record<string, unknown>,
+): string {
+  if (asOf.readAt === undefined) return 'attribute_not_exists(userId)';
+  names['#lastReadAt'] = 'lastReadAt';
+  names['#lastSeenAt'] = 'lastSeenAt';
+  values[':readAt'] = asOf.readAt;
+  const notReadAfter =
+    '(#lastReadAt <= :readAt OR (attribute_not_exists(#lastReadAt) AND #lastSeenAt <= :readAt))';
+  return `attribute_not_exists(userId) OR (${notReadAfter} AND (attribute_not_exists(#closedAt) OR #closedAt < :readAt))`;
+}
 
 export class JobRepository {
   constructor(
@@ -366,6 +394,9 @@ export class JobRepository {
     }
     bind('lastCrawlId', context.crawlId);
     bind('lastSeenAt', now);
+    // #374: when its content was read: now, or the catalog's read it was answered from.
+    const readAt = context.asOf ? context.asOf.readAt : now;
+    if (readAt !== undefined) bind('lastReadAt', readAt);
     bind('updatedAt', now);
     bind('schemaVersion', 1);
     bind('firstCrawlId', context.crawlId, true);
@@ -404,15 +435,17 @@ export class JobRepository {
           TableName: this.table,
           Key: { userId, jobId: job.jobId },
           UpdateExpression: `SET ${set.join(', ')} ADD #sourceIds :source REMOVE ${remove.join(', ')}`,
-          ...(context.keepClosed ? { ConditionExpression: 'attribute_not_exists(#closedAt)' } : {}),
+          ...(context.asOf
+            ? { ConditionExpression: asOfCondition(context.asOf, names, values) }
+            : {}),
           ExpressionAttributeNames: names,
           ExpressionAttributeValues: values,
           ReturnValues: 'UPDATED_OLD',
         }),
       );
     } catch (error) {
-      // Held closed, and this save may not reopen it: left as it is.
-      if (context.keepClosed && isConditionFailure(error)) return 'unchanged';
+      // Read or closed after the catalog's read: left as it is.
+      if (context.asOf && isConditionFailure(error)) return 'unchanged';
       throw error;
     }
     // `type` is set on every save: no old value means the item did not exist.
@@ -727,6 +760,22 @@ export class JobRepository {
   }
 
   /** T08d3: which of these jobs already have a description (missing jobs have none). */
+  /** #374: the person's own jobs among these, with when each was read and closed. */
+  async sightings(userId: string, jobIds: string[]): Promise<Map<string, JobSighting>> {
+    const found = await this.batchGet(userId, jobIds, {
+      ProjectionExpression: 'jobId, closedAt, lastSeenAt, lastReadAt',
+    });
+    return new Map(
+      found.map((j) => [
+        String(j.jobId),
+        {
+          readAt: String(j.lastReadAt ?? j.lastSeenAt),
+          ...(j.closedAt !== undefined ? { closedAt: String(j.closedAt) } : {}),
+        },
+      ]),
+    );
+  }
+
   async withDescription(userId: string, jobIds: string[]): Promise<Set<string>> {
     const found = await this.batchGet(userId, jobIds, {
       ProjectionExpression: 'jobId, descriptionHash',
