@@ -144,6 +144,9 @@ Henderson|NV
 Greensboro|NC
 Plano|TX
 Newark|NJ
+Newark|DE
+Newark|OH
+Newark|CA
 Madison|WI
 Saint Louis|MO
 Chula Vista|CA
@@ -217,6 +220,8 @@ Torrance|CA
 Columbia|SC
 Columbia|MO
 Bellevue|WA
+Bellevue|NE
+Manhattan|KS
 Dayton|OH
 Charleston|SC
 Stamford|CT
@@ -330,6 +335,8 @@ export const usPack: CountryPack = {
     Vancouver: 'CA',
     Worcester: 'ZA',
     Georgia: 'GE',
+    // County Durham, and Durham, England (each under 50,000 as a city; the county is larger).
+    Durham: 'GB',
   },
   currency: 'USD',
   money: { own: ['US$', 'USD'], shared: ['$'] },

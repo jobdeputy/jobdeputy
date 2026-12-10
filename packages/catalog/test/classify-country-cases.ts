@@ -135,7 +135,7 @@ export const IN_PLACES: readonly PlaceCase[] = [
   { text: 'Bangalore, Karnataka, India', place: at('IN', 'Karnataka', 'Bengaluru') },
   { text: 'Bengaluru, Karnataka, IND', place: at('IN', 'Karnataka', 'Bengaluru') },
   { text: 'Bangalore Urban', place: at('IN', 'Karnataka', 'Bengaluru') },
-  { text: 'IN-KA-Bangalore', place: null, why: 'KA is no code we read' },
+  { text: 'IN-KA-Bangalore', place: at('IN', 'Karnataka', 'Bengaluru'), why: "Workday's form" },
   { text: 'Whitefield, Bangalore', place: at('IN', 'Karnataka', 'Bengaluru') },
   { text: 'Gurgaon', place: at('IN', 'Haryana', 'Gurugram') },
   { text: 'Gurugram, Haryana', place: at('IN', 'Haryana', 'Gurugram') },
@@ -462,5 +462,171 @@ export const WORKPLACE_CASES: readonly WorkplaceCase[] = [
     text: 'Fully remote, though work from office is welcome on Fridays.',
     source: 'description',
     workplace: null,
+  },
+];
+
+// --- Rows from the second review of #464, each checked by running it. ---
+
+/** Places the review found wrong, or asked to be sure of, in both directions. */
+export const REVIEW_PLACES: readonly PlaceCase[] = [
+  // Western Australia's "WA" (item 2); "NT" and "SA" are no US state, so no qualifier at all.
+  ...none('Western Australia', 'Perth, WA', 'Fremantle, WA', 'Bunbury, WA', 'Perth'),
+  ...none('Australia', 'Darwin, NT', 'Adelaide, SA', 'Perth, WA, Australia'),
+  { text: 'Perth, Scotland', place: at('GB', 'Scotland', 'Perth') },
+  { text: 'Redmond, WA', place: at('US', 'WA', 'Redmond') },
+  { text: 'Smallville, WA, USA', place: at('US', 'WA') },
+  // Trailing ZIP codes, postcodes and PINs (item 9).
+  { text: 'Austin, TX 78701', place: at('US', 'TX', 'Austin') },
+  { text: 'New York, NY 10001', place: at('US', 'NY', 'New York') },
+  { text: 'London EC2A 4NE', place: at('GB', 'England', 'London') },
+  { text: 'London, EC1', place: at('GB', 'England', 'London') },
+  { text: 'Mumbai 400001', place: at('IN', 'Maharashtra', 'Mumbai') },
+  { text: 'Bengaluru, Karnataka 560066', place: at('IN', 'Karnataka', 'Bengaluru') },
+  // Indian state codes (item 10).
+  { text: 'Bengaluru, KA', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'Gurugram, HR', place: at('IN', 'Haryana', 'Gurugram') },
+  { text: 'Noida, UP', place: at('IN', 'Uttar Pradesh', 'Noida') },
+  { text: 'Hyderabad, TS', place: at('IN', 'Telangana', 'Hyderabad') },
+  { text: 'Mumbai, MH', place: at('IN', 'Maharashtra', 'Mumbai') },
+  { text: 'Chennai, TN', place: at('IN', 'Tamil Nadu', 'Chennai') },
+  { text: 'Nashville, TN', place: at('US', 'TN', 'Nashville'), why: 'TN is Tennessee here' },
+  { text: 'Smalltown, KA', place: at('IN', 'Karnataka') },
+  ...none('Tennessee or Tamil Nadu', 'Smalltown, TN'),
+  ...none('Croatia', 'Zagreb, HR'),
+  ...none('the Marshall Islands, or Maharashtra', 'Smalltown, MH'),
+  // Same names (item 11).
+  ...none('also County Durham', 'Durham'),
+  { text: 'Durham, NC', place: at('US', 'NC', 'Durham') },
+  {
+    text: 'York',
+    place: at('GB', 'England', 'York'),
+    why: 'York, PA (44,000) is under 50,000 and under a third the size',
+  },
+  { text: 'Newark', place: at('US'), why: 'New Jersey, Delaware, Ohio, California' },
+  { text: 'Newark, NJ', place: at('US', 'NJ', 'Newark') },
+  { text: 'Bellevue', place: at('US'), why: 'Washington or Nebraska' },
+  { text: 'Manhattan', place: at('US'), why: 'New York or Kansas' },
+  { text: 'Manhattan, KS', place: at('US', 'KS', 'Manhattan') },
+  // Unknown towns beside state codes (item 12): only codes boards use abroad say nothing.
+  { text: 'Malvern, PA', place: at('US', 'PA') },
+  { text: 'Burlington, MA', place: at('US', 'MA') },
+  { text: 'Columbia, MD', place: at('US', 'MD') },
+  { text: 'Athens, GA', place: at('US', 'GA') },
+  ...none('DE is Germany too', 'Wilmington, DE', 'Berlin, DE'),
+  ...none('IL is Israel too', 'Smalltown, IL'),
+];
+
+export const REVIEW_PAY: readonly PayCase[] = [
+  // Another currency's dollar (item 3).
+  ...[
+    'C$120,000 salary',
+    'A$120,000 salary',
+    'S$120,000 salary',
+    'HK$120,000 salary',
+    'NZ$120,000 salary',
+    'MX$120,000 salary',
+    'Salary: NT$1,200,000',
+    'Salary: R$12,000 per month',
+    'CAD $120,000 salary',
+    'Salary: AUD $120,000',
+    'Salary: $120,000 CAD',
+    'Salary: $120,000 (CAD)',
+    'Salary: $120,000 AUD',
+    'Salary: $100,000 - $120,000 CAD',
+  ].map((text) => ({ text, countries: US, pay: null, why: 'another currency' })),
+  { text: 'Salary: US$120,000', countries: [], pay: pay('USD', 'year', 120_000) },
+  // Rupees with no period (item 5).
+  ...[
+    'Salary: ₹30,000',
+    'Salary: Rs 25,000',
+    '₹25,000 - ₹35,000',
+    'Stipend: ₹15,000',
+    '₹50,000 stipend',
+  ].map((text) => ({ text, countries: IN, pay: null, why: 'no period, too small for a year' })),
+  { text: 'Salary: ₹6,00,000', countries: IN, pay: pay('INR', 'year', 600_000) },
+  { text: 'Salary: 6 lakh', countries: IN, pay: pay('INR', 'year', 600_000) },
+  // The first figure is not always the pay (item 6).
+  {
+    text: '2nd shift differential $2/hr. Pay: $18/hr',
+    countries: US,
+    pay: pay('USD', 'hour', 18),
+  },
+  {
+    text: 'Weekend premium of $3 per hour. Base pay $20 per hour',
+    countries: US,
+    pay: pay('USD', 'hour', 20),
+  },
+  {
+    text: 'Perks: $1,500 per year wellness budget. Salary $100k',
+    countries: US,
+    pay: pay('USD', 'year', 100_000),
+  },
+  {
+    text: 'We cover $200 per month for internet. Pay $45/hr',
+    countries: US,
+    pay: pay('USD', 'hour', 45),
+  },
+  { text: 'We pay $25,000 a year in tuition reimbursement', countries: US, pay: null },
+  { text: '$75,000 per year in commissions possible', countries: US, pay: null },
+  { text: '$1 - $2 per hour', countries: US, pay: null },
+  { text: 'We offer $500 per month toward your commute.', countries: US, pay: null },
+  { text: 'Mileage paid at $0.65 per mile.', countries: US, pay: null },
+  { text: 'Pay: $18/hr for the night shift', countries: US, pay: pay('USD', 'hour', 18) },
+  // On-target earnings (item 7).
+  { text: 'Earn up to $200k OTE', countries: US, pay: null },
+  { text: 'OTE $200k', countries: US, pay: null },
+  { text: 'On-target earnings of $180,000', countries: US, pay: null },
+  { text: '$200k OTE ($100k base)', countries: US, pay: pay('USD', 'year', 100_000) },
+  // Periods we do not store (item 8).
+  { text: 'Salary: $45,000 semi-monthly', countries: US, pay: null },
+  { text: 'Salary: $12,000 per quarter', countries: US, pay: null },
+  { text: 'Salary: £2,500 pcm', countries: GB, pay: pay('GBP', 'month', 2_500) },
+];
+
+export const REVIEW_WORKPLACE: readonly WorkplaceCase[] = [
+  // Negation (item 4).
+  ...[
+    'This is not a remote role',
+    'Remote work is not available',
+    'This position is not eligible for remote work.',
+    'Not a work from home position',
+    'Remote working is not possible for this role.',
+    'Telecommute not available',
+    'This is not a fully remote role',
+    'Fully remote: no',
+    'This is not a hybrid role',
+  ].map((text) => ({ text, source: 'description' as const, workplace: null })),
+  // Some remote work, not a remote job.
+  ...[
+    'Occasional remote working',
+    'Option to work from home on Fridays',
+    'Flexible working from home 1 day a week',
+    'A work from home allowance is provided.',
+    'We have a WFH policy for emergencies only',
+    'You will use remote working tools such as Zoom.',
+  ].map((text) => ({ text, source: 'description' as const, workplace: null })),
+  { text: 'Remote work is available for this role.', source: 'description', workplace: 'remote' },
+  {
+    text: 'This is an on-site role, 5 days a week.',
+    source: 'description',
+    workplace: 'onsite',
+  },
+  // Place fields.
+  { text: 'No remote', source: 'field', workplace: null, places: [] },
+  {
+    text: 'Austin, TX (No remote)',
+    source: 'field',
+    workplace: null,
+    places: [at('US', 'TX', 'Austin')],
+  },
+  { text: 'Remote sites', source: 'field', workplace: null },
+  { text: 'Hybrid cloud', source: 'field', workplace: null },
+  { text: 'On-site parking', source: 'field', workplace: null },
+  {
+    text: 'Remote - must reside in CA, NY or TX',
+    source: 'field',
+    workplace: 'remote',
+    openTo: ['US', 'US', 'US'],
+    places: [at('US', 'CA'), at('US', 'NY'), at('US', 'TX')],
   },
 ];

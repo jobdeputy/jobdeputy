@@ -46,6 +46,35 @@ const STATES: readonly (readonly [string, ...string[]])[] = [
   ['Puducherry', 'Pondicherry'],
 ];
 
+/**
+ * The codes postings write after a city ("Bengaluru, KA", "Gurugram, HR", "Noida, UP"). Left
+ * out: those another country uses far more ("BR" Brazil, "CG" Congo, "GA" Georgia the state,
+ * "UK" for Uttarakhand, "OR" for Odisha, "CH" Switzerland). "TN" is Tennessee's too, and "HR",
+ * "MH" and "MP" are other countries' codes, so beside a town the packs do not know they say
+ * nothing (places.ts).
+ */
+const CODES: Readonly<Record<string, string>> = {
+  'Andhra Pradesh': 'AP',
+  Assam: 'AS',
+  Gujarat: 'GJ',
+  Haryana: 'HR',
+  'Himachal Pradesh': 'HP',
+  Jharkhand: 'JH',
+  Karnataka: 'KA',
+  Kerala: 'KL',
+  'Madhya Pradesh': 'MP',
+  Maharashtra: 'MH',
+  Odisha: 'OD',
+  Punjab: 'PB',
+  Rajasthan: 'RJ',
+  'Tamil Nadu': 'TN',
+  Telangana: 'TS',
+  'Uttar Pradesh': 'UP',
+  'West Bengal': 'WB',
+  Delhi: 'DL',
+  'Jammu and Kashmir': 'JK',
+};
+
 // name|state|aliases
 const CITIES = `
 Mumbai|Maharashtra|Bombay|Greater Mumbai
@@ -187,6 +216,7 @@ export const inPack: CountryPack = {
     id: name,
     name,
     ...(aliases.length > 0 ? { aliases } : {}),
+    ...(CODES[name] !== undefined ? { code: CODES[name] } : {}),
   })),
   cities: CITIES,
   areas,

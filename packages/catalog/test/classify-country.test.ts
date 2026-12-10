@@ -1,3 +1,5 @@
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import { createClassifier } from '../src/classify/classify.js';
 import type { CountryPack } from '../src/classify/packs/country.js';
@@ -19,6 +21,9 @@ import {
   IN_PLACES,
   PAY_CASES,
   type PlaceCase,
+  REVIEW_PAY,
+  REVIEW_PLACES,
+  REVIEW_WORKPLACE,
   TITLE_PARTS,
   US_PLACES,
   WORKPLACE_CASES,
@@ -44,6 +49,20 @@ describe('the country packs (#378)', () => {
       expect(pack.legalNote.length, pack.country).toBeGreaterThan(40);
       expect(pack.money.own, pack.country).toContain(pack.currency);
     }
+  });
+
+  // The notes are draft wording, not approved for display: nothing outside the packs reads them.
+  it('keep their legal notes to themselves', () => {
+    const root = fileURLToPath(new URL('../../../', import.meta.url));
+    const out = spawnSync('git', ['grep', '-l', 'legalNote', '--', 'apps', 'packages', 'infra'], {
+      cwd: root,
+      encoding: 'utf8',
+    });
+    const readers = out.stdout
+      .split('\n')
+      .filter((file) => file !== '' && !file.startsWith('packages/catalog/src/classify/packs/'))
+      .filter((file) => !file.startsWith('packages/catalog/test/classify-country'));
+    expect(readers).toEqual([]);
   });
 
   it('name only regions they have, and list a city in a region once', () => {
@@ -82,10 +101,22 @@ describe('places', () => {
   it.each(placeCases(IN_PLACES))('India: %s', (text, one) => {
     expect(readPlace(text), one.why).toEqual(one.place ?? undefined);
   });
+  it.each(placeCases(REVIEW_PLACES))('review: %s', (text, one) => {
+    expect(readPlace(text), one.why).toEqual(one.place ?? undefined);
+  });
 
   it('reads several places in one text, each alone', () => {
     const job = readJobPlaces([{ text: 'New York, NY; London, UK | Bangalore or Cambridge' }]);
     expect(job.countries).toEqual(['GB', 'IN', 'US']);
+  });
+
+  it('gives one location for each place in one field', () => {
+    const job = readJobPlaces([{ text: 'New York, NY; London, UK; Bangalore, India' }]);
+    expect(job.locations.map(({ country, region, city }) => [country, region, city])).toEqual([
+      ['US', 'NY', 'New York'],
+      ['GB', 'England', 'London'],
+      ['IN', 'Karnataka', 'Bengaluru'],
+    ]);
   });
 
   it('reads nothing from a text too long to be a place', () => {
@@ -119,9 +150,12 @@ describe('the classifier core’s isPlace', () => {
 });
 
 describe('pay', () => {
-  it.each(PAY_CASES.map((one) => [one.text, one] as const))('%s', (text, one) => {
-    expect(readPay(text, COUNTRY_PACKS, one.countries), one.why).toEqual(one.pay ?? undefined);
-  });
+  it.each([...PAY_CASES, ...REVIEW_PAY].map((one) => [one.text, one] as const))(
+    '%s',
+    (text, one) => {
+      expect(readPay(text, COUNTRY_PACKS, one.countries), one.why).toEqual(one.pay ?? undefined);
+    },
+  );
 
   it('is read for a job through readJobPay, with the job’s countries', () => {
     expect(readJobPay('Salary: $100,000', ['US'])).toEqual({
@@ -143,6 +177,10 @@ describe('pay', () => {
       `${'9'.repeat(99_990)}£`,
       'Rs. 1, '.repeat(14_000),
       '₹ 1 lakh - '.repeat(9_000),
+      'C$1 '.repeat(25_000),
+      '1 - '.repeat(25_000),
+      'bonus $1 '.repeat(11_000),
+      '$1 CAD '.repeat(14_000),
     ];
     for (const text of texts) {
       const started = performance.now();
@@ -153,17 +191,16 @@ describe('pay', () => {
 });
 
 describe('workplace', () => {
-  it.each(WORKPLACE_CASES.map((one) => [one.source, one.text, one] as const))(
-    '%s: %s',
-    (source, text, one) => {
-      const got = source === 'field' ? readWorkplaceField(text) : readWorkplaceDescription(text);
-      expect(got.workplace).toBe(one.workplace ?? undefined);
-      if (one.openTo !== undefined) {
-        expect((got.openTo ?? []).map((place) => place.country)).toEqual(one.openTo);
-      }
-      if (one.places !== undefined && 'places' in got) expect(got.places).toEqual(one.places);
-    },
-  );
+  it.each(
+    [...WORKPLACE_CASES, ...REVIEW_WORKPLACE].map((one) => [one.source, one.text, one] as const),
+  )('%s: %s', (source, text, one) => {
+    const got = source === 'field' ? readWorkplaceField(text) : readWorkplaceDescription(text);
+    expect(got.workplace).toBe(one.workplace ?? undefined);
+    if (one.openTo !== undefined) {
+      expect((got.openTo ?? []).map((place) => place.country)).toEqual(one.openTo);
+    }
+    if (one.places !== undefined && 'places' in got) expect(got.places).toEqual(one.places);
+  });
 
   it('takes time in proportion to a long, hostile description', () => {
     const texts = [

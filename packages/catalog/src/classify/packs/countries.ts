@@ -73,6 +73,17 @@ export function readJobPlaces(
     const field = workplaces.readField(text);
     if (field.workplace) said.add(field.workplace);
     const fed = location.country?.toUpperCase();
+    // "New York, NY; London, UK; Bangalore, India": one place each, when the feed gave none.
+    if (fed === undefined && location.city === undefined && field.each.length > 1) {
+      for (const { text: one, place } of field.each) {
+        out.push({ text: one, ...place });
+        countries.add(place.country);
+        if (field.workplace === 'remote' || (!field.workplace && job.workplace === 'remote')) {
+          remote.add(place.country);
+        }
+      }
+      continue;
+    }
     const read = field.places[0];
     const country = fed ?? read?.country;
     const fits = read !== undefined && read.country === country;

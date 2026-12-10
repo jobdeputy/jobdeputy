@@ -29,7 +29,11 @@ const COMMON: Readonly<Record<Workplace, readonly string[]>> = {
 const ORDER: readonly Workplace[] = ['hybrid', 'remote', 'onsite'];
 
 /** The filler of "remote (US only)", "remote within the UK", "Remote - based in India". */
-const FILLER = /\b(?:only|within|across|anywhere in|based in|based|in|from|the|role|position)\b/gi;
+const FILLER =
+  /\b(?:must (?:reside|live|be based|be located)|reside|residing|located|only|within|across|anywhere in|based in|based|in|from|the|role|position)\b/gi;
+/** A list of state codes left after the filler: "CA, NY or TX". */
+const CODE_LIST =
+  /^[\s,()–-]*[A-Z]{2}(?:\s{0,2}(?:,|\bor\b|\band\b|\/)\s{0,2}[A-Z]{2}){1,9}[\s,()]*$/;
 
 // Days in the office: "3 days a week in the office", "in office 3 days per week",
 // "2 days onsite", "work from office 5 days". Five is on-site; one to four, hybrid.
@@ -47,18 +51,41 @@ const countOf = (m: RegExpExecArray): Workplace => {
 /** Phrases a description uses of the job itself. */
 const DESCRIPTION: readonly (readonly [RegExp, Workplace])[] = [
   [
-    /\b(?:fully|100%|completely|entirely|permanently) remote\b|\bremote[- ](?:role|position|job|opportunity|working|work|only)\b|\bthis (?:role|position|job) is remote\b|\bwork(?:ing)? from home\b|\bwfh\b|\bhome[- ]based\b|\btelecommut(?:e|ing)\b/i,
+    /\b(?:fully|100%|completely|entirely|permanently) remote\b|\bremote[- ](?:role|position|job|opportunity|working|work|only)\b|\bthis (?:role|position|job) is remote\b|\bwork(?:ing)? from home\b|\bwfh\b|\bhome[- ]based\b|\btelecommut(?:e|ing)\b/gi,
     'remote',
   ],
   [
-    /\bhybrid[- ](?:role|position|job|working|work|model|schedule|arrangement|setup|set-up)\b|\bthis (?:role|position|job) is hybrid\b/i,
+    /\bhybrid[- ](?:role|position|job|working|work|model|schedule|arrangement|setup|set-up)\b|\bthis (?:role|position|job) is hybrid\b/gi,
     'hybrid',
   ],
   [
-    /\b(?:fully |100% )?(?:on-?site|in-office|office[- ]based|field[- ]based) (?:role|position|job)\b|\bwork(?:ing)? from (?:the )?office\b|\bwfo\b|\bthis (?:role|position|job) is (?:on-?site|in-office|office[- ]based|field[- ]based)\b/i,
+    /\b(?:fully |100% )?(?:on-?site|in-office|office[- ]based|field[- ]based) (?:role|position|job)\b|\bwork(?:ing)? from (?:the )?office\b|\bwfo\b|\bthis (?:role|position|job) is (?:on-?site|in-office|office[- ]based|field[- ]based)\b/gi,
     'onsite',
   ],
 ];
+/** How many times one phrase is looked at in a description. */
+const MAX_PHRASES = 50;
+/** "not a remote role", "not eligible for remote work": a "not" shortly before. */
+const NEGATION_BEFORE =
+  /\b(?:not|no|non|never|isn'?t|aren'?t|cannot|can'?t|without)\b[^.;:\n]{0,20}$/i;
+/** "remote work is not available", "telecommute not available", "fully remote: no". */
+const NEGATION_AFTER =
+  /^(?:\s{0,2}:\s{0,2}no\b|[^.;\n]{0,25}?\b(?:not|isn'?t|unavailable|never)\b)/i;
+/** Some remote work, not a remote job: "occasional", "option to", "flexible … 1 day a week". */
+const PARTLY_BEFORE =
+  /\b(?:occasional(?:ly)?|option(?:al)?|flexible|flexibility|some|partial(?:ly)?|ad[- ]hoc|sometimes|limited)\b[^.;:\n]{0,20}$/i;
+const PARTLY_AFTER =
+  /^[^.;\n]{0,40}?\b(?:allowance|stipend|policy|tools?|software|equipment|set-?up|days?|fridays?|mondays?|occasionally|emergenc(?:y|ies)|on request)\b/i;
+/** In a place field: "No remote", "not hybrid". */
+const FIELD_NEGATION = /\b(?:no|not|non)[\s-]{0,3}$/i;
+/** The word after a phrase that makes it a thing, not the job: "remote sites", "hybrid cloud". */
+const OBJECTS: Readonly<Record<Workplace, ReadonlySet<string>>> = {
+  remote: new Set('site sites sensing monitoring access control support tools desktop'.split(' ')),
+  hybrid: new Set('cloud clouds vehicle vehicles car cars engine battery event events'.split(' ')),
+  onsite: new Set(
+    'parking gym cafeteria canteen childcare amenities catering clinic training'.split(' '),
+  ),
+};
 /** "remote within the UK", "remote (US only)", "remote across India". */
 const OPEN_TO = [
   /\bremote(?:ly)?,? (?:within|in|across|from|anywhere in|only in|based in) (?:the )?([a-z][a-z .]{1,28})/gi,
@@ -99,7 +126,9 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
    * A place field: "Remote - US", "London (Hybrid)", "WFH - Bengaluru", "Home-based, UK".
    * Gives the places it names besides the workplace, and ties a remote job to them.
    */
-  const readField = (text: string): PackWorkplace & { places: PackPlace[] } => {
+  const readField = (
+    text: string,
+  ): PackWorkplace & { places: PackPlace[]; each: { text: string; place: PackPlace }[] } => {
     let rest = text.slice(0, MAX_PLACE);
     const seen = new Set<Workplace>();
     for (const pattern of DAYS) {
@@ -111,18 +140,32 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
     }
     for (const [workplace, list] of patterns) {
       for (const pattern of list) {
-        pattern.lastIndex = 0;
-        if (pattern.test(rest)) {
-          seen.add(workplace);
-          rest = rest.replace(pattern, ',');
-        }
+        rest = rest.replace(pattern, (phrase: string, at: number, whole: string) => {
+          // "remote sites", "hybrid cloud", "on-site parking": a thing, not the job.
+          const next = /^[\s-]{1,3}([a-z]+)/i.exec(whole.slice(at + phrase.length))?.[1];
+          if (next !== undefined && OBJECTS[workplace].has(next.toLowerCase())) return phrase;
+          // "No remote", "not hybrid": the phrase goes, and says nothing.
+          if (!FIELD_NEGATION.test(whole.slice(Math.max(0, at - 6), at))) seen.add(workplace);
+          return ',';
+        });
       }
     }
+    rest = rest.replace(/\b(?:no|not|non)[\s-]{0,3},/gi, ',');
     const workplace = decide(seen);
     // What is left names the places: "US only", "within the UK", "California".
     if (seen.size > 0) rest = rest.replace(FILLER, ' ');
-    const named = places.readAll(rest);
+    let each = places.readEach(rest);
+    // "Remote - must reside in CA, NY or TX": each state, when every code names only one.
+    if (CODE_LIST.test(rest)) {
+      const codes = rest.match(/\b[A-Z]{2}\b/g) ?? [];
+      const states = codes.map((code) => places.regionByCode(code));
+      if (states.every((state) => state !== undefined)) {
+        each = codes.map((code, i) => ({ text: code, place: states[i] as PackPlace }));
+      }
+    }
+    const named = each.map((one) => one.place);
     return {
+      each,
       places: named,
       ...(workplace !== undefined ? { workplace } : {}),
       ...(workplace === 'remote' && named.length > 0 ? { openTo: named } : {}),
@@ -135,7 +178,29 @@ export function createWorkplaceReader(packs: readonly CountryPack[], places: Pla
     const seen = new Set<Workplace>();
     const counted = days(body);
     if (counted) seen.add(counted);
-    for (const [pattern, workplace] of DESCRIPTION) if (pattern.test(body)) seen.add(workplace);
+    for (const [pattern, workplace] of DESCRIPTION) {
+      pattern.lastIndex = 0;
+      let looked = 0;
+      for (let m = pattern.exec(body); m !== null && looked < MAX_PHRASES; m = pattern.exec(body)) {
+        looked += 1;
+        const before = body.slice(Math.max(0, m.index - 30), m.index);
+        const after = body.slice(m.index + m[0].length, m.index + m[0].length + 50);
+        // "This is not a remote role", "Remote work is not available", "fully remote: no".
+        if (NEGATION_BEFORE.test(before) || NEGATION_AFTER.test(after)) continue;
+        // "Occasional remote working", "work from home allowance": some remote work, not a
+        // remote job. "Fully remote" says the job is, whatever follows.
+        const whole = /^(?:fully|100%|completely|entirely|permanently)\b/i.test(m[0]);
+        if (
+          workplace === 'remote' &&
+          !whole &&
+          (PARTLY_BEFORE.test(before) || PARTLY_AFTER.test(after))
+        ) {
+          continue;
+        }
+        seen.add(workplace);
+        break;
+      }
+    }
     // Five days in the office is on-site, whatever "work from office" also says.
     const workplace = counted === 'onsite' ? 'onsite' : decide(seen);
     if (workplace !== 'remote') return workplace !== undefined ? { workplace } : {};

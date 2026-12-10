@@ -95,6 +95,7 @@ Bath|England
 Guildford|England
 Stirling|Scotland
 Inverness|Scotland
+Perth|Scotland
 Derry|Northern Ireland|Londonderry
 `;
 
@@ -203,6 +204,7 @@ export const gbPack: CountryPack = {
   // least a tenth the size of ours, and not in the packs' tables (US towns included).
   elsewhere: {
     Aberdeen: 'HK',
+    Perth: 'AU',
     Bristol: 'US',
     Cambridge: 'CA',
     Dundee: 'ZA',

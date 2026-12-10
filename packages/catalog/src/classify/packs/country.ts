@@ -63,7 +63,11 @@ export interface CountryPack {
   workplace: Readonly<Record<Workplace, readonly string[]>>;
   /** The one time zone its boards' visits are read in (decision 0034, section 8). */
   timeZone: string;
-  /** Shown beside the country's jobs: what the catalog's figures for it do and do not say. */
+  /**
+   * What the catalog's figures for the country do and do not say, meant to show beside its
+   * jobs. Draft wording, not approved for display; nothing shows it today (a test keeps
+   * every reader inside the packs until the maintainer approves the words).
+   */
   legalNote: string;
 }
 

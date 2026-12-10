@@ -31,12 +31,20 @@ export const MAX_PLACE = 200;
 const MAX_PARTS = 4;
 
 /**
- * US state codes that are also ISO 3166 country codes ("CA" is Canada's, "IN" India's, "DE"
- * Germany's): beside a city the packs do not know, they say nothing sure.
+ * US state codes that job boards also write for somewhere else: a country's ISO code they use
+ * as one ("CA" Canada, "DE" Germany, "IN" India, "IL" Israel, "AR" Argentina, "CO" Colombia,
+ * "ID" Indonesia, "MT" Malta), or another country's state ("WA" Western Australia). Beside a
+ * town the packs do not know, they say nothing sure: "Perth, WA" is Australia's. ("NT" and
+ * "SA" are Australia's too, but no US state's, so they are no qualifier here at all.) India's
+ * "HR", "MH", "MP" and "AS" are also countries' codes (Croatia, the Marshall Islands, the
+ * Northern Mariana Islands, American Samoa), so they join the set.
  */
-const CODES_OF_COUNTRIES = new Set(
-  'AL AR AZ CA CO DE GA ID IL IN KY LA MA MD ME MN MS MT NC NE PA SC SD TN VA'.split(' '),
-);
+const CODES_OF_COUNTRIES = new Set('CA DE IN IL AR CO ID MT WA AS HR MH MP'.split(' '));
+
+/** A ZIP code, a UK postcode or an Indian PIN after a place: "TX 78701", "London EC2A 4NE". */
+const POSTCODE_AFTER = /\s(?:\d{5}(?:-\d{4})?|\d{6}|[A-Z]{1,2}\d[A-Z\d]?(?:\s?\d[A-Z]{2})?)\s*$/i;
+/** A part that is only one: "London, EC1", "Austin, 78701". */
+const POSTCODE_ONLY = /^\s*(?:\d{5}(?:-\d{4})?|\d{6}|[A-Z]{1,2}\d[A-Z\d]?(?:\s?\d[A-Z]{2})?)\s*$/i;
 
 /** "Greater Boston", "Seattle Metro Area": the place is the city. */
 const AROUND = [/^greater /, / (?:metropolitan|metro) area$/, / metro$/, / area$/];
@@ -46,6 +54,10 @@ export interface PlaceReader {
   read(text: string): PackPlace | undefined;
   /** Several places in one text ("New York, NY; London, UK"), each read alone. */
   readAll(text: string): PackPlace[];
+  /** The same, each with the words it was read from. */
+  readEach(text: string): { text: string; place: PackPlace }[];
+  /** A region by a code that names only it ("TX"), for a list of codes ("CA, NY or TX"). */
+  regionByCode(code: string): PackPlace | undefined;
   /** For the classifier core's `isPlace`: whether a part of a title is only a place name. */
   isPlace(text: string): boolean;
 }
@@ -182,7 +194,9 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     const ordered = coded ? `${coded[3]}, ${coded[2]}, ${coded[1]}` : text;
     const parts = ordered
       .split(/[,()]/)
-      .map(placeKey)
+      // "Austin, TX 78701", "London EC2A 4NE", "London, EC1", "Mumbai 400001": the code goes.
+      .filter((part) => !POSTCODE_ONLY.test(part))
+      .map((part) => placeKey(part.replace(POSTCODE_AFTER, '')))
       .filter((part) => part !== '');
     const [head, ...rest] = parts;
     if (head === undefined || parts.length > MAX_PARTS) return undefined;
@@ -193,8 +207,8 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     let found = headOf(head);
     const countries = (readings: readonly Reading[]) => new Set(readings.map((r) => r.country));
 
-    if (found === undefined) {
-      // A name the packs do not know, before a state or a country they do ("Redmond, WA").
+    // A town the packs do not know there, before a state or a country they do ("Malvern, PA").
+    const townIn = (): PackPlace | undefined => {
       if (quals.length === 0) return undefined;
       const sure = rest.every(
         (part) =>
@@ -202,10 +216,11 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
           !(CODES_OF_COUNTRIES.has(part.toUpperCase()) && rest.length === 1),
       );
       if (!sure) return undefined;
-      found = quals.flat();
-      for (const readings of quals) found = found.filter((r) => readings.some((q) => fits(r, q)));
-      return merge(found);
-    }
+      let inside = quals.flat();
+      for (const readings of quals) inside = inside.filter((r) => readings.some((q) => fits(r, q)));
+      return merge(inside);
+    };
+    if (found === undefined) return townIn();
 
     if (quals.length === 0) {
       if (elsewhere.has(head)) return undefined;
@@ -219,20 +234,31 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
       if (countries(readings).size > 1 && countries(found).size > 1) return undefined;
       found = found.filter((r) => readings.some((q) => fits(r, q)));
     }
+    // "Columbia, MD": a name we list only in other states, so a town we do not.
+    if (found.length === 0 && !elsewhere.has(head)) return townIn();
     return merge(found);
   };
 
-  const readAll = (text: string): PackPlace[] => {
-    const out: PackPlace[] = [];
+  const readEach = (text: string): { text: string; place: PackPlace }[] => {
+    const out: { text: string; place: PackPlace }[] = [];
     // " or " in lower case only: "Portland, OR" is Oregon.
     for (const one of text
       .slice(0, MAX_PLACE * 5)
       .split(/[;|/\n]| or /)
       .slice(0, 20)) {
       const place = read(one);
-      if (place) out.push(place);
+      if (place) out.push({ text: one.trim(), place });
     }
     return out;
+  };
+  const readAll = (text: string): PackPlace[] => readEach(text).map((one) => one.place);
+
+  /** A US state, or an Indian state, by a code that names only it ("TX"; not "TN"). */
+  const regionByCode = (code: string): PackPlace | undefined => {
+    const readings = qualifiers.get(placeKey(code));
+    if (readings?.length !== 1 || readings[0]?.kind !== 'region') return undefined;
+    const { kind: _, ...place } = readings[0];
+    return place;
   };
 
   const isPlace = (text: string): boolean => {
@@ -244,7 +270,7 @@ export function createPlaceReader(packs: readonly CountryPack[]): PlaceReader {
     });
   };
 
-  return { read, readAll, isPlace };
+  return { read, readAll, readEach, regionByCode, isPlace };
 }
 
 /** Whether a reading of the name agrees with a reading of the qualifier after it. */
