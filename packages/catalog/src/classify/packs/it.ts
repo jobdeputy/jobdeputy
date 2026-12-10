@@ -74,6 +74,7 @@ const NOT_IT = [
   'procurement',
   'purchasing',
   'buyer',
+  'purchaser',
   'salesperson',
   'seller',
   'marketer',
@@ -107,13 +108,15 @@ const NOT_COMPUTERS = [
   'oil',
   'energy',
   'electricity',
+  ...['drainage', 'bridge', 'flood', 'road', 'tunnel', 'sewer', 'telecom', 'telecoms'],
+  ...['offshore', 'drilling'],
 ];
 
 /** A network of wires, fibre or radio is telecoms engineering. */
 const NOT_DATA_NETWORKS = [
   ...NOT_COMPUTERS,
   ...['telecom', 'telecoms', 'telecommunication', 'fibre', 'fiber', 'cable'],
-  ...['rf', 'wireless', 'optical', 'maritime', 'marine'],
+  ...['rf', 'wireless', 'optical', 'maritime', 'marine', 'vessel', 'ship'],
 ];
 
 /** Security that is cameras, alarms and locks, installed and serviced in the field. */
@@ -133,11 +136,14 @@ const NOT_SOFTWARE_GOODS = [
 
 /** Quality in a plant or a laboratory. */
 const NOT_SOFTWARE_QUALITY = [
-  ...['food', 'pharmaceutical', 'pharma', 'laboratory', 'gmp', 'clinical', 'research'],
+  ...['food', 'pharmaceutical', 'pharma', 'laboratory', 'lab', 'gmp', 'clinical', 'research'],
+  ...['water', 'environmental'],
 ];
 
 /** A front desk that is not IT's. */
-const NOT_IT_DESKS = ['rental', 'hotel', 'facilities', 'reception', 'guest'];
+const NOT_IT_DESKS = [
+  ...['rental', 'hire', 'hotel', 'facilities', 'reception', 'guest', 'housing', 'customer'],
+];
 
 /** The occupation codes a rule gives (O*NET-SOC 2019 and ISCO-08), so no rule asks the tables. */
 type Codes = Pick<TitleRule, 'onet' | 'isco'>;
@@ -191,6 +197,12 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'technology project manager' },
       { phrase: 'web project manager' },
       { phrase: 'website project manager' },
+      // "IT Project Coordinator", not an "IT Project Accountant".
+      ...['it', 'ict'].flatMap((it) =>
+        ['coordinator', 'lead', 'officer', 'analyst', 'administrator', 'support'].map((role) => ({
+          phrase: `${it} project ${role}`,
+        })),
+      ),
       { phrase: 'scrum master' },
       { phrase: 'agile coach' },
     ),
@@ -235,6 +247,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'detection engineer', none: ['leak', 'fire', 'gas'] },
       { phrase: 'iam engineer' },
       { phrase: 'identity and access' },
+      { phrase: 'secure software' },
       { all: ['devsecops'] },
       { all: ['pki'] },
     ),
@@ -268,7 +281,13 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data security' },
       { phrase: 'network security' },
       { all: ['cybersecurity'] },
-      { all: ['cyber'], none: ['insurance', 'underwriter', 'underwriting', 'broker', 'claim'] },
+      // "Cyber Database Administrator" is a database administrator, below.
+      {
+        all: ['cyber'],
+        none: ['insurance', 'underwriter', 'underwriting', 'broker', 'claim', 'database'],
+      },
+      { phrase: 'it compliance' },
+      { phrase: 'ict compliance' },
       { phrase: 'information assurance' },
       { phrase: 'security operations center' },
       { phrase: 'soc analyst' },
@@ -279,14 +298,17 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'insider threat' },
       { phrase: 'intrusion detection' },
       { phrase: 'blue team' },
-      // Not a police or social care "Vulnerability Officer".
-      ...['management', 'analyst', 'engineer', 'researcher', 'manager'].map((role) => ({
+      // Not a police or social care "Vulnerability Officer" or "Vulnerability Manager".
+      ...['management', 'analyst', 'engineer', 'researcher'].map((role) => ({
         phrase: `vulnerability ${role}`,
       })),
       { phrase: 'incident responder' },
       {
         phrase: 'incident response',
-        none: ['emergency', 'hazmat', 'spill', 'environmental', 'worker'],
+        none: [
+          ...['emergency', 'hazmat', 'spill', 'environmental', 'worker', 'insurance', 'claim'],
+          ...['care', 'social', 'housing', 'police'],
+        ],
       },
       { all: ['cissp'] },
       { all: ['isso'] },
@@ -317,6 +339,10 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'data analyst', none: ['entry'] },
       { phrase: 'data analytics', none: ['entry'] },
       { phrase: 'business intelligence' },
+      // "BI" only before a role: not "Bi Tri Operator".
+      ...['analyst', 'developer', 'engineer', 'consultant', 'architect'].map((role) => ({
+        all: ['bi', role],
+      })),
       { phrase: 'analytics engineer' },
       ...builds('tableau'),
     ),
@@ -373,6 +399,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'network architect', none: NOT_DATA_NETWORKS },
       { phrase: 'noc engineer' },
     ),
+    ...coded(NETWORK_SUPPORT, { phrase: 'cloud support engineer' }),
     ...coded(
       SYSTEMS_ADMINISTRATOR,
       { phrase: 'network administrator', none: NOT_DATA_NETWORKS },
@@ -401,7 +428,7 @@ const IT_RULES: readonly TitleRule[] = [
         phrase: 'product designer',
         none: [
           ...['industrial', 'furniture', 'apparel', 'fashion', 'clothing', 'footwear'],
-          ...['leather', 'textile', 'garment', 'packaging', 'jewelry', 'toy'],
+          ...['leather', 'textile', 'garment', 'packaging', 'jewelry', 'toy', 'ceramic'],
         ],
       },
     ),
@@ -423,7 +450,11 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'desktop support' },
       ...['technician', 'analyst', 'engineer'].map((role) => ({ phrase: `desktop ${role}` })),
       { phrase: 'it support' },
-      { phrase: 'technical support engineer' },
+      {
+        phrase: 'technical support engineer',
+        none: ['medical', 'device', 'equipment', 'lift', 'elevator', 'machine', 'boiler'],
+      },
+      ...['analyst', 'engineer'].map((role) => ({ phrase: `application support ${role}` })),
       { phrase: 'end user support' },
       ...['technician', 'tech', 'support', 'operator'].map((role) => ({
         phrase: `computer ${role}`,
@@ -450,7 +481,14 @@ const IT_RULES: readonly TitleRule[] = [
         all: [tech, 'administrator'],
       })),
       { phrase: 'active directory' },
-      { phrase: 'data center', none: ['electrician', 'mechanic', 'facility', 'facilities'] },
+      // A data centre's own IT staff, not its guards, cleaners or builders.
+      ...['technician', 'engineer', 'administrator', 'operator', 'architect'].map((role) => ({
+        phrase: `data center ${role}`,
+        none: [
+          ...['electrician', 'mechanic', 'facility', 'facilities', 'security', 'officer'],
+          ...['guard', 'cleaner', 'construction'],
+        ],
+      })),
     ),
     ...coded(
       WEB_ADMINISTRATOR,
@@ -459,7 +497,7 @@ const IT_RULES: readonly TitleRule[] = [
       { phrase: 'website administrator' },
       { phrase: 'sharepoint administrator' },
     ),
-    { phrase: 'information system', none: ['geographic'] },
+    { phrase: 'information system', none: ['geographic', 'geographical'] },
   ),
   ...rules(
     'software',
@@ -495,6 +533,7 @@ const IT_RULES: readonly TitleRule[] = [
         ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),
       ),
       { phrase: 'sap consultant' },
+      { phrase: 'erp consultant' },
       ...builds(
         ...['java', 'python', 'javascript', 'typescript', 'golang', 'ruby', 'rust', 'scala'],
         ...['kotlin', 'swift', 'php', '.net', 'c#', 'c++', 'react', 'angular', 'vue', 'node'],
@@ -517,7 +556,10 @@ const IT_RULES: readonly TitleRule[] = [
         phrase: `${what} programmer`,
       })),
     ),
-    ...coded(SYSTEMS_ANALYST, { phrase: 'system analyst', none: ['geographic', 'gis'] }),
+    ...coded(SYSTEMS_ANALYST, {
+      phrase: 'system analyst',
+      none: ['geographic', 'geographical', 'gis'],
+    }),
     ...coded(BLOCKCHAIN, ...builds('blockchain'), { all: ['blockchain', 'architect'] }),
   ),
   // The bare words, last of all: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
@@ -645,7 +687,6 @@ export const itPack: FieldPack = {
     infosec: 'information security',
     appsec: 'application security',
     k8s: 'kubernetes',
-    bi: 'business intelligence',
   },
   occupations: { onet: IT_ONET },
   hints: IT_HINTS,

@@ -168,6 +168,8 @@ describe('the IT facts read from a description (#377)', () => {
       'not_offered',
     ],
     ['We sponsor visas.', 'offered'],
+    ['Candidates requiring visa sponsorship will not be considered.', 'not_offered'],
+    ['Sponsorship is not something we can offer for this position.', 'not_offered'],
     // A "no" or "not" that refuses nothing.
     ['We consider all applicants whether or not they need a visa; we can sponsor.', 'offered'],
     ['Not only do we sponsor visas, we pay for relocation.', 'offered'],

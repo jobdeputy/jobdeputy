@@ -146,9 +146,10 @@ const SPONSOR_NOT = [
   /\bno\s+(?:visa\s+|h-?1b\s+|work\s+)?sponsorship\b/,
   /\bwithout\s+(?:\w+\s+){0,4}?sponsorship\b/,
   /\bnot\s+(?:\w+\s+){0,2}?(?:eligible|available|offered|provided)\s+(?:\w+\s+){0,2}?(?:for\s+)?(?:visa\s+)?sponsorship\b/,
+  /\bsponsorship\s+is\s+not\s+something\b/,
   /\bsponsorship\b(?:\s+\w+){0,3}\s*:?\s*(?:is\s+|are\s+)?(?:not\s+(?:available|offered|provided|possible)|unavailable)\b/,
   /\bsponsorship\s*:\s*(?:no|none|n\/a)\b/,
-  /\b(?:require|requires|need|needs)\s+(?:\w+\s+){0,3}?sponsorship\b[^.]{0,80}\b(?:not eligible|ineligible|will not be considered|cannot be considered)\b/,
+  /\b(?:requir\w*|needs?|needing|in need of)\s+(?:\w+\s+){0,3}?sponsorship\b[^.]{0,80}\b(?:not eligible|ineligible|will not be considered|cannot be considered)\b/,
 ];
 const SPONSOR_OFFERED = [
   /\b(?:will|can|able to|happy to|glad to)\s+sponsor\b/,

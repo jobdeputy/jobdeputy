@@ -616,6 +616,71 @@ export const REVIEW_CASES: readonly TitleCase[] = [
     'data administrator',
     'Support Engineer',
   ),
+  // The third read.
+  ...it('it-support', 'Data Center Technician', 'Data Centre Engineer', 'Data Center Operator'),
+  ...not(
+    'A data centre’s guards, cleaners and builders are not its IT staff.',
+    'Data Centre Security Officer',
+    'Data Centre Cleaner',
+    'Data Centre Construction Manager',
+  ),
+  ...not(
+    'Support for medical devices, lifts or machines is engineering, not IT.',
+    'Technical Support Engineer - Medical Devices',
+    'Technical Support Engineer (Lifts)',
+  ),
+  ...not(
+    'A desk that serves customers, renters or tenants is not IT’s.',
+    'Service Desk Agent - Car Hire',
+    'Help Desk Officer (Council Housing)',
+    'Customer Helpdesk Advisor',
+    'customer helpdesk clerk',
+  ),
+  ...not(
+    'Drains, bridges, telecoms and offshore platforms are civil or energy engineering.',
+    'Drainage Infrastructure Engineer',
+    'Infrastructure Engineer (Bridges)',
+    'Infrastructure Engineer (Telecoms)',
+    'Platform Engineer (Offshore)',
+  ),
+  // The tables give the bare title computer systems engineer, network and software codes.
+  ...it('cloud', 'Infrastructure Engineer', 'IT Infrastructure Engineer'),
+  ...not('A policing and safeguarding title.', 'Vulnerability Manager'),
+  ...it('security', 'Vulnerability Management Analyst', 'Incident Response Analyst'),
+  ...not(
+    'Incident response in insurance, care, housing or policing.',
+    'Incident Response Officer (Insurance)',
+    'Incident Response Claims Handler',
+    'Incident Response Care Worker',
+    'Incident Response Police Officer',
+  ),
+  ...not(
+    'Geographical information systems are mapping.',
+    'Geographical Information Systems Officer',
+    'geographical information system assistant',
+  ),
+  ...it('data', 'BI Developer', 'Power BI Developer', 'BI Analyst', 'BI Consultant'),
+  ...not('"Bi" is read as business intelligence only before a role.', 'Bi Tri Operator'),
+  ...not('Testing water is a laboratory job.', 'Test Analyst - Water Quality'),
+  ...it('qa', 'Test Analyst'),
+  ...it('it-support', 'Application Support Analyst', 'Application Support Engineer'),
+  ...it('cloud', 'Cloud Support Engineer'),
+  ...it(
+    'security',
+    'IT Compliance Analyst',
+    'IT Compliance Consultant',
+    'Secure Software Assessor',
+  ),
+  ...it('tpm', 'IT Project Coordinator'),
+  ...it('software', 'ICT ERP Consultant'),
+  ...it('data', 'Cyber Database Administrator'),
+  ...not(
+    'Found in the third sweep: mapping, buying and pottery.',
+    'geographical information system analyst',
+    'ict purchaser',
+    'ceramic product designer',
+    'vessel electronic network technician',
+  ),
 ];
 
 /** Every case the pack must get right. */
@@ -649,5 +714,17 @@ export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
     field: 'it',
     family: 'cloud',
     why: 'A rule’s words are matched within one part of the title, and the core does not ask about a later part of one word ("AWS"), so the cloud word is not seen.',
+  },
+  {
+    title: 'Solutions Architect - AWS',
+    field: 'it',
+    family: 'cloud',
+    why: 'As above: the cloud word is a later part of one word.',
+  },
+  {
+    title: 'Solutions Architect (AWS)',
+    field: 'it',
+    family: 'cloud',
+    why: 'As above: the cloud word is a later part of one word.',
   },
 ];
