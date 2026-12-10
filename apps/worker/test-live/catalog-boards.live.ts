@@ -26,7 +26,10 @@ export const LIVE_BOARDS: Record<string, string> = {
 
 describe('one real board per adapter (nightly, #373)', () => {
   it('lists a board for every adapter', () => {
-    expect(Object.keys(LIVE_BOARDS).sort()).toEqual(ADAPTERS.map((a) => a.id).sort());
+    // #391: the sitemap adapter reads no platform yet (none is reviewed, SITEMAP_PLATFORMS), so
+    // it has no real board here; one joins with the first platform switched on.
+    const nightly = ADAPTERS.filter((a) => a.id !== 'sitemap').map((a) => a.id);
+    expect(Object.keys(LIVE_BOARDS).sort()).toEqual(nightly.sort());
   });
 
   it.for(Object.entries(LIVE_BOARDS))(

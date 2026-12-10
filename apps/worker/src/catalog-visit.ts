@@ -16,6 +16,7 @@ import {
   ForeignHostError,
   hostChecked,
   hostTimedOut,
+  isExpired,
   isLaunched,
   laneWaitMs,
   linkReposts,
@@ -605,7 +606,21 @@ export async function runVisit(
     if (names !== boardKey) {
       throw new BadRowError(`The row ${boardKey} holds the board ${String(names)}`);
     }
-    const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
+    // #391: a job the catalog holds open, for an adapter that does not read again a page that
+    // has not changed (it names such a job in `kept`).
+    const isOpen = (job: CatalogJob | undefined) =>
+      job !== undefined && job.closedAt === undefined && !isExpired(job, at);
+    const keptOpen = async (ids: readonly string[]) => {
+      const all = await load();
+      return ids.filter((id) => isOpen(all.get(id)));
+    };
+    const lastComplete = Date.parse(board.lastCompleteAt ?? '');
+    const ctx = {
+      fetch: hostChecked(adapter, fetchPage),
+      now: at,
+      heldOpen: async (ids: readonly string[]) => new Set(await keptOpen(ids)),
+      ...(Number.isNaN(lastComplete) ? {} : { since: new Date(lastComplete) }),
+    };
     const source = {
       boardKey,
       adapter: adapter.id,
@@ -654,8 +669,11 @@ export async function runVisit(
           },
         };
       }
+      // #391: jobs the list names without reading them again. Only one the catalog holds open
+      // counts as listed (and unchanged); any other names nothing.
+      const kept = page.kept?.length ? await keptOpen(page.kept) : [];
       // Before anything of the page is written, and so that its missing jobs never close.
-      listings += page.jobs.length;
+      listings += page.jobs.length + kept.length;
       unreadable += page.skipped;
       if (mostlyUnreadable(listings, unreadable, whole)) {
         throw new FeedFormatError(
@@ -669,11 +687,12 @@ export async function runVisit(
       // ever.
       // (Only a page of nothing but unreadable listings is let by: it names no job at all,
       // and such listings are counted above until they are a changed format.)
-      const unreadableOnly = diff.seen.length === 0 && page.skipped > 0;
-      if (!page.complete && !unreadableOnly && !diff.seen.some((id) => !named.has(id))) {
+      const listedIds = [...diff.seen, ...kept];
+      const unreadableOnly = listedIds.length === 0 && page.skipped > 0;
+      if (!page.complete && !unreadableOnly && !listedIds.some((id) => !named.has(id))) {
         throw new FeedFormatError('The list does not move on');
       }
-      for (const id of diff.seen) named.add(id);
+      for (const id of listedIds) named.add(id);
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -681,7 +700,7 @@ export async function runVisit(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
         ),
       );
-      for (const id of diff.seen) seen.add(id);
+      for (const id of listedIds) seen.add(id);
       if (page.complete) {
         listed = page.validator;
         break;

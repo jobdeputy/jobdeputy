@@ -1,12 +1,12 @@
 import { readFileSync } from 'node:fs';
-import { hashId } from '@jobdeputy/catalog';
-import { describe, expect, it } from 'vitest';
 import {
   findJobPostings,
+  hashId,
   jobsFromSchemaOrg,
   jsonLdBlocks,
   SCHEMA_ORG_LIMITS,
-} from '../src/jobs/schema-org.js';
+} from '@jobdeputy/catalog';
+import { describe, expect, it } from 'vitest';
 
 const NOW = new Date('2026-09-29T12:00:00Z');
 const PAGE = 'https://www.acme.example/careers?utm_source=newsletter';

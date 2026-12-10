@@ -1,6 +1,6 @@
 # Runbook: the shared job catalog
 
-How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), the planner (twice an hour) with the visit queue (#371), the visit worker that reads the queue (#372), the board import with its checking tool (#387), and the dashboard and daily report (#383). What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
+How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), the planner (twice an hour) with the visit queue (#371), the visit worker that reads the queue (#372), the board import with its checking tool (#387), the dashboard and daily report (#383), and the sitemap adapter, off (#391). What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
 
 ## The switches
 
@@ -22,7 +22,7 @@ One SSM parameter per stack, `/jobdeputy/<stack>/catalog-switches` (for example 
 | Field | What it does | When left out |
 |---|---|---|
 | `enabled` | The whole catalog. Off: the planner queues nothing and a waiting visit ends without a request. A pasted link is then crawled as before the catalog, except an `opted_out` or `paused` board, which is refused, and not read by any path, whatever the switches say (#374). On: a link to a board or job the catalog holds is answered from it, with no request to the site; a `failing` or `blocked` board's jobs are what it last read; a person's crawl that reads a board the catalog lacks, and finds jobs there, adds it (up to `maxBoards`). While the switches or a board cannot be read, a person's crawl of a board is retried and then fails; it never reads the board on a guess. The answers in this row need `answers` on too | off |
-| `adapters.<id>.enabled` | One adapter (`greenhouse`, `lever`, `ashby`, `workable`, `workday`). Off: its boards are not planned, and a waiting visit ends without a request. With the catalog on, it also blocks pasted links to the boards the catalog holds on that platform (409 `not_read`, #374), and a person's crawl reads none of them by any path (a redirect, an embed, a list run); a board it does not hold yet is still crawled for the person who pasted it | off |
+| `adapters.<id>.enabled` | One adapter (`greenhouse`, `lever`, `ashby`, `workable`, `workday`, `sitemap`; `sitemap` reads no platform yet, see [below](#the-sitemap-adapter-391)). Off: its boards are not planned, and a waiting visit ends without a request. With the catalog on, it also blocks pasted links to the boards the catalog holds on that platform (409 `not_read`, #374), and a person's crawl reads none of them by any path (a redirect, an embed, a list run); a board it does not hold yet is still crawled for the person who pasted it | off |
 | `adapters.<id>.minGapMs` | The gap between two requests to one host, in milliseconds (0 to 60,000). It can only make the adapter slower: the gap used is the larger of this and the adapter's reviewed gap | the reviewed gap |
 | `answers` | The catalog answers people's links from what it holds (#374). Off: the catalog only visits; a pasted link to a board it holds, `ok`, `failing` or `blocked`, is crawled as before the catalog (a stale `ok` board still gets a visit queued), and a person's crawl never answers from the catalog. An `opted_out` or `paused` board, or one whose adapter is off, is still refused. Has no effect unless `enabled` and the board's adapter are on. While it is off, a stale `ok` board can be read twice, by the person's crawl and then by the visit the paste queued, at most once in 12 hours a board. **Not before #381:** answers must carry the job's description for scoring and tailoring, so turn this on only after #381 stores descriptions (decision on #374, 2026-12-09). **Not before this field is deployed everywhere (#451):** the setting is strict, so a build from before #451 reads a setting with `answers` in it as all off. Add the key only once #451 is deployed on every stack; a rollback past #451 (a prod auto-rollback too) switches the catalog off until the key is removed | off |
 | `maxBoards` | The largest number of boards the catalog may hold (`META#boards`); a new board past it is not added | 0 (no board is added) |
@@ -134,6 +134,31 @@ aws lambda invoke --function-name "$fn" --cli-read-timeout 360 --profile jobdepu
 ```
 
 Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 or 503, a timeout, or a robots.txt that answered 5xx or could not be reached; `atRobots` when robots.txt answered it, so the list was never asked for), `refused` (a 403, a challenge, robots.txt says no, or `never_read`: a host on the never-read list) or `failed`. A read whose host already answered `not_now` or was `refused` earlier in the run is not asked at all: `not_now` with the code `backed_off` (`not_now (backed off)`). For Greenhouse and Ashby, `asBuilt.second: "unchanged"` is what the catalog counts on; `withDescriptions.same` says whether Greenhouse's list with descriptions came back the same twice, and if not, which fields changed. The hashes let two runs, hours apart, be compared. Two differences from a visit: `atRobots` is not set when robots.txt redirects elsewhere and fails there, and robots.txt is read by the fetcher's own rule (a file over 500 KiB is obeyed for its first 500 KiB, where a visit reads nothing on that site). Never change the user agent or anything else to get past a refusal: record it on the platform's issue.
+
+## The sitemap adapter (#391)
+
+`sitemap` reads sites whose job pages are in their sitemap and carry schema.org `JobPosting` data: iCIMS, JazzHR and Phenom career sites, and an employer's own site (`packages/catalog/src/sitemap-adapter.ts`). It is built and **off everywhere**: its switch is off, and on top of that it reads no board of a platform whose review is not recorded in `SITEMAP_PLATFORMS` (all four are unrecorded; a visit of such a board fails as `invalid_url`, logged *A catalog board asked for a host its adapter may not call*). No link makes a board of it, and the import does not add one: its boards are added by hand once a platform is switched on (not built yet).
+
+Before switching a platform on:
+
+1. Read the platform's terms and a few of its sites' robots.txt for `JobDeputyBot` and `*`. Record the terms page and the date in `SITEMAP_PLATFORMS` (a pull request). An employer's own site (`site`) is reviewed board by board; its entry stays empty until that is decided.
+2. Add one real board of the platform to the nightly check (`apps/worker/test-live/catalog-boards.live.ts`; its test leaves `sitemap` out until then).
+3. Switch the adapter on in dev (`scripts/catalog-switch.sh <stack> adapter sitemap on`) and watch a wave on the dashboard before prod.
+
+A board's row: `boardKey` `sitemap:<host>`, `lane` the host, and `ref` `{ "ats": "sitemap", "host": "<host>", "platform": "icims" | "jazzhr" | "phenom" | "site" }`, with `sitemap` (the sitemap's path, when robots.txt does not list it, or lists others too) and, for `site`, `jobPath` (the path every job page starts with; required). iCIMS hosts are `*.icims.com`, JazzHR's `*.applytojob.com`.
+
+What one visit asks of the site, at most (`SITEMAP_ADAPTER_LIMITS`), with a 2-second gap before every request (the switch's `minGapMs` can only lengthen it):
+
+| Limit | Value | Past it |
+|---|---|---|
+| robots.txt | 1 request each run (the visit's own 24-hour cache aside) | |
+| Sitemap files | 10 a run (the board's own or robots.txt's, and one level of an index's) | the visit fails (`unreadable_feed`), nothing closes |
+| One sitemap file | 10 MiB of text, 50,000 entries | the visit fails, nothing closes |
+| Job pages kept | 5,000 a board, in the order of their addresses | the rest are not in the catalog |
+| Job pages read | 200 a visit, 10 a call | the rest are read at the next visit; a held job stays open meanwhile |
+| One job page | 5 MiB of text | that page is skipped |
+
+A page is read only when it is new to the catalog or its `lastmod` moved since the last read (the newest page or pages are read again at a visit whose list changed: a `lastmod` may be a date only). A sitemap that gives every page the same `lastmod` (written when it is asked for) has its dates ignored, so its held pages are not read again. A board whose visits fail with `No sitemap` needs its `sitemap` path set.
 
 ## Maintainer scripts
 

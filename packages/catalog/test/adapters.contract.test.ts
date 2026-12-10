@@ -243,7 +243,8 @@ describe('the registry', () => {
   it('has every adapter once, and each case here', () => {
     const ids = ADAPTERS.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(CASES.map((c) => c.adapter.id).sort()).toEqual([...ids].sort());
+    // #391: the sitemap adapter reads pages, not a feed: its contract is in sitemap.test.ts.
+    expect([...CASES.map((c) => c.adapter.id), 'sitemap'].sort()).toEqual([...ids].sort());
     for (const adapter of ADAPTERS) expect(adapterById(adapter.id)).toBe(adapter);
     expect(adapterById('smartrecruiters')).toBeUndefined();
   });

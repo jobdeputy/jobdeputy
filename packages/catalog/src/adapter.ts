@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import type { Board } from './boards.js';
 import type { ExtractedJob } from './job.js';
 import { isNeverRead } from './never-read.js';
+import type { SitemapBoard } from './sitemap-adapter.js';
 
 /**
  * A source adapter reads one kind of job source (decision 0034, docs/flows/catalog.md): it
@@ -13,8 +14,11 @@ import { isNeverRead } from './never-read.js';
  * adapter only adds a check that the request goes to one of its own hosts.
  */
 
-/** The board, and the posting when a link points at one: then only that posting is read. */
-export type BoardRef = Board;
+/**
+ * The board, and the posting when a link points at one: then only that posting is read. #391: a
+ * site read through its sitemap is a board of the catalog's only (no link names one).
+ */
+export type BoardRef = Board | SitemapBoard;
 
 /** What an adapter's `fetch` returns: the final URL and the decoded body. */
 export interface AdapterResponse {
@@ -34,6 +38,17 @@ export interface AdapterContext {
    * changes (they differ only on Workday's shared host, 0034).
    */
   companyKey?: string;
+  /**
+   * #391, a catalog visit only: which of these job IDs the catalog holds open for the board. A
+   * sitemap adapter does not read again a page it holds whose `lastmod` has not moved, and names
+   * it in `kept` instead. Absent (the per-person crawl, the import's check): none are held.
+   */
+  heldOpen?: (jobIds: readonly string[]) => Promise<ReadonlySet<string>>;
+  /**
+   * #391, a catalog visit only: when the board's every open job was last seen (its last
+   * complete read, `lastCompleteAt`). A sitemap adapter's fallback when no validator was saved.
+   */
+  since?: Date;
 }
 
 /** Where a read of a board's list starts, and what the last complete read saved. */
@@ -58,6 +73,12 @@ export type ListResult =
       validator?: string;
       /** The board's total, when the feed says. */
       total?: number;
+      /**
+       * #391: IDs of jobs the list names but did not read again (`heldOpen` said the catalog
+       * holds them open, and their page has not changed). The visit counts them as listed and
+       * unchanged; one the catalog does not hold open is ignored.
+       */
+      kept?: string[];
     };
 
 /** A job as its list gave it: Workday reads a posting by its path, so the ID alone is not enough. */

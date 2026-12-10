@@ -6,7 +6,15 @@ import { z } from 'zod';
  * off until it is switched on: a missing, unreadable or invalid setting reads as all off.
  */
 /** The catalog's adapters by ID (`packages/catalog`'s registry; a test keeps the two equal). */
-export const CATALOG_ADAPTER_IDS = ['greenhouse', 'lever', 'ashby', 'workable', 'workday'] as const;
+export const CATALOG_ADAPTER_IDS = [
+  'greenhouse',
+  'lever',
+  'ashby',
+  'workable',
+  'workday',
+  // #391: sites read through their sitemaps.
+  'sitemap',
+] as const;
 export type CatalogAdapterId = (typeof CATALOG_ADAPTER_IDS)[number];
 
 export const catalogSwitches = z.strictObject({

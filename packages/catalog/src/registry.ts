@@ -1,8 +1,17 @@
 import type { BoardRef, SourceAdapter } from './adapter.js';
 import { ashby, greenhouse, lever, workable, workday } from './adapters.js';
+import { sitemap } from './sitemap-adapter.js';
 
 /** Every source adapter. A new platform is added here, with its contract tests. */
-export const ADAPTERS: readonly SourceAdapter[] = [greenhouse, lever, ashby, workable, workday];
+export const ADAPTERS: readonly SourceAdapter[] = [
+  greenhouse,
+  lever,
+  ashby,
+  workable,
+  workday,
+  // #391: sites read through their sitemaps.
+  sitemap,
+];
 
 const byId = new Map(ADAPTERS.map((adapter) => [adapter.id, adapter]));
 

@@ -8,8 +8,8 @@ import { decodeEntities, htmlToText, oneLine, tidy, truncate } from './text.js';
  * `RawJob`s; `finalizeJob` validates and bounds them, and gives each its dedupe key.
  */
 
-/** Job boards whose public data feeds we read. */
-export const ATS = ['greenhouse', 'lever', 'ashby', 'workday', 'workable'] as const;
+/** Job boards whose public data feeds we read. `sitemap` (#391): a site's job pages, by its sitemap. */
+export const ATS = ['greenhouse', 'lever', 'ashby', 'workday', 'workable', 'sitemap'] as const;
 export type Ats = (typeof ATS)[number];
 
 export type ExtractionMethod = 'ats_feed' | 'schema_org';

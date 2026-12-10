@@ -30,6 +30,8 @@ vi.mock('@jobdeputy/catalog', async (original) => {
       from: { cursor?: string; validator?: string },
       ctx: { fetch: (url: string) => Promise<{ text: string }> },
     ) => {
+      // #391: the context a visit gives, for the tests of `kept`.
+      (globalThis as { visitContext?: unknown }).visitContext = ctx;
       const url = ref.url ?? `https://boards.example.test/list?page=${from.cursor ?? '1'}`;
       const page = JSON.parse((await ctx.fetch(url)).text) as Record<string, unknown>;
       if (page.broken) throw new real.FeedFormatError('Not the feed this reader expects');
@@ -521,6 +523,47 @@ describe('reading a board’s list (#372)', () => {
       repostSeenAt: iso(NOW),
       rev: 2,
     });
+  });
+});
+
+describe('jobs a list names without reading them (#391)', () => {
+  it('counts a kept job the catalog holds open as listed, and ignores any other', async () => {
+    const jobs = await visitedOnce(['1', '2', '3']);
+    const w = world({ jobs, answers: { [LIST]: page(['1'], { kept: ['job-2', 'job-9'] }) } });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 1 });
+    expect(w.jobs.get('job-2')?.closedAt).toBeUndefined();
+    expect(w.jobs.get('job-3')?.closedReason).toBe('not_listed');
+    expect(w.jobs.has('job-9')).toBe(false);
+  });
+
+  it('tells the adapter which jobs it holds open, and when the board was last read whole', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const closed = jobs.map((job) =>
+      job.jobId === 'job-2' ? { ...job, closedAt: iso(NOW - DAY), ttl: NOW / 1000 + DAY } : job,
+    );
+    const lastCompleteAt = iso(NOW - 2 * DAY);
+    const w = world({ jobs: closed, board: { lastCompleteAt }, answers: { [LIST]: page(['1']) } });
+    await w.run();
+    const ctx = (globalThis as { visitContext?: Record<string, unknown> }).visitContext as {
+      heldOpen: (ids: string[]) => Promise<ReadonlySet<string>>;
+      since?: Date;
+    };
+    expect([...(await ctx.heldOpen(['job-1', 'job-2', 'job-7']))]).toEqual(['job-1']);
+    expect(ctx.since?.toISOString()).toBe(lastCompleteAt);
+  });
+
+  it('takes a page of nothing but kept jobs as one that moves on', async () => {
+    const jobs = await visitedOnce(['1', '2']);
+    const w = world({
+      jobs,
+      answers: {
+        [LIST]: page([], { kept: ['job-1', 'job-2'], complete: false, next: '2' }),
+        [`https://${HOST}/list?page=2`]: page([], { kept: ['job-1'] }),
+      },
+    });
+    const report = await w.run();
+    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0 });
   });
 });
 
