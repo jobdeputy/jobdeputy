@@ -50,6 +50,7 @@ export interface Placement {
 }
 
 const COUNTRY = /^[a-z]{2}$/;
+// A field's or a family's name, as a folder of the snapshots (`checkPack` holds a pack to it).
 const PATH_PART = /^[a-z0-9][a-z0-9-]{0,39}$/;
 
 /** Why a job is in no file, or `undefined` for a job that is published. */
@@ -472,8 +473,8 @@ export function applyToFamily(
   interface Shard {
     lines: Map<string, SnapshotLine>;
     gone: Map<string, GoneMark>;
-    /** The numbers of the lines this batch took out, and the jobs it put in as new lines. */
-    left: Map<string, number>;
+    /** The lines this batch took out, and the jobs it put in as new lines. */
+    left: Map<string, SnapshotLine>;
     entered: Set<string>;
     changed: boolean;
     seq: number;
@@ -535,7 +536,7 @@ export function applyToFamily(
       } else {
         if (line !== undefined && line.rev > change.rev) continue;
         if (line === undefined && mark !== undefined && mark.rev >= change.rev) continue;
-        if (line !== undefined) shard.left.set(change.jobId, line.seq);
+        if (line !== undefined) shard.left.set(change.jobId, line);
         shard.lines.delete(change.jobId);
         shard.gone.set(change.jobId, {
           gone: change.jobId,
@@ -562,16 +563,24 @@ export function applyToFamily(
     );
     const marked = markDuplicates(lines);
     if (marked.changed) shard.changed = true;
-    // A line that entered the file as a duplicate was shown to no reader.
+    // A line that entered the file as a duplicate was shown to no reader as new; nor was one
+    // that is hidden before the write that brought it was committed.
     for (const line of lines) {
-      if (line.dupOf !== undefined && shard.entered.has(line.jobId)) line.unseen = true;
+      if (line.dupOf === undefined) continue;
+      if (shard.entered.has(line.jobId) || line.seq > committed(name)) line.unseen = true;
     }
-    // A duplicate that is a job of its own now. Where the job it named has just left, it takes
-    // that job's place and its number: a reader that was shown the one is not told the other
-    // is new. Otherwise it is new only if no reader was ever shown it.
+    // A duplicate that is a job of its own now. Where the job it named has just left and it
+    // still is that job's twin (the same key and text), it takes that job's place and its
+    // number: a reader that was shown the one is not told the other is new. Otherwise it is
+    // new only if no reader was ever shown it.
     for (const { line, named } of marked.shown) {
       const place = shard.left.get(named);
-      if (place !== undefined) line.seq = place;
+      const twin =
+        place !== undefined &&
+        place.dupOf === undefined &&
+        place.dupKey === line.dupKey &&
+        place.descriptionHash === line.descriptionHash;
+      if (twin) line.seq = place.seq;
       else if (line.unseen) line.seq = stamp;
       delete line.unseen;
     }

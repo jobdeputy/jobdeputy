@@ -407,6 +407,53 @@ describe('duplicates', () => {
     expect(y?.unseen).toBeUndefined();
   });
 
+  it("give the leaving job's number only to its twin, not to one whose text changed with it", async () => {
+    const { store, shard } = memory();
+    await publish(store, [{ new: twin('x') }]);
+    await publish(store, [{ new: job('8') }]);
+    await publish(store, [
+      { new: twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' }) },
+      { new: twin('z', { firstSeenAt: '2026-12-06T00:00:00.000Z' }) },
+    ]);
+    // One batch closes x and changes z's text.
+    await publish(store, [
+      { old: twin('x'), new: twin('x', { rev: 2, closedAt: 'x' }) },
+      {
+        old: twin('z', { firstSeenAt: '2026-12-06T00:00:00.000Z' }),
+        new: twin('z', { rev: 2, firstSeenAt: '2026-12-06T00:00:00.000Z', descriptionHash: 'o' }),
+      },
+    ]);
+    const seqs = Object.fromEntries((shard()?.lines ?? []).map((l) => [l.boardKey, l.seq]));
+    expect(seqs).toMatchObject({ 'greenhouse:y': 1, 'greenhouse:z': 4 });
+    expect(shard()?.lines.every((l) => l.dupOf === undefined && l.unseen === undefined)).toBe(true);
+  });
+
+  it('count a job hidden before its own write was committed as never shown', () => {
+    // A publisher wrote y and stopped before the manifest; the next one adds an older twin.
+    const first = written(twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' }));
+    const entry = { seq: 0, shards: 1, files: {}, jobs: 0, updatedAt: '' };
+    const x = twin('x');
+    const hidden = applyToFamily(
+      entry,
+      new Map([['1-0', first]]),
+      [{ jobId: x.jobId, rev: 1, job: x, dupKeys: [x.dupKey] }],
+      NOW,
+    );
+    const y = hidden.write[0]?.file.lines.find((l) => l.boardKey === 'greenhouse:y');
+    expect(y).toMatchObject({ dupOf: x.jobId, unseen: true });
+    // The two come apart: y is new.
+    const other = twin('x', { rev: 2, descriptionHash: 'o' });
+    const apart = applyToFamily(
+      hidden.family,
+      new Map([['1-0', hidden.write[0]?.file]]),
+      [{ jobId: x.jobId, rev: 2, job: other, dupKeys: [x.dupKey] }],
+      NOW,
+    );
+    expect(apart.write[0]?.file.lines.find((l) => l.boardKey === 'greenhouse:y')).toMatchObject({
+      seq: 3,
+    });
+  });
+
   it('never collapse two jobs of one board, or jobs without the same description', async () => {
     const { store, shard } = memory();
     await publish(store, [

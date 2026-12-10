@@ -62,6 +62,14 @@ export interface FieldPack {
 /** A pack that names a family it does not have is a mistake found at start, not per job. */
 export function checkPack(pack: FieldPack): void {
   const families = new Set(pack.families);
+  // #382: a field and a family are folders of the snapshots (`publish.ts`); a job whose
+  // family is no folder name would be published nowhere. `none` is the family of a job
+  // that has none.
+  for (const name of [pack.id, ...pack.families]) {
+    if (!/^[a-z0-9][a-z0-9-]{0,39}$/.test(name) || name === 'none') {
+      throw new Error(`The ${pack.id} pack has a name that is no folder name: ${name}`);
+    }
+  }
   const named = [
     ...pack.rules.map((rule) => rule.family),
     ...Object.values(pack.aliases ?? {}).map((alias) => alias.family),
