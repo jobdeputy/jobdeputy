@@ -46,6 +46,11 @@ describe('scrubPersonalData (#381)', () => {
       'Step 2: Hiring Manager Interview (45 min)',
       'Recruiter Screen, then a take-home.',
       'Contact Lens experience preferred.',
+      'Reach out to Passive Candidates via LinkedIn',
+      'Serve as Point of Contact Between teams',
+      'Recruiter Responsibilities',
+      'Contact Centre Operations',
+      'Experience with react@18.2 and node@20.11',
     ];
     for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);
   });
@@ -56,6 +61,7 @@ describe('scrubPersonalData (#381)', () => {
       'Recruiter: Jane Doe',
       'For questions, contact Priya Sharma, Talent Partner.',
       'Please reach out to Alex.',
+      'Contact Jane Doe for details.',
       'For accommodations, contact Human Resources.',
       'Contact Us through the careers page.',
       'Experience with contact center software and call routing.',

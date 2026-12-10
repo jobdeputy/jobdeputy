@@ -364,6 +364,8 @@ export class CatalogVisitStore {
           ? details
           : ({ state: 'idle', seq: own.seq, endedAt } satisfies BoardVisit);
       update.set('visit', next).set('endId', kept === true ? ids.kept : ids.plain);
+      // As the planner's own `details` visit: its daily try counts from this one.
+      if (next === details) update.set('detailsQueuedAt', endedAt);
       if (kept !== undefined) {
         const statuses = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
         const isKept = `${update.path('status')} IN (${statuses})`;

@@ -256,6 +256,8 @@ describe('ending a visit (#372)', () => {
       `${OURS('running')} AND NOT (status IN ("opted_out", "paused", "removed"))`,
     );
     expect(update(input())).not.toContain('status =');
+    // Its daily try counts from this one, as when the planner queues it.
+    expect(update(input())).toContain(`detailsQueuedAt = "${NOW.toISOString()}"`);
   });
 
   it('never queues one on a board a person paused, opted out or removed meanwhile (#381)', async () => {
@@ -271,6 +273,7 @@ describe('ending a visit (#372)', () => {
       expect(update(input(1))).toContain(
         'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
       );
+      expect(update(input(1))).not.toContain('detailsQueuedAt');
     }
   });
 

@@ -1258,6 +1258,33 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('never queues itself again at once when no request got anywhere', async () => {
+      adapterMode.inList = false;
+      try {
+        const ids = Array.from({ length: DETAILS_PER_VISIT + 1 }, (_, i) => String(i + 1));
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ids.map((id) => `job-${id}`),
+          },
+          jobs: ids.map((id) => waitingJob(id)),
+          answers: Object.fromEntries(ids.map((id) => [posting(id), { description: TEXT }])),
+        });
+        // Every text fails to be stored: the requests stay, for the planner's next daily try.
+        w.deps.descriptions.save = async () => {
+          throw new Error('SlowDown');
+        };
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'described',
+          texts: { stored: 0, failed: DETAILS_PER_VISIT },
+        });
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: [] });
+        expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it(`reads at most ${DETAILS_PER_VISIT} postings a visit, the rest stay wanted`, async () => {
       adapterMode.inList = false;
       try {

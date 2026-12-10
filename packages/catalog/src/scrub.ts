@@ -16,7 +16,9 @@
  * never longer than what came in. No AI and no network.
  */
 
-const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}/gu;
+/** The last label is letters, so `react@18.2` (a package at a version) is no address. */
+const EMAIL =
+  /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,7}\.\p{L}{2,63}(?![\p{L}\p{N}-])/gu;
 /** `jane [at] example [dot] com`, `jane(at)example.com`: the brackets make it an address. */
 const SPELLED_EMAIL =
   /[\p{L}\p{N}._%+-]{1,64} ?[[(] ?at ?[\])] ?[\p{L}\p{N}-]{1,63}(?: ?(?:[[(] ?dot ?[\])]|\.) ?[\p{L}\p{N}-]{1,63}){1,8}/giu;
@@ -39,7 +41,10 @@ const RANGE = /^\d+ [‐-–-] \d+$/u;
 const CONTACT =
   /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
 /** Right after such words: a capitalised name of one to four words, maybe after a colon. */
-const NAME_AFTER = /^ ?(?:[:\-–] ?)?(\p{Lu}[\p{Ll}'’-]{1,30}(?: \p{Lu}[\p{Ll}'’.-]{0,30}){0,3})/u;
+const NAME_AFTER =
+  /^ ?([:\-–] ?)?(\p{Lu}[\p{Ll}'’-]{1,30}(?: \p{Lu}[\p{Ll}'’.-]{0,30}){0,3})(?=$|[\s,.;!?()<]*$|[,.;!?(<]| (?:for|about|regarding|with|at|on|if|or)\b)/u;
+/** Words that ask the reader to write to someone (a title before a name needs a colon). */
+const ASKS = /^(?:contact|reach out to|questions to|send)/i;
 /** Capitalised words that name a team, a title or a page, never a person. */
 const NOT_NAMES = new Set([
   'us',
@@ -149,17 +154,23 @@ function removePhones(line: string): { text: string; found: boolean } {
 }
 
 /**
- * Whether a line says whom to contact by name: "contact Jane Doe", "Recruiter: Jane Doe",
+ * Whether a line says whom to contact by name: "contact Jane Doe.", "Recruiter: Jane Doe",
  * "reach out to Priya". A name made only of a team's or a title's words ("contact Human
  * Resources", "Contact Us") is no person.
  */
 function namesContact(line: string): boolean {
   for (const keyword of line.matchAll(CONTACT)) {
     const after = line.slice((keyword.index ?? 0) + keyword[0].length);
-    const name = NAME_AFTER.exec(after)?.[1];
+    const found = NAME_AFTER.exec(after);
+    const name = found?.[2];
     if (name === undefined) continue;
     const words = name.split(' ').map((word) => word.replace(/[.'’-]/g, '').toLowerCase());
-    if (words.some((word) => word.length > 1 && !NOT_NAMES.has(word))) return true;
+    if (!words.some((word) => word.length > 1 && !NOT_NAMES.has(word))) continue;
+    // A name stands after a colon ("Recruiter: Jane Doe"), or after words that ask the reader
+    // to write to someone, ending the sentence or the clause ("reach out to Priya.", "contact
+    // Priya Sharma, Talent Partner"). "Reach out to Passive Candidates via LinkedIn", "Point of
+    // Contact Between teams" and the heading "Recruiter Responsibilities" name nobody.
+    if (found?.[1] !== undefined || ASKS.test(keyword[0])) return true;
   }
   return false;
 }

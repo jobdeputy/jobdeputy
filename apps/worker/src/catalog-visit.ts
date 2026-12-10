@@ -721,6 +721,8 @@ export async function runVisit(
     const ctx = { fetch: fetchPage, now: at };
     let fetched = 0;
     let reads = 0;
+    /** Jobs this run stored or settled: without one, a request left over waits for the planner. */
+    let progressed = 0;
     const done = async (more: boolean) => {
       // A posting's first text may make it a repost of a closed job (#372's rule).
       if (fetched > 0) await save(linkReposts([...all.values()], at), 'written');
@@ -728,7 +730,9 @@ export async function runVisit(
     };
     for (const job of textsToFetch(all.values(), requested)) {
       if (reads >= DETAILS_PER_VISIT || overBudget(started, deps.now().getTime())) {
-        return done(requested.has(job.jobId));
+        // Only a run that got somewhere goes straight on: requests whose postings keep
+        // failing would otherwise queue visit after visit at the host.
+        return done(progressed > 0 && requested.has(job.jobId));
       }
       reads += 1;
       let read: ExtractedJob | undefined;
@@ -745,6 +749,7 @@ export async function runVisit(
         if (error instanceof FetchError && error.code === 'not_found') {
           if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
           await save([noText(job)], 'written');
+          progressed += 1;
           continue;
         }
         // A fault nobody expected in one posting (a reader that throws on its answer) is that
@@ -765,12 +770,14 @@ export async function runVisit(
       // A posting the adapter cannot name, or one without a text: none to wait for.
       if (read?.description === undefined) {
         await save([noText(job)], 'written');
+        progressed += 1;
         continue;
       }
       const described = await storeText(job, read.description);
       if (described === undefined) continue;
       await save([described], 'written');
       fetched += 1;
+      progressed += 1;
     }
     return done(false);
   };
