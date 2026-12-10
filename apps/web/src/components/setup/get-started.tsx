@@ -564,7 +564,14 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
       </div>
 
       {/* Beside the card from laptops up: the deputy, saying why he asks. */}
-      <div aria-hidden="true" className="hidden flex-col items-center gap-2 lg:flex">
+      <div
+        aria-hidden="true"
+        className={cn(
+          'hidden flex-col items-center gap-2 lg:flex',
+          // #473: the profile check scrolls; the deputy stays in view beside it.
+          step === 'profile' && 'lg:sticky lg:top-6 lg:self-start',
+        )}
+      >
         {/* A fixed-height slot above him, so a longer line never moves the panda. */}
         <div className="flex h-[8.5rem] items-end">
           <p
