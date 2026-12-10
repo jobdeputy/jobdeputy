@@ -35,10 +35,13 @@ export function gemBoardFromUrl(url: URL): GemBoard | undefined {
     return board(slug, match(POST_ID, parts[1]));
   }
   if (host === 'api.gem.com') {
-    // /job_board/v0/<path>/job_posts[/<id>]
-    if (parts[0] !== 'job_board' || parts[1] !== 'v0') return undefined;
-    const job = parts[3] === 'job_posts' ? match(POST_ID, parts[4]) : undefined;
-    return board(match(SLUG, parts[2]), job);
+    // /job_board/v0/<path>/job_posts[/<id>]: only the posts, never the API's own pages
+    // (`/job_board/v0/reference`, `/job_board/v0/openapi.json`) or a board's other lists.
+    if (parts[0] !== 'job_board' || parts[1] !== 'v0' || parts[3] !== 'job_posts') {
+      return undefined;
+    }
+    const slug = parts[2]?.includes('.') ? undefined : match(SLUG, parts[2]);
+    return board(slug, match(POST_ID, parts[4]));
   }
   return undefined;
 }

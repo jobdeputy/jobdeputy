@@ -1,4 +1,6 @@
 import {
+  catalogOnlyRefusal,
+  isCatalogOnly,
   type LinkAnswer,
   type LinkTarget,
   linkTarget,
@@ -118,6 +120,23 @@ export async function catalogFirst(
   if (deps === undefined) return {};
   const target = linkTarget(url);
   if (target === undefined || target === 'never_read') return {};
+  // #392: a board only the catalog reads (Gem): today's crawl, as before its adapter existed,
+  // unless its employer opted out or the maintainer paused it. Only the board's row is read.
+  if (isCatalogOnly(target.ref)) {
+    let row: CatalogBoard | undefined;
+    try {
+      row = await deps.board(target.boardKey);
+    } catch (error) {
+      logger.error('Could not read the catalog for a link', { error: error as Error });
+      return unavailable(requestId);
+    }
+    const why = catalogOnlyRefusal(row);
+    logger.info('Link resolved against the catalog', {
+      boardKey: target.boardKey,
+      answer: why !== undefined ? { kind: 'not_read', why } : { kind: 'crawl' },
+    });
+    return why !== undefined ? notRead(requestId) : {};
+  }
   let board: CatalogBoard | undefined;
   let switches: CatalogSwitches;
   let jobKnown = false;
@@ -136,16 +155,27 @@ export async function catalogFirst(
     }
   } catch (error) {
     logger.error('Could not read the catalog for a link', { error: error as Error });
-    return problem(503, 'Try again in a moment', {
-      detail: 'JobDeputy could not check this link just now. Try again in a moment.',
-      code: 'catalog-unavailable',
-      requestId,
-    });
+    return unavailable(requestId);
   }
   const answer = resolveLink({ target, board, jobKnown, switches, costMode, tripped, now });
   logger.info('Link resolved against the catalog', { boardKey: target.boardKey, answer });
   return plan(answer, target, board, requestId);
 }
+
+/** The catalog could not be read: never a read of a board its employer may have opted out of. */
+const unavailable = (requestId: string) =>
+  problem(503, 'Try again in a moment', {
+    detail: 'JobDeputy could not check this link just now. Try again in a moment.',
+    code: 'catalog-unavailable',
+    requestId,
+  });
+
+const notRead = (requestId: string) =>
+  problem(409, 'This job board is not read', {
+    detail: CRAWL_ERRORS.not_read,
+    code: 'not_read',
+    requestId,
+  });
 
 function plan(
   answer: LinkAnswer,
@@ -162,11 +192,7 @@ function plan(
         requestId,
       });
     }
-    return problem(409, 'This job board is not read', {
-      detail: CRAWL_ERRORS.not_read,
-      code: 'not_read',
-      requestId,
-    });
+    return notRead(requestId);
   }
   const visit =
     // The dev test route's own boards are never visited for real.

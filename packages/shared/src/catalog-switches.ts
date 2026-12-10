@@ -13,7 +13,6 @@ export const CATALOG_ADAPTER_IDS = [
   'workable',
   'workday',
   'gem',
-  'rippling',
 ] as const;
 export type CatalogAdapterId = (typeof CATALOG_ADAPTER_IDS)[number];
 

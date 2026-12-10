@@ -14,16 +14,25 @@ import { isNeverRead } from './never-read.js';
  */
 
 /**
- * #392: boards only the catalog reads, through their adapters (`gem.ts`, `rippling.ts`). The
- * per-person crawl reads the five platforms of boards.ts and does not recognise these: a link to
- * one is crawled as any other page. `job` is the posting's ID, as the platform's feed gives it.
+ * #392: platforms only the catalog reads, through their adapters (`gem.ts`; `rippling.ts`, built
+ * but not registered). The per-person crawl reads the five platforms of boards.ts and does not
+ * recognise these: a link to one is crawled as any other page, and the catalog only ever refuses
+ * it for an opt-out or a pause (`resolve.ts`, `catalogOnlyRefusal`).
  */
-export type CatalogOnlyBoard =
-  | { ats: 'gem'; slug: string; job?: string }
-  | { ats: 'rippling'; slug: string; job?: string };
+export const CATALOG_ONLY_ATS = ['gem', 'rippling'] as const;
+
+/** A board on one of those platforms. `job` is the posting's ID, as the platform's feed gives it. */
+export type CatalogOnlyBoard = {
+  [A in (typeof CATALOG_ONLY_ATS)[number]]: { ats: A; slug: string; job?: string };
+}[(typeof CATALOG_ONLY_ATS)[number]];
 
 /** The board, and the posting when a link points at one: then only that posting is read. */
 export type BoardRef = Board | CatalogOnlyBoard;
+
+/** #392: a board only the catalog reads (see `CATALOG_ONLY_ATS`). */
+export function isCatalogOnly(ref: BoardRef): ref is CatalogOnlyBoard {
+  return (CATALOG_ONLY_ATS as readonly string[]).includes(ref.ats);
+}
 
 /** What an adapter's `fetch` returns: the final URL and the decoded body. */
 export interface AdapterResponse {

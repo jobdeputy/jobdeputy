@@ -29,7 +29,7 @@ if [[ ! "$board" =~ $key_pattern ]] || (($(printf %s "$board" | LC_ALL=C wc -c) 
   exit 1
 fi
 # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-adapters="greenhouse lever ashby workable workday gem rippling"
+adapters="greenhouse lever ashby workable workday gem"
 adapter="${board%%:*}"
 known=false
 for a in $adapters; do [[ "$adapter" == "$a" ]] && known=true; done

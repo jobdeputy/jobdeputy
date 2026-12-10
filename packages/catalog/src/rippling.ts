@@ -19,8 +19,11 @@ import { filled, isObject, type Json, list, parseJson } from './json.js';
  * one answer, one row per job and place (no description, date or pay), and
  * `…/jobs/<uuid>` for one job with its description, places, type, pay and creation time.
  * Rippling does not document it; robots.txt allows it on both hosts (api.rippling.com has none,
- * ats.rippling.com disallows only `/internal/`). Catalog only: the per-person crawl does not
- * read Rippling boards (adapter.ts).
+ * ats.rippling.com disallows only `/internal/`).
+ *
+ * **Built, not registered:** its terms have not been reviewed (they need a browser to read), so
+ * nothing runs it: it is in no registry, switch, script or nightly check, and is only unit-tested.
+ * Registering it is a separate PR after the maintainer's review of its terms.
  */
 
 type RipplingBoard = Extract<CatalogOnlyBoard, { ats: 'rippling' }>;
@@ -161,11 +164,10 @@ export function parseRippling(
 export const rippling = feedAdapter<'rippling'>({
   id: 'rippling',
   hosts: [/^api\.rippling\.com$/],
-  // Rippling's legal page lists its terms (the documents themselves need a browser to read);
-  // none of them names its public job boards.
+  // Rippling's legal page lists its terms; the documents themselves need a browser to read.
   termsUrl: 'https://www.rippling.com/legal',
-  // robots.txt of api.rippling.com (none: 404) and ats.rippling.com, read on this date.
-  reviewedOn: '2026-12-10',
+  // Not reviewed: set on the maintainer's review, in the PR that registers it.
+  reviewedOn: '',
   // The list has neither descriptions nor dates; one job has both.
   supports: { descriptionInList: false, etag: false, postedAt: 'none' },
   // Read in one call, but the list has no descriptions and no revision of each job: an edited

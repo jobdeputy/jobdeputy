@@ -4,6 +4,7 @@ import {
   type AdapterFetch,
   boardFromHtml,
   boardFromUrl,
+  catalogJobId,
   FeedFormatError,
   linkTarget,
   parseRippling,
@@ -14,7 +15,8 @@ import {
 /**
  * #392: Rippling's links, and what its board feed's rows and one job become. The answers are
  * recorded from a real board (2026-12-10), trimmed to three jobs and renamed `acme`; the
- * contract suite (adapters.contract.test.ts) checks the rest.
+ * contract suite (adapters.contract.test.ts) checks the rest. Built, not registered: nothing
+ * that runs reaches it until the maintainer has reviewed Rippling's terms.
  */
 
 const NOW = new Date('2026-12-10T12:00:00Z');
@@ -76,10 +78,15 @@ describe("Rippling's links", () => {
     expect(boardFromHtml('<a href="https://ats.rippling.com/acme/jobs">Jobs</a>')).toBeUndefined();
   });
 
+  it('is reached by nothing that runs: not registered, so a link to it names no target', () => {
+    expect(linkTarget(new URL(`https://ats.rippling.com/acme/jobs/${JOB}`))).toBeUndefined();
+  });
+
   it("gives the catalog's key, and the ID a visit gives the job", async () => {
-    const target = linkTarget(new URL(`https://ats.rippling.com/Acme/jobs/${JOB}`));
-    if (target === undefined || target === 'never_read') throw new Error('No target');
-    expect(target.boardKey).toBe('rippling:acme');
+    const ref = ripplingBoardFromUrl(new URL(`https://ats.rippling.com/Acme/jobs/${JOB}`));
+    if (ref === undefined) throw new Error('No board');
+    const key = rippling.boardKey(ref);
+    expect(key).toBe('rippling:acme');
     const fetch: AdapterFetch = async (url) => ({ url, text: list });
     const listed = await rippling.listJobs(
       { ats: 'rippling', slug: 'acme' },
@@ -87,7 +94,7 @@ describe("Rippling's links", () => {
       { fetch, now: NOW },
     );
     if ('unchanged' in listed) throw new Error('A first read is never unchanged');
-    expect(target.jobId).toBe(listed.jobs.find((j) => j.externalId === JOB)?.jobId);
+    expect(catalogJobId(key, ref)).toBe(listed.jobs.find((j) => j.externalId === JOB)?.jobId);
   });
 });
 

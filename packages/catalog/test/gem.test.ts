@@ -1,15 +1,18 @@
 import { readFileSync } from 'node:fs';
+import { CATALOG_OFF, catalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it } from 'vitest';
 import {
   type AdapterFetch,
   boardFromHtml,
   boardFromUrl,
+  boardRefusal,
   catalogJobId,
   FeedFormatError,
   gem,
   gemBoardFromUrl,
   linkTarget,
   parseGem,
+  resolveLink,
 } from '../src/index.js';
 
 /**
@@ -51,6 +54,12 @@ describe("Gem's links", () => {
     'https://jobs.gem.com/',
     'https://jobs.gem.com/robots.txt',
     'https://api.gem.com/job_board/v0/',
+    // The API's own pages, and a board's other lists, are not its posts.
+    'https://api.gem.com/job_board/v0/reference',
+    'https://api.gem.com/job_board/v0/openapi.json',
+    'https://api.gem.com/job_board/v0/acme',
+    'https://api.gem.com/job_board/v0/acme/departments/',
+    'https://api.gem.com/job_board/v0/openapi.json/job_posts/',
     'https://api.gem.com/v0/candidates',
     'https://jobs.gem.com.evil.example/acme',
     'https://www.gem.com/careers',
@@ -75,6 +84,64 @@ describe("Gem's links", () => {
     expect(catalogJobId('gem:acme', { ats: 'gem', slug: 'acme', job: '4003629005' })).toBe(
       job?.jobId,
     );
+  });
+});
+
+describe('a Gem link and the catalog (only an opt-out or a pause refuses it)', () => {
+  const target = linkTarget(new URL('https://jobs.gem.com/acme/4003629005'));
+  if (target === undefined || target === 'never_read') throw new Error('No target');
+  const ON = catalogSwitches.parse({
+    enabled: true,
+    adapters: { gem: { enabled: true } },
+    answers: true,
+    maxBoards: 10,
+  });
+  const row = (
+    status: 'new' | 'ok' | 'failing' | 'blocked' | 'opted_out' | 'paused' | 'removed',
+  ) => ({
+    status,
+    visit: { state: 'idle' as const },
+    lastVisitAt: '2026-01-01T00:00:00.000Z',
+    lastCompleteAt: '2026-01-01T00:00:00.000Z',
+  });
+  const resolve = (board: ReturnType<typeof row> | undefined, switches = ON) =>
+    resolveLink({
+      target,
+      board,
+      jobKnown: true,
+      switches,
+      costMode: 'normal',
+      tripped: false,
+      now: NOW,
+    });
+
+  it('is crawled as before its adapter: never answered from the catalog, never a visit, never refused for its switch', () => {
+    for (const switches of [ON, { ...ON, adapters: {} }, CATALOG_OFF]) {
+      for (const status of ['new', 'ok', 'failing', 'blocked', 'removed'] as const) {
+        expect(resolve(row(status), switches)).toEqual({ kind: 'crawl' });
+        expect(
+          boardRefusal({
+            target,
+            board: row(status),
+            switches,
+            costMode: 'normal',
+            tripped: false,
+          }),
+        ).toBeUndefined();
+      }
+      expect(resolve(undefined, switches)).toEqual({ kind: 'crawl' });
+    }
+  });
+
+  it('is refused for an opt-out or a pause, whatever the switches', () => {
+    for (const switches of [ON, CATALOG_OFF]) {
+      for (const status of ['opted_out', 'paused'] as const) {
+        expect(resolve(row(status), switches)).toEqual({ kind: 'not_read', why: status });
+        expect(
+          boardRefusal({ target, board: row(status), switches, costMode: 'paused', tripped: true }),
+        ).toBe(status);
+      }
+    }
   });
 });
 

@@ -3,7 +3,7 @@
 # the stack's catalog-switches setting in SSM (docs/runbooks/catalog.md).
 #
 #   catalog-switch.sh <stack> catalog on|off            [aws options, e.g. --profile jobdeputy-dev-iad]
-#   catalog-switch.sh <stack> adapter <adapter id> on|off [aws options]
+#   catalog-switch.sh <stack> adapter <adapter id> on|off [--every-stack-has-it] [aws options]
 #   catalog-switch.sh <stack> answers on|off            [aws options]  (#374: not on before #381)
 #
 # Every other field of the setting is kept as it is. Takes effect within 5 minutes (the
@@ -22,11 +22,17 @@ case "$what" in
     id="${1:?adapter id, for example greenhouse}"
     shift
     # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-    adapters="greenhouse lever ashby workable workday gem rippling"
+    adapters="greenhouse lever ashby workable workday gem"
     known=false
     for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
     path=".adapters[\"$id\"].enabled"
+    # #392: adapters newer than the first five. The setting is strict: a build that does not know
+    # one reads a setting naming it (even `{"enabled": false}`) as all off, and a rollback or a
+    # prod auto-rollback past it switches the catalog off. Written only when the maintainer says
+    # every stack (prod included) runs a build that knows it.
+    new_adapters="gem"
+    for a in $new_adapters; do [[ "$id" == "$a" ]] && newer=true; done
     ;;
   *) echo "Unknown switch $what: catalog, answers or adapter"; exit 1 ;;
 esac
@@ -34,7 +40,20 @@ state="${1:?on or off}"
 shift
 case "$state" in on) value=true ;; off) value=false ;; *) echo "Not on or off: $state"; exit 1 ;; esac
 command -v jq >/dev/null || { echo "jq is needed" >&2; exit 1; }
-aws_opts=("$@")
+every_stack=false
+aws_opts=()
+for arg in "$@"; do
+  if [[ "$arg" == --every-stack-has-it ]]; then every_stack=true; else aws_opts+=("$arg"); fi
+done
+if [[ "${newer:-false}" == true ]]; then
+  echo "Warning: $id is newer than the first five adapters. A build that does not know it reads" >&2
+  echo "this setting as all off: the whole catalog stops on every stack still on an older build," >&2
+  echo "and after any rollback or prod auto-rollback past #392, until the key is removed." >&2
+  [[ "$every_stack" == true ]] || {
+    echo "Not written. Once every stack (prod included) runs #392 or later, add --every-stack-has-it." >&2
+    exit 1
+  }
+fi
 # bash 3.2 treats an empty array as unset under `set -u`, so expand it only when it has items.
 run_aws() { aws ${aws_opts[@]+"${aws_opts[@]}"} "$@"; }
 

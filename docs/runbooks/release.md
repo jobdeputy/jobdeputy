@@ -40,7 +40,7 @@ Actions → **Rollback** → *Run workflow*:
 
 It refuses a run that holds no good build of this repository. Then it deploys that build with no new synth, runs the smoke and monitor checks and one look at the alarms, and keeps it as the newest good build.
 
-**Only safe across backward-compatible releases:** if the newer release stopped writing an attribute the older code still reads, rolling back breaks it. Check `docs/data-model.md`'s change log between the two builds first.
+**Only safe across backward-compatible releases:** if the newer release stopped writing an attribute the older code still reads, rolling back breaks it. Check `docs/data-model.md`'s change log between the two builds first. A rollback past #392 or #451 can also switch the shared catalog off: see [catalog.md, After a rollback](catalog.md#after-a-rollback-392).
 
 ## Maintainer steps (once)
 

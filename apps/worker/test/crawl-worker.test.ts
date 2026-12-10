@@ -1067,6 +1067,72 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(ctx.state.stats?.pagesFetched).toBe(0);
   });
 
+  describe('a board only the catalog reads (Gem, #392)', () => {
+    const GEM = 'https://jobs.gem.com/acme';
+    const GEM_ON: CatalogSwitches = { ...ON, adapters: { gem: { enabled: true } } };
+    const gemRow = (status: CatalogBoard['status']) => row({ boardKey: 'gem:acme', status });
+
+    /** As the real fetcher: `beforeHop` before each hop; URL_ redirects to the Gem board. */
+    function gemHops(ctx: ReturnType<typeof withCatalog>) {
+      const requested: string[] = [];
+      ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (url: string) => {
+        await beforeHop?.(new URL(url), { pageRequested: false });
+        requested.push(url);
+        if (url === URL_) {
+          await beforeHop?.(new URL(GEM), { pageRequested: true });
+          requested.push(GEM);
+        }
+        return page({ url: url === URL_ ? GEM : url });
+      });
+      return requested;
+    }
+
+    it.each(['ok', 'failing', 'blocked', 'new'] as const)(
+      'reads a held %s board as a page, as before its adapter, with answers and the adapter on',
+      async (status) => {
+        for (const url of [GEM, URL_]) {
+          const ctx = withCatalog(url, gemRow(status), { switches: GEM_ON });
+          const requested = gemHops(ctx);
+          expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+          expect(requested).toContain(GEM);
+          // Never answered from the catalog, never added to it.
+          expect(ctx.catalog.jobs).not.toHaveBeenCalled();
+          expect(ctx.catalog.addBoard).not.toHaveBeenCalled();
+          expect(ctx.catalog.board).toHaveBeenCalledWith('gem:acme');
+        }
+      },
+    );
+
+    it('reads it as a page with its adapter off, or a board the catalog does not hold', async () => {
+      for (const board of [gemRow('ok'), undefined]) {
+        const ctx = withCatalog(GEM, board, { switches: ON });
+        const requested = gemHops(ctx);
+        expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+        expect(requested).toEqual([GEM]);
+      }
+    });
+
+    it.each(['opted_out', 'paused'] as const)(
+      'never requests a %s board: by a link, a redirect hop, or a list run, whatever the switches',
+      async (status) => {
+        for (const [url, parent] of [
+          [GEM, undefined],
+          [URL_, undefined],
+          [GEM, 'L1'],
+        ] as const) {
+          const ctx = withCatalog(url, gemRow(status), {
+            switches: CATALOG_OFF,
+            ...(parent ? { parent } : {}),
+          });
+          const requested = gemHops(ctx);
+          expect(await processRecord(record(), ctx.deps)).toBe('failed');
+          expect(ctx.state.error?.code).toBe('not_read');
+          expect(requested).not.toContain(GEM);
+        }
+      },
+    );
+  });
+
   it('asks the catalog once per board, however many requests the board takes', async () => {
     const ctx = withCatalog(URL_, undefined);
     const requested = hops(ctx);

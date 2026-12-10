@@ -88,6 +88,8 @@ interface Case {
   host: string;
   /** A link on the board's public site. */
   link: string;
+  /** #392: built but not in the registry (Rippling: its terms are not reviewed yet). */
+  unregistered?: true;
 }
 
 const LEVER = '6ed76ce8-4156-4b60-b120-403538bd0001';
@@ -261,8 +263,10 @@ const CASES: Case[] = [
     link: 'https://jobs.gem.com/acme',
   },
   {
-    // #392: one call, a row per job and place, without descriptions; one job has its own.
+    // #392: one call, a row per job and place, without descriptions; one job has its own. Built
+    // and tested here, but not registered until the maintainer has reviewed Rippling's terms.
     adapter: rippling,
+    unregistered: true,
     ref: { ats: 'rippling', slug: 'acme' },
     list: { url: RIPPLING_API, body: fixture('rippling-list.json') },
     single: {
@@ -295,7 +299,17 @@ describe('the registry', () => {
   it('has every adapter once, and each case here', () => {
     const ids = ADAPTERS.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
-    expect(CASES.map((c) => c.adapter.id).sort()).toEqual([...ids].sort());
+    expect(
+      CASES.filter((c) => !c.unregistered)
+        .map((c) => c.adapter.id)
+        .sort(),
+    ).toEqual([...ids].sort());
+    // A built adapter that is not registered is reached by nothing that runs.
+    for (const c of CASES.filter((c) => c.unregistered)) {
+      expect(adapterById(c.adapter.id)).toBeUndefined();
+      expect(adapterForUrl(new URL(c.link))).toBeUndefined();
+      expect(() => adapterFor(c.ref)).toThrow(TypeError);
+    }
     for (const adapter of ADAPTERS) expect(adapterById(adapter.id)).toBe(adapter);
     expect(adapterById('smartrecruiters')).toBeUndefined();
   });
@@ -308,18 +322,22 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
     expect(adapter.family).toBe('feed');
     expect(adapter.policy.minGapMs).toBeGreaterThanOrEqual(1_000);
     expect(adapter.policy.termsUrl).toMatch(/^https:\/\//);
-    expect(adapter.policy.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // A review date only once someone read the terms: an unregistered adapter claims none.
+    if (c.unregistered) expect(adapter.policy.reviewedOn).toBe('');
+    else expect(adapter.policy.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // A list without descriptions needs a way to read one posting.
     if (!adapter.supports.descriptionInList) expect(adapter.readJob).toBeDefined();
   });
 
   it('knows its own links, the board key and the lane', () => {
     expect(adapter.boardFromUrl(new URL(c.link))).toMatchObject(c.ref);
-    expect(adapterForUrl(new URL(c.link))).toEqual({
-      adapter,
-      ref: expect.objectContaining(c.ref),
-    });
-    expect(adapterFor(c.ref)).toBe(adapter);
+    if (!c.unregistered) {
+      expect(adapterForUrl(new URL(c.link))).toEqual({
+        adapter,
+        ref: expect.objectContaining(c.ref),
+      });
+      expect(adapterFor(c.ref)).toBe(adapter);
+    }
     expect(adapter.boardKey(c.ref)).toBe(c.key);
     expect(adapter.host(c.ref)).toBe(c.host);
     expect(adapter.hosts.some((h) => h.test(adapter.host(c.ref)))).toBe(true);
