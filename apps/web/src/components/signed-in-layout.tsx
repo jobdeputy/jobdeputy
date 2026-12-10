@@ -43,7 +43,15 @@ export function SignedInLayout({
   // Pages put their header extras here with HeaderAside (the set-up's step bar).
   const [aside, setAside] = useState<HTMLElement | null>(null);
   return (
-    <div className="grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background">
+    <div
+      className={cn(
+        'grid min-h-dvh grid-cols-[minmax(0,1fr)] grid-rows-[auto_1fr_auto] bg-background',
+        // #473: the set-up on the sign-in pages' background: their soft shapes on paper
+        // (orange-soft top right, green-soft bottom right, blue-soft bottom left).
+        !report &&
+          'bg-[radial-gradient(circle_at_87%_12%,var(--color-orange-soft),transparent_34%),radial-gradient(circle_at_80%_100%,var(--color-green-soft),transparent_32%),radial-gradient(circle_at_10%_92%,var(--color-blue-soft),transparent_36%)] bg-fixed',
+      )}
+    >
       <header
         className={cn(
           'flex min-h-(--header-height) flex-wrap items-center justify-between gap-x-3 gap-y-1 bg-header-surface px-[17px] py-1.5',

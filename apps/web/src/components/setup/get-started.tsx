@@ -902,7 +902,7 @@ function AccountStep({
   );
 }
 
-/** #473: the terms and privacy tick, on the résumé screen: small and quiet. */
+/** #473: the terms and privacy tick, on the résumé screen. */
 function TermsTick({
   agreed,
   invalid,
@@ -915,7 +915,7 @@ function TermsTick({
   const text = copy.getStarted.account;
   const link = 'font-semibold text-ink underline underline-offset-2 hover:text-green-ink';
   return (
-    <Tick id="get-started-terms" checked={agreed} invalid={invalid} onChange={onChange} small>
+    <Tick id="get-started-terms" checked={agreed} invalid={invalid} onChange={onChange}>
       {text.termsBefore}
       <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
         {text.terms}
@@ -934,7 +934,6 @@ function Tick({
   id,
   checked,
   invalid = false,
-  small = false,
   onChange,
   children,
 }: {
@@ -943,16 +942,11 @@ function Tick({
   invalid?: boolean;
   onChange: (on: boolean) => void;
   children: ReactNode;
-  /** #473: small, quiet words (the terms on the résumé screen). */
-  small?: boolean;
 }) {
   return (
     <label
       htmlFor={id}
-      className={cn(
-        'flex cursor-pointer items-start gap-3 leading-snug',
-        small ? 'text-xs text-muted-foreground' : 'text-sm text-ink sm:text-base',
-      )}
+      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base"
     >
       <input
         id={id}
