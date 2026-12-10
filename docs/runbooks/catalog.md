@@ -1,6 +1,6 @@
 # Runbook: the shared job catalog
 
-How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), the planner (twice an hour) with the visit queue (#371), and the visit worker that reads the queue (#372). What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
+How to switch the catalog and its adapters on and off, and the maintainer's other catalog jobs. Built so far: the switches, the robots.txt cache and the never-read list (#370), the planner (twice an hour) with the visit queue (#371), the visit worker that reads the queue (#372), and the board import with its checking tool (#387). What the catalog is and how it works: [flows/catalog.md](../flows/catalog.md) and [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md).
 
 ## The switches
 
@@ -70,13 +70,13 @@ At five and thirty-five past every hour on the shared stacks (India's waves fall
 | `continued` | A long board: the place is saved and the visit queued again |
 | `failed`, `blocked` | The site or its feed failed, or refuses us; `why` is the board's `lastError`. `blocked` with `never_read`: the board's own host is now on the never-read list, or the board or its robots.txt redirects to one. `failed` with `invalid_board` or `invalid_url`: the board's row does not fit its adapter (logged as an error); fix or remove the row |
 | `not_now` | A 429, a 503, a page that timed out, or a robots.txt that could not be read: nothing counts against the board, and the lane waits (after a timeout only when the visit before in the lane timed out too: then 15 minutes). Any other fault of the site (a 500, a host that cannot be reached) is `failed` |
-| `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the lane was told to wait (`lane_waiting`), the board is the dev test route's (`test_board`), or the settings could not be read on the message's last delivery (`settings_unreadable`) |
+| `skipped` | No request was made; `why` says which: the catalog or the adapter is off, the cost mode is `paused`, the board is `paused` or `removed`, the lane was told to wait (`lane_waiting`), the board is the dev test route's (`test_board`), the settings could not be read on the message's last delivery (`settings_unreadable`), or the message could not be held on its last delivery (`not_held`) |
 | `closed_out` | An opted-out board's open jobs were closed |
 | `ended` | A `details` or `reclassify` visit, which does nothing until #381 and #380 |
 | `dropped` | The message took nothing: a copy, or out of date |
 | `lost` | The planner took the visit back while it ran |
 
-A run that throws (DynamoDB or S3 not answering, a setting in SSM that could not be read, a fault in the code) logs `A catalog visit failed and will be delivered again` (the third time, `A catalog visit failed on its last delivery`) and is delivered again twice, a minute later and then five minutes later (so a fault of a few minutes is outlasted; after the third failure it goes to the dead-letter queue at once): it finds its own visit `running` and goes on. Its lane waits with it. A run that Lambda stops at its 10 minutes comes back after the queue's 15. A message that arrives in a lane other than its board's (`arrived in the lane …`) is refused the same way: the Pipe's message group no longer follows the board's `lane`, which is a fault to fix before any visit is made. After the retries the message is in `<stack>-catalog-visits-dlq.fifo`, the queue health check emails ([alarms.md](alarms.md#dead-letter-queue-not-empty)), and the board stays `running` until the planner takes its visit back 48 hours after it was taken. Read the worker's error first; the board needs nothing done to it.
+A run that throws (DynamoDB or S3 not answering, a setting in SSM that could not be read, a fault in the code) logs `A catalog visit failed and will be delivered again` (the third time, `A catalog visit failed on its last delivery`) and is delivered again twice, a minute later and then five minutes later (so a fault of a few minutes is outlasted; after the third failure it goes to the dead-letter queue at once; a run whose message could not be hidden again makes no visit, and on the third delivery, which no other follows, it gives the visit back without a request to the site: the warning `Could not hold a visit message on its last delivery; its visit moves on`, a `Catalog visit` line with `skipped` / `not_held`, and the board is visited at its next wave): it finds its own visit `running` and goes on. Its lane waits with it. A run that Lambda stops at its 10 minutes comes back after the queue's 15. A message that arrives in a lane other than its board's (`arrived in the lane …`) is refused the same way: the Pipe's message group no longer follows the board's `lane`, which is a fault to fix before any visit is made. After the retries the message is in `<stack>-catalog-visits-dlq.fifo`, the queue health check emails ([alarms.md](alarms.md#dead-letter-queue-not-empty)), and the board stays `running` until the planner takes its visit back 48 hours after it was taken. Read the worker's error first; the board needs nothing done to it. One case leaves no `running` board: after the warning `Could not hold a visit message on its last delivery`, the visit was given back (`skipped` / `not_held`), the board is `idle`, and the run then failed with SQS's own error, so the message is in the dead-letter queue. Find why SQS refused or did not answer (a permission taken from the worker's role, throttling) or why the run started so late (Lambda throttled).
 
 **A visit has waited a day** (`…CatalogVisitsOldestVisitAlarm…`): visits are not being made. Either the worker fails or is throttled (its errors, and the dead-letter queue), or one lane holds more than a day of visits (the `Catalog visit` lines of one host, one after another, with no errors). For a lane that is too long, lengthen nothing: lower how many of its boards are due at once (their tiers), or raise the lane's share only after reading the source's terms again.
 
@@ -109,5 +109,57 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 |---|---|---|
 | Switch the catalog or an adapter on or off | `scripts/catalog-switch.sh` | #370 |
 | An employer asks us to stop: set its board to `opted_out` (one closing visit then closes its jobs without a request) | the opt-out script | [#384](https://github.com/jobdeputy/jobdeputy/issues/384) |
-| A stage's first boards | the seed script | [#389](https://github.com/jobdeputy/jobdeputy/issues/389) |
+| A stage's boards: check a list's boards and add those that pass (below) | `pnpm --filter @jobdeputy/worker catalog-import` | [#387](https://github.com/jobdeputy/jobdeputy/issues/387) (used by #389, #390) |
 | Classify a board's stored jobs again | the reclassify script | [#380](https://github.com/jobdeputy/jobdeputy/issues/380) |
+
+## A stage's boards (#387)
+
+The import reads an open list of board addresses, checks each board against its live list, and adds the boards that pass, largest and most active first, up to the stage's number (500, 5,000, 22,500; [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md)).
+
+**The list.** The CSVs in `ats-companies/` of [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers) (by Stapply), one per platform: `greenhouse.csv`, `lever.csv`, `ashby.csv`, `workable.csv`, `workday.csv`. Only the addresses are read: not the list's names (a board's name is shown on every job, so it is the one the board's own feed gives, else none) and never that project's job data. Rows with the dev test route's keys (`greenhouse:jd-test-`) are left out. Nothing from the list is committed here. Download them to a folder of your own.
+
+**Credit.** The catalog's board addresses come from [ats-scrapers](https://github.com/kalil0321/ats-scrapers) by [Stapply](https://stapply.ai), [MIT licence](https://github.com/kalil0321/ats-scrapers/blob/main/LICENSE). As its [`ats-companies/SOURCES.md`](https://github.com/kalil0321/ats-scrapers/blob/main/ats-companies/SOURCES.md) says, some of its rows were found in [latmay/ats-career-page-urls](https://huggingface.co/datasets/latmay/ats-career-page-urls) ([CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and in the [Common Crawl](https://commoncrawl.org/) URL index ([terms of use](https://commoncrawl.org/terms-of-use)). We take addresses only, and keep only the boards whose own feed we read ourselves (the maintainer's decision on #387, 2026-12-09).
+
+**What a check does.** For each board, one read of the first page of its list, through the visits' own fetcher (the `JobDeputyBot` user agent, the never-read list on every hop), after the host's robots.txt (from the stack's `ROBOTS#` cache, else read and cached), with the adapter's gap kept from the last request the stack made to that host (`LANE#<host>`), at most 3 hosts at once (`--hosts`). A timeout is marked on the lane as a visit marks it (a second in a row makes the lane wait). It writes no job. A board the catalog already holds, whatever its status (`opted_out`, `paused`, `removed` and `blocked` too), is never checked: it is counted as `held`, and towards `--limit`. The verdicts:
+
+| Verdict | Meaning | The board |
+|---|---|---|
+| `pass` | It lists real postings | Can join |
+| `empty` | Its whole list was read and holds no job | Left out |
+| `demo` | Every posting it lists is a test posting ("Test job", "Demo", "Do not apply") | Left out |
+| `failed` | A definite answer: not found (404), an invalid address, or a list we cannot read | Left out |
+| `blocked` | The site, or its robots.txt, refuses us | Left out |
+| `not_now` | The host asked us to wait or did not answer (429, a 5xx, a timeout, no connection or TLS, robots.txt not reachable): the lane's other boards wait too (`LANE#` records a 429's or 503's back-off for the stack's visits). An outage of a platform judges none of its boards | Checked again by the next run |
+
+A board that passes joins as `new` (`discoveredBy: list`), with its feed's own company name (none when the feed gives none: its jobs then show their own, else the board's key), `homeCountry` (the country of at least half its jobs whose country is known, else none, which means US Eastern visit times; a place is read as the US only from the feed's code, the country's name, or "City, ST" with a state code no country has), and its newest posting's date as `seededChangeAt`. The board table sets the first tier from that date (within 7 days `hot`, 30 `daily`, older `quiet`; no dates `daily`). Visits that stop before the end of its list leave that tier alone; its first complete read sets `lastChangeAt` to the later of the seed and the newest posting that read saw, and removes the seed. It joins as `new`, not `ok`, because a pasted link on an `ok` board is answered from the catalog, which holds none of its jobs until that visit.
+
+**The order and the limit.** Boards with a posting in the last 30 days (or no dates) first, then the larger (the feed's total, else the jobs on its first page), then by key. `--limit N` is how many of the list's boards the catalog should hold after the run: boards already there count. The `maxBoards` switch is the hard cap: set it first (see "Change the other fields"), or nothing is added.
+
+**Before you run it.** The order is: the adapter on, the catalog off, the import, then the catalog on.
+
+- The cost mode must not be `paused`: the import stops, also when it is set while the import runs (read at most once a minute; the checks so far are kept).
+- An adapter switched off, or one that switched itself off, is not checked: nothing reads its boards by any path.
+- The import refuses to run while the catalog is on. Its checks and the visits would read the same hosts, and each reads a host's lane, then paces itself: the gap between an import's request and a visit's to one host is not kept (#452). `--while-visits-run` runs it anyway, knowingly, and says so.
+- One run at a time: a lock file next to the results (`checks-dev.jsonl.lock`). A run that was killed leaves it: delete it if no run is going.
+- Each run first prints the AWS account, the stack and the table it writes. A stack whose name has `-prod-` in it takes `--write` only with `--write-prod` as well.
+
+**What a dry run writes.** No board, and not the board count. Its checks write the `LANE#` items (the last request, a back-off, a timeout mark) and the `ROBOTS#` items (the robots.txt cache) of the hosts they read, as visits do: that is what keeps the gap and the robots.txt rules from one run to the next.
+
+```sh
+# A dry run (the default): checks a sample of 5 boards a platform, adds no board, and says what it would add.
+AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --stack jobdeputy-dev-iad \
+  --list ~/lists/greenhouse.csv --list ~/lists/lever.csv --list ~/lists/ashby.csv \
+  --list ~/lists/workable.csv --list ~/lists/workday.csv \
+  --results ~/lists/checks-dev.jsonl --sample 5
+
+# A stage: every board checked, then the 500 largest and most active that passed are added.
+AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --stack jobdeputy-dev-iad \
+  --list ... --results ~/lists/checks-dev.jsonl --limit 500 --write
+```
+
+- The command runs in `apps/worker`: give the files' full paths.
+- `--results` keeps every check, one JSON line each, written as it comes: a run that stops (Ctrl-C, a lost connection) goes on from there next time, and a later stage reuses the checks. A result older than 14 days (`--recheck-days`) or `not_now` is checked again. A check is about the site, so one file serves every stack.
+- `--platform greenhouse` (repeatable) checks only that platform's boards; `--sample N` only N a platform, spread over its list.
+- The run prints one line a board (`pass  greenhouse:acme  120 jobs  US  hot`) and a summary: boards read and left out of the list (and why), verdicts in all and per platform, requests, boards the catalog held already (`held`, never checked), and boards added (`added`), added meanwhile by another path (`exists`) and refused at `maxBoards` (`full`). A dry run prints what it would add.
+- At one request a second per host, every board of the list takes about two hours (Greenhouse's 7,300 boards share one host); Workday's companies each have their own.
+- The checks are made from where you run it. Workday may answer AWS differently from a home address (#375): a board that passed but refuses the visits from AWS becomes `blocked` by the usual rules.

@@ -1,5 +1,5 @@
 import { gzipSync } from 'node:zlib';
-import { Headers, MockAgent } from 'undici';
+import { Dispatcher, Headers, MockAgent } from 'undici';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BlockedAddressError, createSafeDispatcher } from '../src/fetch/address.js';
 import {
@@ -753,6 +753,30 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     site.intercept({ path: '/robots.txt' }).reply(200, 'a'.repeat(limit + 10));
     const cut = await fetcher.fetchRobots(`${SITE}/robots.txt`);
     expect([cut.truncated, cut.text.length]).toEqual([true, limit]);
+  });
+
+  it('names the host whose robots.txt began to arrive and then broke off', async () => {
+    // A site that sends its status and a first piece of the body, and then drops the line.
+    class BreaksOff extends Dispatcher {
+      override dispatch(_request: Dispatcher.DispatchOptions, handler: Dispatcher.DispatchHandler) {
+        handler.onConnect?.(() => {});
+        handler.onHeaders?.(
+          200,
+          [Buffer.from('content-type'), Buffer.from('text/plain')],
+          () => {},
+          'OK',
+        );
+        handler.onData?.(Buffer.from('User-agent: *\n'));
+        setTimeout(() => handler.onError?.(new Error('socket hang up')), 5);
+        return true;
+      }
+    }
+    const fetcher = createFetcher({ dispatcher: new BreaksOff(), now: () => NOW });
+    // With the host, as a page's body that did not arrive: the visit makes its lane wait.
+    expect(await failureOf(fetcher.fetchRobots(`${SITE}/robots.txt`))).toMatchObject({
+      code: 'unreachable',
+      host: new URL(SITE).hostname,
+    });
   });
 
   it('names the host that answered a robots.txt, when it redirects to another', async () => {
