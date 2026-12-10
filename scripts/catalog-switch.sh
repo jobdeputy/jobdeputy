@@ -22,7 +22,7 @@ case "$what" in
     id="${1:?adapter id, for example greenhouse}"
     shift
     # The adapters in packages/catalog/src/registry.ts (a test keeps this list the same).
-    adapters="greenhouse lever ashby workable workday"
+    adapters="greenhouse lever ashby workable workday gem rippling"
     known=false
     for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }

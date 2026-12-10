@@ -1,0 +1,96 @@
+[
+  {
+    "absolute_url": "https://jobs.gem.com/acme/4003629005",
+    "content": "<div><strong>ABOUT ACME</strong></div><div><br></div><div><span style=\"color: rgb(26, 26, 26);\">Acme builds tools for internal software.</span></div><h3>What you'll do</h3><ul><li>Build services in TypeScript</li><li>Own reliability</li></ul>",
+    "content_plain": "ABOUT ACME\n\nAcme builds tools for internal software.\nWhat you'll do\nBuild services in TypeScript\nOwn reliability",
+    "created_at": "2025-02-11T18:02:41.000Z",
+    "departments": [
+      { "child_ids": [], "id": "4022145002", "name": "Engineering", "parent_id": null }
+    ],
+    "employment_type": "full_time",
+    "first_published_at": "2025-02-12T00:10:05.000Z",
+    "id": "4003629005",
+    "internal_job_id": "4001234005",
+    "location": { "name": "San Francisco, United States" },
+    "location_type": "hybrid",
+    "offices": [
+      {
+        "child_ids": [],
+        "child_office_external_ids": [],
+        "id": "4010840002",
+        "location": { "name": "San Francisco, United States" },
+        "name": "San Francisco",
+        "parent_id": null,
+        "parent_office_external_id": null
+      }
+    ],
+    "requisition_id": "16",
+    "title": "Software Engineer",
+    "updated_at": "2026-11-30T21:14:09.502Z"
+  },
+  {
+    "absolute_url": "https://jobs.gem.com/acme/am9icG9zdDoT1vWK_HLHh0uQeFulPEmT",
+    "content": "<div><strong>ABOUT THE ROLE</strong></div><p>Lead partnerships with cloud providers.</p>",
+    "content_plain": "ABOUT THE ROLE\nLead partnerships with cloud providers.",
+    "created_at": "2026-10-01T16:20:00.000Z",
+    "departments": [
+      { "child_ids": [], "id": "ZGVwdDrA2PG_W06NNxLA", "name": "Sales", "parent_id": null }
+    ],
+    "employment_type": "full_time",
+    "first_published_at": "2026-10-02T15:00:00.000Z",
+    "id": "am9icG9zdDoT1vWK_HLHh0uQeFulPEmT",
+    "internal_job_id": "am9iOr5BtVXSFABj7-MyNJ0o0d4",
+    "location": { "name": "United States - Remote" },
+    "location_type": "remote",
+    "offices": [
+      {
+        "child_ids": [],
+        "child_office_external_ids": [],
+        "id": "bG9jOgElbPrlXPP5lgsVo86j5H0",
+        "location": { "name": "United States - Remote" },
+        "name": "Remote, US",
+        "parent_id": null,
+        "parent_office_external_id": null
+      }
+    ],
+    "requisition_id": "R614",
+    "title": "Director, Strategic Alliances",
+    "updated_at": "2026-12-01T10:00:00.000Z"
+  },
+  {
+    "absolute_url": "https://jobs.gem.com/acme/am9icG9zdDov1g1UQjQKXdoNuSmbN_E5",
+    "content": "<p>Keep the platform up.</p>",
+    "content_plain": "Keep the platform up.",
+    "created_at": "2026-11-03T19:45:12.118Z",
+    "departments": [],
+    "employment_type": "contract",
+    "first_published_at": "2026-11-04T17:30:00.000Z",
+    "id": "am9icG9zdDov1g1UQjQKXdoNuSmbN_E5",
+    "internal_job_id": "am9iOhN6Hswl2dOxq5j6fhezw3U",
+    "location": { "name": "San Francisco, United States" },
+    "location_type": "in_office",
+    "offices": [
+      {
+        "child_ids": [],
+        "child_office_external_ids": [],
+        "id": "4010840002",
+        "location": { "name": "San Francisco, United States" },
+        "name": "San Francisco",
+        "parent_id": null,
+        "parent_office_external_id": null
+      },
+      {
+        "child_ids": [],
+        "child_office_external_ids": [],
+        "id": "4010841002",
+        "location": { "name": "New York, United States" },
+        "name": "New York",
+        "parent_id": null,
+        "parent_office_external_id": null
+      }
+    ],
+    "requisition_id": "591",
+    "title": "Site Reliability Engineer (SRE)",
+    "updated_at": "2026-12-05T08:12:44.900Z"
+  }
+]

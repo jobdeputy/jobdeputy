@@ -1,8 +1,19 @@
 import type { BoardRef, SourceAdapter } from './adapter.js';
 import { ashby, greenhouse, lever, workable, workday } from './adapters.js';
+import { gem } from './gem.js';
+import { rippling } from './rippling.js';
 
 /** Every source adapter. A new platform is added here, with its contract tests. */
-export const ADAPTERS: readonly SourceAdapter[] = [greenhouse, lever, ashby, workable, workday];
+export const ADAPTERS: readonly SourceAdapter[] = [
+  greenhouse,
+  lever,
+  ashby,
+  workable,
+  workday,
+  // #392: off until switched on, as every adapter; read by the catalog only.
+  gem,
+  rippling,
+];
 
 const byId = new Map(ADAPTERS.map((adapter) => [adapter.id, adapter]));
 

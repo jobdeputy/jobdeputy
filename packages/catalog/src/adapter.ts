@@ -13,8 +13,17 @@ import { isNeverRead } from './never-read.js';
  * adapter only adds a check that the request goes to one of its own hosts.
  */
 
+/**
+ * #392: boards only the catalog reads, through their adapters (`gem.ts`, `rippling.ts`). The
+ * per-person crawl reads the five platforms of boards.ts and does not recognise these: a link to
+ * one is crawled as any other page. `job` is the posting's ID, as the platform's feed gives it.
+ */
+export type CatalogOnlyBoard =
+  | { ats: 'gem'; slug: string; job?: string }
+  | { ats: 'rippling'; slug: string; job?: string };
+
 /** The board, and the posting when a link points at one: then only that posting is read. */
-export type BoardRef = Board;
+export type BoardRef = Board | CatalogOnlyBoard;
 
 /** What an adapter's `fetch` returns: the final URL and the decoded body. */
 export interface AdapterResponse {
