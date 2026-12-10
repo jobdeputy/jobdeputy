@@ -440,6 +440,13 @@ describe('classifying a job in code (#376)', () => {
       method: 'rule',
       confidence: 0.9,
     });
+    // A rule on the role's word does not make the state a word of the role.
+    const nurses = createClassifier({
+      packs: [{ ...IT, rules: [{ family: 'software', all: ['nurse'] }] }],
+    });
+    expect(nurses({ title: 'MD - Nurse', locations: [{ region: 'MD' }] })).toEqual(
+      nurses({ title: 'Nurse' }),
+    );
     // A tool's version is no step, though a rule knows the tool.
     const py = createClassifier({
       packs: [{ ...IT, rules: [{ family: 'software', all: ['python'] }] }],

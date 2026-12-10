@@ -25,6 +25,8 @@ export interface CleanOptions {
   isPlace?: ((text: string) => boolean) | undefined;
   /** Whether these words, as written, are a title the tables know: decides "… Engineer 2". */
   isTitle?: ((words: readonly string[]) => boolean) | undefined;
+  /** Whether the tables hold these words as one title: decides "IT - Director" in Italy. */
+  isListed?: ((words: readonly string[]) => boolean) | undefined;
   /** The title table's joined words. */
   joins?: Joins | undefined;
   /** The field packs' own spellings. */
@@ -679,7 +681,7 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
       raw.length === 2 &&
       next.length === 1 &&
       comparable(code, options.joins).length > 0 &&
-      options.isTitle?.([...code, ...next]) === true;
+      options.isListed?.([...code, ...next]) === true;
     if (one) raw = [[...code, ...next]];
     else raw.shift();
   }

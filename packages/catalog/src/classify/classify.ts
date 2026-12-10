@@ -489,6 +489,12 @@ export function createClassifier(
   };
 
   // What the tables or a pack know by these words: a number after them is the role's step.
+  // The words as one name the tables or a pack's aliases hold: not a rule, which matches
+  // a word wherever it stands ("PA - Nurse" is no title "PA Nurse" for a rule on "nurse").
+  const isListed = (written: readonly string[]) => {
+    const part = comparable(written, joins);
+    return table.exact(part) !== undefined || byAlias(part, 1) !== undefined;
+  };
   const isTitle = (written: readonly string[]) => {
     const part = comparable(written, joins);
     // A rule only for words that end in a role's name: "Backend Engineer 2", not "Python 3".
@@ -509,6 +515,7 @@ export function createClassifier(
       employer: job.employer,
       isPlace: options.isPlace,
       isTitle,
+      isListed,
       joins,
       spellings,
     });
