@@ -122,13 +122,25 @@ export interface VisitDeps {
 }
 
 /**
- * How the message ended. `dropped`: it took nothing (a copy, out of date, or not a message).
+ * How the message ended. `error` (#383): the run threw and the message comes back; only the
+ * worker logs it, with what the run wrote before. `dropped`: it took nothing (a copy, out of date, or not a message).
  * `continued`: a long board, queued again with its place saved. `ended`: a `details` or
  * `reclassify` visit, which does nothing yet (#381, #380). `lost`: the planner took the visit
  * back while it ran, so nothing of the board was written at the end. Otherwise the kind of
  * `VisitEnd` the board's result was made from.
  */
-export type VisitOutcome = 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+export type VisitOutcome = 'error' | 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+
+/** A report before anything is done. #383: the caller may pass its own, to log what a run that throws wrote. */
+export const newVisitReport = (): VisitReport => ({
+  outcome: 'dropped',
+  requests: 0,
+  written: 0,
+  added: 0,
+  unclassified: 0,
+  closed: 0,
+  held: 0,
+});
 
 export interface VisitReport {
   outcome: VisitOutcome;
@@ -205,22 +217,20 @@ export async function runVisit(
     group,
     lastTry = false,
     release,
+    report: given,
   }: {
     group?: string | undefined;
     lastTry?: boolean;
     /** Ends the visit as skipped for this reason, without a request: the board's next wave makes it. */
     release?: string;
+    /**
+     * #383: filled in as the run goes, so a caller whose run threw can still log what it wrote
+     * (a message delivered again finds those jobs stored, and would not count them as new).
+     */
+    report?: VisitReport;
   } = {},
 ): Promise<VisitReport> {
-  const report: VisitReport = {
-    outcome: 'dropped',
-    requests: 0,
-    written: 0,
-    added: 0,
-    unclassified: 0,
-    closed: 0,
-    held: 0,
-  };
+  const report = given ?? newVisitReport();
   const message = parseVisitMessage(body);
   // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
   if (!message || !isVisitId(message.visitId) || !isBoardKey(message.boardKey)) {
@@ -618,6 +628,8 @@ export async function runVisit(
         // validator, so this is only a board whose pending close could not be read away).
         // The stored jobs are not read for this: one request and one write. (A message
         // delivered again has read them, and counts what its first delivery wrote.)
+        // #383: the jobs it still holds back count as the guard's hit for this visit too.
+        report.held = board.pendingClose?.count ?? 0;
         return {
           end: {
             kind: 'read',

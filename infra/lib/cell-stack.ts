@@ -952,8 +952,7 @@ export class CellStack extends Stack {
       health: queueHealth,
       limitsParameter: crawlLimits,
     });
-    // T08b3: the LLM dashboard and alarms, in shared stacks only (like the other alarms).
-    // #383: the catalog's dashboard and daily report, likewise.
+    // #383: the catalog's dashboard and daily report, in shared stacks only.
     if (sharedAlarms && queueHealth) {
       new CatalogMonitoring(this, 'CatalogMonitoring', {
         namePrefix: id,
@@ -965,6 +964,7 @@ export class CellStack extends Stack {
         removalPolicy,
       });
     }
+    // T08b3: the LLM dashboard and alarms, in shared stacks only (like the other alarms).
     if (sharedAlarms) {
       new LlmMonitoring(this, 'LlmMonitoring', {
         namePrefix: id,

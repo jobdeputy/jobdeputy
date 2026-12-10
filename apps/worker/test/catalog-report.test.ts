@@ -56,8 +56,8 @@ describe('catalogReport (#383)', () => {
     expect(text).toContain('Jobs: 20 new, 5 changed, 4 closed.');
     expect(text).toContain('Unclassified: 5 of 20 new jobs (25%).');
     expect(text).toContain('Mass-close guard: 1 visit(s) held back 12 job(s).');
-    // 3000 GB-s and 150 runs on ARM, and 29 job writes.
-    expect(text).toContain('Estimated cost: $0.0400 (Lambda $0.0400');
+    // 3000 GB-s and 150 runs on ARM, and 29 job writes and 144 board writes.
+    expect(text).toContain('Estimated cost: $0.0401 (Lambda $0.0400');
     expect(text).toContain('#382');
     expect(text).not.toContain('Needs a look');
   });
@@ -158,12 +158,22 @@ describe('runInsightsQuery (#383)', () => {
     });
     return { send } as never as { send: typeof send };
   };
-  const noWait = async () => {};
+  // A clock that moves only when the query waits.
+  const fakeTime = () => {
+    let now = 0;
+    return {
+      sleep: async (ms: number) => {
+        now += ms;
+      },
+      clock: () => now,
+    };
+  };
 
   it('starts the query over the groups and times given, and waits for its rows', async () => {
     const client = logs(['Scheduled', 'Running', 'Complete']);
     const start = new Date(END.getTime() - 1000 * 60 * 60 * 24);
-    const rows = await runInsightsQuery(client as never, ['g'], 'q', start, END, noWait);
+    const t = fakeTime();
+    const rows = await runInsightsQuery(client as never, ['g'], 'q', start, END, t.sleep, t.clock);
     expect(rows).toEqual([{ adapter: 'lever', visits: '2' }]);
     const first = client.send.mock.calls[0]?.[0] as StartQueryCommand;
     expect(first.input).toMatchObject({
@@ -177,11 +187,15 @@ describe('runInsightsQuery (#383)', () => {
 
   it('throws on a query that failed or never finishes', async () => {
     await expect(
-      runInsightsQuery(logs(['Failed']) as never, ['g'], 'q', END, END, noWait),
+      runInsightsQuery(logs(['Failed']) as never, ['g'], 'q', END, END, fakeTime().sleep),
     ).rejects.toThrow('ended Failed');
-    await expect(runInsightsQuery(logs([]) as never, ['g'], 'q', END, END, noWait)).rejects.toThrow(
-      'did not finish in time',
-    );
+    const slow = fakeTime();
+    await expect(
+      runInsightsQuery(logs([]) as never, ['g'], 'q', END, END, slow.sleep, slow.clock),
+    ).rejects.toThrow('did not finish in time');
+    // It gave up after 90 seconds by the clock.
+    expect(slow.clock()).toBeGreaterThan(90_000);
+    expect(slow.clock()).toBeLessThanOrEqual(92_000);
   });
 });
 

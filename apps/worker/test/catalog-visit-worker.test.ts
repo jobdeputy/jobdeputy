@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { CATALOG_VISIT_LOGGED } from '@jobdeputy/shared';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { SettingsUnreadableError, type VisitDeps } from '../src/catalog-visit.js';
 import {
   costModeOrThrow,
@@ -15,10 +16,24 @@ const record = (body: string) => ({
   attributes: { MessageGroupId: 'boards.example.test' } as never,
 });
 
+/** The `Catalog visit` lines logged from now on (#383). */
+const logLines = () => {
+  const write = vi.spyOn(process.stdout, 'write');
+  return () =>
+    write.mock.calls
+      .map(([chunk]) => String(chunk))
+      .filter((line) => line.includes(`"message":"${CATALOG_VISIT_LOGGED}"`))
+      .map((line) => JSON.parse(line) as Record<string, unknown>);
+};
+
 describe('the visit worker’s handler (#372)', () => {
   const hold = async () => {};
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('makes no visit for a message it can no longer hold: another delivery makes it', async () => {
+    const visitLines = logLines();
     const takeVisit = vi.fn(async () => true);
     const retry = vi.fn(async () => {});
     const gone = async () => {
@@ -31,6 +46,8 @@ describe('the visit worker’s handler (#372)', () => {
       }),
     ).rejects.toThrow('The receipt handle has expired');
     expect(takeVisit).not.toHaveBeenCalled();
+    // No visit, so no visit line (#383).
+    expect(visitLines()).toEqual([]);
   });
 
   it('ends a message that takes nothing without asking for it again', async () => {
@@ -45,6 +62,7 @@ describe('the visit worker’s handler (#372)', () => {
   });
 
   it('asks for a failed message again soon, and still fails the invocation', async () => {
+    const visitLines = logLines();
     const deps = {
       visits: {
         takeVisit: async () => {
@@ -63,6 +81,15 @@ describe('the visit worker’s handler (#372)', () => {
       'DynamoDB is not answering',
     );
     expect(retry).toHaveBeenCalledTimes(1);
+    // #383: the visit's line all the same, so what the run wrote before it threw is counted.
+    expect(visitLines()).toEqual([
+      expect.objectContaining({
+        outcome: 'error',
+        boardKey: 'greenhouse:acme',
+        written: 0,
+        added: 0,
+      }),
+    ]);
     // The visit's own error comes out, not the retry's.
     const failing = vi.fn(async () => {
       throw new Error('SQS is not answering');

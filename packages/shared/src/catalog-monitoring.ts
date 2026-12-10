@@ -5,8 +5,16 @@
  * message. The worker, the dashboard and the report share these words, so they cannot drift.
  */
 
-/** The line the visit worker logs once per message, with its `VisitReport`. */
+import { TEST_BOARD_PREFIX } from './auth.js';
+
+/**
+ * The line the visit worker logs once per delivery of a message, with its `VisitReport` (a run
+ * that throws logs it too, as `error`, with what it wrote before).
+ */
 export const CATALOG_VISIT_LOGGED = 'Catalog visit';
+
+/** Visit lines, without the dev test route's own boards (never planned, never real work). */
+const VISIT_LINES = `filter message = "${CATALOG_VISIT_LOGGED}" and boardKey not like "${TEST_BOARD_PREFIX}"`;
 
 /** `by bin(1d)` for the dashboard's charts; nothing for the report's totals over its day. */
 const per = (byDay: boolean, keys = '') =>
@@ -17,7 +25,7 @@ export const catalogQueries = {
   /** Visits per adapter (the board key's prefix) and outcome: read, failed, blocked, and so on. */
   visits: (byDay = false) =>
     [
-      `filter message = "${CATALOG_VISIT_LOGGED}" and ispresent(boardKey)`,
+      `${VISIT_LINES} and ispresent(boardKey)`,
       'parse boardKey /^(?<adapter>[a-z0-9-]+):/',
       `stats count(*) as visits${per(byDay, 'adapter, outcome')}`,
     ].join('\n| '),
@@ -28,14 +36,14 @@ export const catalogQueries = {
    */
   jobs: (byDay = false) =>
     [
-      `filter message = "${CATALOG_VISIT_LOGGED}"`,
+      VISIT_LINES,
       'fields coalesce(added, 0) as newJob, coalesce(unclassified, 0) as unclassifiedJob, written - coalesce(added, 0) as changedJob',
       `stats sum(newJob) as newJobs, sum(changedJob) as changedJobs, sum(closed) as closedJobs, sum(unclassifiedJob) as unclassifiedJobs${per(byDay)}`,
     ].join('\n| '),
   /** The mass-close guard's hits: visits that held jobs back, and how many jobs they held. */
   guard: (byDay = false) =>
     [
-      `filter message = "${CATALOG_VISIT_LOGGED}" and held > 0`,
+      `${VISIT_LINES} and held > 0`,
       `stats count(*) as guardHits, sum(held) as heldJobs${per(byDay)}`,
     ].join('\n| '),
   /**

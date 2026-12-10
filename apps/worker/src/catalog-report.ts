@@ -27,7 +27,10 @@ import type { Context } from 'aws-lambda';
 const logger = createLogger('catalog-report');
 
 const DAY_MS = 24 * 60 * 60 * 1000;
-/** How long one Logs Insights query may run before the report gives up (the Lambda has 2 minutes). */
+/**
+ * How long one Logs Insights query may take, by the clock, before the report gives up: the
+ * Lambda has 2 minutes, and the queries run side by side.
+ */
 const QUERY_WAIT_MS = 90_000;
 const POLL_MS = 1_000;
 
@@ -90,7 +93,9 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
   const runs = num(input.usage, 'runs');
   const lambda =
     gbSeconds * CATALOG_COST_PRICES.lambdaGbSecond + runs * CATALOG_COST_PRICES.lambdaRun;
-  const writes = (newJobs + changedJobs + closedJobs) * CATALOG_COST_PRICES.writeUnit;
+  // A job written or closed, and a visit's write of its board's result: one unit each at least
+  // (an item over 1 KB takes more, and a visit writes its lane and adapter items too).
+  const writes = (newJobs + changedJobs + closedJobs + total) * CATALOG_COST_PRICES.writeUnit;
 
   const attention = input.tripped.map(
     (adapter) =>
@@ -106,7 +111,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     `Jobs: ${newJobs} new, ${changedJobs} changed, ${closedJobs} closed.`,
     `Unclassified: ${unclassified} of ${newJobs} new jobs (${percent(unclassified, newJobs)}).`,
     `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
-    `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job writes ${usd(writes)}, one write unit each). Boards, S3, queues and logs are not counted: the bill is the truth.`,
+    `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job and board writes ${usd(writes)}, counted at one write unit each, the least they take). Lanes, S3, queues and logs are not counted: the bill is the truth.`,
     '',
     'Not measured yet: snapshot age, rebuild differences, and how soon a job reaches the snapshot (#382).',
     `Dashboard: CloudWatch, ${input.dashboardName}. What to do: docs/runbooks/catalog.md.`,
@@ -170,7 +175,9 @@ export async function runInsightsQuery(
   start: Date,
   end: Date,
   sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  clock: () => number = Date.now,
 ): Promise<Row[]> {
+  const deadline = clock() + QUERY_WAIT_MS;
   const { queryId } = await logs.send(
     new StartQueryCommand({
       logGroupNames: logGroups,
@@ -181,7 +188,7 @@ export async function runInsightsQuery(
     }),
   );
   if (!queryId) throw new Error('Logs Insights returned no query ID');
-  for (let waited = 0; waited <= QUERY_WAIT_MS; waited += POLL_MS) {
+  while (clock() <= deadline) {
     const res = await logs.send(new GetQueryResultsCommand({ queryId }));
     if (res.status === 'Complete') {
       return (res.results ?? []).map((fields) =>
