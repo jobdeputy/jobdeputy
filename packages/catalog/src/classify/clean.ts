@@ -743,6 +743,8 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
     // Only while the code is still the first part: "US - Recruiter" drops a region.
     ...(found.leadsWithPlace !== undefined &&
     raw[0] === found.leadsWithPlace &&
+    // And is a word the tables compare: "IN" and "OR" are not.
+    comparable(found.leadsWithPlace, options.joins).length > 0 &&
     parts.length > 1 &&
     parts[0]?.length === 1
       ? { leadsWithPlace: true as const }

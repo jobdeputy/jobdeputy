@@ -388,7 +388,7 @@ export function createClassifier(
         asked?.pack === undefined &&
         DEPARTMENTS.has(first[0] as string) &&
         // "Engineer II" is a role as written; "Engineering" alone was a department (`team`).
-        (cleaned.team === true || (first[0] !== 'engineer' && cleaned.level === 'intern'));
+        (cleaned.team === true || (first[0] !== 'engineer' && cleaned.level !== undefined));
       const role = alone && asked !== undefined ? unsure(asked) : asked;
       // "Security - Software Engineer": one word that is a department's name, or that nothing
       // knows, gives way to a later known title of several words. A known role does not
@@ -433,17 +433,16 @@ export function createClassifier(
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
         // Or close to any title, when the first word is the team or the job's own state and
         // not the role: "Security - Detection Engineer" is no security guard.
-        // After the job's own state the next word is the role ("PA - Pharmacist"): only the
-        // next, only when no later part has several words, and no team's name.
-        const next = later[0];
-        if (
-          cleaned.leadsWithPlace === true &&
-          next?.length === 1 &&
-          !DEPARTMENTS.has(next[0] as string) &&
-          later.every((part) => part.length === 1)
-        ) {
-          const found = known(next, LATER_PART, true);
-          if (found) return found;
+        // After the job's own state a word is the role ("PA - Pharmacist", "PA - Oncology -
+        // Pharmacist"): each in turn up to the first part of several words, which the steps
+        // below read, and never a team's name.
+        if (cleaned.leadsWithPlace === true) {
+          for (const part of later) {
+            if (part.length > 1) break;
+            if (DEPARTMENTS.has(part[0] as string)) continue;
+            const found = known(part, LATER_PART, true);
+            if (found) return found;
+          }
         }
         const aside =
           cleaned.leadsWithPlace === true ||

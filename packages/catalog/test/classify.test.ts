@@ -207,6 +207,16 @@ describe('classifying a job in code (#376)', () => {
       real({ title: 'CA - Detection Engineer, Security', locations: [{ region: 'CA' }] }).occ
         .confidence,
     ).toBeLessThan(0.8);
+    const pa = { locations: [{ city: 'Pittsburgh', region: 'PA' }] };
+    for (const title of ['PA - Pharmacist - Night Shift', 'PA - Oncology - Pharmacist']) {
+      expect(real({ title, ...pa }).occ, title).toMatchObject({ onet: '29-1051.00' });
+    }
+    // A code the tables do not compare leaves the first part the role's.
+    expect(
+      real({ title: 'IN - Pharmacist - Technician', locations: [{ region: 'IN' }] }).occ,
+    ).toMatchObject({ onet: '29-1051.00', confidence: 0.9 });
+    // A team's name with a level is a guess as with "Intern".
+    expect(real({ title: 'Senior Product' }).occ.confidence).toBe(0.45);
     // A guard's posting with its job type is as sure as without.
     expect(real({ title: 'Security - Part Time' }).occ.confidence).toBe(0.9);
     // A role beside the department, in either order, is as sure as alone.
