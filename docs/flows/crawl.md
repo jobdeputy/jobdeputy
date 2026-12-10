@@ -117,7 +117,7 @@ sequenceDiagram
   else
     W->>F: readJobs(url)
     F->>Site: robots.txt, then the page or the board's feed
-    opt before any board is read: the link's, a redirect's, an embed's (#374)
+    opt before any board is requested: the link's, an embed's, and each redirect hop's before its robots.txt (#374, once per board)
       W->>DB: Catalog switches, the cost mode; catalog-boards: the board
       Note over W: opted out, paused or adapter off: failed, not_read<br/>failing or blocked: the catalog's jobs instead, as above
     end

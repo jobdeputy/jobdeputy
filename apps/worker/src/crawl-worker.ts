@@ -43,6 +43,7 @@ import {
   CatalogUnreadableError,
   type CrawlCatalogDeps,
   gateBoard,
+  gateOncePerBoard,
   postingsFromCatalog,
   refusedBoard,
 } from './jobs/catalog-answer.js';
@@ -83,8 +84,12 @@ export interface CrawlWorkerDeps {
   /** #50: marks a running list run as still moving (its `updatedAt`). */
   touchList: (userId: string, listId: string) => Promise<void>;
   isBeingDeleted: (userId: string) => Promise<boolean>;
-  /** A fresh fetcher for one crawl attempt (its robots.txt memory lasts that attempt). */
-  newFetcher: () => FetchFn;
+  /**
+   * A fresh fetcher for one crawl attempt (its robots.txt memory lasts that attempt). #374:
+   * `beforeHop` is asked of each hop of a page before anything is requested for it (its robots.txt
+   * included), each hop of a redirect included.
+   */
+  newFetcher: (beforeHop?: (url: URL) => Promise<void>) => FetchFn;
   storePage: (key: string, page: FetchedPage) => Promise<void>;
   /** T07b: creates or updates the jobs (idempotent, so a retried crawl is safe). */
   saveJobs: (userId: string, jobs: JobPosting[], context: SaveContext) => Promise<SaveStats>;
@@ -378,9 +383,23 @@ export async function processRecord(
     throw new RetryLaterError(reason);
   };
 
-  // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
-  const fetch = deps.newFetcher();
   const { catalog } = deps;
+  // #374: the catalog is asked once per board in this attempt, before the board is requested at
+  // all: by the link, by a page that embeds it, and on the redirect hop that would reach it.
+  const gateOf = catalog ? gateOncePerBoard((b) => gateBoard(b, catalog)) : undefined;
+  // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
+  const fetch = deps.newFetcher(
+    gateOf
+      ? async (url) => {
+          const board = boardForUrl(url.href);
+          if (board === undefined) return;
+          const answer = await gateOf(board);
+          // A redirect into a `failing` or `blocked` board: the catalog answers, nothing is asked.
+          if (answer.kind === 'catalog')
+            throw new AnswerFromCatalog(answer.catalog, board, undefined, 0);
+        }
+      : undefined,
+  );
   try {
     if (crawl.kind === 'list') {
       const summary = await withDeadline(
@@ -404,7 +423,7 @@ export async function processRecord(
             const reading = await readJobs(crawl.url, fetch, {
               now: deps.now(),
               sleep: deps.sleep,
-              ...(catalog ? { gate: (b: Board) => gateBoard(b, catalog) } : {}),
+              ...(gateOf ? { gate: gateOf } : {}),
             });
             await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
             return reading;
@@ -702,9 +721,13 @@ function defaultDeps(): CrawlWorkerDeps {
     advanceList: (userId, listId) => advanceList(userId, listId, lists),
     touchList: (userId, listId) => listRuns.touch(userId, listId),
     isBeingDeleted: (userId) => account.isBeingDeleted(userId),
-    newFetcher: () => {
-      // #374: a site on the never-read list is never called, on any hop (a redirect included).
-      const fetcher = createFetcher({ refuseHost: refusedHost });
+    newFetcher: (beforeHop) => {
+      // #374: a site on the never-read list is never called, on any hop (a redirect included),
+      // nor a board the catalog says is not read, its robots.txt included (`beforeHop`).
+      const fetcher = createFetcher({
+        refuseHost: refusedHost,
+        ...(beforeHop ? { beforeHop } : {}),
+      });
       return (url, options) => fetcher.fetch(url, options);
     },
     ...withCatalog(crawlCatalogDeps(client, async () => (await limits()).costMode)),

@@ -250,6 +250,12 @@ export interface FetcherOptions {
    */
   beforeRequest?: (url: URL) => Promise<void>;
   /**
+   * #374: asked of each hop of a page before anything is requested for it, its robots.txt
+   * included: a person's crawl asks the catalog here whether the board a hop reaches may be read.
+   * It throws to refuse. Its time does not count against the page's time limit.
+   */
+  beforeHop?: (url: URL) => Promise<void>;
+  /**
    * #372: the caller's own robots.txt rule, asked for every hop of a page in place of this
    * fetcher's (which remembers a site's rules for one crawl). It throws to refuse. A catalog
    * visit passes the rules it keeps for 24 hours (`robotsVerdict`).
@@ -360,6 +366,8 @@ export function createFetcher(options: FetcherOptions = {}) {
     const redirects: string[] = [];
     for (;;) {
       if (options.refuseHost?.(url.hostname)) throw new RefusedHostError(url.hostname);
+      const { beforeHop } = options;
+      if (beforeHop) await deadline.outside(() => beforeHop(url));
       await beforeEach(url);
       const response = await send(url, request, deadline);
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };

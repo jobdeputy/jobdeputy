@@ -1006,6 +1006,58 @@ describe('crawl worker: the catalog (#374)', () => {
     },
   );
 
+  /** A fetcher that, as the real one, asks `beforeHop` before each hop: URL_ redirects to the board. */
+  function hops(ctx: ReturnType<typeof withCatalog>) {
+    const requested: string[] = [];
+    ctx.deps.newFetcher.mockImplementation(
+      (beforeHop?: (url: URL) => Promise<void>) => async (url: string) => {
+        await beforeHop?.(new URL(url));
+        requested.push(url);
+        if (url === URL_) {
+          // The 302's next hop, asked before it is requested.
+          await beforeHop?.(new URL(BOARD_URL));
+          requested.push(BOARD_URL);
+          return page({ url: BOARD_URL });
+        }
+        if (url === LIST) return json(url, fixture('greenhouse-list.json'));
+        throw new FetchError('not_found', false);
+      },
+    );
+    return requested;
+  }
+
+  it.each([
+    ['opted_out', 'not_read'],
+    ['paused', 'not_read'],
+  ] as const)('never requests the redirect hop to a board that is %s', async (status, code) => {
+    const ctx = withCatalog(URL_, row({ status }));
+    const requested = hops(ctx);
+    expect(await processRecord(record(), ctx.deps)).toBe('failed');
+    expect(ctx.state.error?.code).toBe(code);
+    // The employer's own page only: the hop to the board is never requested.
+    expect(requested).toEqual([URL_]);
+  });
+
+  it('answers the redirect hop to a blocked board from the catalog, requesting nothing of it', async () => {
+    const ctx = withCatalog(URL_, row({ status: 'blocked', lastCompleteAt: 'then' }));
+    const requested = hops(ctx);
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    expect(requested).toEqual([URL_]);
+    expect(ctx.saved()[0]).toMatchObject({ origin: 'catalog' });
+    const outcome = ctx.deps.repo.finish.mock.calls[0]?.[1];
+    expect(outcome?.status === 'succeeded' && outcome.catalog).toMatchObject({ held: true });
+  });
+
+  it('asks the catalog once per board, however many requests the board takes', async () => {
+    const ctx = withCatalog(URL_, undefined);
+    const requested = hops(ctx);
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    // The page, the hop, the feed, then the postings' descriptions: one ask of the catalog.
+    expect(requested.slice(0, 3)).toEqual([URL_, BOARD_URL, LIST]);
+    expect(requested.length).toBeGreaterThan(3);
+    expect(ctx.catalog.board).toHaveBeenCalledTimes(1);
+  });
+
   it('answers a failing board it was redirected to from the catalog, never reading it', async () => {
     const ctx = withCatalog(URL_, row({ status: 'failing', lastCompleteAt: 'then' }));
     expect(await processRecord(record(), ctx.deps)).toBe('succeeded');

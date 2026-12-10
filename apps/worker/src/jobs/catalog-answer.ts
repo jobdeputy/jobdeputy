@@ -129,6 +129,27 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
 }
 
 /**
+ * `gateBoard` once per board for one crawl attempt (its catalog key): the link, a redirect hop,
+ * an embed, the feed's pages and the postings' descriptions of one board ask it once. A failed
+ * ask is not kept, so it is asked again.
+ */
+export function gateOncePerBoard(
+  gate: (board: Board) => Promise<BoardGate>,
+): (board: Board) => Promise<BoardGate> {
+  const asked = new Map<string, Promise<BoardGate>>();
+  return (board) => {
+    const key = boardTarget(board).boardKey;
+    let answer = asked.get(key);
+    if (answer === undefined) {
+      answer = gate(board);
+      asked.set(key, answer);
+      answer.catch(() => asked.delete(key));
+    }
+    return answer;
+  };
+}
+
+/**
  * The catalog's jobs as the person's `jobs` postings: the same `jobId` and `dedupeKey` a crawl
  * of the board makes (the board's per-person key, which on Workday's shared host differs from
  * the catalog's: 0034), with `catalogRef` to the catalog job. No description: it stays in S3.

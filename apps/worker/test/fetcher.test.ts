@@ -573,6 +573,27 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     expect(sent).toEqual(['/robots.txt', '/old', '/careers']);
   });
 
+  it('asks beforeHop of each hop before anything, its robots.txt included, and stops there (#374)', async () => {
+    const hops: string[] = [];
+    const sent: string[] = [];
+    const { fetcher, site } = visit({
+      beforeHop: async (url) => {
+        hops.push(url.pathname);
+        if (url.pathname === '/careers') throw new Error('The catalog refuses this board');
+      },
+      beforeRequest: async (url) => {
+        sent.push(url.pathname);
+      },
+    });
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    // No /careers intercept: a request for it would fail the test.
+    await expect(fetcher.fetch(`${SITE}/old`)).rejects.toThrow('The catalog refuses this board');
+    // robots.txt is fetched as a page of its own, so it is asked too; /careers is never requested.
+    expect(hops).toEqual(['/old', '/robots.txt', '/careers']);
+    expect(sent).toEqual(['/robots.txt', '/old']);
+  });
+
   it('asks the caller’s robots.txt rule for every hop, and reads no robots.txt itself', async () => {
     const asked: string[] = [];
     const { fetcher, site } = visit({
