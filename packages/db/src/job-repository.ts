@@ -48,6 +48,13 @@ export interface JobPosting {
   extraction: { method: string; version: number };
   /** T08c: what the code filter and the company limit decided in this crawl. */
   fit?: JobFit;
+  /**
+   * #374: `catalog` when the crawl answered from the shared catalog instead of reading the site.
+   * Written only by the crawl that made the item: how the job first reached the person.
+   */
+  origin?: 'catalog';
+  /** #374: the catalog job this one is (its key in `catalog-jobs`). */
+  catalogRef?: { boardKey: string; jobId: string };
 }
 
 /** T08c: the code filter's verdict, and why (docs/data-model.md §8). */
@@ -181,6 +188,8 @@ export interface Job extends JobPosting {
   lastCrawlId: string;
   firstSeenAt: string;
   lastSeenAt: string;
+  /** #374: when its content was read (now, or the catalog's read it was answered from). */
+  lastReadAt?: string;
   closedAt?: string;
   filter?: JobFilterResult;
   limitState?: LimitState;
@@ -235,6 +244,7 @@ const OPTIONAL_POSTING = [
   'descriptionTruncated',
   'descriptionHash',
   'postedAt',
+  'catalogRef',
 ] as const;
 
 export interface SaveContext {
@@ -242,6 +252,19 @@ export interface SaveContext {
   crawlId: string;
   /** T08c: epoch seconds a job hidden now is deleted at (kept if it was already hidden). */
   expiresAt?: number;
+  /**
+   * #374: an answer from the catalog, as its read at `readAt` (its last whole read; absent for a
+   * held posting it never read whole). It creates a job, and changes or reopens one only if it
+   * was neither read nor closed after `readAt`: an older read never undoes a newer one.
+   */
+  asOf?: { readAt?: string };
+}
+
+/** #374: what the person holds of a job, for weighing an answer from the catalog against it. */
+export interface JobSighting {
+  closedAt?: string;
+  /** When its content was last read (absent before #374: `lastSeenAt` then). */
+  readAt: string;
 }
 
 /** A job a crawl closed, so its company's shown list can free its place. */
@@ -287,6 +310,25 @@ export type JobSummaryItem = Pick<Job, (typeof SUMMARY_FIELDS)[number]> &
 /** DynamoDB's limit of keys per BatchGetItem. */
 const BATCH_GET_MAX = 100;
 const BATCH_GET_ATTEMPTS = 4;
+
+/**
+ * #374: an answer from the catalog as of `readAt` writes a job only if it is new, or was neither
+ * read nor closed after `readAt` (an item from before #374 has `lastSeenAt` only). A close dated
+ * `readAt` was made by an answer of that same read (`closeMissing`): it may open it again.
+ */
+function asOfCondition(
+  asOf: { readAt?: string },
+  names: Record<string, string>,
+  values: Record<string, unknown>,
+): string {
+  if (asOf.readAt === undefined) return 'attribute_not_exists(userId)';
+  names['#lastReadAt'] = 'lastReadAt';
+  names['#lastSeenAt'] = 'lastSeenAt';
+  values[':readAt'] = asOf.readAt;
+  const notReadAfter =
+    '(#lastReadAt <= :readAt OR (attribute_not_exists(#lastReadAt) AND #lastSeenAt <= :readAt))';
+  return `attribute_not_exists(userId) OR (${notReadAfter} AND (attribute_not_exists(#closedAt) OR #closedAt <= :readAt))`;
+}
 
 export class JobRepository {
   constructor(
@@ -353,6 +395,9 @@ export class JobRepository {
     }
     bind('lastCrawlId', context.crawlId);
     bind('lastSeenAt', now);
+    // #374: when its content was read: now, or the catalog's read it was answered from.
+    const readAt = context.asOf ? context.asOf.readAt : now;
+    if (readAt !== undefined) bind('lastReadAt', readAt);
     bind('updatedAt', now);
     bind('schemaVersion', 1);
     bind('firstCrawlId', context.crawlId, true);
@@ -384,18 +429,36 @@ export class JobRepository {
     names['#closedAt'] = 'closedAt';
     values[':source'] = new Set([context.sourceId]);
 
-    const res = await this.client.send(
-      new UpdateCommand({
-        TableName: this.table,
-        Key: { userId, jobId: job.jobId },
-        UpdateExpression: `SET ${set.join(', ')} ADD #sourceIds :source REMOVE ${remove.join(', ')}`,
-        ExpressionAttributeNames: names,
-        ExpressionAttributeValues: values,
-        ReturnValues: 'UPDATED_OLD',
-      }),
-    );
+    let res: { Attributes?: Record<string, unknown> | undefined };
+    try {
+      res = await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId: job.jobId },
+          UpdateExpression: `SET ${set.join(', ')} ADD #sourceIds :source REMOVE ${remove.join(', ')}`,
+          ...(context.asOf
+            ? { ConditionExpression: asOfCondition(context.asOf, names, values) }
+            : {}),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ReturnValues: 'UPDATED_OLD',
+        }),
+      );
+    } catch (error) {
+      if (!context.asOf || !isConditionFailure(error)) throw error;
+      // Read or closed after the catalog's read: left as it is. A retry of the crawl that made
+      // the item is refused too when nothing may be changed: its origin is still written.
+      await this.writeOrigin(userId, job, context);
+      return 'unchanged';
+    }
     // `type` is set on every save: no old value means the item did not exist.
     const old = res.Attributes;
+    // #374: how the job first reached the person, only when this crawl made the item (a retry of
+    // that crawl too); a crawl's job has none (data-model §8). A job a crawl saved first and the
+    // catalog answers later stays a crawl's.
+    if (old?.firstCrawlId === undefined || old.firstCrawlId === context.crawlId) {
+      await this.writeOrigin(userId, job, context);
+    }
     // A job the user acted on is their history: never expired by the filter (T09 sets status).
     if (hides && old?.status !== undefined && old.status !== 'new') {
       await this.client
@@ -420,6 +483,25 @@ export class JobRepository {
     return changed ? 'updated' : 'unchanged';
   }
 
+  /** #374: the job's origin, only on the item this crawl made (its condition checks that). */
+  private async writeOrigin(userId: string, job: JobPosting, context: SaveContext) {
+    if (job.origin === undefined) return;
+    await this.client
+      .send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId: job.jobId },
+          UpdateExpression: 'SET #origin = :origin',
+          ConditionExpression: '#first = :crawl AND attribute_not_exists(#origin)',
+          ExpressionAttributeNames: { '#origin': 'origin', '#first': 'firstCrawlId' },
+          ExpressionAttributeValues: { ':origin': job.origin, ':crawl': context.crawlId },
+        }),
+      )
+      .catch((error) => {
+        if (!isConditionFailure(error)) throw error;
+      });
+  }
+
   /**
    * T07c: jobs this source listed before and a complete crawl of it no longer lists. The
    * source is removed from each job's `sourceIds`; a job no saved page lists any more is
@@ -432,6 +514,8 @@ export class JobRepository {
     sourceId: string,
     jobIds: string[],
     expiresAt?: number,
+    /** #374: an answer from the catalog closes as of its read, not of the crawl's clock. */
+    closedAt?: string,
   ): Promise<ClosedJob[]> {
     const now = this.now().toISOString();
     const closed: ClosedJob[] = [];
@@ -439,7 +523,7 @@ export class JobRepository {
     const lane = async () => {
       while (next < jobIds.length) {
         const jobId = jobIds[next++] as string;
-        const job = await this.dropSource(userId, sourceId, jobId, now, expiresAt);
+        const job = await this.dropSource(userId, sourceId, jobId, now, expiresAt, closedAt);
         if (job) closed.push(job);
       }
     };
@@ -454,6 +538,7 @@ export class JobRepository {
     jobId: string,
     now: string,
     expiresAt?: number,
+    closedAt: string = now,
   ): Promise<ClosedJob | undefined> {
     try {
       const res = await this.client.send(
@@ -478,7 +563,7 @@ export class JobRepository {
           new UpdateCommand({
             TableName: this.table,
             Key: { userId, jobId },
-            UpdateExpression: `SET #closedAt = :now, updatedAt = :now${expires ? ', #ttl = if_not_exists(#ttl, :ttl)' : ''}`,
+            UpdateExpression: `SET #closedAt = :closedAt, updatedAt = :now${expires ? ', #ttl = if_not_exists(#ttl, :ttl)' : ''}`,
             ConditionExpression: `attribute_not_exists(#sourceIds) AND attribute_not_exists(#closedAt)${expires ? ' AND #status = :new' : ''}`,
             ...(expires ? { ReturnValuesOnConditionCheckFailure: 'ALL_OLD' as const } : {}),
             ExpressionAttributeNames: {
@@ -488,6 +573,7 @@ export class JobRepository {
             },
             ExpressionAttributeValues: {
               ':now': now,
+              ':closedAt': closedAt,
               ...(expires ? { ':ttl': expiresAt, ':new': 'new' } : {}),
             },
           }),
@@ -681,6 +767,26 @@ export class JobRepository {
       ProjectionExpression: Object.keys(names).join(', '),
       ExpressionAttributeNames: names,
     })) as unknown as JobSummaryItem[];
+  }
+
+  /**
+   * #374: the person's own jobs among these, with when each was read and closed. Read
+   * consistently: a crawl of the site just before may have read them again.
+   */
+  async sightings(userId: string, jobIds: string[]): Promise<Map<string, JobSighting>> {
+    const found = await this.batchGet(userId, jobIds, {
+      ProjectionExpression: 'jobId, closedAt, lastSeenAt, lastReadAt',
+      ConsistentRead: true,
+    });
+    return new Map(
+      found.map((j) => [
+        String(j.jobId),
+        {
+          readAt: String(j.lastReadAt ?? j.lastSeenAt),
+          ...(j.closedAt !== undefined ? { closedAt: String(j.closedAt) } : {}),
+        },
+      ]),
+    );
   }
 
   /** T08d3: which of these jobs already have a description (missing jobs have none). */

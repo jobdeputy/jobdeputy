@@ -10,7 +10,7 @@ import {
   ForeignHostError,
   type ListResult,
 } from '@jobdeputy/catalog';
-import type { CrawlExtraction, JobPosting, PartialReason } from '@jobdeputy/db';
+import type { CrawlCatalog, CrawlExtraction, JobPosting, PartialReason } from '@jobdeputy/db';
 import { looksLikeJavaScriptShell } from '../fetch/detect.js';
 import {
   decodeBody,
@@ -19,6 +19,7 @@ import {
   type FetchedPage,
   type FetchOptions,
 } from '../fetch/fetcher.js';
+import type { BoardGate } from './catalog-answer.js';
 import { boardForUrl, readPage } from './read-page.js';
 
 /** 0008: limits for reading one crawl's jobs. */
@@ -44,6 +45,27 @@ export interface ReadOptions {
   sleep?: (ms: number) => Promise<void>;
   /** The longest one request can take (the fetcher's total timeout). */
   requestMs?: number;
+  /**
+   * #374: asked before any board is read, however the crawl reached it (the link, a redirect,
+   * an embed). Throws when the board may not be read. Absent: no catalog to ask.
+   */
+  gate?: (board: Board) => Promise<BoardGate>;
+}
+
+/** #374: the board is one the catalog answers for (`failing` or `blocked`): nothing is read. */
+export class AnswerFromCatalog extends Error {
+  override name = 'AnswerFromCatalog';
+  constructor(
+    readonly catalog: CrawlCatalog,
+    readonly board: Board,
+    /** The page that led to the board (a redirect or an embed), and the requests made so far. */
+    readonly page: FetchedPage | undefined,
+    readonly requests: number,
+    /** False when answered before the page's own request went out (its robots.txt's hop). */
+    readonly pageRequested = true,
+  ) {
+    super(`Answered from the catalog: ${catalog.boardKey}`);
+  }
 }
 
 export interface CrawlReading {
@@ -53,6 +75,8 @@ export interface CrawlReading {
   extraction: CrawlExtraction;
   /** The job board read, if any. */
   board?: Board;
+  /** #374: what the catalog said of that board, when there is a catalog to ask. */
+  gate?: Extract<BoardGate, { kind: 'read' }>;
   /** Requests made (robots.txt not counted). */
   requests: number;
   /**
@@ -99,6 +123,13 @@ function pacer(fetch: FetchFn, options: ReadOptions) {
       requests += 1;
       try {
         return await fetch(url, fetchOptions);
+      } catch (error) {
+        // #374: a redirect hop the catalog answers for: the requests that led there count.
+        if (error instanceof AnswerFromCatalog && error.requests === 0) {
+          const counted = error.pageRequested ? requests : requests - 1;
+          throw new AnswerFromCatalog(error.catalog, error.board, error.page, counted);
+        }
+        throw error;
       } finally {
         lastByHost.set(host, clock());
       }
@@ -146,6 +177,9 @@ async function readBoard(board: Board, paced: Pacer, now: Date) {
       if (error instanceof Stop) partial = error.reason;
       else if (
         error instanceof FetchError ||
+        // #374: a later page that redirects into a board the catalog answers for: this board's
+        // first pages stand, the rest is not read.
+        error instanceof AnswerFromCatalog ||
         error instanceof FeedFormatError ||
         error instanceof ForeignHostError
       )
@@ -187,8 +221,16 @@ export async function readJobs(
 ): Promise<CrawlReading> {
   const paced = pacer(fetch, options);
   const { now } = options;
+  const gated = async (board: Board, page?: FetchedPage) => {
+    const gate = await options.gate?.(board);
+    if (gate?.kind === 'catalog') {
+      throw new AnswerFromCatalog(gate.catalog, board, page, paced.requests);
+    }
+    return gate;
+  };
   const linked = boardForUrl(url);
   if (linked) {
+    const gate = await gated(linked);
     const read = await readBoard(linked, paced, now);
     return result(
       read.page,
@@ -198,6 +240,7 @@ export async function readJobs(
       paced.requests,
       read.partial,
       linked,
+      gate,
     );
   }
 
@@ -206,6 +249,8 @@ export async function readJobs(
   const reading = readPage({ url: page.url, contentType: page.contentType, text }, now);
   switch (reading.kind) {
     case 'board': {
+      // A page that redirected to a board, or embeds one: the board is asked about first.
+      const gate = await gated(reading.board, page);
       const read = await readBoard(reading.board, paced, now);
       return result(
         page,
@@ -215,6 +260,7 @@ export async function readJobs(
         paced.requests,
         read.partial,
         reading.board,
+        gate,
       );
     }
     case 'jobs':
@@ -243,6 +289,7 @@ function result(
   requests: number,
   stopped?: PartialReason,
   board?: Board,
+  gate?: BoardGate,
 ): CrawlReading {
   const kept = jobs.slice(0, CRAWL_LIMITS.maxJobs);
   const partial = jobs.length > kept.length ? 'max_jobs' : stopped;
@@ -257,6 +304,7 @@ function result(
       ...(partial ? { partial: { reason: partial } } : {}),
     },
     ...(board ? { board } : {}),
+    ...(gate?.kind === 'read' ? { gate } : {}),
     requests,
     complete: partial === undefined,
   };

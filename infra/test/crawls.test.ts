@@ -21,7 +21,8 @@ function actionsOn(statements: Statement[], resource: string): string[] {
   return [
     ...new Set(
       statements
-        .filter((s) => JSON.stringify(s.Resource).includes(resource))
+        // The logical ID's start: `JobsTable` is not `CatalogJobsTable`.
+        .filter((s) => JSON.stringify(s.Resource).includes(`"${resource}`))
         .flatMap((s) => [s.Action].flat()),
     ),
   ].sort();
