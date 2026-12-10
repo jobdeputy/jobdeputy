@@ -150,6 +150,12 @@ describe('classifying a job in code (#376)', () => {
     });
     // A later part of one word is not looked up alone, also when the first says nothing.
     expect(of('Wizard of Light Bulb Moments, Security').occ.method).toBe('none');
+    // A close title that is no pack's gives way to a pack's rule in a later part.
+    expect(of('Founding Engineer, Machine Learning')).toMatchObject({
+      field: 'it',
+      family: 'data',
+      occ: { onet: '15-2051.00', method: 'rule', confidence: 0.81 },
+    });
     // A pack's own rule may still read it.
     expect(of('Wizard of Light Bulb Moments - DevOps')).toMatchObject({
       family: 'cloud',
@@ -163,6 +169,13 @@ describe('classifying a job in code (#376)', () => {
       method: 'exact',
       confidence: 0.81,
     });
+    // Not a word that is itself a role: the later part is what it works on.
+    expect(of('Recruiter - Software Developer').occ).toMatchObject({
+      onet: '13-1071.00',
+      confidence: 0.9,
+    });
+    // And a rule's excluded word counts in whichever part it stands.
+    expect(of('Recruiter - Backend Engineering').field).toBe('unclassified');
     // Not to a later part that is no title: the one word is the role.
     expect(of('Recruiter - Night Shift').occ).toMatchObject({
       onet: '13-1071.00',
@@ -191,6 +204,20 @@ describe('classifying a job in code (#376)', () => {
       field: 'it',
       family: 'software',
       occ: { onet: '15-1252.00', method: 'exact', confidence: 0.63 },
+    });
+    // Never another field's code beside the pack's: the pack names O*NET codes, and this
+    // title's ISCO-08 code is its own.
+    const nurse: FieldPack = {
+      id: 'it',
+      families: ['software'],
+      rules: [],
+      occupations: { onet: { '15-1252.00': 'software' }, isco: { '2512': 'software' } },
+    };
+    const mixed = createClassifier({ packs: [nurse], table });
+    expect(mixed({ title: 'Software Engineer' }).occ).toEqual({
+      onet: '15-1252.00',
+      method: 'exact',
+      confidence: 0.9,
     });
     // A hint does not make an account executive an engineer.
     expect(of('Account Executive', { hints: ['Engineering'] }).field).toBe('unclassified');
@@ -265,6 +292,12 @@ describe('classifying a job in code (#376)', () => {
       'has a word no cleaned title keeps',
     );
     expect(wrong({ hints: [{ phrase: '&', family: 'data' }] })).toThrow('has no word');
+    expect(wrong({ aliases: { 'Lead Developer': { family: 'software' } } })).toThrow(
+      'the alias "Lead Developer" has a word no cleaned title keeps',
+    );
+    expect(wrong({ rules: [{ family: 'software', all: ['backend'], none: ['intern'] }] })).toThrow(
+      'the word "intern" of a rule for software is in no cleaned title',
+    );
     expect(wrong({ occupations: { isco: { '2512': 'games' } } })).toThrow('games');
   });
 

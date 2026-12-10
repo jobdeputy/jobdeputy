@@ -65,6 +65,13 @@ export interface ClassifierOptions {
   isPlace?: (text: string) => boolean;
 }
 
+/** One word before a role that names the team, though the tables know some as titles too. */
+const DEPARTMENTS = new Set(
+  'security sale marketing finance operation product design data legal support people technology infrastructure platform research analytics commercial compliance risk growth payment it'.split(
+    ' ',
+  ),
+);
+
 /** How sure each step is, before what makes it less sure. */
 const SURE = { rule: 0.9, alias: 0.95, exact: 0.9, close: 0.8, hint: 0.4 } as const;
 /** A match on a later part of the title ("…, Payments") is less sure than on its first. */
@@ -143,6 +150,21 @@ export function createClassifier(
         throw wrong(`the rule "${rule.phrase}" has a word no cleaned title keeps`);
       }
     }
+    for (const title of Object.keys(pack.aliases ?? {})) {
+      const cleaned = cleanTitle(title, { joins, spellings }).words;
+      if (cleaned.length === 0 || titleKey(cleaned) !== titleKey(words(title))) {
+        throw wrong(`the alias "${title}" has a word no cleaned title keeps`);
+      }
+    }
+    for (const rule of pack.rules) {
+      for (const word of [...(rule.all ?? []), ...(rule.none ?? [])]) {
+        // Between two words that stay, so a word that stands alone is not taken for the role.
+        const kept = cleanTitle(`widget ${word} widget`, { joins, spellings }).words;
+        if (!has(kept, words(word))) {
+          throw wrong(`the word "${word}" of a rule for ${rule.family} is in no cleaned title`);
+        }
+      }
+    }
     for (const hint of pack.hints ?? []) {
       if (words(hint.phrase).length === 0) throw wrong(`the hint "${hint.phrase}" has no word`);
     }
@@ -192,12 +214,17 @@ export function createClassifier(
   type Found = Pick<Classification, 'field' | 'family' | 'occ'> & { pack?: Pack };
 
   /** Step 2: a pack's own rule, on one part of the title. */
-  const byRule = (part: readonly string[], sure: number): Found | undefined => {
+  const byRule = (
+    part: readonly string[],
+    sure: number,
+    title: readonly string[],
+  ): Found | undefined => {
     for (const pack of packs) {
       for (const rule of pack.rules) {
         if (rule.phrase !== undefined && !has(part, rule.phrase)) continue;
         if (!rule.all.every((word) => part.includes(word))) continue;
-        if (rule.none.some((word) => part.includes(word))) continue;
+        // A word the rule excludes counts wherever the title has it ("Recruiter - Backend").
+        if (rule.none.some((word) => title.includes(word))) continue;
         // The rule's own codes. A rule that names none takes the table's for this title, when
         // they are the pack's: its codes are never mixed with a looser match's.
         const own = rule.onet !== undefined || rule.isco !== undefined;
@@ -258,8 +285,11 @@ export function createClassifier(
       const i = entry.isco.findIndex((code) => pack.isco.has(code));
       const likeliest = o === 0 || i === 0;
       if (!likeliest && !((o > 0 || i > 0) && hint?.pack === pack)) continue;
-      const onet = o >= 0 ? entry.onet[o] : entry.onet[0];
-      const isco = i >= 0 ? entry.isco[i] : entry.isco[0];
+      // The pack's own code of each kind. Where the title has none of the pack's, the title's
+      // likeliest only if the pack names no codes of that kind: never another field's code
+      // beside the pack's.
+      const onet = o >= 0 ? entry.onet[o] : pack.onet.size === 0 ? entry.onet[0] : undefined;
+      const isco = i >= 0 ? entry.isco[i] : pack.isco.size === 0 ? entry.isco[0] : undefined;
       const family = (
         o >= 0 ? pack.onet.get(onet as string) : pack.isco.get(isco as string)
       ) as string;
@@ -292,25 +322,44 @@ export function createClassifier(
     const hint = hinted(hints);
     const [first, ...later] = cleaned.parts;
     /** Steps 2 and 3 for one part. The tables are not asked about a later part of one word. */
+    const own = (part: readonly string[], sure: number) =>
+      byRule(part, sure, cleaned.words) ?? byAlias(part, sure);
     const known = (part: readonly string[], sure: number, tables: boolean): Found | undefined => {
-      const found = byRule(part, sure) ?? byAlias(part, sure);
+      const found = own(part, sure);
       if (found || !tables) return found;
       const entry = table.exact(part);
       return entry && byEntry(entry, 'exact', SURE.exact * sure, hint);
     };
     if (first !== undefined) {
-      // "Security - Software Engineer": one word, then a known title of several.
-      if (first.length === 1) {
+      // The first part names the role: steps 2 and 3 for it before any later part.
+      const role = known(first, 1, true);
+      // "Security - Software Engineer": one word that is a department's name, or that nothing
+      // knows, gives way to a later known title of several words. A known role does not
+      // ("Recruiter - Software Engineering").
+      const team =
+        first.length === 1 &&
+        (role === undefined ||
+          DEPARTMENTS.has(first[0] as string) ||
+          hinted([first]) !== undefined);
+      if (team) {
         for (const part of later) {
           const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
           if (found) return found;
         }
       }
-      // The first part names the role: steps 2 and 3, then step 4, before any later part.
-      const found = known(first, 1, true);
-      if (found) return found;
+      if (role) return role;
+      // Step 4 for the first part. A close title that is no pack's gives way to a pack's own
+      // rule or name in a later part ("Founding Engineer, Machine Learning").
       const close = table.closest(first);
-      if (close) return byEntry(close.entry, 'close', SURE.close * close.score, hint);
+      if (close) {
+        const found = byEntry(close.entry, 'close', SURE.close * close.score, hint);
+        if (found.pack !== undefined) return found;
+        for (const part of later) {
+          const packs = own(part, LATER_PART);
+          if (packs) return packs;
+        }
+        return found;
+      }
     }
     for (const part of later) {
       const found = known(part, LATER_PART, part.length > 1);

@@ -1,6 +1,6 @@
 /**
  * #376: the title table in the repo, parsed once per process (a Lambda container, a test
- * file). About 89,000 titles in 2.8 MB of text; `data/titles/README.md` says where they come
+ * file). About 88,000 titles in 2.8 MB of text; `data/titles/README.md` says where they come
  * from and under which licences.
  */
 import { loadTitleTable, type TitleTable, type TitleTableData } from './table.js';
