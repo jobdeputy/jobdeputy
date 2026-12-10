@@ -671,21 +671,20 @@ export const en = {
      * screen on.
      */
     deputy: {
-      name: 'Hi! I’m your deputy. What should I call you?',
-      status: 'Nice to meet you, {name}! Where are you in your search?',
-      roles: 'Which job titles should I search for, {name}?',
-      level: 'I’ll skip roles that are too junior or too senior.',
-      work: 'Remote, office, or a bit of both? I’ll stick to it.',
-      place: 'Pick a city, or skip it and I’ll look everywhere.',
-      right: 'This decides which roles I can apply to for you, {name}.',
-      resume: 'Add your résumé and I’ll tailor it for every role.',
+      name: 'Check these over. Change anything that’s off.',
+      /** #473: how to work and the level, on one screen. */
+      search: 'Remote, office, or a bit of both? I’ll stick to it.',
+      roles: 'I search for every title you add, at every company I read.',
+      /** #473: the last screen, what the deputy will look for. */
+      look: 'Check these, then I start looking.',
+      resume: 'Hand me your résumé. I’ll do the typing.',
       resumeWorking: 'Reading your résumé…',
-      resumeReady: 'Got it, {name}. That’s a strong start.',
+      resumeReady: 'Got it. That’s a strong start.',
       terms: 'Last step, {name}, then I start looking.',
     },
     name: {
-      title: 'First, what should I call you?',
-      line: 'Your name goes on the applications I prepare. You can change it later in Profile.',
+      title: 'Your details',
+      line: 'They go on the applications I prepare. You can change them any time in Profile.',
       firstName: 'First name',
       lastName: 'Last name',
       countryLabel: 'Where are you job hunting?',
@@ -696,8 +695,34 @@ export const en = {
       line: 'Add up to {max}. Type one, or pick from the list.',
     },
     resume: {
-      title: 'Add your résumé',
-      line: 'A PDF or Word file. I tailor it for each role; you approve every change.',
+      title: 'Start with your résumé',
+      line: 'I read it, so you only answer what it can’t tell me.',
+      /** #473: under the file, before the terms: what the résumé fills in. */
+      reads:
+        'From your résumé I fill in your name, contact details, city, work history, education and skills. You can change any of it in Profile.',
+    },
+    /** #473: the set-up's last screen: what the deputy will look for. */
+    look: {
+      title: 'Here’s what I’ll look for',
+      line: 'Check it, change anything, then I start searching.',
+      titles: 'Job titles (up to {max})',
+      titlesPlaceholder: 'e.g. Software engineer',
+      add: 'Add',
+      remove: 'Remove {title}',
+      titlesNeeded: 'Add at least one job title.',
+      level: 'Level',
+      anyLevel: 'Any level',
+      country: 'Country',
+      setup: 'Where do you want to work? Pick all that fit.',
+      choose: 'Choose one',
+      submit: 'Start my search',
+    },
+    /** #473: the screen holding how to work and the level. */
+    search: {
+      title: 'How do you want to work?',
+      line: 'Quick taps. Your résumé can’t tell me these.',
+      setupLabel: 'Where do you want to work?',
+      typeLabel: 'What kind of job?',
     },
     status: {
       title: 'Where are you in your search?',
@@ -742,7 +767,7 @@ export const en = {
       done: 'Final step',
       title: 'Your deputy is',
       titleAccent: 'ready to start.',
-      line: 'Agree to the terms, and choose whether we email you tips.',
+      line: 'Two things your résumé can’t tell me, then I start looking.',
       termsBefore: 'I agree to the ',
       terms: 'Terms of Service',
       termsAnd: 'and',
@@ -978,6 +1003,8 @@ export const en = {
       title: 'Add your résumé.',
       intro: 'I read it to judge fit and draft tailored versions. You can skip this for now.',
       speech: 'I check every file first.',
+      /** #473: Continue pressed on the set-up with no résumé in. */
+      required: 'Add your résumé to continue.',
       /** While the file is sent and checked: the deputy's line and status pill. */
       workingSpeech: 'I check it before reading.',
       workingStatus: 'Checking your file',

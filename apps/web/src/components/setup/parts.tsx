@@ -125,7 +125,8 @@ export function LoadFailed({
  * right. Back is at the top, beside the step count.
  */
 export const FLOW_FOOTER =
-  'sticky bottom-0 z-10 -mx-[17px] flex flex-col-reverse items-stretch gap-1 border-t border-line-soft bg-background/95 px-[17px] pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:static sm:mx-0 sm:flex-row sm:items-center sm:justify-end sm:gap-4 sm:bg-transparent sm:px-0 sm:pt-4 sm:pb-0 sm:backdrop-blur-none';
+  // #473: pinned to the bottom of the window at every size, so the button is never below it.
+  'sticky bottom-0 z-10 -mx-[17px] flex flex-col-reverse items-stretch gap-1 border-t border-line-soft bg-background/95 px-[17px] pt-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] backdrop-blur-sm sm:mx-0 sm:flex-row sm:items-center sm:justify-end sm:gap-4 sm:px-0 sm:pb-3';
 /** The footer's one filled button. */
 export const FLOW_NEXT = 'w-full sm:w-auto lg:min-h-12 lg:px-6 lg:text-base';
 /** The footer's Skip, as plain text. */
