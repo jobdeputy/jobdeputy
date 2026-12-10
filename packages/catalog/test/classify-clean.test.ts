@@ -30,6 +30,10 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Software Engineer at Acme Corp', { employer: 'Acme Corp' })).toBe(
       'software engineer',
     );
+    // A short code that starts the title names the role, not the job's state.
+    const pittsburgh = { locations: [{ city: 'Pittsburgh', region: 'PA' }] };
+    expect(clean('PA - Urgent Care', pittsburgh).parts).toEqual([['pa'], ['urgent', 'care']]);
+    expect(role('Software Engineer - PA', pittsburgh)).toBe('software engineer');
     // The employer's words are the role's own when they are not set apart.
     expect(role('Head of Software', { employer: 'Software AG' })).toBe('software head');
     expect(role('Director of Public Health', { employer: 'SA Health' })).toBe(
@@ -117,6 +121,9 @@ describe('cleaning a job title (#376, step 1)', () => {
       words: ['apprenticeship', 'program', 'manager'],
       parts: [['apprenticeship', 'program', 'manager']],
     });
+    expect(clean('Trainee Program Manager').level).toBeUndefined();
+    expect(clean('Director of Apprentice Programs').level).toBe('director');
+    expect(clean('Trainee Manager').level).toBe('intern');
     // A trainee or an intern is one, whatever role they train for.
     expect(clean('Store Manager Trainee')).toMatchObject({
       words: ['store', 'manager'],
@@ -166,6 +173,13 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(level('Assistant to the General Manager')).toBeUndefined();
     expect(level('Executive Assistant to the Managing Director')).toBeUndefined();
     expect(level('PA to Director')).toBeUndefined();
+    expect(level('Executive Assistant, CEO')).toBeUndefined();
+    expect(level('Executive Assistant (CEO)')).toBeUndefined();
+    expect(level('Assistant - Director of Nursing')).toBeUndefined();
+    expect(level('Security - Engineering Manager')).toBe('manager');
+    // A lead of the team that finds leads.
+    expect(level('Lead Generation Lead')).toBe('lead');
+    expect(level('Lead Generation Specialist')).toBeUndefined();
     expect(level('Assistant Manager')).toBe('manager');
     expect(level('Office Manager')).toBe('manager');
   });
@@ -251,6 +265,16 @@ describe('cleaning a job title (#376, step 1)', () => {
       grade: 'II',
     });
     expect(clean('Software Engineer (III)')).toMatchObject({ level: 'senior', grade: 'III' });
+    // Wherever the role stands.
+    expect(clean('Security - Software Engineer II')).toMatchObject({
+      parts: [['security'], ['software', 'engineer']],
+      level: 'mid',
+      grade: 'II',
+    });
+    expect(clean('Engineer - Software II')).toMatchObject({
+      words: ['software', 'engineer'],
+      grade: 'II',
+    });
     // A number that counts something else is no step.
     for (const title of [
       'Forklift Driver - Shift 2',

@@ -152,6 +152,11 @@ const LEVEL_WORDS: readonly (readonly [JobLevel, Words[]])[] = [
   ['mid', phrases('mid level', 'midlevel', 'intermediate', 'mid')],
   ['principal', phrases('distinguished')],
 ];
+const STAFFED = new Set(
+  'program programs programme programmes scheme schemes assessor tutor trainer coach recruiter'.split(
+    ' ',
+  ),
+);
 /** Level words that are the role's own before these: "Mid-Market", "Junior High", "Graduate School". */
 const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
   mid: new Set(
@@ -160,6 +165,9 @@ const LEVEL_OF_THE_ROLE: Readonly<Record<string, ReadonlySet<string>>> = {
     ),
   ),
   junior: new Set('high college school league achievement varsity kindergarten'.split(' ')),
+  // Nor is who runs the apprentices' or the trainees' programme one of them.
+  apprentice: STAFFED,
+  trainee: STAFFED,
   // Who runs or teaches apprenticeships is no apprentice.
   apprenticeship: new Set(
     'program programs programme programmes coordinator manager director recruiter assessor tutor trainer coach skills officer lead advisor adviser specialist'.split(
@@ -222,6 +230,7 @@ const EXECUTIVES = new Set('ceo cto cfo coo cio ciso cmo cpo cro'.split(' '));
 const SERVES = new Set('to for assistant secretary aide office'.split(' '));
 /** Who serves a manager or a director: "Assistant to the General Manager", "PA to Director". */
 const ASSISTANTS = new Set('assistant secretary aide pa ea advisor adviser'.split(' '));
+const AIDES = new Set('assistant secretary aide pa ea'.split(' '));
 /** A number after these counts something else than the role's step: "Shift 2", "Grades 3-5". */
 const NOT_STEPS = new Set(
   'shift year years grades class zone unit team phase stage room line site area region district store k route ward floor building plant lot dock gate terminal'.split(
@@ -322,8 +331,10 @@ const SCHOOLS =
 
 interface PartOptions extends CleanOptions {
   school?: boolean;
-  /** The part that names the role: the first outside brackets. */
-  first?: boolean;
+  /** A part outside brackets: a step after its words is the role's ("Engineer II"). */
+  open?: boolean;
+  /** The first part of the title. */
+  lead?: boolean;
   employers?: Words[];
 }
 /** Words of who heads something: "Vice President", "Senior Manager", "Managing Director". */
@@ -388,6 +399,8 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
         // A short code ("IN", "OR") is a place only when nothing else is left of the part.
         const code = place.length === 1 && (place[0] as string).length < 3;
         if (code && at > 0) continue;
+        // Nor at the start of the title, where it names the role: "PA - Urgent Care".
+        if (code && options.lead === true) continue;
         words.splice(at, place.length);
         if (words[words.length - 1] === 'in' || words[words.length - 1] === 'at') words.pop();
         again = words.length > 0;
@@ -426,13 +439,14 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
   // The steps after the role: "Engineer II", and a range ("Engineer I/II") as it is written.
   const stepOf = (word: string | undefined) =>
     word === undefined ? undefined : /^[1-6]$/.test(word) ? Number(word) : ROMAN.get(word);
-  // In the part that names the role; in a later part only when it is nothing else ("…, II"),
-  // and never after a word that counts something else ("Shift 2").
+  // After a part's words outside brackets, wherever the role stands ("Security - Engineer
+  // II"); a part that is nothing else ("…, II", "(III)"); never after a word that counts
+  // something else ("Shift 2").
   const steps: string[] = [];
   let lowest: number | undefined;
   let from = words.length;
   while (from > 0 && stepOf(words[from - 1]) !== undefined) from -= 1;
-  const role = options.first === true ? from > 0 : from === 0;
+  const role = options.open === true || from === 0;
   if (from < words.length && role && !NOT_STEPS.has(words[from - 1] ?? '')) {
     for (const written of words.splice(from)) {
       steps.push(ROMAN.has(written) ? written.toUpperCase() : written);
@@ -458,22 +472,18 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
   if (take(words, ['senior'], elders)) found.levels.add('senior');
   // "Associate Engineer" is a junior engineer; "Sales Associate" and "Associate Director" are
   // roles of their own.
-  const associate = words.indexOf('associate');
-  if (
-    associate >= 0 &&
-    associate < words.length - 1 &&
-    !ASSOCIATE_OF_THE_ROLE.has(words[associate + 1] as string)
-  ) {
-    words.splice(associate, 1);
-    found.levels.add('junior');
-  }
+  const associates = (at: number) =>
+    at === words.length - 1 || ASSOCIATE_OF_THE_ROLE.has(words[at + 1] as string);
+  if (take(words, ['associate'], associates)) found.levels.add('junior');
   // "Lead Engineer" and "Principal Engineer" drop the word; "Tech Lead" keeps it as its name.
   for (const [word, level, role] of [
     ['lead', 'lead', LEAD_OF_THE_ROLE],
     ['principal', 'principal', PRINCIPAL_OF_THE_ROLE],
   ] as const) {
-    const at = words.indexOf(word);
-    if (at < 0 || role.has(words[at + 1] ?? '')) continue;
+    // The first that is not the role's own: "Lead Generation Lead" is a lead.
+    let at = words.indexOf(word);
+    while (at >= 0 && role.has(words[at + 1] ?? '')) at = words.indexOf(word, at + 1);
+    if (at < 0) continue;
     if (at < words.length - 1) {
       words.splice(at, 1);
       found.levels.add(level);
@@ -509,7 +519,11 @@ function executive(written: readonly string[]): boolean {
  * from the words before the table's joins ("team leader" is one word to the table).
  */
 function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
-  for (const words of written) {
+  // Who assists says whom in a later part too: "Executive Assistant, CEO".
+  const assists = written[0]?.some((word) => ASSISTANTS.has(word)) === true;
+  for (const words of assists ? written.slice(0, 1) : written) {
+    // "Assistant - Director of Nursing", its role's name put last.
+    if (words.length > 1 && AIDES.has(words[words.length - 1] as string)) continue;
     const part = comparable(words);
     const last = part[part.length - 1];
     if (executive(words)) levels.add('executive');
@@ -570,8 +584,8 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const reading: PartOptions = { ...options, school: SCHOOLS.test(title), employers };
   let raw: string[][] = [];
   for (const part of split(title)) {
-    const first = raw.length === 0 && !part.aside;
-    const words = readPart(part.text, places, { ...reading, first }, found);
+    const at = { open: !part.aside, lead: raw.length === 0 && !part.aside };
+    const words = readPart(part.text, places, { ...reading, ...at }, found);
     if (words.length > 0) raw.push(words);
   }
   if (raw.length === 0) {

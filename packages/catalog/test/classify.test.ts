@@ -156,6 +156,12 @@ describe('classifying a job in code (#376)', () => {
       family: 'data',
       occ: { onet: '15-2051.00', method: 'rule', confidence: 0.81 },
     });
+    // Or to a later title of several words with the pack's code.
+    expect(of('Founding Team Member - Software Engineer')).toMatchObject({
+      field: 'it',
+      family: 'software',
+      occ: { onet: '15-1252.00', method: 'exact', confidence: 0.81 },
+    });
     // A pack's own rule may still read it.
     expect(of('Wizard of Light Bulb Moments - DevOps')).toMatchObject({
       family: 'cloud',
@@ -168,6 +174,11 @@ describe('classifying a job in code (#376)', () => {
       onet: '15-1252.00',
       method: 'exact',
       confidence: 0.81,
+    });
+    // Nor does the team's own table entry win over a later part close to a pack's title.
+    expect(of('Security - Realtime Software Engineer')).toMatchObject({
+      field: 'it',
+      occ: { method: 'close' },
     });
     // Not a word that is itself a role: the later part is what it works on.
     expect(of('Recruiter - Software Developer').occ).toMatchObject({
@@ -292,6 +303,18 @@ describe('classifying a job in code (#376)', () => {
       'has a word no cleaned title keeps',
     );
     expect(wrong({ hints: [{ phrase: '&', family: 'data' }] })).toThrow('has no word');
+    expect(wrong({ rules: [{ family: 'software', phrase: 'Internet of Things' }] })).toThrow(
+      'has "of" or "to the"',
+    );
+    expect(wrong({ rules: [{ family: 'software', phrase: 'UI / UX' }] })).toThrow(
+      'is not one part',
+    );
+    expect(
+      wrong({ aliases: { 'Reliability Engineer - Platform': { family: 'software' } } }),
+    ).toThrow('is not one part');
+    expect(wrong({ spellings: { 'ml ops': 'mlops' } })).toThrow('is not one word');
+    // A word that stays in some place of a title is a rule's to name.
+    expect(wrong({ rules: [{ family: 'software', all: ['tech', 'lead'] }] })).not.toThrow();
     expect(wrong({ aliases: { 'Lead Developer': { family: 'software' } } })).toThrow(
       'the alias "Lead Developer" has a word no cleaned title keeps',
     );

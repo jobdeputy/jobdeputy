@@ -128,9 +128,13 @@ export function createClassifier(
   const joins = table.joins;
   const spellings: Spellings = new Map(
     (options.packs ?? []).flatMap((pack) =>
-      Object.entries(pack.spellings ?? {}).map(
-        ([word, as]) => [word.toLowerCase(), rawWords(as)] as const,
-      ),
+      Object.entries(pack.spellings ?? {}).map(([word, as]) => {
+        // A spelling is looked up word by word.
+        if (rawWords(word).length !== 1) {
+          throw new Error(`The ${pack.id} pack: the spelling "${word}" is not one word`);
+        }
+        return [word.toLowerCase(), rawWords(as)] as const;
+      }),
     ),
   );
   const words = (text: string) => titleWords(text, joins, spellings);
@@ -145,22 +149,32 @@ export function createClassifier(
         throw wrong(`a rule for ${rule.family} has no word a title is compared by`);
       }
       // Cleaning takes level, place and contract words out before a rule is asked.
-      const cleaned = cleanTitle(rule.phrase ?? '', { joins, spellings }).words;
-      if (phrase !== undefined && titleKey(cleaned) !== titleKey(phrase)) {
+      const cleaned = cleanTitle(rule.phrase ?? '', { joins, spellings });
+      if (phrase !== undefined && titleKey(cleaned.words) !== titleKey(phrase)) {
         throw wrong(`the rule "${rule.phrase}" has a word no cleaned title keeps`);
+      }
+      // A phrase is looked for in one part, its words side by side.
+      if (cleaned.parts.length > 1) throw wrong(`the rule "${rule.phrase}" is not one part`);
+      // "X of Y" is compared as "Y X", so its words do not stay side by side in a longer title.
+      if (/\b(of|to the)\b/i.test(rule.phrase ?? '')) {
+        throw wrong(`the rule "${rule.phrase}" has "of" or "to the": name its words in \`all\``);
       }
     }
     for (const title of Object.keys(pack.aliases ?? {})) {
-      const cleaned = cleanTitle(title, { joins, spellings }).words;
-      if (cleaned.length === 0 || titleKey(cleaned) !== titleKey(words(title))) {
+      const cleaned = cleanTitle(title, { joins, spellings });
+      if (cleaned.words.length === 0 || titleKey(cleaned.words) !== titleKey(words(title))) {
         throw wrong(`the alias "${title}" has a word no cleaned title keeps`);
       }
+      if (cleaned.parts.length > 1) throw wrong(`the alias "${title}" is not one part`);
     }
     for (const rule of pack.rules) {
       for (const word of [...(rule.all ?? []), ...(rule.none ?? [])]) {
-        // Between two words that stay, so a word that stands alone is not taken for the role.
-        const kept = cleanTitle(`widget ${word} widget`, { joins, spellings }).words;
-        if (!has(kept, words(word))) {
+        // Beside words that stay, so a word that stands alone is not taken for the role.
+        // Before one or after one: "Tech Lead" keeps a word "Lead Engineer" loses.
+        const kept = [`widget ${word} widget`, `widget ${word}`].some((title) =>
+          has(cleanTitle(title, { joins, spellings }).words, words(word)),
+        );
+        if (!kept) {
           throw wrong(`the word "${word}" of a rule for ${rule.family} is in no cleaned title`);
         }
       }
@@ -346,17 +360,25 @@ export function createClassifier(
           const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
           if (found) return found;
         }
+        // And to a later part close to a pack's title ("Security - Backend Software Engineer").
+        for (const part of later) {
+          const close = part.length > 1 ? table.closest(part) : undefined;
+          if (close === undefined) continue;
+          const found = byEntry(close.entry, 'close', SURE.close * close.score * LATER_PART, hint);
+          if (found.pack !== undefined) return found;
+        }
       }
       if (role) return role;
-      // Step 4 for the first part. A close title that is no pack's gives way to a pack's own
-      // rule or name in a later part ("Founding Engineer, Machine Learning").
+      // Step 4 for the first part. A close title that is no pack's gives way to what a pack
+      // knows in a later part: its rule or name ("Founding Engineer, Machine Learning"), or
+      // a title of several words with its code ("Founding Team Member - Software Engineer").
       const close = table.closest(first);
       if (close) {
         const found = byEntry(close.entry, 'close', SURE.close * close.score, hint);
         if (found.pack !== undefined) return found;
         for (const part of later) {
-          const packs = own(part, LATER_PART);
-          if (packs) return packs;
+          const packs = known(part, LATER_PART, part.length > 1);
+          if (packs?.pack !== undefined) return packs;
         }
         return found;
       }
