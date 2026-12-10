@@ -107,6 +107,8 @@ export interface CrawlWorkerDeps {
     sourceId: string,
     jobIds: string[],
     expiresAt: number,
+    /** #374: a catalog answer's read: its closes are dated by it. */
+    closedAt?: string,
   ) => Promise<ClosedJob[]>;
   /** T08d3: which of these jobs already have a description. */
   withDescription: (userId: string, jobIds: string[]) => Promise<Set<string>>;
@@ -291,28 +293,42 @@ async function fromCatalog(
   };
 }
 
-const after = (a: string, b: string | undefined) =>
-  b === undefined || Date.parse(a) >= Date.parse(b);
+/** `a` strictly later than the catalog's read `readAt` (any time is, when it has none). */
+const later = (a: string, readAt: string | undefined) =>
+  readAt === undefined || Date.parse(a) > Date.parse(readAt);
 
-/** #374: an answer's jobs less the ones the person closed after its read (or with none to weigh). */
-async function stillOpen(
+/**
+ * #374: weighs an answer's jobs against the person's own: a job they closed after the catalog's
+ * read (or hold closed, with no read to weigh) is left out, and so is one they read after it,
+ * which the answer may not change (`newer`, still listed by this page). Neither takes part in
+ * ranking, so the shown lists and the candidates are the person's newer reads'.
+ */
+async function weigh(
   userId: string,
   jobs: JobPosting[],
   asOf: { readAt?: string },
   deps: CrawlWorkerDeps,
-): Promise<JobPosting[]> {
-  if (jobs.length === 0) return jobs;
+): Promise<{ fresh: JobPosting[]; newer: string[] }> {
+  if (jobs.length === 0) return { fresh: jobs, newer: [] };
   const held = await deps.sightings(
     userId,
     jobs.map((j) => j.jobId),
   );
-  return jobs.filter((j) => {
-    const closedAt = held.get(j.jobId)?.closedAt;
-    return closedAt === undefined || !after(closedAt, asOf.readAt);
-  });
+  const fresh: JobPosting[] = [];
+  const newer: string[] = [];
+  for (const j of jobs) {
+    const s = held.get(j.jobId);
+    if (s?.closedAt !== undefined && later(s.closedAt, asOf.readAt)) continue;
+    if (s !== undefined && s.closedAt === undefined && later(s.readAt, asOf.readAt)) {
+      newer.push(j.jobId);
+      continue;
+    }
+    fresh.push(j);
+  }
+  return { fresh, newer };
 }
 
-/** #374: the jobs among these the person read at or after the catalog's read. */
+/** #374: the jobs among these the person read strictly after the catalog's read. */
 async function readAfter(
   userId: string,
   jobIds: string[],
@@ -324,7 +340,7 @@ async function readAfter(
   return new Set(
     jobIds.filter((id) => {
       const s = held.get(id);
-      return s !== undefined && after(s.readAt, asOf.readAt);
+      return s !== undefined && later(s.readAt, asOf.readAt);
     }),
   );
 }
@@ -498,7 +514,9 @@ export async function processRecord(
       (async () => {
         // #374: a catalog answer leaves out the jobs the person closed after its read (or holds
         // closed, with no read to weigh): they keep no place among the shown or the candidates.
-        const jobs = asOf ? await stillOpen(userId, read, asOf, deps) : read;
+        const { fresh: jobs, newer: kept } = asOf
+          ? await weigh(userId, read, asOf, deps)
+          : { fresh: read, newer: [] as string[] };
         // T08c: filter every job, rank each company's candidates, then save with the result.
         const inputs = await deps.fitInputs(userId);
         // #50: a list's company crawl keeps only its share of the list's one AI run.
@@ -543,7 +561,7 @@ export async function processRecord(
         if (extraction.outcome !== 'read') return { ...done, closed: 0 };
         // T07c: what this page lists now. Only a complete crawl can tell a job is gone;
         // a partial one keeps what it knew and adds what it read.
-        const seen = jobs.map((j) => j.jobId);
+        const seen = [...jobs.map((j) => j.jobId), ...kept];
         const previous = await deps.listedJobIds(userId, crawl.sourceId);
         if (!complete) return { ...done, closed: 0, listedJobIds: listed(seen, previous) };
         const current = new Set(seen);
@@ -552,7 +570,11 @@ export async function processRecord(
         // newer read of theirs found stays listed.
         const newer = asOf ? await readAfter(userId, missing, asOf, deps) : new Set<string>();
         const gone = missing.filter((id) => !newer.has(id));
-        const closedJobs = await deps.closeJobs(userId, crawl.sourceId, gone, expiresAt);
+        // As of the catalog's read, so its next answer of that read can open them again.
+        const closedJobs =
+          asOf?.readAt !== undefined
+            ? await deps.closeJobs(userId, crawl.sourceId, gone, expiresAt, asOf.readAt)
+            : await deps.closeJobs(userId, crawl.sourceId, gone, expiresAt);
         await release(closedJobs);
         return { ...done, closed: closedJobs.length, listedJobIds: [...seen, ...newer] };
       })(),
@@ -800,8 +822,8 @@ function defaultDeps(): CrawlWorkerDeps {
       const source = await crawls.getSource(userId, sourceId);
       return [...(source?.listedJobIds ?? [])];
     },
-    closeJobs: (userId, sourceId, jobIds, expiresAt) =>
-      jobs.closeMissing(userId, sourceId, jobIds, expiresAt),
+    closeJobs: (userId, sourceId, jobIds, expiresAt, closedAt) =>
+      jobs.closeMissing(userId, sourceId, jobIds, expiresAt, closedAt),
     withDescription: (userId, jobIds) => jobs.withDescription(userId, jobIds),
     closeGone: (userId, jobIds, expiresAt) => jobs.closeGone(userId, jobIds, expiresAt),
     fitInputs,

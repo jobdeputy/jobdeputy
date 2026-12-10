@@ -1243,6 +1243,47 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(held.saved()).toEqual([]);
   });
 
+  it('closes a job last read exactly at the catalog read it is missing from (#374)', async () => {
+    const read = '2026-09-29T10:00:00Z';
+    const ctx = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    // Saved by an earlier answer of this same read, which a later visit held back from closing.
+    ctx.deps.listedJobIds.mockResolvedValue(['held-back']);
+    ctx.deps.sightings.mockImplementation(
+      async (_u: string, ids: string[]) => new Map(ids.map((id) => [id, { readAt: read }])),
+    );
+    await processRecord(record(), ctx.deps);
+    expect(ctx.deps.closeJobs).toHaveBeenCalledWith(USER, 'S1', ['held-back'], EXPIRES_AT, read);
+  });
+
+  it('leaves a job the person read after the catalog out of ranking, still listed (#374)', async () => {
+    const ctx = withCatalog(BOARD_URL, row({ lastCompleteAt: '2026-09-29T10:00:00Z' }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    ctx.deps.sightings.mockImplementation(
+      async (_u: string, ids: string[]) =>
+        new Map(ids.map((id) => [id, { readAt: '2026-09-29T11:00:00Z' }])),
+    );
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    // Its shown place and its item are the newer read's: the older one neither ranks nor saves it.
+    expect(ctx.saved()).toEqual([]);
+    expect(ctx.state.source?.listedJobIds?.length).toBe(1);
+  });
+
+  it('opens again a job an answer of the same read closed, when that read lists it (#374)', async () => {
+    const read = '2026-09-29T10:00:00Z';
+    const ctx = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    ctx.deps.sightings.mockImplementation(
+      async (_u: string, ids: string[]) =>
+        new Map(ids.map((id) => [id, { readAt: '2026-09-28T00:00:00Z', closedAt: read }])),
+    );
+    await processRecord(record(), ctx.deps);
+    expect(ctx.saved()).toHaveLength(1);
+  });
+
   it('refuses a held board the catalog never read whole, by any path', async () => {
     const ctx = withCatalog(URL_, row({ status: 'blocked' }));
     const requested = hops(ctx);
@@ -1268,7 +1309,8 @@ describe('crawl worker: the catalog (#374)', () => {
         ),
     );
     await processRecord(record(), ok.deps);
-    expect(ok.deps.closeJobs).toHaveBeenCalledWith(USER, 'S1', ['gone-1'], EXPIRES_AT);
+    // Dated by the catalog's read, so a later answer of that same read can open it again.
+    expect(ok.deps.closeJobs).toHaveBeenCalledWith(USER, 'S1', ['gone-1'], EXPIRES_AT, read);
     expect(ok.state.source?.listedJobIds).toContain('newer-1');
     expect(ok.state.source?.listedJobIds).not.toContain('gone-1');
     // An open catalog job left out (no external ID): the answer is not the whole board.
