@@ -2,14 +2,15 @@
 # #384 (decision 0034): an employer asked us to stop. Sets one board of the shared catalog to
 # `opted_out`, whatever its visit state (docs/runbooks/catalog.md, "An employer asks us to stop").
 #
-#   catalog-opt-out.sh <stack> <board key> [aws options, e.g. --profile jobdeputy-dev-iad]
+#   catalog-opt-out.sh <stack> <board key> [--new-board] [aws options, e.g. --profile jobdeputy-dev-iad]
 #
 # A board the catalog holds: only its `status` is written. The planner then queues its one closing
 # visit (at most once a day while jobs are open), which closes its open jobs without a request to
 # the site; after that the board is never visited again.
-# A board the catalog does not hold yet: a minimal `opted_out` row is written, only if no row is
-# there, so no crawl adds the board later and a pasted link to it is refused. No reader plans or
-# visits such a row (docs/data-model.md, section 19).
+# A board the catalog does not hold yet: only with --new-board (so a mistyped key records
+# nothing), a minimal `opted_out` row is written, only if no row is there, so no crawl adds the
+# board later and a pasted link to it is refused. No reader plans or visits such a row
+# (docs/data-model.md, section 19).
 # Run it again to see how far that has got: it changes nothing the second time, and says when the
 # board has no open job left. Writes only `catalog-boards`. Maintainers only. Needs jq.
 set -euo pipefail
@@ -34,7 +35,11 @@ known=false
 for a in $adapters; do [[ "$adapter" == "$a" ]] && known=true; done
 [[ "$known" == true ]] || { echo "Unknown adapter $adapter (one of: $adapters)" >&2; exit 1; }
 command -v jq >/dev/null || { echo "jq is needed" >&2; exit 1; }
-aws_opts=("$@")
+new_board=false
+aws_opts=()
+for arg in "$@"; do
+  if [[ "$arg" == --new-board ]]; then new_board=true; else aws_opts+=("$arg"); fi
+done
 # bash 3.2 treats an empty array as unset under `set -u`, so expand it only when it has items.
 run_aws() { aws ${aws_opts[@]+"${aws_opts[@]}"} "$@"; }
 
@@ -53,6 +58,11 @@ before=$(read_board) || { echo "Could not read $board from $table" >&2; exit 1; 
 echo "Before: $(echo "$before" | describe)"
 
 if [[ "$(echo "$before" | jq -r '.Item.boardKey.S // empty')" != "$board" ]]; then
+  if [[ "$new_board" != true ]]; then
+    echo "$board is not in the catalog: check the key, or pass --new-board to record an opt-out for a board the catalog does not hold yet." >&2
+    exit 1
+  fi
+  echo "Not in the catalog: recording a new opted_out row for $board"
   # The fewest fields that keep every reader safe: an idle visit (the planner reports a row
   # without one) and no open job, so the planner never queues it and the Pipe never passes it;
   # the resolver and a person's crawl refuse `opted_out` before reading anything else. Not

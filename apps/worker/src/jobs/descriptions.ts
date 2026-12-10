@@ -7,9 +7,9 @@ import {
   ForeignHostError,
 } from '@jobdeputy/catalog';
 import type { DescriptionStats, JobPosting } from '@jobdeputy/db';
-import { decodeBody, FETCH_LIMITS, FetchError } from '../fetch/fetcher.js';
+import { decodeBody, FetchError } from '../fetch/fetcher.js';
 import type { FetchFn } from './crawl-jobs.js';
-import { AnswerFromCatalog, CRAWL_LIMITS, toPosting } from './crawl-jobs.js';
+import { AnswerFromCatalog, CRAWL_LIMITS, REQUEST_MS, toPosting } from './crawl-jobs.js';
 
 /**
  * T08d3: Greenhouse, Workday and (#64) Workable lists have no descriptions. A crawl reads the posting of
@@ -40,7 +40,7 @@ export interface DescriptionOptions {
   /** Milliseconds left before the worker must stop. */
   remainingMs: () => number;
   sleep: (ms: number) => Promise<void>;
-  /** The longest one request can take (the fetcher's total timeout). */
+  /** The longest one request can take (`REQUEST_MS`). */
   requestMs?: number;
 }
 
@@ -59,7 +59,7 @@ export async function readDescriptions(
   fetch: FetchFn,
   options: DescriptionOptions,
 ): Promise<DescriptionReading> {
-  const requestMs = options.requestMs ?? FETCH_LIMITS.totalTimeoutMs;
+  const requestMs = options.requestMs ?? REQUEST_MS;
   const adapter = adapterFor(board);
   const descriptions = new Map<string, Description>();
   const gone: string[] = [];

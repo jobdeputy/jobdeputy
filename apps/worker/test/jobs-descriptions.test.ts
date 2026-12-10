@@ -3,6 +3,7 @@ import type { Board } from '@jobdeputy/catalog';
 import type { JobPosting } from '@jobdeputy/db';
 import { describe, expect, it, vi } from 'vitest';
 import { FetchError, type FetchedPage } from '../src/fetch/fetcher.js';
+import { REQUEST_MS } from '../src/jobs/crawl-jobs.js';
 import { DESCRIPTION_LIMITS, readDescriptions } from '../src/jobs/descriptions.js';
 
 const fixture = (name: string) =>
@@ -126,8 +127,9 @@ describe('readDescriptions', () => {
     expect(capped.stats).toMatchObject({ fetched: DESCRIPTION_LIMITS.maxRequests, skipped: 3 });
 
     fetch.mockClear();
-    // Exactly enough for the reserve, the gap, and a whole request: reads; a millisecond less: stops.
-    let left = DESCRIPTION_LIMITS.reserveMs + 1_000 + 20_000;
+    // Exactly enough for the reserve, the gap, and a whole request (#384: the fetcher's time limit
+    // and the host gaps it waits outside it): reads; a millisecond less: stops.
+    let left = DESCRIPTION_LIMITS.reserveMs + 1_000 + REQUEST_MS;
     const late = await readDescriptions(greenhouse, [job('a'), job('b')], fetch, {
       ...options(),
       remainingMs: () => left,

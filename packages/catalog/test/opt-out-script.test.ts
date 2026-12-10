@@ -127,30 +127,49 @@ describe('the opt-out script (#384)', () => {
     expect(result.stdout).toContain('Waiting:');
   });
 
-  it.skipIf(!hasJq)('records a board the catalog does not hold, only where no row is', () => {
-    const result = run(['jobdeputy-dev-iad', 'lever:eu:acme']);
-    expect(result.status).toBe(0);
-    const [put, ...more] = writes(result.calls);
-    expect(more).toEqual([]);
-    expect(put).toContain('dynamodb put-item --table-name jobdeputy-dev-iad-catalog-boards');
-    expect(put).toContain('--condition-expression attribute_not_exists(boardKey)');
-    // The minimal row: what every reader needs to leave it alone, and nothing else.
-    expect(stored()).toEqual({
-      boardKey: { S: 'lever:eu:acme' },
-      adapter: { S: 'lever' },
-      status: { S: 'opted_out' },
-      visit: { M: { state: { S: 'idle' }, seq: { N: '0' } } },
-      counts: { M: { open: { N: '0' }, detailsWanted: { N: '0' } } },
-      schemaVersion: { N: '1' },
-    });
-    expect(result.stdout).toContain('Before: not in the catalog');
-    expect(result.stdout).toContain('After: status opted_out, open jobs 0, visit idle');
-    expect(result.stdout).toContain('Done: no open job left');
+  it.skipIf(!hasJq)('stops on a board the catalog does not hold without --new-board', () => {
+    const result = run(['jobdeputy-dev-iad', 'greenhouse:acmee', '--profile', 'p']);
+    expect(result.status).toBe(1);
+    expect(result.stderr).toContain(
+      'greenhouse:acmee is not in the catalog: check the key, or pass --new-board to record an opt-out for a board the catalog does not hold yet.',
+    );
+    expect(writes(result.calls)).toEqual([]);
+    expect(result.stdout).not.toContain('Done');
   });
 
+  it.skipIf(!hasJq)(
+    'records a board the catalog does not hold, with --new-board, only where no row is',
+    () => {
+      const result = run(['jobdeputy-dev-iad', 'lever:eu:acme', '--new-board', '--profile', 'p']);
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain(
+        'Not in the catalog: recording a new opted_out row for lever:eu:acme',
+      );
+      // The flag is the script's own, never passed on to aws.
+      expect(result.calls.every((call) => !call.includes('--new-board'))).toBe(true);
+      expect(result.calls.every((call) => call.startsWith('--profile p dynamodb'))).toBe(true);
+      const [put, ...more] = writes(result.calls);
+      expect(more).toEqual([]);
+      expect(put).toContain('dynamodb put-item --table-name jobdeputy-dev-iad-catalog-boards');
+      expect(put).toContain('--condition-expression attribute_not_exists(boardKey)');
+      // The minimal row: what every reader needs to leave it alone, and nothing else.
+      expect(stored()).toEqual({
+        boardKey: { S: 'lever:eu:acme' },
+        adapter: { S: 'lever' },
+        status: { S: 'opted_out' },
+        visit: { M: { state: { S: 'idle' }, seq: { N: '0' } } },
+        counts: { M: { open: { N: '0' }, detailsWanted: { N: '0' } } },
+        schemaVersion: { N: '1' },
+      });
+      expect(result.stdout).toContain('Before: not in the catalog');
+      expect(result.stdout).toContain('After: status opted_out, open jobs 0, visit idle');
+      expect(result.stdout).toContain('Done: no open job left');
+    },
+  );
+
   it.skipIf(!hasJq)('changes nothing the second time, for a new board or one it held', () => {
-    run(['jobdeputy-dev-iad', 'greenhouse:acme']);
-    const again = run(['jobdeputy-dev-iad', 'greenhouse:acme']);
+    run(['jobdeputy-dev-iad', 'greenhouse:acme', '--new-board']);
+    const again = run(['jobdeputy-dev-iad', 'greenhouse:acme', '--new-board']);
     expect(again.status).toBe(0);
     expect(writes(again.calls)).toHaveLength(1);
     board('opted_out', 0);
@@ -163,13 +182,14 @@ describe('the opt-out script (#384)', () => {
 
   it.skipIf(!hasJq)('never writes a new row over one that is there', () => {
     board('ok', 2);
-    const result = run(['jobdeputy-dev-iad', 'greenhouse:acme']);
+    const result = run(['jobdeputy-dev-iad', 'greenhouse:acme', '--new-board']);
     expect(result.calls.some((call) => call.includes('put-item'))).toBe(false);
+    expect(stored().status).toEqual({ S: 'opted_out' });
   });
 
   it.skipIf(!hasJq)('stops with a clear message when AWS refuses the write', () => {
     // A row written between the read and the put (the condition refuses it).
-    const put = run(['jobdeputy-dev-iad', 'greenhouse:acme'], 'put-item');
+    const put = run(['jobdeputy-dev-iad', 'greenhouse:acme', '--new-board'], 'put-item');
     expect(put.status).toBe(1);
     expect(put.stderr).toContain('Could not record greenhouse:acme');
     expect(put.stdout).not.toContain('After:');
