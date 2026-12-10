@@ -3,11 +3,12 @@ import { describe, expect, it } from 'vitest';
 import {
   compareLists,
   hostGap,
+  markAtRobots,
   PROBE_BOARDS,
   probeFailure,
   runProbe,
 } from '../src/catalog-probe.js';
-import { FetchError } from '../src/fetch/fetcher.js';
+import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 
 const fixture = (name: string) =>
   readFileSync(new URL(`../../../packages/catalog/test/fixtures/${name}`, import.meta.url), 'utf8');
@@ -50,6 +51,22 @@ describe('the catalog probe (#375)', () => {
     });
     expect(probeFailure(new FetchError('timeout', true))).toMatchObject({ outcome: 'failed' });
     expect(probeFailure(new Error('boom'))).toMatchObject({ outcome: 'failed', message: 'boom' });
+  });
+
+  it('reads a robots.txt 5xx as not now, a never-read host as refused, and marks a robots.txt timeout', () => {
+    expect(probeFailure(new FetchError('http_error', true, 'robots.txt: HTTP 502'))).toMatchObject({
+      outcome: 'not_now',
+      status: 502,
+      atRobots: true,
+    });
+    expect(probeFailure(new RefusedHostError('www.linkedin.com'))).toMatchObject({
+      outcome: 'refused',
+      code: 'never_read',
+    });
+    const timeout = new FetchError('timeout', true);
+    expect(probeFailure(timeout).atRobots).toBe(false);
+    markAtRobots(timeout);
+    expect(probeFailure(timeout)).toMatchObject({ outcome: 'failed', atRobots: true });
   });
 
   it('reports each board, and that a one-call feed read twice answered unchanged', async () => {

@@ -593,7 +593,8 @@ export class CellStack extends Stack {
       new AppFunction(this, 'CatalogProbe', {
         entry: 'apps/worker/src/catalog-probe.ts',
         timeout: Duration.minutes(5),
-        // Greenhouse's list with descriptions, twice, may be tens of MB as text.
+        // Two answers of up to 25 MB each (a list's limit) and their parsed JSON; Greenhouse's
+        // list with descriptions was 3.6 MB for 233 jobs.
         memorySize: 512,
         removalPolicy,
         environment: { STAGE: props.stage },

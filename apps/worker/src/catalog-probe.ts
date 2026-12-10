@@ -2,7 +2,13 @@ import { createHash } from 'node:crypto';
 import { type AdapterFetch, adapterById, isNeverRead, type ListResult } from '@jobdeputy/catalog';
 import { createLogger } from '@jobdeputy/shared';
 import type { Context } from 'aws-lambda';
-import { createFetcher, decodeBody, FetchError, USER_AGENT } from './fetch/fetcher.js';
+import {
+  createFetcher,
+  decodeBody,
+  FetchError,
+  RefusedHostError,
+  USER_AGENT,
+} from './fetch/fetcher.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
 
 const logger = createLogger('catalog-probe');
@@ -58,8 +64,22 @@ export type ProbeRead =
   | { outcome: 'read'; jobs: number; skipped: number; total?: number; complete: boolean }
   | ProbeFailure;
 
-/** A failed request, as a visit reads it: 429 and 503 are "not now"; 403 and robots refuse. */
+/** Failures whose last request was a robots.txt (a timeout there, say): the list was never asked for. */
+const failedAtRobots = new WeakSet<object>();
+
+/** Marks a failure that happened while robots.txt was being read. */
+export function markAtRobots(error: unknown): void {
+  if (typeof error === 'object' && error !== null) failedAtRobots.add(error);
+}
+
+/**
+ * A failed request, as a visit reads it: a 429 or 503, or a robots.txt that answered 5xx, is
+ * "not now"; a 403, a challenge, robots.txt's no, or a host we never read is refused.
+ */
 export function probeFailure(error: unknown): ProbeFailure {
+  if (error instanceof RefusedHostError) {
+    return { outcome: 'refused', code: 'never_read', message: error.message, atRobots: false };
+  }
   if (!(error instanceof FetchError)) {
     return {
       outcome: 'failed',
@@ -72,7 +92,7 @@ export function probeFailure(error: unknown): ProbeFailure {
   const robots = /^robots\.txt: HTTP (\d{3})$/.exec(error.message);
   const status = error.http?.status ?? (robots ? Number(robots[1]) : undefined);
   const outcome =
-    status === 429 || status === 503
+    status === 429 || status === 503 || (robots !== null && status !== undefined && status >= 500)
       ? 'not_now'
       : status === 403 || error.code === 'blocked_by_robots' || error.http?.challenge
         ? 'refused'
@@ -82,7 +102,7 @@ export function probeFailure(error: unknown): ProbeFailure {
     code: error.code,
     message: error.message,
     ...(status !== undefined ? { status } : {}),
-    atRobots: robots !== null || error.code === 'blocked_by_robots',
+    atRobots: robots !== null || error.code === 'blocked_by_robots' || failedAtRobots.has(error),
     ...(error.retryAfterSeconds !== undefined
       ? { retryAfterSeconds: error.retryAfterSeconds }
       : {}),
@@ -115,6 +135,13 @@ async function firstPage(deps: ProbeDeps, url: string, validator?: string) {
   throw new Error(`No adapter reads ${url}`);
 }
 
+/** A first read, sent no hash: it cannot answer "unchanged". */
+async function readFirst(deps: ProbeDeps, url: string) {
+  const page = await firstPage(deps, url);
+  if ('unchanged' in page) throw new Error('A read without a validator answered unchanged');
+  return page;
+}
+
 export interface TwiceRead {
   first: ProbeRead;
   /** The list hash the first read saved, as a visit saves it. */
@@ -125,13 +152,12 @@ export interface TwiceRead {
 
 /** Reads a one-call feed twice through its adapter, the second time with the first's hash. */
 async function readTwice(deps: ProbeDeps, url: string): Promise<TwiceRead> {
-  let first: ListResult;
+  let first: Exclude<ListResult, { unchanged: true }>;
   try {
-    first = await firstPage(deps, url);
+    first = await readFirst(deps, url);
   } catch (error) {
     return { first: probeFailure(error) };
   }
-  if ('unchanged' in first) throw new Error('A read without a validator answered unchanged');
   const read: TwiceRead = { first: summary(first) };
   if (first.validator === undefined) return read;
   read.validator = first.validator;
@@ -227,8 +253,7 @@ export async function runProbe(deps: ProbeDeps): Promise<ProbeReport> {
   const workday: ProbeReport['workday'] = [];
   for (const board of PROBE_BOARDS.workday) {
     try {
-      const page = await firstPage(deps, board);
-      if ('unchanged' in page) throw new Error('A read without a validator answered unchanged');
+      const page = await readFirst(deps, board);
       workday.push({ board, ...summary(page) });
     } catch (error) {
       workday.push({ board, ...probeFailure(error) });
@@ -244,7 +269,10 @@ export async function runProbe(deps: ProbeDeps): Promise<ProbeReport> {
   return { at, userAgent: USER_AGENT, workday, greenhouse, ashby };
 }
 
-/** Before every request (robots.txt and each redirect's hop included): a second since the last to that host. */
+/**
+ * Before every request (robots.txt and each redirect's hop included): a second since the last
+ * one to that host started, as a visit's lane counts it.
+ */
 export function hostGap(gapMs: number, clock: () => number, sleep: (ms: number) => Promise<void>) {
   const last = new Map<string, number>();
   return async (url: URL) => {
@@ -261,16 +289,30 @@ export async function handler(_event: unknown, context: Context): Promise<ProbeR
   logger.addContext(context);
   // Never built in prod (infra); refused here as well.
   if (process.env.STAGE !== 'dev') throw new Error('The catalog probe runs on dev stacks only');
+  const gap = hostGap(PROBE_GAP_MS, Date.now, (ms) => new Promise((r) => setTimeout(r, ms)));
+  let lastRequest: URL | undefined;
   const fetcher = createFetcher({
     // A list's limits, as a visit's: Greenhouse's list with descriptions is larger than a page.
     limits: LIST_FETCH_LIMITS,
     refuseHost: isNeverRead,
-    beforeRequest: hostGap(PROBE_GAP_MS, Date.now, (ms) => new Promise((r) => setTimeout(r, ms))),
+    beforeRequest: async (url) => {
+      await gap(url);
+      lastRequest = url;
+    },
   });
   const report = await runProbe({
     fetch: async (url, options) => {
-      const page = await fetcher.fetch(url, options);
-      return { url: page.url, text: decodeBody(page) };
+      lastRequest = undefined;
+      try {
+        const page = await fetcher.fetch(url, options);
+        return { url: page.url, text: decodeBody(page) };
+      } catch (error) {
+        // A timeout or a reset while robots.txt was read: the list was never asked for.
+        // Set in `beforeRequest`, which TypeScript cannot see from here.
+        const last = lastRequest as URL | undefined;
+        if (last?.pathname === '/robots.txt') markAtRobots(error);
+        throw error;
+      }
     },
     now: () => new Date(),
   });

@@ -103,7 +103,7 @@ Clearing only `tripped` would not do: with the hour's counts still there, the ne
 
 ## Checking real boards from AWS
 
-`<stack>-CatalogProbe…` (dev stacks only, never prod; #375) answers, from AWS's own addresses, what the nightly real-board check answers from GitHub's: does Workday serve `JobDeputyBot`, and does a one-call feed answer "unchanged" when read twice. It reads the first page of four Workday boards (on its wd1, wd5 and wd12 hosts), Greenhouse's and Ashby's lists twice through their adapters, and Greenhouse's list with descriptions twice, one request at a time with a second between two to one host, through the real fetcher (our user agent, robots.txt first). About a dozen requests; nothing is stored. Nothing runs it on a schedule. Run it by hand, at most a few times a day:
+`<stack>-CatalogProbe…` (dev stacks only, never prod; #375) answers, from AWS's own addresses, what the nightly real-board check answers from GitHub's: does Workday serve `JobDeputyBot`, and does a one-call feed answer "unchanged" when read twice. It reads the first page of four Workday boards (on its wd1, wd5 and wd12 hosts), Greenhouse's and Ashby's lists twice through their adapters, and Greenhouse's list with descriptions twice, one request at a time with a second between the starts of two to one host (as a visit's lane counts it), through the real fetcher (our user agent, robots.txt first). About a dozen requests; nothing is stored. Nothing runs it on a schedule. Run it by hand, one run at a time (two at once would call a host twice at once), at most a few times a day:
 
 ```sh
 fn=$(aws lambda list-functions --profile jobdeputy-dev-iad --output text \
@@ -111,7 +111,7 @@ fn=$(aws lambda list-functions --profile jobdeputy-dev-iad --output text \
 aws lambda invoke --function-name "$fn" --cli-read-timeout 360 --profile jobdeputy-dev-iad /dev/stdout
 ```
 
-Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 or 503; `atRobots` when robots.txt answered it, so the list was never asked for), `refused` (a 403, a challenge, or robots.txt says no) or `failed`. For Greenhouse and Ashby, `asBuilt.second: "unchanged"` is what the catalog counts on; `withDescriptions.same` says whether Greenhouse's list with descriptions came back the same twice, and if not, which fields changed. The hashes let two runs, hours apart, be compared. Never change the user agent or anything else to get past a refusal: record it on the platform's issue.
+Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 or 503, or a robots.txt that answered 5xx; `atRobots` when robots.txt answered it, so the list was never asked for), `refused` (a 403, a challenge, robots.txt says no, or `never_read`: a host on the never-read list) or `failed`. For Greenhouse and Ashby, `asBuilt.second: "unchanged"` is what the catalog counts on; `withDescriptions.same` says whether Greenhouse's list with descriptions came back the same twice, and if not, which fields changed. The hashes let two runs, hours apart, be compared. Never change the user agent or anything else to get past a refusal: record it on the platform's issue.
 
 ## Maintainer scripts
 
