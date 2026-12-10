@@ -31,7 +31,7 @@ const FEED = {
 interface World {
   /** What each URL answers: a body, or an error to throw. */
   answers?: Record<string, unknown>;
-  robots?: { status: number; text: string; retryAfter?: string | null } | Error;
+  robots?: { status: number; text: string; retryAfter?: string | null; host?: string } | Error;
   lane?: { lastRequestAt?: string; waitUntil?: string };
   cached?: Record<string, string>;
 }
@@ -77,7 +77,7 @@ function world(given: World = {}) {
         calls.requests.push(url);
         const robots = given.robots ?? { status: 404, text: '' };
         if (robots instanceof Error) throw robots;
-        return { truncated: false, retryAfter: null, ...robots };
+        return { truncated: false, retryAfter: null, host: new URL(url).hostname, ...robots };
       },
     }),
     gapMs: (adapter) => adapter.policy.minGapMs,
@@ -171,8 +171,13 @@ describe('checking a board before it joins (#387)', () => {
     expect(outcome).toMatchObject({ check: { verdict: 'not_now' }, stopLane: true });
     expect(w.calls.requests).toEqual([ROBOTS]);
     expect(w.calls.backOff).toHaveLength(1);
+    // A robots.txt that redirects to another host, which answers 503: that host's word, so
+    // the lane does not wait.
+    const moved = world({ robots: { status: 503, text: '', host: 'cdn.example.com' } });
+    expect((await moved.check()).check.verdict).toBe('not_now');
+    expect(moved.calls.backOff).toEqual([]);
     // Not reachable at all: the same.
-    const gone = world({ robots: new FetchError('timeout', true) });
+    const gone = world({ robots: Object.assign(new FetchError('timeout', true), { host: HOST }) });
     expect((await gone.check()).check.verdict).toBe('not_now');
   });
 

@@ -101,6 +101,8 @@ export async function checkBoard(
     if (wait > 0) await deps.sleep(wait);
   };
   let robotsRetryAfter: string | null = null;
+  /** The host the last robots.txt answer, or failure to answer, came from (as a visit). */
+  let robotsBy: string | undefined;
   const backOff = (retryAfter: string | null) =>
     deps.lanes.backOff(host, backoffUntil(deps.now(), retryAfter));
 
@@ -108,8 +110,8 @@ export async function checkBoard(
     const verdict = await robotsVerdict(url, deps.robots, fetchRobots);
     if (verdict === 'disallowed') throw new Stop('blocked', 'blocked_by_robots');
     if (verdict === 'not_now') {
-      // Only the lane's own host makes the lane wait (as a visit).
-      if (url.hostname === host) await backOff(robotsRetryAfter);
+      // Only the lane's own host makes the lane wait: a host a redirect led to never does.
+      if (robotsBy === host) await backOff(robotsRetryAfter);
       throw new Stop('not_now', 'robots_not_now');
     }
   };
@@ -128,6 +130,7 @@ export async function checkBoard(
       await waitForGap();
       const answer = await fetcher.fetchRobots(robotsUrl);
       robotsRetryAfter = answer.retryAfter;
+      robotsBy = answer.host;
       return answer;
     } catch (error) {
       if (error instanceof RefusedHostError) throw new NeverReadError(error.message);
@@ -136,6 +139,7 @@ export async function checkBoard(
         ['timeout', 'unreachable', 'tls_error'].includes(error.code)
       ) {
         robotsRetryAfter = null;
+        robotsBy = error.host;
         throw new RobotsUnreachable(error.message);
       }
       throw error;
