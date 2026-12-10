@@ -1125,6 +1125,101 @@ describe('the board after a visit (#372)', () => {
     });
   });
 
+  describe('#387: a board added from a list (seededChangeAt)', () => {
+    // Added from a list, never visited: the newest posting its check saw is its seed.
+    const { lastVisitAt: _, lastChangeAt: __, ...unvisited } = board({ status: 'new' });
+    const imported: VisitedBoard = { ...unvisited, seededChangeAt: ago(60 * DAY) };
+    // A board a person's link added: no seed, as on main.
+    const pasted: VisitedBoard = unvisited;
+    const partial = { kind: 'not_now', changed: true, open: 4 } as const;
+    const failedEnd = { kind: 'failed', code: 'http_500', changed: true, open: 4 } as const;
+
+    it('takes the seed at its first complete read, then forgets it', () => {
+      const result = boardResult(imported, read({ changed: true }), NOW);
+      expect(result).toMatchObject({
+        status: 'ok',
+        tier: 'quiet',
+        lastChangeAt: ago(60 * DAY),
+        seededChangeAt: null,
+        lastCompleteAt: NOW.toISOString(),
+      });
+    });
+
+    it('takes a newer posting its own read saw over the seed (never after now)', () => {
+      const newer = boardResult(
+        imported,
+        read({ changed: true, newestPostedAt: ago(3 * DAY) }),
+        NOW,
+      );
+      expect(newer).toMatchObject({ tier: 'hot', lastChangeAt: ago(3 * DAY) });
+      const older = boardResult(
+        imported,
+        read({ changed: true, newestPostedAt: ago(90 * DAY) }),
+        NOW,
+      );
+      expect(older).toMatchObject({ tier: 'quiet', lastChangeAt: ago(60 * DAY) });
+      const ahead = boardResult(
+        imported,
+        read({ changed: true, newestPostedAt: new Date(NOW.getTime() + DAY).toISOString() }),
+        NOW,
+      );
+      expect(ahead).toMatchObject({ lastChangeAt: NOW.toISOString() });
+    });
+
+    it('keeps its seed through a close held back: not a complete read', () => {
+      const result = boardResult(imported, read({ changed: true, held: 2 }), NOW);
+      expect(result).toMatchObject({ lastChangeAt: ago(60 * DAY), tier: 'quiet' });
+      expect(result).not.toHaveProperty('seededChangeAt');
+    });
+
+    it('partial, then complete: the part-written visit moves nothing, the read takes the seed', () => {
+      const first = boardResult(imported, partial, NOW);
+      expect(first).not.toHaveProperty('lastChangeAt');
+      expect(first).not.toHaveProperty('seededChangeAt');
+      expect(first).toMatchObject({ validator: null, open: 4 });
+      const then = boardResult(imported, read({ changed: true }), NOW);
+      expect(then).toMatchObject({ tier: 'quiet', lastChangeAt: ago(60 * DAY) });
+    });
+
+    it('failed, then complete: the failed visit keeps its tier to the seed', () => {
+      const first = boardResult(imported, failedEnd, NOW);
+      expect(first).not.toHaveProperty('lastChangeAt');
+      expect(first).toMatchObject({ failures: 1, tier: 'quiet', validator: null, open: 4 });
+      const then = boardResult(imported, read({ changed: true }), NOW);
+      expect(then).toMatchObject({ tier: 'quiet', lastChangeAt: ago(60 * DAY) });
+    });
+
+    it('a pasted board, partial or failed, then complete: as on main', () => {
+      expect(boardResult(pasted, partial, NOW)).toMatchObject({ lastChangeAt: NOW.toISOString() });
+      expect(boardResult(pasted, failedEnd, NOW)).toMatchObject({
+        lastChangeAt: NOW.toISOString(),
+        tier: 'hot',
+      });
+      const then = boardResult(pasted, read({ changed: true }), NOW);
+      expect(then).toMatchObject({ tier: 'hot', lastChangeAt: NOW.toISOString() });
+      expect(then).not.toHaveProperty('seededChangeAt');
+    });
+
+    it('opted out before its first read, and reopened: the closing visit ends the seed', () => {
+      const closed = boardResult(imported, { kind: 'closed_out' }, NOW);
+      expect(closed).toEqual({
+        lastVisitAt: NOW.toISOString(),
+        lastChangeAt: NOW.toISOString(),
+        validator: null,
+        open: 0,
+        seededChangeAt: null,
+      });
+      // Reopened: a board with a last change and no seed, read as any other.
+      const reopened: VisitedBoard = { ...unvisited, lastChangeAt: ago(10 * DAY) };
+      expect(boardResult(reopened, read({ changed: true }), NOW)).toMatchObject({
+        tier: 'hot',
+        lastChangeAt: NOW.toISOString(),
+      });
+      // Without a seed the closing visit writes what it did on main.
+      expect(boardResult(pasted, { kind: 'closed_out' }, NOW)).not.toHaveProperty('seededChangeAt');
+    });
+  });
+
   it('keeps the saved validator on "unchanged", and still counts as a complete read', () => {
     const result = boardResult(
       board({ lastChangeAt: ago(40 * DAY) }),
