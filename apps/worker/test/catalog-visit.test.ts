@@ -8,6 +8,7 @@ import {
   SettingsUnreadableError,
   type VisitDeps,
 } from '../src/catalog-visit.js';
+import { visitRecord } from '../src/catalog-visit-worker.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 
 // The real rules and the real host check, with one adapter of the test's own: its list is the
@@ -360,6 +361,37 @@ describe('reading a board’s list (#372)', () => {
     expect(w.calls.deleted).toEqual(['place']);
     // The rules it read are kept for the next visit.
     expect(w.cache.has(HOST)).toBe(true);
+  });
+
+  it('#387: keeps a seeded board’s first tier on its first visit, and ends the seed', async () => {
+    // Added from a list, as the import's check found it: nothing posted for two months.
+    const seededChangeAt = iso(NOW - 60 * DAY);
+    const w = world({
+      board: { status: 'new', tier: 'quiet', seededChangeAt },
+      answers: { [LIST]: page(['1', '2']) },
+    });
+    await w.run();
+    expect(w.calls.ended).toEqual([
+      expect.objectContaining({
+        status: 'ok',
+        tier: 'quiet',
+        lastCompleteAt: iso(NOW + 1000),
+        lastChangeAt: seededChangeAt,
+        seededChangeAt: null,
+      }),
+    ]);
+    expect(w.jobs.size).toBe(2);
+    // Its own read saw a newer posting than the check did: that one counts.
+    const newer = world({
+      board: { status: 'new', tier: 'quiet', seededChangeAt },
+      answers: {
+        [LIST]: page([], {
+          jobs: ['1', '2'].map((id) => listed(id, { postedAt: iso(NOW - 2 * DAY) })),
+        }),
+      },
+    });
+    await newer.run();
+    expect(newer.calls.ended[0]).toMatchObject({ tier: 'hot', lastChangeAt: iso(NOW - 2 * DAY) });
   });
 
   it('ends on "unchanged" with one request and no job written', async () => {
@@ -1144,6 +1176,61 @@ describe('a site that refuses or fails (#372)', () => {
         requests: 0,
       });
     }
+  });
+
+  it('gives a visit back without a request when the worker could not hold its message', async () => {
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    await expect(
+      runVisit(w.deps, w.message(), { lastTry: true, release: 'not_held' }),
+    ).resolves.toMatchObject({ outcome: 'skipped', why: 'not_held', requests: 0 });
+    expect(w.calls.requests).toEqual([]);
+    expect(w.calls.backOff).toEqual([]);
+    // As any skipped visit: nothing counted against the board.
+    expect(w.calls.counted).toEqual([]);
+  });
+
+  it('gives the visit back on the last delivery whose message cannot be held, and still fails it', async () => {
+    const gone = async () => {
+      throw new Error('The message is not in flight');
+    };
+    const record = (w: ReturnType<typeof world>, receives: string) => ({
+      body: w.message(),
+      messageId: 'm-1',
+      attributes: { MessageGroupId: HOST, ApproximateReceiveCount: receives } as never,
+    });
+    const retry = async () => {};
+    // An earlier delivery: no visit, nothing ended; the next delivery makes it.
+    const early = world({ answers: { [LIST]: page(['1']) } });
+    await expect(
+      visitRecord(record(early, '2'), early.deps, { hold: gone, retry }),
+    ).rejects.toThrow('The message is not in flight');
+    expect(early.calls.ended).toEqual([]);
+    // The last: the visit is ended as skipped without a request, and the failure is thrown,
+    // so the message reaches the dead-letter queue and its alarm.
+    const w = world({ answers: { [LIST]: page(['1']) } });
+    await expect(visitRecord(record(w, '3'), w.deps, { hold: gone, retry })).rejects.toThrow(
+      'The message is not in flight',
+    );
+    expect(w.calls.requests).toEqual([]);
+    expect(w.calls.ended).toHaveLength(1);
+  });
+
+  it('closes an opted-out board’s jobs though its message could not be held: that makes no request', async () => {
+    const w = world({ board: { status: 'opted_out' }, answers: { [LIST]: page(['1']) } });
+    await expect(
+      runVisit(w.deps, w.message(), { lastTry: true, release: 'not_held' }),
+    ).resolves.toMatchObject({ outcome: 'closed_out', requests: 0 });
+  });
+
+  it('fails a row that holds another board of the same platform and host', async () => {
+    // The adapter reads the row's board as `greenhouse:acme`: not this row's key.
+    const w = world({ board: { boardKey: 'greenhouse:other' }, answers: { [LIST]: page(['1']) } });
+    await expect(w.run()).resolves.toMatchObject({
+      outcome: 'failed',
+      why: 'invalid_board',
+      requests: 0,
+    });
+    expect(w.calls.saved).toEqual([]);
   });
 
   it('blocks a board whose own host is now one we never read, without a request', async () => {

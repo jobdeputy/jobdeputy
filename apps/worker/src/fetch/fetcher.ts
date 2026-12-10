@@ -580,7 +580,8 @@ export function createFetcher(options: FetcherOptions = {}) {
     }
     // One byte past the limit says whether there was more.
     const body = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline.signal);
+      // With the host whose answer did not arrive, as a page's: a visit makes its lane wait.
+      throw Object.assign(classifyNetworkError(error, deadline.signal), { host });
     });
     const truncated = body.byteLength > MAX_ROBOTS_BYTES;
     return {
