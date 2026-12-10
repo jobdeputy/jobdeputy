@@ -85,7 +85,7 @@ describe('the catalog probe (#375)', () => {
       fetch: async (url) => {
         asked.push(url);
         const { hostname, search } = new URL(url);
-        if (hostname.startsWith('nvidia.')) throw robots429();
+        if (hostname === 'nvidia.wd5.myworkdayjobs.com') throw robots429();
         if (hostname.endsWith('.myworkdayjobs.com')) throw listed403(hostname);
         if (hostname === 'boards-api.greenhouse.io') {
           if (!search.includes('content=true')) return { url, text: greenhouseList };
@@ -137,7 +137,7 @@ describe('the catalog probe (#375)', () => {
       expect.objectContaining({ outcome: 'failed' }),
     ]);
     expect(report.greenhouse.withDescriptions.same).toBeUndefined();
-    expect(asked.filter((u) => u.includes('content=true'))).toHaveLength(1);
+    expect(asked.filter((u) => new URL(u).search.includes('content=true'))).toHaveLength(1);
   });
 
   it('asks nothing more of a host that answered not now or refused in the run', async () => {
@@ -160,8 +160,8 @@ describe('the catalog probe (#375)', () => {
       { outcome: 'not_now', code: 'backed_off', message: 'not_now (backed off)', atRobots: false },
     ]);
     expect(report.ashby.asBuilt.first).toMatchObject({ outcome: 'refused' });
-    expect(asked.filter((u) => u.includes('greenhouse.io'))).toHaveLength(1);
-    expect(asked.filter((u) => u.includes('ashbyhq.com'))).toHaveLength(1);
+    expect(asked.filter((u) => new URL(u).hostname === 'boards-api.greenhouse.io')).toHaveLength(1);
+    expect(asked.filter((u) => new URL(u).hostname === 'api.ashbyhq.com')).toHaveLength(1);
   });
 
   it('keeps the size and hash of an answer that is not the list', async () => {
