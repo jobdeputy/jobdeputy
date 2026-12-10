@@ -15,6 +15,7 @@ import {
   readManifest,
   readShard,
   type ShardFile,
+  type SnapshotLine,
   type SnapshotStore,
   type Stored,
   shardKey,
@@ -398,7 +399,7 @@ describe('duplicates', () => {
     await publish(store, [{ new: twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' }) }]);
     expect(shard()?.lines.find((l) => l.boardKey === 'greenhouse:y')).toMatchObject({
       seq: 3,
-      unseen: true,
+      unseen: 'entered',
     });
     await publish(store, [{ old: twin('x'), new: twin('x', { rev: 2, closedAt: 'x' }) }]);
     const y = shard()?.lines.find((l) => l.boardKey === 'greenhouse:y');
@@ -440,7 +441,7 @@ describe('duplicates', () => {
       NOW,
     );
     const y = hidden.write[0]?.file.lines.find((l) => l.boardKey === 'greenhouse:y');
-    expect(y).toMatchObject({ dupOf: x.jobId, unseen: true });
+    expect(y).toMatchObject({ dupOf: x.jobId, unseen: 'pending' });
     // The two come apart: y is new.
     const other = twin('x', { rev: 2, descriptionHash: 'o' });
     const apart = applyToFamily(
@@ -452,6 +453,51 @@ describe('duplicates', () => {
     expect(apart.write[0]?.file.lines.find((l) => l.boardKey === 'greenhouse:y')).toMatchObject({
       seq: 3,
     });
+  });
+
+  it('take back that mark when the write had been committed after all', () => {
+    // The publisher held an older manifest: y was committed at 2 when it hid y at 3.
+    const y = twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' });
+    const x = twin('x');
+    const stale = {
+      seq: 1,
+      shards: 1,
+      files: { '1-0': { seq: 1, jobs: 0 } },
+      jobs: 0,
+      updatedAt: '',
+    };
+    const file = {
+      seq: 2,
+      gone: [],
+      lines: [{ ...(written(y).lines[0] as SnapshotLine), seq: 2 }],
+    };
+    const add = [{ jobId: x.jobId, rev: 1, job: x, dupKeys: [x.dupKey] }];
+    const first = applyToFamily(stale, new Map([['1-0', file]]), add, NOW);
+    expect(first.write[0]?.file.lines.find((l) => l.jobId === y.jobId)?.unseen).toBe('pending');
+    // Its manifest write is refused; the next attempt reads the manifest as it is.
+    const current = { ...stale, seq: 2, files: { '1-0': { seq: 2, jobs: 1 } } };
+    const second = applyToFamily(current, new Map([['1-0', first.write[0]?.file]]), add, NOW);
+    const line = second.write[0]?.file.lines.find((l) => l.jobId === y.jobId);
+    expect(line).toMatchObject({ dupOf: x.jobId, seq: 2 });
+    expect(line?.unseen).toBeUndefined();
+  });
+
+  it('never leave a job readers saw below the number of the job that hid it', async () => {
+    const { store, shard } = memory();
+    const y = twin('y', { firstSeenAt: '2026-12-05T00:00:00.000Z' });
+    await publish(store, [{ new: y }]);
+    await publish(store, [{ new: job('8') }]);
+    await publish(store, [{ new: twin('x') }]);
+    const line = () => shard()?.lines.find((l) => l.jobId === y.jobId);
+    expect(line()).toMatchObject({ dupOf: twin('x').jobId, seq: 1 });
+    // One batch closes x and changes y's text: y is no twin of it, and takes x's number, which
+    // a reader that read before x was committed does not hold.
+    await publish(store, [
+      { old: twin('x'), new: twin('x', { rev: 2, closedAt: 'x' }) },
+      { old: y, new: { ...y, rev: 2, descriptionHash: 'o' } },
+    ]);
+    expect(line()).toMatchObject({ seq: 3 });
+    expect(line()?.dupOf).toBeUndefined();
   });
 
   it('never collapse two jobs of one board, or jobs without the same description', async () => {

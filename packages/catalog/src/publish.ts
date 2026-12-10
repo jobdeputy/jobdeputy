@@ -141,8 +141,12 @@ export interface SnapshotLine {
   seq: number;
   /** The job this one duplicates (another board of the same employer); readers skip the line. */
   dupOf?: string;
-  /** On a duplicate: it entered the file as one, so no reader was ever shown it. */
-  unseen?: true;
+  /**
+   * On a duplicate: no reader was ever shown it as a job. `entered`: it came into the file as
+   * a duplicate. `pending`: it was hidden before the write that brought it was committed
+   * (taken back by the next writer if that write had been committed after all).
+   */
+  unseen?: 'entered' | 'pending';
 }
 
 function lineOf(job: CatalogJob, seq: number): SnapshotLine {
@@ -483,10 +487,18 @@ export function applyToFamily(
   for (const [name, file] of files) {
     const lines = new Map<string, SnapshotLine>();
     let changed = false;
+    // The file's last write is not committed: what it took for not committed may have been,
+    // if its writer held an older manifest.
+    const open = (file?.seq ?? 0) > committed(name);
     for (const line of file?.lines ?? []) {
       const again = line.seq > committed(name) && line.seq <= (family?.seq ?? 0);
+      const copy = again ? { ...line, seq: stamp } : { ...line };
       if (again) changed = true;
-      lines.set(line.jobId, again ? { ...line, seq: stamp } : { ...line });
+      if (open && copy.unseen === 'pending' && line.seq <= committed(name)) {
+        delete copy.unseen;
+        changed = true;
+      }
+      lines.set(line.jobId, copy);
     }
     // A mark holds for two days, whether or not the file was written since: a posting listed
     // again after its closed item expired starts at `rev` 1, and must not be kept out.
@@ -528,7 +540,7 @@ export function applyToFamily(
         shard.lines.set(change.jobId, {
           ...lineOf(change.job, line?.seq ?? stamp),
           ...(line?.dupOf !== undefined ? { dupOf: line.dupOf } : {}),
-          ...(line?.unseen ? { unseen: true as const } : {}),
+          ...(line?.unseen ? { unseen: line.unseen } : {}),
         });
         shard.gone.delete(change.jobId);
         if (line === undefined) shard.entered.add(change.jobId);
@@ -566,22 +578,29 @@ export function applyToFamily(
     // A line that entered the file as a duplicate was shown to no reader as new; nor was one
     // that is hidden before the write that brought it was committed.
     for (const line of lines) {
-      if (line.dupOf === undefined) continue;
-      if (shard.entered.has(line.jobId) || line.seq > committed(name)) line.unseen = true;
+      if (line.dupOf === undefined || line.unseen !== undefined) continue;
+      if (shard.entered.has(line.jobId)) line.unseen = 'entered';
+      else if (line.seq > committed(name)) line.unseen = 'pending';
     }
-    // A duplicate that is a job of its own now. Where the job it named has just left and it
-    // still is that job's twin (the same key and text), it takes that job's place and its
-    // number: a reader that was shown the one is not told the other is new. Otherwise it is
-    // new only if no reader was ever shown it.
+    // A duplicate that is a job of its own now.
+    // - No reader was shown it, and the job it named has just left as its twin (the same key
+    //   and text): it takes that job's place and number, so a reader that was shown the one is
+    //   not told the other is new.
+    // - No reader was shown it otherwise: it is new.
+    // - Readers saw it before it was hidden: it keeps its number, but is never below the
+    //   number of the job it named. A reader that read while that job's write was not
+    //   committed was told neither, and holds a marker below that number.
+    const byId = new Map(lines.map((line) => [line.jobId, line]));
     for (const { line, named } of marked.shown) {
       const place = shard.left.get(named);
+      const keeper = place ?? byId.get(named);
       const twin =
         place !== undefined &&
         place.dupOf === undefined &&
         place.dupKey === line.dupKey &&
         place.descriptionHash === line.descriptionHash;
-      if (twin) line.seq = place.seq;
-      else if (line.unseen) line.seq = stamp;
+      if (line.unseen !== undefined) line.seq = twin ? place.seq : stamp;
+      else if (keeper !== undefined) line.seq = Math.max(line.seq, keeper.seq);
       delete line.unseen;
     }
     const seq = shard.changed ? stamp : shard.seq;
