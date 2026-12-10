@@ -3,6 +3,7 @@ import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
 import { isNeverRead } from '@jobdeputy/catalog';
 import {
   CatalogBoardRepository,
+  CatalogDescriptions,
   CatalogJobRepository,
   CatalogRobotsCache,
   CatalogVisitFiles,
@@ -125,11 +126,13 @@ function visitDeps(): VisitDeps {
     );
   }
   const client = documentClient();
+  const s3 = new S3Client({});
   cached = {
     boards: new CatalogBoardRepository(client, boardsTable),
     visits: new CatalogVisitStore(client, boardsTable),
     jobs: new CatalogJobRepository(client, jobsTable),
-    files: new CatalogVisitFiles(new S3Client({}), bucket),
+    files: new CatalogVisitFiles(s3, bucket),
+    descriptions: new CatalogDescriptions(s3, bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
     // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
     switches: switchesOrThrow((failed, answered) => ssmCatalogSwitches(switches, failed, answered)),

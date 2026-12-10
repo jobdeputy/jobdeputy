@@ -11,13 +11,18 @@ import {
   type CloseReason,
   closedJob,
   closePlan,
+  describedJob,
   diffListed,
+  type ExtractedJob,
   FeedFormatError,
   ForeignHostError,
+  goneTextJob,
   hostChecked,
   hostTimedOut,
   isLaunched,
+  type JobWrite,
   laneWaitMs,
+  launchedTexts,
   linkReposts,
   NeverReadError,
   overBudget,
@@ -25,15 +30,21 @@ import {
   type RobotsAnswer,
   type RobotsCache,
   RobotsUnreachable,
+  requestsDone,
   robotsVerdict,
+  storedText,
   takeDecision,
+  textsToFetch,
+  textsWanted,
   type VisitBlock,
   type VisitEnd,
   visitBlockedBy,
+  wantsText,
 } from '@jobdeputy/catalog';
 import {
   type CatalogBoard,
   type CatalogBoardRepository,
+  type CatalogDescriptions,
   type CatalogJob,
   type CatalogJobRepository,
   type CatalogVisitFiles,
@@ -102,6 +113,8 @@ export interface VisitDeps {
     CatalogVisitFiles,
     'savePlace' | 'readPlace' | 'deletePlace' | 'savePending' | 'readPending' | 'deletePending'
   >;
+  /** #381: the jobs' descriptions in S3, written after the personal data is removed. */
+  descriptions: Pick<CatalogDescriptions, 'save'>;
   /** The 24-hour robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
   /**
@@ -123,12 +136,19 @@ export interface VisitDeps {
 
 /**
  * How the message ended. `dropped`: it took nothing (a copy, out of date, or not a message).
- * `continued`: a long board, queued again with its place saved. `ended`: a `details` or
- * `reclassify` visit, which does nothing yet (#381, #380). `lost`: the planner took the visit
- * back while it ran, so nothing of the board was written at the end. Otherwise the kind of
- * `VisitEnd` the board's result was made from.
+ * `continued`: a long board, queued again with its place saved. `ended`: a `reclassify` visit,
+ * which does nothing yet (#380). `described`: a `details` visit that fetched descriptions
+ * without reading the list (#381). `lost`: the planner took the visit back while it ran, so
+ * nothing of the board was written at the end. Otherwise the kind of `VisitEnd` the board's
+ * result was made from (a `details` visit stopped before it asked anything is `skipped`).
  */
-export type VisitOutcome = 'dropped' | 'continued' | 'ended' | 'lost' | VisitEnd['kind'];
+export type VisitOutcome =
+  | 'dropped'
+  | 'continued'
+  | 'ended'
+  | 'described'
+  | 'lost'
+  | VisitEnd['kind'];
 
 export interface VisitReport {
   outcome: VisitOutcome;
@@ -144,6 +164,11 @@ export interface VisitReport {
   closed: number;
   /** Jobs the mass-close guard holds back. */
   held: number;
+  /**
+   * #381, descriptions: stored (from the list or fetched), gone (the posting answered 404 or
+   * 410), failed (this job's own failure: it stays wanted for a later visit).
+   */
+  texts: { stored: number; gone: number; failed: number };
 }
 
 /** A site's answer, or a rule of ours, that ends the visit: never a fault. */
@@ -208,7 +233,14 @@ export async function runVisit(
     release?: string;
   } = {},
 ): Promise<VisitReport> {
-  const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
+  const report: VisitReport = {
+    outcome: 'dropped',
+    requests: 0,
+    written: 0,
+    closed: 0,
+    held: 0,
+    texts: { stored: 0, gone: 0, failed: 0 },
+  };
   const message = parseVisitMessage(body);
   // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
   if (!message || !isVisitId(message.visitId) || !isBoardKey(message.boardKey)) {
@@ -248,6 +280,10 @@ export async function runVisit(
   let cursor = placed ? board.visit.cursor : undefined;
   const seen = new Set(placed?.seen ?? []);
   let changed = placed?.changed ?? false;
+  // #381: the descriptions a person's search asked for, and the postings found gone this run.
+  const requested = new Set(board.detailsRequested ?? []);
+  const gone = new Set<string>();
+  const reason = board.visit.reason;
 
   // The board's jobs, open and closed, read once and kept in step with this run's writes.
   let stored: Map<string, CatalogJob> | undefined;
@@ -288,22 +324,41 @@ export async function runVisit(
   /** What an earlier page or run already wrote, for a visit that stops before the list's end. */
   const part = async (): Promise<Part> =>
     changed ? { changed: true, open: openJobs(await load()).length } : {};
+  /**
+   * #381: the board's count of waiting descriptions and the requests settled, once its jobs
+   * were read in this run (a run that did not read them leaves both as they are).
+   */
+  const textsEnd = (more = false) =>
+    stored === undefined
+      ? {}
+      : {
+          detailsWanted: textsWanted(stored.values()),
+          detailsDone: requestsDone(requested, stored, gone),
+          ...(more ? { queueDetails: true } : {}),
+        };
 
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
     end: VisitEnd,
-    options: { why?: string; pending?: Pending; count?: { adapter: string; failed: boolean } } = {},
+    options: {
+      why?: string;
+      pending?: Pending;
+      count?: { adapter: string; failed: boolean };
+      /** Descriptions are left that this run had no time for. */
+      more?: boolean;
+    } = {},
   ): Promise<VisitReport> => {
-    const { closeAll: reason, ...result } = boardResult(visited(board), end, deps.now());
+    const { closeAll: closing, ...result } = boardResult(visited(board), end, deps.now());
     let pending = options.pending;
-    if (reason !== undefined) {
-      await closeAll(reason);
+    if (closing !== undefined) {
+      await closeAll(closing);
       // Nothing is left open for a held-back close to settle.
       if (board.pendingClose) pending = null;
     }
     const ended = await deps.visits.endVisit(boardKey, own, {
       ...result,
       ...(pending !== undefined ? { pendingClose: pending } : {}),
+      ...textsEnd(options.more),
     });
     if (ended !== 'lost' && options.count) {
       const { adapter, failed } = options.count;
@@ -348,8 +403,22 @@ export async function runVisit(
       ...(why !== undefined ? { why } : {}),
     };
   };
+  /**
+   * A `details` visit (#381) reads no list, so it says nothing of the board: it ends without a
+   * result, and the board's list visit stays when it was due.
+   */
+  const endDetails = async (outcome: 'described' | 'skipped', why?: string, more = false) => {
+    const ended = await deps.visits.endVisit(boardKey, own, textsEnd(more));
+    return {
+      ...report,
+      outcome: ended === 'lost' ? ('lost' as const) : outcome,
+      ...(why !== undefined ? { why } : {}),
+    };
+  };
   const skip = async (why: VisitBlock | string) =>
-    finish({ kind: 'skipped', ...(await part()) }, { why });
+    reason === 'details'
+      ? endDetails('skipped', why)
+      : finish({ kind: 'skipped', ...(await part()) }, { why });
 
   // A message delivered again: what its first delivery wrote is read before anything is
   // decided, so the board's result carries it however this delivery ends.
@@ -364,12 +433,11 @@ export async function runVisit(
   // The worker could not keep the message to itself: no request is made in its name. After
   // the cases above, which make none: an opted-out board's jobs are closed all the same.
   if (release !== undefined) return skip(release);
-  const reason = board.visit.reason;
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
-  // Descriptions (#381) and classifying again (#380) come with their own steps: until then
-  // such a visit ends as it began, and the board's list visit stays when it was due.
-  if (reason === 'details' || reason === 'reclassify') {
+  // Classifying again (#380) comes with its own step: until then such a visit ends as it
+  // began, and the board's list visit stays when it was due.
+  if (reason === 'reclassify') {
     const ended = await deps.visits.endVisit(boardKey, own, {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
   }
@@ -528,6 +596,100 @@ export async function runVisit(
     }
   };
 
+  // #381, descriptions. A list that carries them (Lever, Ashby) gives them as it is read; any
+  // other board's are fetched one posting at a time, after the list, in the same lane.
+  const inList = adapter.supports.descriptionInList;
+  const readsPostings = !inList && adapter.readJob !== undefined;
+  /** Descriptions are known to be waiting (a `details` visit is queued for them). */
+  const waiting = reason === 'details' || requested.size > 0 || board.counts.detailsWanted > 0;
+
+  /** Stores a job's text (personal data removed first), and gives the job as it then is. */
+  const storeText = async (job: CatalogJob, description: string, rev?: number) => {
+    await deps.descriptions.save(boardKey, job.jobId, storedText(description));
+    report.texts.stored += 1;
+    return describedJob(job, description, at, rev);
+  };
+
+  /**
+   * A page's jobs to write: the list's changes, with the text of every listed job whose
+   * description is wanted (one being written keeps the rev it was given; one unchanged is
+   * written again, with the next).
+   */
+  const withListedTexts = async (
+    listedJobs: readonly ExtractedJob[],
+    writes: readonly JobWrite[],
+  ): Promise<CatalogJob[]> => {
+    const out = new Map(writes.map((write) => [write.job.jobId, write.job]));
+    if (!inList) return [...out.values()];
+    const all = await load();
+    for (const listedJob of listedJobs) {
+      if (listedJob.description === undefined) continue;
+      const written = out.get(listedJob.jobId);
+      const job = written ?? all.get(listedJob.jobId);
+      if (job === undefined || !wantsText(job, requested)) continue;
+      out.set(job.jobId, await storeText(job, listedJob.description, written?.rev));
+    }
+    return [...out.values()];
+  };
+
+  /**
+   * Step 6: the descriptions waiting on a board whose list carries none, one posting at a time.
+   * A posting that could not be read is that job's failure, never the board's: it stays wanted
+   * for a later visit. One that answers 404 or 410 waits no more. A "not now" or a refusal from
+   * the host stops the step (the lane then waits as after any such answer).
+   * `more`: the run's time ran out with descriptions left.
+   */
+  const fetchTexts = async (): Promise<{ more: boolean }> => {
+    const readJob = adapter.readJob?.bind(adapter);
+    if (!readsPostings || readJob === undefined) return { more: false };
+    const all = await load();
+    const ctx = { fetch: fetchPage, now: at };
+    let fetched = 0;
+    const done = async (more: boolean) => {
+      // A posting's first text may make it a repost of a closed job (#372's rule).
+      if (fetched > 0) await save(linkReposts([...all.values()], at), 'written');
+      return { more };
+    };
+    for (const job of textsToFetch(all.values(), requested)) {
+      if (overBudget(started, deps.now().getTime())) return done(true);
+      let read: ExtractedJob | undefined;
+      try {
+        read = await readJob(
+          board.ref as unknown as BoardRef,
+          {
+            jobUrl: job.jobUrl,
+            ...(job.externalId !== undefined ? { externalId: job.externalId } : {}),
+          },
+          ctx,
+        );
+      } catch (error) {
+        if (error instanceof FetchError && error.code === 'not_found') {
+          if ((error.http?.host ?? error.answeredBy) === host) await hostAnswered();
+          gone.add(job.jobId);
+          report.texts.gone += 1;
+          await save([goneTextJob(job, at)], 'written');
+          continue;
+        }
+        const stopped = await stoppedBy(error);
+        if (stopped.kind !== 'failed') return done(false);
+        report.texts.failed += 1;
+        deps.log('warn', 'A catalog job’s description could not be read', {
+          boardKey,
+          jobId: job.jobId,
+          code: stopped.code,
+        });
+        continue;
+      }
+      if (read?.description === undefined) {
+        report.texts.failed += 1;
+        continue;
+      }
+      await save([await storeText(job, read.description)], 'written');
+      fetched += 1;
+    }
+    return done(false);
+  };
+
   /** Steps 2 to 5. `undefined`: the budget is spent, and the visit continues in a new run. */
   const readList = async (): Promise<{ end: VisitEnd; pending?: Pending } | undefined> => {
     // A row that names one platform's adapter and another's board: the adapter would throw,
@@ -568,8 +730,10 @@ export async function runVisit(
       wantsDescription: (field: string, countries: readonly string[]) =>
         isLaunched(switches, field, countries),
     };
-    // Only a read from the list's start may answer "unchanged".
-    let validator = cursor === undefined ? (board.etag ?? board.listHash) : undefined;
+    // Only a read from the list's start may answer "unchanged"; and not on a board whose list
+    // carries the descriptions while some are waiting (#381): "unchanged" would not give them.
+    let validator =
+      cursor === undefined && !(inList && waiting) ? (board.etag ?? board.listHash) : undefined;
     // From the page that ends the list: saved, and sent with the next visit's read.
     let listed: string | undefined;
     // The read may have missed a job the board still lists: more than one request for the
@@ -627,10 +791,7 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of diff.seen) named.add(id);
-      await save(
-        diff.writes.map((write) => write.job),
-        'written',
-      );
+      await save(await withListedTexts(page.jobs, diff.writes), 'written');
       for (const id of diff.seen) seen.add(id);
       if (page.complete) {
         listed = page.validator;
@@ -689,6 +850,24 @@ export async function runVisit(
       ...(pending !== undefined ? { pending } : {}),
     };
   };
+  if (reason === 'details') {
+    // A `details` visit (#381), as after a field's launch: the board's jobs of a launched field
+    // that never wanted their text do now.
+    const all = await load();
+    const launched = (field: string, countries: readonly string[]) =>
+      isLaunched(switches, field, countries);
+    // Not a change of the board's jobs that a reader sees: the list's result does not say so.
+    const listChanged = changed;
+    await save(launchedTexts(all.values(), launched, at), 'written');
+    changed = listChanged;
+    // On a board whose list carries no descriptions it reads no list: step 6 alone. (Where the
+    // list carries them, it is read in full below: that is how they are given.)
+    if (!inList) {
+      const { more } = await fetchTexts();
+      return endDetails('described', undefined, more);
+    }
+  }
+
   let result: Awaited<ReturnType<typeof readList>>;
   try {
     result = await readList();
@@ -707,9 +886,14 @@ export async function runVisit(
     if (next === undefined) await deps.files.deletePlace(boardKey, own.visitId);
     return { ...report, outcome: next ? 'continued' : 'lost' };
   }
+  // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
+  // the read already did, or descriptions are known to be waiting.
+  const { more } =
+    readsPostings && (stored !== undefined || waiting) ? await fetchTexts() : { more: false };
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },
+    more,
   });
 
   /** What ended the read: a site's answer or a rule of ours. Anything else is thrown again. */

@@ -56,6 +56,16 @@ export interface VisitEndWrite {
   notNows?: number | null;
   /** The mass-close guard holds a close back (its job IDs are in S3), or it is settled. */
   pendingClose?: NonNullable<CatalogBoard['pendingClose']> | null;
+  /** #381: open jobs still waiting for their description (`counts.detailsWanted`). */
+  detailsWanted?: number;
+  /** #381: requested job IDs this visit settled, removed from `detailsRequested`. */
+  detailsDone?: readonly string[];
+  /**
+   * #381: descriptions are left that this run had no time for. The board's visit is not set
+   * back to `idle` but queued again at once, as a `details` visit (a new `visitId`, the next
+   * `seq`), so the stream and the Pipe send it to the lane after the one in hand.
+   */
+  queueDetails?: boolean;
 }
 
 /** `ended`; `status_kept` (ended, but a status set meanwhile stays); `lost` (no longer ours). */
@@ -119,6 +129,7 @@ class Update {
   private readonly sets: string[] = [];
   private readonly removes: string[] = [];
   private readonly adds: string[] = [];
+  private readonly deletes: string[] = [];
   private count = 0;
 
   /** `visit.state` as `#visit.#state`. */
@@ -153,6 +164,12 @@ class Update {
     return this;
   }
 
+  /** Takes these strings out of a string set (DynamoDB removes a set left empty). */
+  deleteFrom(path: string, values: readonly string[]): this {
+    this.deletes.push(`${this.path(path)} ${this.value(new Set(values))}`);
+    return this;
+  }
+
   /** `value` sets, `null` removes, `undefined` leaves the attribute as it is. */
   put(path: string, value: unknown): this {
     if (value === null) return this.remove(path);
@@ -179,6 +196,7 @@ class Update {
       this.sets.length > 0 ? `SET ${this.sets.join(', ')}` : '',
       this.removes.length > 0 ? `REMOVE ${this.removes.join(', ')}` : '',
       this.adds.length > 0 ? `ADD ${this.adds.join(', ')}` : '',
+      this.deletes.length > 0 ? `DELETE ${this.deletes.join(', ')}` : '',
     ]
       .filter((part) => part !== '')
       .join(' ');
@@ -297,7 +315,8 @@ export class CatalogVisitStore {
 
   /**
    * Ends a visit: the board's result, and `visit` back to `idle` (the same `seq`, so a second
-   * copy of the message finds nothing to take; `endedAt` says when). Holds only while the visit
+   * copy of the message finds nothing to take; `endedAt` says when), or, with `queueDetails`
+   * (#381), straight on to a queued `details` visit. Holds only while the visit
    * is still this worker's. A status of `opted_out`, `paused` or `removed` set while the visit
    * ran is never replaced: the rest of the result is written all the same (`status_kept`), so
    * the board's count of open jobs stays true and an opted-out board gets its closing visit.
@@ -313,17 +332,36 @@ export class CatalogVisitStore {
     if (end.open !== undefined && (!Number.isSafeInteger(end.open) || end.open < 0)) {
       throw new RangeError(`Bad open count: ${end.open}`);
     }
+    if (
+      end.detailsWanted !== undefined &&
+      (!Number.isSafeInteger(end.detailsWanted) || end.detailsWanted < 0)
+    ) {
+      throw new RangeError(`Bad count of waiting descriptions: ${end.detailsWanted}`);
+    }
     const endedAt = this.now().toISOString();
     // One ID for the write that keeps the board's status and one for the write that does not:
     // which of the two landed is then read from the board, never guessed from its status.
     const ids = { kept: this.newId(), plain: this.newId() };
+    // #381: the descriptions left for a run of their own, made once so every try writes it.
+    const details: BoardVisit | undefined = end.queueDetails
+      ? {
+          state: 'queued',
+          seq: own.seq + 1,
+          visitId: randomUUID(),
+          reason: 'details',
+          queuedAt: endedAt,
+        }
+      : undefined;
     /** `kept`: the board's status is (true) or is not (false) one a visit never replaces. */
     const write = (kept: boolean | undefined) => {
       const update = new Update();
       let condition = update.owns(own, 'running');
-      update
-        .set('visit', { state: 'idle', seq: own.seq, endedAt } satisfies BoardVisit)
-        .set('endId', kept === true ? ids.kept : ids.plain);
+      // Never queued again on a board a person paused, opted out or removed meanwhile.
+      const next =
+        details !== undefined && kept !== true
+          ? details
+          : ({ state: 'idle', seq: own.seq, endedAt } satisfies BoardVisit);
+      update.set('visit', next).set('endId', kept === true ? ids.kept : ids.plain);
       if (kept !== undefined) {
         const statuses = KEPT_STATUSES.map((status) => update.value(status)).join(', ');
         const isKept = `${update.path('status')} IN (${statuses})`;
@@ -342,7 +380,11 @@ export class CatalogVisitStore {
         .put('failingSince', end.failingSince)
         .put('failingFrom', end.failingFrom)
         .put('notNows', end.notNows)
-        .put('pendingClose', end.pendingClose);
+        .put('pendingClose', end.pendingClose)
+        .put('counts.detailsWanted', end.detailsWanted);
+      if (end.detailsDone !== undefined && end.detailsDone.length > 0) {
+        update.deleteFrom('detailsRequested', end.detailsDone);
+      }
       // One validator at a time: a list hash in `listHash`, anything else in `etag`.
       if (end.validator === null) update.remove('etag').remove('listHash');
       else if (end.validator !== undefined) {

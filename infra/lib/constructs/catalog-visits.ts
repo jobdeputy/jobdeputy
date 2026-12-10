@@ -281,6 +281,14 @@ export class CatalogVisits extends Construct {
         conditions: { StringLike: { 's3:prefix': visitFiles } },
       }),
     );
+    // #381: the jobs' descriptions, written only (with personal data removed). Reading and
+    // deleting them is for the readers and the publisher.
+    this.worker.fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject'],
+        resources: [props.bucket.arnForObjects('catalog/descriptions/*')],
+      }),
+    );
     this.worker.fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['ssm:GetParameter'],

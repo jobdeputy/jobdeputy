@@ -227,6 +227,7 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     ...(job.employmentType ? { employmentType: job.employmentType } : {}),
     ...(job.salary ? { salary: job.salary } : {}),
     ...(job.postedAt ? { postedAt: job.postedAt } : {}),
+    ...(job.revisedAt ? { revisedAt: job.revisedAt } : {}),
     // Hashed with the places in one order, so a feed that lists them in another order at the
     // next read has not changed the job. They are stored in the order the feed gave. (A job
     // with more places than are kept, 20, is cut in feed order before it reaches here: on a
@@ -236,8 +237,8 @@ function posting(job: ExtractedJob, source: JobSource, options: DiffOptions): Po
     ...(countries.length > 0 ? { countries } : {}),
     ...classification,
     dupKey: dupKey(employer, job.title, keyCity(job)),
-    // The hash only, never the text: it shows a changed description and a repost. The text is
-    // stored with the description step (#381).
+    // The hash only, never the text: it shows a changed description and a repost. The text
+    // itself goes to S3 (#381, the worker).
     ...(job.description ? { descriptionHash: descriptionHash(job.description) } : {}),
     source: { adapter: source.adapter, ...(source.credit ? { credit: source.credit } : {}) },
     schemaVersion: 1,
@@ -251,8 +252,9 @@ export const isExpired = (job: Pick<CatalogJob, 'ttl'>, now: Date) =>
 /**
  * Whether the listing differs from the stored job in what a reader sees. `postedAt` alone is
  * not a change: some feeds give it as "3 days ago", which moves every day. A list without
- * descriptions says nothing about the stored description: an edit to the text alone, with the
- * same title, places and links, is not seen on such a board (a known limit, in catalog.md).
+ * descriptions says nothing about the stored description, except through the posting's own
+ * revision where the feed gives one (Greenhouse, #381): elsewhere an edit to the text alone,
+ * with the same title, places and links, is not seen (a known limit, in catalog.md).
  */
 function differs(stored: CatalogJob, listed: Posting): boolean {
   return (
@@ -265,9 +267,17 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
     stored.source.adapter !== listed.source.adapter ||
     stored.source.credit !== listed.source.credit ||
     (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
-    (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
+    (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash) ||
+    (listed.revisedAt !== undefined && stored.revisedAt !== listed.revisedAt)
   );
 }
+
+/** The posting was edited since it was stored, by its own revision (a job stored without one
+ * was not: the first visit that reads revisions only records them). */
+const revised = (stored: Pick<CatalogJob, 'revisedAt'>, listed: Pick<CatalogJob, 'revisedAt'>) =>
+  stored.revisedAt !== undefined &&
+  listed.revisedAt !== undefined &&
+  stored.revisedAt !== listed.revisedAt;
 
 /**
  * The role a `dupKey` names: its title and city, without the employer. Within one board that is
@@ -482,12 +492,13 @@ export function diffListed(
       continue;
     }
     // Whether the text may have changed: a list that carries it says. One that does not cannot,
-    // so a change to what a reader sees (`contentHash`) counts as one: descriptions are fetched
-    // for new or changed jobs. A new link, key or country alone fetches nothing again.
+    // so a change to what a reader sees (`contentHash`), or a new revision of the posting
+    // (#381), counts as one: descriptions are fetched for new or changed jobs. A new link, key
+    // or country alone fetches nothing again.
     const newText =
       next.descriptionHash !== undefined
         ? next.descriptionHash !== old.descriptionHash
-        : next.contentHash !== old.contentHash;
+        : next.contentHash !== old.contentHash || revised(old, next);
     // A description already fetched (for a launched field, or because a person's search keeps
     // the job) stays for unchanged text, whatever the field; for changed text it is fetched
     // again. One still waited for stays waited for, through any number of writes. One never

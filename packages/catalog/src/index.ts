@@ -6,6 +6,8 @@
 export * from './adapter.js';
 export * from './adapters.js';
 export * from './boards.js';
+export * from './details.js';
+export * from './facets.js';
 export * from './feeds.js';
 export * from './job.js';
 export * from './never-read.js';
@@ -13,6 +15,7 @@ export * from './plan.js';
 export * from './registry.js';
 export * from './resolve.js';
 export * from './robots.js';
+export * from './scrub.js';
 export * from './text.js';
 export * from './visit.js';
 export * from './visit-gate.js';

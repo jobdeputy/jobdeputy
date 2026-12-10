@@ -1,0 +1,151 @@
+import type { CatalogJob } from '@jobdeputy/shared';
+import { describe, expect, it } from 'vitest';
+import {
+  describedJob,
+  goneTextJob,
+  launchedTexts,
+  requestsDone,
+  storedText,
+  textsToFetch,
+  textsWanted,
+  wantsText,
+} from '../src/details.js';
+import { descriptionHash } from '../src/job.js';
+
+const NOW = new Date('2026-12-09T05:00:00Z');
+const ago = (days: number) => new Date(NOW.getTime() - days * 86_400_000).toISOString();
+
+const job = (id: string, over: Partial<CatalogJob> = {}): CatalogJob =>
+  ({
+    boardKey: 'greenhouse:acme',
+    jobId: id,
+    title: 'Engineer',
+    jobUrl: `https://example.com/jobs/${id}`,
+    contentHash: 'c',
+    locations: [],
+    field: 'it',
+    occ: { method: 'none', confidence: 0 },
+    classifierVersion: 1,
+    firstSeenAt: ago(10),
+    changedAt: ago(5),
+    rev: 3,
+    dupKey: 'acme|engineer|',
+    detail: { state: 'wanted' },
+    source: { adapter: 'greenhouse' },
+    schemaVersion: 1,
+    ...over,
+  }) as CatalogJob;
+
+describe('which descriptions a visit fetches (#381)', () => {
+  it('wants an open job’s text when its detail says so, or a person asked and it has none', () => {
+    const none = new Set<string>();
+    expect(wantsText(job('a'), none)).toBe(true);
+    expect(wantsText(job('a', { detail: { state: 'not_needed' } }), none)).toBe(false);
+    expect(wantsText(job('a', { detail: { state: 'not_needed' } }), new Set(['a']))).toBe(true);
+    expect(wantsText(job('a', { detail: { state: 'fetched' } }), new Set(['a']))).toBe(false);
+    // Only open jobs.
+    expect(wantsText(job('a', { closedAt: ago(1), ttl: 1 }), new Set(['a']))).toBe(false);
+  });
+
+  it('fetches a person’s requests first, then the oldest change first', () => {
+    const jobs = [
+      job('new', { changedAt: ago(1) }),
+      job('old', { changedAt: ago(9) }),
+      job('asked', { changedAt: ago(1), detail: { state: 'not_needed' } }),
+      job('done', { detail: { state: 'fetched' } }),
+    ];
+    expect(textsToFetch(jobs, new Set(['asked'])).map((j) => j.jobId)).toEqual([
+      'asked',
+      'old',
+      'new',
+    ]);
+  });
+
+  it('counts the open jobs still waiting', () => {
+    expect(
+      textsWanted([
+        job('a'),
+        job('b', { detail: { state: 'fetched' } }),
+        job('c', { closedAt: ago(1), ttl: 1 }),
+      ]),
+    ).toBe(1);
+  });
+
+  it('settles a request once its job has text, is closed, gone, or its posting is gone', () => {
+    const jobs = new Map(
+      [
+        job('fetched', { detail: { state: 'fetched' } }),
+        job('waiting'),
+        job('closed', { closedAt: ago(1), ttl: 1 }),
+        job('404'),
+      ].map((j) => [j.jobId, j]),
+    );
+    expect(
+      requestsDone(['fetched', 'waiting', 'closed', 'missing', '404'], jobs, new Set(['404'])),
+    ).toEqual(['fetched', 'closed', 'missing', '404']);
+  });
+});
+
+describe('a job once its description is stored (#381)', () => {
+  const TEXT = 'We use Python and AWS.\nContact Jane Doe for details.';
+
+  it('hashes the text as the site gave it, and reads the facts from the scrubbed text', () => {
+    const described = describedJob(job('a', { facets: { skills: ['Old'] } }), TEXT, NOW);
+    expect(storedText(TEXT)).toBe('We use Python and AWS.');
+    expect(described).toMatchObject({
+      descriptionHash: descriptionHash(TEXT),
+      facets: { skills: ['Python', 'AWS'] },
+      detail: { state: 'fetched' },
+      changedAt: NOW.toISOString(),
+      rev: 4,
+    });
+  });
+
+  it('keeps a given rev (a job this visit is already writing), and drops facts it has none of', () => {
+    const described = describedJob(
+      job('a', { field: 'unclassified', facets: { skills: ['Old'] } }),
+      TEXT,
+      NOW,
+      3,
+    );
+    expect(described.rev).toBe(3);
+    expect(described).not.toHaveProperty('facets');
+  });
+
+  it('waits no more for a posting that is gone', () => {
+    expect(goneTextJob(job('a'), NOW)).toMatchObject({
+      detail: { state: 'not_needed', goneAt: NOW.toISOString() },
+      rev: 4,
+      changedAt: NOW.toISOString(),
+    });
+  });
+
+  it('after a launch, marks the launched field’s open jobs that never wanted their text', () => {
+    const launched = (field: string, countries: readonly string[]) =>
+      field === 'it' && countries.includes('US');
+    const marked = launchedTexts(
+      [
+        job('yes', { detail: { state: 'not_needed' }, countries: ['US'] }),
+        job('other-country', { detail: { state: 'not_needed' }, countries: ['IN'] }),
+        job('other-field', {
+          detail: { state: 'not_needed' },
+          field: 'unclassified',
+          countries: ['US'],
+        }),
+        job('gone', { detail: { state: 'not_needed', goneAt: ago(1) }, countries: ['US'] }),
+        job('closed', {
+          detail: { state: 'not_needed' },
+          countries: ['US'],
+          closedAt: ago(1),
+          ttl: 1,
+        }),
+        job('has-text', { detail: { state: 'fetched' }, countries: ['US'] }),
+      ],
+      launched,
+      NOW,
+    );
+    expect(marked.map((j) => [j.jobId, j.detail, j.rev])).toEqual([
+      ['yes', { state: 'wanted' }, 4],
+    ]);
+  });
+});

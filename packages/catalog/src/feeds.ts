@@ -57,6 +57,9 @@ function greenhouseJob(job: Json, now: Date): RawJob {
     ...(typeof job.content === 'string' ? { descriptionHtml: job.content } : {}),
     jobUrl: job.absolute_url,
     postedAt: isoDate(job.first_published, now) ?? isoDate(job.updated_at, now),
+    // #381: moves whenever the posting is edited, its description included, which the list
+    // (without descriptions) cannot show otherwise.
+    revisedAt: isoDate(job.updated_at, now),
   };
 }
 

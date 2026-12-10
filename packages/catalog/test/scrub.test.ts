@@ -1,0 +1,97 @@
+import { describe, expect, it } from 'vitest';
+import { scrubPersonalData } from '../src/scrub.js';
+
+// Every name, address and number here is made up (example.com, 555-01xx and the like).
+
+describe('scrubPersonalData (#381)', () => {
+  it('removes email addresses, written or spelled out', () => {
+    expect(scrubPersonalData('Send questions to jane.doe+jobs@example.com today.')).toBe(
+      'Send questions to today.',
+    );
+    expect(scrubPersonalData('Write to jane [at] example [dot] com.')).toBe('Write to.');
+    expect(scrubPersonalData('Write to jane(at)example.co.uk please')).toBe('Write to please');
+  });
+
+  it('removes phone numbers in the usual forms', () => {
+    for (const phone of [
+      '+1 (555) 010-0199',
+      '(555) 010-0199',
+      '555-010-0199',
+      '555.010.0199',
+      '+44 20 7946 0958',
+      '+91 98765 43210',
+      '+91-9876543210',
+      '9876543210',
+    ]) {
+      expect(scrubPersonalData(`We are hiring now. Call ${phone} for details.`), phone).toBe(
+        'We are hiring now. Call for details.',
+      );
+    }
+  });
+
+  it('keeps pay, years, IDs and codes that only look like numbers', () => {
+    const kept = [
+      'Pay: $120,000 - $150,000 a year.',
+      'Pay: ₹ 12 00 000 - 18 00 000 a year.',
+      'Employed 2019 - 2024 at a bank.',
+      'Req ID: 2026-104233-01',
+      'Job no. 1234567890',
+      'See https://example.com/jobs/1234567890 for more.',
+      'Reference R0012345678 in your application.',
+      'Version 1.2.3.4 of the SDK.',
+      'Open 9:00 - 17:00, 5 days a week.',
+    ];
+    for (const line of kept) expect(scrubPersonalData(line), line).toBe(line);
+  });
+
+  it('removes a line that names whom to contact, and keeps a team to contact', () => {
+    const text = [
+      'About the role',
+      'Recruiter: Jane Doe',
+      'For questions, contact Priya Sharma, Talent Partner.',
+      'Please reach out to Alex.',
+      'For accommodations, contact Human Resources.',
+      'Contact Us through the careers page.',
+      'Experience with contact center software and call routing.',
+      'What you will do',
+    ].join('\n');
+    expect(scrubPersonalData(text)).toBe(
+      [
+        'About the role',
+        'For accommodations, contact Human Resources.',
+        'Contact Us through the careers page.',
+        'Experience with contact center software and call routing.',
+        'What you will do',
+      ].join('\n'),
+    );
+  });
+
+  it('removes profile links and mail or phone links', () => {
+    expect(
+      scrubPersonalData('Hiring team: see https://www.linkedin.com/in/jane-doe-123 and more.'),
+    ).toBe('Hiring team: see and more.');
+    expect(scrubPersonalData('Apply: mailto:jobs@example.com or tel:+15550100199 now')).toBe(
+      'Apply: or now',
+    );
+  });
+
+  it('drops a line left with only its label, and keeps every other line as it was', () => {
+    const text =
+      'Build APIs in TypeScript.\nEmail: jane@example.com\nPhone: +1 555 010 0199\n\nRemote.';
+    expect(scrubPersonalData(text)).toBe('Build APIs in TypeScript.\n\nRemote.');
+  });
+
+  it('never makes the text longer, and leaves text without personal data alone', () => {
+    const text = 'Senior engineer.\nYou will design C++ and C# services.\n\nBenefits: 401(k).';
+    expect(scrubPersonalData(text)).toBe(text);
+    const long = `${'word '.repeat(5000)}jane@example.com`;
+    expect(scrubPersonalData(long).length).toBeLessThan(long.length);
+  });
+
+  it('is quick on long text with many digits', () => {
+    const text = '1 2 3 4 5 6 7 8 9 0 '.repeat(1600);
+    const started = Date.now();
+    scrubPersonalData(text);
+    expect(Date.now() - started).toBeLessThan(1000);
+  });
+});

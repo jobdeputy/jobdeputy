@@ -1,0 +1,136 @@
+import type { CatalogJob } from '@jobdeputy/shared';
+import { readFacets } from './facets.js';
+import { descriptionHash } from './job.js';
+import { scrubPersonalData } from './scrub.js';
+
+/**
+ * #381 (docs/flows/catalog.md, "Descriptions"; data-model section 20): step 6 of a visit, the
+ * rules only (no AWS). Which jobs of a board get their description now, the job as it is once
+ * its text is stored, and what the board's `detailsRequested` and `counts.detailsWanted` become.
+ *
+ * - Only open jobs are fetched and counted as waiting. A closed job keeps its `detail` as it was.
+ * - A job is wanted when its `detail` says so (a launched field, new or changed), or when a
+ *   person's search asked for it (`detailsRequested`) and it has no text yet, whatever its field.
+ * - The text is stored with recruiters' personal data removed (`scrubPersonalData`), and the
+ *   field's facts read from that text. `descriptionHash` is the hash of the text as the site
+ *   gave it, so a list that carries the text compares equal at the next visit.
+ */
+
+/** Whether an open job's description is to be fetched now. */
+export function wantsText(job: CatalogJob, requested: ReadonlySet<string>): boolean {
+  if (job.closedAt !== undefined) return false;
+  return (
+    job.detail.state === 'wanted' || (requested.has(job.jobId) && job.detail.state !== 'fetched')
+  );
+}
+
+/**
+ * The board's open jobs whose description is to be fetched, a person's requests first (someone
+ * is waiting for those), then the rest by when they changed, oldest first, so a board with more
+ * than a run can fetch gets through all of them across runs.
+ */
+export function textsToFetch(
+  jobs: Iterable<CatalogJob>,
+  requested: ReadonlySet<string>,
+): CatalogJob[] {
+  return [...jobs]
+    .filter((job) => wantsText(job, requested))
+    .sort(
+      (a, b) =>
+        Number(requested.has(b.jobId)) - Number(requested.has(a.jobId)) ||
+        (a.changedAt < b.changedAt ? -1 : a.changedAt > b.changedAt ? 1 : 0) ||
+        (a.jobId < b.jobId ? -1 : a.jobId > b.jobId ? 1 : 0),
+    );
+}
+
+/** The text as the catalog stores it: plain, at most 32,000 characters, no personal data. */
+export const storedText = (description: string) => scrubPersonalData(description);
+
+/**
+ * The job once its description is stored. `description` is the text as the adapter read it
+ * (plain, already cut to 32,000 characters). `rev`: the job's next one; a job this same visit
+ * is already writing keeps the rev it was given (pass `job.rev`).
+ */
+export function describedJob(
+  job: CatalogJob,
+  description: string,
+  now: Date,
+  rev = job.rev + 1,
+): CatalogJob {
+  const { facets: _, ...rest } = job;
+  const facets = readFacets(job.field, storedText(description));
+  return {
+    ...rest,
+    descriptionHash: descriptionHash(description),
+    ...(facets !== undefined ? { facets } : {}),
+    detail: { state: 'fetched' },
+    changedAt: now.toISOString(),
+    rev,
+  };
+}
+
+/**
+ * A job whose posting answered 404 or 410 while its board still lists it: no text is waited
+ * for any more (it would be asked for at every visit), and a field's launch does not ask again
+ * (`goneAt`). A later change of the listing wants it again, as for any job.
+ */
+export function goneTextJob(job: CatalogJob, now: Date): CatalogJob {
+  return {
+    ...job,
+    detail: { state: 'not_needed', goneAt: now.toISOString() },
+    changedAt: now.toISOString(),
+    rev: job.rev + 1,
+  };
+}
+
+/**
+ * A `details` visit after a field is launched: the board's open jobs of a launched field that
+ * never wanted their text are marked as wanting it (and are then fetched like any other), so
+ * one that a run does not reach is still waited for. Not one whose posting was found gone.
+ */
+export function launchedTexts(
+  jobs: Iterable<CatalogJob>,
+  launched: (field: string, countries: readonly string[]) => boolean,
+  now: Date,
+): CatalogJob[] {
+  const marked: CatalogJob[] = [];
+  for (const job of jobs) {
+    if (job.closedAt !== undefined || job.detail.state !== 'not_needed') continue;
+    if (job.detail.goneAt !== undefined || !launched(job.field, job.countries ?? [])) continue;
+    marked.push({
+      ...job,
+      detail: { state: 'wanted' },
+      changedAt: now.toISOString(),
+      rev: job.rev + 1,
+    });
+  }
+  return marked;
+}
+
+/** Open jobs still waiting for their description: the board's `counts.detailsWanted`. */
+export function textsWanted(jobs: Iterable<CatalogJob>): number {
+  let wanted = 0;
+  for (const job of jobs) if (job.closedAt === undefined && job.detail.state === 'wanted') wanted++;
+  return wanted;
+}
+
+/**
+ * The requested IDs a visit removes from `detailsRequested`: those whose job now has its text,
+ * is closed, is gone from the table, or whose posting is gone (`gone`). The others wait for the
+ * next day's try.
+ */
+export function requestsDone(
+  requested: Iterable<string>,
+  jobs: ReadonlyMap<string, CatalogJob>,
+  gone: ReadonlySet<string>,
+): string[] {
+  return [...requested].filter((id) => {
+    const job = jobs.get(id);
+    return (
+      job === undefined ||
+      job.closedAt !== undefined ||
+      job.detail.state === 'fetched' ||
+      gone.has(id)
+    );
+  });
+}

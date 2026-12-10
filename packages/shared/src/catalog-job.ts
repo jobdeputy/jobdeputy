@@ -29,6 +29,8 @@ export interface CatalogJob {
   employmentType?: string;
   salary?: { min?: number; max?: number; currency: string; period: string };
   postedAt?: string;
+  /** #381: the posting's own revision, from a feed that gives one (Greenhouse's `updated_at`). */
+  revisedAt?: string;
   contentHash: string;
   locations: { text: string; city?: string; region?: string; country?: string }[];
   /** Where the job is (ISO 3166-1 alpha-2). None known: the job is not published. */
@@ -57,7 +59,8 @@ export interface CatalogJob {
   repostSeenAt?: string;
   dupKey: string;
   descriptionHash?: string;
-  detail: { state: 'wanted' | 'fetched' | 'not_needed' };
+  /** `goneAt` (#381): when its posting answered 404 or 410 though the board still lists it. */
+  detail: { state: 'wanted' | 'fetched' | 'not_needed'; goneAt?: string };
   source: { adapter: string; credit?: string };
   schemaVersion: 1;
 }

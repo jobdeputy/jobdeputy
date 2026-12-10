@@ -415,6 +415,41 @@ describe('comparing the list with the stored jobs (#372)', () => {
     });
   });
 
+  it('fetches a text again when the posting’s own revision moves (#381)', () => {
+    const options = { wantsDescription: () => false };
+    const fetched = storedFrom(listed('1', { revisedAt: ago(5 * DAY) }), {
+      detail: { state: 'fetched' },
+      descriptionHash: descriptionHash('The old text.'),
+      facets: { skills: ['Python'] },
+    });
+    // The same revision: nothing to write.
+    const same = diffListed([listed('1', { revisedAt: ago(5 * DAY) })], byId(fetched), SOURCE, NOW);
+    expect(same.writes).toEqual([]);
+    // Edited (its description alone, as far as the list shows): its text is wanted again, and
+    // the old text's hash and facts go with it.
+    const edited = diffListed(
+      [listed('1', { revisedAt: ago(DAY) })],
+      byId(fetched),
+      SOURCE,
+      NOW,
+      options,
+    );
+    expect(edited.writes[0]?.job).toMatchObject({
+      revisedAt: ago(DAY),
+      detail: { state: 'wanted' },
+    });
+    expect(edited.writes[0]?.job).not.toHaveProperty('descriptionHash');
+    expect(edited.writes[0]?.job).not.toHaveProperty('facets');
+    // A job stored before revisions were read only records its revision: no text is fetched.
+    const { revisedAt: _, ...older } = fetched;
+    const first = diffListed([listed('1', { revisedAt: ago(DAY) })], byId(older), SOURCE, NOW);
+    expect(first.writes[0]?.job).toMatchObject({
+      revisedAt: ago(DAY),
+      detail: { state: 'fetched' },
+      facets: { skills: ['Python'] },
+    });
+  });
+
   it('rewrites a job when the board gets a name, so its duplicate key matches later postings', () => {
     const { employer: _, ...unnamed } = SOURCE;
     const before = diffListed([listed('1')], new Map(), unnamed, NOW).writes[0]?.job as CatalogJob;

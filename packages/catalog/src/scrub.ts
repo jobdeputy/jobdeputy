@@ -1,0 +1,177 @@
+/**
+ * #381 (docs/flows/catalog.md, "Descriptions"): recruiters' personal data is removed from a
+ * description before the catalog stores it. Nobody needs it from us: the apply link goes to the
+ * employer. Removed:
+ *
+ * - email addresses, also written as `name [at] host [dot] com`;
+ * - phone numbers: 10 to 15 digits with the usual separators, or 8 and more after a `+` or a
+ *   bracketed area code. Fewer digits, a currency sign or an ID's label before (`Req ID
+ *   2026-104233`), or digits joined to a word or a link's path are not phone numbers: pay,
+ *   years, codes and requisition numbers stay;
+ * - links to a person's profile (LinkedIn's `/in/`) and `mailto:` or `tel:` links;
+ * - a short line that says whom to contact by name ("contact Jane Doe", "Recruiter: Jane Doe",
+ *   "reach out to Priya"): the whole line. A team's name ("contact Human Resources") stays.
+ *
+ * A line left with nothing but a label ("Email:") goes too. Plain text in, plain text out,
+ * never longer than what came in. No AI and no network.
+ */
+
+const EMAIL = /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8}/gu;
+/** `jane [at] example [dot] com`, `jane(at)example.com`: the brackets make it an address. */
+const SPELLED_EMAIL =
+  /[\p{L}\p{N}._%+-]{1,64} ?[[(] ?at ?[\])] ?[\p{L}\p{N}-]{1,63}(?: ?(?:[[(] ?dot ?[\])]|\.) ?[\p{L}\p{N}-]{1,63}){1,8}/giu;
+const PROFILE = /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s)\]]{1,200}/giu;
+const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
+/**
+ * A run of digits and separators that may be a phone number. Each part is bounded, so the match
+ * cannot backtrack for long.
+ */
+const PHONE = /(?:\+ ?)?(?:\(\d{1,5}\) ?)?\d{1,12}(?:[ .‐-–-]{1,3}\(?\d{1,12}\)?){0,6}/g;
+/** Before a number that is not a phone's: a currency sign, or an ID's label. */
+const NOT_A_PHONE_BEFORE =
+  /(?:[$£€₹¥]|\b(?:id|req|ref|requisition|job|no|number|code|salary|pay)\b[\s.:#-]*|#)\s*$/iu;
+
+/** Words that introduce whom to contact; the name, if any, comes right after. */
+const CONTACT =
+  /\b(?:contact(?: person)?|recruiter|recruiting contact|talent partner|hiring manager|point of contact|spoc|reach out to|questions to|send (?:your )?(?:cv|resume|résumé|application) to)\b/giu;
+/** Right after such words: a capitalised name of one to four words, maybe after a colon. */
+const NAME_AFTER = /^ ?(?:[:\-–] ?)?(\p{Lu}[\p{Ll}'’-]{1,30}(?: \p{Lu}[\p{Ll}'’.-]{0,30}){0,3})/u;
+/** Capitalised words that name a team, a title or a page, never a person. */
+const NOT_NAMES = new Set([
+  'us',
+  'our',
+  'the',
+  'a',
+  'an',
+  'me',
+  'please',
+  'for',
+  'if',
+  'any',
+  'questions',
+  'human',
+  'resources',
+  'people',
+  'team',
+  'talent',
+  'acquisition',
+  'recruiting',
+  'recruitment',
+  'recruiter',
+  'hiring',
+  'manager',
+  'partner',
+  'department',
+  'equal',
+  'employment',
+  'opportunity',
+  'careers',
+  'career',
+  'page',
+  'site',
+  'support',
+  'services',
+  'office',
+  'operations',
+  'center',
+  'centre',
+  'experience',
+  'apply',
+  'now',
+  'here',
+  'accommodation',
+  'accommodations',
+  'disability',
+  'hr',
+  'information',
+  'more',
+  'email',
+  'phone',
+  'with',
+  'and',
+  'or',
+  'to',
+]);
+/** A contact line longer than this is a paragraph, not a line about one person. */
+const CONTACT_LINE_CHARS = 300;
+
+const digitsIn = (text: string) => text.replace(/\D/g, '').length;
+
+function isPhone(match: string, before: string, after: string): boolean {
+  const digits = digitsIn(match);
+  if (digits > 15) return false;
+  const marked = match.startsWith('+') || /\(\d{1,5}\)/.test(match);
+  if (digits < (marked ? 8 : 10)) return false;
+  // Joined to a word, a code or a link's path: part of something else.
+  if (/[\p{L}\p{N}_/=&?]$/u.test(before) || /^[\p{L}\p{N}_/]/u.test(after)) return false;
+  return !NOT_A_PHONE_BEFORE.test(before);
+}
+
+function removePhones(line: string): { text: string; found: boolean } {
+  let found = false;
+  const text = line.replace(PHONE, (match: string, offset: number) => {
+    // Keep a space the match took at either end: only the number goes.
+    const core = match.trim();
+    const start = offset + match.indexOf(core);
+    const end = start + core.length;
+    const before = line.slice(Math.max(0, start - 16), start);
+    if (!isPhone(core, before, line.slice(end, end + 1))) return match;
+    found = true;
+    return match.slice(0, match.indexOf(core)) + match.slice(match.indexOf(core) + core.length);
+  });
+  return { text, found };
+}
+
+/**
+ * Whether a line says whom to contact by name: "contact Jane Doe", "Recruiter: Jane Doe",
+ * "reach out to Priya". A name made only of a team's or a title's words ("contact Human
+ * Resources", "Contact Us") is no person.
+ */
+function namesContact(line: string): boolean {
+  for (const keyword of line.matchAll(CONTACT)) {
+    const after = line.slice((keyword.index ?? 0) + keyword[0].length);
+    const name = NAME_AFTER.exec(after)?.[1];
+    if (name === undefined) continue;
+    const words = name.split(' ').map((word) => word.replace(/[.'’-]/g, '').toLowerCase());
+    if (words.some((word) => word.length > 1 && !NOT_NAMES.has(word))) return true;
+  }
+  return false;
+}
+
+/** What is left of a line once its data went: nothing but a label ("Email:", "Call or"). */
+const LABEL_ONLY =
+  /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|cell|call|whatsapp|at|or|and|on|us|me)[\s\p{P}]*)*$/iu;
+
+/** The description with recruiters' personal data removed. */
+export function scrubPersonalData(text: string): string {
+  const lines = text.split('\n').flatMap((original) => {
+    if (original.length <= CONTACT_LINE_CHARS && namesContact(original)) return [];
+    let line = original;
+    let personal = false;
+    const strip = (pattern: RegExp) => {
+      const next = line.replace(pattern, '');
+      if (next !== line) personal = true;
+      line = next;
+    };
+    strip(MAIL_OR_TEL);
+    strip(PROFILE);
+    strip(EMAIL);
+    strip(SPELLED_EMAIL);
+    const phones = removePhones(line);
+    if (phones.found) {
+      personal = true;
+      line = phones.text;
+    }
+    if (!personal) return [line];
+    const left = line
+      .replace(/\(\s*\)|\[\s*\]/g, '')
+      .replace(/ {2,}/g, ' ')
+      .replace(/ +([,.;:!?)])/g, '$1')
+      .trim();
+    return LABEL_ONLY.test(left) ? [] : [left];
+  });
+  return lines
+    .join('\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
+}

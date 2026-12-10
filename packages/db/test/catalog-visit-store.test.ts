@@ -214,6 +214,49 @@ describe('ending a visit (#372)', () => {
     );
   });
 
+  it('records the waiting descriptions and takes the settled requests out of the set (#381)', async () => {
+    const { store, input } = client();
+    await store.endVisit(BOARD, OWN, { detailsWanted: 3, detailsDone: ['j1', 'j2'] });
+    expect(update(input())).toBe(
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}, endId = "w2", counts.detailsWanted = 3 DELETE detailsRequested {j1,j2}',
+    );
+    const nothing = client();
+    await nothing.store.endVisit(BOARD, OWN, { detailsDone: [] });
+    expect(update(nothing.input())).not.toContain('DELETE');
+    await expect(store.endVisit(BOARD, OWN, { detailsWanted: -1 })).rejects.toThrow(RangeError);
+  });
+
+  it('queues a details visit at once for descriptions a run had no time for (#381)', async () => {
+    const { store, input } = client();
+    await store.endVisit(BOARD, OWN, { queueDetails: true, open: 2 });
+    const visit = Object.values(input().ExpressionAttributeValues).find(
+      (value) => (value as { state?: string })?.state === 'queued',
+    ) as Record<string, unknown>;
+    expect(visit).toMatchObject({
+      state: 'queued',
+      seq: 5,
+      reason: 'details',
+      queuedAt: NOW.toISOString(),
+    });
+    expect(visit.visitId).toMatch(/^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/);
+    expect(visit.visitId).not.toBe(OWN.visitId);
+    expect(condition(input())).toBe(OURS('running'));
+  });
+
+  it('never queues one on a board a person paused, opted out or removed meanwhile (#381)', async () => {
+    const { store, input } = client((_, call) => {
+      if (call === 0) throw conditionFailed();
+      return { Attributes: {} };
+    });
+    await expect(store.endVisit(BOARD, OWN, { status: 'ok', queueDetails: true })).resolves.toBe(
+      'status_kept',
+    );
+    expect(update(input(0))).toContain('"state":"queued"');
+    expect(update(input(1))).toContain(
+      'SET visit = {"state":"idle","seq":4,"endedAt":"2026-12-08T04:30:00.000Z"}',
+    );
+  });
+
   it('records a pending close', async () => {
     const { store, input } = client();
     const pendingClose = { visitId: OWN.visitId, at: NOW.toISOString(), count: 9 };
