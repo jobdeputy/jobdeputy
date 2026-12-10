@@ -1,0 +1,308 @@
+import { spawn } from 'node:child_process';
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { INTEGRATION_SLOTS } from '@jobdeputy/shared';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+
+/**
+ * Decision 0026 (amended 2026-12-10, #456): the Integration lock's slots
+ * (`scripts/integration-lock.sh`), run against a stand-in `gh` that keeps refs and tag messages
+ * in files, so no GitHub repository is reached. Creating a ref is atomic there too (noclobber),
+ * as GitHub's is. `FAKE_FAIL` names an API path that fails as an outage would.
+ */
+const SCRIPT = new URL('../../../scripts/integration-lock.sh', import.meta.url).pathname;
+const FAKE_GH = `#!/usr/bin/env bash
+# gh api [-X DELETE] <path> [-f k=v ...] [--jq ...]
+shift
+method=GET
+if [ "$1" = -X ]; then method=$2; shift 2; fi
+path=$1; shift
+f_ref=; f_sha=; f_message=
+while [ $# -gt 0 ]; do
+  case "$1" in
+    -f)
+      case "$2" in
+        ref=*) f_ref=\${2#*=} ;;
+        sha=*) f_sha=\${2#*=} ;;
+        message=*) f_message=\${2#*=} ;;
+      esac
+      shift 2 ;;
+    --jq) shift 2 ;;
+    *) shift ;;
+  esac
+done
+printf '%s %s\\n' "$method" "$path" >> "$FAKE_DIR/log"
+if [ -n "\${FAKE_FAIL:-}" ] && [[ "$path" == *"$FAKE_FAIL"* ]]; then
+  echo "gh: Server Error (HTTP 502)" >&2; exit 1
+fi
+case "$method $path" in
+  "GET repos/o/r/git/matching-refs/tags/integration-lock")
+    for f in "$FAKE_DIR"/refs/*; do
+      [ -e "$f" ] && echo "refs/tags/$(basename "$f") $(cat "$f")"
+    done; exit 0 ;;
+  "GET repos/o/r/git/tags/"*) cat "$FAKE_DIR/tags/\${path##*/}"; exit 0 ;;
+  "GET repos/o/r/commits/main") echo main-sha; exit 0 ;;
+  "POST repos/o/r/git/tags"|"GET repos/o/r/git/tags")
+    sha=tag-$RANDOM$RANDOM
+    printf '%s\\n' "$f_message" > "$FAKE_DIR/tags/$sha"
+    echo "$sha"; exit 0 ;;
+  "POST repos/o/r/git/refs"|"GET repos/o/r/git/refs")
+    name=\${f_ref#refs/tags/}
+    if (set -o noclobber; echo "$f_sha" > "$FAKE_DIR/refs/$name") 2>/dev/null; then exit 0; fi
+    echo "gh: Reference already exists (HTTP 422)" >&2; exit 1 ;;
+  "DELETE repos/o/r/git/refs/tags/"*)
+    f="$FAKE_DIR/refs/\${path##*/}"
+    if [ -e "$f" ]; then rm "$f"; exit 0; fi
+    echo "gh: Reference does not exist (HTTP 422)" >&2; exit 1 ;;
+esac
+echo "fake gh: unknown call $method $path" >&2; exit 2
+`;
+
+let dir: string;
+beforeEach(() => {
+  dir = mkdtempSync(join(tmpdir(), 'integration-lock-'));
+  mkdirSync(join(dir, 'bin'));
+  mkdirSync(join(dir, 'refs'));
+  mkdirSync(join(dir, 'tags'));
+  writeFileSync(join(dir, 'bin', 'gh'), FAKE_GH);
+  chmodSync(join(dir, 'bin', 'gh'), 0o755);
+  writeFileSync(join(dir, 'log'), '');
+  writeFileSync(join(dir, 'output'), '');
+});
+afterEach(() => rmSync(dir, { recursive: true, force: true }));
+
+const now = () => Math.floor(Date.now() / 1000);
+const tagOf = (slot: number) => (slot === 1 ? 'integration-lock' : `integration-lock-${slot}`);
+
+/** Puts a slot in the holder's hands, taken `ago` seconds ago. */
+function hold(slot: number, holder: string, ago = 0) {
+  const sha = `seed-${slot}`;
+  writeFileSync(join(dir, 'tags', sha), `holder=${holder} at=${now() - ago} pr=1\n`);
+  writeFileSync(join(dir, 'refs', tagOf(slot)), `${sha}\n`);
+}
+
+/** Who holds each slot (the holder's ID), or undefined when it is free. */
+function holders(): Record<number, string | undefined> {
+  return Object.fromEntries(
+    [1, 2, 3].map((slot) => {
+      const ref = join(dir, 'refs', tagOf(slot));
+      if (!existsSync(ref)) return [slot, undefined];
+      const sha = readFileSync(ref, 'utf8').trim();
+      const message = readFileSync(join(dir, 'tags', sha), 'utf8');
+      return [slot, /holder=(\S+)/.exec(message)?.[1]];
+    }),
+  );
+}
+
+interface Run {
+  status: number | null;
+  stdout: string;
+  stderr: string;
+}
+
+function run(command: string, env: Record<string, string> = {}): Promise<Run> {
+  return new Promise((resolve) => {
+    const child = spawn('bash', [SCRIPT, command], {
+      env: {
+        PATH: `${join(dir, 'bin')}:${process.env.PATH}`,
+        GH_TOKEN: 't',
+        REPO: 'o/r',
+        HOLDER: 'run-a',
+        FAKE_DIR: dir,
+        GITHUB_OUTPUT: join(dir, 'output'),
+        LOCK_POLL_SECONDS: '1',
+        LOCK_SETTLE_SECONDS: '0',
+        LOCK_READ_TRIES: '2',
+        // Three slots here, whatever packages/shared says (one test reads that instead).
+        INTEGRATION_SLOTS: '3',
+        ...env,
+      },
+    });
+    let stdout = '';
+    let stderr = '';
+    child.stdout.on('data', (chunk) => {
+      stdout += chunk;
+    });
+    child.stderr.on('data', (chunk) => {
+      stderr += chunk;
+    });
+    child.on('close', (status) => resolve({ status, stdout, stderr }));
+  });
+}
+
+const output = () => readFileSync(join(dir, 'output'), 'utf8');
+
+describe('the Integration lock (decision 0026, #456)', () => {
+  describe('take', () => {
+    it("takes slot 1 when all are free (today's tag name, so older runs still see it)", async () => {
+      const result = await run('take');
+      expect(result.status, result.stderr).toBe(0);
+      expect(holders()).toEqual({ 1: 'run-a', 2: undefined, 3: undefined });
+      expect(output()).toBe('slot=1\n');
+    });
+
+    it('takes the next free slot while others run', async () => {
+      hold(1, 'run-b');
+      const result = await run('take');
+      expect(result.status, result.stderr).toBe(0);
+      expect(holders()).toEqual({ 1: 'run-b', 2: 'run-a', 3: undefined });
+      expect(output()).toBe('slot=2\n');
+    });
+
+    it('a fourth run waits while three hold the slots', async () => {
+      hold(1, 'run-b');
+      hold(2, 'run-c');
+      expect((await run('take')).status).toBe(0);
+      expect(output()).toBe('slot=3\n');
+
+      rmSync(join(dir, 'output'));
+      const fourth = await run('take', { HOLDER: 'run-d', LOCK_WAIT_MINUTES: '0' });
+      expect(fourth.status).toBe(1);
+      expect(fourth.stdout).toContain('all 3 are busy');
+      expect(fourth.stdout).toContain('Waited 0 minutes');
+      expect(holders()).toEqual({ 1: 'run-b', 2: 'run-c', 3: 'run-a' });
+    });
+
+    it('reads the slot count from packages/shared, the number the tests use', async () => {
+      for (let slot = 1; slot <= INTEGRATION_SLOTS; slot += 1) hold(slot, `run-${slot}`);
+      const result = await run('take', { INTEGRATION_SLOTS: '', LOCK_WAIT_MINUTES: '0' });
+      expect(result.status).toBe(1);
+      expect(result.stdout).toContain(`all ${INTEGRATION_SLOTS} are busy`);
+    });
+
+    it('a slot count of 1 is the one lock of before', async () => {
+      hold(1, 'run-b');
+      const result = await run('take', { INTEGRATION_SLOTS: '1', LOCK_WAIT_MINUTES: '0' });
+      expect(result.status).toBe(1);
+      expect(holders()).toEqual({ 1: 'run-b', 2: undefined, 3: undefined });
+    });
+
+    it('takes over an abandoned slot (older than 75 minutes)', async () => {
+      hold(1, 'run-b');
+      hold(2, 'run-crashed', 76 * 60);
+      hold(3, 'run-c');
+      const result = await run('take');
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Taking over abandoned Integration slot 2');
+      expect(holders()).toEqual({ 1: 'run-b', 2: 'run-a', 3: 'run-c' });
+    });
+
+    it("gives back an earlier attempt's slot, so a run never holds two", async () => {
+      hold(1, 'run-b');
+      hold(3, 'run-a', 600);
+      const result = await run('take');
+      expect(result.status, result.stderr).toBe(0);
+      expect(Object.values(holders()).filter((holder) => holder === 'run-a')).toHaveLength(1);
+      expect(output()).toBe('slot=2\n');
+    });
+
+    it('two runs taking at once get different slots', async () => {
+      const results = await Promise.all(
+        ['run-a', 'run-b', 'run-c'].map((HOLDER) =>
+          run('take', { HOLDER, GITHUB_OUTPUT: join(dir, `out-${HOLDER}`) }),
+        ),
+      );
+      for (const result of results) expect(result.status, result.stderr).toBe(0);
+      expect(new Set(Object.values(holders()))).toEqual(new Set(['run-a', 'run-b', 'run-c']));
+    });
+
+    it('fails closed when the lock cannot be read: takes nothing', async () => {
+      const result = await run('take', { FAKE_FAIL: 'matching-refs' });
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Could not read the Integration lock');
+      expect(holders()).toEqual({ 1: undefined, 2: undefined, 3: undefined });
+      expect(output()).toBe('');
+    });
+
+    it("fails closed when a holder's message cannot be read", async () => {
+      hold(1, 'run-b', 76 * 60);
+      const result = await run('take', { FAKE_FAIL: 'git/tags/seed-1' });
+      expect(result.status).toBe(1);
+      expect(holders()).toEqual({ 1: 'run-b', 2: undefined, 3: undefined });
+    });
+  });
+
+  describe('check', () => {
+    it('passes when this run holds its fresh slot', async () => {
+      hold(2, 'run-a', 60);
+      const result = await run('check', { SLOT: '2' });
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('holds Integration slot 2');
+    });
+
+    it('fails for a slot another run holds, or a free one', async () => {
+      hold(2, 'run-b');
+      hold(1, 'run-a');
+      expect((await run('check', { SLOT: '2' })).status).toBe(1);
+      expect((await run('check', { SLOT: '3' })).status).toBe(1);
+    });
+
+    it('fails without a slot (the lock job ended before it gave one)', async () => {
+      hold(1, 'run-a');
+      for (const SLOT of ['', '0', '4', 'x']) {
+        const result = await run('check', { SLOT });
+        expect(result.status, SLOT).toBe(1);
+        expect(result.stdout).toContain('No Integration slot was given');
+      }
+    });
+
+    it('fails when the slot is too old to finish the run', async () => {
+      hold(2, 'run-a', 21 * 60);
+      expect((await run('check', { SLOT: '2' })).status).toBe(1);
+    });
+
+    it('only reads', async () => {
+      hold(2, 'run-a');
+      await run('check', { SLOT: '2' });
+      expect(readFileSync(join(dir, 'log'), 'utf8')).not.toMatch(/^(POST|DELETE)/m);
+    });
+  });
+
+  describe('release', () => {
+    it("frees this run's slot and leaves the others", async () => {
+      hold(1, 'run-b');
+      hold(2, 'run-a');
+      hold(3, 'run-c');
+      const result = await run('release');
+      expect(result.status, result.stderr).toBe(0);
+      expect(result.stdout).toContain('Released Integration slot 2');
+      expect(holders()).toEqual({ 1: 'run-b', 2: undefined, 3: 'run-c' });
+    });
+
+    it('finds the slot without being told, after a crashed or cancelled lock job', async () => {
+      hold(3, 'run-a');
+      expect((await run('release')).status).toBe(0);
+      expect(holders()[3]).toBeUndefined();
+    });
+
+    it('does nothing when this run holds no slot', async () => {
+      hold(1, 'run-b');
+      const result = await run('release');
+      expect(result.status).toBe(0);
+      expect(result.stdout).toContain('holds no Integration slot');
+      expect(holders()[1]).toBe('run-b');
+    });
+
+    it('leaves a slot near the stale limit to the takeover', async () => {
+      hold(2, 'run-a', 72 * 60);
+      expect((await run('release')).status).toBe(0);
+      expect(holders()[2]).toBe('run-a');
+    });
+
+    it('fails when the slot cannot be deleted (a read-only token)', async () => {
+      hold(2, 'run-a');
+      const result = await run('release', { FAKE_FAIL: 'git/refs/tags/integration-lock-2' });
+      expect(result.status).toBe(1);
+      expect(holders()[2]).toBe('run-a');
+    });
+  });
+});
