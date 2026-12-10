@@ -1162,6 +1162,9 @@ describe('HTTP API (T04)', () => {
       );
     expect(names(prod).filter((n) => /ping-jobs|idempotency/.test(n))).toEqual([]);
     expect(JSON.stringify(prod.toJSON())).not.toMatch(/ping-jobs|ping-worker|PingPipeline/);
+    // #375: the catalog probe calls real boards by hand; never in prod.
+    expect(JSON.stringify(prod.toJSON())).not.toMatch(/CatalogProbe/);
+    expect(JSON.stringify(t.toJSON())).toMatch(/CatalogProbe/);
     expect(
       names(t)
         .filter((n) => /ping-jobs|idempotency/.test(n))

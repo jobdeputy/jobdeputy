@@ -587,6 +587,17 @@ export class CellStack extends Stack {
         queueName: `${id}-ping-jobs`,
       });
       ping = { table: pingTable, api, pipeline };
+
+      // #375: run by hand (docs/runbooks/catalog.md): a dozen requests to real boards from
+      // AWS, through the real fetcher. No trigger, no table, no grant: it only answers.
+      new AppFunction(this, 'CatalogProbe', {
+        entry: 'apps/worker/src/catalog-probe.ts',
+        timeout: Duration.minutes(5),
+        // Greenhouse's list with descriptions, twice, may be tens of MB as text.
+        memorySize: 512,
+        removalPolicy,
+        environment: { STAGE: props.stage },
+      });
     }
 
     const me = new AppFunction(this, 'MeApi', {
