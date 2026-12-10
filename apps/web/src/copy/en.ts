@@ -705,8 +705,8 @@ export const en = {
       line: 'Add up to {max}. Type one, or pick from the list.',
     },
     resume: {
-      title: 'Add your résumé',
-      line: 'A PDF or Word file. I tailor it for each role; you approve every change.',
+      title: 'Let’s begin with your résumé',
+      line: 'Share your latest one. I’ll tailor it for every role, and you approve each change.',
     },
     /** #473: the kind of roles: the level by experience, then the job titles. */
     kind: {
@@ -1013,7 +1013,7 @@ export const en = {
       workingStatus: 'Checking your file',
       readySpeech: 'I’ll tailor from this one.',
       dropTitle: 'Drop your résumé here',
-      dropMeta: 'PDF or DOCX, up to 5 MB, kept in your United States home Region.',
+      dropMeta: 'PDF or DOCX, up to 5 MB.',
       choose: 'Choose a file',
       /** The list holding the one résumé. */
       listName: 'Your résumé',
