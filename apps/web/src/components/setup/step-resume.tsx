@@ -47,7 +47,7 @@ export function StepResume({
   required = false,
   beforeFooter,
 }: {
-  /** #473: in the set-up's footer row, before Continue (the terms tick). */
+  /** #473: under the upload, above the set-up's footer (the terms tick). */
   beforeFooter?: ReactNode;
   /** #473: no Skip for now: Continue, which asks for a résumé until one is in. */
   required?: boolean;
@@ -110,16 +110,14 @@ export function StepResume({
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
         <>
+          {/* #473: the terms, right under the upload. */}
+          {beforeFooter}
           <div className={FLOW_FOOTER}>
-            {/* #473: the terms beside Continue, in the footer's row: no extra height. */}
-            <div className="grid gap-1 sm:me-auto">
-              {beforeFooter}
-              {missing && (
-                <p role="alert" className="m-0 text-sm font-semibold text-danger-ink">
-                  {text.required}
-                </p>
-              )}
-            </div>
+            {missing && (
+              <p role="alert" className="m-0 text-sm font-semibold text-danger-ink sm:me-auto">
+                {text.required}
+              </p>
+            )}
             <Button
               className={FLOW_NEXT}
               onClick={() => {
