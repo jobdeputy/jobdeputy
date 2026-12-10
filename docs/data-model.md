@@ -518,8 +518,8 @@ The shared catalog's files ([0034](decisions/0034-shared-catalog-tables-sources-
 
 ```text
 catalog/descriptions/<boardKey>/<jobId>.txt.gz                           a job's description as cleaned text (launched fields, and any job a person's search keeps)
-catalog/snapshots/v1/<country>/<field>/<family>/<shard>.jsonl.gz         open jobs' summaries, for readers
-catalog/snapshots/v1/<country>/<field>/manifest.json                     families, shards, job counts, each family's sequence number, last update
+catalog/snapshots/v1/<country>/<field>/<family>/<shard>.jsonl.gz         open jobs' summaries, for readers (#382: <shard> is `<shard count>-<index>`; the first line is a header {v, seq, jobs}, then one job a line with its `seq` and, for a duplicate, `dupOf`; an unclassified job's family is `none`)
+catalog/snapshots/v1/<country>/<field>/manifest.json                     #382: {v, country, field, updatedAt, families: {<family>: {seq, shards, files: {<shard>: {seq, jobs}}, jobs, updatedAt}}}: each family's sequence number and, per shard, the number of its last committed write
 catalog/archive/<yyyy-mm>/...                                            summaries of expired jobs, for statistics
 catalog/visits/<boardKey>/<visitId>.json                                 a long visit's place, kept across its continuations (deleted after 2 days): {at, seen, changed}, the visit's one time, the job IDs listed so far, and whether an earlier run wrote a job
 catalog/pending/<boardKey>.json                                          a pending close (removed when the close is settled): {visitId, at, jobIds}, the held-back job IDs
@@ -614,3 +614,4 @@ test-fixtures/<slug>.json                                                #373, p
 | 2026-12-09 | `test-fixtures/<slug>.json` in the documents bucket (personal and PR stacks only; infra tests keep it off the shared stacks and prod): the fake catalog board's list for the visit worker's end-to-end test | #373 |
 | 2026-12-09 | `catalog-boards`: the board import (#387) adds boards as `new` with `discoveredBy: list`, the `name` its own feed gives (never the list's), and `seededChangeAt` (new attribute: the newest posting its check saw), from which `addBoard` sets the first `tier`; a board without a date gets the check's tier, else `daily`. The board's first complete read sets `lastChangeAt` from the seed and removes it; an opt-out's closing visit removes it too. No `schemaVersion` bump: a board without it reads as before | #387 |
 | 2026-12-09 | `catalog-boards`: an opt-out for a board the table does not hold yet writes a minimal `opted_out` row (`boardKey`, `adapter`, `status`, an idle `visit`, zero `counts`, `schemaVersion`; section 19). No attribute is new | #384 |
+| 2026-12-10 | Snapshot files and the manifest: their format settled (a header line and `seq`, `dupOf` on a line; per shard a committed number in the manifest). Rules only, nothing is written yet | #382 |

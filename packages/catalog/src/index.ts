@@ -13,6 +13,7 @@ export * from './fixture.js';
 export * from './job.js';
 export * from './never-read.js';
 export * from './plan.js';
+export * from './publish.js';
 export * from './registry.js';
 export * from './resolve.js';
 export * from './robots.js';
