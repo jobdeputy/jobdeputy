@@ -128,4 +128,3 @@ Every night ([nightly.yml](../../.github/workflows/nightly.yml), job *Nightly re
 1. **No jobs read, or all listings skipped:** the platform's format changed. Fix the adapter's parser (and its recorded answers in `packages/catalog/test/`) before the catalog's visits trip the adapter.
 2. **A 404 or a board with no jobs:** that employer closed or moved its board. Replace it in the test file with another board on the same platform.
 3. **A 403 or 429 (even on robots.txt):** the host refuses or rate-limits our bot. The catalog's visits to that platform would get the same answer (`not_now` or `blocked`). Note it on the adapter's issue; do not change the user agent to get past it.
-
