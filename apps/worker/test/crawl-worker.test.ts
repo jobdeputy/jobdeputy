@@ -132,7 +132,10 @@ function setup(fetchImpl: FetchFn = async () => page(), fitInputs: FitInputs = N
       updated: 0,
     })),
     now: () => NOW,
-    sourceReadAt: vi.fn(async (): Promise<string | undefined> => undefined),
+    sightings: vi.fn(
+      async (_u: string, _ids: string[]) =>
+        new Map<string, { readAt: string; closedAt?: string }>(),
+    ),
     listedJobIds: vi.fn(async (): Promise<string[]> => []),
     closeJobs: vi.fn(async (_u: string, _s: string, ids: string[], _e: number) =>
       ids.map((jobId) => ({ jobId, companyKey: 'site:example.com' })),
@@ -1006,23 +1009,27 @@ describe('crawl worker: the catalog (#374)', () => {
     },
   );
 
+  type Hook = (url: URL, hop: { pageRequested: boolean }) => Promise<void>;
+
   /** A fetcher that, as the real one, asks `beforeHop` before each hop: URL_ redirects to the board. */
-  function hops(ctx: ReturnType<typeof withCatalog>) {
+  function hops(ctx: ReturnType<typeof withCatalog>, via: 'page' | 'robots' = 'page') {
     const requested: string[] = [];
-    ctx.deps.newFetcher.mockImplementation(
-      (beforeHop?: (url: URL) => Promise<void>) => async (url: string) => {
-        await beforeHop?.(new URL(url));
-        requested.push(url);
-        if (url === URL_) {
-          // The 302's next hop, asked before it is requested.
-          await beforeHop?.(new URL(BOARD_URL));
-          requested.push(BOARD_URL);
-          return page({ url: BOARD_URL });
-        }
-        if (url === LIST) return json(url, fixture('greenhouse-list.json'));
-        throw new FetchError('not_found', false);
-      },
-    );
+    ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (url: string) => {
+      await beforeHop?.(new URL(url), { pageRequested: false });
+      // The page's robots.txt redirects to the board: asked before the page is requested.
+      if (via === 'robots' && url === URL_) {
+        await beforeHop?.(new URL(BOARD_URL), { pageRequested: false });
+      }
+      requested.push(url);
+      if (url === URL_) {
+        // The 302's next hop, asked before it is requested.
+        await beforeHop?.(new URL(BOARD_URL), { pageRequested: true });
+        requested.push(BOARD_URL);
+        return page({ url: BOARD_URL });
+      }
+      if (url === LIST) return json(url, fixture('greenhouse-list.json'));
+      throw new FetchError('not_found', false);
+    });
     return requested;
   }
 
@@ -1050,6 +1057,14 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(ctx.state.stats?.pagesFetched).toBe(1);
   });
 
+  it("counts no page when the page's robots.txt led to a held board before the page was asked", async () => {
+    const ctx = withCatalog(URL_, row({ status: 'blocked', lastCompleteAt: 'then' }));
+    const requested = hops(ctx, 'robots');
+    expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+    expect(requested).toEqual([]);
+    expect(ctx.state.stats?.pagesFetched).toBe(0);
+  });
+
   it('asks the catalog once per board, however many requests the board takes', async () => {
     const ctx = withCatalog(URL_, undefined);
     const requested = hops(ctx);
@@ -1065,15 +1080,15 @@ describe('crawl worker: the catalog (#374)', () => {
     ctx.catalog.board.mockImplementation(async (key: string) =>
       key === 'greenhouse:other' ? row({ boardKey: key, status: 'blocked' }) : undefined,
     );
-    ctx.deps.newFetcher.mockImplementation(
-      (beforeHop?: (url: URL) => Promise<void>) => async (url: string) => {
-        await beforeHop?.(new URL(url));
-        if (url === LIST) return json(url, fixture('greenhouse-list.json'));
-        // Each posting redirects to another employer's board, which the catalog holds as blocked.
-        await beforeHop?.(new URL('https://job-boards.greenhouse.io/other'));
-        throw new Error('requested a held board');
-      },
-    );
+    ctx.deps.newFetcher.mockImplementation((beforeHop?: Hook) => async (url: string) => {
+      await beforeHop?.(new URL(url), { pageRequested: false });
+      if (url === LIST) return json(url, fixture('greenhouse-list.json'));
+      // Each posting redirects to another employer's board, which the catalog holds as blocked.
+      await beforeHop?.(new URL('https://job-boards.greenhouse.io/other'), {
+        pageRequested: true,
+      });
+      throw new Error('requested a held board');
+    });
     expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
     expect(ctx.saved().length).toBeGreaterThan(0);
     expect(ctx.saved().every((j) => j.origin === undefined)).toBe(true);
@@ -1198,26 +1213,34 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(await hashOf(shuffled as never)).toBe(crawl);
   });
 
-  it('reopens no job the person holds closed from a held or older answer, and does from a newer one', async () => {
+  it('leaves out a job the person closed after the catalog read it, and reopens one closed before', async () => {
     const read = '2026-09-29T10:00:00Z';
-    const context = async (ctx: ReturnType<typeof withCatalog>) => {
-      await processRecord(record(), ctx.deps);
-      return (ctx.deps.saveJobs.mock.calls[0] as unknown[] | undefined)?.[2];
-    };
-    const older = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+    const closedAt = (at: string) => async (_u: string, ids: string[]) =>
+      new Map(ids.map((id) => [id, { readAt: '2026-09-28T00:00:00Z', closedAt: at }]));
+    // Closed at 11:00, after the 10:00 read: no place among the shown or the candidates.
+    const later = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
       answer: { boardKey: 'greenhouse:acme' },
     });
-    older.deps.sourceReadAt.mockResolvedValue('2026-09-29T11:00:00Z');
-    expect(await context(older)).toMatchObject({ keepClosed: true });
-    const held = withCatalog(BOARD_URL, row({ status: 'blocked', lastCompleteAt: read }), {
-      answer: { boardKey: 'greenhouse:acme', held: true },
-    });
-    expect(await context(held)).toMatchObject({ keepClosed: true });
-    const newer = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+    later.deps.sightings.mockImplementation(closedAt('2026-09-29T11:00:00Z'));
+    expect(await processRecord(record(), later.deps)).toBe('succeeded');
+    expect(later.saved()).toEqual([]);
+    // Closed at 09:00, before it: the catalog's newer read opens it again, as of that read.
+    const earlier = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
       answer: { boardKey: 'greenhouse:acme' },
     });
-    newer.deps.sourceReadAt.mockResolvedValue('2026-09-29T09:00:00Z');
-    expect(await context(newer)).not.toHaveProperty('keepClosed');
+    earlier.deps.sightings.mockImplementation(closedAt('2026-09-29T09:00:00Z'));
+    await processRecord(record(), earlier.deps);
+    expect(earlier.saved()).toHaveLength(1);
+    expect((earlier.deps.saveJobs.mock.calls[0] as unknown[] | undefined)?.[2]).toMatchObject({
+      asOf: { readAt: read },
+    });
+    // A held posting the catalog never read whole: nothing to weigh, a closed job stays closed.
+    const held = withCatalog(`${BOARD_URL}/jobs/77`, row({ status: 'blocked' }), {
+      answer: { boardKey: 'greenhouse:acme', jobId: 'cat-77', held: true },
+    });
+    held.deps.sightings.mockImplementation(closedAt('2026-09-01T00:00:00Z'));
+    await processRecord(record(), held.deps);
+    expect(held.saved()).toEqual([]);
   });
 
   it('refuses a held board the catalog never read whole, by any path', async () => {
@@ -1233,19 +1256,21 @@ describe('crawl worker: the catalog (#374)', () => {
     const ok = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
       answer: { boardKey: 'greenhouse:acme' },
     });
-    ok.deps.listedJobIds.mockResolvedValue(['gone-1']);
-    ok.deps.sourceReadAt.mockResolvedValue('2026-09-29T09:00:00Z');
+    // gone-1 was last read before the catalog's read; newer-1 after it, by a read of the site.
+    ok.deps.listedJobIds.mockResolvedValue(['gone-1', 'newer-1']);
+    ok.deps.sightings.mockImplementation(
+      async (_u: string, ids: string[]) =>
+        new Map(
+          ids.map((id) => [
+            id,
+            { readAt: id === 'newer-1' ? '2026-09-29T11:00:00Z' : '2026-09-29T09:00:00Z' },
+          ]),
+        ),
+    );
     await processRecord(record(), ok.deps);
     expect(ok.deps.closeJobs).toHaveBeenCalledWith(USER, 'S1', ['gone-1'], EXPIRES_AT);
-    // The page was read (or answered) after the catalog's last whole read: it may list newer jobs.
-    const stale = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
-      answer: { boardKey: 'greenhouse:acme' },
-    });
-    stale.deps.listedJobIds.mockResolvedValue(['newer-1']);
-    stale.deps.sourceReadAt.mockResolvedValue('2026-09-29T11:00:00Z');
-    await processRecord(record(), stale.deps);
-    expect(stale.deps.closeJobs).not.toHaveBeenCalled();
-    expect(stale.state.source?.listedJobIds).toContain('newer-1');
+    expect(ok.state.source?.listedJobIds).toContain('newer-1');
+    expect(ok.state.source?.listedJobIds).not.toContain('gone-1');
     // An open catalog job left out (no external ID): the answer is not the whole board.
     const partial = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
       answer: { boardKey: 'greenhouse:acme' },

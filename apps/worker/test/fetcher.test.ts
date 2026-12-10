@@ -577,8 +577,8 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     const hops: string[] = [];
     const sent: string[] = [];
     const { fetcher, site } = visit({
-      beforeHop: async (url) => {
-        hops.push(url.pathname);
+      beforeHop: async (url, hop) => {
+        hops.push(`${url.pathname} ${hop.pageRequested}`);
         if (url.pathname === '/careers') throw new Error('The catalog refuses this board');
       },
       beforeRequest: async (url) => {
@@ -590,22 +590,24 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     // No /careers intercept: a request for it would fail the test.
     await expect(fetcher.fetch(`${SITE}/old`)).rejects.toThrow('The catalog refuses this board');
     // A robots.txt is not a page: its host's page hop was asked first. /careers is never requested.
-    expect(hops).toEqual(['/old', '/careers']);
+    // The redirect's hop is asked after the page's own request went out.
+    expect(hops).toEqual(['/old false', '/careers true']);
     expect(sent).toEqual(['/robots.txt', '/old']);
   });
 
   it('asks beforeHop of every hop a robots.txt is redirected to, and lets its refusal out (#374)', async () => {
     const hops: string[] = [];
     const { fetcher, site } = visit({
-      beforeHop: async (url) => {
-        hops.push(url.pathname);
+      beforeHop: async (url, hop) => {
+        hops.push(`${url.pathname} ${hop.pageRequested}`);
         if (url.pathname === '/elsewhere') throw new FetchError('not_read', false);
       },
     });
     site.intercept({ path: '/robots.txt' }).reply(301, '', { headers: { location: '/elsewhere' } });
     // No /elsewhere or /careers intercept: a request for either would fail the test.
     await expect(fetcher.fetch(`${SITE}/careers`)).rejects.toMatchObject({ code: 'not_read' });
-    expect(hops).toEqual(['/careers', '/elsewhere']);
+    // The robots.txt's hop comes before the page's own request.
+    expect(hops).toEqual(['/careers false', '/elsewhere false']);
   });
 
   it('asks the caller’s robots.txt rule for every hop, and reads no robots.txt itself', async () => {

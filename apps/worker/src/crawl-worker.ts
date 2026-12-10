@@ -18,6 +18,7 @@ import {
   documentClient,
   type JobPosting,
   JobRepository,
+  type JobSighting,
   ListRunRepository,
   PreferencesRepository,
   ProfileRepository,
@@ -89,12 +90,12 @@ export interface CrawlWorkerDeps {
    * `beforeHop` is asked of each hop of a page before anything is requested for it (its robots.txt
    * included), each hop of a redirect included.
    */
-  newFetcher: (beforeHop?: (url: URL) => Promise<void>) => FetchFn;
+  newFetcher: (beforeHop?: (url: URL, hop: { pageRequested: boolean }) => Promise<void>) => FetchFn;
   storePage: (key: string, page: FetchedPage) => Promise<void>;
   /** T07b: creates or updates the jobs (idempotent, so a retried crawl is safe). */
   saveJobs: (userId: string, jobs: JobPosting[], context: SaveContext) => Promise<SaveStats>;
-  /** #374: when the page was last read or answered (the source's `lastCrawledAt`). */
-  sourceReadAt: (userId: string, sourceId: string) => Promise<string | undefined>;
+  /** #374: the person's own jobs among these: when each was read and closed. */
+  sightings: (userId: string, jobIds: string[]) => Promise<Map<string, JobSighting>>;
   /** T07c: the jobs the source listed as of its earlier crawls. */
   listedJobIds: (userId: string, sourceId: string) => Promise<string[]>;
   /**
@@ -209,8 +210,8 @@ async function describeCandidates(
 type Reading = Omit<CrawlReading, 'page'> & {
   page?: FetchedPage;
   answered?: CrawlCatalog;
-  /** #374: an answer not newer than the person's last read: a job they hold closed stays so. */
-  keepClosed?: boolean;
+  /** #374: an answer from the catalog, as of its last whole read (none for a held posting). */
+  asOf?: { readAt?: string };
 };
 
 /** The board a pasted link names (the API answered it from the catalog, so it names one). */
@@ -229,7 +230,6 @@ async function fromCatalog(
   answer: CrawlCatalog,
   board: Board,
   deps: CrawlWorkerDeps,
-  context: { userId: string; sourceId: string },
   before?: { page?: FetchedPage | undefined; requests: number },
 ): Promise<Reading | undefined> {
   // Deployed with the catalog's API, so absent only in a misconfigured stage: never read the site.
@@ -263,9 +263,9 @@ async function fromCatalog(
   const jobs = all.slice(0, CRAWL_LIMITS.maxJobs);
   const capped = all.length > jobs.length;
   // Complete only as the catalog's own read of the whole board (its mass-close guard included):
-  // the open list of an `ok` board, every job of it kept, and read after this page was last
-  // read or answered, so it cannot close a job a newer read of the site found. Otherwise the
-  // jobs it gives are added to what the page listed, and nothing is closed.
+  // the open list of an `ok` board, every job of it kept. Otherwise the jobs it gives are added
+  // to what the page listed, and nothing is closed. Each job is weighed against the person's own
+  // reads after (`asOf`): an older read never undoes a newer one.
   const whole =
     answer.jobId === undefined &&
     !answer.held &&
@@ -273,12 +273,6 @@ async function fromCatalog(
     all.length === open.length &&
     row?.status === 'ok' &&
     row.lastCompleteAt !== undefined;
-  // Newer than this page's last read or answer only when the catalog's last whole read is.
-  const last = await deps.sourceReadAt(context.userId, context.sourceId);
-  const newer =
-    row?.lastCompleteAt !== undefined &&
-    (last === undefined || Date.parse(row.lastCompleteAt) > Date.parse(last));
-  const complete = whole && newer;
   return {
     ...(before?.page ? { page: before.page } : {}),
     jobs,
@@ -291,11 +285,48 @@ async function fromCatalog(
     },
     board,
     requests: before?.requests ?? 0,
-    complete,
+    complete: whole,
     answered: answer,
-    // A held board's old read, or one older than the person's own: it reopens nothing.
-    ...(answer.held || !newer ? { keepClosed: true } : {}),
+    asOf: row?.lastCompleteAt !== undefined ? { readAt: row.lastCompleteAt } : {},
   };
+}
+
+const after = (a: string, b: string | undefined) =>
+  b === undefined || Date.parse(a) >= Date.parse(b);
+
+/** #374: an answer's jobs less the ones the person closed after its read (or with none to weigh). */
+async function stillOpen(
+  userId: string,
+  jobs: JobPosting[],
+  asOf: { readAt?: string },
+  deps: CrawlWorkerDeps,
+): Promise<JobPosting[]> {
+  if (jobs.length === 0) return jobs;
+  const held = await deps.sightings(
+    userId,
+    jobs.map((j) => j.jobId),
+  );
+  return jobs.filter((j) => {
+    const closedAt = held.get(j.jobId)?.closedAt;
+    return closedAt === undefined || !after(closedAt, asOf.readAt);
+  });
+}
+
+/** #374: the jobs among these the person read at or after the catalog's read. */
+async function readAfter(
+  userId: string,
+  jobIds: string[],
+  asOf: { readAt?: string },
+  deps: CrawlWorkerDeps,
+): Promise<Set<string>> {
+  if (jobIds.length === 0) return new Set();
+  const held = await deps.sightings(userId, jobIds);
+  return new Set(
+    jobIds.filter((id) => {
+      const s = held.get(id);
+      return s !== undefined && after(s.readAt, asOf.readAt);
+    }),
+  );
 }
 
 export async function processRecord(
@@ -400,7 +431,7 @@ export async function processRecord(
   // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
   const fetch = deps.newFetcher(
     gateOf
-      ? async (url) => {
+      ? async (url, hop) => {
           // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
           if (url.pathname === '/robots.txt') return;
           const board = boardForUrl(url.href);
@@ -408,7 +439,7 @@ export async function processRecord(
           const answer = await gateOf(board);
           // A redirect into a `failing` or `blocked` board: the catalog answers, nothing is asked.
           if (answer.kind === 'catalog')
-            throw new AnswerFromCatalog(answer.catalog, board, undefined, 0);
+            throw new AnswerFromCatalog(answer.catalog, board, undefined, 0, hop.pageRequested);
         }
       : undefined,
   );
@@ -421,42 +452,53 @@ export async function processRecord(
       logger.info('List run started', { crawlId, attempts: crawl.attempts, ...summary });
       return 'succeeded';
     }
-    const { page, jobs, extraction, board, requests, complete, gate, answered, keepClosed } =
-      await withDeadline(
-        (async (): Promise<Reading> => {
-          const source = { userId, sourceId: crawl.sourceId };
-          // #374: the API found the link's board or job in the catalog: no request to the site
-          // (unless the one job closed since, on a board that is read: then its posting is).
-          if (crawl.catalog) {
-            const answered = await fromCatalog(crawl.catalog, linkedBoard(crawl.url), deps, source);
-            if (answered) return answered;
+    const {
+      page,
+      jobs: read,
+      extraction,
+      board,
+      requests,
+      complete,
+      gate,
+      answered,
+      asOf,
+    } = await withDeadline(
+      (async (): Promise<Reading> => {
+        // #374: the API found the link's board or job in the catalog: no request to the site
+        // (unless the one job closed since, on a board that is read: then its posting is).
+        if (crawl.catalog) {
+          const answered = await fromCatalog(crawl.catalog, linkedBoard(crawl.url), deps);
+          if (answered) return answered;
+        }
+        try {
+          const reading = await readJobs(crawl.url, fetch, {
+            now: deps.now(),
+            sleep: deps.sleep,
+            ...(gateOf ? { gate: gateOf } : {}),
+          });
+          await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
+          return reading;
+        } catch (error) {
+          // A `failing` or `blocked` board, reached through a redirect, an embed or a list.
+          if (error instanceof AnswerFromCatalog) {
+            // The page that led there was read (a redirect or an embed): it is kept and counted.
+            if (error.page) await deps.storePage(crawlKeys(userId, crawlId).page, error.page);
+            const answered = await fromCatalog(error.catalog, error.board, deps, error);
+            // Only a held board answers here, and it never leaves the posting to the site.
+            if (!answered) throw new FetchError('not_seen', false);
+            return answered;
           }
-          try {
-            const reading = await readJobs(crawl.url, fetch, {
-              now: deps.now(),
-              sleep: deps.sleep,
-              ...(gateOf ? { gate: gateOf } : {}),
-            });
-            await deps.storePage(crawlKeys(userId, crawlId).page, reading.page);
-            return reading;
-          } catch (error) {
-            // A `failing` or `blocked` board, reached through a redirect, an embed or a list.
-            if (error instanceof AnswerFromCatalog) {
-              // The page that led there was read (a redirect or an embed): it is kept and counted.
-              if (error.page) await deps.storePage(crawlKeys(userId, crawlId).page, error.page);
-              const answered = await fromCatalog(error.catalog, error.board, deps, source, error);
-              // Only a held board answers here, and it never leaves the posting to the site.
-              if (!answered) throw new FetchError('not_seen', false);
-              return answered;
-            }
-            throw error;
-          }
-        })(),
-        deps.remainingMs() - SAFETY_MARGIN_MS,
-      );
+          throw error;
+        }
+      })(),
+      deps.remainingMs() - SAFETY_MARGIN_MS,
+    );
     const key = crawlKeys(userId, crawlId).page;
     const { saved, closed, listedJobIds, fit, share, described } = await withDeadline(
       (async () => {
+        // #374: a catalog answer leaves out the jobs the person closed after its read (or holds
+        // closed, with no read to weigh): they keep no place among the shown or the candidates.
+        const jobs = asOf ? await stillOpen(userId, read, asOf, deps) : read;
         // T08c: filter every job, rank each company's candidates, then save with the result.
         const inputs = await deps.fitInputs(userId);
         // #50: a list's company crawl keeps only its share of the list's one AI run.
@@ -476,7 +518,7 @@ export async function processRecord(
           sourceId: crawl.sourceId,
           crawlId,
           expiresAt,
-          ...(keepClosed ? { keepClosed } : {}),
+          ...(asOf ? { asOf } : {}),
         };
         const saved = await deps.saveJobs(userId, found, context);
         await deps.markOverLimit(userId, fit.pushedOut, expiresAt);
@@ -506,9 +548,13 @@ export async function processRecord(
         if (!complete) return { ...done, closed: 0, listedJobIds: listed(seen, previous) };
         const current = new Set(seen);
         const missing = previous.filter((id) => !current.has(id));
-        const closedJobs = await deps.closeJobs(userId, crawl.sourceId, missing, expiresAt);
+        // #374: the catalog's read closes only what the person last read before it; a job a
+        // newer read of theirs found stays listed.
+        const newer = asOf ? await readAfter(userId, missing, asOf, deps) : new Set<string>();
+        const gone = missing.filter((id) => !newer.has(id));
+        const closedJobs = await deps.closeJobs(userId, crawl.sourceId, gone, expiresAt);
         await release(closedJobs);
-        return { ...done, closed: closedJobs.length, listedJobIds: seen };
+        return { ...done, closed: closedJobs.length, listedJobIds: [...seen, ...newer] };
       })(),
       deps.remainingMs() - SAFETY_MARGIN_MS,
     );
@@ -565,7 +611,7 @@ export async function processRecord(
       }),
     );
     // #374: a board the catalog does not hold, read and found to list jobs, joins it.
-    if (catalog && gate && board && jobs.length > 0) {
+    if (catalog && gate && board && read.length > 0) {
       await addReadBoard(board, gate, crawl.parentCrawlId ? 'list' : 'user', catalog);
     }
     logger.info('Crawl succeeded', {
@@ -749,8 +795,7 @@ function defaultDeps(): CrawlWorkerDeps {
     },
     ...withCatalog(crawlCatalogDeps(client, async () => (await limits()).costMode)),
     saveJobs: (userId, found, context) => jobs.save(userId, found, context),
-    sourceReadAt: async (userId, sourceId) =>
-      (await crawls.getSource(userId, sourceId))?.lastCrawledAt,
+    sightings: (userId, jobIds) => jobs.sightings(userId, jobIds),
     listedJobIds: async (userId, sourceId) => {
       const source = await crawls.getSource(userId, sourceId);
       return [...(source?.listedJobIds ?? [])];

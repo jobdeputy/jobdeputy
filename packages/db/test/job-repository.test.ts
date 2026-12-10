@@ -247,23 +247,57 @@ describe('JobRepository reads', () => {
   });
 });
 
-describe('JobRepository.save: keepClosed (#374)', () => {
-  it('leaves a job the person holds closed as it is, and reopens none', async () => {
+describe('JobRepository.save: an answer from the catalog (#374)', () => {
+  it('writes only a job neither read nor closed after its read, and dates the content by it', async () => {
+    const { c, send } = client();
+    await repo(c).save(USER, [posting()], { ...CONTEXT, asOf: { readAt: '2026-09-29T09:00:00Z' } });
+    const cmd = firstSent<UpdateCommand>(send);
+    expect(cmd.input.ConditionExpression).toBe(
+      'attribute_not_exists(userId) OR ((#lastReadAt <= :readAt OR (attribute_not_exists(#lastReadAt) AND #lastSeenAt <= :readAt)) AND (attribute_not_exists(#closedAt) OR #closedAt < :readAt))',
+    );
+    expect(cmd.input.ExpressionAttributeValues?.[':readAt']).toBe('2026-09-29T09:00:00Z');
+    expect(readable(cmd).byName.lastReadAt?.value).toBe('2026-09-29T09:00:00Z');
+  });
+
+  it('only creates with no read to weigh, and leaves a newer job as it is', async () => {
     const { c, send } = client(() => {
-      throw Object.assign(new Error('closed'), { name: 'ConditionalCheckFailedException' });
+      throw Object.assign(new Error('newer'), { name: 'ConditionalCheckFailedException' });
     });
-    const stats = await repo(c).save(USER, [posting()], { ...CONTEXT, keepClosed: true });
+    const stats = await repo(c).save(USER, [posting()], { ...CONTEXT, asOf: {} });
     expect(stats).toEqual({ found: 1, created: 0, updated: 0 });
     const cmd = firstSent<UpdateCommand>(send);
-    expect(cmd.input.ConditionExpression).toBe('attribute_not_exists(#closedAt)');
+    expect(cmd.input.ConditionExpression).toBe('attribute_not_exists(userId)');
+    expect(readable(cmd).byName.lastReadAt).toBeUndefined();
     // No other write: not the origin, not the expiry.
     expect(send).toHaveBeenCalledTimes(1);
   });
 
-  it('asks nothing of a plain save', async () => {
+  it('asks nothing of a crawl of the site, whose content is read now', async () => {
     const { c, send } = client();
     await repo(c).save(USER, [posting()], CONTEXT);
-    expect(firstSent<UpdateCommand>(send).input.ConditionExpression).toBeUndefined();
+    const cmd = firstSent<UpdateCommand>(send);
+    expect(cmd.input.ConditionExpression).toBeUndefined();
+    expect(readable(cmd).byName.lastReadAt?.value).toBe(NOW.toISOString());
+  });
+});
+
+describe('JobRepository.sightings (#374)', () => {
+  it('gives when each job was read (lastSeenAt before #374) and closed', async () => {
+    const { c } = client(() => ({
+      Responses: {
+        Jobs: [
+          { jobId: 'a', lastSeenAt: 's', lastReadAt: 'r', closedAt: 'c' },
+          { jobId: 'b', lastSeenAt: 's' },
+        ],
+      },
+    }));
+    const found = await repo(c).sightings(USER, ['a', 'b', 'x']);
+    expect(found).toEqual(
+      new Map([
+        ['a', { readAt: 'r', closedAt: 'c' }],
+        ['b', { readAt: 's' }],
+      ]),
+    );
   });
 });
 

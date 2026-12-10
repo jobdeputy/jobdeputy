@@ -61,6 +61,8 @@ export class AnswerFromCatalog extends Error {
     /** The page that led to the board (a redirect or an embed), and the requests made so far. */
     readonly page: FetchedPage | undefined,
     readonly requests: number,
+    /** False when answered before the page's own request went out (its robots.txt's hop). */
+    readonly pageRequested = true,
   ) {
     super(`Answered from the catalog: ${catalog.boardKey}`);
   }
@@ -124,7 +126,8 @@ function pacer(fetch: FetchFn, options: ReadOptions) {
       } catch (error) {
         // #374: a redirect hop the catalog answers for: the requests that led there count.
         if (error instanceof AnswerFromCatalog && error.requests === 0) {
-          throw new AnswerFromCatalog(error.catalog, error.board, error.page, requests);
+          const counted = error.pageRequested ? requests : requests - 1;
+          throw new AnswerFromCatalog(error.catalog, error.board, error.page, counted);
         }
         throw error;
       } finally {
