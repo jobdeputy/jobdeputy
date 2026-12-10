@@ -195,8 +195,10 @@ export interface VisitReport {
   /** Jobs the mass-close guard holds back. */
   held: number;
   /**
-   * #381, descriptions: stored (from the list or fetched), gone (the posting answered 404 or
-   * 410), failed (this job's own failure: it stays wanted for a later visit).
+   * #381, descriptions: stored (from the list or fetched), gone (no text to wait for: the
+   * posting answered 404 or 410 or robots.txt refuses it, the source gives none, nothing is
+   * left once personal data is removed, or the adapter cannot read one posting), failed (this
+   * job's own failure: it stays wanted for a later visit).
    */
   texts: { stored: number; gone: number; failed: number };
 }
@@ -846,7 +848,13 @@ export async function runVisit(
         progressed += 1;
         continue;
       }
-      const described = await storeText(job, read.description);
+      const text = await storeText(job, read.description);
+      // The revision the text was read at, so a later edit to it alone is seen (a job stored
+      // before revisions were read gets one here).
+      const described =
+        text !== undefined && read.revisedAt !== undefined
+          ? { ...text, revisedAt: read.revisedAt }
+          : text;
       if (described === undefined) {
         await save([triedTextJob(job, at)], 'written');
         continue;

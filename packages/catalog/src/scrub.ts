@@ -18,11 +18,11 @@
 
 /** The last label is letters, so `react@18.2` (a package at a version) is no address. */
 const EMAIL =
-  /[\p{L}\p{N}._%+-]{1,64}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,7}\.\p{L}{2,63}(?![\p{L}\p{N}-])/gu;
+  /[\p{L}\p{N}._%+-]{1,200}@[\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){0,7}\.\p{L}{2,63}(?![\p{L}\p{N}-])/gu;
 /** `jane [at] example [dot] com`, `jane(at)example.com`: the brackets make it an address. */
 // Spaced out, the dots must be spelled too ("experience (at) Amazon.com" is a sentence).
 const SPELLED_EMAIL =
-  /[\p{L}\p{N}._%+-]{1,64}(?: ?[[(] ?at ?[\])] ?[\p{L}\p{N}-]{1,63}(?: ?[[(] ?dot ?[\])] ?[\p{L}\p{N}-]{1,63}){1,8}|[[(]at[\])][\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8})/giu;
+  /[\p{L}\p{N}._%+-]{1,200}(?: ?[[(] ?at ?[\])] ?[\p{L}\p{N}-]{1,63}(?: ?[[(] ?dot ?[\])] ?[\p{L}\p{N}-]{1,63}){1,8}|[[(]at[\])][\p{L}\p{N}-]{1,63}(?:\.[\p{L}\p{N}-]{1,63}){1,8})/giu;
 const PROFILE = /(?:https?:\/\/)?(?:[a-z]{2,3}\.)?linkedin\.com\/in\/[^\s)\]]{1,200}/giu;
 const MAIL_OR_TEL = /\b(?:mailto|tel):[^\s)\]]{1,200}/giu;
 /**
