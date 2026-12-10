@@ -141,6 +141,10 @@ export interface VisitReport {
   requests: number;
   /** Jobs written: new, changed, reopened, relinked. */
   written: number;
+  /** #383: of `written`, the jobs seen for the first time (or again after their expiry). */
+  added: number;
+  /** #383: of `added`, the jobs the classifier left `unclassified` (the dashboard's share). */
+  unclassified: number;
   closed: number;
   /** Jobs the mass-close guard holds back. */
   held: number;
@@ -208,7 +212,15 @@ export async function runVisit(
     release?: string;
   } = {},
 ): Promise<VisitReport> {
-  const report: VisitReport = { outcome: 'dropped', requests: 0, written: 0, closed: 0, held: 0 };
+  const report: VisitReport = {
+    outcome: 'dropped',
+    requests: 0,
+    written: 0,
+    added: 0,
+    unclassified: 0,
+    closed: 0,
+    held: 0,
+  };
   const message = parseVisitMessage(body);
   // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
   if (!message || !isVisitId(message.visitId) || !isBoardKey(message.boardKey)) {
@@ -262,7 +274,12 @@ export async function runVisit(
   };
   const openJobs = (jobs: Map<string, CatalogJob>) =>
     [...jobs.values()].filter((job) => job.closedAt === undefined);
-  const save = async (jobs: readonly CatalogJob[], count: 'written' | 'closed') => {
+  /** `added`: the IDs among `jobs` that are new to the board (#383 counts them). */
+  const save = async (
+    jobs: readonly CatalogJob[],
+    count: 'written' | 'closed',
+    added: ReadonlySet<string> = new Set(),
+  ) => {
     const all = await load();
     for (let i = 0; i < jobs.length; i += WRITES_AT_ONCE) {
       await Promise.all(
@@ -274,6 +291,10 @@ export async function runVisit(
           all.set(job.jobId, job);
           changed = true;
           report[count] += 1;
+          if (added.has(job.jobId)) {
+            report.added += 1;
+            if (job.field === 'unclassified') report.unclassified += 1;
+          }
         }),
       );
     }
@@ -630,6 +651,9 @@ export async function runVisit(
       await save(
         diff.writes.map((write) => write.job),
         'written',
+        new Set(
+          diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
+        ),
       );
       for (const id of diff.seen) seen.add(id);
       if (page.complete) {

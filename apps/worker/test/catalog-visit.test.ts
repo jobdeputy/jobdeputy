@@ -337,7 +337,15 @@ describe('reading a board’s list (#372)', () => {
   it('writes a first visit’s jobs, the board’s result and the validator, and counts the visit', async () => {
     const w = world({ answers: { [LIST]: page(['1', '2'], { validator: 'list:abc' }) } });
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', requests: 2, written: 2, closed: 0 });
+    // #383: both are new, and the classifier is not wired yet (#380).
+    expect(report).toMatchObject({
+      outcome: 'read',
+      requests: 2,
+      written: 2,
+      added: 2,
+      unclassified: 2,
+      closed: 0,
+    });
     // robots.txt first, then the list; each recorded for the lane, a gap apart.
     expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`, LIST]);
     expect(w.calls.sleeps).toEqual([1000]);
@@ -373,7 +381,7 @@ describe('reading a board’s list (#372)', () => {
     w.cache.set(HOST, '');
     const loads = vi.spyOn(w.deps.jobs, 'boardJobs');
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, closed: 0 });
+    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, added: 0, closed: 0 });
     expect(w.calls.saved).toEqual([]);
     expect(w.calls.ended[0]).toMatchObject({ status: 'ok', open: 2, lastCompleteAt: iso(NOW) });
     // One request and one write: the board's stored jobs are not read for it.
@@ -395,7 +403,8 @@ describe('reading a board’s list (#372)', () => {
       },
     });
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', written: 2, closed: 1, held: 0 });
+    // #383: one changed, one new.
+    expect(report).toMatchObject({ outcome: 'read', written: 2, added: 1, closed: 1, held: 0 });
     expect(w.calls.saved.map((job) => [job.jobId, job.rev, job.closedReason])).toEqual([
       ['job-2', 2, undefined],
       ['job-5', 1, undefined],
@@ -606,7 +615,8 @@ describe('a message delivered again (#372)', () => {
     w.deps.visits.endVisit = end;
     w.tick(60_000);
     const report = await runVisit(w.deps, w.message(1));
-    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0 });
+    // #383: and counts no job as new twice.
+    expect(report).toMatchObject({ outcome: 'read', written: 0, added: 0, closed: 0 });
     // It wrote nothing itself, but the visit changed the board: its result says so.
     expect(w.calls.ended[0]).toMatchObject({
       open: 2,

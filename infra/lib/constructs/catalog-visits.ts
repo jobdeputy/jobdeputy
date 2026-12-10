@@ -5,7 +5,12 @@ import {
   TEST_LANE_PREFIX,
 } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
-import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
+import {
+  Alarm,
+  ComparisonOperator,
+  type IMetric,
+  TreatMissingData,
+} from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
@@ -73,6 +78,8 @@ export class CatalogVisits extends Construct {
   readonly worker: AppFunction;
   /** Dev stacks only: `POST /test/catalog-plan`. */
   readonly testRoute: AppFunction | undefined;
+  /** Shared stacks only: adapters that switched themselves off, per 5 minutes (#383's dashboard). */
+  readonly adapterTripped: IMetric | undefined;
 
   constructor(scope: Construct, id: string, props: CatalogVisitsProps) {
     super(scope, id);
@@ -287,6 +294,7 @@ export class CatalogVisits extends Construct {
         resources: [props.switches.parameterArn, props.crawlLimits.parameterArn],
       }),
     );
+    this.adapterTripped = undefined;
     if (props.alarmTopic) {
       // Visits are not being made: the worker is stuck or failing slowly, or a lane is far
       // longer than a day of visits. A lane the host told to wait does not hold messages: such
@@ -312,10 +320,11 @@ export class CatalogVisits extends Construct {
         metricName: 'AdapterTripped',
         metricValue: '1',
       });
+      this.adapterTripped = tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' });
       new Alarm(this, 'AdapterTrippedAlarm', {
         alarmDescription:
           'A catalog adapter switched itself off: its feed no longer reads. See docs/runbooks/catalog.md.',
-        metric: tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+        metric: this.adapterTripped,
         threshold: 1,
         evaluationPeriods: 1,
         comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,

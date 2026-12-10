@@ -41,6 +41,7 @@ Queue health line: `<queue>: N message(s) in the dead-letter queue (work failed 
 | `relevance` | AI scoring failed 3 times in a row for a reason the worker did not expect (not a provider outage or a bad key: those end the run as `failed` with a reason). The crawl's jobs keep the keyword filter's verdict, so nothing is lost; its `relevance.status` stays `running`. | Within a day. After a fix, submitting the page again scores its jobs; a redriven message resumes the run where it stopped. |
 | `catalog-visits` | A catalog visit failed 3 times in the visit worker (#372): it threw each time (the log lines `A catalog visit failed and will be delivered again` and `A catalog visit failed on its last delivery` have the error). The board usually stays `running` (`queued` if the visit was never taken) and the planner takes the visit back after 48 hours, so nothing is lost. A message whose third delivery could not be held (the warning `Could not hold a visit message on its last delivery`, then SQS's error) arrives here too, with its visit already given back to the next wave and its board `idle` ([catalog.md](catalog.md)) | Within a day. Fix the cause; a redrive is optional, the planner queues the board again anyway |
 | `catalog-visits-pipe` | The Pipe could not send a queued board to the visit queue (for example a `lane` SQS refuses as a message group). The parked message holds only a position in the table's stream, which expires after 24 hours: it cannot be redriven | Within a day. Find the board in the planner's logs ([catalog.md](catalog.md#the-planner)), fix its row, and delete the parked message; the planner takes the visit back after 48 hours |
+| `catalog-report-failures` | The catalog's daily report failed (#383): a Logs Insights query failed or took over 90 seconds, a trip mark could not be read, or the email could not be sent. The parked message is Lambda's record of the failed run, with the error. Nothing is lost but that day's email | Within a few days. Read the `CatalogMonitoringReport` function's logs, fix the cause, and delete the message (no redrive: the next day's run reports the next day; the dashboard shows the missed one) |
 | `ping-jobs` | Test scaffolding only | Whenever convenient; usually from a forced-failure test |
 
 ## Queue backed up
@@ -100,6 +101,19 @@ This alarm notifies through the same topic, so if the topic itself is broken (it
 `…CatalogVisitsAdapterTrippedAlarm…`
 
 **Meaning:** one platform's feed stopped reading on many boards within an hour, so its adapter is off until a person clears it. Nothing of that platform is read meanwhile; its jobs stay as they are. What to do: [catalog.md](catalog.md#an-adapter-that-switched-itself-off).
+
+## The catalog daily report
+
+Not an alarm: an email from `<stack>-CatalogMonitoringReport…`, once a day at 07:15 UTC (shared stacks, #383), subject `[<stack>] Catalog daily report: …`. It covers the 24 hours before it: visits per adapter and outcome, jobs new, changed and closed, the new jobs left `unclassified`, the mass-close guard's hits, and an estimated cost. A day without any visit and without an adapter switched off sends nothing, so while the catalog is off there is no email. The same totals, per day, are on the CloudWatch dashboard `<stack>-catalog`. Snapshot age, rebuild differences and the snapshot targets come with the publisher ([#382](https://github.com/jobdeputy/jobdeputy/issues/382)).
+
+**What to do:**
+
+- **Subject `… N adapter(s) switched off`** (the "Needs a look" lines): the adapter's alarm fired when it tripped; this repeats it each day until it is cleared. Follow [catalog.md](catalog.md#an-adapter-that-switched-itself-off).
+- **Many `failed` or `blocked` visits on one adapter**, though it has not tripped: open the dashboard's "Visits per day" chart for the day it began, then the worker's `Catalog visit` lines of that adapter (`why` is the board's `lastError`). A few `blocked` boards are normal (a site that refuses us is tried weekly); a sudden rise on one platform is a changed format or a block from AWS addresses: switch the adapter off ([catalog.md](catalog.md#switch-the-catalog-or-one-adapter-no-deploy)) and open an issue.
+- **Mass-close guard hits:** a board listed far fewer jobs than it had, and the guard is waiting for a second read before closing them. Nothing to do unless the same board is held day after day (its list may now be cut off: look at its `Catalog visit` lines).
+- **Unclassified share:** every job is `unclassified` until the classifier is wired ([#380](https://github.com/jobdeputy/jobdeputy/issues/380)); after that a high share means a field pack is missing titles.
+- **Estimated cost:** Lambda and one write unit per job written, at on-demand prices; boards, S3, queues and logs are not counted. When it rises past what the stage's estimate allows, read the bill (Cost Explorer) and consider the cost mode ([crawl-limits.md](crawl-limits.md#cost-modes-275)) or switching the catalog off.
+- **No email on a day the catalog is on:** the report failed (the queue health check emails `catalog-report-failures`, above), or there was no visit at all (the planner's alarm, or the switches).
 
 ## Test-data reaper failed or found leftovers (dev only)
 

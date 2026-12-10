@@ -11,7 +11,12 @@ import {
   ssmCatalogSwitches,
   ssmCostMode,
 } from '@jobdeputy/db';
-import { type CatalogSwitches, type CostMode, createLogger } from '@jobdeputy/shared';
+import {
+  CATALOG_VISIT_LOGGED,
+  type CatalogSwitches,
+  type CostMode,
+  createLogger,
+} from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
 import { runVisit, SettingsUnreadableError, type VisitDeps } from './catalog-visit.js';
 import { createFetcher, decodeBody, type FetchLimits } from './fetch/fetcher.js';
@@ -224,7 +229,7 @@ export async function visitRecord(
       lastTry: last,
       ...(unheld === undefined ? {} : { release: 'not_held' }),
     });
-    logger.info('Catalog visit', { ...report });
+    logger.info(CATALOG_VISIT_LOGGED, { ...report });
     if (unheld !== undefined) throw unheld;
     return report;
   } catch (error) {
