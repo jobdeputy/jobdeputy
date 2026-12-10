@@ -706,7 +706,7 @@ export const en = {
     },
     resume: {
       title: 'Let’s begin with your résumé',
-      line: 'Share your latest one. I’ll tailor it for every role, and you approve each change.',
+      line: 'Share your latest one. I’ll tailor it for every role.',
     },
     /** #473: the kind of roles: the level by experience, then the job titles. */
     kind: {

@@ -47,7 +47,7 @@ export function StepResume({
   required = false,
   beforeFooter,
 }: {
-  /** #473: shown between the form and the set-up's footer (the terms tick). */
+  /** #473: in the set-up's footer row, before Continue (the terms tick). */
   beforeFooter?: ReactNode;
   /** #473: no Skip for now: Continue, which asks for a résumé until one is in. */
   required?: boolean;
@@ -110,13 +110,16 @@ export function StepResume({
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
         <>
-          {beforeFooter}
           <div className={FLOW_FOOTER}>
-            {missing && (
-              <p role="alert" className="m-0 text-sm font-semibold text-danger-ink sm:me-auto">
-                {text.required}
-              </p>
-            )}
+            {/* #473: the terms beside Continue, in the footer's row: no extra height. */}
+            <div className="grid gap-1 sm:me-auto">
+              {beforeFooter}
+              {missing && (
+                <p role="alert" className="m-0 text-sm font-semibold text-danger-ink">
+                  {text.required}
+                </p>
+              )}
+            </div>
             <Button
               className={FLOW_NEXT}
               onClick={() => {
@@ -342,11 +345,11 @@ function ResumeForm({
           ref={zone}
           data-dragging={drop.dragging || undefined}
           {...drop.handlers}
-          className="group grid justify-items-center gap-2 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-surface p-[21px] text-center [@media(min-width:1024px)_and_(max-height:700px)]:p-[13px] transition-colors duration-180 data-dragging:border-green-line data-dragging:bg-green-wash sm:p-[34px]"
+          className="group grid justify-items-center gap-1.5 rounded-[22px] border-[1.5px] border-dashed border-line-strong bg-surface p-[13px] text-center transition-colors duration-180 data-dragging:border-green-line data-dragging:bg-green-wash sm:px-[21px] sm:py-4"
         >
           <span
             aria-hidden="true"
-            className="mb-1 grid size-[55px] place-items-center [@media(min-width:1024px)_and_(max-height:700px)]:size-10 rounded-full bg-paper-deep text-ink-soft transition-colors duration-180 group-data-dragging:bg-green-soft group-data-dragging:text-green-ink"
+            className="grid size-10 place-items-center rounded-full bg-paper-deep text-ink-soft transition-colors duration-180 group-data-dragging:bg-green-soft group-data-dragging:text-green-ink"
           >
             <UploadIcon />
           </span>
