@@ -453,6 +453,19 @@ describe('CrawlRepository.finish', () => {
     expect(unknown.ExpressionAttributeNames).not.toHaveProperty('#listed');
   });
 
+  it('ends a crawl the catalog answered with no result: it read no page (#374)', async () => {
+    const { c, send } = client();
+    await repo(c).finish(
+      crawl,
+      { status: 'succeeded', source: { kind: 'ats_board', lastFound: 1 } },
+      audit('crawl.succeeded'),
+    );
+    const update = sent<TransactWriteCommand>(send, 0).input.TransactItems?.[0]?.Update;
+    expect(update?.UpdateExpression).toMatch(/^SET #status = :status, finishedAt = :now/);
+    expect(update?.ExpressionAttributeNames).toEqual({ '#status': 'status' });
+    expect(update?.ExpressionAttributeValues).not.toHaveProperty(':outcome');
+  });
+
   it('fails with a trimmed error', async () => {
     const { c, send } = client();
     await repo(c).finish(

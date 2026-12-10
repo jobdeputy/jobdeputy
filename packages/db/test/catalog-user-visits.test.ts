@@ -96,18 +96,24 @@ describe("a pasted link's visit request (#374)", () => {
   });
 });
 
-describe('whether the catalog holds a job (#374)', () => {
-  it('reads the key only, consistently', async () => {
+describe('whether the catalog holds a job open (#374)', () => {
+  it('reads the key and the close only, consistently; a closed job is not held open', async () => {
     const { send, client: c } = client(() => ({ Item: { jobId: 'j1' } }));
     const jobs = new CatalogJobRepository(c, 'jobs');
-    expect(await jobs.hasJob('greenhouse:acme', 'j1')).toBe(true);
+    expect(await jobs.hasOpenJob('greenhouse:acme', 'j1')).toBe(true);
     expect(send.mock.calls[0]?.[0].input).toEqual({
       TableName: 'jobs',
       Key: { boardKey: 'greenhouse:acme', jobId: 'j1' },
       ConsistentRead: true,
-      ProjectionExpression: 'jobId',
+      ProjectionExpression: 'jobId, closedAt',
     });
+    const { client: closed } = client(() => ({ Item: { jobId: 'j1', closedAt: 'then' } }));
+    expect(await new CatalogJobRepository(closed, 'jobs').hasOpenJob('greenhouse:acme', 'j1')).toBe(
+      false,
+    );
     const { client: none } = client(() => ({}));
-    expect(await new CatalogJobRepository(none, 'jobs').hasJob('greenhouse:acme', 'x')).toBe(false);
+    expect(await new CatalogJobRepository(none, 'jobs').hasOpenJob('greenhouse:acme', 'x')).toBe(
+      false,
+    );
   });
 });

@@ -9,7 +9,7 @@ import {
 import type { DescriptionStats, JobPosting } from '@jobdeputy/db';
 import { decodeBody, FETCH_LIMITS, FetchError } from '../fetch/fetcher.js';
 import type { FetchFn } from './crawl-jobs.js';
-import { CRAWL_LIMITS, toPosting } from './crawl-jobs.js';
+import { AnswerFromCatalog, CRAWL_LIMITS, toPosting } from './crawl-jobs.js';
 
 /**
  * T08d3: Greenhouse, Workday and (#64) Workable lists have no descriptions. A crawl reads the posting of
@@ -126,7 +126,9 @@ export async function readDescriptions(
         error instanceof FetchError ||
         error instanceof FeedFormatError ||
         // A posting the adapter may not ask for: this job's description is not read.
-        error instanceof ForeignHostError
+        error instanceof ForeignHostError ||
+        // #374: a posting that redirects into a board the catalog answers for: not read either.
+        error instanceof AnswerFromCatalog
       ) {
         stats.failed += 1;
       } else {

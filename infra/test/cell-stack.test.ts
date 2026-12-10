@@ -1190,6 +1190,11 @@ describe('HTTP API (T04)', () => {
       'POST /mcp',
     ]);
     expect(JSON.stringify(prod.toJSON())).not.toContain('test-site.ts');
+    // #373: nor the fake catalog board: no function is told of a test site, and nothing may
+    // read or write its lists.
+    expect(JSON.stringify(prod.toJSON())).not.toContain('TEST_SITE_URL');
+    expect(JSON.stringify(prod.toJSON())).not.toContain('test-fixtures');
+    expect(JSON.stringify(prod.toJSON())).not.toContain('CATALOG_VISIT_CHECK');
   });
 
   it('throttles the dev stage', () => {

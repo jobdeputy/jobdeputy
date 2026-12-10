@@ -111,61 +111,131 @@ describe('the catalog tables (#369)', () => {
     );
     const name = (id: string) => id.replace(/[0-9A-F]{8}(#\d+)?$/, '');
     // #374 (flows/catalog.md, "Who may do what"): the crawl API reads the catalog and writes only
-    // a pasted link's visit request; the MCP server (find_jobs) only reads it. Their roles hold
-    // user tables too, so their catalog statements are pinned, and nothing else.
+    // a pasted link's visit request; the MCP server (find_jobs) only reads it; the crawl worker
+    // reads it and adds a board it read. Their roles hold user tables too, so their catalog
+    // statements are pinned, and nothing else.
     const catalogTable = (prefix: string) => catalogIds.find((id) => id.startsWith(prefix));
-    const CROSSING: Record<string, { actions: string[]; table: string | undefined }[]> = {
+    // Exactly what requestUserVisit writes or checks. `status` is there (a revive): the method's
+    // conditions, not IAM, keep it off an opt-out.
+    const VISIT_REQUEST = [
+      'boardKey',
+      'etag',
+      'failingFrom',
+      'failingSince',
+      'failures',
+      'lastError',
+      'lastVisitAt',
+      'listHash',
+      'nextVisitAt',
+      'notNows',
+      'revivedAt',
+      'status',
+      'tier',
+      'visit',
+    ].sort();
+    // A new board as addBoard writes it (its condition keeps a board that is there), and the count.
+    const ADDED_BOARD = [
+      'adapter',
+      'boardKey',
+      'counts',
+      'discoveredAt',
+      'discoveredBy',
+      'failures',
+      'homeCountry',
+      'lane',
+      'name',
+      'nextVisitAt',
+      'ref',
+      'schemaVersion',
+      'status',
+      'tier',
+      'visit',
+    ].sort();
+    const BOARD_COUNT = ['boardKey', 'count', 'schemaVersion', 'updatedAt'].sort();
+    type Pinned = {
+      actions: string[];
+      table: string | undefined;
+      attributes?: string[];
+      keys?: string[];
+    };
+    const CROSSING: Record<string, Pinned[]> = {
       CrawlsApiFnServiceRoleDefaultPolicy: [
         { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogBoards') },
-        // Only the visit request's attributes (checked below).
-        { actions: ['dynamodb:UpdateItem'], table: catalogTable('CatalogBoards') },
+        {
+          actions: ['dynamodb:UpdateItem'],
+          table: catalogTable('CatalogBoards'),
+          attributes: VISIT_REQUEST,
+        },
         { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
       ],
       McpApiFnServiceRoleDefaultPolicy: [
         { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogBoards') },
         { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogJobs') },
       ],
+      // A person's crawl: reads a board and the catalog's jobs; adds a board it read (#374 PR B).
+      CrawlWorkerFnServiceRoleDefaultPolicy: [
+        { actions: ['dynamodb:GetItem'], table: catalogTable('CatalogBoards') },
+        {
+          actions: ['dynamodb:PutItem'],
+          table: catalogTable('CatalogBoards'),
+          attributes: ADDED_BOARD,
+        },
+        {
+          actions: ['dynamodb:UpdateItem'],
+          table: catalogTable('CatalogBoards'),
+          attributes: BOARD_COUNT,
+          keys: ['META#boards'],
+        },
+        { actions: ['dynamodb:GetItem', 'dynamodb:Query'], table: catalogTable('CatalogJobs') },
+      ],
     };
     for (const d of touching) {
       const pinned = CROSSING[name(d.id)];
       if (pinned) {
-        const statements = JSON.parse(d.text).Statement as { Action: unknown; Resource: unknown }[];
+        type Statement = {
+          Action: unknown;
+          Resource: unknown;
+          Condition?: Record<string, Record<string, string[]>>;
+        };
+        const statements = JSON.parse(d.text).Statement as Statement[];
+        // Every catalog statement, with the attributes and keys a write is limited to.
         const onCatalog = statements
           .filter((st) => reachesCatalog(JSON.stringify(st.Resource)))
-          .map((st) => ({
-            actions: [st.Action].flat().sort() as string[],
-            table: catalogIds.find((id) => JSON.stringify(st.Resource).includes(id)),
-          }))
-          .sort((a, b) => String(a.table).localeCompare(String(b.table)));
-        expect(onCatalog, d.id).toEqual(pinned);
-        // A catalog write is limited to the attributes a visit request names.
-        const writes = statements.filter(
-          (st) =>
-            reachesCatalog(JSON.stringify(st.Resource)) &&
-            [st.Action].flat().some((a) => a !== 'dynamodb:GetItem'),
-        ) as { Condition?: Record<string, Record<string, string[]>> }[];
-        for (const st of writes) {
-          const attrs = st.Condition?.['ForAllValues:StringEquals']?.['dynamodb:Attributes'];
-          // Exactly what requestUserVisit writes or checks. `status` is there (a revive): the
-          // method's conditions, not IAM, keep it off an opt-out.
-          expect([...(attrs ?? [])].sort(), d.id).toEqual(
-            [
-              'boardKey',
-              'etag',
-              'failingFrom',
-              'failingSince',
-              'failures',
-              'lastError',
-              'lastVisitAt',
-              'listHash',
-              'nextVisitAt',
-              'notNows',
-              'revivedAt',
-              'status',
-              'tier',
-              'visit',
-            ].sort(),
+          .map((st) => {
+            const all = st.Condition?.['ForAllValues:StringEquals'];
+            const attributes = all?.['dynamodb:Attributes'];
+            const keys = all?.['dynamodb:LeadingKeys'];
+            return {
+              actions: [st.Action].flat().sort() as string[],
+              table: catalogIds.find((id) => JSON.stringify(st.Resource).includes(id)),
+              ...(attributes ? { attributes: [...attributes].sort() } : {}),
+              ...(keys ? { keys: [...keys].sort() } : {}),
+            };
+          })
+          .sort(
+            (a, b) =>
+              String(a.table).localeCompare(String(b.table)) ||
+              a.actions.join().localeCompare(b.actions.join()),
           );
+        const expected = [...pinned].sort(
+          (a, b) =>
+            String(a.table).localeCompare(String(b.table)) ||
+            a.actions.join().localeCompare(b.actions.join()),
+        );
+        expect(onCatalog, d.id).toEqual(expected);
+        // Every catalog write is limited to the attributes pinned above.
+        for (const st of onCatalog) {
+          if (st.actions.some((a) => a !== 'dynamodb:GetItem' && a !== 'dynamodb:Query')) {
+            expect(st.attributes, d.id).toBeDefined();
+          }
+        }
+        // A board the crawl worker adds is never one of the table's other items.
+        const puts = statements.filter((st) => [st.Action].flat().includes('dynamodb:PutItem'));
+        for (const st of puts.filter((p) => reachesCatalog(JSON.stringify(p.Resource)))) {
+          expect(
+            st.Condition?.['ForAllValues:StringNotLike']?.['dynamodb:LeadingKeys'],
+            d.id,
+          ).toEqual(['META#*', 'ADAPTER#*', 'LANE#*', 'ROBOTS#*', 'MISSING#*']);
         }
         expect(wildTable.test(joined(d.text)) || dynamoOnAll(d.text) || broad(d.text)).toBe(false);
         continue;
@@ -282,12 +352,40 @@ describe('the catalog tables (#369)', () => {
       const variables = fn?.[1].Properties.Environment.Variables ?? {};
       return {
         sqs: actions,
-        check: variables.CATALOG_PIPE_CHECK ?? null,
+        check: variables.CATALOG_VISIT_CHECK ?? null,
         queue: 'CATALOG_VISIT_QUEUE_URL' in variables,
+        fixtures: JSON.stringify(
+          Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+            id.startsWith('CatalogVisitsTestPlanApiFn'),
+          ),
+        ).includes('test-fixtures/*'),
       };
     };
-    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false });
-    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false });
+    // #373: the fake board's visits on personal and PR stacks only, where the route writes its
+    // lists; never on the shared stack, whose worker's visits are real ones.
+    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false, fixtures: true });
+    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false, fixtures: false });
+    // And only there is the worker told of the fake board: the shared stack's never reads one.
+    const workerSite = (template: Template) =>
+      Object.entries(template.findResources('AWS::Lambda::Function'))
+        .filter(([id]) => id.startsWith('CatalogVisitsWorkerFn'))
+        .map(([, fn]) => 'TEST_SITE_URL' in (fn.Properties.Environment.Variables ?? {}));
+    expect(workerSite(pr)).toEqual([true]);
+    expect(workerSite(t)).toEqual([false]);
+    // The test site's own route for the fake board's list (its throttle apart from the crawl
+    // pages), and its read of the lists: there too, and nowhere else.
+    const siteCatalog = (template: Template) => ({
+      route: Object.values(template.findResources('AWS::ApiGatewayV2::Route')).some(
+        (r) => r.Properties.RouteKey === 'GET /test-site/catalog/{slug}',
+      ),
+      reads: JSON.stringify(
+        Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+          id.startsWith('TestSite'),
+        ),
+      ).includes('test-fixtures/*'),
+    });
+    expect(siteCatalog(pr)).toEqual({ route: true, reads: true });
+    expect(siteCatalog(t)).toEqual({ route: false, reads: false });
   });
 
   it('give the visit worker the queue, one message at a time, and only what a visit writes (#372)', () => {
@@ -442,14 +540,15 @@ describe('the catalog tables (#369)', () => {
       k.startsWith('CatalogSwitches'),
     );
     expect(id).toBeDefined();
-    // #371, #372: the planner and the visit worker read it; #374: the crawl API too. Only with
-    // GetParameter.
+    // #371, #372: the planner and the visit worker read it; #374: the crawl API, the MCP server
+    // and the crawl worker too. Only with GetParameter.
     const readers = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]) =>
       JSON.stringify(p).includes(String(id)),
     );
     expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual([
       'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
       'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
+      'CrawlWorkerFnServiceRoleDefaultPolicy',
       'CrawlsApiFnServiceRoleDefaultPolicy',
       'McpApiFnServiceRoleDefaultPolicy',
     ]);

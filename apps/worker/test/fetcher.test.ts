@@ -573,6 +573,66 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     expect(sent).toEqual(['/robots.txt', '/old', '/careers']);
   });
 
+  it('asks beforeHop of each hop before anything, its robots.txt included, and stops there (#374)', async () => {
+    const hops: string[] = [];
+    const sent: string[] = [];
+    const { fetcher, site } = visit({
+      beforeHop: async (url, hop) => {
+        hops.push(`${url.pathname} ${hop.pageRequested}`);
+        if (url.pathname === '/careers') throw new Error('The catalog refuses this board');
+      },
+      beforeRequest: async (url) => {
+        sent.push(url.pathname);
+      },
+    });
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/old' }).reply(301, '', { headers: { location: '/careers' } });
+    // No /careers intercept: a request for it would fail the test.
+    await expect(fetcher.fetch(`${SITE}/old`)).rejects.toThrow('The catalog refuses this board');
+    // A robots.txt is not a page: its host's page hop was asked first. /careers is never requested.
+    // The redirect's hop is asked after the page's own request went out.
+    expect(hops).toEqual(['/old false', '/careers true']);
+    expect(sent).toEqual(['/robots.txt', '/old']);
+  });
+
+  it('asks beforeHop of every hop a robots.txt is redirected to, and lets its refusal out (#374)', async () => {
+    const hops: string[] = [];
+    const { fetcher, site } = visit({
+      beforeHop: async (url, hop) => {
+        hops.push(`${url.pathname} ${hop.pageRequested}`);
+        if (url.pathname === '/elsewhere') throw new FetchError('not_read', false);
+      },
+    });
+    site.intercept({ path: '/robots.txt' }).reply(301, '', { headers: { location: '/elsewhere' } });
+    // No /elsewhere or /careers intercept: a request for either would fail the test.
+    await expect(fetcher.fetch(`${SITE}/careers`)).rejects.toMatchObject({ code: 'not_read' });
+    // The robots.txt's hop comes before the page's own request.
+    expect(hops).toEqual(['/careers false', '/elsewhere false']);
+  });
+
+  it('tells beforeHop the page went out when a later host’s robots.txt leads on (#374)', async () => {
+    const hops: string[] = [];
+    const { fetcher, site } = visit({
+      beforeHop: async (url, hop) => {
+        hops.push(`${url.host}${url.pathname} ${hop.pageRequested}`);
+        if (url.pathname === '/held') throw new FetchError('not_read', false);
+      },
+    });
+    const other = agent.get('https://other.example.com');
+    site.intercept({ path: '/robots.txt' }).reply(404, '');
+    site.intercept({ path: '/p' }).reply(302, '', {
+      headers: { location: 'https://other.example.com/q' },
+    });
+    other.intercept({ path: '/robots.txt' }).reply(301, '', { headers: { location: '/held' } });
+    await expect(fetcher.fetch(`${SITE}/p`)).rejects.toMatchObject({ code: 'not_read' });
+    // /p was requested before other.example.com's robots.txt led to /held.
+    expect(hops).toEqual([
+      'jobs.example.com/p false',
+      'other.example.com/q true',
+      'other.example.com/held true',
+    ]);
+  });
+
   it('asks the caller’s robots.txt rule for every hop, and reads no robots.txt itself', async () => {
     const asked: string[] = [];
     const { fetcher, site } = visit({

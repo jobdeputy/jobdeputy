@@ -1,0 +1,8 @@
+# #373: the shared dev stack's first catalog boards (one public board address a line). Large
+# employers' public job boards, read through the feeds they publish for that. Adding them visits
+# nothing until the catalog and the adapter are switched on (docs/runbooks/catalog.md).
+https://boards.greenhouse.io/gitlab
+https://jobs.lever.co/palantir
+https://jobs.ashbyhq.com/ramp
+https://apply.workable.com/huggingface/
+https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite

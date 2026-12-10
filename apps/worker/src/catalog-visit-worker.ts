@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { isNeverRead } from '@jobdeputy/catalog';
+import { fixtureAdapter, isNeverRead } from '@jobdeputy/catalog';
 import {
   CatalogBoardRepository,
   CatalogJobRepository,
@@ -139,6 +139,7 @@ function visitDeps(): VisitDeps {
     DOCUMENTS_BUCKET_NAME: bucket,
     CATALOG_SWITCHES_PARAMETER: switches,
     CRAWL_LIMITS_PARAMETER: limits,
+    TEST_SITE_URL: testSite,
   } = process.env;
   if (!boardsTable || !jobsTable || !bucket || !switches || !limits) {
     throw new Error(
@@ -152,6 +153,9 @@ function visitDeps(): VisitDeps {
     jobs: new CatalogJobRepository(client, jobsTable),
     files: new CatalogVisitFiles(new S3Client({}), bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
+    // #373, personal and PR stacks only (infra tests keep it off the shared stacks and prod): the end-to-end test's fake
+    // board, on the stack's own test site.
+    ...(testSite ? { fixture: fixtureAdapter(new URL(testSite)) } : {}),
     // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
     switches: switchesOrThrow((failed, answered) => ssmCatalogSwitches(switches, failed, answered)),
     costMode: keptFor(

@@ -260,7 +260,8 @@ export function createFakeApi({
    * A crawl as the API shows it now, one `crawlMs` a stage: queued, reading, then succeeded; with
    * AI, its scoring starts a stage later (a separate worker, as in the cell), runs, and is done. A
    * link with "unreachable" in it fails; "still-crawling" never finishes; "no-readable-jobs" is
-   * read but holds nothing in a form the deputy reads (#300: 0 jobs, outcome no_readable_jobs).
+   * read but holds nothing in a form the deputy reads (#300: 0 jobs, outcome no_readable_jobs);
+   * "held-board" is answered from the catalog's last read of a board it cannot read now (#374).
    */
   function crawlView(crawl: FakeCrawl): Record<string, unknown> {
     if (crawl.view.kind === 'list') return listView(crawl);
@@ -293,6 +294,9 @@ export function createFakeApi({
       ...view,
       status: 'succeeded',
       stats: { jobsFound: 12, jobsNew: 12, jobsUpdated: 0, jobsRelevant: 4 },
+      ...(/held-board/i.test(String(view.url))
+        ? { catalog: { held: true, readAt: new Date(startedAt - 3 * 86_400_000).toISOString() } }
+        : {}),
       finishedAt,
     };
     if (view.aiSource === 'none' || stage < 3) return done;
