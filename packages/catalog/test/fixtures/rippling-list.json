@@ -1,0 +1,44 @@
+[
+  {
+    "uuid": "96601a74-e7b6-469d-8c69-6fdfd1c83bc0",
+    "name": "Account Executive, Partner Channel (East Coast)",
+    "department": { "id": "Sales", "label": "Sales" },
+    "url": "https://ats.rippling.com/acme/jobs/96601a74-e7b6-469d-8c69-6fdfd1c83bc0",
+    "workLocation": { "label": "New York, NY", "id": "New York, NY" }
+  },
+  {
+    "uuid": "96601a74-e7b6-469d-8c69-6fdfd1c83bc0",
+    "name": "Account Executive, Partner Channel (East Coast)",
+    "department": { "id": "Sales", "label": "Sales" },
+    "url": "https://ats.rippling.com/acme/jobs/96601a74-e7b6-469d-8c69-6fdfd1c83bc0",
+    "workLocation": { "label": "Washington, DC", "id": "Washington, DC" }
+  },
+  {
+    "uuid": "96601a74-e7b6-469d-8c69-6fdfd1c83bc0",
+    "name": "Account Executive, Partner Channel (East Coast)",
+    "department": { "id": "Sales", "label": "Sales" },
+    "url": "https://ats.rippling.com/acme/jobs/96601a74-e7b6-469d-8c69-6fdfd1c83bc0",
+    "workLocation": { "label": "VA", "id": "VA" }
+  },
+  {
+    "uuid": "b175beaa-c416-40c0-a1bb-6008d63a318a",
+    "name": "Analytics Engineer, Payments Data",
+    "department": { "id": "Finance", "label": "Finance" },
+    "url": "https://ats.rippling.com/acme/jobs/b175beaa-c416-40c0-a1bb-6008d63a318a",
+    "workLocation": { "label": "San Francisco, CA", "id": "San Francisco, CA" }
+  },
+  {
+    "uuid": "b175beaa-c416-40c0-a1bb-6008d63a318a",
+    "name": "Analytics Engineer, Payments Data",
+    "department": { "id": "Finance", "label": "Finance" },
+    "url": "https://ats.rippling.com/acme/jobs/b175beaa-c416-40c0-a1bb-6008d63a318a",
+    "workLocation": { "label": "New York, NY", "id": "New York, NY" }
+  },
+  {
+    "uuid": "0c6e9d43-5a1f-4f7e-9b0a-2d8c1e7f3a55",
+    "name": "Support Specialist",
+    "department": { "id": "Customer Experience", "label": "Customer Experience" },
+    "url": "https://ats.rippling.com/acme/jobs/0c6e9d43-5a1f-4f7e-9b0a-2d8c1e7f3a55",
+    "workLocation": { "label": "Remote (United States)", "id": "Remote (United States)" }
+  }
+]

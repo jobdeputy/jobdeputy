@@ -305,6 +305,14 @@ describe('the switch script (#370)', () => {
     );
     const listed = /adapters="([a-z0-9 -]+)"/.exec(script)?.[1]?.split(' ');
     expect(listed?.sort()).toEqual(ADAPTERS.map((a) => a.id).sort());
+    // #392: every adapter newer than the first five needs --every-stack-has-it to be written.
+    const first = ['greenhouse', 'lever', 'ashby', 'workable', 'workday'];
+    const newer = /new_adapters="([a-z0-9 -]+)"/.exec(script)?.[1]?.split(' ');
+    expect(newer?.sort()).toEqual(
+      ADAPTERS.map((a) => a.id)
+        .filter((id) => !first.includes(id))
+        .sort(),
+    );
   });
 
   it('refuses to write the sitemap switch, on or off, before any call (#391)', () => {

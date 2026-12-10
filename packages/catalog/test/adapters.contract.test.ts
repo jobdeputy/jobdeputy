@@ -12,6 +12,7 @@ import {
   boardKey,
   FeedFormatError,
   ForeignHostError,
+  gem,
   greenhouse,
   hostChecked,
   type ListedJob,
@@ -20,6 +21,8 @@ import {
   workable,
   workday,
 } from '../src/index.js';
+// #392: built, not registered, so not exported: imported by path.
+import { rippling } from '../src/rippling.js';
 
 /**
  * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
@@ -86,12 +89,18 @@ interface Case {
   host: string;
   /** A link on the board's public site. */
   link: string;
+  /** #392: built but not in the registry (Rippling: its terms are not reviewed yet). */
+  unregistered?: true;
 }
 
 const LEVER = '6ed76ce8-4156-4b60-b120-403538bd0001';
 const ASHBY_JOB = '34413f8d-26bf-4bbc-8ade-eb309a0e0001';
 const WORKDAY_PATH = 'IN-Bengaluru/Firmware-Engineer_JR2000002';
 const WORKDAY_API = 'https://acme.wd5.myworkdayjobs.com/wday/cxs/acme/External';
+const GEM_API = 'https://api.gem.com/job_board/v0/acme/job_posts/';
+const GEM_POST = 'am9icG9zdDoT1vWK_HLHh0uQeFulPEmT';
+const RIPPLING_API = 'https://api.rippling.com/platform/api/ats/v1/board/acme/jobs';
+const RIPPLING_JOB = 'b175beaa-c416-40c0-a1bb-6008d63a318a';
 
 const CASES: Case[] = [
   {
@@ -237,6 +246,54 @@ const CASES: Case[] = [
     host: 'acme.wd5.myworkdayjobs.com',
     link: 'https://acme.wd5.myworkdayjobs.com/en-US/External',
   },
+  {
+    // #392: one call, every post with its description and `updated_at`.
+    adapter: gem,
+    ref: { ats: 'gem', slug: 'acme' },
+    list: { url: GEM_API, body: fixture('gem-board.json') },
+    single: {
+      ref: { ats: 'gem', slug: 'acme', job: GEM_POST },
+      url: `${GEM_API}${GEM_POST}`,
+      body: fixture('gem-job.json'),
+    },
+    empty: '[]',
+    changed: '{"job_posts":[]}',
+    validates: true,
+    key: 'gem:acme',
+    host: 'api.gem.com',
+    link: 'https://jobs.gem.com/acme',
+  },
+  {
+    // #392: one call, a row per job and place, without descriptions; one job has its own. Built
+    // and tested here, but not registered until the maintainer has reviewed Rippling's terms.
+    adapter: rippling,
+    unregistered: true,
+    ref: { ats: 'rippling', slug: 'acme' },
+    list: { url: RIPPLING_API, body: fixture('rippling-list.json') },
+    single: {
+      ref: { ats: 'rippling', slug: 'acme', job: RIPPLING_JOB },
+      url: `${RIPPLING_API}/${RIPPLING_JOB}`,
+      body: fixture('rippling-job.json'),
+    },
+    posting: {
+      job: {
+        jobUrl: `https://ats.rippling.com/acme/jobs/${RIPPLING_JOB}`,
+        externalId: RIPPLING_JOB,
+      },
+      url: `${RIPPLING_API}/${RIPPLING_JOB}`,
+      body: fixture('rippling-job.json'),
+      unaddressable: [
+        { jobUrl: `https://ats.rippling.com/acme/jobs/${RIPPLING_JOB}` },
+        { jobUrl: `https://ats.rippling.com/acme/jobs/${RIPPLING_JOB}`, externalId: '' },
+      ],
+    },
+    empty: '[]',
+    changed: '{"jobs":[]}',
+    validates: false,
+    key: 'rippling:acme',
+    host: 'api.rippling.com',
+    link: 'https://ats.rippling.com/acme/jobs',
+  },
 ];
 
 describe('the registry', () => {
@@ -244,7 +301,15 @@ describe('the registry', () => {
     const ids = ADAPTERS.map((a) => a.id);
     expect(new Set(ids).size).toBe(ids.length);
     // #391: the sitemap adapter reads pages, not a feed: its contract is in sitemap.test.ts.
-    expect([...CASES.map((c) => c.adapter.id), 'sitemap'].sort()).toEqual([...ids].sort());
+    expect(
+      [...CASES.filter((c) => !c.unregistered).map((c) => c.adapter.id), 'sitemap'].sort(),
+    ).toEqual([...ids].sort());
+    // A built adapter that is not registered is reached by nothing that runs.
+    for (const c of CASES.filter((c) => c.unregistered)) {
+      expect(adapterById(c.adapter.id)).toBeUndefined();
+      expect(adapterForUrl(new URL(c.link))).toBeUndefined();
+      expect(() => adapterFor(c.ref)).toThrow(TypeError);
+    }
     for (const adapter of ADAPTERS) expect(adapterById(adapter.id)).toBe(adapter);
     expect(adapterById('smartrecruiters')).toBeUndefined();
   });
@@ -257,18 +322,22 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
     expect(adapter.family).toBe('feed');
     expect(adapter.policy.minGapMs).toBeGreaterThanOrEqual(1_000);
     expect(adapter.policy.termsUrl).toMatch(/^https:\/\//);
-    expect(adapter.policy.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    // A review date only once someone read the terms: an unregistered adapter claims none.
+    if (c.unregistered) expect(adapter.policy.reviewedOn).toBe('');
+    else expect(adapter.policy.reviewedOn).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     // A list without descriptions needs a way to read one posting.
     if (!adapter.supports.descriptionInList) expect(adapter.readJob).toBeDefined();
   });
 
   it('knows its own links, the board key and the lane', () => {
     expect(adapter.boardFromUrl(new URL(c.link))).toMatchObject(c.ref);
-    expect(adapterForUrl(new URL(c.link))).toEqual({
-      adapter,
-      ref: expect.objectContaining(c.ref),
-    });
-    expect(adapterFor(c.ref)).toBe(adapter);
+    if (!c.unregistered) {
+      expect(adapterForUrl(new URL(c.link))).toEqual({
+        adapter,
+        ref: expect.objectContaining(c.ref),
+      });
+      expect(adapterFor(c.ref)).toBe(adapter);
+    }
     expect(adapter.boardKey(c.ref)).toBe(c.key);
     expect(adapter.host(c.ref)).toBe(c.host);
     expect(adapter.hosts.some((h) => h.test(adapter.host(c.ref)))).toBe(true);
@@ -362,6 +431,20 @@ describe.each(CASES)('$adapter.id adapter', (c) => {
     await expect(adapter.listJobs(c.ref, {}, ctx(fetch))).rejects.toThrow(FeedFormatError);
     const broken = serve({ [c.list.url]: 'not json' });
     await expect(adapter.listJobs(c.ref, {}, ctx(broken))).rejects.toThrow(FeedFormatError);
+  });
+
+  it("passes the fetcher's errors on unchanged, for the visit to sort (not now, blocked, failed)", async () => {
+    // A 429 or 503 is "not now", a 403 or a challenge "blocked", a 404 a failed visit: the
+    // visit worker reads that from the fetcher's own error, so no adapter may wrap or swallow it.
+    const refused = new Error('HTTP 429');
+    const fetch = vi.fn<AdapterFetch>(async () => {
+      throw refused;
+    });
+    await expect(adapter.listJobs(c.ref, {}, ctx(fetch))).rejects.toBe(refused);
+    await expect(adapter.listJobs(c.single.ref, {}, ctx(fetch))).rejects.toBe(refused);
+    if (c.posting !== undefined && adapter.readJob !== undefined) {
+      await expect(adapter.readJob(c.ref, c.posting.job, ctx(fetch))).rejects.toBe(refused);
+    }
   });
 
   it('reads an empty board as complete, with no jobs', async () => {

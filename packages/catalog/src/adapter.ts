@@ -15,10 +15,30 @@ import type { SitemapBoard } from './sitemap-adapter.js';
  */
 
 /**
- * The board, and the posting when a link points at one: then only that posting is read. #391: a
- * site read through its sitemap is a board of the catalog's only (no link names one).
+ * #392: platforms only the catalog reads, through their adapters (`gem.ts`; `rippling.ts`, built
+ * but not registered). The per-person crawl reads the five platforms of boards.ts and does not
+ * recognise these: a link to one is crawled as any other page, and the catalog only ever refuses
+ * it for an opt-out or a pause (`resolve.ts`, `catalogOnlyRefusal`).
  */
-export type BoardRef = Board | SitemapBoard;
+export const CATALOG_ONLY_ATS = ['gem', 'rippling'] as const;
+
+/** A board on one of those platforms. `job` is the posting's ID, as the platform's feed gives it. */
+export type CatalogOnlyBoard = {
+  [A in (typeof CATALOG_ONLY_ATS)[number]]: { ats: A; slug: string; job?: string };
+}[(typeof CATALOG_ONLY_ATS)[number]];
+
+/**
+ * The board, and the posting when a link points at one: then only that posting is read. #391: a
+ * site read through its sitemap (`SitemapBoard`) is a board of the catalog's only too, but not a
+ * `CatalogOnlyBoard`: no link names one (its `boardFromUrl` gives none), so the per-person paths
+ * that refuse a catalog-only board never meet it.
+ */
+export type BoardRef = Board | CatalogOnlyBoard | SitemapBoard;
+
+/** #392: a board only the catalog reads (see `CATALOG_ONLY_ATS`). */
+export function isCatalogOnly(ref: BoardRef): ref is CatalogOnlyBoard {
+  return (CATALOG_ONLY_ATS as readonly string[]).includes(ref.ats);
+}
 
 /** What an adapter's `fetch` returns: the final URL and the decoded body. */
 export interface AdapterResponse {

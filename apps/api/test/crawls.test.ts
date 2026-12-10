@@ -1409,6 +1409,46 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(repo.request).not.toHaveBeenCalled();
   });
 
+  it('#392: crawls a Gem link as before its adapter, even on a held board with answers on, refusing only an opt-out or a pause', async () => {
+    const GEM = 'https://jobs.gem.com/acme/am9icG9zdDoT1vWK_HLHh0uQeFulPEmT';
+    const gemBoard = (status: CatalogBoard['status']) => board({ boardKey: 'gem:acme', status });
+    // The catalog on, answers on, Gem's adapter on or off, the board held: never answered from
+    // the catalog, never refused for its switch, no visit queued.
+    for (const adapters of [{ gem: { enabled: true } }, {}]) {
+      const switches = vi.fn(async () => catalogSwitches.parse({ ...ON, adapters }));
+      for (const status of ['ok', 'failing', 'blocked', 'new', 'removed'] as const) {
+        const { d, repo, catalog } = withCatalog(gemBoard(status), { switches });
+        expect((await route(post(GEM), d)).statusCode).toBe(202);
+        expect(sent(repo)?.catalog).toBeUndefined();
+        expect(catalog.board).toHaveBeenCalledWith('gem:acme');
+        // Only the board's row is read: the switches never decide for a Gem link.
+        expect(switches).not.toHaveBeenCalled();
+        expect(catalog.hasJob).not.toHaveBeenCalled();
+        expect(catalog.requestVisit).not.toHaveBeenCalled();
+      }
+    }
+    // An employer's opt-out, or the maintainer's pause, holds.
+    for (const status of ['opted_out', 'paused'] as const) {
+      const { d, repo } = withCatalog(gemBoard(status));
+      const res = await route(post(GEM), d);
+      expect(res.statusCode).toBe(409);
+      expect(body(res).code).toBe('not_read');
+      expect(repo.request).not.toHaveBeenCalled();
+    }
+    // A board the catalog does not hold: crawled.
+    const { d, repo } = withCatalog(undefined);
+    expect((await route(post(GEM), d)).statusCode).toBe(202);
+    expect(sent(repo)?.catalog).toBeUndefined();
+    // The board cannot be read: 503, never a read on a guess (it may be opted out).
+    const { d: down, repo: r2 } = withCatalog(undefined, {
+      board: vi.fn(async () => {
+        throw new Error('throttled');
+      }),
+    });
+    expect((await route(post(GEM), down)).statusCode).toBe(503);
+    expect(r2.request).not.toHaveBeenCalled();
+  });
+
   it('asks no visit where the catalog may only be read (the MCP server)', async () => {
     const { d, catalog } = withCatalog(board({ status: 'new' }));
     const spy = catalog.requestVisit;

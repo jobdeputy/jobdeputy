@@ -1,10 +1,13 @@
 import { createHash } from 'node:crypto';
 import {
   type Board,
+  type BoardRef,
   type BoardRefusal,
   boardKey,
   boardRefusal,
   boardTarget,
+  type CatalogOnlyBoard,
+  catalogOnlyRefusal,
   contentHash,
   type ExtractedJob,
 } from '@jobdeputy/catalog';
@@ -141,14 +144,35 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
 }
 
 /**
+ * #392: before a crawl requests a board only the catalog reads (Gem), on any path (the pasted
+ * link, a redirect hop, a list run's company page): the crawl reads it as a page, exactly as
+ * before its adapter existed, unless its employer opted out or the maintainer paused it. Only
+ * the board's row is read; the switches never refuse it. Throws `refusedBoard` or
+ * `CatalogUnreadableError` (never a read on a guess).
+ */
+export async function gateCatalogOnlyBoard(
+  board: CatalogOnlyBoard,
+  deps: Pick<CrawlCatalogDeps, 'board'>,
+): Promise<void> {
+  let row: CatalogBoard | undefined;
+  try {
+    row = await deps.board(boardTarget(board).boardKey);
+  } catch (error) {
+    throw new CatalogUnreadableError(error);
+  }
+  const why = catalogOnlyRefusal(row);
+  if (why !== undefined) throw refusedBoard(why);
+}
+
+/**
  * `gateBoard` once per board for one crawl attempt (its catalog key): the link, a redirect hop,
  * an embed, the feed's pages and the postings' descriptions of one board ask it once. A failed
  * ask is not kept, so it is asked again.
  */
-export function gateOncePerBoard(
-  gate: (board: Board) => Promise<BoardGate>,
-): (board: Board) => Promise<BoardGate> {
-  const asked = new Map<string, Promise<BoardGate>>();
+export function gateOncePerBoard<B extends BoardRef, T>(
+  gate: (board: B) => Promise<T>,
+): (board: B) => Promise<T> {
+  const asked = new Map<string, Promise<T>>();
   return (board) => {
     const key = boardTarget(board).boardKey;
     let answer = asked.get(key);

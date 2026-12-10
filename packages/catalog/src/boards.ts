@@ -37,13 +37,14 @@ export function boardKey(board: Board): string {
   }
 }
 
-const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
+/** A board's name in a link (#392: Gem and Rippling use the same rule). */
+export const SLUG = /^[A-Za-z0-9][A-Za-z0-9._-]{0,99}$/;
 const NUMERIC_ID = /^\d{1,20}$/;
 /** Workable's posting shortcode, for example `DFE5C996FC`. */
 const WORKABLE_SHORTCODE = /^[A-Za-z0-9]{4,20}$/;
 /** `apply.workable.com/<first segment>` paths that are not an account. */
 const WORKABLE_RESERVED = new Set(['j', 'api', 'static', 'assets']);
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+export const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const LOCALE = /^[a-z]{2}(-[A-Za-z]{2})?$/;
 export const WORKDAY_HOST = /^([a-z0-9-]{1,63})\.wd\d{1,3}\.myworkdayjobs\.com$/;
 export const WORKDAY_SITE_HOST = /^wd\d{1,3}\.myworkdaysite\.com$/;
@@ -61,7 +62,8 @@ function safeDecode(segment: string): string {
   }
 }
 
-function segments(url: URL): string[] {
+/** A link's path, segment by segment, decoded (#392: Gem's and Rippling's links too). */
+export function segments(url: URL): string[] {
   return url.pathname.split('/').filter(Boolean).map(safeDecode);
 }
 

@@ -22,6 +22,8 @@ export const LIVE_BOARDS: Record<string, string> = {
   ashby: 'https://jobs.ashbyhq.com/ramp',
   workable: 'https://apply.workable.com/huggingface/',
   workday: 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
+  // #392: read every night, though the adapter stays off for the catalog until switched on.
+  gem: 'https://jobs.gem.com/retool',
 };
 
 describe('one real board per adapter (nightly, #373)', () => {

@@ -12,6 +12,7 @@ export const CATALOG_ADAPTER_IDS = [
   'ashby',
   'workable',
   'workday',
+  'gem',
   // #391: sites read through their sitemaps.
   'sitemap',
 ] as const;

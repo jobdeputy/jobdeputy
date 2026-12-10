@@ -1,7 +1,14 @@
 import { BatchProcessor, EventType, processPartialResponse } from '@aws-lambda-powertools/batch';
 import { PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { type Board, boardKey, isNeverRead } from '@jobdeputy/catalog';
+import {
+  adapterForUrl,
+  type Board,
+  boardKey,
+  type CatalogOnlyBoard,
+  isCatalogOnly,
+  isNeverRead,
+} from '@jobdeputy/catalog';
 import {
   AccountRepository,
   type AuditInput,
@@ -44,6 +51,7 @@ import {
   CatalogUnreadableError,
   type CrawlCatalogDeps,
   gateBoard,
+  gateCatalogOnlyBoard,
   gateOncePerBoard,
   postingsFromCatalog,
   refusedBoard,
@@ -443,7 +451,11 @@ export async function processRecord(
   const { catalog } = deps;
   // #374: the catalog is asked once per board in this attempt, before the board is requested at
   // all: by the link, by a page that embeds it, and on the redirect hop that would reach it.
-  const gateOf = catalog ? gateOncePerBoard((b) => gateBoard(b, catalog)) : undefined;
+  const gateOf = catalog ? gateOncePerBoard((b: Board) => gateBoard(b, catalog)) : undefined;
+  // #392: a board only the catalog reads is asked only whether it was opted out or paused.
+  const gateOnly = catalog
+    ? gateOncePerBoard((b: CatalogOnlyBoard) => gateCatalogOnlyBoard(b, catalog))
+    : undefined;
   // One fetcher for the crawl: it remembers robots.txt for the descriptions too.
   const fetch = deps.newFetcher(
     gateOf
@@ -451,7 +463,12 @@ export async function processRecord(
           // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
           if (url.pathname === '/robots.txt') return;
           const board = boardForUrl(url.href);
-          if (board === undefined) return;
+          if (board === undefined) {
+            // #392: a Gem link is read as a page, but never once its employer opted out.
+            const found = adapterForUrl(url);
+            if (gateOnly && found && isCatalogOnly(found.ref)) await gateOnly(found.ref);
+            return;
+          }
           const answer = await gateOf(board);
           // A redirect into a `failing` or `blocked` board: the catalog answers, nothing is asked.
           if (answer.kind === 'catalog')

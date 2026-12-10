@@ -10,11 +10,14 @@ export * from './board-list.js';
 export * from './boards.js';
 export * from './feeds.js';
 export * from './fixture.js';
+export * from './gem.js';
 export * from './job.js';
 export * from './never-read.js';
 export * from './plan.js';
 export * from './registry.js';
 export * from './resolve.js';
+// #392: `rippling.ts` is built but not registered, and not exported until the PR that registers
+// it (after the maintainer's review of its terms); only its own tests import it, by path.
 export * from './robots.js';
 export * from './schema-org.js';
 export * from './sitemap.js';
