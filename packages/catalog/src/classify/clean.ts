@@ -668,8 +668,12 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   // "MD - Registered Nurse" in Maryland: before another part the job's own state or country
   // is the place, as anywhere else in the title. (A physician assistant's "PA - Urgent Care"
   // in Pennsylvania loses its role this way: rarer, and then not sure of a wrong one.)
+  // Not when the tables know the code and the word after it as one title: "IT - Director"
+  // is an IT director in Italy too.
   if (found.leadsWithPlace !== undefined && raw[0] === found.leadsWithPlace && raw.length > 1) {
-    raw.shift();
+    const next = raw[1] as string[];
+    const one = next.length === 1 && options.isTitle?.([...found.leadsWithPlace, ...next]);
+    if (one !== true) raw.shift();
   }
   if (raw.length === 0) {
     // Nothing but level, place and contract words: the title is its own name ("Principal",

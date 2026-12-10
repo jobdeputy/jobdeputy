@@ -202,6 +202,13 @@ describe('classifying a job in code (#376)', () => {
     expect(
       real({ title: 'PA - Pharmacist', locations: [{ city: 'Pittsburgh', region: 'PA' }] }).occ,
     ).toMatchObject({ onet: '29-1051.00' });
+    // A code that is a team's name with the word after it stays: an IT director in Italy.
+    const rome = { locations: [{ city: 'Rome', country: 'IT' }] };
+    expect(real({ title: 'IT - Director', ...rome })).toEqual(real({ title: 'IT - Director' }));
+    expect(real({ title: 'IT - Software Engineer', ...rome }).occ).toMatchObject({
+      onet: '15-1252.00',
+      confidence: 0.9,
+    });
     // As the same title without the state, whatever follows it.
     for (const title of ['Director, Nursing Services', 'Nursing - Director', 'PT - Shift Lead']) {
       const state = real({ title: `TX - ${title}`, locations: [{ region: 'TX' }] });
