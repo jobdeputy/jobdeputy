@@ -111,7 +111,7 @@ fn=$(aws lambda list-functions --profile jobdeputy-dev-iad --output text \
 aws lambda invoke --function-name "$fn" --cli-read-timeout 360 --profile jobdeputy-dev-iad /dev/stdout
 ```
 
-Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 or 503, or a robots.txt that answered 5xx; `atRobots` when robots.txt answered it, so the list was never asked for), `refused` (a 403, a challenge, robots.txt says no, or `never_read`: a host on the never-read list) or `failed`. For Greenhouse and Ashby, `asBuilt.second: "unchanged"` is what the catalog counts on; `withDescriptions.same` says whether Greenhouse's list with descriptions came back the same twice, and if not, which fields changed. The hashes let two runs, hours apart, be compared. Never change the user agent or anything else to get past a refusal: record it on the platform's issue.
+Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 or 503, a timeout, or a robots.txt that answered 5xx or could not be reached; `atRobots` when robots.txt answered it, so the list was never asked for), `refused` (a 403, a challenge, robots.txt says no, or `never_read`: a host on the never-read list) or `failed`. For Greenhouse and Ashby, `asBuilt.second: "unchanged"` is what the catalog counts on; `withDescriptions.same` says whether Greenhouse's list with descriptions came back the same twice, and if not, which fields changed. The hashes let two runs, hours apart, be compared. Never change the user agent or anything else to get past a refusal: record it on the platform's issue.
 
 ## Maintainer scripts
 

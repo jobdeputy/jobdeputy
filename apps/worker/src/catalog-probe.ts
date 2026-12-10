@@ -105,10 +105,19 @@ export function probeFailure(error: unknown): ProbeFailure {
   // A robots.txt that answered 429 or 5xx is thrown with its status only in the message.
   const robots = /^robots\.txt: HTTP (\d{3})$/.exec(error.message);
   const status = error.http?.status ?? (robots ? Number(robots[1]) : undefined);
-  const outcome =
-    status === 429 || status === 503 || (robots !== null && status !== undefined && status >= 500)
+  const atRobots =
+    robots !== null || error.code === 'blocked_by_robots' || failedAtRobots.has(error);
+  // In a visit's order: a challenge refuses whatever its status; a slow page, or a robots.txt
+  // that cannot be reached, is "not now" (catalog-visit.ts).
+  const outcome = error.http?.challenge
+    ? 'refused'
+    : status === 429 ||
+        status === 503 ||
+        (robots !== null && status !== undefined && status >= 500) ||
+        error.code === 'timeout' ||
+        (atRobots && ['unreachable', 'tls_error'].includes(error.code))
       ? 'not_now'
-      : status === 403 || error.code === 'blocked_by_robots' || error.http?.challenge
+      : status === 403 || error.code === 'blocked_by_robots'
         ? 'refused'
         : 'failed';
   return {
@@ -116,7 +125,7 @@ export function probeFailure(error: unknown): ProbeFailure {
     code: error.code,
     message: error.message,
     ...(status !== undefined ? { status } : {}),
-    atRobots: robots !== null || error.code === 'blocked_by_robots' || failedAtRobots.has(error),
+    atRobots,
     ...(error.retryAfterSeconds !== undefined
       ? { retryAfterSeconds: error.retryAfterSeconds }
       : {}),
@@ -201,10 +210,14 @@ export interface WithDescriptions {
 
 function postings(text: string): Map<string, Record<string, unknown>> {
   const data = JSON.parse(text) as { jobs?: Array<Record<string, unknown>> };
-  // A posting without an ID is keyed by its place, so none hides another.
-  return new Map(
-    (data.jobs ?? []).map((job, i) => [job.id === undefined ? `#${i}` : String(job.id), job]),
-  );
+  // A posting without an ID, or with one already seen, is keyed by its place too, so none
+  // hides another.
+  const byId = new Map<string, Record<string, unknown>>();
+  (data.jobs ?? []).forEach((job, i) => {
+    const id = job.id === undefined ? `#${i}` : String(job.id);
+    byId.set(byId.has(id) ? `${id}#${i}` : id, job);
+  });
+  return byId;
 }
 
 /** What differs between two answers of Greenhouse's list: postings, and their fields. */
@@ -346,7 +359,9 @@ export async function handler(_event: unknown, context: Context): Promise<ProbeR
         return { url: page.url, text: decodeBody(page) };
       } catch (error) {
         // A timeout or a reset while robots.txt was read: the list was never asked for.
-        // Set in `beforeRequest`, which TypeScript cannot see from here.
+        // Set in `beforeRequest`, which TypeScript cannot see from here. A robots.txt that
+        // redirects elsewhere and fails there is not marked: from the hook, its later hops look
+        // like the list's own.
         const last = lastRequest as URL | undefined;
         if (last?.pathname === '/robots.txt') markAtRobots(error);
         throw error;

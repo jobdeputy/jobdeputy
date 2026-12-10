@@ -50,7 +50,8 @@ describe('the catalog probe (#375)', () => {
       outcome: 'refused',
       atRobots: true,
     });
-    expect(probeFailure(new FetchError('timeout', true))).toMatchObject({ outcome: 'failed' });
+    expect(probeFailure(new FetchError('timeout', true))).toMatchObject({ outcome: 'not_now' });
+    expect(probeFailure(new FetchError('unreachable', true))).toMatchObject({ outcome: 'failed' });
     expect(probeFailure(new Error('boom'))).toMatchObject({ outcome: 'failed', message: 'boom' });
   });
 
@@ -67,7 +68,10 @@ describe('the catalog probe (#375)', () => {
     const timeout = new FetchError('timeout', true);
     expect(probeFailure(timeout).atRobots).toBe(false);
     markAtRobots(timeout);
-    expect(probeFailure(timeout)).toMatchObject({ outcome: 'failed', atRobots: true });
+    expect(probeFailure(timeout)).toMatchObject({ outcome: 'not_now', atRobots: true });
+    const unreachable = new FetchError('unreachable', true);
+    markAtRobots(unreachable);
+    expect(probeFailure(unreachable)).toMatchObject({ outcome: 'not_now', atRobots: true });
   });
 
   it('reports each board, and that a one-call feed read twice answered unchanged', async () => {
@@ -123,7 +127,7 @@ describe('the catalog probe (#375)', () => {
       },
     });
     expect(report.greenhouse.asBuilt).toEqual({
-      first: expect.objectContaining({ outcome: 'failed' }),
+      first: expect.objectContaining({ outcome: 'not_now' }),
     });
     expect(report.greenhouse.withDescriptions.reads).toHaveLength(1);
     expect(report.greenhouse.withDescriptions.same).toBeUndefined();
@@ -150,6 +154,22 @@ describe('the catalog probe (#375)', () => {
       onlyInOne: 0,
       changedFields: ['list.meta'],
     });
+  });
+
+  it('keeps postings that share an ID apart', () => {
+    const a = JSON.stringify({
+      jobs: [
+        { id: 1, t: 'a' },
+        { id: 1, t: 'b' },
+      ],
+    });
+    const b = JSON.stringify({
+      jobs: [
+        { id: 1, t: 'a' },
+        { id: 1, t: 'c' },
+      ],
+    });
+    expect(compareLists(a, b)).toEqual({ changedJobs: 1, onlyInOne: 0, changedFields: ['t'] });
   });
 
   it('compares postings without an ID by their place', () => {
