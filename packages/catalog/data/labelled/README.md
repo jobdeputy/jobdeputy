@@ -10,7 +10,7 @@ The hand-labelled set the IT pack is measured on, and gated by in CI (#379; deci
 
 ## Where the titles come from
 
-Job titles are facts, not anyone's work, but we say where they came from. **These are titles of real jobs, as their employers posted them on public job boards, read on 10 December 2026** from the public job-board feeds of four applicant tracking systems: Greenhouse's Job Board API, Lever's Postings API, Ashby's public job posting API and Workable's public widget feed, the same feeds the catalog's adapters read. The boards were chosen by hand from the board lists credited in [docs/runbooks/catalog.md](../../../../docs/runbooks/catalog.md) (ats-scrapers), for a spread of employers with offices in the US, the UK and India: software companies, banks and lenders, retailers and restaurants, healthcare, logistics, hotels and members' clubs, energy, schools and charities. No employer is named here.
+Job titles are facts, not anyone's work, but we say where they came from. **These are titles of real jobs, as their employers posted them on public job boards, read on 10 December 2026** from the public job-board feeds of four applicant tracking systems: Greenhouse's Job Board API, Lever's Postings API, Ashby's public job posting API and Workable's public widget feed, the same feeds the catalog's adapters read. The boards were chosen by hand from the board lists credited in [docs/runbooks/catalog.md](../../../../docs/runbooks/catalog.md) (ats-scrapers), for a spread of employers with offices in the US, the UK and India: software companies, banks and lenders, retailers and restaurants, healthcare, logistics, hotels and members' clubs, energy, schools and charities. No employer is listed here; a title that names its employer's brand or team ("… - Paytm Money") keeps it, as posted, since that is part of the title the classifier reads.
 
 How they were read: 56 requests in all, one at a time, with our own user agent (`JobDeputyBot`), each host's robots.txt first and obeyed, at least 1.5 seconds between two requests to one host, no retries. Only the titles, their places and the source were kept; the downloads were kept outside the repository and deleted.
 
@@ -21,7 +21,7 @@ How the set was made from them:
 3. Titles with an email address or a phone number would have been left out (there were none), as would titles naming a person (none either).
 4. A sample with a fixed seed: every title placed in the US, the UK or India, and 150 of the `unknown` ones, with no employer giving more than 5% of the rows. The order of the rows is shuffled; the `id` says nothing about the employer.
 
-**No personal data:** no employer, board, job ID, address or person's name is kept; only the title, the country and the source.
+**No personal data:** no employer column, board, job ID, link, address or person's name is kept; only the title, the country and the source.
 
 ## Changing the set
 
