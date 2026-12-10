@@ -1,6 +1,8 @@
+import { appendFileSync } from 'node:fs';
 import { ADAPTERS, adapterById, hostChecked, isNeverRead } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
-import { createFetcher, decodeBody, FetchError, USER_AGENT } from '../src/fetch/fetcher.js';
+import { createFetcher, decodeBody, USER_AGENT } from '../src/fetch/fetcher.js';
+import { notNow } from './not-now.js';
 
 /**
  * #373 (decision on #373): every night, one public board per adapter, read once with the real
@@ -21,12 +23,6 @@ export const LIVE_BOARDS: Record<string, string> = {
   workable: 'https://apply.workable.com/huggingface/',
   workday: 'https://nvidia.wd5.myworkdayjobs.com/NVIDIAExternalCareerSite',
 };
-
-/** A 429 or 503, as a visit reads it: "not now", not a fault of the board or the adapter. */
-const notNow = (error: unknown): boolean =>
-  error instanceof FetchError &&
-  error.retriable &&
-  (error.http ? [429, 503].includes(error.http.status) : /HTTP (429|503)$/.test(error.message));
 
 describe('one real board per adapter (nightly, #373)', () => {
   it('lists a board for every adapter', () => {
@@ -65,6 +61,9 @@ describe('one real board per adapter (nightly, #373)', () => {
         const note = `${id}: not now (${(error as Error).message})`;
         // A warning on the nightly run's summary page (GitHub reads it from the log).
         console.log(`::warning title=Real-board check::${note}`);
+        // The nightly email lists the adapters that went unchecked.
+        if (process.env.LIVE_SKIPPED_FILE)
+          appendFileSync(process.env.LIVE_SKIPPED_FILE, `${note}\n`);
         ctx.skip(note);
         return;
       }

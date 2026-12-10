@@ -284,6 +284,8 @@ async function fixtureVisit(
         endedAt: board.visit.endedAt ?? null,
       },
       lastCompleteAt: board.lastCompleteAt ?? null,
+      // Why a visit ended without a complete read (a 429 is `not_now`, the lane waits).
+      lastError: board.lastError ?? null,
       counts: board.counts,
     },
     jobs: jobs

@@ -37,6 +37,7 @@ interface Checked {
     status: string;
     visit: { state: string; seq: number; endedAt: string | null };
     lastCompleteAt: string | null;
+    lastError: string | null;
   } | null;
   jobs: { externalId: string; title: string; closed: boolean }[];
 }
@@ -100,6 +101,10 @@ describe('the catalog planner (deployed, #371)', () => {
       }
       try {
         if (first === undefined) throw new Error('No visit of the fake board ended');
+        // A visit that ended without reading the list (not now, a lane that waits) says why.
+        if (first.board?.lastCompleteAt == null) {
+          throw new Error(`The first visit read nothing: ${JSON.stringify(first.board)}`);
+        }
         // Read through the fixture adapter on the stack's test site, the real fetcher and the
         // diff: its three jobs, open.
         expect(first.board?.status).toBe('ok');
@@ -111,12 +116,25 @@ describe('the catalog planner (deployed, #371)', () => {
         ]);
         // The list changes: 102 retitled, 103 gone, 104 new. One request, a sure read: 103
         // closes at once (one of three is under the mass-close guard's five).
-        expect((await visit('change', boardKey)).seq).toBe(2);
-        // The lane is the test site's host, which the crawl tests also call: a 429 there backs
-        // the lane off, so this waits longer than the first visit's try.
-        const second = await ended(boardKey, 2, 240_000);
-        expect(second?.board?.status).toBe('ok');
-        expect(second?.jobs).toEqual([
+        // A visit that ends without a complete read (the test site's own throttle answered
+        // 429) is asked for again while there is time; then the test fails, naming why.
+        const until = Date.now() + 240_000;
+        let seq = 1;
+        let second: Checked | undefined;
+        while (second === undefined && Date.now() < until) {
+          const changed = await visit('change', boardKey);
+          expect(changed.seq).toBe(seq + 1);
+          seq += 1;
+          const read = await ended(boardKey, seq, until - Date.now());
+          if (read === undefined) break;
+          if (read.board?.lastCompleteAt !== first.board.lastCompleteAt) second = read;
+          else if (Date.now() >= until) {
+            throw new Error(`The change was never read: ${JSON.stringify(read.board)}`);
+          }
+        }
+        if (second === undefined) throw new Error(`No visit after the change ended (seq ${seq})`);
+        expect(second.board?.status).toBe('ok');
+        expect(second.jobs).toEqual([
           { externalId: '101', title: 'Backend Engineer', closed: false },
           { externalId: '102', title: 'Senior Frontend Engineer', closed: false },
           { externalId: '103', title: 'Data Engineer', closed: true },

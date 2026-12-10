@@ -135,6 +135,11 @@ jobs:
     name: Nightly real-board check
     runs-on: ubuntu-24.04
     timeout-minutes: 10
+    # No AWS: not the workflow's id-token.
+    permissions:
+      contents: read
+    outputs:
+      summary: ${{ steps.boards.outputs.summary }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
@@ -144,7 +149,23 @@ jobs:
           cache: pnpm
       - run: pnpm install --frozen-lockfile
       - name: Read one board per adapter
-        run: pnpm --filter @jobdeputy/worker test:live
+        id: boards
+        run: |
+          skipped="$RUNNER_TEMP/skipped.txt"
+          : > "$skipped"
+          set +e
+          LIVE_SKIPPED_FILE="$skipped" pnpm --filter @jobdeputy/worker test:live
+          status=$?
+          set -e
+          # A board that answered 429 or 503 is skipped, not failed: name it in the email.
+          if [ -s "$skipped" ]; then
+            summary="Not checked tonight (not now): $(paste -sd ';' "$skipped")"
+          else
+            summary="Every adapter's board was read."
+          fi
+          echo "$summary"
+          echo "summary=$summary" >> "$GITHUB_OUTPUT"
+          exit "$status"
 
   report:
     name: Email the nightly result
@@ -168,6 +189,7 @@ jobs:
           AUDIT: ${{ needs.audit.result }}
           AUDIT_SUMMARY: ${{ needs.audit.outputs.summary }}
           BOARDS: ${{ needs.live-boards.result }}
+          BOARDS_SUMMARY: ${{ needs.live-boards.outputs.summary }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
           verdict() {
@@ -190,7 +212,7 @@ jobs:
             SUBJECT="JobDeputy nightly: integration ${integration}, model check ${model}, audit ${audit}, real boards ${boards} (dev-iad)"
             TODO="What to do: docs/runbooks/alarms.md (Nightly integration failed; Nightly model check failed; Nightly dependency audit failed; Nightly real-board check failed)."
           fi
-          MESSAGE=$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n\n%s\n\n%s\n%s\n' \
+          MESSAGE=$(printf '%s\n\n%s\n%s\n%s\n%s\n\n%s\n\n%s\n\n%s\n\n%s\n%s\n' \
             "Nightly run against jobdeputy-dev-iad." \
             "Integration tests: ${integration}$(why "$INTEGRATION")" \
             "Real-model check: ${model}$(why "$MODEL")" \
@@ -198,6 +220,7 @@ jobs:
             "Real-board check: ${boards}$(why "$BOARDS")" \
             "${MODEL_SUMMARY:-No model check result.}" \
             "Audit: ${AUDIT_SUMMARY:-No audit result.}" \
+            "Real boards: ${BOARDS_SUMMARY:-No real-board result.}" \
             "Details: ${RUN_URL}" \
             "$TODO")
           aws sns publish \

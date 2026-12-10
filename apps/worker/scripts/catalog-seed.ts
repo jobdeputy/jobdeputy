@@ -13,16 +13,17 @@
 import { readFileSync } from 'node:fs';
 import { adapterForUrl, isNeverRead } from '@jobdeputy/catalog';
 import { CatalogBoardRepository, documentClient, ssmCatalogSwitchesOrThrow } from '@jobdeputy/db';
-import { isCatalogLane } from '@jobdeputy/shared';
+import { isCatalogLane, TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 
 const [stack, file, ...rest] = process.argv.slice(2);
 const dryRun = rest.includes('--dry-run');
-if (!stack?.startsWith('jobdeputy-') || !file) {
+if (!stack || !file) {
   console.error('Usage: catalog-seed.ts <stack> <file> [--dry-run]');
   process.exit(1);
 }
-if (stack.includes('-prod-')) {
-  console.error('Refusing a prod stack: its first boards are their own decision (#389).');
+// Dev stacks only: prod's first boards are their own decision (#389).
+if (!/^jobdeputy-dev-[a-z0-9-]+$/.test(stack)) {
+  console.error(`Refusing ${stack}: dev stacks only.`);
   process.exit(1);
 }
 
@@ -40,8 +41,7 @@ const boards = urls.map((url) => {
   // The add's own checks, before anything is written (and in a dry run).
   const lane = adapter.host(ref);
   if (!isCatalogLane(lane)) throw new Error(`Not a lane: ${lane} (${url})`);
-  if (adapter.boardKey(ref).startsWith('greenhouse:jd-test-'))
-    throw new Error(`A test board: ${url}`);
+  if (adapter.boardKey(ref).startsWith(TEST_BOARD_PREFIX)) throw new Error(`A test board: ${url}`);
   return {
     boardKey: adapter.boardKey(ref),
     adapter: adapter.id,
