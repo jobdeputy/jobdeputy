@@ -305,4 +305,14 @@ describe('the switch script (#370)', () => {
     const listed = /adapters="([a-z0-9 -]+)"/.exec(script)?.[1]?.split(' ');
     expect(listed?.sort()).toEqual(ADAPTERS.map((a) => a.id).sort());
   });
+
+  it("checks exactly the switches' top-level fields (#374)", () => {
+    const script = readFileSync(
+      new URL('../../../scripts/catalog-switch.sh', import.meta.url),
+      'utf8',
+    );
+    const list = /\(keys - \[([^\]]+)\]\) == \[\]/.exec(script)?.[1];
+    const fields = [...(list ?? '').matchAll(/"(\w+)"/g)].map((m) => m[1]);
+    expect(fields.sort()).toEqual(Object.keys(catalogSwitches.shape).sort());
+  });
 });

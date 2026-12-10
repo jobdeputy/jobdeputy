@@ -19,6 +19,14 @@ describe('the catalog switches (#370)', () => {
     }).toThrow();
   });
 
+  it('reads a setting stored before answers existed as answers off (#374)', () => {
+    const old = catalogSwitches.parse(
+      JSON.parse('{"enabled":true,"adapters":{"greenhouse":{"enabled":true}},"maxBoards":500}'),
+    );
+    expect(old.answers).toBe(false);
+    expect(old.enabled).toBe(true);
+  });
+
   it('takes a full setting', () => {
     const value = {
       enabled: true,

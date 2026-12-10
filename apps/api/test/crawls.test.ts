@@ -1362,6 +1362,21 @@ describe('POST /me/crawls: a pasted link checks the catalog first (#374)', () =>
     expect(catalog.tripped).not.toHaveBeenCalled();
   });
 
+  it('crawls a board it holds while answers are off, still queueing a stale one and refusing an opt-out (#374)', async () => {
+    const quiet = vi.fn(async () => ({ ...ON, answers: false }));
+    for (const status of ['ok', 'blocked'] as const) {
+      const { d, repo } = withCatalog(board({ status }), { switches: quiet });
+      expect((await route(post(JOB), d)).statusCode).toBe(202);
+      expect(sent(repo)?.catalog).toBeUndefined();
+    }
+    const stale = board({ lastVisitAt: '2026-01-01T00:00:00.000Z' });
+    const { d, catalog } = withCatalog(stale, { switches: quiet });
+    expect((await route(post(JOB), d)).statusCode).toBe(202);
+    expect(catalog.requestVisit).toHaveBeenCalledWith('greenhouse:acme', 'refresh', 4);
+    const { d: out } = withCatalog(board({ status: 'opted_out' }), { switches: quiet });
+    expect((await route(post(JOB), out)).statusCode).toBe(409);
+  });
+
   it("keeps an employer's opt-out while the catalog is off", async () => {
     const { d, repo } = withCatalog(board({ status: 'opted_out' }), {
       switches: vi.fn(async () => CATALOG_OFF),

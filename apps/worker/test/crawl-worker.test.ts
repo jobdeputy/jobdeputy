@@ -1242,6 +1242,64 @@ describe('crawl worker: the catalog (#374)', () => {
     },
   );
 
+  describe('with answers off (#374)', () => {
+    const QUIET = { ...ON, answers: false };
+
+    it.each(['failing', 'blocked'] as const)('reads a %s board linked directly', async (status) => {
+      const ctx = withCatalog(BOARD_URL, row({ status, lastCompleteAt: 'then' }), {
+        switches: QUIET,
+      });
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(ctx.fetch).toHaveBeenCalledWith(LIST, expect.anything());
+      expect(ctx.catalog.jobs).not.toHaveBeenCalled();
+      expect(ctx.saved().every((j) => j.origin === undefined)).toBe(true);
+    });
+
+    it("still refuses a held board whose adapter is off, and a list run's company too", async () => {
+      const off = { ...QUIET, adapters: { greenhouse: { enabled: false } } };
+      const ctx = withCatalog(BOARD_URL, row({ status: 'blocked' }), { switches: off });
+      expect(await processRecord(record(), ctx.deps)).toBe('failed');
+      expect(ctx.state.error?.code).toBe('not_read');
+      expect(ctx.fetch).not.toHaveBeenCalled();
+      const listed = withCatalog(BOARD_URL, row({ status: 'opted_out' }), {
+        switches: QUIET,
+        parent: 'L1',
+      });
+      expect(await processRecord(record(), listed.deps)).toBe('failed');
+      expect(listed.fetch).not.toHaveBeenCalled();
+    });
+
+    it("reads a held board for a list run's company, and still adds a board new to it", async () => {
+      const held = withCatalog(BOARD_URL, row({ status: 'failing' }), {
+        switches: QUIET,
+        parent: 'L1',
+      });
+      expect(await processRecord(record(), held.deps)).toBe('succeeded');
+      expect(held.fetch).toHaveBeenCalledWith(LIST, expect.anything());
+      const fresh = withCatalog(BOARD_URL, undefined, { switches: QUIET });
+      expect(await processRecord(record(), fresh.deps)).toBe('succeeded');
+      expect(fresh.catalog.addBoard).toHaveBeenCalledTimes(1);
+    });
+
+    it('still answers a crawl the API answered from the catalog before answers went off', async () => {
+      const ctx = withCatalog(BOARD_URL, row({ lastCompleteAt: 'then' }), {
+        switches: QUIET,
+        answer: { boardKey: 'greenhouse:acme' },
+      });
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(ctx.fetch).not.toHaveBeenCalled();
+      expect(ctx.saved()[0]).toMatchObject({ origin: 'catalog' });
+    });
+
+    it('reads a held board with answers on but the catalog off', async () => {
+      const ctx = withCatalog(URL_, row({ status: 'blocked', lastCompleteAt: 'then' }), {
+        switches: { ...ON, enabled: false, answers: true },
+      });
+      expect(await processRecord(record(), ctx.deps)).toBe('succeeded');
+      expect(ctx.fetch).toHaveBeenCalledWith(LIST, expect.anything());
+    });
+  });
+
   it('refuses a held board the catalog never read whole, by any path', async () => {
     const ctx = withCatalog(URL_, row({ status: 'blocked' }));
     const requested = hops(ctx);

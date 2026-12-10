@@ -54,7 +54,7 @@ sequenceDiagram
   opt a board on a supported platform (#374, flows/catalog.md)
     API->>SSM: Catalog switches (cached 5 min)
     API->>DB: catalog-boards: the board; catalog-jobs: the posting (key only); ADAPTER# trip
-    alt opted out, paused, adapter off, or a posting not seen on a failing or blocked board
+    alt opted out, paused, adapter off, or (answers on) a posting not seen on a failing or blocked board
       API-->>User: 409 not_read / not_seen (the page's running crawl, if any, instead)
     else the catalog cannot be read
       API-->>User: 503 catalog-unavailable (the page's running crawl, if any, instead)
@@ -119,7 +119,7 @@ sequenceDiagram
     F->>Site: robots.txt, then the page or the board's feed
     opt before any board is requested: the link's, an embed's, and each redirect hop's before its robots.txt (#374, once per board)
       W->>DB: Catalog switches, the cost mode; catalog-boards: the board
-      Note over W: opted out, paused or adapter off: failed, not_read<br/>failing or blocked: the catalog's jobs instead, as above
+      Note over W: opted out, paused or adapter off: failed, not_read<br/>failing or blocked, with answers on: the catalog's jobs instead, as above
     end
     Site-->>F: HTML or JSON (at most 5 MB, 20 s)
     F-->>W: page, extracted jobs, board, complete or partial
@@ -141,7 +141,7 @@ sequenceDiagram
   end
 ```
 
-A crawl the catalog answered (#374) makes no request to the board: its jobs are the catalog's, newest first and at most 500 as a crawl's, saved with `origin: catalog` and `catalogRef`, under the same `jobId` and `contentHash` a crawl of the board makes, and filtered and ranked as any crawl's. It reads no descriptions (the catalog's stay in S3) and has no `result` unless a page led to the board. The whole open list of an `ok` board, every job of it kept, and read by the catalog after this page was last read or answered, is complete (the catalog's own read, mass-close guard included), so the person's jobs it no longer holds open are closed; anything else (one posting, a cut list, a job left out, a held board's old read, a catalog read older than the page's) closes nothing and adds to what the page listed. A link to a job the catalog holds closed is read from the site, as one it lacks (a held board asks for its text, `not_seen`), also when it closed after the API answered. An answer that is a held board's old read, or not newer than the page's last read, reopens no job the person holds closed. A job read once by a crawl and once from the catalog can hash differently when its feed only reordered its places (the catalog keeps the order it first read), so it counts as updated and is scored again once. A `failing` or `blocked` board's jobs are what the catalog last read; the search page says so, with the date. A catalog that cannot be read is our own failure: retried, then the crawl fails `internal` and the message is dead-lettered (the alarm); a board is never read on a guess.
+A crawl the catalog answered (#374, only with the `answers` switch on) makes no request to the board: its jobs are the catalog's, newest first and at most 500 as a crawl's, saved with `origin: catalog` and `catalogRef`, under the same `jobId` and `contentHash` a crawl of the board makes, and filtered and ranked as any crawl's. It reads no descriptions (the catalog's stay in S3) and has no `result` unless a page led to the board. The whole open list of an `ok` board, every job of it kept, and read by the catalog after this page was last read or answered, is complete (the catalog's own read, mass-close guard included), so the person's jobs it no longer holds open are closed; anything else (one posting, a cut list, a job left out, a held board's old read, a catalog read older than the page's) closes nothing and adds to what the page listed. A link to a job the catalog holds closed is read from the site, as one it lacks (a held board asks for its text, `not_seen`), also when it closed after the API answered. An answer that is a held board's old read, or not newer than the page's last read, reopens no job the person holds closed. A job read once by a crawl and once from the catalog can hash differently when its feed only reordered its places (the catalog keeps the order it first read), so it counts as updated and is scored again once. A `failing` or `blocked` board's jobs are what the catalog last read; the search page says so, with the date. A catalog that cannot be read is our own failure: retried, then the crawl fails `internal` and the message is dead-lettered (the alarm); a board is never read on a guess.
 
 ### How a link is read (T07a)
 
