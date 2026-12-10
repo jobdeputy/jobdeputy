@@ -239,3 +239,7 @@ What an opt-out covers: our catalog never visits the board again (the visit work
 
 - **An address on a board's host that names no board** (a Workday tenant's root, `boards.greenhouse.io/`) is requested, with its host's robots.txt, before the hop to the board it redirects to is asked ([flows/catalog.md](../flows/catalog.md), the crawl worker's known gap). The board itself is then not read.
 - **robots.txt is the only stop for a site the employer runs** that is not a board on a platform we read: the script takes board keys only.
+
+## Place names (#378)
+
+**Credit.** The country packs' city names (`packages/catalog/src/classify/packs/us.ts`, `gb.ts`, `in.ts`) were chosen from [GeoNames](https://www.geonames.org/) ([`cities15000`](https://download.geonames.org/export/dump/), [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/)) and changed by hand; the states, aliases and areas are written by hand. Wherever places the packs resolved are shown or given out, show the credit in [`packages/catalog/data/places/README.md`](../../packages/catalog/data/places/README.md), beside the title lists' credits. To add places or a country, follow that file.

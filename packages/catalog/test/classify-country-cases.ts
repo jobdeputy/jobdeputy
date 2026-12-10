@@ -1,0 +1,466 @@
+/**
+ * #378: places, pay and workplace phrases and what the US, UK and India packs make of them,
+ * written by hand (no real person's or employer's data). Data only, so the labelled set and
+ * its gate (#379) can take these rows as they are. `null` says the text gives nothing sure.
+ */
+
+import type { PackCountry } from '../src/classify/packs/country.js';
+import type { PackPay } from '../src/classify/packs/pay.js';
+import type { PackPlace } from '../src/classify/packs/places.js';
+import type { Workplace } from '../src/job.js';
+
+export interface PlaceCase {
+  text: string;
+  place: PackPlace | null;
+  why?: string;
+}
+
+const at = (country: PackCountry, region?: string, city?: string): PackPlace => ({
+  country,
+  ...(region !== undefined ? { region } : {}),
+  ...(city !== undefined ? { city } : {}),
+});
+const none = (why: string, ...texts: string[]): PlaceCase[] =>
+  texts.map((text) => ({ text, place: null, why }));
+
+export const US_PLACES: readonly PlaceCase[] = [
+  { text: 'Austin, TX', place: at('US', 'TX', 'Austin') },
+  { text: 'Austin, Texas, United States', place: at('US', 'TX', 'Austin') },
+  { text: 'San Francisco, CA', place: at('US', 'CA', 'San Francisco') },
+  { text: 'San Francisco, California, USA', place: at('US', 'CA', 'San Francisco') },
+  { text: 'New York, NY', place: at('US', 'NY', 'New York') },
+  { text: 'NYC', place: at('US', 'NY', 'New York') },
+  { text: 'New York', place: at('US', 'NY', 'New York'), why: 'the city before the state' },
+  { text: 'Brooklyn, NY', place: at('US', 'NY', 'New York') },
+  { text: 'Washington, DC', place: at('US', 'DC', 'Washington') },
+  { text: 'Washington D.C.', place: at('US', 'DC', 'Washington') },
+  { text: 'Seattle, Washington', place: at('US', 'WA', 'Seattle') },
+  { text: 'Washington', place: at('US'), why: 'the state or DC: both in the US' },
+  { text: 'Portland, OR', place: at('US', 'OR', 'Portland') },
+  { text: 'Portland, ME', place: at('US', 'ME', 'Portland') },
+  { text: 'Portland', place: at('US'), why: 'Oregon or Maine' },
+  { text: 'Indianapolis, IN', place: at('US', 'IN', 'Indianapolis'), why: 'IN is Indiana here' },
+  { text: 'Oklahoma City, OK', place: at('US', 'OK', 'Oklahoma City') },
+  { text: 'Honolulu, HI', place: at('US', 'HI', 'Honolulu') },
+  { text: 'Birmingham, AL', place: at('US', 'AL', 'Birmingham') },
+  { text: 'Cambridge, MA', place: at('US', 'MA', 'Cambridge') },
+  { text: 'Richmond, VA', place: at('US', 'VA', 'Richmond') },
+  { text: 'Salem, OR', place: at('US', 'OR', 'Salem') },
+  { text: 'Springfield, IL', place: at('US', 'IL', 'Springfield') },
+  { text: 'Springfield', place: at('US'), why: 'in three states' },
+  { text: 'Kansas City', place: at('US'), why: 'in Missouri and Kansas' },
+  { text: 'San Jose, CA', place: at('US', 'CA', 'San Jose') },
+  { text: 'Saint Louis, MO', place: at('US', 'MO', 'Saint Louis') },
+  { text: 'St. Louis, MO', place: at('US', 'MO', 'Saint Louis') },
+  { text: 'Mountain View, CA', place: at('US', 'CA', 'Mountain View') },
+  { text: 'Redmond, WA', place: at('US', 'WA', 'Redmond') },
+  { text: 'Bellevue, WA, United States', place: at('US', 'WA', 'Bellevue') },
+  { text: 'Smallville, TX', place: at('US', 'TX'), why: 'an unknown town in a state' },
+  { text: 'Smallville, Kansas', place: at('US', 'KS') },
+  { text: 'Smallville, CA, USA', place: at('US', 'CA'), why: 'USA settles CA' },
+  { text: 'USA-CA-San Jose', place: at('US', 'CA', 'San Jose'), why: "Workday's form" },
+  { text: 'California', place: at('US', 'CA') },
+  { text: 'Indiana', place: at('US', 'IN') },
+  { text: 'Greater Boston Area', place: at('US', 'MA', 'Boston') },
+  { text: 'Seattle Metro Area', place: at('US', 'WA', 'Seattle') },
+  { text: 'Bay Area', place: at('US', 'CA') },
+  { text: 'San Francisco Bay Area', place: at('US', 'CA') },
+  { text: 'Tri-State Area', place: at('US'), why: 'which three states varies' },
+  { text: 'DMV', place: at('US'), why: 'DC, Maryland and Virginia' },
+  { text: 'United States', place: at('US') },
+  { text: 'USA', place: at('US') },
+  { text: 'U.S.', place: at('US') },
+  ...none('a state code alone is a word as often', 'IN', 'OR', 'ME', 'OK', 'HI'),
+  ...none('California or Canada', 'CA'),
+  ...none('Canada: CA is its code too', 'Smallville, CA', 'Toronto, CA', 'London, CA'),
+  ...none(
+    'the same name in another country or another pack',
+    'Cambridge',
+    'Birmingham',
+    'Richmond',
+    'Salem',
+    'San Jose',
+    'Vancouver',
+    'Saint Petersburg',
+    'Georgia',
+  ),
+  ...none('Canada', 'Vancouver, CA', 'Richmond, CA', 'Vancouver, BC', 'London, Ontario'),
+  ...none('Georgia the country', 'Tbilisi, Georgia'),
+  ...none('Costa Rica', 'San Jose, Costa Rica'),
+];
+
+export const GB_PLACES: readonly PlaceCase[] = [
+  { text: 'London', place: at('GB', 'England', 'London') },
+  { text: 'London, UK', place: at('GB', 'England', 'London') },
+  { text: 'London, England, United Kingdom', place: at('GB', 'England', 'London') },
+  { text: 'London (UK)', place: at('GB', 'England', 'London') },
+  { text: 'Greater London', place: at('GB', 'England', 'London') },
+  { text: 'City of London', place: at('GB', 'England', 'London') },
+  { text: 'Canary Wharf', place: at('GB', 'England', 'London') },
+  { text: 'Manchester, UK', place: at('GB', 'England', 'Manchester') },
+  { text: 'Greater Manchester', place: at('GB', 'England') },
+  { text: 'Birmingham, UK', place: at('GB', 'England', 'Birmingham') },
+  { text: 'Birmingham, England', place: at('GB', 'England', 'Birmingham') },
+  { text: 'Cambridge, UK', place: at('GB', 'England', 'Cambridge') },
+  { text: 'Cambridge, Cambridgeshire', place: null, why: 'a county is no qualifier we read' },
+  { text: 'Edinburgh', place: at('GB', 'Scotland', 'Edinburgh') },
+  { text: 'Edinburgh, Scotland', place: at('GB', 'Scotland', 'Edinburgh') },
+  { text: 'Cardiff, Wales', place: at('GB', 'Wales', 'Cardiff') },
+  { text: 'Belfast, Northern Ireland', place: at('GB', 'Northern Ireland', 'Belfast') },
+  { text: 'Newcastle upon Tyne', place: at('GB', 'England', 'Newcastle upon Tyne') },
+  { text: 'Hull', place: null, why: 'also in Quebec' },
+  { text: 'Kingston upon Hull', place: at('GB', 'England', 'Hull') },
+  { text: 'Reading, Berkshire', place: null, why: 'a county is no qualifier we read' },
+  { text: 'Reading, UK', place: at('GB', 'England', 'Reading') },
+  { text: 'Reading', place: null, why: 'also in Pennsylvania' },
+  { text: 'Bristol, England', place: at('GB', 'England', 'Bristol') },
+  { text: 'Bristol', place: null, why: 'also in Connecticut' },
+  { text: 'Hertfordshire', place: at('GB', 'England') },
+  { text: 'Home Counties', place: at('GB', 'England') },
+  { text: 'Kent', place: null, why: 'also a city in Washington' },
+  { text: 'Kent, UK', place: at('GB', 'England') },
+  { text: 'Smalltown, Scotland', place: at('GB', 'Scotland') },
+  { text: 'Scotland', place: at('GB', 'Scotland') },
+  { text: 'United Kingdom', place: at('GB') },
+  { text: 'UK', place: at('GB') },
+  { text: 'Great Britain', place: at('GB') },
+  ...none('in England and in a US state', 'Manchester', 'Lincoln', 'Worcester', 'Norfolk'),
+  ...none('London, Ontario', 'London, ON'),
+  ...none('not one place', 'Remote', 'Multiple Locations', 'Various', 'Anywhere', 'Nationwide'),
+];
+
+export const IN_PLACES: readonly PlaceCase[] = [
+  { text: 'Bengaluru', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'Bangalore', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'Bangalore, Karnataka, India', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'Bengaluru, Karnataka, IND', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'Bangalore Urban', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'IN-KA-Bangalore', place: null, why: 'KA is no code we read' },
+  { text: 'Whitefield, Bangalore', place: at('IN', 'Karnataka', 'Bengaluru') },
+  { text: 'Gurgaon', place: at('IN', 'Haryana', 'Gurugram') },
+  { text: 'Gurugram, Haryana', place: at('IN', 'Haryana', 'Gurugram') },
+  { text: 'Mumbai', place: at('IN', 'Maharashtra', 'Mumbai') },
+  { text: 'Bombay', place: at('IN', 'Maharashtra', 'Mumbai') },
+  { text: 'Navi Mumbai', place: at('IN', 'Maharashtra', 'Navi Mumbai') },
+  { text: 'Chennai', place: at('IN', 'Tamil Nadu', 'Chennai') },
+  { text: 'Madras', place: at('IN', 'Tamil Nadu', 'Chennai') },
+  { text: 'Kolkata', place: at('IN', 'West Bengal', 'Kolkata') },
+  { text: 'Pune, Maharashtra', place: at('IN', 'Maharashtra', 'Pune') },
+  { text: 'Pune, IN', place: at('IN', 'Maharashtra', 'Pune'), why: 'Pune is only in India' },
+  { text: 'Hinjewadi', place: at('IN', 'Maharashtra', 'Pune') },
+  { text: 'Hyderabad, Telangana', place: at('IN', 'Telangana', 'Hyderabad') },
+  { text: 'Hyderabad, India', place: at('IN', 'Telangana', 'Hyderabad') },
+  { text: 'Gachibowli', place: at('IN', 'Telangana', 'Hyderabad') },
+  { text: 'Salem, Tamil Nadu', place: at('IN', 'Tamil Nadu', 'Salem') },
+  { text: 'New Delhi', place: at('IN', 'Delhi', 'Delhi') },
+  { text: 'Delhi', place: at('IN', 'Delhi', 'Delhi'), why: 'the city before the territory' },
+  { text: 'Delhi NCR', place: at('IN') },
+  { text: 'Noida', place: at('IN', 'Uttar Pradesh', 'Noida') },
+  { text: 'Kochi, Kerala', place: at('IN', 'Kerala', 'Kochi') },
+  { text: 'Cochin', place: at('IN', 'Kerala', 'Kochi') },
+  { text: 'Trivandrum', place: at('IN', 'Kerala', 'Thiruvananthapuram') },
+  { text: 'Orissa', place: at('IN', 'Odisha') },
+  { text: 'Aurangabad', place: at('IN'), why: 'in Maharashtra and Bihar' },
+  { text: 'Smalltown, Karnataka', place: at('IN', 'Karnataka') },
+  { text: 'India', place: at('IN') },
+  ...none('also a city in Pakistan', 'Hyderabad', 'Hyderabad, Sindh'),
+  ...none("Pakistan's province too", 'Punjab', 'Lahore, Punjab'),
+  ...none('also a city in Japan', 'Kochi'),
+  ...none('India or Indiana', 'Salem, IN', 'Smalltown, IN'),
+  ...none('the Philippines has one too', 'NCR'),
+];
+
+export interface TitlePlaceCase {
+  text: string;
+  isPlace: boolean;
+}
+
+/** The classifier core asks `isPlace` of a whole part of a title ("Engineer - Bangalore"). */
+export const TITLE_PARTS: readonly TitlePlaceCase[] = [
+  ...['Bangalore', 'Bengaluru', 'Gurgaon', 'London', 'Greater London', 'New York City', 'NYC'].map(
+    (text) => ({ text, isPlace: true }),
+  ),
+  ...['San Francisco Bay Area', 'Hyderabad', 'Cambridge', 'Delhi NCR', 'Karnataka', 'Texas'].map(
+    (text) => ({ text, isPlace: true }),
+  ),
+  ...['Bangalore/Hyderabad', 'United Kingdom', 'India'].map((text) => ({ text, isPlace: true })),
+  // Codes and names that are also words or roles in a title.
+  ...['IN', 'OR', 'ME', 'OK', 'HI', 'CA', 'PA', 'MD', 'IT'].map((text) => ({
+    text,
+    isPlace: false,
+  })),
+  ...['Reading', 'Phoenix', 'Aurora', 'Mobile', 'Salem', 'DMV', 'Midwest'].map((text) => ({
+    text,
+    isPlace: false,
+  })),
+  ...['Payments', 'Platform', 'Remote', 'Engineering', 'London Engineer'].map((text) => ({
+    text,
+    isPlace: false,
+  })),
+];
+
+export interface PayCase {
+  text: string;
+  /** The job's countries. */
+  countries: readonly string[];
+  pay: PackPay | null;
+  why?: string;
+}
+
+const pay = (
+  currency: string,
+  period: PackPay['period'],
+  min?: number,
+  max?: number,
+  basis?: 'ctc',
+): PackPay => ({
+  ...(min !== undefined ? { min } : {}),
+  ...(max !== undefined ? { max } : {}),
+  currency,
+  period,
+  ...(basis ? { basis } : {}),
+});
+const US = ['US'];
+const GB = ['GB'];
+const IN = ['IN'];
+
+export const PAY_CASES: readonly PayCase[] = [
+  // The US.
+  {
+    text: 'The base salary range for this role is $120,000 - $150,000.',
+    countries: US,
+    pay: pay('USD', 'year', 120_000, 150_000),
+  },
+  { text: 'Salary: $120k–$150k', countries: US, pay: pay('USD', 'year', 120_000, 150_000) },
+  { text: 'Pay: $120–150K', countries: US, pay: pay('USD', 'year', 120_000, 150_000) },
+  { text: 'Compensation: USD 120,000 per year', countries: [], pay: pay('USD', 'year', 120_000) },
+  {
+    text: 'Salary range\n$120,000—$150,000 USD',
+    countries: [],
+    pay: pay('USD', 'year', 120_000, 150_000),
+  },
+  { text: 'Pay rate: $45/hr', countries: US, pay: pay('USD', 'hour', 45) },
+  {
+    text: 'This position pays $45.50 - $60.00 per hour.',
+    countries: US,
+    pay: pay('USD', 'hour', 45.5, 60),
+  },
+  {
+    text: 'The hourly rate for this position is between $30 and $40.',
+    countries: US,
+    pay: pay('USD', 'hour', 30, 40),
+  },
+  { text: 'Salary: $8,000 per month', countries: US, pay: pay('USD', 'month', 8_000) },
+  {
+    text: 'Base pay $150,000 plus a $20,000 signing bonus',
+    countries: US,
+    pay: pay('USD', 'year', 150_000),
+  },
+  {
+    text: 'Salary: $120,000 to $150,000',
+    countries: ['US', 'CA'],
+    pay: null,
+    why: '"$" for a job also in Canada names no one currency',
+  },
+  { text: 'Salary: $120,000', countries: [], pay: null, why: 'no country: "$" is not sure' },
+  { text: 'We raised $50M in Series B funding.', countries: US, pay: null },
+  {
+    text: 'We reached $2B in revenue last year, with salaries to match.',
+    countries: US,
+    pay: null,
+  },
+  { text: 'You will get a $5,000 sign-on bonus.', countries: US, pay: null },
+  { text: 'A $1,500 annual learning budget.', countries: US, pay: null },
+  { text: 'Our 401(k) match is up to $6,000.', countries: US, pay: null },
+  { text: 'You will manage deals of $100,000 to $500,000.', countries: US, pay: null },
+  { text: 'Salary: 120000', countries: US, pay: null, why: 'a bare number has no currency' },
+  { text: 'Pay: $45', countries: US, pay: null, why: 'small, with no period' },
+  { text: 'Founded in 2015, 2,000 employees.', countries: US, pay: null },
+  // The UK.
+  { text: 'Salary: £45,000 pa', countries: GB, pay: pay('GBP', 'year', 45_000) },
+  { text: '£45,000 per annum + benefits', countries: GB, pay: pay('GBP', 'year', 45_000) },
+  { text: 'Salary £45k–£55k DOE', countries: GB, pay: pay('GBP', 'year', 45_000, 55_000) },
+  { text: 'Day rate: £350 per day (outside IR35)', countries: GB, pay: pay('GBP', 'day', 350) },
+  { text: 'Rate: £350/day', countries: GB, pay: pay('GBP', 'day', 350) },
+  { text: 'Day rate £400-£500', countries: GB, pay: pay('GBP', 'day', 400, 500) },
+  { text: '£12.50 per hour', countries: GB, pay: pay('GBP', 'hour', 12.5) },
+  { text: 'Salary: up to £60,000', countries: GB, pay: pay('GBP', 'year', undefined, 60_000) },
+  { text: 'Salary: GBP 70,000', countries: [], pay: pay('GBP', 'year', 70_000) },
+  {
+    text: '£45,000 salary for a job in the US',
+    countries: US,
+    pay: pay('GBP', 'year', 45_000),
+    why: '"£" is only the pound',
+  },
+  {
+    text: 'Salary: £45,000 in London, £40,000 elsewhere',
+    countries: GB,
+    pay: pay('GBP', 'year', 45_000),
+    why: 'the first figure, as written',
+  },
+  { text: 'Salary: Competitive', countries: GB, pay: null },
+  { text: 'Our pay is fair: we closed £4,000,000 in seed funding.', countries: GB, pay: null },
+  { text: 'We have £30m of funding.', countries: GB, pay: null },
+  { text: 'Plus a £2,000 annual bonus.', countries: GB, pay: null },
+  // India.
+  { text: 'CTC: ₹12 LPA', countries: IN, pay: pay('INR', 'year', 1_200_000, undefined, 'ctc') },
+  { text: '₹12 LPA', countries: [], pay: pay('INR', 'year', 1_200_000, undefined, 'ctc') },
+  {
+    text: 'Salary: 12–18 LPA',
+    countries: IN,
+    pay: pay('INR', 'year', 1_200_000, 1_800_000, 'ctc'),
+  },
+  {
+    text: 'CTC Rs. 8,00,000 - 12,00,000',
+    countries: IN,
+    pay: pay('INR', 'year', 800_000, 1_200_000, 'ctc'),
+  },
+  {
+    text: 'Package: INR 15,00,000 per annum',
+    countries: [],
+    pay: pay('INR', 'year', 1_500_000),
+  },
+  { text: 'Salary: Rs 50,000 per month', countries: IN, pay: pay('INR', 'month', 50_000) },
+  { text: 'Stipend: ₹25,000 per month', countries: IN, pay: pay('INR', 'month', 25_000) },
+  {
+    text: 'CTC up to 1.2 Cr',
+    countries: IN,
+    pay: pay('INR', 'year', undefined, 12_000_000, 'ctc'),
+  },
+  {
+    text: 'Salary: 12–18 LPA',
+    countries: [],
+    pay: null,
+    why: 'lakhs with no sign, for a job not known to be in India',
+  },
+  { text: 'Salary: Rs 50,000 per month', countries: ['PK'], pay: null, why: "Pakistan's rupee" },
+  { text: 'Salary: 8,00,000', countries: IN, pay: null, why: 'a bare number has no currency' },
+  { text: 'The company has raised ₹500 crore in funding.', countries: IN, pay: null },
+  { text: 'Annual turnover of ₹200 Cr.', countries: IN, pay: null },
+];
+
+export interface WorkplaceCase {
+  text: string;
+  source: 'field' | 'description';
+  workplace: Workplace | null;
+  /** For a remote job: the countries it is open to. */
+  openTo?: readonly PackCountry[];
+  /** The places a field names. */
+  places?: readonly PackPlace[];
+}
+
+export const WORKPLACE_CASES: readonly WorkplaceCase[] = [
+  // Place fields.
+  { text: 'Remote', source: 'field', workplace: 'remote', places: [] },
+  { text: 'Remote - US', source: 'field', workplace: 'remote', openTo: ['US'] },
+  { text: 'US - Remote', source: 'field', workplace: 'remote', openTo: ['US'] },
+  { text: 'Remote (US only)', source: 'field', workplace: 'remote', openTo: ['US'] },
+  {
+    text: 'Remote - California',
+    source: 'field',
+    workplace: 'remote',
+    openTo: ['US'],
+    places: [at('US', 'CA')],
+  },
+  { text: 'Remote within the UK', source: 'field', workplace: 'remote', openTo: ['GB'] },
+  { text: 'Remote, UK', source: 'field', workplace: 'remote', openTo: ['GB'] },
+  { text: 'Home-based, UK', source: 'field', workplace: 'remote', openTo: ['GB'] },
+  { text: 'Remote (India)', source: 'field', workplace: 'remote', openTo: ['IN'] },
+  {
+    text: 'WFH - Bengaluru',
+    source: 'field',
+    workplace: 'remote',
+    openTo: ['IN'],
+    places: [at('IN', 'Karnataka', 'Bengaluru')],
+  },
+  { text: 'Virtual - USA', source: 'field', workplace: 'remote', openTo: ['US'] },
+  { text: 'Remote, IN', source: 'field', workplace: 'remote', places: [], openTo: [] },
+  {
+    text: 'London (Hybrid)',
+    source: 'field',
+    workplace: 'hybrid',
+    places: [at('GB', 'England', 'London')],
+  },
+  {
+    text: 'Hybrid - 3 days in office - London',
+    source: 'field',
+    workplace: 'hybrid',
+    places: [at('GB', 'England', 'London')],
+  },
+  {
+    text: 'Pune (WFO)',
+    source: 'field',
+    workplace: 'onsite',
+    places: [at('IN', 'Maharashtra', 'Pune')],
+  },
+  {
+    text: 'Field-based - Midlands',
+    source: 'field',
+    workplace: 'onsite',
+    places: [at('GB', 'England')],
+  },
+  {
+    text: 'Austin, TX (On-site)',
+    source: 'field',
+    workplace: 'onsite',
+    places: [at('US', 'TX', 'Austin')],
+  },
+  { text: 'Remote or on-site', source: 'field', workplace: null },
+  {
+    text: 'Portland, OR',
+    source: 'field',
+    workplace: null,
+    places: [at('US', 'OR', 'Portland')],
+  },
+  // Descriptions.
+  { text: 'This is a fully remote role.', source: 'description', workplace: 'remote' },
+  {
+    text: 'This role is remote within the UK. You will join a small team.',
+    source: 'description',
+    workplace: 'remote',
+    openTo: ['GB'],
+  },
+  {
+    text: 'We are hiring for a remote position (US only).',
+    source: 'description',
+    workplace: 'remote',
+  },
+  {
+    text: 'This is a remote role, open to candidates remote in the United States.',
+    source: 'description',
+    workplace: 'remote',
+    openTo: ['US'],
+  },
+  { text: 'Permanent WFH. Laptop provided.', source: 'description', workplace: 'remote' },
+  {
+    text: 'Hybrid working: 2 days a week in the office.',
+    source: 'description',
+    workplace: 'hybrid',
+  },
+  {
+    text: 'You will work from office 5 days a week in our Pune office.',
+    source: 'description',
+    workplace: 'onsite',
+  },
+  { text: 'Work from office (WFO) in Gurgaon.', source: 'description', workplace: 'onsite' },
+  {
+    text: 'This is a field-based role covering the North West.',
+    source: 'description',
+    workplace: 'onsite',
+  },
+  {
+    text: 'You will build remote monitoring tools in our remote-first culture.',
+    source: 'description',
+    workplace: null,
+  },
+  {
+    text: 'Our hybrid cloud platform runs on site at hospitals.',
+    source: 'description',
+    workplace: null,
+  },
+  {
+    text: 'Fully remote, though work from office is welcome on Fridays.',
+    source: 'description',
+    workplace: null,
+  },
+];

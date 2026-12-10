@@ -5,6 +5,7 @@
 export * from './classify.js';
 export * from './clean.js';
 export * from './pack.js';
+export * from './packs/index.js';
 export type { CloseTitle, TitleEntry, TitleTable, TitleTableData } from './table.js';
 export { CLOSE_ENOUGH, loadTitleTable } from './table.js';
 export { titleTable } from './titles.js';
