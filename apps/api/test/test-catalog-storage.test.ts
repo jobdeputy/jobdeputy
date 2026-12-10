@@ -28,6 +28,8 @@ function stores() {
       endVisit: vi.fn(async () => 'ended' as const),
       lane: vi.fn(async () => undefined),
       noteRequest: vi.fn(async () => {}),
+      noteTimeout: vi.fn(async () => {}),
+      clearTimeout: vi.fn(async () => {}),
       backOff: vi.fn(async () => {}),
       countVisit: vi.fn(async () => counts),
       tripAdapter: vi.fn(async () => true),

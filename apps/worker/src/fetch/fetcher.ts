@@ -45,6 +45,29 @@ export class FetchError extends Error {
   ) {
     super(detail ?? CRAWL_ERRORS[code]);
   }
+  /**
+   * #372: what the site answered, when the failure is its answer. The codes above fold a 403
+   * and a 429 into one (`blocked`); a catalog visit must tell them apart (a 429 or 503 is "not
+   * now", and its `Retry-After` as sent sets how long the lane waits).
+   */
+  http?: { status: number; retryAfter: string | null; challenge: boolean; host: string };
+  /**
+   * #372: thrown while reading a redirect: the place it names cannot be gone to. Never set for
+   * a request that went out and failed (an address blocked at connect, a timeout).
+   */
+  unfollowable?: boolean;
+  /** #372: the host a page's request went to, when it got no answer or its body did not arrive. */
+  host?: string;
+  /**
+   * #372: the host that answered, when the failure is in what it sent after its status (a
+   * body too large, a type we do not read, a sign-in page). `http.host` says the same for a
+   * failure that is the status itself.
+   */
+  answeredBy?: string;
+}
+
+function unfollowable(code: CrawlErrorCode, detail?: string): FetchError {
+  return Object.assign(new FetchError(code, false, detail), { unfollowable: true });
 }
 
 export interface FetchedPage {
@@ -220,6 +243,67 @@ export interface FetcherOptions {
    * the per-person crawl passes it too, except for the login-only sites (`login_required`).
    */
   refuseHost?: (host: string) => boolean;
+  /**
+   * #372: called before every request that goes out: each hop of a redirect, and a robots.txt.
+   * A catalog visit waits out its lane's gap here and records the call. The time it takes, and
+   * `allows`'s, does not count against the page's time limit.
+   */
+  beforeRequest?: (url: URL) => Promise<void>;
+  /**
+   * #372: the caller's own robots.txt rule, asked for every hop of a page in place of this
+   * fetcher's (which remembers a site's rules for one crawl). It throws to refuse. A catalog
+   * visit passes the rules it keeps for 24 hours (`robotsVerdict`).
+   */
+  allows?: (url: URL) => Promise<void>;
+}
+
+/** #372: what a robots.txt answered (`fetchRobots`), as `robotsVerdict` reads it. */
+export interface RobotsFetched {
+  status: number;
+  text: string;
+  /** The body was longer than the limit. */
+  truncated: boolean;
+  /** The `Retry-After` header as sent, with a 429 or a 5xx. */
+  retryAfter: string | null;
+  /** The host that answered: another than the one asked, when robots.txt redirects. */
+  host: string;
+}
+
+/**
+ * A page's time limit. What the caller's hooks take does not count (#372): a catalog visit
+ * waits out its lane's gap in them, before a redirect's later hops too, and that wait must not
+ * use up the time the site has to answer.
+ */
+interface Deadline {
+  signal: AbortSignal;
+  /** Runs the caller's own work with the clock stopped. */
+  outside<T>(work: () => Promise<T>): Promise<T>;
+}
+
+function deadlineIn(ms: number): Deadline {
+  const controller = new AbortController();
+  let left = ms;
+  let since = Date.now();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const start = () => {
+    since = Date.now();
+    timer = setTimeout(() => controller.abort(), Math.max(0, left));
+    // Never the reason a process stays alive: a page that is done leaves it to run out.
+    timer.unref();
+  };
+  start();
+  return {
+    signal: controller.signal,
+    async outside(work) {
+      clearTimeout(timer);
+      left -= Date.now() - since;
+      try {
+        return await work();
+      } finally {
+        start();
+      }
+    },
+  };
 }
 
 let sharedDispatcher: Dispatcher | undefined;
@@ -242,7 +326,9 @@ export function createFetcher(options: FetcherOptions = {}) {
   const now = options.now ?? Date.now;
   const robotsByOrigin = new Map<string, Promise<string>>();
 
-  async function send(url: URL, init: { method: string; body?: string }, deadline: AbortSignal) {
+  async function send(url: URL, init: { method: string; body?: string }, deadline: Deadline) {
+    const { beforeRequest } = options;
+    if (beforeRequest) await deadline.outside(() => beforeRequest(url));
     try {
       return await fetch(url, {
         method: init.method,
@@ -255,10 +341,10 @@ export function createFetcher(options: FetcherOptions = {}) {
         ...(init.body !== undefined ? { body: init.body } : {}),
         redirect: 'manual',
         dispatcher,
-        signal: deadline,
+        signal: deadline.signal,
       });
     } catch (error) {
-      throw classifyNetworkError(error, deadline);
+      throw Object.assign(classifyNetworkError(error, deadline.signal), { host: url.hostname });
     }
   }
 
@@ -266,7 +352,7 @@ export function createFetcher(options: FetcherOptions = {}) {
   async function follow(
     start: URL,
     init: { method: string; body?: string },
-    deadline: AbortSignal,
+    deadline: Deadline,
     beforeEach: (url: URL) => Promise<void>,
   ) {
     let url = start;
@@ -279,24 +365,28 @@ export function createFetcher(options: FetcherOptions = {}) {
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };
 
       await response.body?.cancel();
-      if (redirects.length >= limits.maxRedirects)
-        throw new FetchError('too_many_redirects', false);
+      if (redirects.length >= limits.maxRedirects) throw unfollowable('too_many_redirects');
       const location = response.headers.get('location');
       if (location === null)
-        throw new FetchError('http_error', false, `HTTP ${response.status} without a location`);
+        throw unfollowable('http_error', `HTTP ${response.status} without a location`);
       let target: URL;
       try {
         target = new URL(location, url);
       } catch {
-        throw new FetchError('unsafe_redirect', false);
+        throw unfollowable('unsafe_redirect');
       }
       // #370: a refused host wins over every other reading of the redirect (LinkedIn's login
       // rule too, which a robots.txt fetch would read as "no rules").
       if (options.refuseHost?.(target.hostname)) throw new RefusedHostError(target.hostname);
-      const next = checkUrl(target.href, true);
+      let next: URL;
+      try {
+        next = checkUrl(target.href, true);
+      } catch (error) {
+        throw Object.assign(error as FetchError, { unfollowable: true });
+      }
       if (url.protocol === 'https:' && next.protocol === 'http:')
-        throw new FetchError('unsafe_redirect', false);
-      if (isLoginUrl(next)) throw new FetchError('login_required', false);
+        throw unfollowable('unsafe_redirect');
+      if (isLoginUrl(next)) throw unfollowable('login_required');
       // Browsers turn a redirected POST into a GET, except for 307 and 308.
       if (
         response.status === 303 ||
@@ -314,7 +404,7 @@ export function createFetcher(options: FetcherOptions = {}) {
    * unreachable site means "not now", which we report as that failure (retriable) rather
    * than as a robots refusal.
    */
-  async function loadRobots(origin: string, deadline: AbortSignal): Promise<string> {
+  async function loadRobots(origin: string, deadline: Deadline): Promise<string> {
     const start = new URL('/robots.txt', origin);
     let response: Response;
     try {
@@ -345,14 +435,16 @@ export function createFetcher(options: FetcherOptions = {}) {
       return '';
     }
     const body = await readBody(response, MAX_ROBOTS_BYTES, true).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline);
+      throw classifyNetworkError(error, deadline.signal);
     });
     // A robots.txt reached through a redirect still governs the site we asked about. The
     // catalog's stricter reading of a file cut at the limit (`robotsWithinLimit`) is its own.
     return new TextDecoder('utf-8').decode(body);
   }
 
-  async function checkRobots(url: URL, deadline: AbortSignal): Promise<void> {
+  async function checkRobots(url: URL, deadline: Deadline): Promise<void> {
+    const { allows } = options;
+    if (allows) return deadline.outside(() => allows(url));
     let robots = robotsByOrigin.get(url.origin);
     if (robots === undefined) {
       robots = loadRobots(url.origin, deadline);
@@ -365,7 +457,7 @@ export function createFetcher(options: FetcherOptions = {}) {
 
   /** Fetches one page or data feed. Throws `FetchError` for every failure. */
   async function fetchPage(rawUrl: string, fetchOptions: FetchOptions = {}): Promise<FetchedPage> {
-    const deadline = AbortSignal.timeout(limits.totalTimeoutMs);
+    const deadline = deadlineIn(limits.totalTimeoutMs);
     const start = checkUrl(rawUrl, false);
 
     let init: { method: string; body?: string } = { method: 'GET' };
@@ -384,15 +476,30 @@ export function createFetcher(options: FetcherOptions = {}) {
     const failure = classifyStatus(response.status, response.headers, limits, now());
     if (failure !== undefined) {
       await response.body?.cancel();
+      failure.http = {
+        status: response.status,
+        retryAfter: response.headers.get('retry-after'),
+        challenge: response.headers.get('cf-mitigated') === 'challenge',
+        // The host that answered: after a redirect, not the one that was asked.
+        host: url.hostname,
+      };
       throw failure;
     }
     const { type, charset } = mediaType(response.headers.get('content-type'));
     if (!PAGE_TYPES.has(type)) {
       await response.body?.cancel();
-      throw new FetchError('unsupported_content', false, type === '' ? 'No content type' : type);
+      throw Object.assign(
+        new FetchError('unsupported_content', false, type === '' ? 'No content type' : type),
+        { answeredBy: url.hostname },
+      );
     }
     const body = await readBody(response, limits.maxBytes, false).catch((error: unknown) => {
-      throw classifyNetworkError(error, deadline);
+      const failure = classifyNetworkError(error, deadline.signal);
+      // Too large is the host's answer; anything else is a body that did not arrive.
+      throw Object.assign(
+        failure,
+        failure.code === 'too_large' ? { answeredBy: url.hostname } : { host: url.hostname },
+      );
     });
     const page: FetchedPage = {
       url: url.href,
@@ -406,11 +513,57 @@ export function createFetcher(options: FetcherOptions = {}) {
       (type === 'text/html' || type === 'application/xhtml+xml') &&
       hasPasswordField(decodeBody(page))
     ) {
-      throw new FetchError('login_required', false);
+      throw Object.assign(new FetchError('login_required', false), { answeredBy: url.hostname });
     }
     return page;
   }
 
-  return { fetch: fetchPage };
+  /**
+   * #372: a robots.txt as it answered, for a caller that keeps the rules itself. A redirect
+   * that cannot be followed to the end is answered with a 3xx status and no text (RFC 9309
+   * §2.3.1.2: unavailable, so no rules), never thrown. A host that is refused (`refuseHost`)
+   * and every network failure are thrown as they are. At most `MAX_ROBOTS_BYTES` are read.
+   */
+  async function fetchRobots(rawUrl: string): Promise<RobotsFetched> {
+    const deadline = deadlineIn(limits.totalTimeoutMs);
+    const start = checkUrl(rawUrl, false);
+    let response: Response;
+    let host: string;
+    try {
+      const answered = await follow(start, { method: 'GET' }, deadline, async () => {});
+      response = answered.response;
+      host = answered.url.hostname;
+    } catch (error) {
+      // A redirect that cannot be followed (too many, no `Location`, a place we never go to).
+      // A host that resolves to an address we never call is not one: that request failed.
+      if (
+        error instanceof FetchError &&
+        error.unfollowable &&
+        !(error instanceof RefusedHostError)
+      ) {
+        return { status: 302, text: '', truncated: false, retryAfter: null, host: start.hostname };
+      }
+      throw error;
+    }
+    const retryAfter = response.headers.get('retry-after');
+    if (response.status < 200 || response.status >= 300) {
+      await response.body?.cancel();
+      return { status: response.status, text: '', truncated: false, retryAfter, host };
+    }
+    // One byte past the limit says whether there was more.
+    const body = await readBody(response, MAX_ROBOTS_BYTES + 1, true).catch((error: unknown) => {
+      throw classifyNetworkError(error, deadline.signal);
+    });
+    const truncated = body.byteLength > MAX_ROBOTS_BYTES;
+    return {
+      status: response.status,
+      text: new TextDecoder('utf-8').decode(body.subarray(0, MAX_ROBOTS_BYTES)),
+      truncated,
+      retryAfter,
+      host,
+    };
+  }
+
+  return { fetch: fetchPage, fetchRobots };
 }
 export type Fetcher = ReturnType<typeof createFetcher>;

@@ -1,7 +1,7 @@
 import type { BoardVisit, CatalogBoard } from '@jobdeputy/db';
 import type { APIGatewayProxyEventV2WithJWTAuthorizer } from 'aws-lambda';
 import { describe, expect, it, vi } from 'vitest';
-import { route, type TestCatalogPlanDeps } from '../src/test-catalog-plan.js';
+import { PIPE_WAIT_MS, route, type TestCatalogPlanDeps } from '../src/test-catalog-plan.js';
 
 function event(groups: string | undefined, body?: unknown) {
   return {
@@ -156,28 +156,62 @@ describe('POST /test/catalog-plan, the caller and the body (#371 review)', () =>
   });
 });
 
-describe('POST /test/catalog-plan, the pipe case (#371 review)', () => {
-  it('makes a board the Pipe passes and returns the message it took off the queue', async () => {
+describe('POST /test/catalog-plan, the pipe case (#371 review, #372)', () => {
+  /** A clock the route's waits move. */
+  const pipeCheck = (onSleep: () => void = () => {}) => {
+    let at = 0;
+    return {
+      now: () => at,
+      sleep: vi.fn(async (ms: number) => {
+        at += ms;
+        onSleep();
+      }),
+    };
+  };
+
+  it('makes a board the Pipe passes and waits for the visit worker to end its visit', async () => {
     const { d, boards } = deps();
-    const takeMessage = vi.fn(async (boardKey: string) => ({
-      body: JSON.stringify({ boardKey, visitId: 'v', seq: 1 }),
-      group: 'x.example.test',
-    }));
-    const res = await route(event(TEST, { case: 'pipe' }), { ...d, takeMessage });
+    // The worker ends the visit while the route waits a second time.
+    let waits = 0;
+    const check = pipeCheck(() => {
+      waits += 1;
+      if (waits < 2) return;
+      for (const board of boards.values()) {
+        board.visit = { state: 'idle', seq: board.visit.seq, endedAt: '2026-12-08T04:30:00.000Z' };
+        board.nextVisitAt = '2026-12-08T07:00:00.000Z';
+      }
+    });
+    const res = await route(event(TEST, { case: 'pipe' }), { ...d, pipeCheck: check });
     expect(res.statusCode).toBe(200);
     const key = d.boards.putTestBoard.mock.calls[0]?.[0];
     expect(d.boards.putTestBoard.mock.calls[0]?.[2]).toEqual({ piped: true });
-    expect(takeMessage).toHaveBeenCalledWith(key);
+    expect(check.sleep).toHaveBeenCalledTimes(2);
     expect(JSON.parse(String(res.body))).toMatchObject({
       passes: [{ schedule: 1 }, { schedule: 0 }],
       visit: { state: 'queued', seq: 1 },
       boardKey: key,
-      message: { group: 'x.example.test' },
+      ended: {
+        state: 'idle',
+        seq: 1,
+        endedAt: '2026-12-08T04:30:00.000Z',
+        nextVisitAt: '2026-12-08T07:00:00.000Z',
+      },
     });
     expect(boards.size).toBe(0);
   });
 
-  it('refuses where the queue is not the test’s own, before writing anything', async () => {
+  it('answers that no visit ended when the worker did not get to it in time', async () => {
+    const { d, boards } = deps();
+    const check = pipeCheck();
+    const res = await route(event(TEST, { case: 'pipe' }), { ...d, pipeCheck: check });
+    expect(res.statusCode).toBe(200);
+    expect(JSON.parse(String(res.body))).toMatchObject({ visit: { state: 'queued' }, ended: null });
+    // It waited its whole time, and still removed its board.
+    expect(check.sleep).toHaveBeenCalledTimes(PIPE_WAIT_MS / 500);
+    expect(boards.size).toBe(0);
+  });
+
+  it('refuses where the worker’s visits are real ones, before writing anything', async () => {
     const { d } = deps();
     const res = await route(event(TEST, { case: 'pipe' }), d);
     expect(res.statusCode).toBe(409);
