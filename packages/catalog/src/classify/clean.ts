@@ -671,9 +671,17 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   // Not when the tables know the code and the word after it as one title: "IT - Director"
   // is an IT director in Italy too.
   if (found.leadsWithPlace !== undefined && raw[0] === found.leadsWithPlace && raw.length > 1) {
+    // Only when the two are the whole title and the code is a word the tables compare
+    // ("IN" and "OR" are not); they are then one part, as the tables hold them.
+    const code = found.leadsWithPlace;
     const next = raw[1] as string[];
-    const one = next.length === 1 && options.isTitle?.([...found.leadsWithPlace, ...next]);
-    if (one !== true) raw.shift();
+    const one =
+      raw.length === 2 &&
+      next.length === 1 &&
+      comparable(code, options.joins).length > 0 &&
+      options.isTitle?.([...code, ...next]) === true;
+    if (one) raw = [[...code, ...next]];
+    else raw.shift();
   }
   if (raw.length === 0) {
     // Nothing but level, place and contract words: the title is its own name ("Principal",

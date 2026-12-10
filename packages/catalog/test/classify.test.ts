@@ -209,6 +209,20 @@ describe('classifying a job in code (#376)', () => {
       onet: '15-1252.00',
       confidence: 0.9,
     });
+    // Not when more follows, and not a code the tables do not compare.
+    expect(real({ title: 'IT - Director, Sales', ...rome })).toEqual(
+      real({ title: 'Director, Sales' }),
+    );
+    expect(
+      real({ title: 'IN - Director, Nursing Services', locations: [{ region: 'IN' }] }),
+    ).toEqual(real({ title: 'Director, Nursing Services' }));
+    expect(real({ title: 'IN - Director', locations: [{ region: 'IN' }] })).toEqual(
+      real({ title: 'Director' }),
+    );
+    // The two are asked as the one title they are.
+    expect(
+      real({ title: 'QC - Inspector', locations: [{ city: 'Montreal', region: 'QC' }] }),
+    ).toEqual(real({ title: 'QC Inspector' }));
     // As the same title without the state, whatever follows it.
     for (const title of ['Director, Nursing Services', 'Nursing - Director', 'PT - Shift Lead']) {
       const state = real({ title: `TX - ${title}`, locations: [{ region: 'TX' }] });
