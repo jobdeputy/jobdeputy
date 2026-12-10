@@ -40,7 +40,13 @@ export const FAMILY_CASES: readonly TitleCase[] = [
     'Full-Stack Engineer',
     'iOS Developer',
     'Android Engineer',
-    'Mobile Engineer',
+    'Mobile Developer',
+    'Mobile App Developer',
+    'IT Developer',
+    'IT Programmer',
+    'IT Architect',
+    'ICT System Developer',
+    'Software Solutions Architect',
     'Java Developer',
     'Python Developer',
     '.NET Developer',
@@ -82,6 +88,8 @@ export const FAMILY_CASES: readonly TitleCase[] = [
     'Data Engineer',
     'Data Analyst',
     'Big Data Engineer',
+    'Database Administrator',
+    'DBA',
     'Analytics Engineer',
     'Business Intelligence Analyst',
     'BI Developer',
@@ -115,9 +123,11 @@ export const FAMILY_CASES: readonly TitleCase[] = [
     'Build Engineer',
     'Kubernetes Engineer',
     'AWS Engineer',
-    'Solutions Architect',
-    'Solution Architect',
-    'Solutions Engineer',
+    'Cloud Solutions Architect',
+    'AWS Solutions Architect',
+    'Network Engineer',
+    'Network Administrator',
+    'Network Architect',
   ),
   ...it(
     'security',
@@ -135,6 +145,12 @@ export const FAMILY_CASES: readonly TitleCase[] = [
     'IT Security Manager',
     'DevSecOps Engineer',
     'CISO',
+    'Vulnerability Assessment Analyst',
+    'PKI Analyst',
+    'White Hat Hacker',
+    'Malware Analyst',
+    // A digital forensics title in O*NET.
+    'Cyber Digital Media Analyst',
   ),
   ...it(
     'qa',
@@ -147,7 +163,6 @@ export const FAMILY_CASES: readonly TitleCase[] = [
     'Automation Tester',
     'Manual Tester',
     'Software Tester',
-    'Quality Assurance Engineer',
   ),
   ...it(
     'it-support',
@@ -161,10 +176,6 @@ export const FAMILY_CASES: readonly TitleCase[] = [
     'Systems Administrator',
     'Sysadmin',
     'Linux Administrator',
-    'Network Administrator',
-    'Network Engineer',
-    'Database Administrator',
-    'DBA',
     'Salesforce Administrator',
     'Data Center Technician',
     'IT Technician',
@@ -219,9 +230,14 @@ export const LEVEL_CASES: readonly TitleCase[] = [
   { title: 'Associate Software Engineer', field: 'it', family: 'software', level: 'junior' },
   { title: 'Lead Software Engineer', field: 'it', family: 'software', level: 'lead' },
   { title: 'Software Engineer, Lead', field: 'it', family: 'software', level: 'lead' },
-  { title: 'Technical Lead', field: 'it', family: 'software', level: 'lead' },
   { title: 'Staff Software Engineer', field: 'it', family: 'software', level: 'lead' },
   { title: 'Staff Data Scientist', field: 'it', family: 'data', level: 'lead' },
+  { title: 'Staff SRE', field: 'it', family: 'cloud', level: 'lead' },
+  { title: 'Staff Machine Learning Engineer', field: 'it', family: 'data', level: 'lead' },
+  // "Staff" only right before the role: these are the IT team's staff, at no level.
+  { title: 'IT Support Staff', field: 'it', family: 'it-support', level: null },
+  { title: 'Help Desk Staff', field: 'it', family: 'it-support', level: null },
+  { title: 'Staff IT Technician', field: 'it', family: 'it-support', level: null },
   {
     title: 'Senior Staff Software Engineer',
     field: 'it',
@@ -365,7 +381,6 @@ export const CONTEXT_CASES: readonly TitleCase[] = [
   },
   { title: 'Software Engineer II, Android', field: 'it', family: 'software', level: 'mid' },
   { title: 'Engineering - Software Engineer', field: 'it', family: 'software' },
-  { title: 'Senior Solutions Architect, AWS', field: 'it', family: 'cloud', level: 'senior' },
   { title: 'SOC Analyst L2', field: 'it', family: 'security', grade: 'L2' },
 ];
 
@@ -501,6 +516,108 @@ export const NEGATIVE_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/**
+ * The second read of #461: titles whose IT word is another field's (pipes, alarms, hotels,
+ * medicines, plants), and the tables' odd titles for IT's codes.
+ */
+export const REVIEW_CASES: readonly TitleCase[] = [
+  ...not(
+    'A network of pipes, wires or radio is a utility’s or a telecoms company’s.',
+    'Water Network Engineer',
+    'Gas Network Engineer',
+    'Electricity Network Engineer',
+    'Telecoms Network Engineer',
+    'Network Engineer - Telecoms',
+    'gas distribution network engineer',
+  ),
+  ...not(
+    'A technical lead with no word of software leads any field’s work.',
+    'Technical Lead',
+    'Technical Lead - Food Safety',
+    'Technical Lead (Packaging)',
+    'Technical Lead - Fire Engineering',
+    'Technical Lead (Aerospace Structures)',
+    'Technical Lead - Pharmaceuticals',
+  ),
+  ...not(
+    'Cameras, alarms and locks: physical security.',
+    'Fire and Security Engineer',
+    'CCTV Security Engineer',
+    'Fire Alarm Security Engineer',
+    'Security Engineer - CCTV and Access Control',
+  ),
+  ...not(
+    'A front desk that is not IT’s.',
+    'rental service desk agent',
+    'Help Desk Clerk (Hotel)',
+    'Service Desk Coordinator (Facilities)',
+  ),
+  ...not(
+    'Goods that are not software.',
+    'Product Manager - Pharmaceuticals',
+    'Product Manager - Medical Devices',
+    'Product Manager (Consumer Goods)',
+    'Product Owner - Insurance',
+    'Product Owner - Mortgages',
+    'biodiesel product manager',
+  ),
+  ...not(
+    'Quality in a plant or a laboratory, or with no word of software.',
+    'QA Analyst (Food Safety)',
+    'QA Analyst - Pharmaceutical',
+    'Quality Assurance Engineer',
+    'software installer',
+  ),
+  ...not(
+    'A mobile engineer repairs machines on site.',
+    'Mobile Engineer',
+    'Mobile Engineer - Forklift',
+  ),
+  ...not(
+    'Sells, markets, teaches or reports.',
+    'it salesperson',
+    'Full Stack Marketer',
+    'IT Teaching Assistant',
+    'Blockchain Journalist',
+    'IT Account Manager',
+    'Database Marketing Manager',
+    'marketing data scientist',
+  ),
+  ...not(
+    'Engineering of roads, pipes and plants.',
+    'transportation infrastructure engineer',
+    'Civil Infrastructure Engineer',
+    'Platform Engineer - Oil and Gas',
+    'Infrastructure Engineer - Water',
+    'Support Engineer (HVAC)',
+  ),
+  ...not(
+    'Mostly pre-sales, as a sales engineer is, unless the title names what is built.',
+    'Solutions Engineer',
+    'Pre-Sales Solutions Architect',
+    'Solutions Architect',
+    'Solution Architect',
+  ),
+  ...not('An auditor is a finance or compliance job.', 'IT Auditor', 'it auditor'),
+  ...not(
+    'The tables give these an IT code; they are not IT jobs.',
+    'digital analyst',
+    'lottery game designer',
+    'gambling game designer',
+    'knowledge manager',
+    'network planner',
+    'provider network manager',
+    'customer liaison',
+    'online facilitator',
+    'data protection manager',
+    'technical analyst',
+    'competitive intelligence analyst',
+    'market intelligence consultant',
+    'data administrator',
+    'Support Engineer',
+  ),
+];
+
 /** Every case the pack must get right. */
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...FAMILY_CASES,
@@ -508,6 +625,7 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...VARIANT_CASES,
   ...CONTEXT_CASES,
   ...NEGATIVE_CASES,
+  ...REVIEW_CASES,
 ];
 
 /**
@@ -527,8 +645,9 @@ export const IT_KNOWN_LIMITS: readonly TitleCase[] = [
     why: 'The core reads a department of several words before a role as the department’s engineer (#453, its reviewer notes).',
   },
   {
-    title: 'Civil Infrastructure Engineer',
-    field: 'unclassified',
-    why: 'The pack’s rule excludes "civil", but the closest table title is "Infrastructure Engineer", whose code is the pack’s; a code cannot be IT’s for some titles only.',
+    title: 'Senior Solutions Architect, AWS',
+    field: 'it',
+    family: 'cloud',
+    why: 'A rule’s words are matched within one part of the title, and the core does not ask about a later part of one word ("AWS"), so the cloud word is not seen.',
   },
 ];

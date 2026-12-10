@@ -6,10 +6,12 @@
  * copied. The occupation codes are O*NET-SOC 2019 (as O*NET 31.0 uses them) and ISCO-08, the
  * codes of the title table (`data/titles/README.md`).
  *
- * Precision over coverage: a title the pack is not sure of is left to the tables, and a
- * title the tables give to another field stays `unclassified`. What is left out on purpose
- * is in the tests (`test/classify-it-cases.ts`), so the labelled set (#379) can measure it.
- * Hardware and electrical engineering are not IT here.
+ * Precision over coverage: IT titles are named by rules, each with its own codes and the
+ * words that make a title another field's; the pack claims one occupation code from the
+ * tables (software developers), because the core asks the tables without a rule's excluded
+ * words. A title no rule names stays `unclassified`. What is left out on purpose is in the
+ * tests (`test/classify-it-cases.ts`), so the labelled set (#379) can measure it. Hardware
+ * and electrical engineering are not IT here.
  */
 import type { FieldPack, TitleRule } from '../pack.js';
 
@@ -64,6 +66,19 @@ const NOT_IT = [
   'instructor',
   'faculty',
   'trainer',
+  'teaching',
+  'educator',
+  'librarian',
+  'archivist',
+  'workforce',
+  'procurement',
+  'purchasing',
+  'buyer',
+  'salesperson',
+  'seller',
+  'marketer',
+  'journalist',
+  'transportation',
 ] as const;
 
 type Rule = Omit<TitleRule, 'family' | 'none'> & { none?: readonly string[] };
@@ -80,7 +95,7 @@ const builds = (...techs: string[]): Rule[] =>
     { all: [tech, 'programmer'] },
   ]);
 
-/** Beside "Infrastructure Engineer", "Platform Engineer" or "Technical Lead": not computers. */
+/** Beside "Infrastructure Engineer", "Platform Engineer" or "Network Engineer": not computers. */
 const NOT_COMPUTERS = [
   'water',
   'highway',
@@ -91,7 +106,67 @@ const NOT_COMPUTERS = [
   'gas',
   'oil',
   'energy',
+  'electricity',
 ];
+
+/** A network of wires, fibre or radio is telecoms engineering. */
+const NOT_DATA_NETWORKS = [
+  ...NOT_COMPUTERS,
+  ...['telecom', 'telecoms', 'telecommunication', 'fibre', 'fiber', 'cable'],
+  ...['rf', 'wireless', 'optical', 'maritime', 'marine'],
+];
+
+/** Security that is cameras, alarms and locks, installed and serviced in the field. */
+const NOT_CYBER = [
+  ...['physical', 'fire', 'alarm', 'cctv', 'intruder', 'installer', 'installation'],
+  ...['field', 'mobile', 'service'],
+];
+
+/** Goods that are not software: a product manager for these is another field's. */
+const NOT_SOFTWARE_GOODS = [
+  ...['pharma', 'pharmaceutical', 'medical', 'device', 'chemical', 'building', 'consumer'],
+  ...['fmcg', 'energy', 'fuel', 'biodiesel', 'biofuel', 'geothermal'],
+  ...['financial', 'insurance', 'mortgage', 'bank', 'banking', 'credit', 'card', 'saving'],
+  ...['loan', 'food', 'beverage', 'apparel', 'fashion', 'clothing', 'footwear', 'leather'],
+  ...['merchandise', 'tourism', 'supply'],
+];
+
+/** Quality in a plant or a laboratory. */
+const NOT_SOFTWARE_QUALITY = [
+  ...['food', 'pharmaceutical', 'pharma', 'laboratory', 'gmp', 'clinical', 'research'],
+];
+
+/** A front desk that is not IT's. */
+const NOT_IT_DESKS = ['rental', 'hotel', 'facilities', 'reception', 'guest'];
+
+/** The occupation codes a rule gives (O*NET-SOC 2019 and ISCO-08), so no rule asks the tables. */
+type Codes = Pick<TitleRule, 'onet' | 'isco'>;
+const SOFTWARE: Codes = { onet: '15-1252.00', isco: '2512' };
+const PROGRAMMER: Codes = { onet: '15-1251.00', isco: '2514' };
+const WEB: Codes = { onet: '15-1254.00', isco: '2513' };
+const SYSTEMS_ANALYST: Codes = { onet: '15-1211.00', isco: '2511' };
+const QA: Codes = { onet: '15-1253.00', isco: '2519' };
+const SECURITY_ANALYST: Codes = { onet: '15-1212.00', isco: '2529' };
+const SECURITY_ENGINEER: Codes = { onet: '15-1299.05', isco: '2529' };
+const PENETRATION_TESTER: Codes = { onet: '15-1299.04', isco: '2529' };
+const FORENSICS: Codes = { onet: '15-1299.06', isco: '2529' };
+const DATA_SCIENCE: Codes = { onet: '15-2051.00' };
+const BUSINESS_INTELLIGENCE: Codes = { onet: '15-2051.01' };
+const DATA_ENGINEERING: Codes = { onet: '15-1243.00', isco: '2521' };
+const DATABASE_ADMINISTRATOR: Codes = { onet: '15-1242.00', isco: '2521' };
+const SYSTEMS_ENGINEER: Codes = { onet: '15-1299.08' };
+const NETWORK: Codes = { onet: '15-1241.00', isco: '2523' };
+const SYSTEMS_ADMINISTRATOR: Codes = { onet: '15-1244.00', isco: '2522' };
+const USER_SUPPORT: Codes = { onet: '15-1232.00', isco: '3512' };
+const NETWORK_SUPPORT: Codes = { onet: '15-1231.00', isco: '3513' };
+const WEB_ADMINISTRATOR: Codes = { onet: '15-1299.01', isco: '3514' };
+const INTERFACE_DESIGNER: Codes = { onet: '15-1255.00', isco: '2166' };
+const IT_PROJECT_MANAGER: Codes = { onet: '15-1299.09' };
+const BLOCKCHAIN: Codes = { onet: '15-1299.07' };
+
+/** Rules with the codes they stand for, where a rule names none of its own. */
+const coded = (codes: Codes, ...list: Rule[]): Rule[] =>
+  list.map((rule) => ({ ...codes, ...rule }));
 
 /**
  * Step 2, in order: the first rule that matches decides. The narrower families come first,
@@ -101,236 +176,349 @@ const NOT_COMPUTERS = [
 const IT_RULES: readonly TitleRule[] = [
   ...rules(
     'tpm',
-    { phrase: 'technical program manager' },
-    { phrase: 'technical project manager' },
-    { phrase: 'engineering program manager' },
-    { phrase: 'software program manager' },
-    { phrase: 'software project manager' },
-    { phrase: 'it program manager' },
-    { phrase: 'it project manager' },
-    { phrase: 'ict project manager' },
-    { phrase: 'information technology project manager' },
-    { phrase: 'information technology program manager' },
-    { phrase: 'technology project manager' },
-    { phrase: 'web project manager' },
-    { phrase: 'website project manager' },
-    { phrase: 'scrum master' },
-    { phrase: 'agile coach' },
+    ...coded(
+      IT_PROJECT_MANAGER,
+      { phrase: 'technical program manager' },
+      { phrase: 'technical project manager' },
+      { phrase: 'engineering program manager' },
+      { phrase: 'software program manager' },
+      { phrase: 'software project manager' },
+      { phrase: 'it program manager' },
+      { phrase: 'it project manager' },
+      { phrase: 'ict project manager' },
+      { phrase: 'information technology project manager' },
+      { phrase: 'information technology program manager' },
+      { phrase: 'technology project manager' },
+      { phrase: 'web project manager' },
+      { phrase: 'website project manager' },
+      { phrase: 'scrum master' },
+      { phrase: 'agile coach' },
+    ),
   ),
   ...rules(
     'qa',
-    { phrase: 'software engineer in test' },
-    { phrase: 'software development engineer in test' },
-    { phrase: 'test automation' },
-    { phrase: 'automation tester' },
-    { phrase: 'software tester' },
-    { phrase: 'manual tester' },
-    { phrase: 'software quality' },
-    { phrase: 'qa engineer' },
-    { phrase: 'qa analyst' },
-    { phrase: 'qa tester' },
-    { phrase: 'qa automation' },
-    { all: ['selenium'] },
+    ...coded(
+      QA,
+      ...[
+        'software engineer in test',
+        'software development engineer in test',
+        'test automation',
+        'automation tester',
+        'software tester',
+        'software test',
+        'manual tester',
+        'software quality',
+        'qa engineer',
+        'qa analyst',
+        'qa tester',
+        'qa automation',
+        'quality assurance automation',
+        'test analyst',
+        'performance tester',
+        'application tester',
+        'game tester',
+        'system tester',
+      ].map((phrase) => ({ phrase, none: NOT_SOFTWARE_QUALITY })),
+      { all: ['sqa'], none: NOT_SOFTWARE_QUALITY },
+      { all: ['selenium'], none: NOT_SOFTWARE_QUALITY },
+    ),
   ),
   ...rules(
     'security',
-    { phrase: 'information security' },
-    { phrase: 'it security' },
-    { phrase: 'ict security' },
-    { phrase: 'information technology security' },
-    { all: ['cybersecurity'] },
-    { phrase: 'application security' },
-    { phrase: 'product security' },
-    { phrase: 'cloud security' },
-    { phrase: 'network security' },
-    { phrase: 'security engineer', none: ['physical'] },
-    { phrase: 'security architect', none: ['physical'] },
-    { phrase: 'security operations center' },
-    { phrase: 'soc analyst' },
-    { phrase: 'penetration tester' },
-    { all: ['pentester'] },
-    { phrase: 'ethical hacker' },
-    { phrase: 'threat intelligence' },
-    { phrase: 'threat hunter' },
-    { phrase: 'detection engineer', none: ['leak', 'fire', 'gas'] },
-    // Not a police or social care "Vulnerability Officer".
-    ...['management', 'analyst', 'engineer', 'researcher'].map((role) => ({
-      phrase: `vulnerability ${role}`,
-    })),
-    { phrase: 'incident responder' },
-    { phrase: 'digital forensic' },
-    { phrase: 'identity and access' },
-    { phrase: 'iam engineer' },
-    { all: ['devsecops'] },
+    ...coded(
+      SECURITY_ENGINEER,
+      { phrase: 'security engineer', none: NOT_CYBER },
+      { phrase: 'security architect', none: NOT_CYBER },
+      { phrase: 'application security' },
+      { phrase: 'product security' },
+      { phrase: 'cloud security' },
+      { phrase: 'detection engineer', none: ['leak', 'fire', 'gas'] },
+      { phrase: 'iam engineer' },
+      { phrase: 'identity and access' },
+      { all: ['devsecops'] },
+      { all: ['pki'] },
+    ),
+    ...coded(
+      PENETRATION_TESTER,
+      { phrase: 'penetration tester' },
+      { phrase: 'penetration test' },
+      { all: ['pentester'] },
+      { phrase: 'ethical hacker' },
+      { phrase: 'white hat' },
+      { phrase: 'red team' },
+      { phrase: 'security tester' },
+      { phrase: 'vulnerability assessment' },
+      { phrase: 'vulnerability assessor' },
+    ),
+    ...coded(
+      FORENSICS,
+      { phrase: 'digital forensic' },
+      { phrase: 'computer forensic' },
+      { phrase: 'cyber forensic' },
+      { all: ['malware'] },
+    ),
+    ...coded(
+      SECURITY_ANALYST,
+      { phrase: 'information security' },
+      { phrase: 'it security' },
+      { phrase: 'ict security' },
+      { phrase: 'information technology security' },
+      { phrase: 'computer security' },
+      { phrase: 'system security' },
+      { phrase: 'data security' },
+      { phrase: 'network security' },
+      { all: ['cybersecurity'] },
+      { all: ['cyber'], none: ['insurance', 'underwriter', 'underwriting', 'broker', 'claim'] },
+      { phrase: 'information assurance' },
+      { phrase: 'security operations center' },
+      { phrase: 'soc analyst' },
+      // "Securities Analyst" reads the same (a known limit of the core's plurals).
+      { phrase: 'security analyst', none: [...NOT_CYBER, 'guard'] },
+      { phrase: 'threat intelligence' },
+      { phrase: 'threat hunter' },
+      { phrase: 'insider threat' },
+      { phrase: 'intrusion detection' },
+      { phrase: 'blue team' },
+      // Not a police or social care "Vulnerability Officer".
+      ...['management', 'analyst', 'engineer', 'researcher', 'manager'].map((role) => ({
+        phrase: `vulnerability ${role}`,
+      })),
+      { phrase: 'incident responder' },
+      {
+        phrase: 'incident response',
+        none: ['emergency', 'hazmat', 'spill', 'environmental', 'worker'],
+      },
+      { all: ['cissp'] },
+      { all: ['isso'] },
+    ),
   ),
   ...rules(
     'data',
-    { phrase: 'machine learning' },
-    { phrase: 'deep learning' },
-    { phrase: 'computer vision' },
-    { all: ['nlp', 'engineer'] },
-    { all: ['nlp', 'scientist'] },
-    { phrase: 'natural language processing' },
-    { phrase: 'artificial intelligence engineer' },
-    { phrase: 'artificial intelligence developer' },
-    { phrase: 'artificial intelligence scientist' },
-    { phrase: 'artificial intelligence researcher' },
-    { phrase: 'artificial intelligence architect' },
-    { all: ['llm', 'engineer'] },
-    { phrase: 'prompt engineer' },
-    { all: ['mlops'] },
-    { phrase: 'data engineer' },
-    { phrase: 'data scientist' },
-    { phrase: 'data science' },
-    { phrase: 'data analyst', none: ['entry'] },
-    { phrase: 'data analytics', none: ['entry'] },
-    { phrase: 'data architect' },
-    { phrase: 'data platform' },
-    { phrase: 'big data' },
-    { all: ['datawarehouse'] },
-    { phrase: 'analytics engineer' },
-    { phrase: 'business intelligence' },
-    { phrase: 'etl developer' },
-    { phrase: 'etl engineer' },
-    ...builds('spark', 'hadoop', 'snowflake', 'databricks', 'tableau'),
+    ...coded(
+      DATA_SCIENCE,
+      { phrase: 'machine learning' },
+      { phrase: 'deep learning' },
+      { phrase: 'computer vision' },
+      { all: ['nlp', 'engineer'] },
+      { all: ['nlp', 'scientist'] },
+      { phrase: 'natural language processing' },
+      ...['engineer', 'developer', 'scientist', 'researcher', 'architect'].map((role) => ({
+        phrase: `artificial intelligence ${role}`,
+      })),
+      { all: ['llm', 'engineer'] },
+      { phrase: 'prompt engineer' },
+      { all: ['mlops'] },
+      { phrase: 'data scientist' },
+      { phrase: 'data science' },
+      { phrase: 'data mining' },
+    ),
+    ...coded(
+      BUSINESS_INTELLIGENCE,
+      { phrase: 'data analyst', none: ['entry'] },
+      { phrase: 'data analytics', none: ['entry'] },
+      { phrase: 'business intelligence' },
+      { phrase: 'analytics engineer' },
+      ...builds('tableau'),
+    ),
+    ...coded(
+      DATABASE_ADMINISTRATOR,
+      { phrase: 'database administrator' },
+      { phrase: 'database administration' },
+    ),
+    ...coded(
+      DATA_ENGINEERING,
+      { phrase: 'data engineer' },
+      { phrase: 'data architect' },
+      { phrase: 'data platform' },
+      { phrase: 'big data' },
+      { phrase: 'data modeler' },
+      { phrase: 'data modeling' },
+      { phrase: 'data warehousing' },
+      { all: ['datawarehouse'] },
+      { phrase: 'data migration' },
+      { all: ['etl'] },
+      ...['engineer', 'developer', 'architect', 'programmer', 'designer'].map((role) => ({
+        phrase: `database ${role}`,
+      })),
+      ...builds('spark', 'hadoop', 'snowflake', 'databricks'),
+    ),
   ),
   ...rules(
     'cloud',
-    { all: ['devops'] },
-    { phrase: 'site reliability' },
-    { phrase: 'cloud engineer' },
-    { phrase: 'cloud architect' },
-    { phrase: 'cloud developer' },
-    { phrase: 'cloud administrator' },
-    { phrase: 'cloud infrastructure' },
-    { phrase: 'cloud operations' },
-    { phrase: 'cloud platform' },
-    { phrase: 'platform engineer', none: NOT_COMPUTERS },
-    { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
-    { phrase: 'release engineer', none: ['design'] },
-    { phrase: 'build engineer', none: ['tool'] },
-    { phrase: 'solutions architect' },
-    ...builds('kubernetes', 'aws', 'azure', 'gcp', 'terraform', 'linux'),
+    ...coded(
+      SYSTEMS_ENGINEER,
+      { all: ['devops'] },
+      { phrase: 'site reliability' },
+      { phrase: 'cloud engineer' },
+      { phrase: 'cloud architect' },
+      { phrase: 'cloud developer' },
+      { phrase: 'cloud administrator' },
+      { phrase: 'cloud infrastructure' },
+      { phrase: 'cloud operations' },
+      { phrase: 'cloud platform' },
+      { phrase: 'platform engineer', none: NOT_COMPUTERS },
+      { phrase: 'infrastructure engineer', none: NOT_COMPUTERS },
+      { phrase: 'release engineer', none: ['design'] },
+      { phrase: 'build engineer', none: ['tool'] },
+      // A solutions architect or engineer is mostly pre-sales, as a sales engineer is, unless
+      // the title names what is built.
+      ...['cloud', 'aws', 'azure', 'gcp'].map((cloud) => ({
+        all: [cloud, 'solution', 'architect'],
+      })),
+      ...builds('kubernetes', 'aws', 'azure', 'gcp', 'terraform', 'linux'),
+    ),
+    ...coded(
+      NETWORK,
+      { phrase: 'network engineer', none: NOT_DATA_NETWORKS },
+      { phrase: 'network architect', none: NOT_DATA_NETWORKS },
+      { phrase: 'noc engineer' },
+    ),
+    ...coded(
+      SYSTEMS_ADMINISTRATOR,
+      { phrase: 'network administrator', none: NOT_DATA_NETWORKS },
+      ...['lan', 'wan'].flatMap((net) =>
+        ['administrator', 'engineer'].map((role) => ({ all: [net, role] })),
+      ),
+    ),
   ),
   ...rules(
     'design',
-    { phrase: 'ux designer' },
-    { phrase: 'ui designer' },
-    { phrase: 'ux researcher' },
-    { phrase: 'ux writer' },
-    { phrase: 'ux research' },
-    { phrase: 'ux design' },
-    { phrase: 'user experience' },
-    { phrase: 'user interface designer' },
-    { phrase: 'user researcher' },
-    { phrase: 'interaction designer' },
-    { phrase: 'game designer' },
-    { phrase: 'level designer' },
-    {
-      phrase: 'product designer',
-      none: ['industrial', 'furniture', 'apparel', 'fashion', 'packaging', 'jewelry', 'toy'],
-    },
+    ...coded(
+      INTERFACE_DESIGNER,
+      { all: ['ux'] },
+      ...['designer', 'developer', 'engineer', 'architect'].map((role) => ({
+        all: ['ui', role],
+      })),
+      { phrase: 'user experience' },
+      { phrase: 'user interface' },
+      { phrase: 'user researcher' },
+      { phrase: 'interaction designer' },
+      { phrase: 'interface designer' },
+      { phrase: 'website designer' },
+      { phrase: 'game designer', none: ['lottery', 'gambling', 'casino', 'slot'] },
+      { phrase: 'level designer' },
+      {
+        phrase: 'product designer',
+        none: [
+          ...['industrial', 'furniture', 'apparel', 'fashion', 'clothing', 'footwear'],
+          ...['leather', 'textile', 'garment', 'packaging', 'jewelry', 'toy'],
+        ],
+      },
+    ),
   ),
   ...rules(
     'product',
-    {
-      phrase: 'product manager',
-      // A bank's, a shop's or an insurer's products are not software.
-      none: [
-        ...['bank', 'banking', 'credit', 'card', 'mortgage', 'saving', 'loan', 'insurance'],
-        ...['food', 'beverage', 'apparel', 'fashion', 'clothing', 'footwear', 'leather'],
-        ...['merchandise', 'tourism'],
-      ],
-    },
-    { phrase: 'product owner' },
-    { phrase: 'product management' },
-    { phrase: 'technical product' },
+    { phrase: 'product manager', none: NOT_SOFTWARE_GOODS },
+    { phrase: 'product owner', none: NOT_SOFTWARE_GOODS },
+    { phrase: 'product management', none: NOT_SOFTWARE_GOODS },
+    { phrase: 'technical product', none: NOT_SOFTWARE_GOODS },
   ),
   ...rules(
     'it-support',
-    { phrase: 'help desk' },
-    { all: ['helpdesk'] },
-    { phrase: 'service desk' },
-    { phrase: 'desktop support' },
-    { phrase: 'it support' },
-    { phrase: 'technical support engineer' },
-    { phrase: 'system administrator' },
-    { phrase: 'network administrator' },
-    { phrase: 'network engineer', none: ['telecommunication', 'rf', 'wireless', 'optical'] },
-    { phrase: 'database administrator' },
-    { phrase: 'salesforce administrator' },
-    ...['linux', 'unix', 'windows', 'vmware', 'citrix', 'office 365', 'm365'].map((tech) => ({
-      all: [tech, 'administrator'],
-    })),
-    ...['1st', '2nd', '3rd', 'first', 'second', 'third'].map((line) => ({
-      phrase: `${line} line support`,
-    })),
-    { phrase: 'servicenow administrator' },
-    { phrase: 'active directory' },
+    ...coded(
+      USER_SUPPORT,
+      { phrase: 'help desk', none: NOT_IT_DESKS },
+      { all: ['helpdesk'], none: NOT_IT_DESKS },
+      { phrase: 'service desk', none: NOT_IT_DESKS },
+      { phrase: 'desktop support' },
+      ...['technician', 'analyst', 'engineer'].map((role) => ({ phrase: `desktop ${role}` })),
+      { phrase: 'it support' },
+      { phrase: 'technical support engineer' },
+      { phrase: 'end user support' },
+      ...['technician', 'tech', 'support', 'operator'].map((role) => ({
+        phrase: `computer ${role}`,
+      })),
+      ...['technician', 'tech', 'support', 'specialist'].map((role) => ({ phrase: `pc ${role}` })),
+      ...['1st', '2nd', '3rd', 'first', 'second', 'third'].map((line) => ({
+        phrase: `${line} line support`,
+      })),
+    ),
+    ...coded(
+      NETWORK_SUPPORT,
+      { phrase: 'network support', none: NOT_DATA_NETWORKS },
+      { phrase: 'network technician', none: NOT_DATA_NETWORKS },
+      { phrase: 'network operation center' },
+      { all: ['noc'] },
+    ),
+    ...coded(
+      SYSTEMS_ADMINISTRATOR,
+      { phrase: 'system administrator' },
+      { phrase: 'server administrator' },
+      { phrase: 'salesforce administrator' },
+      { phrase: 'servicenow administrator' },
+      ...['linux', 'unix', 'windows', 'vmware', 'citrix', 'office 365', 'm365'].map((tech) => ({
+        all: [tech, 'administrator'],
+      })),
+      { phrase: 'active directory' },
+      { phrase: 'data center', none: ['electrician', 'mechanic', 'facility', 'facilities'] },
+    ),
+    ...coded(
+      WEB_ADMINISTRATOR,
+      { all: ['webmaster'] },
+      { phrase: 'web administrator' },
+      { phrase: 'website administrator' },
+      { phrase: 'sharepoint administrator' },
+    ),
+    { phrase: 'information system', none: ['geographic'] },
   ),
   ...rules(
     'software',
-    { phrase: 'software engineer' },
-    { phrase: 'software developer' },
-    { phrase: 'software development' },
-    { phrase: 'software architect' },
-    { phrase: 'application developer' },
-    { phrase: 'applications developer' },
-    { phrase: 'web developer' },
-    { phrase: 'app developer' },
-    { phrase: 'low code developer' },
-    { phrase: 'web engineer' },
-    { phrase: 'mobile developer' },
-    { phrase: 'mobile engineer', none: ['equipment'] },
-    { all: ['backend'] },
-    { phrase: 'back end developer' },
-    { phrase: 'back end engineer' },
-    { phrase: 'frontend developer' },
-    { phrase: 'frontend engineer' },
-    { phrase: 'full stack' },
-    { phrase: 'firmware engineer' },
-    { phrase: 'firmware developer' },
-    { phrase: 'game developer' },
-    { phrase: 'game programmer' },
-    { phrase: 'game engineer' },
-    { phrase: 'tech lead' },
-    { phrase: 'technical lead', none: NOT_COMPUTERS },
-    { phrase: 'developer advocate' },
-    { phrase: 'developer relation' },
-    { phrase: 'blockchain' },
-    { phrase: 'sap consultant' },
-    ...builds(
-      'java',
-      'python',
-      'javascript',
-      'typescript',
-      'golang',
-      'ruby',
-      'rust',
-      'scala',
-      'kotlin',
-      'swift',
-      'php',
-      '.net',
-      'c#',
-      'c++',
-      'react',
-      'angular',
-      'vue',
-      'node',
-      'django',
-      'ios',
-      'android',
-      'flutter',
-      'salesforce',
-      'sap',
-      'mainframe',
-      'cobol',
-      'sql',
-      'embedded',
-      'unity',
-      'unreal',
+    ...coded(
+      SOFTWARE,
+      { phrase: 'software engineer' },
+      { phrase: 'software developer' },
+      { phrase: 'software development' },
+      { phrase: 'software architect' },
+      { phrase: 'application developer' },
+      { phrase: 'applications developer' },
+      { phrase: 'app developer' },
+      { phrase: 'low code developer' },
+      { phrase: 'mobile developer' },
+      { phrase: 'mobile app' },
+      { all: ['backend'] },
+      { phrase: 'back end developer' },
+      { phrase: 'back end engineer' },
+      { phrase: 'frontend developer' },
+      { phrase: 'frontend engineer' },
+      { phrase: 'full stack' },
+      { phrase: 'firmware engineer' },
+      { phrase: 'firmware developer' },
+      { phrase: 'game developer' },
+      { phrase: 'game programmer' },
+      { phrase: 'game engineer' },
+      { phrase: 'tech lead' },
+      { phrase: 'developer advocate' },
+      { phrase: 'developer relation' },
+      { all: ['software', 'solution', 'architect'] },
+      // IT or ICT and a role that builds software, before the bare words below.
+      ...['it', 'ict'].flatMap((it) =>
+        ['developer', 'programmer', 'architect'].map((role) => ({ all: [it, role] })),
+      ),
+      { phrase: 'sap consultant' },
+      ...builds(
+        ...['java', 'python', 'javascript', 'typescript', 'golang', 'ruby', 'rust', 'scala'],
+        ...['kotlin', 'swift', 'php', '.net', 'c#', 'c++', 'react', 'angular', 'vue', 'node'],
+        ...['node.js', 'django', 'ios', 'android', 'flutter', 'salesforce', 'sap', 'mainframe'],
+        ...['cobol', 'sql', 'embedded', 'unity', 'unreal'],
+      ),
     ),
+    ...coded(
+      WEB,
+      ...['web', 'website', 'internet', 'intranet'].flatMap((web) =>
+        ['developer', 'programmer', 'engineer', 'architect'].map((role) => ({
+          phrase: `${web} ${role}`,
+        })),
+      ),
+      ...builds('html', 'wordpress', 'jquery'),
+    ),
+    ...coded(
+      PROGRAMMER,
+      ...['computer', 'software', 'application', 'applications'].map((what) => ({
+        phrase: `${what} programmer`,
+      })),
+    ),
+    ...coded(SYSTEMS_ANALYST, { phrase: 'system analyst', none: ['geographic', 'gis'] }),
+    ...coded(BLOCKCHAIN, ...builds('blockchain'), { all: ['blockchain', 'architect'] }),
   ),
   // The bare words, last of all: "IT Analyst", "Director, IT", "ICT Consultant". Not a shop
   // that sells computers, nor "Do It Yourself".
@@ -338,7 +526,7 @@ const IT_RULES: readonly TitleRule[] = [
     'it-support',
     ...['information technology', 'ict', 'it'].map((words) => ({
       phrase: words,
-      none: ['shop', 'store', 'superstore', 'retail', 'yourself', 'italian'],
+      none: ['shop', 'store', 'superstore', 'retail', 'yourself', 'italian', 'commercial'],
     })),
   ),
 ];
@@ -353,7 +541,7 @@ const IT_ALIASES: FieldPack['aliases'] = {
   'Analyst Programmer': { family: 'software', onet: '15-1251.00', isco: '2514' },
   'Programmer Analyst': { family: 'software', onet: '15-1251.00', isco: '2514' },
   'Analyst Developer': { family: 'software', onet: '15-1252.00', isco: '2512' },
-  'Systems Analyst': { family: 'software', onet: '15-1211.00', isco: '2511' },
+  DBA: { family: 'data', onet: '15-1242.00', isco: '2521' },
   'Enterprise Architect': { family: 'software', onet: '15-1299.08', isco: '2511' },
   CTO: { family: 'software', onet: '11-3021.00', isco: '1330' },
   'Chief Technology Officer': { family: 'software', onet: '11-3021.00', isco: '1330' },
@@ -369,47 +557,16 @@ const IT_ALIASES: FieldPack['aliases'] = {
 
 /**
  * The occupation codes that are IT's, each with its family: a title the tables give one of
- * these as its likeliest code is IT's. Codes that are IT's only for some titles are left
- * out, and a rule above names the IT titles among them: research scientists, telecommunications,
- * clinical data, and two the table gives odd titles ("Content Creator" is a video game
- * designer there, "Technical Manager" and "PM" an IT project manager).
+ * these as its likeliest code is IT's, whatever else the title says. The core asks the tables
+ * without a rule's excluded words ("Platform Engineer - Oil and Gas" is the tables' computer
+ * systems engineer), so a code is claimed here only when nearly every title the tables give
+ * it is IT's, and those are software developers alone. The sweep of the whole table that
+ * found the rest wrong ("IT Account Manager", "Customer Liaison", "Digital Analyst", "Data
+ * Administrator", "Web Producer", "Support Engineer (HVAC)" and more) is in #461. Every
+ * other IT title is named by a rule, which gives its own codes.
  */
 const IT_ONET: Readonly<Record<string, ItFamily>> = {
-  '11-3021.00': 'it-support', // Computer and Information Systems Managers
-  '15-1211.00': 'software', // Computer Systems Analysts
-  '15-1212.00': 'security', // Information Security Analysts
-  '15-1231.00': 'it-support', // Computer Network Support Specialists
-  '15-1232.00': 'it-support', // Computer User Support Specialists
-  '15-1241.00': 'it-support', // Computer Network Architects
-  '15-1242.00': 'it-support', // Database Administrators
-  '15-1243.00': 'data', // Database Architects
-  '15-1243.01': 'data', // Data Warehousing Specialists
-  '15-1244.00': 'it-support', // Network and Computer Systems Administrators
-  '15-1251.00': 'software', // Computer Programmers
   '15-1252.00': 'software', // Software Developers
-  '15-1253.00': 'qa', // Software Quality Assurance Analysts and Testers
-  '15-1254.00': 'software', // Web Developers
-  '15-1255.00': 'design', // Web and Digital Interface Designers
-  '15-1299.01': 'it-support', // Web Administrators
-  '15-1299.04': 'security', // Penetration Testers
-  '15-1299.05': 'security', // Information Security Engineers
-  '15-1299.06': 'security', // Digital Forensics Analysts
-  '15-1299.07': 'software', // Blockchain Engineers
-  '15-1299.08': 'cloud', // Computer Systems Engineers/Architects
-  '15-2051.00': 'data', // Data Scientists
-  '15-2051.01': 'data', // Business Intelligence Analysts
-};
-
-/**
- * ISCO-08 decides only where a title's O*NET code does not (the UK index and ESCO). The
- * groups that also hold web content, search marketing, CNC programming, service delivery,
- * customer service or chief executives (2511 to 2514, 2519, 2522, 1330, 3512 to 3514) are
- * left to the rules: whole groups of them were not IT in the table.
- */
-const IT_ISCO: Readonly<Record<string, ItFamily>> = {
-  '2523': 'it-support', // Computer network professionals
-  '2529': 'security', // Database and network professionals not elsewhere classified
-  '3511': 'it-support', // ICT operations technicians
 };
 
 /**
@@ -438,6 +595,14 @@ const IT_HINTS: FieldPack['hints'] = [
   { phrase: 'IT', family: 'it-support' },
 ];
 
+/** What "Staff" stands right before when it is the level above senior. */
+const STAFF_BEFORE = [
+  ...['engineer', 'developer', 'scientist', 'designer', 'architect', 'analyst', 'sre'],
+  ...['software', 'data', 'machine learning', 'ml', 'security', 'backend', 'frontend'],
+  ...['full stack', 'platform', 'infrastructure', 'cloud', 'site reliability', 'product'],
+  ...['research', 'applied', 'mobile', 'ios', 'android', 'qa', 'test', 'network'],
+];
+
 /**
  * The sector's level words, read once a job is IT's. The first that the title has decides,
  * so the longer come first. Company ladders ("L5", "IC4") mean different levels at
@@ -455,8 +620,9 @@ const IT_LEVELS: FieldPack['levels'] = [
   { phrase: 'SDE II', level: 'mid', grade: true },
   { phrase: 'SDE-3', level: 'senior', grade: true },
   { phrase: 'SDE III', level: 'senior', grade: true },
-  { phrase: 'Senior Staff', level: 'principal' },
-  { phrase: 'Staff', level: 'lead' },
+  // "Staff" only right before the role or its specialty: "IT Support Staff" is no staff engineer.
+  ...STAFF_BEFORE.map((role) => ({ phrase: `Senior Staff ${role}`, level: 'principal' as const })),
+  ...STAFF_BEFORE.map((role) => ({ phrase: `Staff ${role}`, level: 'lead' as const })),
   { phrase: 'Module Lead', level: 'lead' },
   { phrase: 'Fresher', level: 'junior' },
 ];
@@ -481,7 +647,7 @@ export const itPack: FieldPack = {
     k8s: 'kubernetes',
     bi: 'business intelligence',
   },
-  occupations: { onet: IT_ONET, isco: IT_ISCO },
+  occupations: { onet: IT_ONET },
   hints: IT_HINTS,
   levels: IT_LEVELS,
 };

@@ -55,7 +55,11 @@ describe('the IT field pack (#377)', () => {
   });
 
   it('has a title for each of the sector’s level words', () => {
-    for (const { phrase } of itPack.levels ?? []) {
+    // "Staff" and "Senior Staff" before each role are one word each: their titles are the
+    // level cases' staff rows.
+    const own = (itPack.levels ?? []).filter(({ phrase }) => !/^(senior )?staff /i.test(phrase));
+    expect(own.length).toBeLessThan((itPack.levels ?? []).length);
+    for (const { phrase } of own) {
       const words = phrase.toLowerCase();
       const titled = [...LEVEL_CASES, ...IT_TITLE_CASES].some((one) =>
         one.title
@@ -123,6 +127,26 @@ describe('the IT facts read from a description (#377)', () => {
       { skills: ['Go', 'React', 'PostgreSQL', 'Power BI', 'Kubernetes'] },
     ],
     ['nothing', 'A friendly team in a sunny office.', { skills: [] }],
+    [
+      'a product’s name that is also plain English is read only as the product writes it',
+      'You react quickly, know rust prevention, the airflow of a room and the sap of a tree; ASAP.',
+      { skills: [] },
+    ],
+    [
+      'nor a person or a place',
+      'Report to Sarah Jenkins in our Cypress, TX office; Franz Kafka is a favourite author.',
+      { skills: [] },
+    ],
+    [
+      'the same names as the products write them',
+      'React, Rust, Apache Spark, Cypress and Playwright; Airflow and dbt; Jenkins, SAP, Kafka.',
+      {
+        skills: ['Rust', 'React', 'Kafka', 'Spark', 'Airflow', 'dbt', 'Jenkins', 'Cypress'].concat([
+          'Playwright',
+          'SAP',
+        ]),
+      },
+    ],
   ])('skills: %s', (_, text, want) => {
     expect(facts(text)).toEqual({ skills: [], ...want });
   });
@@ -138,6 +162,18 @@ describe('the IT facts read from a description (#377)', () => {
     ['We offer visa sponsorship and relocation.', 'offered'],
     ['H-1B sponsorship is available.', 'offered'],
     // Said of something else, or not said.
+    ['Visa sponsorship: not offered.', 'not_offered'],
+    [
+      'Applicants who will require sponsorship now or in the future are not eligible for this role.',
+      'not_offered',
+    ],
+    ['We sponsor visas.', 'offered'],
+    // A "no" or "not" that refuses nothing.
+    ['We consider all applicants whether or not they need a visa; we can sponsor.', 'offered'],
+    ['Not only do we sponsor visas, we pay for relocation.', 'offered'],
+    ['Visa? No problem: sponsorship is available.', 'offered'],
+    ['No cap on growth. Visa sponsorship offered.', 'offered'],
+    ['No issue with visas: we will sponsor.', 'offered'],
     ['We sponsor hackathons and meetups.', undefined],
     ['Relocation support for the right candidate.', undefined],
     ['Visa: you will travel to client sites.', undefined],
@@ -149,7 +185,9 @@ describe('the IT facts read from a description (#377)', () => {
     ['Active TS/SCI with polygraph required.', ['TS/SCI', 'Polygraph']],
     ['Must hold a Top Secret clearance.', ['Top Secret']],
     ['An active Secret clearance is required.', ['Secret']],
-    ['Ability to obtain a Public Trust.', ['Public Trust']],
+    ['Ability to obtain a Public Trust clearance.', ['Public Trust']],
+    ['A Public Trust position.', ['Public Trust']],
+    ['Our top secret recipe for earning public trust.', undefined],
     ['SC clearance required; DV cleared preferred.', ['DV', 'SC']],
     ['BPSS on start.', ['BPSS']],
     ['Keep our secrets safe: a password manager.', undefined],

@@ -4,56 +4,70 @@
  * them. Nothing calls it yet: descriptions are fetched by #381, and the visit writes `facets`
  * once the classifier is wired (#380).
  *
- * Precision first: a word that is also plain English ("Go", "Swift", "Spark", "Node") is
- * only read in a form that names the technology ("Golang", "SwiftUI", "Apache Spark",
- * "Node.js"), and a statement about sponsorship is read only when it says so outright, in a description
- * that speaks of visas or the right to work ("we sponsor hackathons" is no visa).
+ * Precision first:
+ * - a word that is also plain English ("Go", "Swift", "Spark", "Node") is only read in a form
+ *   that names the technology ("Golang", "SwiftUI", "Apache Spark", "Node.js");
+ * - a name that is also a word, a person or a place ("React", "Rust", "Jenkins", "Cypress")
+ *   only as the product writes it, and not after a first name or before a state;
+ * - sponsorship only when said outright, in a description that speaks of visas, the right to
+ *   work or sponsorship ("we sponsor hackathons" is no visa);
+ * - a clearance only with a word that makes it one ("Top Secret clearance", not "our top
+ *   secret recipe").
+ *
+ * Read only the descriptions of jobs the pack classified IT: the lists are IT's.
  */
 
+/**
+ * How a description writes a skill: in any case, or (`cased`) only as the product writes it.
+ * A `name` is also a surname or a place: not after a capitalised word ("Sarah Jenkins") nor
+ * before a state ("Cypress, TX").
+ */
+export type SkillWord = string | { cased: string; name?: true };
+
 /** The skills, each as we name it and the ways a description writes it. */
-export const IT_SKILLS: Readonly<Record<string, readonly string[]>> = {
+export const IT_SKILLS: Readonly<Record<string, readonly SkillWord[]>> = {
   // Languages.
   Java: ['java'],
   Python: ['python'],
   JavaScript: ['javascript', 'ecmascript'],
   TypeScript: ['typescript'],
   Go: ['golang'],
-  Rust: ['rust'],
+  Rust: [{ cased: 'Rust' }],
   Kotlin: ['kotlin'],
   SwiftUI: ['swiftui'],
   'C++': ['c++', 'cpp'],
   'C#': ['c#', 'csharp'],
   '.NET': ['.net', 'dotnet', 'asp.net', '.net core'],
   PHP: ['php'],
-  Ruby: ['ruby', 'ruby on rails'],
+  Ruby: [{ cased: 'Ruby', name: true }, 'ruby on rails'],
   Scala: ['scala'],
   SQL: ['sql', 't-sql', 'pl/sql'],
   // The web and mobile.
-  React: ['react', 'react.js', 'reactjs'],
+  React: [{ cased: 'React' }, 'react.js', 'reactjs'],
   'React Native': ['react native'],
-  Angular: ['angular', 'angularjs'],
+  Angular: [{ cased: 'Angular' }, 'angularjs'],
   Vue: ['vue', 'vue.js', 'vuejs'],
   'Node.js': ['node.js', 'nodejs'],
   'Next.js': ['next.js', 'nextjs'],
   GraphQL: ['graphql'],
   iOS: ['ios'],
   Android: ['android'],
-  Flutter: ['flutter'],
+  Flutter: [{ cased: 'Flutter' }],
   // Data stores and data work.
   PostgreSQL: ['postgresql', 'postgres'],
   MySQL: ['mysql'],
   MongoDB: ['mongodb'],
   Redis: ['redis'],
-  Kafka: ['kafka', 'apache kafka'],
+  Kafka: [{ cased: 'Kafka', name: true }, 'apache kafka'],
   Spark: ['apache spark', 'pyspark', 'spark sql'],
   Hadoop: ['hadoop'],
-  Snowflake: ['snowflake'],
+  Snowflake: [{ cased: 'Snowflake' }],
   Databricks: ['databricks'],
-  Airflow: ['airflow', 'apache airflow'],
-  dbt: ['dbt'],
+  Airflow: [{ cased: 'Airflow' }, 'apache airflow'],
+  dbt: [{ cased: 'dbt' }],
   Tableau: ['tableau'],
   'Power BI': ['power bi', 'powerbi'],
-  Looker: ['looker'],
+  Looker: [{ cased: 'Looker' }],
   // Machine learning.
   'Machine learning': ['machine learning'],
   'Large language models': ['llm', 'llms', 'large language model', 'large language models'],
@@ -66,22 +80,22 @@ export const IT_SKILLS: Readonly<Record<string, readonly string[]>> = {
   Azure: ['azure', 'microsoft azure'],
   GCP: ['gcp', 'google cloud', 'google cloud platform'],
   Kubernetes: ['kubernetes', 'k8s'],
-  Docker: ['docker'],
-  Terraform: ['terraform'],
+  Docker: [{ cased: 'Docker' }],
+  Terraform: [{ cased: 'Terraform' }],
   Ansible: ['ansible'],
-  Jenkins: ['jenkins'],
+  Jenkins: [{ cased: 'Jenkins', name: true }, 'jenkinsfile', 'jenkins pipeline'],
   'CI/CD': ['ci/cd', 'continuous integration'],
   Linux: ['linux'],
   Git: ['git'],
   // Security and testing.
   SIEM: ['siem'],
   Splunk: ['splunk'],
-  Selenium: ['selenium'],
-  Cypress: ['cypress'],
-  Playwright: ['playwright'],
+  Selenium: [{ cased: 'Selenium' }],
+  Cypress: [{ cased: 'Cypress', name: true }, 'cypress.io'],
+  Playwright: [{ cased: 'Playwright' }],
   // Platforms.
   Salesforce: ['salesforce'],
-  SAP: ['sap'],
+  SAP: [{ cased: 'SAP' }],
   ServiceNow: ['servicenow'],
 };
 
@@ -89,9 +103,24 @@ export const IT_SKILLS: Readonly<Record<string, readonly string[]>> = {
 export const IT_CLEARANCES: Readonly<Record<string, readonly string[]>> = {
   // United States.
   'TS/SCI': ['ts/sci', 'ts-sci', 'ts sci', 'top secret/sci', 'top secret sci'],
-  'Top Secret': ['top secret'],
-  Secret: ['secret clearance', 'secret security clearance', 'active secret', 'dod secret'],
-  'Public Trust': ['public trust'],
+  // "Top Secret" and "Public Trust" only with a word that makes them a clearance.
+  'Top Secret': [
+    'top secret clearance',
+    'top secret security clearance',
+    'top secret cleared',
+    'top secret eligible',
+    'top secret eligibility',
+    'top secret position',
+    'ts clearance',
+  ],
+  Secret: ['secret clearance', 'secret security clearance', 'secret cleared', 'dod secret'],
+  'Public Trust': [
+    'public trust clearance',
+    'public trust position',
+    'public trust eligible',
+    'public trust eligibility',
+    'public trust background',
+  ],
   Polygraph: ['polygraph'],
   // United Kingdom.
   DV: ['dv clearance', 'dv cleared', 'developed vetting'],
@@ -109,24 +138,32 @@ const NAMED_BY: Readonly<Record<string, readonly string[]>> = {
 
 /**
  * Visa sponsorship, said outright. "Not offered" is read first: "we cannot sponsor" beside a
- * line on transfers is a no. A word for no stands within a few words before "sponsor", with
- * no full stop or comma between.
+ * line on transfers is a no. A refusal is a phrase, not any "no" or "not" before "sponsor"
+ * ("whether or not", "not only do we sponsor", "no problem", "no cap" are none).
  */
 const SPONSOR_NOT = [
-  /\b(?:no|not|unable to|cannot|can ?not|can ?t|won ?t|will not|do not|does not|don ?t|doesn ?t|without)\b[^.,;:!?\n]{0,30}\bsponsor/,
-  /\bsponsorship\b[^.,;:!?\n]{0,20}\b(?:not|unavailable)\b/,
-  /\bsponsorship\s*:\s*(?:no|none|not available)\b/,
+  /\b(?:unable to|cannot|can ?not|can ?t|won ?t|will not|do not|does not|don ?t|doesn ?t|(?:is|are) not able to|not in a position to)\s+(?:\w+\s+){0,3}?sponsor/,
+  /\bno\s+(?:visa\s+|h-?1b\s+|work\s+)?sponsorship\b/,
+  /\bwithout\s+(?:\w+\s+){0,4}?sponsorship\b/,
+  /\bnot\s+(?:\w+\s+){0,2}?(?:eligible|available|offered|provided)\s+(?:\w+\s+){0,2}?(?:for\s+)?(?:visa\s+)?sponsorship\b/,
+  /\bsponsorship\b(?:\s+\w+){0,3}\s*:?\s*(?:is\s+|are\s+)?(?:not\s+(?:available|offered|provided|possible)|unavailable)\b/,
+  /\bsponsorship\s*:\s*(?:no|none|n\/a)\b/,
+  /\b(?:require|requires|need|needs)\s+(?:\w+\s+){0,3}?sponsorship\b[^.]{0,80}\b(?:not eligible|ineligible|will not be considered|cannot be considered)\b/,
 ];
 const SPONSOR_OFFERED = [
   /\b(?:will|can|able to|happy to|glad to)\s+sponsor\b/,
+  /\bwe\s+(?:\w+\s+)?sponsor\s+(?:visas?|h-?1b|work)/,
   /\b(?:offers?|provides?|offering|providing)\s+(?:visa\s+|h-?1b\s+)?sponsorship\b/,
   /\bsponsorship\s+(?:is\s+)?(?:available|offered|provided)\b/,
-  /\bsponsorship\s*:\s*(?:yes|available)\b/,
+  /\bsponsorship\s*:\s*(?:yes|available|offered)\b/,
 ];
 
-/** Sponsorship is read only in a description that speaks of visas or the right to work. */
+/**
+ * Sponsorship is read only in a description that speaks of visas, the right to work or
+ * "sponsorship" itself: "we sponsor hackathons" is no visa.
+ */
 const VISAS =
-  /\b(?:visas?|h-?1b|work permits?|work authori[sz]ation|immigration|skilled worker|right to work|authori[sz]ed to work|green card)\b/;
+  /\b(?:sponsorship|visas?|h-?1b|work permits?|work authori[sz]ation|immigration|skilled worker|right to work|authori[sz]ed to work|green card)\b/;
 
 export type Sponsorship = 'offered' | 'not_offered';
 
@@ -151,24 +188,43 @@ const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\/#-]/g, '\\$&')
 const wholeWord = (phrase: string) =>
   new RegExp(`(?<![a-z0-9+#.])${escaped(phrase)}(?![a-z0-9+#]|\\.[a-z0-9])`);
 
-const compile = (lists: Readonly<Record<string, readonly string[]>>) =>
-  Object.entries(lists).map(([name, phrases]) => ({ name, patterns: phrases.map(wholeWord) }));
+/** As the product writes it, read in the description as written. */
+const casedWord = ({ cased, name }: { cased: string; name?: true }) =>
+  new RegExp(
+    `${name ? '(?<![A-Z][a-z]+ )' : ''}(?<![A-Za-z0-9+#.])${escaped(cased)}(?![A-Za-z0-9+#]|\\.[A-Za-z0-9])${
+      name ? '(?!,\\s*(?:[A-Z]{2}\\b|Texas|California))' : ''
+    }`,
+  );
+
+interface Pattern {
+  pattern: RegExp;
+  /** Read in the description as written, not in lower case. */
+  cased: boolean;
+}
+
+const compile = (lists: Readonly<Record<string, readonly SkillWord[]>>) =>
+  Object.entries(lists).map(([name, words]) => ({
+    name,
+    patterns: words.map(
+      (word): Pattern =>
+        typeof word === 'string'
+          ? { pattern: wholeWord(word), cased: false }
+          : { pattern: casedWord(word), cased: true },
+    ),
+  }));
 
 const SKILLS = compile(IT_SKILLS);
 const CLEARANCES = compile(IT_CLEARANCES);
 
 /** The IT facts a description states. Plain text: the description step strips the markup. */
 export function readItFacts(description: string): ItFacts {
-  const text = description
-    .slice(0, MAX_DESCRIPTION)
-    .normalize('NFKC')
-    .toLowerCase()
-    .replace(/[‘’`]/g, "'")
-    .replace(/'/g, ' ')
-    .replace(/\s+/g, ' ');
+  const written = description.slice(0, MAX_DESCRIPTION).normalize('NFKC').replace(/\s+/g, ' ');
+  const text = written.toLowerCase().replace(/[‘’`']/g, ' ');
   const found = (list: typeof SKILLS) =>
     list
-      .filter(({ patterns }) => patterns.some((pattern) => pattern.test(text)))
+      .filter(({ patterns }) =>
+        patterns.some(({ pattern, cased }) => pattern.test(cased ? written : text)),
+      )
       .map((one) => one.name);
   const skills = found(SKILLS);
   const named = found(CLEARANCES);
