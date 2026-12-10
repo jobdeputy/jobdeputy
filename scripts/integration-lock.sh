@@ -230,6 +230,12 @@ release() {
   list=$(held) || exit 1
   own=$(own_slots "$list")
   if [ -z "$own" ]; then
+    # A lock job cancelled right after it took a slot: give the list a moment to show it.
+    sleep "$SETTLE"
+    list=$(held) || exit 1
+    own=$(own_slots "$list")
+  fi
+  if [ -z "$own" ]; then
     echo "This run holds no Integration slot."
     return 0
   fi

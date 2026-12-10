@@ -220,8 +220,22 @@ jobs:
           JD_ACCOUNT_DEV_IAD: ${{ secrets.JD_ACCOUNT_DEV_IAD }}
         run: |
           exec_role="arn:aws:iam::${JD_ACCOUNT_DEV_IAD}:role/cdk-hnb659fds-cfn-exec-role-${JD_ACCOUNT_DEV_IAD}-us-east-1"
-          pnpm cdk deploy "$STACK" -c stage=dev -c owner="$OWNER" -c cliCredentials=true \
-            --role-arn "$exec_role" --require-approval never
+          deploy() {
+            pnpm cdk deploy "$STACK" -c stage=dev -c owner="$OWNER" -c cliCredentials=true \
+              --role-arn "$exec_role" --require-approval never 2>&1 | tee "$RUNNER_TEMP/deploy.log"
+          }
+          # Decision 0026 (amended): up to 3 PR stacks add and remove their clients on the one
+          # shared test pool at once. If Cognito refused a change only because another stack was
+          # changing the pool, deploy once more (cdk replaces a stack whose creation failed).
+          # Any other failure fails the step as before.
+          if ! deploy; then
+            if ! grep -qE 'ConcurrentModificationException|TooManyRequestsException' "$RUNNER_TEMP/deploy.log"; then
+              exit 1
+            fi
+            echo "::warning::The shared test pool was busy (another PR stack): deploying once more."
+            sleep 30
+            deploy
+          fi
 
       - name: Integration tests (full suite)
         if: steps.changes.outputs.code == 'true'
