@@ -101,7 +101,15 @@ export type LinkAnswer =
   /** No request is made, by any path: ask for the job's text. */
   | {
       kind: 'not_read';
-      why: 'never_read' | 'opted_out' | 'paused' | 'adapter_off' | 'not_seen' | 'unknown_status';
+      why:
+        | 'never_read'
+        | 'opted_out'
+        | 'paused'
+        | 'adapter_off'
+        | 'not_seen'
+        | 'unknown_status'
+        // #374: a held board the catalog never read whole: it has no list to give.
+        | 'never_complete';
     };
 
 /** Why no person's crawl may read a board, by any path; undefined when one may. */
@@ -200,7 +208,11 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
     case 'blocked': {
       // Never read on demand: what the catalog last read, and when, or ask for the text.
       if (unknownPosting) return { kind: 'not_read', why: 'not_seen' };
-      const readAt = board.lastCompleteAt ?? board.lastVisitAt;
+      // As of its last whole read only (a failed visit's time is not when it read the jobs); a
+      // board it never read whole has no list to give (a posting it holds still has its job).
+      const readAt = board.lastCompleteAt;
+      if (readAt === undefined && !target.posting)
+        return { kind: 'not_read', why: 'never_complete' };
       return answer({ held: true, ...(readAt !== undefined ? { readAt } : {}) });
     }
     case 'removed': {

@@ -121,6 +121,12 @@ function pacer(fetch: FetchFn, options: ReadOptions) {
       requests += 1;
       try {
         return await fetch(url, fetchOptions);
+      } catch (error) {
+        // #374: a redirect hop the catalog answers for: the requests that led there count.
+        if (error instanceof AnswerFromCatalog && error.requests === 0) {
+          throw new AnswerFromCatalog(error.catalog, error.board, error.page, requests);
+        }
+        throw error;
       } finally {
         lastByHost.set(host, clock());
       }

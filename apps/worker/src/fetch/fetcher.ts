@@ -360,7 +360,10 @@ export function createFetcher(options: FetcherOptions = {}) {
     init: { method: string; body?: string },
     deadline: Deadline,
     beforeEach: (url: URL) => Promise<void>,
-    /** #374: a page's hops (`beforeHop` is asked), not a robots.txt's: its host's page passed. */
+    /**
+     * #374: a page's hops are all asked of `beforeHop`. A robots.txt's first one is not (its
+     * host's page hop was asked), but every hop it is redirected to is.
+     */
     page = true,
   ) {
     let url = start;
@@ -369,7 +372,7 @@ export function createFetcher(options: FetcherOptions = {}) {
     for (;;) {
       if (options.refuseHost?.(url.hostname)) throw new RefusedHostError(url.hostname);
       const { beforeHop } = options;
-      if (beforeHop && page) await deadline.outside(() => beforeHop(url));
+      if (beforeHop && (page || url !== start)) await deadline.outside(() => beforeHop(url));
       await beforeEach(url);
       const response = await send(url, request, deadline);
       if (!REDIRECTS.has(response.status)) return { url, response, redirects };

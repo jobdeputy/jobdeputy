@@ -1046,6 +1046,8 @@ describe('crawl worker: the catalog (#374)', () => {
     expect(ctx.saved()[0]).toMatchObject({ origin: 'catalog' });
     const outcome = ctx.deps.repo.finish.mock.calls[0]?.[1];
     expect(outcome?.status === 'succeeded' && outcome.catalog).toMatchObject({ held: true });
+    // The page that redirected there was requested, and counts.
+    expect(ctx.state.stats?.pagesFetched).toBe(1);
   });
 
   it('asks the catalog once per board, however many requests the board takes', async () => {
@@ -1194,6 +1196,36 @@ describe('crawl worker: the catalog (#374)', () => {
     };
     const crawl = contentHash({ ...catalogJob('77'), salary } as unknown as ExtractedJob);
     expect(await hashOf(shuffled as never)).toBe(crawl);
+  });
+
+  it('reopens no job the person holds closed from a held or older answer, and does from a newer one', async () => {
+    const read = '2026-09-29T10:00:00Z';
+    const context = async (ctx: ReturnType<typeof withCatalog>) => {
+      await processRecord(record(), ctx.deps);
+      return (ctx.deps.saveJobs.mock.calls[0] as unknown[] | undefined)?.[2];
+    };
+    const older = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    older.deps.sourceReadAt.mockResolvedValue('2026-09-29T11:00:00Z');
+    expect(await context(older)).toMatchObject({ keepClosed: true });
+    const held = withCatalog(BOARD_URL, row({ status: 'blocked', lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme', held: true },
+    });
+    expect(await context(held)).toMatchObject({ keepClosed: true });
+    const newer = withCatalog(BOARD_URL, row({ lastCompleteAt: read }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    newer.deps.sourceReadAt.mockResolvedValue('2026-09-29T09:00:00Z');
+    expect(await context(newer)).not.toHaveProperty('keepClosed');
+  });
+
+  it('refuses a held board the catalog never read whole, by any path', async () => {
+    const ctx = withCatalog(URL_, row({ status: 'blocked' }));
+    const requested = hops(ctx);
+    expect(await processRecord(record(), ctx.deps)).toBe('failed');
+    expect(ctx.state.error?.code).toBe('not_read');
+    expect(requested).toEqual([URL_]);
   });
 
   it("closes the person's jobs an ok board no longer holds open, and nothing from a held one", async () => {

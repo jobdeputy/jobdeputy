@@ -594,6 +594,20 @@ describe('createFetcher: what a catalog visit needs (#372)', () => {
     expect(sent).toEqual(['/robots.txt', '/old']);
   });
 
+  it('asks beforeHop of every hop a robots.txt is redirected to, and lets its refusal out (#374)', async () => {
+    const hops: string[] = [];
+    const { fetcher, site } = visit({
+      beforeHop: async (url) => {
+        hops.push(url.pathname);
+        if (url.pathname === '/elsewhere') throw new FetchError('not_read', false);
+      },
+    });
+    site.intercept({ path: '/robots.txt' }).reply(301, '', { headers: { location: '/elsewhere' } });
+    // No /elsewhere or /careers intercept: a request for either would fail the test.
+    await expect(fetcher.fetch(`${SITE}/careers`)).rejects.toMatchObject({ code: 'not_read' });
+    expect(hops).toEqual(['/careers', '/elsewhere']);
+  });
+
   it('asks the caller’s robots.txt rule for every hop, and reads no robots.txt itself', async () => {
     const asked: string[] = [];
     const { fetcher, site } = visit({

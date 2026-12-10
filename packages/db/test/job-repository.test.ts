@@ -247,6 +247,26 @@ describe('JobRepository reads', () => {
   });
 });
 
+describe('JobRepository.save: keepClosed (#374)', () => {
+  it('leaves a job the person holds closed as it is, and reopens none', async () => {
+    const { c, send } = client(() => {
+      throw Object.assign(new Error('closed'), { name: 'ConditionalCheckFailedException' });
+    });
+    const stats = await repo(c).save(USER, [posting()], { ...CONTEXT, keepClosed: true });
+    expect(stats).toEqual({ found: 1, created: 0, updated: 0 });
+    const cmd = firstSent<UpdateCommand>(send);
+    expect(cmd.input.ConditionExpression).toBe('attribute_not_exists(#closedAt)');
+    // No other write: not the origin, not the expiry.
+    expect(send).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks nothing of a plain save', async () => {
+    const { c, send } = client();
+    await repo(c).save(USER, [posting()], CONTEXT);
+    expect(firstSent<UpdateCommand>(send).input.ConditionExpression).toBeUndefined();
+  });
+});
+
 describe('JobRepository.closeMissing (T07c)', () => {
   const named = (name: string) => Object.assign(new Error(name), { name });
 

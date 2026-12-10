@@ -163,6 +163,18 @@ describe('what a pasted link does', () => {
     });
   });
 
+  it('gives no list for a held board it never read whole, and dates only a whole read (#374)', () => {
+    const { lastCompleteAt: _, ...b } = board({ status: 'blocked', lastVisitAt: ago(60_000) });
+    expect(resolve(BOARD, { board: b })).toEqual({ kind: 'not_read', why: 'never_complete' });
+    // A posting it holds still has its job, with no date (a failed visit's time is not one).
+    expect(resolve(JOB, { board: b, jobKnown: true })).toEqual({
+      kind: 'catalog',
+      boardKey: 'greenhouse:acme',
+      jobId: expect.any(String),
+      held: true,
+    });
+  });
+
   it('crawls a board new to the catalog (the worker may add it after a good read)', () => {
     expect(resolve(BOARD, { board: undefined })).toEqual({ kind: 'crawl' });
   });

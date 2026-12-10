@@ -250,6 +250,11 @@ export interface SaveContext {
   crawlId: string;
   /** T08c: epoch seconds a job hidden now is deleted at (kept if it was already hidden). */
   expiresAt?: number;
+  /**
+   * #374: a job the person holds closed is left as it is, not reopened: the catalog's answer is
+   * not newer than their own last read, or is a held board's old read.
+   */
+  keepClosed?: boolean;
 }
 
 /** A job a crawl closed, so its company's shown list can free its place. */
@@ -392,16 +397,24 @@ export class JobRepository {
     names['#closedAt'] = 'closedAt';
     values[':source'] = new Set([context.sourceId]);
 
-    const res = await this.client.send(
-      new UpdateCommand({
-        TableName: this.table,
-        Key: { userId, jobId: job.jobId },
-        UpdateExpression: `SET ${set.join(', ')} ADD #sourceIds :source REMOVE ${remove.join(', ')}`,
-        ExpressionAttributeNames: names,
-        ExpressionAttributeValues: values,
-        ReturnValues: 'UPDATED_OLD',
-      }),
-    );
+    let res: { Attributes?: Record<string, unknown> | undefined };
+    try {
+      res = await this.client.send(
+        new UpdateCommand({
+          TableName: this.table,
+          Key: { userId, jobId: job.jobId },
+          UpdateExpression: `SET ${set.join(', ')} ADD #sourceIds :source REMOVE ${remove.join(', ')}`,
+          ...(context.keepClosed ? { ConditionExpression: 'attribute_not_exists(#closedAt)' } : {}),
+          ExpressionAttributeNames: names,
+          ExpressionAttributeValues: values,
+          ReturnValues: 'UPDATED_OLD',
+        }),
+      );
+    } catch (error) {
+      // Held closed, and this save may not reopen it: left as it is.
+      if (context.keepClosed && isConditionFailure(error)) return 'unchanged';
+      throw error;
+    }
     // `type` is set on every save: no old value means the item did not exist.
     const old = res.Attributes;
     // #374: how the job first reached the person, only when this crawl made the item (a retry of

@@ -206,7 +206,12 @@ async function describeCandidates(
 }
 
 /** What a crawl read: from the site, or (`answered`) from the catalog with no request. */
-type Reading = Omit<CrawlReading, 'page'> & { page?: FetchedPage; answered?: CrawlCatalog };
+type Reading = Omit<CrawlReading, 'page'> & {
+  page?: FetchedPage;
+  answered?: CrawlCatalog;
+  /** #374: an answer not newer than the person's last read: a job they hold closed stays so. */
+  keepClosed?: boolean;
+};
 
 /** The board a pasted link names (the API answered it from the catalog, so it names one). */
 function linkedBoard(url: string): Board {
@@ -268,9 +273,12 @@ async function fromCatalog(
     all.length === open.length &&
     row?.status === 'ok' &&
     row.lastCompleteAt !== undefined;
-  const last = whole ? await deps.sourceReadAt(context.userId, context.sourceId) : undefined;
-  const complete =
-    whole && (last === undefined || Date.parse(row?.lastCompleteAt ?? '') > Date.parse(last));
+  // Newer than this page's last read or answer only when the catalog's last whole read is.
+  const last = await deps.sourceReadAt(context.userId, context.sourceId);
+  const newer =
+    row?.lastCompleteAt !== undefined &&
+    (last === undefined || Date.parse(row.lastCompleteAt) > Date.parse(last));
+  const complete = whole && newer;
   return {
     ...(before?.page ? { page: before.page } : {}),
     jobs,
@@ -285,6 +293,8 @@ async function fromCatalog(
     requests: before?.requests ?? 0,
     complete,
     answered: answer,
+    // A held board's old read, or one older than the person's own: it reopens nothing.
+    ...(answer.held || !newer ? { keepClosed: true } : {}),
   };
 }
 
@@ -391,6 +401,8 @@ export async function processRecord(
   const fetch = deps.newFetcher(
     gateOf
       ? async (url) => {
+          // A robots.txt names no board (`boards.greenhouse.io/robots.txt` is not one).
+          if (url.pathname === '/robots.txt') return;
           const board = boardForUrl(url.href);
           if (board === undefined) return;
           const answer = await gateOf(board);
@@ -409,7 +421,7 @@ export async function processRecord(
       logger.info('List run started', { crawlId, attempts: crawl.attempts, ...summary });
       return 'succeeded';
     }
-    const { page, jobs, extraction, board, requests, complete, gate, answered } =
+    const { page, jobs, extraction, board, requests, complete, gate, answered, keepClosed } =
       await withDeadline(
         (async (): Promise<Reading> => {
           const source = { userId, sourceId: crawl.sourceId };
@@ -460,7 +472,12 @@ export async function processRecord(
         const found = described
           ? fit.jobs.map((j) => ({ ...j, ...described.descriptions.get(j.jobId) }))
           : fit.jobs;
-        const context = { sourceId: crawl.sourceId, crawlId, expiresAt };
+        const context = {
+          sourceId: crawl.sourceId,
+          crawlId,
+          expiresAt,
+          ...(keepClosed ? { keepClosed } : {}),
+        };
         const saved = await deps.saveJobs(userId, found, context);
         await deps.markOverLimit(userId, fit.pushedOut, expiresAt);
         // Closed jobs free their places in their company's shown list.

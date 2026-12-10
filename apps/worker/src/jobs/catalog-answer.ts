@@ -114,7 +114,13 @@ export async function gateBoard(board: Board, deps: CrawlCatalogDeps): Promise<B
       }
       if (!seen) throw new FetchError('not_seen', false);
     }
-    const readAt = row.lastCompleteAt ?? row.lastVisitAt;
+    // As the API answers: as of its last whole read only, and none at all for a board it
+    // never read whole.
+    const readAt = row.lastCompleteAt;
+    if (readAt === undefined && !target.posting) {
+      logger.info('Board not read: the catalog never read it whole', { status: row.status });
+      throw new FetchError('not_read', false);
+    }
     return {
       kind: 'catalog',
       catalog: {
