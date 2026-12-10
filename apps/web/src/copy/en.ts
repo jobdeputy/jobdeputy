@@ -712,7 +712,8 @@ export const en = {
     kind: {
       title: 'What kind of roles are you looking for?',
       line: 'Pick the level your experience fits, then add up to {max} job titles.',
-      level: 'Your level, by experience.',
+      level: 'Your level, by experience',
+      anyLevel: 'Any level',
     },
     /** #473: how soon they can start (the applicant answers' notice period). */
     start: {

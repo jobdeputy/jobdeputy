@@ -3,7 +3,7 @@ import { MAX_ROLES, profileInput, searchInput } from '@jobdeputy/shared/profile'
 import { fill } from '@jobdeputy/shared/text';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
-import { Field } from '@/components/auth/fields.tsx';
+import { Field, SelectField } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
 import { plan } from '@/components/profile/roles-form.tsx';
@@ -421,14 +421,23 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 line={fill(text.kind.line, { max: String(MAX_ROLES) })}
               />
               {/* #473: the level by experience, then the job titles, on one screen. */}
-              <Group label={`${text.kind.level} ${text.pickAny}`}>
-                <Options
-                  values={LEVELS}
-                  labels={text.level.options}
-                  chosen={answers.levels}
-                  onToggle={(value) => update({ levels: toggled(answers.levels, value) })}
-                />
-              </Group>
+              {/* One dropdown, so the job titles below stay on the same screen. */}
+              <SelectField
+                name="level"
+                label={text.kind.level}
+                value={answers.levels[0] ?? ''}
+                onChange={(event) =>
+                  update({
+                    levels: event.target.value
+                      ? [event.target.value as (typeof LEVELS)[number]]
+                      : [],
+                  })
+                }
+                options={[
+                  { value: '', label: text.kind.anyLevel },
+                  ...LEVELS.map((level) => ({ value: level, label: text.level.options[level] })),
+                ]}
+              />
               <StepRoles
                 intro={false}
                 labelledBy="get-started-title"
@@ -668,10 +677,6 @@ function Footer({
       </Button>
     </div>
   );
-}
-
-function toggled<T>(list: T[], value: T): T[] {
-  return list.includes(value) ? list.filter((item) => item !== value) : [...list, value];
 }
 
 function Question({
