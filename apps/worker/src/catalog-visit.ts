@@ -907,7 +907,8 @@ export async function runVisit(
         throw new FeedFormatError('The list does not move on');
       }
       for (const id of diff.seen) named.add(id);
-      // Texts stored for jobs the list did not change are no change of the list.
+      // Texts stored for jobs the list did not change, and a posting's revision alone (#381),
+      // are no change of the list.
       const listChanged = changed;
       await save(
         await withListedTexts(page.jobs, diff.writes),
@@ -916,7 +917,7 @@ export async function runVisit(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
         ),
       );
-      if (diff.writes.length === 0) changed = listChanged;
+      if (diff.writes.every((write) => write.kind === 'revised')) changed = listChanged;
       for (const id of diff.seen) seen.add(id);
       if (page.complete) {
         listed = page.validator;
@@ -980,16 +981,10 @@ export async function runVisit(
   };
   if (reason === 'details') {
     // A `details` visit (#381), as after a field's launch: the board's jobs of a launched field
-    // that never wanted their text do now.
-    const all = await load();
-    const launched = (field: string, countries: readonly string[]) =>
-      isLaunched(switches, field, countries);
-    // Not a change of the board's jobs that a reader sees: the list's result does not say so.
-    const listChanged = changed;
-    await save(launchedTexts(all.values(), launched), 'written');
-    changed = listChanged;
-    // On a board whose list carries no descriptions it reads no list: step 6 alone. (Where the
-    // list carries them, it is read in full below: that is how they are given.)
+    // that never wanted their text do now. On a board whose list carries no descriptions it
+    // reads no list: step 6 alone, once the row is known to fit its adapter. (Where the list
+    // carries them, it is read in full below, never "unchanged": that is how they are given,
+    // and that read is the board's list visit, with its result.)
     if (!inList) {
       try {
         checkRow();
@@ -1001,6 +996,15 @@ export async function runVisit(
         });
         return endDetails('skipped', 'invalid_board');
       }
+    }
+    const all = await load();
+    const launched = (field: string, countries: readonly string[]) =>
+      isLaunched(switches, field, countries);
+    // Not a change of the board's jobs that a reader sees: the list's result does not say so.
+    const listChanged = changed;
+    await save(launchedTexts(all.values(), launched), 'written');
+    changed = listChanged;
+    if (!inList) {
       const { more } = await fetchTexts();
       return endDetails('described', undefined, more);
     }

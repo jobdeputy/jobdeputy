@@ -434,9 +434,12 @@ describe('comparing the list with the stored jobs (#372)', () => {
       NOW,
       options,
     );
+    // A revision alone is no change of the listing: it keeps when the job last changed.
+    expect(edited.writes[0]?.kind).toBe('revised');
     expect(edited.writes[0]?.job).toMatchObject({
       revisedAt: ago(DAY),
       detail: { state: 'wanted' },
+      changedAt: fetched.changedAt,
     });
     expect(edited.writes[0]?.job).not.toHaveProperty('descriptionHash');
     expect(edited.writes[0]?.job).not.toHaveProperty('facets');

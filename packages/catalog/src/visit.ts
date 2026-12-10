@@ -252,9 +252,11 @@ export const isExpired = (job: Pick<CatalogJob, 'ttl'>, now: Date) =>
 /**
  * Whether the listing differs from the stored job in what a reader sees. `postedAt` alone is
  * not a change: some feeds give it as "3 days ago", which moves every day. A list without
- * descriptions says nothing about the stored description, except through the posting's own
- * revision where the feed gives one (Greenhouse, #381): elsewhere an edit to the text alone,
- * with the same title, places and links, is not seen (a known limit, in catalog.md).
+ * descriptions says nothing about the stored description; the posting's own revision, where
+ * the feed gives one (Greenhouse, #381), only has its text fetched again (`revised`): it is no
+ * change of the listing, since a feed may move it for edits nobody sees. Elsewhere an edit to
+ * the text alone, with the same title, places and links, is not seen (a known limit, in
+ * catalog.md).
  */
 function differs(stored: CatalogJob, listed: Posting): boolean {
   return (
@@ -267,8 +269,7 @@ function differs(stored: CatalogJob, listed: Posting): boolean {
     stored.source.adapter !== listed.source.adapter ||
     stored.source.credit !== listed.source.credit ||
     (stored.countries ?? []).join() !== (listed.countries ?? []).join() ||
-    (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash) ||
-    revised(stored, listed)
+    (listed.descriptionHash !== undefined && stored.descriptionHash !== listed.descriptionHash)
   );
 }
 
@@ -430,7 +431,11 @@ export function linkReposts(jobs: readonly CatalogJob[], now: Date): CatalogJob[
 }
 
 export interface JobWrite {
-  kind: 'new' | 'changed' | 'reopened';
+  /**
+   * `revised` (#381): only the posting's own revision moved. The job is written for its text to
+   * be fetched again, keeping `changedAt`: no change of the listing, nor of the board.
+   */
+  kind: 'new' | 'changed' | 'reopened' | 'revised';
   job: CatalogJob;
 }
 
@@ -489,7 +494,8 @@ export function diffListed(
 
     const reopened = old.closedAt !== undefined;
     const changed = differs(old, next);
-    if (!reopened && !changed) {
+    const revisedOnly = !reopened && !changed && revised(old, next);
+    if (!reopened && !changed && !revisedOnly) {
       diff.unchanged++;
       continue;
     }
@@ -514,7 +520,7 @@ export function diffListed(
           ? { state: 'wanted' }
           : { state: 'not_needed' };
     diff.writes.push({
-      kind: reopened ? 'reopened' : 'changed',
+      kind: reopened ? 'reopened' : revisedOnly ? 'revised' : 'changed',
       job: {
         ...next,
         // A list without descriptions keeps the hash of the text fetched earlier, while that
@@ -531,7 +537,7 @@ export function diffListed(
           ? { remoteCountries: old.remoteCountries }
           : {}),
         firstSeenAt: old.firstSeenAt,
-        changedAt: at,
+        changedAt: revisedOnly ? old.changedAt : at,
         rev: old.rev + 1,
         ...(old.repostOf ? { repostOf: old.repostOf } : {}),
         ...(old.repostOf && old.repostSeenAt ? { repostSeenAt: old.repostSeenAt } : {}),
