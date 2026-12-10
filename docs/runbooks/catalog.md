@@ -112,7 +112,7 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 | Job | Script | Added in |
 |---|---|---|
 | Switch the catalog or an adapter on or off | `scripts/catalog-switch.sh` | #370 |
-| An employer asks us to stop: set its board to `opted_out` (one closing visit then closes its jobs without a request) | the opt-out script | [#384](https://github.com/jobdeputy/jobdeputy/issues/384) |
+| An employer asks us to stop: set its board to `opted_out` (one closing visit then closes its jobs without a request) | `scripts/catalog-opt-out.sh` ([below](#an-employer-asks-us-to-stop-384)) | [#384](https://github.com/jobdeputy/jobdeputy/issues/384) |
 | A stage's first boards (dev; prod's are [#389](https://github.com/jobdeputy/jobdeputy/issues/389)) | `apps/worker/scripts/catalog-seed.ts` | #373 |
 | A stage's boards: check a list's boards and add those that pass (below) | `pnpm --filter @jobdeputy/worker catalog-import` | [#387](https://github.com/jobdeputy/jobdeputy/issues/387) (used by #389, #390) |
 | Classify a board's stored jobs again | the reclassify script | [#380](https://github.com/jobdeputy/jobdeputy/issues/380) |
@@ -157,7 +157,7 @@ The import reads an open list of board addresses, checks each board against its 
 
 A board that passes joins as `new` (`discoveredBy: list`), with its feed's own company name (none when the feed gives none: its jobs then show their own, else the board's key), `homeCountry` (the country of at least half its jobs whose country is known, else none, which means US Eastern visit times; a place is read as the US only from the feed's code, the country's name, or "City, ST" with a state code no country has), and its newest posting's date as `seededChangeAt`. The board table sets the first tier from that date (within 7 days `hot`, 30 `daily`, older `quiet`; no dates `daily`). Visits that stop before the end of its list leave that tier alone; its first complete read sets `lastChangeAt` to the later of the seed and the newest posting that read saw, and removes the seed. It joins as `new`, not `ok`, because a pasted link on an `ok` board is answered from the catalog, which holds none of its jobs until that visit.
 
-**The order and the limit.** Boards with a posting in the last 30 days (or no dates) first, then the larger (the feed's total, else the jobs on its first page), then by key. `--limit N` is how many of the list's boards the catalog should hold after the run: boards already there count. The `maxBoards` switch is the hard cap: set it first (see "Change the other fields"), or nothing is added.
+**The order and the limit.** Boards with a posting in the last 30 days (or no dates) first, then the larger (the feed's total, else the jobs on its first page), then by key. `--limit N` is how many of the list's boards the catalog should hold after the run: boards already there count, an opted-out or paused board too (it is reported as held, and never read). The `maxBoards` switch is the hard cap: set it first (see "Change the other fields"), or nothing is added.
 
 **Before you run it.** The order is: the adapter on, the catalog off, the import, then the catalog on.
 
@@ -187,3 +187,25 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 - The run prints one line a board (`pass  greenhouse:acme  120 jobs  US  hot`) and a summary: boards read and left out of the list (and why), verdicts in all and per platform, requests, boards the catalog held already (`held`, never checked), and boards added (`added`), added meanwhile by another path (`exists`) and refused at `maxBoards` (`full`). A dry run prints what it would add.
 - At one request a second per host, every board of the list takes about two hours (Greenhouse's 7,300 boards share one host); Workday's companies each have their own.
 - The checks are made from where you run it. Workday may answer AWS differently from a home address (#375): a board that passed but refuses the visits from AWS becomes `blocked` by the usual rules.
+
+## An employer asks us to stop (#384)
+
+The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`packages/shared/src/crawler.ts`), links to its public page, `/bot`. The page tells a site owner to use robots.txt, and an employer whose jobs are on a hiring platform to write to the support address with their board's address. Such a request comes here.
+
+1. **Find the board's key** from the address they sent: the platform and the company's name in it, lowercase. `boards.greenhouse.io/acme` is `greenhouse:acme`; `jobs.lever.co/acme` is `lever:acme` (`jobs.eu.lever.co/acme`: `lever:eu:acme`); `jobs.ashbyhq.com/acme` is `ashby:acme`; `apply.workable.com/acme` is `workable:acme`; `acme.wd5.myworkdayjobs.com/External` is `workday:acme.wd5.myworkdayjobs.com/external` (on `wdN.myworkdaysite.com`: `workday:<host>/<tenant>/<site>`). The rule in code is `boardKey(boardFromUrl(url))` in `packages/catalog/src/boards.ts`.
+2. **Run the script** in prod (and in dev only if it matters there):
+
+   ```sh
+   scripts/catalog-opt-out.sh jobdeputy-prod-iad greenhouse:acme --profile <prod profile>
+   # A board the catalog does not hold yet: only once the key is checked.
+   scripts/catalog-opt-out.sh jobdeputy-prod-iad greenhouse:acme --new-board --profile <prod profile>
+   ```
+
+   It prints the board's status, open jobs and visit before and after, and sets only `status` to `opted_out`, whatever the visit state. A key the table does not hold stops the script (`not in the catalog: check the key, or pass --new-board …`), and nothing is written: most often a mistyped key. For a board the catalog does not hold yet, check the key and run it again with `--new-board`: it prints `Not in the catalog: recording a new opted_out row for <key>` and writes a minimal `opted_out` row, only where no row is ([data-model.md](../data-model.md), section 19). Nothing plans or visits that row, and no crawl or import can add the board later. A row written with a wrong key records an opt-out nobody asked for: delete it by hand. A key that is not a board's, or whose platform has no adapter, is refused. A visit already running finishes first (its last write leaves `opted_out` alone).
+3. **Wait for the closing visit.** The planner queues it within 30 minutes (`reason: close`, at most once a day while jobs are open), even with the catalog, the adapter or the cost mode switched off. It closes every open job of the board (`closedReason: board_opted_out`) with no request to the site, normally within the hour, a few hours on the longest lane. Run the script again to check: it changes nothing the second time, and prints `Done: no open job left` when the board has none. After that the board is never queued again.
+4. **Reply** to the employer once it is done.
+
+What an opt-out covers: our catalog never visits the board again (the visit worker's closing visit closes its listings in the catalog; copies people already saved are not touched), a link a person pastes to that board is refused (409 `not_read`, whatever the switches say), a person's crawl never reads it, whichever way it reaches the board (the link, a list run's company, a page that redirects to or embeds it, #374 PR B), and a board the catalog did not hold is recorded (`--new-board`) so that no crawl adds it. What it does not cover:
+
+- **An address on a board's host that names no board** (a Workday tenant's root, `boards.greenhouse.io/`) is requested, with its host's robots.txt, before the hop to the board it redirects to is asked ([flows/catalog.md](../flows/catalog.md), the crawl worker's known gap). The board itself is then not read.
+- **robots.txt is the only stop for a site the employer runs** that is not a board on a platform we read: the script takes board keys only.

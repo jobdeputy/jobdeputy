@@ -156,7 +156,8 @@ function setup(fetchImpl: FetchFn = async () => page(), fitInputs: FitInputs = N
     sleep: vi.fn(async () => undefined),
     delayRetry: vi.fn(async () => undefined),
     newId: () => '01J8ZQ4Y3N5W6X7Y8Z9A0B1C2E',
-    remainingMs: () => 60_000,
+    // A crawl's time left, room for descriptions: each request counts as REQUEST_MS (#384).
+    remainingMs: () => 90_000,
   } satisfies CrawlWorkerDeps;
   return { state, deps, fetch };
 }

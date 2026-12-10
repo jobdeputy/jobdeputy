@@ -24,10 +24,12 @@ import { SiteHeader } from '@/components/landing/site-header.tsx';
 import { CompaniesStrip, IntegrationsStrip } from '@/components/landing/strips.tsx';
 import { ClosingCta, Faq } from '@/components/landing/trust-sections.tsx';
 import { ProfilePage } from '@/components/profile/profile-page.tsx';
+import { BotPage } from '@/components/public/bot-page.tsx';
 import { HelpPage } from '@/components/public/help-page.tsx';
 import { PrivacyPage, TermsPage } from '@/components/public/privacy-page.tsx';
 import { PublicLayout } from '@/components/public/public-layout.tsx';
 import {
+  BOT_PATH,
   isPublicPage,
   PRIVACY_PATH,
   publicPageAt,
@@ -473,7 +475,7 @@ function useSignInButtons(failed?: AuthErrorKind) {
   return { problem, auth, bar };
 }
 
-/** #304: a public page (privacy, terms, help) in its frame. */
+/** #304: a public page (privacy, terms, help, #384 the crawler's) in its frame. */
 function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown' }) {
   const page = publicPageAt(path);
   // #408: the landing's header, its section links opening the home page there; signed out, Log
@@ -487,7 +489,9 @@ function PublicPage({ path, who }: { path: string; who: 'in' | 'out' | 'unknown'
       ? [copy.privacyPage.tabTitle, <PrivacyPage key="privacy" />]
       : page === TERMS_PATH
         ? [copy.termsPage.tabTitle, <TermsPage key="terms" />]
-        : [copy.helpPage.tabTitle, <HelpPage key="help" />];
+        : page === BOT_PATH
+          ? [copy.botPage.tabTitle, <BotPage key="bot" />]
+          : [copy.helpPage.tabTitle, <HelpPage key="help" />];
   return (
     <>
       <PublicLayout title={title} header={header}>
