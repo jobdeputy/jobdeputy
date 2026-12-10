@@ -154,6 +154,16 @@ const NOT_NAMES = new Set([
   'officer',
   'of',
   'tbd',
+  // A product or a skill named after "Contact" ("Contact Center AI", "Contact Management").
+  'ai',
+  'system',
+  'systems',
+  'software',
+  'platform',
+  'solutions',
+  'data',
+  'tools',
+  'crm',
 ]);
 /** A contact line longer than this is a paragraph, not a line about one person. */
 const CONTACT_LINE_CHARS = 300;
@@ -230,6 +240,10 @@ function namesContact(line: string): boolean {
     // Alex.", "contact Priya"): "Contact Management, Lead Scoring" and "reach out to Microsoft
     // for escalations" name nobody.
     if (!ASKS.test(keyword[0])) continue;
+    // Inside a name of its own ("Salesforce Contact Management"): no one is asked to write.
+    if (/^\p{Lu}/u.test(keyword[0]) && /\p{Lu}\p{L}* $/u.test(line.slice(0, keyword.index ?? 0))) {
+      continue;
+    }
     const rest = after.slice(found?.[0].length ?? 0);
     if (words.length > 1 || /^\s*(?:[.!?]|$)/.test(rest)) return true;
   }

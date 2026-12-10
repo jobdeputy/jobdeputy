@@ -72,6 +72,8 @@ describe('scrubPersonalData (#381)', () => {
       'Prior experience (at) Amazon.com or similar',
       'Configure the gateway at 192.168.100.200',
       'We serve 1 000 000 000 users',
+      'Salesforce Contact Management Systems, HubSpot',
+      'Experience with Contact Center AI',
       'Application deadline: 2026-12-31 23:59 GMT',
       'Awards in 2019 2020 2021 for design.',
       'Experience as a Recruiter: Greenhouse, Lever and Workday required',

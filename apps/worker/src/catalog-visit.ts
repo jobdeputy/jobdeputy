@@ -702,6 +702,11 @@ export async function runVisit(
    */
   const noText = (job: CatalogJob, rev?: number): CatalogJob => {
     settled.add(job.jobId);
+    // A text stored before stays (a request asked for it again): only the request is settled.
+    if (job.detail.state === 'fetched') {
+      const { triedAt: _t, tries: _n, ...detail } = job.detail;
+      return { ...job, detail, rev: rev ?? job.rev + 1 };
+    }
     report.texts.gone += 1;
     const marked = goneTextJob(job, at);
     return rev === undefined ? marked : { ...marked, rev };
@@ -726,8 +731,8 @@ export async function runVisit(
    * description is wanted (one being written keeps the rev it was given; one unchanged is
    * written again, with the next).
    */
-  /** The last whole read was unsure (several runs, or listings it could not read). */
-  let readUnsure = true;
+  /** The whole read in this run skipped listings it could not read (it may miss a job). */
+  let readSkipped = true;
   /** A list-carried text a person asked for, left by this run for want of time. */
   let listedLeft = false;
   const withListedTexts = async (
@@ -787,6 +792,7 @@ export async function runVisit(
     let hostFaults = 0;
     /** Jobs this run stored or settled: without one, a request left over waits for the planner. */
     let progressed = 0;
+    const listChanged = changed;
     const done = async (more: boolean) => {
       // A posting's first text may make it a repost of a closed job (#372's rule). Linked
       // after the list's result, it keeps when each job last changed: a run delivered again
@@ -798,13 +804,17 @@ export async function runVisit(
         }));
         await save(linked, 'written');
       }
+      // Texts are no change of the list.
+      changed = listChanged;
       return { more };
     };
-    for (const job of textsToFetch(all.values(), requested)) {
+    const order = textsToFetch(all.values(), requested);
+    for (const [index, job] of order.entries()) {
       if (reads >= DETAILS_PER_VISIT || overBudget(started, deps.now().getTime())) {
-        // Only a run that got somewhere goes straight on: requests whose postings keep
-        // failing would otherwise queue visit after visit at the host.
-        return done(progressed > 0 && requested.has(job.jobId));
+        // Only a run that got somewhere goes straight on, for a person's request left:
+        // requests whose postings keep failing would otherwise queue visit after visit.
+        const asked = order.slice(index).some((left) => requested.has(left.jobId));
+        return done(progressed > 0 && asked);
       }
       reads += 1;
       let read: ExtractedJob | undefined;
@@ -842,10 +852,15 @@ export async function runVisit(
           continue;
         }
         if (stopped.kind !== 'failed') {
-          // Behind the others next time, so a posting that always answers so holds none back.
-          // A refusal of this posting counts toward giving up; "not now" is the host's.
-          if (stopped.kind === 'blocked') report.texts.failed += 1;
-          await save([failedText(job, undefined, stopped.kind === 'blocked')], 'written');
+          // A posting that times out, or refuses us, goes behind the others next time, so it
+          // holds none back; a refusal of this one posting (not a challenge of the whole host)
+          // counts toward giving up. A 429 or 503 is the host's: the posting keeps its place.
+          const http = error instanceof FetchError ? error.http : undefined;
+          const own =
+            stopped.kind === 'blocked' && stopped.code === 'blocked' && http?.challenge !== true;
+          const timedOutHere = error instanceof FetchError && error.code === 'timeout';
+          if (own) report.texts.failed += 1;
+          if (own || timedOutHere) await save([failedText(job, undefined, own)], 'written');
           return done(false);
         }
         report.texts.failed += 1;
@@ -944,6 +959,7 @@ export async function runVisit(
     // The read may have missed a job the board still lists: more than one request for the
     // list (in this run or an earlier one of the visit), or a listing that could not be read.
     let unsure = cursor !== undefined;
+    let skipped = false;
     // What this run's own pages named. Not `seen`: a run that failed after saving its place
     // comes back to a page whose jobs the place already holds.
     const named = new Set<string>();
@@ -984,7 +1000,10 @@ export async function runVisit(
           `${unreadable} of ${listings + unreadable} listings could not be read`,
         );
       }
-      if (page.skipped > 0) unsure = true;
+      if (page.skipped > 0) {
+        unsure = true;
+        skipped = true;
+      }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
@@ -1031,7 +1050,7 @@ export async function runVisit(
     // the board's pending close means. The guard then starts again from this read.
     const file = board.pendingClose ? await deps.files.readPending(boardKey) : undefined;
     const heldBack = file?.visitId === board.pendingClose?.visitId ? file : undefined;
-    readUnsure = unsure;
+    readSkipped = skipped;
     const plan = closePlan(before, seen, heldBack ? new Set(heldBack.jobIds) : undefined, unsure);
     await save(
       plan.close.flatMap((id) => {
@@ -1129,7 +1148,8 @@ export async function runVisit(
   // keeps every later visit from its "unchanged" answer.
   if (
     inList &&
-    !readUnsure &&
+    !readSkipped &&
+    board.visit.cursor === undefined &&
     stored !== undefined &&
     result.end.kind === 'read' &&
     seen.size > 0

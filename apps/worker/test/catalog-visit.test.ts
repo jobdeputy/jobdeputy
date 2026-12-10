@@ -1311,6 +1311,25 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('keeps a text stored before when a request for it finds none', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1', { detail: { state: 'fetched' } })],
+          answers: {},
+        });
+        await w.run();
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1'] });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('stops after two postings in a row the host could not serve', async () => {
       adapterMode.inList = false;
       try {
