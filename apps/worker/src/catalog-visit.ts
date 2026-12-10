@@ -5,6 +5,7 @@ import {
   adapterGapMs,
   adapterTrips,
   BACKOFF,
+  BlockedByRobotsError,
   type BoardRef,
   backoffUntil,
   boardResult,
@@ -194,6 +195,9 @@ export class SettingsUnreadableError extends Error {
   override name = 'SettingsUnreadableError';
 }
 
+/** #391: a board nobody reviewed, holding no job, is asked about again after this. */
+export const UNREVIEWED_WAIT_MS = 7 * 86_400_000;
+
 /** Fewer unreadable listings than this are the board's own odd postings, not the feed's format. */
 export const UNREADABLE_AT_LEAST = 5;
 
@@ -203,9 +207,13 @@ export const UNREADABLE_AT_LEAST = 5;
  * so one odd posting alone on a later page does not fail its board; a handful (fewer than
  * `UNREADABLE_AT_LEAST`) only make the read unsure. `whole`: the count starts at the list's
  * first page, where nothing readable at all is a changed format whatever the number.
+ *
+ * #391: `kept`, the jobs a list named without reading them again, are not listings read: they
+ * never outweigh unreadable ones. They count only where nothing was read at all, as a list that
+ * named something.
  */
-export function mostlyUnreadable(read: number, skipped: number, whole: boolean): boolean {
-  return skipped > read && (skipped >= UNREADABLE_AT_LEAST || (whole && read === 0));
+export function mostlyUnreadable(read: number, skipped: number, whole: boolean, kept = 0): boolean {
+  return skipped > read && (skipped >= UNREADABLE_AT_LEAST || (whole && read + kept === 0));
 }
 
 /**
@@ -332,9 +340,16 @@ export async function runVisit(
   /** The board's result, written; then what only an ended visit may do. */
   const finish = async (
     end: VisitEnd,
-    options: { why?: string; pending?: Pending; count?: { adapter: string; failed: boolean } } = {},
+    options: {
+      why?: string;
+      pending?: Pending;
+      count?: { adapter: string; failed: boolean };
+      /** #391: when the board is next due, past the rules' own (a skip that would come back). */
+      nextVisitAt?: string;
+    } = {},
   ): Promise<VisitReport> => {
     const { closeAll: reason, ...result } = boardResult(visited(board), end, deps.now());
+    if (options.nextVisitAt !== undefined) result.nextVisitAt = options.nextVisitAt;
     let pending = options.pending;
     if (reason !== undefined) {
       await closeAll(reason);
@@ -408,7 +423,10 @@ export async function runVisit(
   // A closing visit of a board that is no longer opted out has nothing to do.
   if (reason === 'close') return skip('not_opted_out');
   // Descriptions (#381) and classifying again (#380) come with their own steps: until then
-  // such a visit ends as it began, and the board's list visit stays when it was due.
+  // such a visit ends as it began, and the board's list visit stays when it was due. They make
+  // no request, so they come before the switches and the adapter's `reviewed` (#391). A step
+  // that adds requests must move below those checks first: a test (`details` of a board nobody
+  // reviewed) fails if it makes one here.
   if (reason === 'details' || reason === 'reclassify') {
     const ended = await deps.visits.endVisit(boardKey, own, {});
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
@@ -458,6 +476,32 @@ export async function runVisit(
     );
   }
   if (block !== undefined) return skip(block);
+  // #391: a board whose own terms nobody reviewed (an adapter that reviews its sources one by
+  // one) is never read. One that holds open jobs (its review was withdrawn) is blocked, as a
+  // host later put on the never-read list is: tried weekly, its jobs closed after 30 days. One
+  // that holds none is skipped, and not asked about again for a week.
+  // (A row the adapter cannot read at all is the row checks' to fail, below.)
+  let reviewed = true;
+  try {
+    reviewed = adapter.reviewed?.(board.ref as unknown as BoardRef) ?? true;
+  } catch {
+    // Below.
+  }
+  if (!reviewed) {
+    if (board.counts.open > 0) {
+      return finish(
+        { kind: 'blocked', code: 'not_reviewed', ...(await part()) },
+        { count: { adapter: adapter.id, failed: false } },
+      );
+    }
+    return finish(
+      { kind: 'skipped', ...(await part()) },
+      {
+        why: 'not_reviewed',
+        nextVisitAt: new Date(deps.now().getTime() + UNREVIEWED_WAIT_MS).toISOString(),
+      },
+    );
+  }
 
   // The lane: a host that asked us to wait is not asked again by the visits already queued.
   // Such a visit made no request, so it says nothing of the board.
@@ -605,7 +649,21 @@ export async function runVisit(
     if (names !== boardKey) {
       throw new BadRowError(`The row ${boardKey} holds the board ${String(names)}`);
     }
-    const ctx = { fetch: hostChecked(adapter, fetchPage), now: at };
+    // #391: a job the catalog holds open, for an adapter that does not read again a page that
+    // has not changed (it names such a job in `kept`).
+    // (A closed job is the only one with a time to live, so `closedAt` alone says it.)
+    const isOpen = (job: CatalogJob | undefined) => job !== undefined && job.closedAt === undefined;
+    const keptOpen = async (ids: readonly string[]) => {
+      const all = await load();
+      return ids.filter((id) => isOpen(all.get(id)));
+    };
+    const lastComplete = Date.parse(board.lastCompleteAt ?? '');
+    const ctx = {
+      fetch: hostChecked(adapter, fetchPage),
+      now: at,
+      heldOpen: async (ids: readonly string[]) => new Set(await keptOpen(ids)),
+      ...(Number.isNaN(lastComplete) ? {} : { since: new Date(lastComplete) }),
+    };
     const source = {
       boardKey,
       adapter: adapter.id,
@@ -629,6 +687,7 @@ export async function runVisit(
     const whole = cursor === undefined;
     let listings = 0;
     let unreadable = 0;
+    let keptCount = 0;
     for (;;) {
       const page = await adapter.listJobs(
         board.ref as unknown as BoardRef,
@@ -654,26 +713,48 @@ export async function runVisit(
           },
         };
       }
+      // #391: jobs the list names without reading them again. Only one the catalog holds open
+      // counts as listed (and unchanged); any other names nothing.
+      const kept = page.kept?.length ? await keptOpen(page.kept) : [];
       // Before anything of the page is written, and so that its missing jobs never close.
-      listings += page.jobs.length;
+      // A page per job (#391): its pages read to an answer, a job or none, are the listings read.
+      listings += page.pagesRead ?? page.jobs.length;
       unreadable += page.skipped;
-      if (mostlyUnreadable(listings, unreadable, whole)) {
+      keptCount += kept.length;
+      if (mostlyUnreadable(listings, unreadable, whole, keptCount)) {
         throw new FeedFormatError(
           `${unreadable} of ${listings + unreadable} listings could not be read`,
         );
       }
-      if (page.skipped > 0) unsure = true;
+      if (page.skipped > 0 || page.unsure === true) unsure = true;
+      if (page.overCap !== undefined && page.overCap > 0) {
+        // A known limit, not a doubt: the read stays sure (#391).
+        deps.log('warn', 'A catalog board lists more pages than its adapter keeps', {
+          boardKey,
+          adapter: adapter.id,
+          overCap: page.overCap,
+        });
+      }
       const diff = diffListed(page.jobs, await load(), source, at, options, seen);
       // A page that is not the last and names no job this run has not been given already: the
       // feed does not move on (it ignores the place it is asked for), and would be read for
       // ever.
       // (Only a page of nothing but unreadable listings is let by: it names no job at all,
       // and such listings are counted above until they are a changed format.)
-      const unreadableOnly = diff.seen.length === 0 && page.skipped > 0;
-      if (!page.complete && !unreadableOnly && !diff.seen.some((id) => !named.has(id))) {
+      const listedIds = [...diff.seen, ...kept];
+      const unreadableOnly = listedIds.length === 0 && page.skipped > 0;
+      // #391: and a call that read pages has moved on, though they named nothing (gone pages),
+      // when its place moved on too.
+      const readPages = (page.pagesRead ?? 0) > 0 && page.next !== cursor;
+      if (
+        !page.complete &&
+        !unreadableOnly &&
+        !readPages &&
+        !listedIds.some((id) => !named.has(id))
+      ) {
         throw new FeedFormatError('The list does not move on');
       }
-      for (const id of diff.seen) named.add(id);
+      for (const id of listedIds) named.add(id);
       await save(
         diff.writes.map((write) => write.job),
         'written',
@@ -681,7 +762,7 @@ export async function runVisit(
           diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
         ),
       );
-      for (const id of diff.seen) seen.add(id);
+      for (const id of listedIds) seen.add(id);
       if (page.complete) {
         listed = page.validator;
         break;
@@ -784,6 +865,9 @@ export async function runVisit(
     if (error instanceof FeedFormatError) {
       return { kind: 'failed', code: 'unreadable_feed', format: true };
     }
+    // #391: robots.txt disallows every sitemap of the board, or every job page.
+    if (error instanceof BlockedByRobotsError)
+      return { kind: 'blocked', code: 'blocked_by_robots' };
     if (error instanceof ForeignHostError) {
       // A board row that points its adapter at a host it does not declare: a bug in the row.
       deps.log('error', 'A catalog board asked for a host its adapter may not call', {

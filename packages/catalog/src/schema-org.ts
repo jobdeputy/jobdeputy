@@ -7,12 +7,15 @@ import {
   type RawLocation,
   safeUrl,
   salaryFrom,
-} from '@jobdeputy/catalog';
+} from './job.js';
 
 /**
  * schema.org `JobPosting` data embedded in a page (T07a): the format search engines ask
  * sites to publish for their job listings, so many careers pages and ATS job pages
  * carry it (Workday's do). Bounded: a page cannot make us parse or walk without end.
+ *
+ * #391: moved here from the worker, so the per-person crawl's page reader and the catalog's
+ * sitemap adapter read `JobPosting` data with one parser.
  */
 export const SCHEMA_ORG_LIMITS = {
   maxBlocks: 50,
@@ -22,7 +25,8 @@ export const SCHEMA_ORG_LIMITS = {
   maxDepth: 6,
 } as const;
 
-type Json = Record<string, unknown>;
+export type JsonObject = Record<string, unknown>;
+type Json = JsonObject;
 const isObject = (v: unknown): v is Json =>
   typeof v === 'object' && v !== null && !Array.isArray(v);
 const first = (v: unknown): unknown => (Array.isArray(v) ? v[0] : v);
@@ -109,7 +113,11 @@ function salary(value: unknown) {
   return salaryFrom(amount, undefined, value.currency, value.unitText);
 }
 
-function toRawJob(node: Json, now: Date): RawJob | undefined {
+/**
+ * One `JobPosting` as a job, before checks; undefined when its own `validThrough` has passed
+ * (an expired posting is no longer open).
+ */
+export function postingToRawJob(node: Json, now: Date): RawJob | undefined {
   // An expired posting is no longer open.
   const validThrough = typeof node.validThrough === 'string' ? Date.parse(node.validThrough) : NaN;
   if (validThrough < now.getTime()) return undefined;
@@ -139,8 +147,8 @@ export interface SchemaOrgResult {
   expired: number;
 }
 
-/** Jobs a page describes with schema.org `JobPosting` data. */
-export function jobsFromSchemaOrg(html: string, pageUrl: string, now: Date): SchemaOrgResult {
+/** Every `JobPosting` a page's JSON-LD blocks hold. A broken block is skipped. */
+export function jobPostingsIn(html: string): Json[] {
   const values: unknown[] = [];
   for (const block of jsonLdBlocks(html)) {
     try {
@@ -149,11 +157,16 @@ export function jobsFromSchemaOrg(html: string, pageUrl: string, now: Date): Sch
       // A broken block is skipped; others on the page may be fine.
     }
   }
-  const postings = findJobPostings(values);
+  return findJobPostings(values);
+}
+
+/** Jobs a page describes with schema.org `JobPosting` data. */
+export function jobsFromSchemaOrg(html: string, pageUrl: string, now: Date): SchemaOrgResult {
+  const postings = jobPostingsIn(html);
   const raws: RawJob[] = [];
   let expired = 0;
   for (const posting of postings) {
-    const raw = toRawJob(posting, now);
+    const raw = postingToRawJob(posting, now);
     if (raw === undefined) expired += 1;
     // No link, or an unusable one: the page itself is where the posting is.
     else raws.push({ ...raw, jobUrl: safeUrl(raw.jobUrl, pageUrl) ?? pageUrl });
