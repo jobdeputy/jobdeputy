@@ -400,7 +400,12 @@ describe('cleaning a job title (#376, step 1)', () => {
     // A role of one word stays beside it, for the tables to say if the two are one title.
     expect(clean('Engineering - Architect').parts).toEqual([['engineer'], ['architect']]);
     expect(clean('Engineering - Security')).toMatchObject({ parts: [['security']], team: true });
-    expect(clean('Software Engineering - Product Manager').departmentFirst).toBe(true);
+    // The role first is no team's name.
+    expect(clean('Recruiter - Engineering').team).toBeUndefined();
+    // Very many places cost nothing either.
+    const many = performance.now();
+    clean('PA - Nurse', { locations: [{ text: 'PA,'.repeat(20_000) }] });
+    expect(performance.now() - many).toBeLessThan(500);
     // A long run of spaces or dots costs nothing.
     const started = performance.now();
     clean(`Engineer${' '.repeat(50_000)}req${'.'.repeat(50_000)}`);

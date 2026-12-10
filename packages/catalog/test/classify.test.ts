@@ -202,8 +202,18 @@ describe('classifying a job in code (#376)', () => {
     expect(
       real({ title: 'PA - Pharmacist', locations: [{ city: 'Pittsburgh', region: 'PA' }] }).occ,
     ).toMatchObject({ onet: '29-1051.00' });
-    // A department of several words gives way to a later known title.
-    expect(real({ title: 'Software Engineering - Product Manager' }).occ.onet).toBe('11-2021.00');
+    // A role beside the department, in either order, is as sure as alone.
+    expect(real({ title: 'Recruiter - Engineering' }).occ.confidence).toBe(0.9);
+    expect(real({ title: 'Engineering - Electrician' }).occ.confidence).toBe(0.9);
+    // "Engineer" with a level is a role as written.
+    expect(real({ title: 'Senior Engineer' }).occ.confidence).toBe(0.63);
+    // Who heads engineering is not the team named after the comma.
+    expect(real({ title: 'Director of Engineering, Platform Engineering' }).occ).toMatchObject({
+      onet: '11-9041.00',
+      confidence: 0.9,
+    });
+    // A hint of any length is read as a short one.
+    expect(() => real({ title: 'Engineer', hints: ['x to the '.repeat(6000)] })).not.toThrow();
     // Two teams name no role: the tables are not asked about the second alone.
     expect(real({ title: 'IT - Security' }).occ.method).not.toBe('exact');
     // The team's own entry is a guess beside a later part no table knows.

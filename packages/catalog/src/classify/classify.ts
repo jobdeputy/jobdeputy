@@ -73,6 +73,15 @@ export interface ClassifierOptions {
   isPlace?: (text: string) => boolean;
 }
 
+/** What is read of the source's hints. */
+const MAX_HINTS = 20;
+const MAX_HINT = 200;
+/** More last words of a role's name, beside the bare roles: "Python Programmer 2". */
+const ROLE_ENDS = new Set(
+  'programmer tester researcher practitioner writer operator recruiter trainer instructor editor planner strategist auditor inspector nurse therapist mechanic driver clerk agent'.split(
+    ' ',
+  ),
+);
 /** A guess: a team's or a state's own entry beside an unread part, a bare role's name alone. */
 const UNREAD_PART = 0.5;
 /** One word before a role that names the team, though the tables know some as titles too. */
@@ -368,14 +377,6 @@ export function createClassifier(
       return entry && byEntry(entry, 'exact', SURE.exact * sure, hint);
     };
     if (first !== undefined) {
-      // A department of several words gives way to a later known title: "Software
-      // Engineering - Product Manager".
-      if (cleaned.departmentFirst === true) {
-        for (const part of later) {
-          const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
-          if (found) return found;
-        }
-      }
       // The first part names the role: steps 2 and 3 for it before any later part.
       const asked = known(first, 1, true);
       // A team's name standing alone is a guess: "Engineering - Security", "Product Intern".
@@ -383,8 +384,10 @@ export function createClassifier(
         later.length === 0 &&
         first.length === 1 &&
         asked?.pack === undefined &&
+        DEPARTMENTS.has(first[0] as string) &&
+        // "Engineer II" is a role as written; "Engineering" alone was a department (`team`).
         (cleaned.team === true ||
-          (DEPARTMENTS.has(first[0] as string) &&
+          (first[0] !== 'engineer' &&
             (cleaned.level !== undefined || cleaned.employmentType !== undefined)));
       const role = alone && asked !== undefined ? unsure(asked) : asked;
       // "Security - Software Engineer": one word that is a department's name, or that nothing
@@ -504,8 +507,12 @@ export function createClassifier(
     return (
       table.exact(part) !== undefined ||
       byAlias(part, 1) !== undefined ||
-      // A rule for words that say more than its own: "Python Programmer 2", not "Python 3".
-      (part.length > 1 && byRule(part, 1, part) !== undefined)
+      // A rule only for words that end in a role's name: "Python Programmer 2", not
+      // "Python 3" or "Python Django 3".
+      (part.length > 1 &&
+        (BARE_ROLES.has(part[part.length - 1] as string) ||
+          ROLE_ENDS.has(part[part.length - 1] as string)) &&
+        byRule(part, 1, part) !== undefined)
     );
   };
   return (job) => {
@@ -517,7 +524,11 @@ export function createClassifier(
       joins,
       spellings,
     });
-    const hints = (job.hints ?? []).map(words).filter((hint) => hint.length > 0);
+    // A hint is a department's or a family's name: short, as a title is.
+    const hints = (job.hints ?? [])
+      .slice(0, MAX_HINTS)
+      .map((hint) => words(hint.slice(0, MAX_HINT)))
+      .filter((hint) => hint.length > 0);
     const { pack, ...found } = occupation(cleaned, hints);
 
     // The sector's own level words, once the job's field is known.

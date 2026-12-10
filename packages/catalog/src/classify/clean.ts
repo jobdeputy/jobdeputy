@@ -48,8 +48,6 @@ export interface CleanedTitle {
   leadsWithPlace?: true;
   /** The only part is one word left beside a department: "Engineering - Security". */
   team?: true;
-  /** The first part ends in a department's name: "Software Engineering - Product Manager". */
-  departmentFirst?: true;
 }
 
 type Words = readonly string[];
@@ -317,19 +315,20 @@ function take(words: string[], phrase: Words, keep?: (at: number) => boolean): b
 
 /** The job's own places, as words: "New York", "NY", "United States". */
 function placeWords(locations: readonly TitlePlace[] | undefined): Words[] {
-  const out: Words[] = [];
-  for (const place of locations ?? []) {
+  // Each place once, and no more than a job has: every part is compared with each.
+  const out = new Map<string, Words>();
+  for (const place of (locations ?? []).slice(0, MAX_PLACES)) {
     for (const text of [
       place.city,
       place.region,
       place.country,
-      ...(place.text ?? '').split(/[,;/|]/),
+      ...(place.text ?? '').slice(0, MAX_TITLE).split(/[,;/|]/),
     ]) {
-      const words = rawWords(text ?? '');
-      if (words.length > 0) out.push(words);
+      const words = rawWords((text ?? '').slice(0, MAX_TITLE));
+      if (words.length > 0) out.set(words.join(' '), words);
     }
   }
-  return out;
+  return [...out.values()];
 }
 
 /** Regions that are no job's name when they stand alone in a part of the title. */
@@ -619,6 +618,7 @@ function levelOfRole(written: readonly Words[], levels: Set<JobLevel>): void {
 
 /** What is read of a title: real ones are far shorter. */
 const MAX_TITLE = 300;
+const MAX_PLACES = 50;
 
 /** Splits a title where an employer separates the role from the rest. */
 function split(title: string): { text: string; aside: boolean }[] {
@@ -648,7 +648,7 @@ function split(title: string): { text: string; aside: boolean }[] {
 /** Cleans a job title: the words that name the role, and what the other words said. */
 export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTitle {
   const places = placeWords(options.locations);
-  const employer = rawWords(options.employer ?? '');
+  const employer = rawWords((options.employer ?? '').slice(0, MAX_TITLE));
   const employers = employer.length > 0 ? [employer] : [];
   // "Acme, Inc." is "Acme" in a title: the legal form at the end of the name.
   let named = employer.length;
@@ -717,8 +717,8 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const beside = raw.some(department) && raw.some((words) => !department(words));
   if (beside) raw = raw.filter((words) => !department(words));
   // "Engineering - Security": what is left is the team's name more often than a role.
-  const team = beside && raw.length === 1 && raw[0]?.length === 1;
-  const field = first !== undefined && raw[0] === first && found.fields.has(first);
+  // Only after the department: "Recruiter - Engineering" names the role first.
+  const team = beside && department(first) && raw.length === 1 && raw[0]?.length === 1;
   const parts = raw
     .map((words) => comparable(words, options.joins))
     .filter((words) => words.length > 0);
@@ -743,6 +743,5 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
       ? { leadsWithPlace: true as const }
       : {}),
     ...(team ? { team: true as const } : {}),
-    ...(field && parts.length > 1 ? { departmentFirst: true as const } : {}),
   };
 }
