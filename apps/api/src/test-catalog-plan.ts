@@ -238,8 +238,12 @@ async function fixtureVisit(
   };
   if (input.step === 'remove') {
     // Its jobs stay (the stack's own, no one's to read); the board and its list go.
-    await boards.deleteTestBoard(boardKey);
-    await fixture.remove(slug);
+    const [board, list] = await Promise.allSettled([
+      boards.deleteTestBoard(boardKey),
+      fixture.remove(slug),
+    ]);
+    if (board.status === 'rejected') throw board.reason;
+    if (list.status === 'rejected') throw list.reason;
     return { boardKey, removed: true };
   }
   if (input.step === 'start') {
@@ -264,7 +268,10 @@ async function fixtureVisit(
     // Only between visits: a change while one runs would take its visit from the worker.
     if (board.visit.state !== 'idle') return { boardKey, busy: board.visit.state };
     await fixture.write(slug, FIXTURE_V2);
-    return queue(boardKey, input.step, board.visit);
+    const queued = await queue(boardKey, input.step, board.visit);
+    // Another change, or the worker, got there first: the list stays as the board last saw it.
+    if (queued.seq === null) await fixture.write(slug, FIXTURE_V1);
+    return queued;
   }
   const jobs = await fixture.jobs(boardKey);
   return {

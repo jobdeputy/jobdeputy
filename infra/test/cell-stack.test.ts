@@ -1146,11 +1146,7 @@ describe('HTTP API (T04)', () => {
     );
     expect(
       siteRoutes.map(([, r]) => [r.Properties.RouteKey, r.Properties.AuthorizationType]),
-    ).toEqual([
-      ['GET /test-site/{page}', 'NONE'],
-      // #373: the fake catalog board's list, throttled apart from the crawl pages.
-      ['GET /test-site/catalog/{slug}', 'NONE'],
-    ]);
+    ).toEqual([['GET /test-site/{page}', 'NONE']]);
     // Its deliberate 503 ("a site that is down") must never reach an alarm.
     const alarms = JSON.stringify(t.findResources('AWS::CloudWatch::Alarm'));
     expect(alarms).not.toContain(site?.[0] ?? 'missing');

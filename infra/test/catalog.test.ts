@@ -302,6 +302,20 @@ describe('the catalog tables (#369)', () => {
         .map(([, fn]) => 'TEST_SITE_URL' in (fn.Properties.Environment.Variables ?? {}));
     expect(workerSite(pr)).toEqual([true]);
     expect(workerSite(t)).toEqual([false]);
+    // The test site's own route for the fake board's list (its throttle apart from the crawl
+    // pages), and its read of the lists: there too, and nowhere else.
+    const siteCatalog = (template: Template) => ({
+      route: Object.values(template.findResources('AWS::ApiGatewayV2::Route')).some(
+        (r) => r.Properties.RouteKey === 'GET /test-site/catalog/{slug}',
+      ),
+      reads: JSON.stringify(
+        Object.entries(template.findResources('AWS::IAM::Policy')).filter(([id]) =>
+          id.startsWith('TestSite'),
+        ),
+      ).includes('test-fixtures/*'),
+    });
+    expect(siteCatalog(pr)).toEqual({ route: true, reads: true });
+    expect(siteCatalog(t)).toEqual({ route: false, reads: false });
   });
 
   it('give the visit worker the queue, one message at a time, and only what a visit writes (#372)', () => {

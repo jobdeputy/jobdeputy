@@ -13,6 +13,7 @@
 import { readFileSync } from 'node:fs';
 import { adapterForUrl, isNeverRead } from '@jobdeputy/catalog';
 import { CatalogBoardRepository, documentClient, ssmCatalogSwitchesOrThrow } from '@jobdeputy/db';
+import { isCatalogLane } from '@jobdeputy/shared';
 
 const [stack, file, ...rest] = process.argv.slice(2);
 const dryRun = rest.includes('--dry-run');
@@ -36,11 +37,16 @@ const boards = urls.map((url) => {
   const found = adapterForUrl(parsed);
   if (!found) throw new Error(`No adapter reads ${url}`);
   const { adapter, ref } = found;
+  // The add's own checks, before anything is written (and in a dry run).
+  const lane = adapter.host(ref);
+  if (!isCatalogLane(lane)) throw new Error(`Not a lane: ${lane} (${url})`);
+  if (adapter.boardKey(ref).startsWith('greenhouse:jd-test-'))
+    throw new Error(`A test board: ${url}`);
   return {
     boardKey: adapter.boardKey(ref),
     adapter: adapter.id,
     ref,
-    lane: adapter.host(ref),
+    lane,
     discoveredBy: 'seed' as const,
   };
 });
@@ -55,7 +61,7 @@ console.log(`${boards.length} boards; the stack's cap is ${maxBoards}.`);
 const repo = new CatalogBoardRepository(documentClient(), `${stack}-catalog-boards`);
 const counts = { added: 0, exists: 0, full: 0 };
 for (const board of boards) {
-  const result = await repo.addBoard(board as Parameters<typeof repo.addBoard>[0], maxBoards);
+  const result = await repo.addBoard(board, maxBoards);
   counts[result] += 1;
   console.log(`${result} ${board.boardKey}`);
 }

@@ -1702,22 +1702,25 @@ export class CellStack extends Stack {
         timeout: Duration.seconds(5),
         removalPolicy,
         // #373: it reads the fake catalog board's lists (`test-fixtures/`), and nothing else.
-        environment: { STAGE: props.stage, DOCUMENTS_BUCKET_NAME: documents.bucket.bucketName },
+        environment: { STAGE: props.stage },
       });
-      testSite.fn.addToRolePolicy(
-        new PolicyStatement({
-          actions: ['s3:GetObject'],
-          resources: [documents.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
-        }),
-      );
-      // So that a missing list reads as NoSuchKey (a 404), not AccessDenied.
-      testSite.fn.addToRolePolicy(
-        new PolicyStatement({
-          actions: ['s3:ListBucket'],
-          resources: [documents.bucket.bucketArn],
-          conditions: { StringLike: { 's3:prefix': [`${TEST_FIXTURES_PREFIX}*`] } },
-        }),
-      );
+      if (catalogVisits.visitCheck) {
+        testSite.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:GetObject'],
+            resources: [documents.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+          }),
+        );
+        // So that a missing list reads as NoSuchKey (a 404), not AccessDenied.
+        testSite.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:ListBucket'],
+            resources: [documents.bucket.bucketArn],
+            conditions: { StringLike: { 's3:prefix': [`${TEST_FIXTURES_PREFIX}*`] } },
+          }),
+        );
+        testSite.fn.addEnvironment('DOCUMENTS_BUCKET_NAME', documents.bucket.bucketName);
+      }
       const testSiteApi = new HttpApi(this, 'TestSiteApi', {
         apiName: `${id}-test-site`,
         createDefaultStage: false,
@@ -1735,11 +1738,12 @@ export class CellStack extends Stack {
       });
       // #373: the fake catalog board's list, on a route of its own: its throttle is apart from the
       // crawl tests' pages, whose bursts would otherwise answer a visit 429 and hold its lane.
-      testSiteApi.addRoutes({
-        path: '/test-site/catalog/{slug}',
-        methods: [HttpMethod.GET],
-        integration: new HttpLambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
-      });
+      if (catalogVisits.visitCheck)
+        testSiteApi.addRoutes({
+          path: '/test-site/catalog/{slug}',
+          methods: [HttpMethod.GET],
+          integration: new HttpLambdaIntegration('TestSiteCatalogIntegration', testSite.fn),
+        });
       new CfnOutput(this, 'TestSiteUrl', { value: testSiteStage.url });
       // #373: the visit worker reads the fake board (test boards only) on this site, and the test
       // route puts test boards in its lane.

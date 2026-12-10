@@ -372,7 +372,7 @@ export async function runVisit(
 
   // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request to
   // a real site for one. Only the stack's own fake board (#373) reads them, whatever the
-  // switches and the cost mode say (it calls nobody else).
+  // switches say (it calls nobody else); a `paused` cost mode still stops it.
   const testBoard = boardKey.startsWith(TEST_BOARD_PREFIX);
   if (testBoard && deps.fixture === undefined) return skip('test_board');
 
@@ -385,7 +385,8 @@ export async function runVisit(
     return skip('no_adapter');
   }
   const settings = await (testBoard
-    ? Promise.resolve([CATALOG_OFF, 'normal' as CostMode, false] as const)
+    ? // The stack's cost mode still holds: `paused` stops even the fake board's visits.
+      deps.costMode().then((mode) => [CATALOG_OFF, mode, false] as const)
     : Promise.all([deps.switches(), deps.costMode(), deps.visits.adapterTripped(adapter.id)])
   ).catch((error: unknown) => {
     if (error instanceof SettingsUnreadableError && lastTry) return undefined;
@@ -398,7 +399,11 @@ export async function runVisit(
     return skip('settings_unreadable');
   }
   const [switches, costMode, tripped] = settings;
-  const block = testBoard ? undefined : visitBlockedBy(switches, costMode, adapter, host, tripped);
+  const block = testBoard
+    ? costMode === 'paused'
+      ? ('cost_paused' as const)
+      : undefined
+    : visitBlockedBy(switches, costMode, adapter, host, tripped);
   // The board's own host is one we never read (it was put on the list after the board was
   // added). No switch will change that, so the board is not skipped until the next wave for
   // ever with its jobs open: it is blocked, as one that now redirects to such a host.

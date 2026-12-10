@@ -1,4 +1,4 @@
-import { ADAPTERS, adapterById, isNeverRead } from '@jobdeputy/catalog';
+import { ADAPTERS, adapterById, hostChecked, isNeverRead } from '@jobdeputy/catalog';
 import { describe, expect, it } from 'vitest';
 import { createFetcher, decodeBody, USER_AGENT } from '../src/fetch/fetcher.js';
 
@@ -39,12 +39,13 @@ describe('one real board per adapter (nightly, #373)', () => {
       {},
       {
         now: new Date(),
-        fetch: async (u, options) => {
+        // As a visit calls it: only the adapter's own hosts, on every redirect too.
+        fetch: hostChecked(adapter, async (u, options) => {
           requests += 1;
           if (requests > 1) throw new Error('One request per adapter');
           const page = await fetcher.fetch(u, options);
           return { url: page.url, text: decodeBody(page) };
-        },
+        }),
       },
     );
     expect(requests).toBe(1);
