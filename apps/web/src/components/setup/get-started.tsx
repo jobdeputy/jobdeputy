@@ -5,7 +5,6 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { type ReactNode, type Ref, useEffect, useRef, useState } from 'react';
 import { Field } from '@/components/auth/fields.tsx';
 import { Panda, type PandaPose } from '@/components/deputy/panda.tsx';
-import { MailIcon } from '@/components/icons.tsx';
 import { COUNTRY } from '@/components/profile/profile-form.tsx';
 import { plan } from '@/components/profile/roles-form.tsx';
 import {
@@ -24,7 +23,6 @@ import { ApiError, useApi } from '@/lib/api/index.ts';
 import type { Profile } from '@/lib/api/profile.ts';
 import { type Role, rolesQuery } from '@/lib/api/roles.ts';
 import { SET_UP_HELP_EVENT } from '@/lib/set-up-help.ts';
-import { useReducedMotion } from '@/lib/use-reduced-motion.ts';
 import { cn } from '@/lib/utils.ts';
 import { FLOW_FOOTER, FLOW_NEXT, FLOW_SKIP } from './parts.tsx';
 import { type ResumeMood, StepResume } from './step-resume.tsx';
@@ -136,11 +134,10 @@ const FLOW = [
   'roles',
   'right',
   'start',
-  'terms',
 ] as const;
 type FlowStep = (typeof FLOW)[number];
 /** What a save writes: a screen's own, or (#473) the name and level saved from another screen. */
-type AnswerStep = FlowStep | 'name' | 'level' | 'work' | 'place';
+type AnswerStep = FlowStep | 'name' | 'level' | 'work' | 'place' | 'terms';
 
 /** #473: how soon they can start, in days (`noticePeriodDays` in the applicant answers). */
 const STARTS = ['0', '15', '30', '60'] as const;
@@ -151,8 +148,7 @@ const POSES: Record<FlowStep, PandaPose> = {
   status: 'setup',
   roles: 'search',
   right: 'setup',
-  start: 'pending',
-  terms: 'magic',
+  start: 'magic',
 };
 
 /** A country the set-up knows (its cities, pay and visas), or undefined. */
@@ -199,6 +195,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
   useQuery(rolesQuery(api));
   useDocuments();
   const [mood, setMood] = useState<ResumeMood>('idle');
+  const [termsMissing, setTermsMissing] = useState(false);
   const firstName =
     answers.firstName ?? (typeof profile.firstName === 'string' ? profile.firstName : '');
   // The deputy looks straight ahead, and towards the card while the person picks; back after 2.5s.
@@ -288,6 +285,7 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
     // #473: the name first (a profile save needs it), then the profile's other answers.
     saveBehind('name', snapshot);
     saveBehind('status', snapshot);
+    saveBehind('start', snapshot);
     saveBehind('terms', snapshot);
     await queue.current;
     setSaving(false);
@@ -404,6 +402,13 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
                 >
                   {text.status.alerts}
                 </Tick>
+                <Tick
+                  id="get-started-news"
+                  checked={answers.marketing === true}
+                  onChange={(on) => update({ marketing: on })}
+                >
+                  {text.account.news}
+                </Tick>
               </Question>
               {footer}
             </>
@@ -471,26 +476,6 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               {footer}
             </>
           )}
-          {step === 'start' && (
-            <>
-              <Question
-                titleRef={title}
-                title={text.start.title}
-                line={text.start.line}
-                hint={text.pickOne}
-              >
-                <Options
-                  values={STARTS}
-                  labels={text.start.options}
-                  chosen={answers.start ? [answers.start] : []}
-                  onToggle={(value) =>
-                    update({ start: answers.start === value ? undefined : value })
-                  }
-                />
-              </Question>
-              {footer}
-            </>
-          )}
           {step === 'resume' && (
             <>
               <Heading titleRef={title} title={text.resume.title} line={text.resume.line} />
@@ -498,13 +483,38 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
               <StepResume
                 intro={false}
                 required={!import.meta.env.DEV}
-                onDone={next}
+                onDone={() => {
+                  // #473: the terms are agreed on this first screen.
+                  if (answers.agreedAt === undefined) {
+                    setTermsMissing(true);
+                    document.getElementById('get-started-terms')?.focus();
+                    return;
+                  }
+                  next();
+                }}
+                beforeFooter={
+                  <div className="grid gap-1">
+                    <TermsTick
+                      agreed={answers.agreedAt !== undefined}
+                      invalid={termsMissing}
+                      onChange={(on) => {
+                        update({ agreedAt: on ? new Date().toISOString() : undefined });
+                        setTermsMissing(false);
+                      }}
+                    />
+                    {termsMissing && (
+                      <span role="alert" className="ps-8 text-xs font-semibold text-danger-ink">
+                        {text.account.termsNeeded}
+                      </span>
+                    )}
+                  </div>
+                }
                 onBack={back}
                 onMood={setMood}
               />
             </>
           )}
-          {step === 'terms' && (
+          {step === 'start' && (
             <AccountStep
               answers={answers}
               profile={profile}
@@ -541,12 +551,6 @@ export function GetStarted({ profile, onDone }: { profile: Profile; onDone: () =
             look={gaze ?? (watching ? [12, 2] : [0, 0])}
           />
         </div>
-        {/* The terms: what a reachable inbox brings, a recruiter's reply arriving. */}
-        {step === 'terms' && (
-          <div className="flex w-[min(100%,21rem)] items-start justify-center">
-            <Inbox items={text.account.inbox} />
-          </div>
-        )}
       </div>
       <StepHelp step={step} open={helping} onOpenChange={setHelping} />
     </section>
@@ -802,8 +806,7 @@ function AccountStep({
   const text = copy.getStarted.account;
   const names = copy.getStarted.name;
   const errors = copy.setUp.errors;
-  const [termsMissing, setTermsMissing] = useState(false);
-  const agreed = answers.agreedAt !== undefined;
+  const starts = copy.getStarted.start;
   // #473: the name, on this last screen (a profile save needs it).
   const firstName =
     answers.firstName ?? (typeof profile.firstName === 'string' ? profile.firstName : '');
@@ -827,15 +830,12 @@ function AccountStep({
           ref={titleRef}
           id="get-started-title"
           tabIndex={-1}
-          className="font-display text-[clamp(1.75rem,5vw,2.375rem)] leading-[1.08] tracking-[-0.035em] text-balance text-ink outline-none"
+          className="font-display text-[clamp(1.5rem,5vw,2.25rem)] [@media(min-width:1024px)_and_(max-height:700px)]:text-[1.875rem] leading-[1.1] tracking-[-0.03em] text-balance text-ink outline-none"
         >
-          {text.title}{' '}
-          <span className="bg-[linear-gradient(90deg,var(--color-green-ink),color-mix(in_oklab,var(--color-orange),var(--color-ink)_22%))] bg-clip-text text-transparent">
-            {text.titleAccent}
-          </span>
+          {starts.title}
         </h1>
-        <p className="text-base text-muted-foreground [@media(max-height:700px)]:hidden">
-          {text.line}
+        <p className="text-sm text-pretty text-muted-foreground sm:text-base lg:text-lg [@media(min-width:1024px)_and_(max-height:700px)]:text-base">
+          {starts.line}
         </p>
       </div>
 
@@ -860,14 +860,17 @@ function AccountStep({
               ?.focus();
             return;
           }
-          if (!agreed) {
-            setTermsMissing(true);
-            document.getElementById('get-started-terms')?.focus();
-            return;
-          }
           onDone({ ...answers, firstName: firstName.trim(), lastName: lastName.trim() });
         }}
       >
+        <Group label={`${starts.title} ${copy.getStarted.pickOne}`}>
+          <Options
+            values={STARTS}
+            labels={starts.options}
+            chosen={answers.start ? [answers.start] : []}
+            onToggle={(value) => onChange({ start: answers.start === value ? undefined : value })}
+          />
+        </Group>
         <div className="grid gap-4 sm:grid-cols-2">
           <Field
             name="firstName"
@@ -892,57 +895,37 @@ function AccountStep({
             }}
           />
         </div>
-        <div className="grid gap-2.5 rounded-2xl bg-paper-deep/70 p-3.5 [@media(max-height:700px)]:gap-2 [@media(max-height:700px)]:p-3">
-          <Tick
-            id="get-started-terms"
-            checked={agreed}
-            invalid={termsMissing}
-            onChange={(on) => {
-              onChange({ agreedAt: on ? new Date().toISOString() : undefined });
-              setTermsMissing(false);
-            }}
-          >
-            {text.termsBefore}
-            <a
-              href={TERMS_PATH}
-              target="_blank"
-              rel="noopener"
-              className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
-            >
-              {text.terms}
-            </a>{' '}
-            {text.termsAnd}{' '}
-            <a
-              href={PRIVACY_PATH}
-              target="_blank"
-              rel="noopener"
-              className="font-semibold text-ink underline underline-offset-2 hover:text-green-ink"
-            >
-              {text.privacy}
-            </a>
-            .
-          </Tick>
-          {termsMissing && (
-            <span
-              id="get-started-terms-error"
-              role="alert"
-              className="ps-8 text-sm font-semibold text-danger-ink"
-            >
-              {text.termsNeeded}
-            </span>
-          )}
-          <Tick
-            id="get-started-news"
-            checked={answers.marketing === true}
-            onChange={(on) => onChange({ marketing: on })}
-          >
-            {text.news}
-          </Tick>
-        </div>
 
         <Footer submit onBack={onBack} nextLabel={text.submit} pending={saving} />
       </form>
     </>
+  );
+}
+
+/** #473: the terms and privacy tick, on the résumé screen: small and quiet. */
+function TermsTick({
+  agreed,
+  invalid,
+  onChange,
+}: {
+  agreed: boolean;
+  invalid: boolean;
+  onChange: (on: boolean) => void;
+}) {
+  const text = copy.getStarted.account;
+  const link = 'font-semibold text-ink underline underline-offset-2 hover:text-green-ink';
+  return (
+    <Tick id="get-started-terms" checked={agreed} invalid={invalid} onChange={onChange} small>
+      {text.termsBefore}
+      <a href={TERMS_PATH} target="_blank" rel="noopener" className={link}>
+        {text.terms}
+      </a>{' '}
+      {text.termsAnd}{' '}
+      <a href={PRIVACY_PATH} target="_blank" rel="noopener" className={link}>
+        {text.privacy}
+      </a>
+      .
+    </Tick>
   );
 }
 
@@ -951,6 +934,7 @@ function Tick({
   id,
   checked,
   invalid = false,
+  small = false,
   onChange,
   children,
 }: {
@@ -959,11 +943,16 @@ function Tick({
   invalid?: boolean;
   onChange: (on: boolean) => void;
   children: ReactNode;
+  /** #473: small, quiet words (the terms on the résumé screen). */
+  small?: boolean;
 }) {
   return (
     <label
       htmlFor={id}
-      className="flex cursor-pointer items-start gap-3 text-sm leading-snug text-ink sm:text-base"
+      className={cn(
+        'flex cursor-pointer items-start gap-3 leading-snug',
+        small ? 'text-xs text-muted-foreground' : 'text-sm text-ink sm:text-base',
+      )}
     >
       <input
         id={id}
@@ -997,89 +986,6 @@ function Tick({
       </span>
       <span>{children}</span>
     </label>
-  );
-}
-
-/** The final step's inbox under the panda: three good news, one after another, every 3.2s. */
-const INBOX_TONES = [
-  { icon: 'mail', badge: 'bg-blue-soft', tag: 'bg-green-soft' },
-  { icon: 'calendar', badge: 'bg-green-soft', tag: 'bg-blue-soft' },
-  { icon: 'star', badge: 'bg-orange-soft', tag: 'bg-orange-soft' },
-] as const;
-
-function Inbox({ items }: { items: readonly { from: string; tag: string; text: string }[] }) {
-  const [shown, setShown] = useState(0);
-  const still = useReducedMotion();
-  useEffect(() => {
-    if (still) return;
-    const timer = window.setInterval(() => setShown((n) => (n + 1) % items.length), 3200);
-    return () => window.clearInterval(timer);
-  }, [still, items.length]);
-  const item = items[shown] ?? items[0];
-  const tone = INBOX_TONES[shown] ?? INBOX_TONES[0];
-  if (!item) return null;
-  return (
-    <div className="-mt-6 grid w-full gap-2">
-      <div
-        key={shown}
-        className="flex items-start gap-3 rounded-2xl border border-line-soft bg-white p-4 shadow-panel motion-safe:animate-[hero-pop_0.7s_cubic-bezier(0.34,1.56,0.64,1)_both]"
-      >
-        <span
-          className={cn(
-            'grid size-9 shrink-0 place-items-center rounded-full text-ink',
-            tone.badge,
-          )}
-        >
-          {tone.icon === 'mail' && <MailIcon className="size-4.5" />}
-          {tone.icon === 'calendar' && <CalendarIcon className="size-4.5" />}
-          {tone.icon === 'star' && <StarIcon className="size-4.5" />}
-        </span>
-        <span className="grid gap-0.5 text-left">
-          <span className="flex items-center gap-2 text-xs font-bold text-ink">
-            {item.from}
-            <span className={cn('rounded-full px-2 py-px text-[0.6875rem] text-ink', tone.tag)}>
-              {item.tag}
-            </span>
-          </span>
-          <span className="text-sm leading-snug text-muted-foreground">{item.text}</span>
-        </span>
-      </div>
-    </div>
-  );
-}
-
-function CalendarIcon({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
-      <rect
-        x="4"
-        y="5.5"
-        width="16"
-        height="14.5"
-        rx="2.5"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-      />
-      <path
-        d="M4 10h16M8.5 3.5v4M15.5 3.5v4"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-        strokeLinecap="round"
-      />
-    </svg>
-  );
-}
-
-function StarIcon({ className }: { className?: string }) {
-  return (
-    <svg aria-hidden="true" viewBox="0 0 24 24" className={className}>
-      <path
-        d="M12 3.5l2.6 5.3 5.9.9-4.3 4.1 1 5.8L12 16.9l-5.2 2.7 1-5.8-4.3-4.1 5.9-.9z"
-        className="fill-none stroke-current"
-        strokeWidth="1.8"
-        strokeLinejoin="round"
-      />
-    </svg>
   );
 }
 

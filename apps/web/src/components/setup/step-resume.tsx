@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { type ReactNode, useCallback, useEffect, useRef, useState } from 'react';
 import { flushSync } from 'react-dom';
 import { AlertIcon, DocumentIcon, UploadIcon } from '@/components/icons.tsx';
 import { stageLine, statusLine } from '@/components/resumes/document-status.ts';
@@ -45,7 +45,10 @@ export function StepResume({
   checkEvery,
   intro = true,
   required = false,
+  beforeFooter,
 }: {
+  /** #473: shown between the form and the set-up's footer (the terms tick). */
+  beforeFooter?: ReactNode;
   /** #473: no Skip for now: Continue, which asks for a résumé until one is in. */
   required?: boolean;
   /** #408: false where the screen shows its own title (the set-up flow). */
@@ -106,26 +109,29 @@ export function StepResume({
       ) : (
         // #408: the set-up flow's footer: Back on the left; Skip for now, or Continue once a
         // résumé is in, on the right.
-        <div className={FLOW_FOOTER}>
-          {missing && (
-            <p role="alert" className="m-0 text-sm font-semibold text-danger-ink sm:me-auto">
-              {text.required}
-            </p>
-          )}
-          <Button
-            className={FLOW_NEXT}
-            onClick={() => {
-              if (required && !canContinue) {
-                setMissing(true);
-                return;
-              }
-              onDone();
-            }}
-            aria-disabled={form?.busy || (required && !canContinue) || undefined}
-          >
-            {canContinue || required ? copy.setUp.continue : text.skip}
-          </Button>
-        </div>
+        <>
+          {beforeFooter}
+          <div className={FLOW_FOOTER}>
+            {missing && (
+              <p role="alert" className="m-0 text-sm font-semibold text-danger-ink sm:me-auto">
+                {text.required}
+              </p>
+            )}
+            <Button
+              className={FLOW_NEXT}
+              onClick={() => {
+                if (required && !canContinue) {
+                  setMissing(true);
+                  return;
+                }
+                onDone();
+              }}
+              aria-disabled={form?.busy || (required && !canContinue) || undefined}
+            >
+              {canContinue || required ? copy.setUp.continue : text.skip}
+            </Button>
+          </div>
+        </>
       )}
     </>
   );
