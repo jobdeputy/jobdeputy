@@ -1,5 +1,6 @@
 import { MAX_ROBOTS_BYTES, robotsAllows } from '@jobdeputy/catalog';
 import { CRAWL_ERRORS, type CrawlErrorCode, parseCrawlUrl } from '@jobdeputy/shared';
+import { CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { type Dispatcher, fetch, type Headers, type Response } from 'undici';
 import { BlockedAddressError, createSafeDispatcher } from './address.js';
 import { hasPasswordField, isLoginUrl } from './detect.js';
@@ -14,11 +15,17 @@ export const FETCH_LIMITS = {
   maxRedirects: 5,
   maxRequestBodyBytes: 64 * 1024,
   maxRetryAfterSeconds: 120,
+  /**
+   * #384: the least time between two requests of one fetcher to the same host, robots.txt and
+   * each redirect hop included (the crawler's page promises a second). Kept only when the caller
+   * paces nothing itself: a catalog visit's `beforeRequest` keeps its lane's gap instead.
+   */
+  hostGapMs: 1_000,
 };
 export type FetchLimits = typeof FETCH_LIMITS;
 
-/** Honest, with a link explaining who we are (0007). */
-export const USER_AGENT = 'JobDeputyBot/0.1 (+https://github.com/jobdeputy/jobdeputy)';
+/** Honest, with a link to the crawler's public page (0007, #384). */
+export const USER_AGENT = CRAWLER_USER_AGENT;
 
 /** Media types worth reading: pages and job-board data feeds. */
 export const PAGE_TYPES = new Set([
@@ -236,6 +243,8 @@ export interface FetcherOptions {
   dispatcher?: Dispatcher;
   limits?: FetchLimits;
   now?: () => number;
+  /** #384: how the fetcher waits out `limits.hostGapMs` (tests pass their own). */
+  sleep?: (ms: number) => Promise<void>;
   /**
    * #370: hosts never to call, checked on every hop, redirects and robots.txt included. The
    * catalog's visits pass `isNeverRead`, so a board that redirects to a host we never read
@@ -312,6 +321,26 @@ function deadlineIn(ms: number): Deadline {
   };
 }
 
+/**
+ * #384: waits before each request until `gapMs` has passed since the last request to the same
+ * host. Each request takes its time when it is asked for, so two asked at once still go a gap
+ * apart. None when `gapMs` is 0.
+ */
+function hostGap(
+  gapMs: number,
+  now: () => number,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+): ((url: URL) => Promise<void>) | undefined {
+  if (!(gapMs > 0)) return undefined;
+  const nextByHost = new Map<string, number>();
+  return async (url) => {
+    const at = Math.max(now(), nextByHost.get(url.host) ?? 0);
+    nextByHost.set(url.host, at + gapMs);
+    const wait = at - now();
+    if (wait > 0) await sleep(wait);
+  };
+}
+
 let sharedDispatcher: Dispatcher | undefined;
 function safeDispatcher(limits: FetchLimits): Dispatcher {
   sharedDispatcher ??= createSafeDispatcher({
@@ -331,9 +360,9 @@ export function createFetcher(options: FetcherOptions = {}) {
   const dispatcher = options.dispatcher ?? safeDispatcher(limits);
   const now = options.now ?? Date.now;
   const robotsByOrigin = new Map<string, Promise<string>>();
+  const beforeRequest = options.beforeRequest ?? hostGap(limits.hostGapMs, now, options.sleep);
 
   async function send(url: URL, init: { method: string; body?: string }, deadline: Deadline) {
-    const { beforeRequest } = options;
     if (beforeRequest) await deadline.outside(() => beforeRequest(url));
     try {
       return await fetch(url, {

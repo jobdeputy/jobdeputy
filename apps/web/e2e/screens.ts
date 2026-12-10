@@ -54,6 +54,8 @@ export const SCREENS: Screen[] = [
   // #304: the public pages, the same signed in or not.
   { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
+  // #384: the crawler's page, which its user agent links to.
+  { name: 'bot', path: '/bot', ready: '#bot-title' },
   // #408: Get started free goes to sign-up (the test build's: back at once, as a new account in
   // the US), then the set-up: the search status, the place with its city list open, the right to
   // work there, and the terms. Sign in goes straight to sign-in.

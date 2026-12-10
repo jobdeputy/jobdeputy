@@ -1,0 +1,262 @@
+import {
+  CloudWatchLogsClient,
+  GetQueryResultsCommand,
+  StartQueryCommand,
+} from '@aws-sdk/client-cloudwatch-logs';
+import { PublishCommand, SNSClient } from '@aws-sdk/client-sns';
+import { CatalogBoardRepository, documentClient } from '@jobdeputy/db';
+import {
+  CATALOG_ADAPTER_IDS,
+  CATALOG_COST_PRICES,
+  catalogQueries,
+  createLogger,
+} from '@jobdeputy/shared';
+import type { Context } from 'aws-lambda';
+
+/**
+ * #383 (docs/flows/catalog.md, "Tests and monitoring"): the catalog's daily report. Once a day
+ * on the shared stacks it reads the last 24 hours of the visit worker's logs with Logs Insights
+ * (the dashboard's queries, `catalogQueries`), and which adapters are switched off by their own
+ * guard, and emails one summary to the alarm topic. A day with no visit and no adapter switched
+ * off sends nothing: a catalog that is off costs one short run a day and no email.
+ *
+ * Not measured yet: snapshot age, rebuild differences, and the time a new or closed job takes
+ * to reach the snapshot. The publisher that makes snapshots comes with #382.
+ */
+
+const logger = createLogger('catalog-report');
+
+const DAY_MS = 24 * 60 * 60 * 1000;
+/**
+ * How long one Logs Insights query may take, by the clock, before the report gives up: the
+ * Lambda has 2 minutes, and the queries run side by side.
+ */
+const QUERY_WAIT_MS = 90_000;
+const POLL_MS = 1_000;
+
+type Row = Record<string, string>;
+
+export interface ReportInput {
+  stackName: string;
+  dashboardName: string;
+  /** The report's day ends here. */
+  end: Date;
+  /** Visits per adapter and outcome. */
+  visits: Row[];
+  /** One row of totals, or none when no visit was logged. */
+  jobs: Row | undefined;
+  guard: Row | undefined;
+  usage: Row | undefined;
+  /** Adapters whose changed-format guard switched them off (`ADAPTER#<id>` tripped). */
+  tripped: string[];
+}
+
+const num = (row: Row | undefined, key: string) => {
+  const value = Number(row?.[key] ?? 0);
+  return Number.isFinite(value) ? value : 0;
+};
+const usd = (value: number) => `$${value.toFixed(value < 1 ? 4 : 2)}`;
+const percent = (part: number, whole: number) =>
+  whole === 0 ? 'none new' : `${Math.round((part / whole) * 100)}%`;
+
+/**
+ * The email, or `undefined` when there is nothing to say (no visit logged, no adapter off).
+ * Pure: the handler does the reads.
+ */
+export function catalogReport(input: ReportInput): { subject: string; text: string } | undefined {
+  const visits = input.visits.filter((row) => num(row, 'visits') > 0);
+  if (visits.length === 0 && input.tripped.length === 0) return undefined;
+
+  const byAdapter = new Map<string, Map<string, number>>();
+  for (const row of visits) {
+    const adapter = row.adapter || 'unknown';
+    const outcomes = byAdapter.get(adapter) ?? new Map<string, number>();
+    const outcome = row.outcome || 'unknown';
+    outcomes.set(outcome, (outcomes.get(outcome) ?? 0) + num(row, 'visits'));
+    byAdapter.set(adapter, outcomes);
+  }
+  const total = visits.reduce((sum, row) => sum + num(row, 'visits'), 0);
+  const adapterLines = [...byAdapter.entries()]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([adapter, outcomes]) => {
+      const parts = [...outcomes.entries()]
+        .sort(([a], [b]) => a.localeCompare(b))
+        .map(([outcome, count]) => `${count} ${outcome}`);
+      return `  ${adapter}: ${parts.join(', ')}`;
+    });
+
+  const newJobs = num(input.jobs, 'newJobs');
+  const changedJobs = num(input.jobs, 'changedJobs');
+  const closedJobs = num(input.jobs, 'closedJobs');
+  const unclassified = num(input.jobs, 'unclassifiedJobs');
+  const gbSeconds = num(input.usage, 'gbSeconds');
+  const runs = num(input.usage, 'runs');
+  const lambda =
+    gbSeconds * CATALOG_COST_PRICES.lambdaGbSecond + runs * CATALOG_COST_PRICES.lambdaRun;
+  // A job written or closed, and a visit's write of its board's result: one unit each at least
+  // (an item over 1 KB takes more, and a visit writes its lane and adapter items too).
+  const writes = (newJobs + changedJobs + closedJobs + total) * CATALOG_COST_PRICES.writeUnit;
+
+  const attention = input.tripped.map(
+    (adapter) =>
+      `- The ${adapter} adapter is switched off by its changed-format guard. See docs/runbooks/catalog.md (An adapter that switched itself off).`,
+  );
+  const lines = [
+    `The shared job catalog on ${input.stackName}, the 24 hours to ${input.end.toISOString()}.`,
+    '',
+    ...(attention.length > 0 ? ['Needs a look:', ...attention, ''] : []),
+    `Visit runs: ${total} (a long board's runs, and a failed delivery, count one each), by adapter and outcome:`,
+    ...(adapterLines.length > 0 ? adapterLines : ['  none']),
+    '',
+    `Jobs: ${newJobs} new, ${changedJobs} changed, ${closedJobs} closed.`,
+    `Unclassified: ${unclassified} of ${newJobs} new jobs (${percent(unclassified, newJobs)}).`,
+    `Mass-close guard: ${num(input.guard, 'guardHits')} visit(s) held back ${num(input.guard, 'heldJobs')} job(s).`,
+    `Estimated cost: ${usd(lambda + writes)} (Lambda ${usd(lambda)}: ${gbSeconds.toFixed(0)} GB-seconds over ${runs} runs; job and board writes ${usd(writes)}, counted at one write unit each, the least they take). Lanes, S3, queues and logs are not counted: the bill is the truth.`,
+    '',
+    'Not measured yet: snapshot age, rebuild differences, and how soon a job reaches the snapshot (#382).',
+    `Dashboard: CloudWatch, ${input.dashboardName}. What to do: docs/runbooks/catalog.md.`,
+  ];
+  const subject =
+    attention.length > 0
+      ? `[${input.stackName}] Catalog daily report: ${attention.length} adapter(s) switched off`
+      : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
+  return { subject, text: lines.join('\n') };
+}
+
+export interface ReportDeps {
+  stackName: string;
+  dashboardName: string;
+  visitLogGroup: string;
+  costLogGroups: string[];
+  /** Runs a Logs Insights query over the groups, between the two times, and returns its rows. */
+  query: (logGroups: string[], query: string, start: Date, end: Date) => Promise<Row[]>;
+  tripped: (adapter: string) => Promise<boolean>;
+  publish: (subject: string, message: string) => Promise<void>;
+  now: () => Date;
+}
+
+export async function sendCatalogReport(deps: ReportDeps): Promise<{ sent: boolean }> {
+  const end = deps.now();
+  const start = new Date(end.getTime() - DAY_MS);
+  const visit = [deps.visitLogGroup];
+  const [visits, jobs, guard, usage, tripped] = await Promise.all([
+    deps.query(visit, catalogQueries.visits(), start, end),
+    deps.query(visit, catalogQueries.jobs(), start, end),
+    deps.query(visit, catalogQueries.guard(), start, end),
+    deps.query(deps.costLogGroups, catalogQueries.usage(), start, end),
+    Promise.all(CATALOG_ADAPTER_IDS.map(async (id) => ((await deps.tripped(id)) ? [id] : []))).then(
+      (ids) => ids.flat(),
+    ),
+  ]);
+  const report = catalogReport({
+    stackName: deps.stackName,
+    dashboardName: deps.dashboardName,
+    end,
+    visits,
+    jobs: jobs[0],
+    guard: guard[0],
+    usage: usage[0],
+    tripped,
+  });
+  if (report) await deps.publish(report.subject, report.text);
+  logger.info('Catalog daily report', {
+    sent: report !== undefined,
+    rows: visits.length,
+    tripped: tripped.length,
+  });
+  return { sent: report !== undefined };
+}
+
+/** Starts a query and waits for its rows. A query that fails or outlasts the wait throws. */
+export async function runInsightsQuery(
+  logs: Pick<CloudWatchLogsClient, 'send'>,
+  logGroups: string[],
+  query: string,
+  start: Date,
+  end: Date,
+  sleep: (ms: number) => Promise<void> = (ms) => new Promise((done) => setTimeout(done, ms)),
+  clock: () => number = Date.now,
+): Promise<Row[]> {
+  const deadline = clock() + QUERY_WAIT_MS;
+  const { queryId } = await logs.send(
+    new StartQueryCommand({
+      logGroupNames: logGroups,
+      queryString: query,
+      startTime: Math.floor(start.getTime() / 1000),
+      endTime: Math.floor(end.getTime() / 1000),
+      limit: 1000,
+    }),
+  );
+  if (!queryId) throw new Error('Logs Insights returned no query ID');
+  while (clock() <= deadline) {
+    const res = await logs.send(new GetQueryResultsCommand({ queryId }));
+    if (res.status === 'Complete') {
+      return (res.results ?? []).map((fields) =>
+        Object.fromEntries(
+          fields.flatMap((f) => (f.field && f.value !== undefined ? [[f.field, f.value]] : [])),
+        ),
+      );
+    }
+    if (res.status !== 'Running' && res.status !== 'Scheduled') {
+      throw new Error(`Logs Insights query ended ${res.status}`);
+    }
+    await sleep(POLL_MS);
+  }
+  throw new Error('Logs Insights query did not finish in time');
+}
+
+let deps: ReportDeps | undefined;
+
+function defaultDeps(): ReportDeps {
+  const {
+    STACK_NAME,
+    DASHBOARD_NAME,
+    VISIT_LOG_GROUP,
+    COST_LOG_GROUPS,
+    ALARM_TOPIC_ARN,
+    CATALOG_BOARDS_TABLE_NAME,
+  } = process.env;
+  if (
+    !STACK_NAME ||
+    !DASHBOARD_NAME ||
+    !VISIT_LOG_GROUP ||
+    !COST_LOG_GROUPS ||
+    !ALARM_TOPIC_ARN ||
+    !CATALOG_BOARDS_TABLE_NAME
+  ) {
+    throw new Error(
+      'STACK_NAME, DASHBOARD_NAME, VISIT_LOG_GROUP, COST_LOG_GROUPS, ALARM_TOPIC_ARN and CATALOG_BOARDS_TABLE_NAME must be set',
+    );
+  }
+  const logs = new CloudWatchLogsClient({});
+  const sns = new SNSClient({});
+  const boards = new CatalogBoardRepository(documentClient(), CATALOG_BOARDS_TABLE_NAME);
+  return {
+    stackName: STACK_NAME,
+    dashboardName: DASHBOARD_NAME,
+    visitLogGroup: VISIT_LOG_GROUP,
+    costLogGroups: COST_LOG_GROUPS.split(','),
+    query: (groups, query, start, end) => runInsightsQuery(logs, groups, query, start, end),
+    tripped: (adapter) => boards.adapterTripped(adapter),
+    publish: async (subject, message) => {
+      await sns.send(
+        new PublishCommand({
+          TopicArn: ALARM_TOPIC_ARN,
+          Subject: subject.slice(0, 100),
+          Message: message,
+        }),
+      );
+    },
+    now: () => new Date(),
+  };
+}
+
+/**
+ * EventBridge, once a day (shared stacks only). No retry: a failed run goes to the report's
+ * failure queue, which the queue health check watches.
+ */
+export async function handler(_event: unknown, context: Context): Promise<{ sent: boolean }> {
+  logger.addContext(context);
+  deps ??= defaultDeps();
+  return sendCatalogReport(deps);
+}

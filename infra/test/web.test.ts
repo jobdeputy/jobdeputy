@@ -1,6 +1,7 @@
 import { mkdtempSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { App } from 'aws-cdk-lib';
 import { Match, Template } from 'aws-cdk-lib/assertions';
 import { describe, expect, it } from 'vitest';
@@ -29,6 +30,14 @@ describe('web app hosting (decision 0011)', () => {
       'jobdeputy-prod-web-apex-dns',
       'jobdeputy-prod-web-dns',
     ]);
+  });
+
+  it('serves the page the crawler’s user agent links to on prod’s own site (#384)', () => {
+    // A move of prod's address must move the user agent's link with it.
+    const page = new URL(CRAWLER_PAGE_URL);
+    expect(page.protocol).toBe('https:');
+    expect(page.hostname).toBe(WEB_SITES.prod?.domain);
+    expect(CRAWLER_USER_AGENT).toContain(`(+${CRAWLER_PAGE_URL})`);
   });
 
   it('redirects app.jobdeputy.com and www to jobdeputy.com, on one certificate (decision 0032)', () => {
