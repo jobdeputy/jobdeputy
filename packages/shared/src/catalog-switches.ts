@@ -53,6 +53,12 @@ export const CATALOG_OFF: CatalogSwitches = Object.freeze({
 }) as unknown as CatalogSwitches;
 
 /**
+ * #372: the log line the visit worker writes when an adapter switches itself off (the
+ * changed-format guard). The stack's alarm matches it, so the two share the words.
+ */
+export const CATALOG_ADAPTER_TRIPPED = 'Catalog adapter tripped';
+
+/**
  * #371: a catalog lane is a lowercase host, and the visit queue's message group, which SQS limits
  * to 128 characters. One rule for the write that adds a board and for the planner.
  */

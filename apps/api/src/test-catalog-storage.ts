@@ -32,6 +32,8 @@ export interface StorageWalkDeps {
     | 'endVisit'
     | 'lane'
     | 'noteRequest'
+    | 'noteTimeout'
+    | 'clearTimeout'
     | 'backOff'
     | 'countVisit'
     | 'tripAdapter'
@@ -190,8 +192,14 @@ export async function storageWalk(deps: StorageWalkDeps) {
     await visits.noteRequest(host, t0);
     await visits.backOff(host, wait);
     await visits.backOff(host, new Date(now.getTime() + 60 * 1000));
+    // A timeout's mark, and its removal (once more, where there is none left to remove).
+    await visits.noteTimeout(host, t1);
+    const marked = (await visits.lane(host))?.timedOutAt ?? null;
+    await visits.clearTimeout(host);
+    await visits.clearTimeout(host);
     const lane = {
       before: laneBefore,
+      timedOut: { marked, expected: t1.toISOString() },
       after: (await visits.lane(host)) ?? null,
       expected: { lastRequestAt: t1.toISOString(), waitUntil: wait.toISOString() },
     };
