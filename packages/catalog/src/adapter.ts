@@ -79,6 +79,17 @@ export type ListResult =
        * unchanged; one the catalog does not hold open is ignored.
        */
       kept?: string[];
+      /**
+       * #391, an adapter that reads a page per job: the pages this call read to an answer (a job,
+       * or a page that is gone or expired). The visit counts them as listings read, and a call
+       * that read one has moved on, even when it named no job.
+       */
+      pagesRead?: number;
+      /**
+       * #391: the read may have missed a job the list still names (a page it could not read this
+       * time, or a list longer than the adapter keeps). The visit holds back what it misses.
+       */
+      unsure?: boolean;
     };
 
 /** A job as its list gave it: Workday reads a posting by its path, so the ID alone is not enough. */
@@ -97,10 +108,13 @@ export interface SourceAdapter {
   policy: {
     /** Between two requests to one host (the per-person crawl keeps its own, CRAWL_LIMITS). */
     minGapMs: number;
-    /** Where the source says what may be read. */
-    termsUrl: string;
-    /** When someone last read those terms (YYYY-MM-DD). */
-    reviewedOn: string;
+    /**
+     * Where the source says what may be read, and when someone last read it (YYYY-MM-DD). An
+     * adapter whose sources are reviewed one by one (#391, the sitemap adapter) has neither: its
+     * `reviewed` is the gate.
+     */
+    termsUrl?: string;
+    reviewedOn?: string;
   };
   supports: {
     descriptionInList: boolean;
@@ -116,6 +130,12 @@ export interface SourceAdapter {
   host(ref: BoardRef): string;
   /** One page of the board's list, or the one posting a ref with `job` names. */
   listJobs(ref: BoardRef, from: ListFrom, ctx: AdapterContext): Promise<ListResult>;
+  /**
+   * #391: whether this board's terms were reviewed, for an adapter that reviews its sources one
+   * by one. False: the visit skips the board without a request and changes nothing of it.
+   * Absent: the adapter's own review covers every board.
+   */
+  reviewed?(ref: BoardRef): boolean;
   /** One posting with its description, for a list that has none. */
   readJob?(ref: BoardRef, job: ListedJob, ctx: AdapterContext): Promise<ExtractedJob | undefined>;
 }
@@ -123,6 +143,20 @@ export interface SourceAdapter {
 /** A request to a host the adapter does not declare. Never retried: it is a bug. */
 export class ForeignHostError extends Error {
   override name = 'ForeignHostError';
+}
+
+/**
+ * #391: the site's robots.txt disallows everything this board would be read from (its sitemaps,
+ * or every job page). The visit ends `blocked` (`blocked_by_robots`), as a feed robots.txt
+ * disallows does.
+ */
+export class BlockedByRobotsError extends Error {
+  override name = 'BlockedByRobotsError';
+}
+
+/** #391: a board whose terms nobody has reviewed (`reviewed`). Never read. */
+export class NotReviewedError extends Error {
+  override name = 'NotReviewedError';
 }
 
 /**

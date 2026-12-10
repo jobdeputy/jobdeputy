@@ -4,12 +4,13 @@ import {
   ADAPTERS,
   type AdapterContext,
   type AdapterFetch,
+  BlockedByRobotsError,
   type BoardRef,
   FeedFormatError,
-  ForeignHostError,
   hashId,
   jobPageId,
   NEVER_READ,
+  NotReviewedError,
   parseSitemap,
   robotsSitemaps,
   SITEMAP_ADAPTER_LIMITS,
@@ -66,12 +67,15 @@ const holding =
   };
 
 /** Every platform reviewed, for the tests: the registry's adapter reads none yet. */
-const adapter = sitemapAdapter({
+const REVIEWED = {
   icims: { reviewedOn: '2026-12-10' },
   jazzhr: { reviewedOn: '2026-12-10' },
   phenom: { reviewedOn: '2026-12-10' },
   site: { reviewedOn: '2026-12-10' },
-});
+};
+/** And no page read again in its turn, but where a test asks for it (`rereading`). */
+const adapter = sitemapAdapter(REVIEWED, { rereadMs: Number.POSITIVE_INFINITY });
+const rereading = sitemapAdapter(REVIEWED);
 
 /** Where to read from; a value a test does not have is left out. */
 type From = { cursor?: string | undefined; validator?: string | undefined };
@@ -96,17 +100,19 @@ const icims: SitemapBoard = { ats: 'sitemap', host: ICIMS_HOST, platform: 'icims
 const ICIMS_1001 = `https://${ICIMS_HOST}/jobs/1001/site-reliability-engineer/job`;
 const ICIMS_1002 = `https://${ICIMS_HOST}/jobs/1002/data-analyst/job?mode=job&iis=Job+Board`;
 const ICIMS_APPLY = `https://${ICIMS_HOST}/jobs/1002/data-analyst/job?mode=apply`;
+/** Written `http:` in the sitemap: read over HTTPS. */
+const ICIMS_1003 = `https://${ICIMS_HOST}/jobs/1003/plain-http/job`;
 const icimsRobots = [
   'User-agent: *',
   'Disallow: /jobs/*?mode=apply',
   `Sitemap: https://${ICIMS_HOST}/sitemap.xml`,
-  'Sitemap: https://other.example/sitemap.xml',
 ].join('\n');
 const icimsSite = (over: Record<string, Answer> = {}) => ({
   [`https://${ICIMS_HOST}/robots.txt`]: icimsRobots,
   [`https://${ICIMS_HOST}/sitemap.xml`]: fixture('sitemap-icims.xml'),
   [ICIMS_1001]: fixture('sitemap-icims-job.html'),
   [ICIMS_1002]: noPosting,
+  [ICIMS_1003]: httpFail(404),
   ...over,
 });
 
@@ -146,8 +152,8 @@ const CASES = [
     ref: icims,
     site: icimsSite,
     key: `sitemap:${ICIMS_HOST}`,
-    // Oldest change first.
-    pages: [ICIMS_1001, ICIMS_1002],
+    // Oldest change first (a page with no date before any).
+    pages: [ICIMS_1003, ICIMS_1001, ICIMS_1002],
     jobs: ['1001'],
     skipped: 1,
   },
@@ -176,9 +182,28 @@ describe('the registry (#391)', () => {
     expect(ADAPTERS).toContain(sitemap);
     for (const policy of Object.values(SITEMAP_PLATFORMS))
       expect(policy.reviewedOn).toBeUndefined();
+    // The platform table is the gate: the adapter has no review of its own.
+    expect(sitemap.policy.reviewedOn).toBeUndefined();
+    expect(sitemap.policy.termsUrl).toBeUndefined();
+    for (const ref of [icims, jazzhr, phenom]) expect(sitemap.reviewed?.(ref)).toBe(false);
     const fetch = serve({});
-    await expect(sitemap.listJobs(icims, {}, ctx(fetch))).rejects.toThrow(ForeignHostError);
+    await expect(sitemap.listJobs(icims, {}, ctx(fetch))).rejects.toThrow(NotReviewedError);
     expect(fetch).not.toHaveBeenCalled();
+  });
+
+  it('reviews Phenom and an employer’s own site board by board, on the board’s row', () => {
+    const own = { reviewedOn: '2026-12-10', termsUrl: `https://${PHENOM_HOST}/terms` };
+    expect(SITEMAP_PLATFORMS.phenom.byBoard).toBe(true);
+    expect(SITEMAP_PLATFORMS.site.byBoard).toBe(true);
+    expect(sitemap.reviewed?.({ ...phenom, ...own })).toBe(true);
+    expect(sitemap.reviewed?.({ ...phenom, reviewedOn: own.reviewedOn })).toBe(false);
+    const site: SitemapBoard = { ...phenom, platform: 'site', jobPath: '/careers/' };
+    expect(sitemap.reviewed?.(site)).toBe(false);
+    expect(sitemap.reviewed?.({ ...site, ...own })).toBe(true);
+    // A platform reviewed as a whole is not reviewed by a board's row.
+    expect(sitemap.reviewed?.({ ...icims, ...own })).toBe(false);
+    // A row that is not a sitemap board is the visit's row check's to refuse.
+    expect(sitemap.reviewed?.({ ats: 'greenhouse', slug: 'acme' })).toBe(true);
   });
 });
 
@@ -207,7 +232,7 @@ describe.each(CASES)('$name, through its sitemap', (c) => {
     expect(result.skipped).toBe(c.skipped);
     expect(result.complete).toBe(true);
     expect(result.next).toBeUndefined();
-    expect(result.validator).toMatch(/^sitemap:[0-9a-f]{32}:\d+$/);
+    expect(result.validator).toMatch(/^sitemap:[0-9a-f]{32}:\d+:\d+$/);
     for (const job of result.jobs) {
       expect(job.method).toBe('schema_org');
       expect(job.dedupeKey).toBe(`ats:${c.key}:${job.externalId}`);
@@ -335,17 +360,35 @@ describe('what closes (#391)', () => {
     expect(result.complete).toBe(true);
   });
 
-  it('lets any other failure of a page end the read, closing nothing', async () => {
-    for (const error of [httpFail(403), httpFail(429), fetchFail('timeout')]) {
+  it('lets a refusal, a "not now" or a timeout of a page end the read, closing nothing', async () => {
+    for (const error of [httpFail(403), httpFail(429), httpFail(503), fetchFail('timeout')]) {
       const fetch = serve(icimsSite({ [ICIMS_1001]: error }));
       await expect(adapter.listJobs(icims, {}, ctx(fetch))).rejects.toBe(error);
     }
+  });
+
+  it('keeps a held job whose page fails for a moment, unsure; a site that keeps failing stops', async () => {
+    const once = serve(icimsSite({ [ICIMS_1001]: httpFail(500, 'http_error') }));
+    const result = await read(icims, {}, ctx(once, { heldOpen: holding([ID_1001]) }));
+    expect(result.kept).toEqual([ID_1001]);
+    expect(result.unsure).toBe(true);
+    // 1002's page has no posting; 1001's failure is not counted unreadable.
+    expect(result.skipped).toBe(1);
+    // Not taken as read: the next visit reads it again, though its lastmod has not moved.
+    expect(result.validator).toMatch(/^sitemap:x:/);
+    const last = httpFail(504, 'http_error');
+    const failing = serve(
+      icimsSite({ [ICIMS_1003]: httpFail(502), [ICIMS_1001]: httpFail(500), [ICIMS_1002]: last }),
+    );
+    await expect(adapter.listJobs(icims, {}, ctx(failing))).rejects.toBe(last);
   });
 
   it('skips a page that is not a page (a PDF, too large, a sign-in) or that another host answered', async () => {
     for (const answer of [
       fetchFail('unsupported_content'),
       fetchFail('too_large'),
+      // A redirect to a path robots.txt disallows: that page is not read; the board still is.
+      fetchFail('blocked_by_robots'),
       { url: 'https://login.other.example/', text: fixture('sitemap-icims-job.html') },
       'x'.repeat(SITEMAP_ADAPTER_LIMITS.maxPageChars + 1),
     ]) {
@@ -381,17 +424,79 @@ describe('reading only new or changed pages (#391)', () => {
     expect(result.kept).toEqual([ID_1001]);
   });
 
-  it('reads a page the catalog does not hold open, whatever its lastmod', async () => {
+  it('does not ask again for a page that named no job until its lastmod moves', async () => {
     const first = await read(icims, {}, ctx(serve(icimsSite())));
     const fetch = serve(icimsSite());
-    // A new list (another validator), so no "unchanged"; 1001 is not held (closed, or never read).
+    // A new list (another validator), so no "unchanged". 1001 is not held: read before the mark,
+    // it named no job then.
     const result = await read(
       icims,
       { validator: first.validator?.replace(/:[0-9a-f]{32}:/, `:${'0'.repeat(32)}:`) },
       ctx(fetch, { heldOpen: holding([ID_1002]) }),
     );
-    expect(urls(fetch)).toContain(ICIMS_1001);
-    expect(result.jobs.map((j) => j.externalId)).toEqual(['1001']);
+    expect(urls(fetch)).not.toContain(ICIMS_1001);
+    expect(result.jobs).toEqual([]);
+    const moved = fixture('sitemap-icims.xml').replace(
+      '2026-12-01T09:00:00+00:00',
+      '2026-12-07T09:00:00+00:00',
+    );
+    const again = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: moved }));
+    const after = await read(icims, { validator: first.validator }, ctx(again));
+    expect(urls(again)).toContain(ICIMS_1001);
+    expect(after.jobs.map((j) => j.externalId)).toEqual(['1001']);
+    // With no saved validator, only the last complete read's time: what that read could not
+    // read is not known, so a page the catalog does not hold is read.
+    const unsaved = serve(icimsSite());
+    await read(icims, {}, ctx(unsaved, { since: new Date('2026-12-07T00:00Z') }));
+    expect(urls(unsaved)).toContain(ICIMS_1001);
+  });
+
+  it('reads first what is new or changed, and the held pages it reads again last', async () => {
+    const first = await read(icims, {}, ctx(serve(icimsSite())));
+    const moved = fixture('sitemap-icims.xml').replace(
+      '2026-12-03T10:30:00+00:00</lastmod>',
+      '2026-12-07T10:30:00+00:00</lastmod>',
+    );
+    const fetch = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: moved }));
+    // A whole round since the last complete read: every held page is due.
+    const result = await rereading.listJobs(
+      icims,
+      { validator: first.validator as string },
+      ctx(fetch, {
+        heldOpen: holding([ID_1001, ID_1002]),
+        since: new Date(NOW.getTime() - SITEMAP_ADAPTER_LIMITS.rereadMs),
+      }),
+    );
+    const pages = urls(fetch).filter((u) => u.includes('/jobs/'));
+    expect(pages).toEqual([ICIMS_1003, ICIMS_1002, ICIMS_1001]);
+    expect(result).toMatchObject({ complete: true });
+    expect('kept' in result ? result.kept : undefined).toBeUndefined();
+  });
+
+  it('reads every held page again within its round, though no lastmod moves', async () => {
+    const undated = fixture('sitemap-icims.xml').replace(/<lastmod>[^<]*<\/lastmod>/g, '');
+    const site = icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: undated });
+    const days = SITEMAP_ADAPTER_LIMITS.rereadMs / 86_400_000;
+    let reads = 0;
+    let validator: string | undefined;
+    for (let day = 1; day <= days; day++) {
+      const fetch = serve(site);
+      const now = new Date(NOW.getTime() + day * 86_400_000);
+      const result = await rereading.listJobs(
+        icims,
+        fromOf({ validator }),
+        ctx(fetch, {
+          now,
+          heldOpen: holding([ID_1001]),
+          since: new Date(now.getTime() - 86_400_000),
+        }),
+      );
+      if ('unchanged' in result) continue;
+      validator = result.validator;
+      reads += urls(fetch).filter((u) => u === ICIMS_1001).length;
+    }
+    // Once in the round: not at every visit, and never forgotten.
+    expect(reads).toBe(1);
   });
 
   it('without a validator, takes the last complete read less a day as the mark', async () => {
@@ -407,7 +512,7 @@ describe('reading only new or changed pages (#391)', () => {
     expect(result.kept).toEqual([ID_1001]);
   });
 
-  it('never reads again a held page with no lastmod', async () => {
+  it('reads no held page with no lastmod again before its turn', async () => {
     const undated = fixture('sitemap-icims.xml').replace(/<lastmod>[^<]*<\/lastmod>/g, '');
     const fetch = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: undated }));
     const result = await read(icims, {}, ctx(fetch, { heldOpen: holding([ID_1001, ID_1002]) }));
@@ -459,7 +564,7 @@ describe('the caps (#391)', () => {
     const first = await read(icimsNamed, {}, context);
     expect(first.jobs).toHaveLength(SITEMAP_ADAPTER_LIMITS.pagesPerCall);
     expect(first.complete).toBe(false);
-    expect(first.next).toBe(`${SITEMAP_ADAPTER_LIMITS.pagesPerCall}.10...0`);
+    expect(first.next).toMatch(/^10\.10\.\.\.0\.[0-9a-f]{8}\.0\.$/);
     const second = await read(icimsNamed, { cursor: first.next }, context);
     const third = await read(icimsNamed, { cursor: second.next }, context);
     expect(third.complete).toBe(true);
@@ -486,9 +591,11 @@ describe('the caps (#391)', () => {
     expect(pages).toHaveLength(SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit);
     // The newest five were left, and stay open.
     expect(result.kept).toEqual(all.slice(-5));
+    // Held jobs whose changed page was not read: open, and the read unsure.
+    expect(result.unsure).toBe(true);
     // No "unchanged" next time, and the mark is the oldest page left.
     expect(result.validator).toBe(
-      `sitemap:x:${Date.UTC(2026, 10, 1, 0, SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit)}`,
+      `sitemap:x:${Date.UTC(2026, 10, 1, 0, SITEMAP_ADAPTER_LIMITS.maxPagesPerVisit)}:0`,
     );
     const next = serve(site.answers);
     const after = await read(
@@ -502,21 +609,27 @@ describe('the caps (#391)', () => {
     expect(after.complete).toBe(true);
   });
 
-  it('keeps at most its job pages for a board', async () => {
+  it('keeps at most its job pages for a board, the held ones first, and is unsure of the rest', async () => {
     const n = SITEMAP_ADAPTER_LIMITS.maxUrls + 3;
     const site = bigSite(n);
-    const asked: string[] = [];
-    await read(
+    // The last three addresses are held: a list past the cap never drops them.
+    const held = [n - 3, n - 2, n - 1].map((i) => site.id(i));
+    const fetch = serve(site.answers);
+    const context = ctx(fetch, { heldOpen: holding(held) });
+    const newest = Date.UTC(2026, 10, 1, 0, n);
+    let result = await read(
       icimsNamed,
-      {},
-      ctx(serve(site.answers), {
-        heldOpen: async (ids) => {
-          asked.push(...ids);
-          return new Set(ids);
-        },
-      }),
-    ).catch(() => undefined);
-    expect(asked).toHaveLength(SITEMAP_ADAPTER_LIMITS.maxUrls);
+      { validator: `sitemap:${'0'.repeat(32)}:${newest}:0` },
+      context,
+    );
+    expect(result.unsure).toBe(true);
+    const kept = [...(result.kept ?? [])];
+    while (!result.complete) {
+      result = await read(icimsNamed, { cursor: result.next }, context);
+      kept.push(...(result.kept ?? []));
+    }
+    expect(result.total).toBe(SITEMAP_ADAPTER_LIMITS.maxUrls);
+    expect(kept.sort()).toEqual([...held].sort());
   });
 
   it('reads at most its sitemap files, and fails rather than read part of a list', async () => {
@@ -536,38 +649,138 @@ describe('the caps (#391)', () => {
     expect(urls(fetch)).toHaveLength(1 + SITEMAP_ADAPTER_LIMITS.maxFiles);
   });
 
-  it('follows one level of index, never an index inside an index', async () => {
+  it('follows one level of index; an index inside an index fails the visit, closing nothing', async () => {
     const fetch = serve({
       [`https://${ICIMS_HOST}/robots.txt`]: '',
       [`https://${ICIMS_HOST}/sitemap.xml`]: `<sitemapindex><sitemap><loc>https://${ICIMS_HOST}/inner.xml</loc></sitemap></sitemapindex>`,
       [`https://${ICIMS_HOST}/inner.xml`]: `<sitemapindex><sitemap><loc>https://${ICIMS_HOST}/deep.xml</loc></sitemap></sitemapindex>`,
     });
-    const result = await read(icimsNamed, {}, ctx(fetch));
+    await expect(adapter.listJobs(icimsNamed, {}, ctx(fetch))).rejects.toThrow(FeedFormatError);
     expect(urls(fetch)).not.toContain(`https://${ICIMS_HOST}/deep.xml`);
-    expect(result).toMatchObject({ jobs: [], complete: true });
   });
 
-  it('reads the sitemaps of its own host only, and never a compressed one', async () => {
-    const fetch = serve(jazzSite());
-    await read(jazzhr, {}, ctx(fetch));
-    expect(urls(fetch)).not.toContain('https://elsewhere.example/sitemap.xml');
-    expect(urls(fetch)).not.toContain(`https://${JAZZ_HOST}/sitemap-jobs.xml.gz`);
+  it('fails, rather than read part of a list, on an index sitemap it may not read', async () => {
+    const index = (loc: string) =>
+      `<sitemapindex><sitemap><loc>https://${JAZZ_HOST}/sitemap-jobs.xml</loc></sitemap><sitemap><loc>${loc}</loc></sitemap></sitemapindex>`;
+    for (const loc of [
+      `https://${JAZZ_HOST}/sitemap-more.xml.gz`,
+      'https://elsewhere.example/sitemap.xml',
+      `https://${JAZZ_HOST}/private/sitemap.xml`,
+    ]) {
+      const fetch = serve(
+        jazzSite({
+          [`https://${JAZZ_HOST}/robots.txt`]: 'User-agent: *\nDisallow: /private/',
+          [`https://${JAZZ_HOST}/sitemap_index.xml`]: index(loc),
+        }),
+      );
+      await expect(adapter.listJobs(jazzhr, {}, ctx(fetch)), loc).rejects.toThrow(FeedFormatError);
+      expect(urls(fetch)).not.toContain(loc);
+      expect(urls(fetch).some((u) => u.includes('/apply/'))).toBe(false);
+    }
+    // An index of compressed sitemaps only, too.
+    const gz = serve(
+      jazzSite({
+        [`https://${JAZZ_HOST}/sitemap_index.xml`]: `<sitemapindex><sitemap><loc>https://${JAZZ_HOST}/a.xml.gz</loc></sitemap></sitemapindex>`,
+      }),
+    );
+    await expect(adapter.listJobs(jazzhr, {}, ctx(gz))).rejects.toThrow(FeedFormatError);
+  });
+
+  it('reads an http address on its own host over https', async () => {
+    const fetch = serve(icimsSite());
+    await read(icims, {}, ctx(fetch));
+    expect(urls(fetch)).toContain(ICIMS_1003);
+    expect(urls(fetch).some((u) => u.startsWith('http:'))).toBe(false);
+  });
+
+  it('fails on a sitemap with entries but no job page, and on one mostly unreadable', async () => {
+    const none = serve(
+      icimsSite({
+        [`https://${ICIMS_HOST}/sitemap.xml`]: `<urlset><url><loc>https://${ICIMS_HOST}/about</loc></url></urlset>`,
+      }),
+    );
+    await expect(adapter.listJobs(icims, {}, ctx(none))).rejects.toThrow(FeedFormatError);
+    const broken = `<urlset>${'<url><loc>https://x/&bogus;</loc></url>'.repeat(5)}<url><loc>${ICIMS_1001}</loc></url></urlset>`;
+    const mostly = serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: broken }));
+    await expect(adapter.listJobs(icims, {}, ctx(mostly))).rejects.toThrow(FeedFormatError);
+    // A few: the read goes on, unsure.
+    const few = `<urlset><url><loc>https://x/&bogus;</loc></url><url><loc>${ICIMS_1001}</loc></url></urlset>`;
+    const result = await read(
+      icims,
+      {},
+      ctx(serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: few }))),
+    );
+    expect(result).toMatchObject({ unsure: true, complete: true });
+    // An empty list is a list: its jobs close, through the visit's guard.
+    const empty = await read(
+      icims,
+      {},
+      ctx(serve(icimsSite({ [`https://${ICIMS_HOST}/sitemap.xml`]: '<urlset></urlset>' }))),
+    );
+    expect(empty).toMatchObject({ jobs: [], complete: true });
+  });
+
+  it('is blocked when robots.txt disallows every sitemap or every job page, before any', async () => {
+    const sitemaps = serve(
+      icimsSite({
+        [`https://${ICIMS_HOST}/robots.txt`]: `User-agent: *\nDisallow: /sitemap\nSitemap: https://${ICIMS_HOST}/sitemap.xml`,
+      }),
+    );
+    await expect(adapter.listJobs(icims, {}, ctx(sitemaps))).rejects.toThrow(BlockedByRobotsError);
+    expect(urls(sitemaps)).toEqual([`https://${ICIMS_HOST}/robots.txt`]);
+    const pages = serve(
+      icimsSite({
+        [`https://${ICIMS_HOST}/robots.txt`]: `User-agent: *\nDisallow: /jobs/\nSitemap: https://${ICIMS_HOST}/sitemap.xml`,
+      }),
+    );
+    await expect(adapter.listJobs(icims, {}, ctx(pages))).rejects.toThrow(BlockedByRobotsError);
+    expect(urls(pages).some((u) => u.includes('/jobs/'))).toBe(false);
+  });
+
+  it('counts every page read: a call ends at its pages, though they named no job', async () => {
+    const site = bigSite(25);
+    for (let i = 0; i < 25; i++) site.answers[site.loc(i)] = httpFail(404);
+    const fetch = serve(site.answers);
+    const first = await read(icimsNamed, {}, ctx(fetch));
+    expect(first).toMatchObject({ jobs: [], skipped: 0, complete: false });
+    expect(first.pagesRead).toBe(SITEMAP_ADAPTER_LIMITS.pagesPerCall);
+    expect(urls(fetch).filter((u) => u.includes('/jobs/'))).toHaveLength(
+      SITEMAP_ADAPTER_LIMITS.pagesPerCall,
+    );
+  });
+
+  it('starts the list again when it changed between two runs of a visit', async () => {
+    const site = bigSite(25);
+    const first = await read(icimsNamed, {}, ctx(serve(site.answers)));
+    const shorter = bigSite(20);
+    // The next run (a new context) finds another list.
+    const fetch = serve(shorter.answers);
+    const next = await read(icimsNamed, { cursor: first.next }, ctx(fetch));
+    expect(urls(fetch).filter((u) => u.includes('/jobs/'))[0]).toBe(shorter.loc(0));
+    expect(next.next).toMatch(/^10\.20\./);
   });
 
   it('takes sitemaps only from the board or robots.txt, and fails with neither', async () => {
     const fetch = serve({ [`https://${PHENOM_HOST}/robots.txt`]: 'User-agent: *\nAllow: /\n' });
     await expect(adapter.listJobs(phenom, {}, ctx(fetch))).rejects.toThrow(FeedFormatError);
     expect(urls(fetch)).toEqual([`https://${PHENOM_HOST}/robots.txt`]);
-    // robots.txt's sitemaps on another host are not ours either.
-    const elsewhere = serve({
-      [`https://${PHENOM_HOST}/robots.txt`]: 'Sitemap: https://cdn.other.example/sitemap.xml',
-    });
-    await expect(adapter.listJobs(phenom, {}, ctx(elsewhere))).rejects.toThrow(FeedFormatError);
-    // A sitemap robots.txt disallows is not read.
+    // robots.txt's sitemaps on another host are not ours either, and one of them leaves the
+    // list in part: the board's row names the sitemap to read instead.
+    for (const lines of [
+      'Sitemap: https://cdn.other.example/sitemap.xml',
+      `Sitemap: https://${PHENOM_HOST}/sitemap.xml\nSitemap: https://cdn.other.example/jobs.xml`,
+      `Sitemap: https://${PHENOM_HOST}/sitemap.xml.gz`,
+    ]) {
+      const elsewhere = serve({ [`https://${PHENOM_HOST}/robots.txt`]: lines });
+      await expect(adapter.listJobs(phenom, {}, ctx(elsewhere))).rejects.toThrow(FeedFormatError);
+      expect(urls(elsewhere)).toEqual([`https://${PHENOM_HOST}/robots.txt`]);
+    }
+    // One sitemap of two that robots.txt disallows: part of a list.
     const disallowed = serve({
-      [`https://${PHENOM_HOST}/robots.txt`]: `User-agent: *\nDisallow: /sitemap.xml\nSitemap: https://${PHENOM_HOST}/sitemap.xml`,
+      [`https://${PHENOM_HOST}/robots.txt`]: `User-agent: *\nDisallow: /old.xml\nSitemap: https://${PHENOM_HOST}/sitemap.xml\nSitemap: https://${PHENOM_HOST}/old.xml`,
     });
     await expect(adapter.listJobs(phenom, {}, ctx(disallowed))).rejects.toThrow(FeedFormatError);
+    expect(urls(disallowed)).toEqual([`https://${PHENOM_HOST}/robots.txt`]);
   });
 
   it('fails on a sitemap that moved to another host, or that is not there, closing nothing', async () => {
@@ -643,6 +856,11 @@ describe('a board row (#391)', () => {
     expect(jobPageId(site, '/careers/engineer-42')).toBe('/careers/engineer-42');
     expect(jobPageId(site, '/careers/')).toBeUndefined();
     expect(jobPageId(site, '/blog/post')).toBeUndefined();
+    // On a folder's boundary: `/careers` is not a prefix of `/careersblog`.
+    const bare: SitemapBoard = { ...site, jobPath: '/careers' };
+    expect(jobPageId(bare, '/careers/engineer-42')).toBe('/careers/engineer-42');
+    expect(jobPageId(bare, '/careersblog/post')).toBeUndefined();
+    expect(jobPageId(bare, '/careers')).toBeUndefined();
   });
 
   it('declares no host on the never-read list', () => {
@@ -669,14 +887,37 @@ describe('parseSitemap (#391)', () => {
     expect(parseSitemap(fixture('sitemap-icims.xml')).entries[1]?.loc).toBe(ICIMS_1002);
   });
 
-  it('reads an index', () => {
+  it('reads an index, without what a comment holds', () => {
     const map = parseSitemap(fixture('sitemap-jazzhr-index.xml'));
     expect(map.kind).toBe('index');
-    expect(map.entries.map((e) => e.loc)).toEqual([
-      `https://${JAZZ_HOST}/sitemap-jobs.xml`,
-      `https://${JAZZ_HOST}/sitemap-jobs.xml.gz`,
-      'https://elsewhere.example/sitemap.xml',
+    expect(map.entries.map((e) => e.loc)).toEqual([`https://${JAZZ_HOST}/sitemap-jobs.xml`]);
+  });
+
+  it('reads no entry inside a comment, and no end of the list either', () => {
+    const map = parseSitemap(
+      '<urlset><!-- <url><loc>https://a.example/old</loc></url> --><url><loc>https://a.example/1</loc></url><!-- </urlset> --><url><loc>https://a.example/2</loc></url></urlset>',
+    );
+    expect(map.entries.map((e) => e.loc)).toEqual(['https://a.example/1', 'https://a.example/2']);
+    // A comment's opening inside a CDATA section is data.
+    const cdata = parseSitemap(
+      '<urlset><url><loc><![CDATA[https://a.example/<!--x]]></loc></url><url><loc>https://a.example/2</loc></url></urlset>',
+    );
+    expect(cdata.entries.map((e) => e.loc)).toEqual([
+      'https://a.example/<!--x',
+      'https://a.example/2',
     ]);
+  });
+
+  it('refuses a comment or a CDATA section cut short, and the structure inside a CDATA', () => {
+    for (const text of [
+      '<urlset><url><loc>https://a.example/</loc></url><!-- </urlset>',
+      '<urlset><url><loc><![CDATA[https://a.example/</loc></url></urlset>',
+      '<urlset><url><loc><![CDATA[https://a.example/</url><url><loc>https://b.example/]]></loc></url></urlset>',
+      '<urlset><url><loc><![CDATA[x</urlset>]]></loc></url></urlset>',
+      '<sitemapindex><sitemap><loc><![CDATA[x</sitemap>]]></loc></sitemap></sitemapindex>',
+    ]) {
+      expect(() => parseSitemap(text), text).toThrow(FeedFormatError);
+    }
   });
 
   it('refuses a DTD: no entity is ever expanded, no external one ever read', () => {

@@ -137,15 +137,23 @@ Each Workday board's `outcome` is `read` (with its job count), `not_now` (a 429 
 
 ## The sitemap adapter (#391)
 
-`sitemap` reads sites whose job pages are in their sitemap and carry schema.org `JobPosting` data: iCIMS, JazzHR and Phenom career sites, and an employer's own site (`packages/catalog/src/sitemap-adapter.ts`). It is built and **off everywhere**: its switch is off, and on top of that it reads no board of a platform whose review is not recorded in `SITEMAP_PLATFORMS` (all four are unrecorded; a visit of such a board fails as `invalid_url`, logged *A catalog board asked for a host its adapter may not call*). No link makes a board of it, and the import does not add one: its boards are added by hand once a platform is switched on (not built yet).
+`sitemap` reads sites whose job pages are in their sitemap and carry schema.org `JobPosting` data: iCIMS, JazzHR and Phenom career sites, and an employer's own site (`packages/catalog/src/sitemap-adapter.ts`). It is built and **off everywhere**: its switch is off, and on top of that it reads no board whose review is not recorded. **The platform table `SITEMAP_PLATFORMS` is the gate** (the adapter has no terms or review date of its own): iCIMS and JazzHR are reviewed as a platform (their entry gets `termsUrl` and `reviewedOn`; both are empty), and Phenom and an employer's own site board by board (`byBoard`: the board's row carries its own `reviewedOn` and `termsUrl`). A visit of a board that is not reviewed is **skipped** (`not_reviewed`): no request, nothing closed, no failure counted. No link makes a board of it, and the import does not add one: its boards are added by hand once a platform is switched on (not built yet).
 
-Before switching a platform on:
+**Not before these close** (each blocks switching any sitemap platform on):
 
-1. Read the platform's terms and a few of its sites' robots.txt for `JobDeputyBot` and `*`. Record the terms page and the date in `SITEMAP_PLATFORMS` (a pull request). An employer's own site (`site`) is reviewed board by board; its entry stays empty until that is decided.
+- [#462](https://github.com/jobdeputy/jobdeputy/issues/462): an opt-out of a sitemap board does not stop a person's crawl of its host yet. Until then `scripts/catalog-opt-out.sh` refuses `sitemap:` keys (below).
+- [#463](https://github.com/jobdeputy/jobdeputy/issues/463): per-page `lastmod` and read times, pages that named no job on a site without usable dates, and the sitemap read once per visit.
+- **Not before every stack runs #391.** The switches setting is strict: a build from before #391 reads a setting that names `sitemap`, even `{"enabled": false}`, as all off, and so does any stack rolled back past it (a prod auto-rollback too). `scripts/catalog-switch.sh` refuses to write `sitemap` until then (it says so); once #392's `new_adapters` list is on main, `sitemap` joins it.
+
+Then, for a platform:
+
+1. Read the platform's terms and a few of its sites' robots.txt for `JobDeputyBot` and `*`. Record the terms page and the date in `SITEMAP_PLATFORMS` (a pull request); for Phenom or an employer's own site, on the board's row instead.
 2. Add one real board of the platform to the nightly check (`apps/worker/test-live/catalog-boards.live.ts`; its test leaves `sitemap` out until then).
-3. Switch the adapter on in dev (`scripts/catalog-switch.sh <stack> adapter sitemap on`) and watch a wave on the dashboard before prod.
+3. Switch the adapter on in dev and watch a wave on the dashboard before prod.
 
-A board's row: `boardKey` `sitemap:<host>`, `lane` the host, and `ref` `{ "ats": "sitemap", "host": "<host>", "platform": "icims" | "jazzhr" | "phenom" | "site" }`, with `sitemap` (the sitemap's path, when robots.txt does not list it, or lists others too) and, for `site`, `jobPath` (the path every job page starts with; required). iCIMS hosts are `*.icims.com`, JazzHR's `*.applytojob.com`.
+A board's row: `boardKey` `sitemap:<host>`, `lane` the host, and `ref` `{ "ats": "sitemap", "host": "<host>", "platform": "icims" | "jazzhr" | "phenom" | "site" }`, with `sitemap` (the sitemap's path; needed when robots.txt lists none, or lists one on another host or a compressed one), for `site` `jobPath` (the folder every job page is under; required), and for `phenom` and `site` `reviewedOn` (YYYY-MM-DD) and `termsUrl` (https). iCIMS hosts are `*.icims.com`, JazzHR's `*.applytojob.com`; Phenom has no host of its own, so it is reviewed board by board.
+
+**An employer asks us to stop, for a sitemap board:** not by the script yet ([#462](https://github.com/jobdeputy/jobdeputy/issues/462)). With the adapter off, no visit reads it. If it were ever on, switch the adapter off first, then follow #462.
 
 What one visit asks of the site, at most (`SITEMAP_ADAPTER_LIMITS`), with a 2-second gap before every request (the switch's `minGapMs` can only lengthen it):
 
@@ -154,11 +162,14 @@ What one visit asks of the site, at most (`SITEMAP_ADAPTER_LIMITS`), with a 2-se
 | robots.txt | 1 request each run (the visit's own 24-hour cache aside) | |
 | Sitemap files | 10 a run (the board's own or robots.txt's, and one level of an index's) | the visit fails (`unreadable_feed`), nothing closes |
 | One sitemap file | 10 MiB of text, 50,000 entries | the visit fails, nothing closes |
-| Job pages kept | 5,000 a board, in the order of their addresses | the rest are not in the catalog |
-| Job pages read | 200 a visit, 10 a call | the rest are read at the next visit; a held job stays open meanwhile |
+| Job pages kept | 5,000 a board: the ones the catalog holds first, then by address | the read is unsure (what it misses is held back) |
+| Job pages read | 200 a visit, 10 a call | the rest are read at the next visit; a held job stays open meanwhile, and the read is unsure |
 | One job page | 5 MiB of text | that page is skipped |
+| Pages failing in a row (a 5xx) | 3 | the visit stops (`http_error`); fewer: the page is read at the next visit, its job stays open, the read is unsure |
 
-A page is read only when it is new to the catalog or its `lastmod` moved since the last read (the newest page or pages are read again at a visit whose list changed: a `lastmod` may be a date only). A sitemap that gives every page the same `lastmod` (written when it is asked for) has its dates ignored, so its held pages are not read again. A board whose visits fail with `No sitemap` needs its `sitemap` path set.
+**Nothing closes on part of a list.** The visit fails (`unreadable_feed`, nothing closes) on: a sitemap robots.txt names on another host, or compressed (`.gz`); an index naming such a sitemap, or one robots.txt disallows; an index inside an index; a sitemap that moved to another host; one with entries but no job page; one whose entries are mostly unreadable. A few unreadable entries make the read unsure. A board whose visits fail this way usually needs its `sitemap` path set. robots.txt disallowing every sitemap of the board, or every job page, is `blocked` (`blocked_by_robots`), as for a feed; a job page that redirects to a disallowed path is that page skipped. An address written `http:` on the board's own host is read over HTTPS.
+
+**What is read.** New and changed pages first (a page is changed when its `lastmod` is at or past the last read's mark; the newest page or pages are read again at a visit whose list changed: a `lastmod` may be a date only); then the held pages whose turn it is: every page the catalog holds open is read again within 14 days whatever its `lastmod` says (a share of them each visit, by job ID), so a posting past its `validThrough` and a site that never moves `lastmod` still close. Other held pages are named without a request. A page read before the mark that named no job is not asked for again until its `lastmod` moves (when the mark is a saved validator's; with only the last complete read's time, every page the catalog does not hold is read). A sitemap that gives every page the same minute, or most of them a time within 10 minutes of the read (written when it is asked for), has its dates ignored. A list that changed between two runs of a visit is gone through again from its start.
 
 ## Maintainer scripts
 
@@ -244,6 +255,8 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 - The checks are made from where you run it. Workday may answer AWS differently from a home address (#375): a board that passed but refuses the visits from AWS becomes `blocked` by the usual rules.
 
 ## An employer asks us to stop (#384)
+
+(A sitemap board, `sitemap:<host>`: not by this script yet; see [The sitemap adapter](#the-sitemap-adapter-391).)
 
 The crawler's user agent, `JobDeputyBot/0.1 (+https://jobdeputy.com/bot)` (`packages/shared/src/crawler.ts`), links to its public page, `/bot`. The page tells a site owner to use robots.txt, and an employer whose jobs are on a hiring platform to write to the support address with their board's address. Such a request comes here.
 

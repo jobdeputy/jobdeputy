@@ -104,20 +104,60 @@ function startOf(text: string, name: string, from: number): number {
   return -1;
 }
 
+/** A closing tag of the protocol's structure, which a sitemap's data may never hold. */
+const STRUCTURE_CLOSE = /<\/(?:url|urlset|sitemap|sitemapindex)[\s>]/;
+
+/**
+ * The text without its comments, in one pass: a `<url>` written inside a comment is not an
+ * entry, and a `</urlset>` inside one does not end the list. A comment that never closes, or
+ * a CDATA section that never closes or that holds a closing tag of the structure (which the
+ * scan would read as the structure's own), refuses the file. A comment's opening inside a
+ * CDATA section is data, and is kept as it is.
+ */
+function withoutComments(text: string): string {
+  const parts: string[] = [];
+  let from = 0;
+  let comment = text.indexOf('<!--');
+  let cdata = text.indexOf('<![CDATA[');
+  while (comment !== -1 || cdata !== -1) {
+    if (cdata !== -1 && (comment === -1 || cdata < comment)) {
+      const close = text.indexOf(']]>', cdata + 9);
+      if (close === -1) throw new FeedFormatError('A sitemap with a CDATA section cut short');
+      if (STRUCTURE_CLOSE.test(text.slice(cdata + 9, close))) {
+        throw new FeedFormatError('A sitemap with its structure inside a CDATA section');
+      }
+      const after = close + 3;
+      if (comment !== -1 && comment < after) comment = text.indexOf('<!--', after);
+      cdata = text.indexOf('<![CDATA[', after);
+      continue;
+    }
+    const close = text.indexOf('-->', comment + 4);
+    if (close === -1) throw new FeedFormatError('A sitemap with a comment cut short');
+    parts.push(text.slice(from, comment));
+    from = close + 3;
+    if (cdata !== -1 && cdata < from) cdata = text.indexOf('<![CDATA[', from);
+    comment = text.indexOf('<!--', from);
+  }
+  parts.push(text.slice(from));
+  return parts.join('');
+}
+
 /**
  * One sitemap file, from its text. Throws `FeedFormatError` for anything that is not a whole
- * sitemap: too long, compressed bytes read as text, a DTD or an entity declaration, no
+ * sitemap: too long, compressed bytes read as text, a comment or a CDATA section that never
+ * closes, a CDATA section holding the structure's closing tags, a DTD or an entity declaration, no
  * `<urlset>` or `<sitemapindex>`, a root that is never closed (a file cut short), or more
  * entries than the protocol allows.
  */
-export function parseSitemap(text: string): Sitemap {
-  if (text.length > SITEMAP_LIMITS.maxChars) {
+export function parseSitemap(file: string): Sitemap {
+  if (file.length > SITEMAP_LIMITS.maxChars) {
     throw new FeedFormatError(`A sitemap over ${SITEMAP_LIMITS.maxChars} characters`);
   }
   // gzip's magic number, decoded as text: a `.gz` file served as XML. Not read (see the adapter).
-  if (text.startsWith('\u001f\u008b') || text.startsWith('\u001f�')) {
+  if (file.startsWith('\u001f\u008b') || file.startsWith('\u001f�')) {
     throw new FeedFormatError('A compressed sitemap read as text');
   }
+  const text = withoutComments(file);
   // No DTD and no entity of its own: the protocol needs neither, and they are how XML is made
   // to expand without end or to read another file.
   if (/<!(DOCTYPE|ENTITY|ELEMENT|ATTLIST)/i.test(text)) {

@@ -5,10 +5,5 @@
     <loc>https://acme.applytojob.com/sitemap-jobs.xml</loc>
     <lastmod>2026-12-04</lastmod>
   </sitemap>
-  <sitemap>
-    <loc>https://acme.applytojob.com/sitemap-jobs.xml.gz</loc>
-  </sitemap>
-  <sitemap>
-    <loc>https://elsewhere.example/sitemap.xml</loc>
-  </sitemap>
+  <!-- <sitemap><loc>https://acme.applytojob.com/sitemap-old.xml</loc></sitemap> -->
 </sitemapindex>

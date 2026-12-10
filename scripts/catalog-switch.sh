@@ -26,6 +26,11 @@ case "$what" in
     known=false
     for a in $adapters; do [[ "$id" == "$a" ]] && known=true; done
     [[ "$known" == true ]] || { echo "Unknown adapter $id (one of: $adapters)"; exit 1; }
+    # #391: not written by this script until its switch-on blockers are closed (the runbook).
+    if [[ "$id" == sitemap ]]; then
+      echo "Refusing sitemap: not before every stack runs #391 (a build from before it reads a setting that names sitemap, even off, as all off; a rollback past it does too), and not before its switch-on blockers close (docs/runbooks/catalog.md, 'The sitemap adapter')."
+      exit 1
+    fi
     path=".adapters[\"$id\"].enabled"
     ;;
   *) echo "Unknown switch $what: catalog, answers or adapter"; exit 1 ;;
