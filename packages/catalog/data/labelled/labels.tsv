@@ -573,7 +573,7 @@ r0571	unsure
 r0572	not	
 r0573	not	
 r0574	it	product
-r0575	it	data
+r0575	unsure	
 r0576	it	tpm
 r0577	it	security
 r0578	it	software
@@ -778,7 +778,7 @@ r0776	it	data
 r0777	not	
 r0778	unsure	
 r0779	it	product
-r0780	not	
+r0780	it	software
 r0781	not	
 r0782	not	
 r0783	it	product
