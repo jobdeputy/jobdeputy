@@ -243,13 +243,14 @@ describe('the catalog tables (#369)', () => {
       for (const id of userIds) expect(d.text, `${d.id} reaches ${id}`).not.toContain(id);
     }
     // #371: the planner, the Pipe that reads the boards' stream, and the dev-only test route;
-    // #374: the crawl API and the MCP server. No role grants a table wildcard that would reach
-    // the catalog.
+    // #372: the visit worker; #374: the crawl API and the MCP server. No role grants a table
+    // wildcard that would reach the catalog.
     expect(touching.map((d) => name(d.id)).sort()).toEqual(
       [
         'CatalogVisitsPipeRole',
         'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
         'CatalogVisitsTestPlanApiFnServiceRoleDefaultPolicy',
+        'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
         ...Object.keys(CROSSING),
       ].sort(),
     );
@@ -335,9 +336,9 @@ describe('the catalog tables (#369)', () => {
         id.startsWith('CatalogVisitsPlanner'),
       ),
     ).toBe(true);
-    // The route's Pipe check takes its own message off the visit queue: on personal and PR
-    // stacks only (the shared queue is the worker's), and it can never send.
-    const routeSqs = (template: Template) => {
+    // #372: the route's Pipe check waits for the visit worker, on personal and PR stacks only
+    // (the shared stack's visits are real ones). It no longer touches the queue anywhere.
+    const routeCheck = (template: Template) => {
       const actions = Object.entries(template.findResources('AWS::IAM::Policy'))
         .filter(([id]) => id.startsWith('CatalogVisitsTestPlanApiFn'))
         .flatMap(
@@ -348,16 +349,104 @@ describe('the catalog tables (#369)', () => {
       const [fn] = Object.entries(template.findResources('AWS::Lambda::Function')).filter(([id]) =>
         id.startsWith('CatalogVisitsTestPlanApiFn'),
       );
+      const variables = fn?.[1].Properties.Environment.Variables ?? {};
       return {
-        actions: actions.sort(),
-        queue: 'CATALOG_VISIT_QUEUE_URL' in (fn?.[1].Properties.Environment.Variables ?? {}),
+        sqs: actions,
+        check: variables.CATALOG_PIPE_CHECK ?? null,
+        queue: 'CATALOG_VISIT_QUEUE_URL' in variables,
       };
     };
-    expect(routeSqs(pr)).toEqual({
-      actions: ['sqs:DeleteMessage', 'sqs:ReceiveMessage'],
-      queue: true,
+    expect(routeCheck(pr)).toEqual({ sqs: [], check: '1', queue: false });
+    expect(routeCheck(t)).toEqual({ sqs: [], check: null, queue: false });
+  });
+
+  it('give the visit worker the queue, one message at a time, and only what a visit writes (#372)', () => {
+    const [worker] = Object.entries(t.findResources('AWS::Lambda::Function')).filter(([id]) =>
+      id.startsWith('CatalogVisitsWorkerFn'),
+    );
+    expect(worker?.[1].Properties).toMatchObject({
+      // Inside the queue's visibility timeout (15 minutes): a run has ended before its message
+      // can be delivered again.
+      Timeout: 600,
+      MemorySize: 512,
     });
-    expect(routeSqs(t)).toEqual({ actions: [], queue: false });
+    expect(Object.keys(worker?.[1].Properties.Environment.Variables).sort()).toEqual(
+      expect.arrayContaining([
+        'CATALOG_BOARDS_TABLE_NAME',
+        'CATALOG_JOBS_TABLE_NAME',
+        'CATALOG_SWITCHES_PARAMETER',
+        'CRAWL_LIMITS_PARAMETER',
+        'DOCUMENTS_BUCKET_NAME',
+      ]),
+    );
+    const [queueId, queue] =
+      Object.entries(t.findResources('AWS::SQS::Queue')).find(
+        ([, q]) => q.Properties.QueueName === 'jobdeputy-dev-iad-catalog-visits.fifo',
+      ) ?? [];
+    // The worker knows its last delivery from the queue's own count, and hides its message
+    // again for the queue's own time, which is longer than a run can take.
+    const env = worker?.[1].Properties.Environment.Variables;
+    expect(env.CATALOG_VISIT_DELIVERIES).toBe(
+      String(queue?.Properties.RedrivePolicy.maxReceiveCount),
+    );
+    expect(env.CATALOG_VISIT_HIDDEN_SECONDS).toBe(String(queue?.Properties.VisibilityTimeout));
+    expect(queue?.Properties.VisibilityTimeout).toBeGreaterThan(worker?.[1].Properties.Timeout);
+    const sources = Object.values(t.findResources('AWS::Lambda::EventSourceMapping')).filter((m) =>
+      JSON.stringify(m.Properties.EventSourceArn).includes(String(queueId)),
+    );
+    expect(sources).toHaveLength(1);
+    expect(sources[0]?.Properties).toMatchObject({
+      BatchSize: 1,
+      ScalingConfig: { MaximumConcurrency: 5 },
+      FunctionName: { Ref: worker?.[0] },
+    });
+    const statements = Object.entries(t.findResources('AWS::IAM::Policy'))
+      .filter(([id]) => id.startsWith('CatalogVisitsWorkerFn'))
+      .flatMap(
+        ([, p]) =>
+          p.Properties.PolicyDocument.Statement as {
+            Action: string | string[];
+            Resource: unknown;
+            Condition?: Record<string, Record<string, unknown>>;
+          }[],
+      );
+    const actions = (prefix: string) =>
+      [...new Set(statements.flatMap((s) => [s.Action].flat()))]
+        .filter((action) => action.startsWith(prefix))
+        .sort();
+    // Never a scan, a delete or a batch write on the tables; never a send to the queue.
+    expect(actions('dynamodb:')).toEqual([
+      'dynamodb:GetItem',
+      'dynamodb:PutItem',
+      'dynamodb:Query',
+      'dynamodb:UpdateItem',
+    ]);
+    expect(actions('sqs:')).toEqual([
+      'sqs:ChangeMessageVisibility',
+      'sqs:DeleteMessage',
+      'sqs:GetQueueAttributes',
+      'sqs:GetQueueUrl',
+      'sqs:ReceiveMessage',
+    ]);
+    expect(actions('ssm:')).toEqual(['ssm:GetParameter']);
+    expect(actions('s3:')).toEqual([
+      's3:DeleteObject',
+      's3:GetObject',
+      's3:ListBucket',
+      's3:PutObject',
+    ]);
+    // In the bucket that also holds people's files: the catalog's two prefixes only, to read,
+    // write, delete and list.
+    const s3 = statements.filter((s) => [s.Action].flat().some((a) => a.startsWith('s3:')));
+    const objects = s3.filter((s) => ![s.Action].flat().includes('s3:ListBucket'));
+    expect(objects).toHaveLength(1);
+    const keys = JSON.stringify(objects[0]?.Resource).match(/\/catalog\/[a-z]+\/\*/g);
+    expect(keys).toEqual(['/catalog/visits/*', '/catalog/pending/*']);
+    expect(JSON.stringify(objects[0]?.Resource).match(/\/[a-z]*\/?\*"/g)).toHaveLength(2);
+    const listing = s3.filter((s) => [s.Action].flat().includes('s3:ListBucket'));
+    expect(listing.map((s) => s.Condition)).toEqual([
+      { StringLike: { 's3:prefix': ['catalog/visits/*', 'catalog/pending/*'] } },
+    ]);
   });
 
   it('send each queued board to a FIFO queue, one message group per lane, IDs only (#371)', () => {
@@ -401,7 +490,7 @@ describe('the catalog tables (#369)', () => {
     expect(JSON.stringify(prod.toJSON())).not.toContain('TestPlanApi');
   });
 
-  it('have their switches in SSM, off at first, read by the planner, the crawl API and the MCP server (#370, #371, #374)', () => {
+  it('have their switches in SSM, off at first, read by the planner, the visit worker, the crawl API and the MCP server (#370 to #372, #374)', () => {
     // Pinned exactly: a change to any property would make CloudFormation rewrite the live value
     // (the maintainer's switches) on the next deploy.
     const params = Object.entries(t.findResources('AWS::SSM::Parameter')).filter(([k]) =>
@@ -423,17 +512,24 @@ describe('the catalog tables (#369)', () => {
       k.startsWith('CatalogSwitches'),
     );
     expect(id).toBeDefined();
-    // #371: the planner reads it; #374: the crawl API, the MCP server and the crawl worker too.
-    // Only with GetParameter.
+    // #371, #372: the planner and the visit worker read it; #374: the crawl API, the MCP server
+    // and the crawl worker too. Only with GetParameter.
     const readers = Object.entries(t.findResources('AWS::IAM::Policy')).filter(([, p]) =>
       JSON.stringify(p).includes(String(id)),
     );
     expect(readers.map(([rid]) => rid.replace(/[0-9A-F]{8}$/, '')).sort()).toEqual([
       'CatalogVisitsPlannerFnServiceRoleDefaultPolicy',
+      'CatalogVisitsWorkerFnServiceRoleDefaultPolicy',
       'CrawlWorkerFnServiceRoleDefaultPolicy',
       'CrawlsApiFnServiceRoleDefaultPolicy',
       'McpApiFnServiceRoleDefaultPolicy',
     ]);
+    for (const [, reader] of readers) {
+      const reading = (
+        reader.Properties.PolicyDocument.Statement as { Action: string | string[] }[]
+      ).filter((st) => JSON.stringify(st).includes(String(id)));
+      expect(reading.flatMap((st) => [st.Action].flat())).toEqual(['ssm:GetParameter']);
+    }
     expect(JSON.stringify(t.findResources('AWS::IAM::Policy'))).not.toContain('catalog-switches');
   });
 });
