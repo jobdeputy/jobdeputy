@@ -16,7 +16,8 @@ export * from './never-read.js';
 export * from './plan.js';
 export * from './registry.js';
 export * from './resolve.js';
-export * from './rippling.js';
+// #392: `rippling.ts` is built but not registered, and not exported until the PR that registers
+// it (after the maintainer's review of its terms); only its own tests import it, by path.
 export * from './robots.js';
 export * from './text.js';
 export * from './visit.js';

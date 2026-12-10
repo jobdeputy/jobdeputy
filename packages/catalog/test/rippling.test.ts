@@ -7,10 +7,8 @@ import {
   catalogJobId,
   FeedFormatError,
   linkTarget,
-  parseRippling,
-  rippling,
-  ripplingBoardFromUrl,
 } from '../src/index.js';
+import { parseRippling, rippling, ripplingBoardFromUrl } from '../src/rippling.js';
 
 /**
  * #392: Rippling's links, and what its board feed's rows and one job become. The answers are

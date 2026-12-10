@@ -31,6 +31,8 @@ case "$what" in
     # one reads a setting naming it (even `{"enabled": false}`) as all off, and a rollback or a
     # prod auto-rollback past it switches the catalog off. Written only when the maintainer says
     # every stack (prod included) runs a build that knows it.
+    # Every id in `adapters` above that is not one of the first five (greenhouse lever ashby
+    # workable workday) belongs here: a new adapter adds its id to both lists (a test checks it).
     new_adapters="gem"
     for a in $new_adapters; do [[ "$id" == "$a" ]] && newer=true; done
     ;;

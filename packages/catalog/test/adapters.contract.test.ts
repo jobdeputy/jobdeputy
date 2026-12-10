@@ -17,11 +17,12 @@ import {
   hostChecked,
   type ListedJob,
   lever,
-  rippling,
   type SourceAdapter,
   workable,
   workday,
 } from '../src/index.js';
+// #392: built, not registered, so not exported: imported by path.
+import { rippling } from '../src/rippling.js';
 
 /**
  * The contract every source adapter passes (#368, docs/flows/catalog.md), on recorded answers:
