@@ -652,6 +652,13 @@ export const en = {
           },
           { q: 'Which files work?', a: 'PDF or Word. You can add one later from Résumés.' },
         ],
+        /** #473: the profile check. */
+        profile: [
+          {
+            q: 'Where did these details come from?',
+            a: 'From the résumé you uploaded. Check them, change anything, and they go into your profile. You can edit them any time in Profile.',
+          },
+        ],
         /** #473: when they can start. */
         start: [
           {
@@ -687,6 +694,8 @@ export const en = {
       right: 'This decides which roles I can apply to for you.',
       /** #473: when they can start. */
       start: 'Employers ask this first. I’ll answer it on every form.',
+      /** #473: the profile check. */
+      profile: 'This is what I’ll use. Fix anything that’s off.',
       resume: 'Start with your résumé. I tailor it for every role.',
       resumeWorking: 'Reading your résumé…',
       resumeReady: 'Got it. That’s a strong start.',
@@ -714,6 +723,30 @@ export const en = {
       line: 'Pick the level your experience fits, then add up to {max} job titles.',
       level: 'Your level, by experience',
       anyLevel: 'Any level',
+    },
+    /** #473: the last screen: what the résumé gave, as it goes into the profile. */
+    profileCheck: {
+      title: 'Here’s your profile',
+      line: 'I read this from your résumé.',
+      note: 'I use these details to search for jobs and fill in your applications, so please check them. You can change them any time in Profile.',
+      reading: 'Still reading your résumé…',
+      edit: 'Edit',
+      done: 'Done',
+      missing: 'Not found. Add it here or later in Profile.',
+      you: 'About you',
+      name: 'Name',
+      email: 'Email',
+      phone: 'Phone',
+      location: 'Location',
+      work: 'Your work',
+      headline: 'Headline',
+      years: 'Years of experience',
+      skills: 'Skills',
+      skillsHint: 'Skills, separated by commas',
+      history: 'Work history and education',
+      historyNote: 'Edit these any time in Profile.',
+      now: 'now',
+      submit: 'Start my search',
     },
     /** #473: how soon they can start (the applicant answers' notice period). */
     start: {
