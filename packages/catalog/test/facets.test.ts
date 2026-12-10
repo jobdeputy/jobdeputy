@@ -1,51 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { MAX_SKILLS, readFacets } from '../src/facets.js';
+import { IT_SKILLS, readItFacts } from '../src/classify/packs/it-facts.js';
+import { MAX_FACET_SKILLS, readFacets } from '../src/facets.js';
 
-const skills = (text: string) => (readFacets('it', text)?.skills as string[] | undefined) ?? [];
-
+// The words themselves are the IT pack's (#377, its own tests): here only what the visit keeps.
 describe('readFacets (#381)', () => {
-  it('reads the skills an IT description names, each once, in one order', () => {
+  it('gives an IT description the facts the IT pack reads', () => {
     const text =
-      'You will build services in TypeScript and Node.js on AWS, with PostgreSQL and Redis. ' +
-      'Experience with Kubernetes (k8s), Terraform and CI/CD. Python is a plus; typescript again.';
-    expect(skills(text)).toEqual([
-      'Python',
-      'TypeScript',
-      'Node.js',
-      'PostgreSQL',
-      'Redis',
-      'AWS',
-      'Kubernetes',
-      'Terraform',
-      'CI/CD',
-    ]);
+      'You will build services in TypeScript on AWS, with PostgreSQL. Python is a plus. ' +
+      'We can sponsor a visa for this role.';
+    const facts = readItFacts(text);
+    expect(facts.skills.length).toBeGreaterThan(0);
+    expect(readFacets('it', text)).toEqual(facts);
   });
 
-  it('tells apart names inside other names', () => {
-    expect(skills('JavaScript and React.js')).toEqual(['JavaScript', 'React']);
-    expect(skills('C++ and C#')).toEqual(['C++', 'C#']);
-    expect(skills('ASP.NET Core')).toEqual(['.NET']);
-    expect(skills('Our GitHub page')).toEqual([]);
+  it('keeps at most a set number of skills, in the pack’s order', () => {
+    const everything = Object.keys(IT_SKILLS).join(', ');
+    const all = readItFacts(everything).skills;
+    expect(all.length).toBeGreaterThan(MAX_FACET_SKILLS);
+    expect(readFacets('it', everything)?.skills).toEqual(all.slice(0, MAX_FACET_SKILLS));
   });
 
-  it('reads an everyday word as a skill only where it stands for one', () => {
-    expect(
-      skills('We go fast. Rust never sleeps. Spring 2026 internship. Excel in a team.'),
-    ).toEqual([]);
-    expect(skills('Languages: Go, Rust, R and Swift.')).toEqual(['Go', 'Rust', 'R']);
-    expect(skills('Golang services, Spring Boot, Apache Spark')).toEqual(['Go', 'Spring', 'Spark']);
-  });
-
-  it('keeps at most a set number of skills', () => {
-    const everything =
-      'Python Java JavaScript TypeScript Golang C++ C# .NET Kotlin Scala Ruby PHP Perl SQL Bash ' +
-      'PowerShell React Angular Vue Node.js Next.js Django Flask FastAPI GraphQL gRPC Kafka ' +
-      'RabbitMQ Hadoop Airflow dbt Snowflake Databricks PostgreSQL MySQL MongoDB DynamoDB ' +
-      'Cassandra Redis Elasticsearch AWS Azure GCP Docker Kubernetes Terraform Ansible Jenkins';
-    expect(skills(everything)).toHaveLength(MAX_SKILLS);
-  });
-
-  it('gives nothing for a field without facts, or a text without skills', () => {
+  it('gives nothing for a field without facts, or a text without any', () => {
     expect(readFacets('unclassified', 'Python and AWS')).toBeUndefined();
     expect(readFacets('toString', 'Python')).toBeUndefined();
     expect(readFacets('it', 'Friendly team, good coffee.')).toBeUndefined();

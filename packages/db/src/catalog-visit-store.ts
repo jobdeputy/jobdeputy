@@ -47,6 +47,8 @@ export interface VisitEndWrite {
   lastVisitAt?: string;
   lastCompleteAt?: string;
   lastChangeAt?: string;
+  /** #387: `null` removes the seed of a board added from a list (its first complete read). */
+  seededChangeAt?: null;
   /** The list's validator: a list hash (`list:…`) or an ETag. `null` forgets the saved one. */
   validator?: string | null;
   /** Open jobs after the visit (`counts.open`). */
@@ -376,6 +378,7 @@ export class CatalogVisitStore {
         .put('lastVisitAt', end.lastVisitAt)
         .put('lastCompleteAt', end.lastCompleteAt)
         .put('lastChangeAt', end.lastChangeAt)
+        .put('seededChangeAt', end.seededChangeAt)
         .put('counts.open', end.open)
         .put('failingSince', end.failingSince)
         .put('failingFrom', end.failingFrom)

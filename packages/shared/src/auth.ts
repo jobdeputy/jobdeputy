@@ -196,6 +196,8 @@ export const TEST_CATALOG_PLAN_PATH = '/test/catalog-plan';
  * are `discoveredBy: test`, which the visit Pipe never passes, and the planner skips them.
  */
 export const TEST_BOARD_PREFIX = 'greenhouse:jd-test-';
+/** #373, dev stacks only: the fake catalog board's lists in the documents bucket. */
+export const TEST_FIXTURES_PREFIX = 'test-fixtures/';
 /**
  * #372: what that route's own lane (`LANE#jd-test-….example.test`) and adapter item
  * (`ADAPTER#jd-test-…`) start with: the only ones it may write, by IAM too.

@@ -54,6 +54,8 @@ export const SCREENS: Screen[] = [
   // #304: the public pages, the same signed in or not.
   { name: 'privacy', path: '/privacy', ready: '#privacy-title' },
   { name: 'help', path: '/help', ready: '#connect-claude-title' },
+  // #384: the crawler's page, which its user agent links to.
+  { name: 'bot', path: '/bot', ready: '#bot-title' },
   // #408: Get started free goes to sign-up (the test build's: back at once, as a new account in
   // the US), then the set-up: the search status, the place with its city list open, the right to
   // work there, and the terms. Sign in goes straight to sign-in.
@@ -129,6 +131,8 @@ export const SCREENS: Screen[] = [
     still: true,
     steps: toJobsUnreadable,
   },
+  // #374: a board the catalog cannot read now: its jobs as last read, with the date.
+  { name: 'jobs-held', path: '/', open: 'Get started free', still: true, steps: toJobsHeld },
   { name: 'matches', path: '/', open: 'Get started free', still: true, steps: toMatches },
   { name: 'jobs-preview', path: '/', open: 'Get started free', still: true, steps: toJobsPreview },
   // #52 PR C: applying from the pane: "Did you apply?", then the job out of Matches with Undo.
@@ -1188,6 +1192,14 @@ async function toJobsUnreadable(page: Page) {
   await findJobs(page, 'no-readable-jobs.example.com/careers');
   await page
     .getByText('Done with no-readable-jobs.example.com, but your deputy can’t read the jobs on')
+    .waitFor({ timeout: 15_000 });
+}
+
+/** #374: answered from the catalog's last read of a board it cannot read now. */
+async function toJobsHeld(page: Page) {
+  await findJobs(page, 'held-board.example.com/careers');
+  await page
+    .getByText('Your deputy can’t read this job board right now.')
     .waitFor({ timeout: 15_000 });
 }
 

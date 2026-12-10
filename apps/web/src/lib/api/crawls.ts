@@ -41,6 +41,11 @@ export interface Crawl {
    * the page.
    */
   extraction?: { outcome: 'read' | 'no_readable_jobs' };
+  /**
+   * #374: answered from JobDeputy's catalog with no request to the site. `held`: the board
+   * cannot be read now, so these are the jobs the catalog last saw there (on `readAt`).
+   */
+  catalog?: { held?: true; readAt?: string };
   /** #50: a list run, once its list is read: the companies chosen and how far it is. */
   list?: CrawlList;
   relevance?: { status: 'running' | 'done' | 'failed'; error?: { code: string; message: string } };

@@ -53,7 +53,7 @@ The design in full, with diagrams, is in [flows/catalog.md](../flows/catalog.md)
 | A country | One **country pack**: place names, pay words, visit times, its legal note | |
 | A board | A row in `catalog-boards` | |
 
-Every adapter has its own on/off switch in SSM, so a platform is turned off without a deploy.
+Every adapter has its own on/off switch in SSM, so a platform is turned off without a deploy. A separate `answers` switch (#374) decides whether the catalog answers people's links at all: off, the catalog only visits, and people's crawls read the sites as before. It stays off until answers carry the job's description (#381).
 
 ### 3. What is stored
 

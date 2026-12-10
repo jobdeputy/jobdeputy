@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
+import { CRAWLER_PAGE_URL, CRAWLER_USER_AGENT } from '@jobdeputy/shared/crawler';
 import { AGENT_SCOPES } from '@jobdeputy/shared/grants';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
@@ -7,7 +8,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { ICON_SIZES } from '../scripts/icon-sizes.ts';
 import { HelpPage } from '../src/components/public/help-page.tsx';
 import { PrivacyPage } from '../src/components/public/privacy-page.tsx';
-import { isPublicPage, publicPageAt } from '../src/components/public/public-paths.ts';
+import { BOT_PATH, isPublicPage, publicPageAt } from '../src/components/public/public-paths.ts';
 import { SiteFooter } from '../src/components/public/site-footer.tsx';
 import { copy } from '../src/copy/index.ts';
 import { createFakeAuth } from '../src/lib/auth/fake.ts';
@@ -218,6 +219,48 @@ describe('the footer (#304)', () => {
     expect(footer.queryByRole('link', { name: 'Terms' })).toBeNull();
     expect(footer.getByText('Terms').getAttribute('aria-current')).toBe('page');
     window.history.replaceState(null, '', '/');
+  });
+});
+
+describe('the crawler’s page (#384)', () => {
+  it('is /bot, with or without a trailing slash', () => {
+    expect(BOT_PATH).toBe('/bot');
+    expect(isPublicPage('/bot')).toBe(true);
+    expect(isPublicPage('/bot/')).toBe(true);
+    expect(isPublicPage('/bots')).toBe(false);
+    expect(publicPageAt('/bot/')).toBe('/bot');
+  });
+
+  it('is the page the user agent links to', () => {
+    expect(CRAWLER_PAGE_URL).toBe(`https://jobdeputy.com${BOT_PATH}`);
+    expect(CRAWLER_USER_AGENT).toBe(`JobDeputyBot/0.1 (+${CRAWLER_PAGE_URL})`);
+  });
+
+  it('shows signed out: the user agent, robots.txt, and how to ask us to stop', async () => {
+    window.history.replaceState(null, '', '/bot');
+    await renderApp(createFakeAuth(), {}, undefined, { waitForPage: false });
+    expect(
+      await screen.findByRole('heading', { level: 1, name: 'Our crawler, JobDeputyBot.' }),
+    ).toBeTruthy();
+    expect(document.title).toBe('JobDeputyBot · JobDeputy');
+    expect(screen.getByText(CRAWLER_USER_AGENT)).toBeTruthy();
+    const robots = [...document.querySelectorAll('pre')].map((pre) => pre.textContent);
+    expect(robots).toContain('User-agent: JobDeputyBot\nDisallow: /');
+    const stop = within(document.getElementById('bot-stop') as HTMLElement);
+    expect(stop.getByRole('heading', { name: 'How do I ask JobDeputyBot to stop?' })).toBeTruthy();
+    expect(stop.getByRole('link', { name: copy.support.email }).getAttribute('href')).toBe(
+      `mailto:${copy.support.email}`,
+    );
+    // Every answer is shown in full: nothing to unfold.
+    expect(document.querySelector('details')).toBeNull();
+    expect(screen.getByRole('link', { name: 'its code on GitHub' }).getAttribute('href')).toBe(
+      'https://github.com/jobdeputy/jobdeputy',
+    );
+  });
+
+  it('names a contact address on the site’s own domain', () => {
+    // The maintainer approves it before the page goes live (#384); never an example address.
+    expect(copy.support.email).toMatch(/^[a-z0-9.+-]+@jobdeputy\.com$/);
   });
 });
 

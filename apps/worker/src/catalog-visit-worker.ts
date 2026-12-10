@@ -1,6 +1,6 @@
 import { S3Client } from '@aws-sdk/client-s3';
 import { ChangeMessageVisibilityCommand, SQSClient } from '@aws-sdk/client-sqs';
-import { isNeverRead } from '@jobdeputy/catalog';
+import { fixtureAdapter, isNeverRead } from '@jobdeputy/catalog';
 import {
   CatalogBoardRepository,
   CatalogDescriptions,
@@ -12,9 +12,21 @@ import {
   ssmCatalogSwitches,
   ssmCostMode,
 } from '@jobdeputy/db';
-import { type CatalogSwitches, type CostMode, createLogger } from '@jobdeputy/shared';
+import {
+  CATALOG_VISIT_LOGGED,
+  type CatalogSwitches,
+  type CostMode,
+  createLogger,
+} from '@jobdeputy/shared';
 import type { Context, SQSEvent, SQSRecord } from 'aws-lambda';
-import { runVisit, SettingsUnreadableError, type VisitDeps } from './catalog-visit.js';
+import {
+  newVisitReport,
+  runVisit,
+  SettingsUnreadableError,
+  type VisitDeps,
+  type VisitFetcher,
+  type VisitFetchHooks,
+} from './catalog-visit.js';
 import { createFetcher, decodeBody, type FetchLimits } from './fetch/fetcher.js';
 import { LIST_FETCH_LIMITS } from './lists/read-list.js';
 
@@ -108,6 +120,21 @@ export function switchesOrThrow(
   };
 }
 
+/**
+ * One fetcher a visit, with the visit's hooks. It never calls a host on the never-read list, on
+ * any hop. #387: the board import's check reads through it too.
+ */
+export function catalogFetcher(hooks: VisitFetchHooks): VisitFetcher {
+  const fetcher = createFetcher({ limits: VISIT_FETCH_LIMITS, refuseHost: isNeverRead, ...hooks });
+  return {
+    fetch: async (url, options) => {
+      const page = await fetcher.fetch(url, options);
+      return { url: page.url, text: decodeBody(page) };
+    },
+    fetchRobots: fetcher.fetchRobots,
+  };
+}
+
 let cached: VisitDeps | undefined;
 
 /** Built once per container: the switches and the cost mode are kept between visits. */
@@ -119,6 +146,7 @@ function visitDeps(): VisitDeps {
     DOCUMENTS_BUCKET_NAME: bucket,
     CATALOG_SWITCHES_PARAMETER: switches,
     CRAWL_LIMITS_PARAMETER: limits,
+    TEST_SITE_URL: testSite,
   } = process.env;
   if (!boardsTable || !jobsTable || !bucket || !switches || !limits) {
     throw new Error(
@@ -134,27 +162,16 @@ function visitDeps(): VisitDeps {
     files: new CatalogVisitFiles(s3, bucket),
     descriptions: new CatalogDescriptions(s3, bucket),
     robots: new CatalogRobotsCache(client, boardsTable),
+    // #373, personal and PR stacks only (infra tests keep it off the shared stacks and prod): the end-to-end test's fake
+    // board, on the stack's own test site.
+    ...(testSite ? { fixture: fixtureAdapter(new URL(testSite)) } : {}),
     // A missing or broken setting reads as all off, and `paused`; a read that failed throws.
     switches: switchesOrThrow((failed, answered) => ssmCatalogSwitches(switches, failed, answered)),
     costMode: keptFor(
       costModeOrThrow((failed) => ssmCostMode(limits, failed)),
       COST_MODE_CACHE_MS,
     ),
-    fetcher: (hooks) => {
-      // One fetcher a visit. It never calls a host on the never-read list, on any hop.
-      const fetcher = createFetcher({
-        limits: VISIT_FETCH_LIMITS,
-        refuseHost: isNeverRead,
-        ...hooks,
-      });
-      return {
-        fetch: async (url, options) => {
-          const page = await fetcher.fetch(url, options);
-          return { url: page.url, text: decodeBody(page) };
-        },
-        fetchRobots: fetcher.fetchRobots,
-      };
-    },
+    fetcher: catalogFetcher,
     now: () => new Date(),
     sleep: (ms) => new Promise((resolve) => setTimeout(resolve, ms)),
     log: (level, message, detail) => logger[level](message, detail ?? {}),
@@ -206,6 +223,9 @@ export async function visitRecord(
 ) {
   // The queue moves a message to its dead-letter queue after this many deliveries.
   const last = Number(record.attributes.ApproximateReceiveCount) >= deliveries();
+  // #383: what the run wrote, logged even when it throws (see the catch).
+  const partial = newVisitReport();
+  let running = false;
   try {
     // First: a message that can no longer be held has been, or is about to be, delivered
     // again, and that delivery makes the visit. So a failure is thrown. Not on the last
@@ -222,15 +242,23 @@ export async function visitRecord(
         messageId: record.messageId,
       });
     });
+    running = true;
     const report = await runVisit(deps, record.body, {
       group: record.attributes.MessageGroupId,
       lastTry: last,
       ...(unheld === undefined ? {} : { release: 'not_held' }),
+      report: partial,
     });
-    logger.info('Catalog visit', { ...report });
+    running = false;
+    logger.info(CATALOG_VISIT_LOGGED, { ...report });
     if (unheld !== undefined) throw unheld;
     return report;
   } catch (error) {
+    // #383: the visit's line all the same, with what this run wrote: the next delivery finds
+    // those jobs stored and does not count them again, so the dashboard and the daily report
+    // would otherwise miss them. Not for a hold that failed after the visit was logged. A hold
+    // of the mass-close guard is left to the delivery that ends the visit, so it counts once.
+    if (running) logger.info(CATALOG_VISIT_LOGGED, { ...partial, held: 0, outcome: 'error' });
     // On its last delivery the queue moves the message to its dead-letter queue, and the
     // board stays as it is until the planner takes the visit back.
     logger.error(

@@ -5,6 +5,12 @@ import { LLM_METRICS_NAMESPACE, llmMetricsEnvironment } from '../lib/constructs/
 
 // T08b3 (0009): LLM dashboard and alarms; the free-run limits live in the crawl limits setting.
 
+/** The LLM dashboard (#383 added the catalog's beside it). */
+const llmDashboards = (t: Template) =>
+  Object.values(t.findResources('AWS::CloudWatch::Dashboard')).filter((d) =>
+    String(d.Properties.DashboardName).endsWith('-llm'),
+  );
+
 const cell = (stage: 'dev' | 'prod', owner?: string) => {
   const name = owner ? `jobdeputy-${stage}-${owner}-iad` : `jobdeputy-${stage}-iad`;
   return Template.fromStack(
@@ -16,7 +22,7 @@ describe('LLM monitoring (T08b3)', () => {
   it('has one dashboard and two alarms on the totals in shared stacks, none in personal or PR stacks', () => {
     for (const stage of ['dev', 'prod'] as const) {
       const t = cell(stage);
-      t.resourceCountIs('AWS::CloudWatch::Dashboard', 1);
+      expect(llmDashboards(t), stage).toHaveLength(1);
       t.hasResourceProperties('AWS::CloudWatch::Alarm', {
         Namespace: LLM_METRICS_NAMESPACE,
         MetricName: 'RejectedOutputs',
@@ -33,8 +39,7 @@ describe('LLM monitoring (T08b3)', () => {
   });
 
   it('shows per model and prompt version in prod only', () => {
-    const body = (t: Template) =>
-      JSON.stringify(Object.values(t.findResources('AWS::CloudWatch::Dashboard'))[0]);
+    const body = (t: Template) => JSON.stringify(llmDashboards(t)[0]);
     expect(body(cell('prod'))).toContain('promptVersion');
     expect(body(cell('dev'))).not.toContain('promptVersion');
     expect(llmMetricsEnvironment('prod')).toEqual({ LLM_METRICS_DETAIL: 'full' });

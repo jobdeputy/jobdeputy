@@ -1,11 +1,13 @@
 import {
+  DETAILS_PER_VISIT,
   descriptionHash,
   type ExtractedJob,
+  fixtureAdapter,
   type ListResult,
   VISIT_BUDGET_MS,
 } from '@jobdeputy/catalog';
 import type { CatalogBoard, CatalogJob, VisitEndWrite } from '@jobdeputy/db';
-import type { CatalogSwitches } from '@jobdeputy/shared';
+import { CATALOG_OFF, type CatalogSwitches } from '@jobdeputy/shared';
 import { describe, expect, it, vi } from 'vitest';
 import {
   ADAPTER_TRIPPED,
@@ -365,7 +367,15 @@ describe('reading a board’s list (#372)', () => {
   it('writes a first visit’s jobs, the board’s result and the validator, and counts the visit', async () => {
     const w = world({ answers: { [LIST]: page(['1', '2'], { validator: 'list:abc' }) } });
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', requests: 2, written: 2, closed: 0 });
+    // #383: both are new, and the classifier is not wired yet (#380).
+    expect(report).toMatchObject({
+      outcome: 'read',
+      requests: 2,
+      written: 2,
+      added: 2,
+      unclassified: 2,
+      closed: 0,
+    });
     // robots.txt first, then the list; each recorded for the lane, a gap apart.
     expect(w.calls.requests).toEqual([`https://${HOST}/robots.txt`, LIST]);
     expect(w.calls.sleeps).toEqual([1000]);
@@ -391,6 +401,37 @@ describe('reading a board’s list (#372)', () => {
     expect(w.cache.has(HOST)).toBe(true);
   });
 
+  it('#387: keeps a seeded board’s first tier on its first visit, and ends the seed', async () => {
+    // Added from a list, as the import's check found it: nothing posted for two months.
+    const seededChangeAt = iso(NOW - 60 * DAY);
+    const w = world({
+      board: { status: 'new', tier: 'quiet', seededChangeAt },
+      answers: { [LIST]: page(['1', '2']) },
+    });
+    await w.run();
+    expect(w.calls.ended).toEqual([
+      expect.objectContaining({
+        status: 'ok',
+        tier: 'quiet',
+        lastCompleteAt: iso(NOW + 1000),
+        lastChangeAt: seededChangeAt,
+        seededChangeAt: null,
+      }),
+    ]);
+    expect(w.jobs.size).toBe(2);
+    // Its own read saw a newer posting than the check did: that one counts.
+    const newer = world({
+      board: { status: 'new', tier: 'quiet', seededChangeAt },
+      answers: {
+        [LIST]: page([], {
+          jobs: ['1', '2'].map((id) => listed(id, { postedAt: iso(NOW - 2 * DAY) })),
+        }),
+      },
+    });
+    await newer.run();
+    expect(newer.calls.ended[0]).toMatchObject({ tier: 'hot', lastChangeAt: iso(NOW - 2 * DAY) });
+  });
+
   it('ends on "unchanged" with one request and no job written', async () => {
     const jobs = await visitedOnce(['1', '2']);
     const w = world({
@@ -401,7 +442,7 @@ describe('reading a board’s list (#372)', () => {
     w.cache.set(HOST, '');
     const loads = vi.spyOn(w.deps.jobs, 'boardJobs');
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, closed: 0 });
+    expect(report).toMatchObject({ outcome: 'read', requests: 1, written: 0, added: 0, closed: 0 });
     expect(w.calls.saved).toEqual([]);
     expect(w.calls.ended[0]).toMatchObject({ status: 'ok', open: 2, lastCompleteAt: iso(NOW) });
     // One request and one write: the board's stored jobs are not read for it.
@@ -423,7 +464,8 @@ describe('reading a board’s list (#372)', () => {
       },
     });
     const report = await w.run();
-    expect(report).toMatchObject({ outcome: 'read', written: 2, closed: 1, held: 0 });
+    // #383: one changed, one new.
+    expect(report).toMatchObject({ outcome: 'read', written: 2, added: 1, closed: 1, held: 0 });
     expect(w.calls.saved.map((job) => [job.jobId, job.rev, job.closedReason])).toEqual([
       ['job-2', 2, undefined],
       ['job-5', 1, undefined],
@@ -634,7 +676,8 @@ describe('a message delivered again (#372)', () => {
     w.deps.visits.endVisit = end;
     w.tick(60_000);
     const report = await runVisit(w.deps, w.message(1));
-    expect(report).toMatchObject({ outcome: 'read', written: 0, closed: 0 });
+    // #383: and counts no job as new twice.
+    expect(report).toMatchObject({ outcome: 'read', written: 0, added: 0, closed: 0 });
     // It wrote nothing itself, but the visit changed the board: its result says so.
     expect(w.calls.ended[0]).toMatchObject({
       open: 2,
@@ -784,6 +827,52 @@ describe('a visit that makes no request (#372)', () => {
       requests: 0,
     });
     expect(Date.parse(w.calls.ended[0]?.nextVisitAt ?? '')).toBeGreaterThan(NOW);
+  });
+
+  it('reads a test board through the fake board only, whatever the switches, but not while the cost mode is paused (#373)', async () => {
+    const slug = 'jd-test-0b0e0c1a-6a0c-4d7e-9a53-2f4a7c1d9e10';
+    const site = 'site.example.test';
+    const url = `https://${site}/test-site/catalog/${slug}`;
+    const feed = {
+      jobs: [
+        {
+          id: 101,
+          company_name: 'Example Test Co',
+          title: 'Backend Engineer',
+          location: { name: 'Pune, India' },
+          updated_at: '2026-12-01T10:00:00Z',
+          absolute_url: `https://job-boards.greenhouse.io/${slug}/jobs/101`,
+        },
+      ],
+    };
+    const w = world({
+      board: {
+        boardKey: `greenhouse:${slug}`,
+        ref: { ats: 'greenhouse', slug },
+        lane: site,
+        status: 'new',
+      },
+      answers: { [url]: feed },
+    });
+    w.deps.switches = async () => CATALOG_OFF;
+    w.deps.fixture = fixtureAdapter(new URL(`https://${site}/`));
+    await expect(w.run()).resolves.toMatchObject({ outcome: 'read', requests: 2 });
+    // Its own site only (robots.txt, then the list), and the job saved, open.
+    expect(w.calls.requests).toEqual([`https://${site}/robots.txt`, url]);
+    expect(w.calls.saved.map((j) => [j.externalId, j.title, j.closedAt])).toEqual([
+      ['101', 'Backend Engineer', undefined],
+    ]);
+    expect(w.calls.ended[0]).toMatchObject({ status: 'ok' });
+    // Counted as the fixture's, never as a real adapter's.
+    expect(w.calls.counted).toHaveLength(1);
+    // The stack's cost mode still holds.
+    const paused = world({
+      board: { boardKey: `greenhouse:${slug}`, ref: { ats: 'greenhouse', slug }, lane: site },
+      answers: { [url]: feed },
+    });
+    paused.deps.costMode = async () => 'paused';
+    paused.deps.fixture = w.deps.fixture;
+    await expect(paused.run()).resolves.toMatchObject({ why: 'cost_paused', requests: 0 });
   });
 
   it('skips while the adapter is tripped or the cost mode is paused', async () => {
@@ -1114,11 +1203,14 @@ describe('descriptions (#381)', () => {
       }
     });
 
-    it('queues a details visit for what its time did not reach', async () => {
+    it('queues a details visit for a request its time did not reach', async () => {
       adapterMode.inList = false;
       try {
         const w = world({
-          board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2'],
+          },
           jobs: [waitingJob('1'), waitingJob('2')],
           answers: { [posting('1')]: { description: TEXT }, [posting('2')]: { description: TEXT } },
         });
@@ -1132,7 +1224,68 @@ describe('descriptions (#381)', () => {
           outcome: 'described',
           texts: { stored: 1 },
         });
-        expect(w.calls.ended).toEqual([{ detailsWanted: 1, detailsDone: [], queueDetails: true }]);
+        expect(w.calls.ended).toEqual([
+          { detailsWanted: 1, detailsDone: ['job-1'], queueDetails: true },
+        ]);
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('leaves what its time did not reach to the next visit when nobody asked for it', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          switches: IT_ON,
+          board: { counts: { open: 2, detailsWanted: 2 }, listHash: 'list:same' },
+          jobs: [waitingJob('1'), waitingJob('2')],
+          answers: {
+            [LIST]: { unchanged: true },
+            [posting('1')]: { description: TEXT },
+            [posting('2')]: { description: TEXT },
+          },
+        });
+        const save = w.deps.descriptions.save;
+        w.deps.descriptions.save = async (...args) => {
+          await save(...args);
+          w.tick(VISIT_BUDGET_MS);
+        };
+        await expect(w.run()).resolves.toMatchObject({ outcome: 'read', texts: { stored: 1 } });
+        expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 1, detailsDone: [] });
+        expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it(`reads at most ${DETAILS_PER_VISIT} postings a visit, the rest stay wanted`, async () => {
+      adapterMode.inList = false;
+      try {
+        const ids = Array.from({ length: DETAILS_PER_VISIT + 2 }, (_, i) => String(i + 1));
+        const w = world({
+          switches: IT_ON,
+          board: {
+            counts: { open: ids.length, detailsWanted: ids.length },
+            listHash: 'list:same',
+            // A person's request is read first, and one beyond the cap queues a details visit.
+            detailsRequested: ['job-1'],
+          },
+          jobs: ids.map((id) => waitingJob(id)),
+          answers: {
+            [LIST]: { unchanged: true },
+            ...Object.fromEntries(ids.map((id) => [posting(id), { description: TEXT }])),
+          },
+        });
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'read',
+          texts: { stored: DETAILS_PER_VISIT },
+        });
+        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toHaveLength(
+          DETAILS_PER_VISIT,
+        );
+        expect(w.texts.has('job-1')).toBe(true);
+        expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 2, detailsDone: ['job-1'] });
+        expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
       } finally {
         adapterMode.inList = true;
       }

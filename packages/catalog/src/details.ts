@@ -17,6 +17,16 @@ import { truncate } from './text.js';
  *   gave it, so a list that carries the text compares equal at the next visit.
  */
 
+/**
+ * Postings read for their description in one visit, on a board whose list carries none (#392's
+ * note: one Rippling board lists about 430 jobs, each its own request). The jobs it does not
+ * reach stay wanted for the board's next visit, as the sitemap adapter's page cap leaves its
+ * pages; only a person's requests left over queue a `details` visit at once. The same number a
+ * person's crawl reads (`DESCRIPTION_LIMITS.maxRequests`), and below what a run's time allows
+ * at the host's one request a second, so a visit's length does not depend on the board's size.
+ */
+export const DETAILS_PER_VISIT = 50;
+
 /** Whether an open job's description is to be fetched now. */
 export function wantsText(job: CatalogJob, requested: ReadonlySet<string>): boolean {
   if (job.closedAt !== undefined) return false;

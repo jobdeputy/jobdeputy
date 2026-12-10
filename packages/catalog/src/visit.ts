@@ -621,6 +621,11 @@ export interface VisitedBoard {
   failures: number;
   homeCountry?: string;
   lastChangeAt?: string;
+  /**
+   * #387: a board added from a list, until its first complete read: the newest posting its
+   * check saw, which stands for its last change until its own read says when that was.
+   */
+  seededChangeAt?: string;
   /** The stored one: a visit the site did not answer never moves it earlier. */
   nextVisitAt?: string;
   /** Its open jobs, as the board counts them. */
@@ -666,6 +671,8 @@ export type VisitEnd =
       held: number;
       /** From this complete read, to send with the next one. */
       validator?: string;
+      /** #387: the newest posting of the open jobs, given for a seeded board's read. */
+      newestPostedAt?: string;
     }
   /** The visit failed: a fault of the site or of the feed's format. `code` is `lastError`. */
   | ({ kind: 'failed'; code: string } & PartWritten)
@@ -696,6 +703,8 @@ export interface BoardResult {
   lastVisitAt?: string;
   lastCompleteAt?: string;
   lastChangeAt?: string;
+  /** #387: `null` removes the seed (a seeded board's first complete read). */
+  seededChangeAt?: null;
   /** The validator to keep; `null` forgets the saved one. Absent: as it is. */
   validator?: string | null;
   /** Open jobs after the visit. Absent: as it is. */
@@ -711,7 +720,9 @@ export interface BoardResult {
 /**
  * Step 7 of a visit: the board's result, tier and next visit, from how the visit ended.
  *
- * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed.
+ * - A read: the board is `ok`, its failures forgotten. Its tier follows when it last changed
+ *   (#387: for a board added from a list, at its first complete read, the newest posting its
+ *   check or that read saw).
  *   With a close held back it is visited again at the next wave, its validator is forgotten so
  *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
  *   does not move: the held-back jobs were not seen.
@@ -743,7 +754,17 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
 
   switch (end.kind) {
     case 'read': {
-      const lastChangeAt = end.changed ? at : board.lastChangeAt;
+      // #387: a board added from a list (`seededChangeAt`) writes every job it lists at its
+      // first complete read, which says nothing of how often it changes: its last change is
+      // the newest posting its check or this read saw. The seed then goes.
+      const seed = board.seededChangeAt;
+      const changed = end.changed && seed === undefined;
+      const lastChangeAt =
+        seed !== undefined
+          ? seededChange(seed, end.newestPostedAt, now)
+          : changed
+            ? at
+            : board.lastChangeAt;
       const tier = boardTier(
         { status: 'ok', failures: 0, ...(lastChangeAt ? { lastChangeAt } : {}) },
         now,
@@ -761,7 +782,11 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         lastVisitAt: at,
         // "Unchanged" confirms every open job is still listed, as a complete read does.
         ...(held ? {} : { lastCompleteAt: at }),
-        ...(end.changed ? { lastChangeAt: at } : {}),
+        ...(changed ? { lastChangeAt: at } : {}),
+        // A close held back: not a complete read, so the seed stays for the next one.
+        ...(seed !== undefined
+          ? { ...(lastChangeAt ? { lastChangeAt } : {}), ...(held ? {} : { seededChangeAt: null }) }
+          : {}),
         // Unchanged: the saved validator stays. A pending close forgets it.
         ...(held ? { validator: null } : end.unchanged ? {} : { validator: end.validator ?? null }),
         open: end.open,
@@ -771,7 +796,7 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
       const before = Number.isSafeInteger(board.notNows) ? Math.max(0, board.notNows ?? 0) : 0;
       const unhealthy = board.status === 'failing' || board.status === 'blocked';
       if (before < (unhealthy ? NOT_NOW_RETRIES : NOT_NOW_PATIENCE)) {
-        return { ...retry(), notNows: before + 1, ...partWritten(end, at) };
+        return { ...retry(), notNows: before + 1, ...partWritten(board, end, at) };
       }
       const result = failed(board, { ...end, kind: 'failed', code: NOT_NOW_CODE }, now);
       // A healthy board: nothing else for about a week of visits is a failed visit, and the
@@ -789,17 +814,41 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
       return { ...result, notNows: null };
     }
     case 'skipped':
-      return { ...retry(), ...partWritten(end, at) };
+      return { ...retry(), ...partWritten(board, end, at) };
     case 'closed_out':
-      return { lastVisitAt: at, lastChangeAt: at, validator: null, open: 0 };
+      return {
+        lastVisitAt: at,
+        lastChangeAt: at,
+        validator: null,
+        open: 0,
+        // #387: closing every job is a change of its own: a seed no longer says anything.
+        ...(board.seededChangeAt !== undefined ? { seededChangeAt: null } : {}),
+      };
   }
 }
 
-/** What a visit that stopped early had already written, for the board. */
-function partWritten(end: PartWritten, at: string): BoardResult {
+/**
+ * #387: a seeded board's last change at its first complete read: the later of the seed and the
+ * newest posting the read saw (the check read page one only, perhaps weeks ago), never after now.
+ */
+function seededChange(seed: string, newest: string | undefined, now: Date): string | undefined {
+  const times = [seed, newest]
+    .map((time) => (time === undefined ? Number.NaN : Date.parse(time)))
+    .filter((time) => !Number.isNaN(time));
+  if (times.length === 0) return undefined;
+  return new Date(Math.min(Math.max(...times), now.getTime())).toISOString();
+}
+
+/**
+ * What a visit that stopped early had already written, for the board. #387: on a seeded board
+ * the jobs its first visits write are no change of the board's: its seed stands until its first
+ * complete read.
+ */
+function partWritten(board: VisitedBoard, end: PartWritten, at: string): BoardResult {
+  const seeded = board.seededChangeAt !== undefined;
   return {
     // The saved validator no longer describes the table.
-    ...(end.changed ? { lastChangeAt: at, validator: null } : {}),
+    ...(end.changed ? { ...(seeded ? {} : { lastChangeAt: at }), validator: null } : {}),
     ...(end.open !== undefined ? { open: end.open } : {}),
   };
 }
@@ -834,7 +883,7 @@ function failed(
     failures,
     lastError: end.code,
     lastVisitAt: at,
-    ...partWritten(end, at),
+    ...partWritten(board, end, at),
     ...(status && spell === undefined ? { failingSince: at, failingFrom: failures } : {}),
   };
   const longEnough =
@@ -889,7 +938,8 @@ function failed(
           nextVisitAt: nextVisitAt('failing', now, country, { monthly: true }).toISOString(),
         };
   }
-  const lastChangeAt = base.lastChangeAt ?? board.lastChangeAt;
+  // #387: a seeded board's tier keeps to its seed until its first complete read.
+  const lastChangeAt = base.lastChangeAt ?? board.lastChangeAt ?? board.seededChangeAt;
   const tier = boardTier(
     { status: status ?? board.status, failures, ...(lastChangeAt ? { lastChangeAt } : {}) },
     now,

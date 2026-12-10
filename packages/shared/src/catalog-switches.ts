@@ -6,7 +6,14 @@ import { z } from 'zod';
  * off until it is switched on: a missing, unreadable or invalid setting reads as all off.
  */
 /** The catalog's adapters by ID (`packages/catalog`'s registry; a test keeps the two equal). */
-export const CATALOG_ADAPTER_IDS = ['greenhouse', 'lever', 'ashby', 'workable', 'workday'] as const;
+export const CATALOG_ADAPTER_IDS = [
+  'greenhouse',
+  'lever',
+  'ashby',
+  'workable',
+  'workday',
+  'gem',
+] as const;
 export type CatalogAdapterId = (typeof CATALOG_ADAPTER_IDS)[number];
 
 export const catalogSwitches = z.strictObject({
@@ -26,6 +33,13 @@ export const catalogSwitches = z.strictObject({
       }),
     )
     .default({}),
+  /**
+   * #374: the catalog answers a person's pasted link (or a board their crawl reaches) from what
+   * it holds. Off: visits run as the switches above say, and a person's crawl reads the site as
+   * before the catalog; an `opted_out` or `paused` board, or one whose adapter is off, is still
+   * never read. Not before #381: an answer must carry the job's description.
+   */
+  answers: z.boolean().default(false),
   /** The largest number of boards the catalog may hold (`META#boards`). */
   maxBoards: z.number().int().min(0).max(100_000).default(0),
   /** The fields and countries that are launched: their descriptions are fetched and published. */
@@ -48,6 +62,7 @@ export type CatalogSwitches = z.infer<typeof catalogSwitches>;
 export const CATALOG_OFF: CatalogSwitches = Object.freeze({
   enabled: false,
   adapters: Object.freeze({}),
+  answers: false,
   maxBoards: 0,
   launched: Object.freeze({ fields: Object.freeze([]), countries: Object.freeze([]) }),
 }) as unknown as CatalogSwitches;
@@ -82,3 +97,22 @@ export const CATALOG_BOARD_STATUSES = [
  * queues only these: a board the Pipe would drop is reported, never left waiting.
  */
 export const CATALOG_PIPED_DISCOVERED_BY = ['seed', 'list', 'user'] as const;
+
+const DAY_MS = 86_400_000;
+
+/**
+ * #387: a healthy board's tier from when it last changed: within 7 days `hot`, within 30
+ * `daily`, older (or not known) `quiet`. One rule for the visit rules (`boardTier`) and for the
+ * write that adds a board with the change date its check saw.
+ */
+export function tierByChange(
+  lastChangeAt: string | undefined,
+  now: Date,
+): 'hot' | 'daily' | 'quiet' {
+  const changed = lastChangeAt === undefined ? Number.NaN : Date.parse(lastChangeAt);
+  if (Number.isNaN(changed)) return 'quiet';
+  const age = now.getTime() - changed;
+  if (age < 7 * DAY_MS) return 'hot';
+  if (age < 30 * DAY_MS) return 'daily';
+  return 'quiet';
+}

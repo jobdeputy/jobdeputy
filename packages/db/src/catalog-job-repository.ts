@@ -130,16 +130,19 @@ export class CatalogJobRepository {
     return jobs;
   }
 
-  /** #374: whether the catalog holds a job (open or closed): its key only, one read unit. */
-  async hasJob(boardKey: string, jobId: string): Promise<boolean> {
+  /**
+   * #374: whether the catalog holds a job that is open: its key and close only, one read unit. A
+   * closed job is not one to answer a link with (the link's own posting is read, or asked for).
+   */
+  async hasOpenJob(boardKey: string, jobId: string): Promise<boolean> {
     const { Item } = await this.client.send(
       new GetCommand({
         TableName: this.table,
         Key: { boardKey, jobId },
         ConsistentRead: true,
-        ProjectionExpression: 'jobId',
+        ProjectionExpression: 'jobId, closedAt',
       }),
     );
-    return Item !== undefined;
+    return Item !== undefined && Item.closedAt === undefined;
   }
 }

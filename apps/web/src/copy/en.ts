@@ -1823,6 +1823,11 @@ export const en = {
       /** Under doneUnreadable: the links it does read. */
       unreadableHint:
         'Try the job’s link on Greenhouse, Lever, Ashby, Workable, or Workday, or the company’s jobs page there.',
+      /** #374: under the result, when the catalog answered for a board it cannot read now. */
+      heldNote:
+        'Your deputy can’t read this job board right now. These are the jobs it last saw there, on {date}.',
+      heldNoteUndated:
+        'Your deputy can’t read this job board right now. These are the jobs it last saw there.',
       stalled: 'Your deputy couldn’t finish {host}. Send the link again to start over.',
       doneNone: 'Done with {host}: no jobs there fit your roles.',
       noScore: 'Your deputy ranked them without AI: {reason}',
@@ -2754,6 +2759,75 @@ export const en = {
       privacyLink: 'privacy policy',
       privacyAfter: '.',
     },
+  },
+  /**
+   * #384: JobDeputyBot's public page (`/bot`), which the crawler's user agent links to. THE
+   * MAINTAINER APPROVES ITS WORDS before it goes live. Every statement must stay true of the code
+   * and the design: decision 0007 (the crawler's rules), docs/flows/catalog.md (visits, tiers,
+   * lanes, opting out) and docs/runbooks/catalog.md. Change a statement here with the code it
+   * describes. Blocks may say {email}, a link to the support address, and {source}, a link to the
+   * code; a `{ code }` block is shown as code.
+   */
+  botPage: {
+    eyebrow: 'JobDeputyBot',
+    title: 'Our crawler, JobDeputyBot.',
+    intro:
+      'JobDeputyBot reads public job listings for JobDeputy, a job search tool. This page says what it reads, how often, and how to ask it to stop.',
+    /** The page title in the browser tab. */
+    tabTitle: 'JobDeputyBot',
+    /** Above the user agent, shown as code. */
+    userAgentLine: 'Every request it makes carries this user agent:',
+    sectionsLabel: 'About JobDeputyBot',
+    /** The text of the link {source} becomes. */
+    sourceLabel: 'its code on GitHub',
+    sourceUrl: 'https://github.com/jobdeputy/jobdeputy',
+    sections: [
+      {
+        id: 'reads',
+        title: 'What does JobDeputyBot read?',
+        blocks: [
+          'Public job listings: careers pages, job boards on hiring platforms such as Greenhouse, Lever, Ashby, Workable and Workday, and single job postings.',
+          'It reads a site for one of two reasons. A person using JobDeputy gives us a link to a careers page, and we read that page and the jobs it lists. Or a job board is in our shared job catalog, and we visit it on a schedule to keep its listings up to date.',
+          'It never signs in, and never sends cookies or passwords. It does not read sites whose terms or robots.txt forbid it, such as LinkedIn and Indeed.',
+        ],
+      },
+      {
+        id: 'often',
+        title: 'How often does it visit?',
+        blocks: [
+          'A link a person gives us is read when they ask. Each person has a daily limit on the links they can give us.',
+          'A job board in our catalog is visited as often as its listings change: twice a day on weekdays and once a day at weekends if they changed in the last 7 days, once a day if they changed in the last 30 days, and once a week after that. A person who gives us a link to the board can also start a visit, and we may come back once a day to read job descriptions.',
+          'Each visit, and each link a person gives us, is read one request at a time, with at least a second between its requests to the same site.',
+        ],
+      },
+      {
+        id: 'robots',
+        title: 'Does it follow robots.txt?',
+        blocks: [
+          'Yes. It reads your robots.txt before anything else on your site. It follows the rules for JobDeputyBot, or the rules for every crawler (User-agent: *) when none name it. It does this for links people give us too.',
+          'A change to your robots.txt applies at once to the next link a person gives us, and to our catalog within 24 hours.',
+          'It does not read Crawl-delay. To slow it down, answer 429 (too many requests) or 503: our catalog then waits before it calls your site again, as long as your Retry-After header asks, up to a day, or 15 minutes without one.',
+        ],
+      },
+      {
+        id: 'stop',
+        title: 'How do I ask JobDeputyBot to stop?',
+        blocks: [
+          'If you run your own site, add these two lines to your robots.txt. They stop every read of your site, by our catalog and for links people give us:',
+          /** What a site writes in its robots.txt to stop every read (shown as code). */
+          { code: 'User-agent: JobDeputyBot\nDisallow: /' },
+          'If your jobs are on a hiring platform, you can’t change its robots.txt. Write to us at {email} with the address of your job board. We then stop our catalog visiting that board, close the listings in our shared catalog, and stop reading it when a person gives us a link to it.',
+          'Closing the listings makes no request to your site. Once we have acted on your request, they usually close within a day.',
+        ],
+      },
+      {
+        id: 'who',
+        title: 'Who runs it?',
+        blocks: [
+          'JobDeputy, an open-source project. You can read {source}. Questions about JobDeputyBot: write to us at {email}.',
+        ],
+      },
+    ],
   },
   /**
    * #304: the privacy policy (`/privacy`). A LEGAL TEXT: drafted by the agent, approved by the

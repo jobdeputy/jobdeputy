@@ -2,10 +2,16 @@ import {
   CATALOG_ADAPTER_TRIPPED,
   CATALOG_PIPED_DISCOVERED_BY,
   TEST_BOARD_PREFIX,
+  TEST_FIXTURES_PREFIX,
   TEST_LANE_PREFIX,
 } from '@jobdeputy/shared';
 import { Duration, type RemovalPolicy, Stack } from 'aws-cdk-lib';
-import { Alarm, ComparisonOperator, TreatMissingData } from 'aws-cdk-lib/aws-cloudwatch';
+import {
+  Alarm,
+  ComparisonOperator,
+  type IMetric,
+  TreatMissingData,
+} from 'aws-cdk-lib/aws-cloudwatch';
 import { SnsAction } from 'aws-cdk-lib/aws-cloudwatch-actions';
 import type { Table } from 'aws-cdk-lib/aws-dynamodb';
 import { Rule, Schedule } from 'aws-cdk-lib/aws-events';
@@ -73,6 +79,13 @@ export class CatalogVisits extends Construct {
   readonly worker: AppFunction;
   /** Dev stacks only: `POST /test/catalog-plan`. */
   readonly testRoute: AppFunction | undefined;
+  /** Shared stacks only: adapters that switched themselves off, per 5 minutes (#383's dashboard). */
+  readonly adapterTripped: IMetric | undefined;
+  /**
+   * #373: whether this stack's visits of test boards go to the fake board (personal and PR
+   * stacks, no alarm topic). The cell stack then gives the worker its test site's URL.
+   */
+  readonly visitCheck: boolean;
 
   constructor(scope: Construct, id: string, props: CatalogVisitsProps) {
     super(scope, id);
@@ -295,6 +308,7 @@ export class CatalogVisits extends Construct {
         resources: [props.switches.parameterArn, props.crawlLimits.parameterArn],
       }),
     );
+    this.adapterTripped = undefined;
     if (props.alarmTopic) {
       // Visits are not being made: the worker is stuck or failing slowly, or a lane is far
       // longer than a day of visits. A lane the host told to wait does not hold messages: such
@@ -320,10 +334,11 @@ export class CatalogVisits extends Construct {
         metricName: 'AdapterTripped',
         metricValue: '1',
       });
+      this.adapterTripped = tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' });
       new Alarm(this, 'AdapterTrippedAlarm', {
         alarmDescription:
           'A catalog adapter switched itself off: its feed no longer reads. See docs/runbooks/catalog.md.',
-        metric: tripped.metric({ period: Duration.minutes(5), statistic: 'Sum' }),
+        metric: this.adapterTripped,
         threshold: 1,
         evaluationPeriods: 1,
         comparisonOperator: ComparisonOperator.GREATER_THAN_OR_EQUAL_TO_THRESHOLD,
@@ -333,6 +348,7 @@ export class CatalogVisits extends Construct {
 
     // Dev stacks only (never prod): POST /test/catalog-plan runs the planner's code on a board of
     // the test's own (`greenhouse:jd-test-…`), for the test-users group only.
+    this.visitCheck = props.stage === 'dev' && !props.alarmTopic;
     this.testRoute =
       props.stage === 'dev'
         ? new AppFunction(this, 'TestPlanApi', {
@@ -398,11 +414,22 @@ export class CatalogVisits extends Construct {
           conditions: { StringLike: { 's3:prefix': testFiles } },
         }),
       );
-      // Personal and PR stacks only (no schedule, no real boards): the route's `pipe` case makes
-      // a board the Pipe passes and waits for the visit worker to end its visit, which proves
-      // the stream, the Pipe, the queue and the worker together on a deployed stack. Never on a
-      // shared stack, where the worker's visits are real ones.
-      if (!props.alarmTopic) this.testRoute.fn.addEnvironment('CATALOG_PIPE_CHECK', '1');
+      // #373, personal and PR stacks only (no schedule, no real boards): the route's `visit`
+      // case makes a board the Pipe passes, which the visit worker reads through the fixture
+      // adapter on the stack's own test site (the cell stack gives both its URL), and reads back
+      // what the visits wrote. That proves the stream, the Pipe, the queue, the worker, the
+      // fetcher, the diff and the close rule together. Never on a shared stack, where the
+      // worker's visits are real ones.
+      if (this.visitCheck) {
+        this.testRoute.fn.addEnvironment('CATALOG_VISIT_CHECK', '1');
+        // The fake board's list, which the test site serves.
+        this.testRoute.fn.addToRolePolicy(
+          new PolicyStatement({
+            actions: ['s3:PutObject', 's3:DeleteObject'],
+            resources: [props.bucket.arnForObjects(`${TEST_FIXTURES_PREFIX}*`)],
+          }),
+        );
+      }
     }
   }
 }

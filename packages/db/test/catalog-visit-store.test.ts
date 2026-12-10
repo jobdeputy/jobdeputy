@@ -196,6 +196,18 @@ describe('ending a visit (#372)', () => {
     expect(said).not.toContain('status');
   });
 
+  it('#387: removes a seeded board’s seed when told to, and only then', async () => {
+    const seeded = client();
+    await seeded.store.endVisit(BOARD, OWN, {
+      lastChangeAt: NOW.toISOString(),
+      seededChangeAt: null,
+    });
+    expect(update(seeded.input())).toContain(' REMOVE seededChangeAt');
+    const plain = client();
+    await plain.store.endVisit(BOARD, OWN, { lastChangeAt: NOW.toISOString() });
+    expect(update(plain.input())).not.toContain('seededChangeAt');
+  });
+
   it('keeps one validator: an ETag removes the list hash, and null forgets both', async () => {
     const etag = client();
     await etag.store.endVisit(BOARD, OWN, { validator: 'W/"7"' });

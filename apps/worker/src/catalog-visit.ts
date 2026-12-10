@@ -11,6 +11,7 @@ import {
   type CloseReason,
   closedJob,
   closePlan,
+  DETAILS_PER_VISIT,
   describedJob,
   diffListed,
   type ExtractedJob,
@@ -25,6 +26,7 @@ import {
   launchedTexts,
   linkReposts,
   NeverReadError,
+  newestPosting,
   overBudget,
   parseVisitMessage,
   type RobotsAnswer,
@@ -32,6 +34,7 @@ import {
   RobotsUnreachable,
   requestsDone,
   robotsVerdict,
+  type SourceAdapter,
   storedText,
   takeDecision,
   textsToFetch,
@@ -55,6 +58,7 @@ import {
 } from '@jobdeputy/db';
 import {
   CATALOG_ADAPTER_TRIPPED,
+  CATALOG_OFF,
   type CatalogSwitches,
   type CostMode,
   TEST_BOARD_PREFIX,
@@ -123,6 +127,12 @@ export interface VisitDeps {
    */
   switches: () => Promise<CatalogSwitches>;
   costMode: () => Promise<CostMode>;
+  /**
+   * #373, personal and PR stacks only: the fake board the end-to-end test reads, on the stack's own
+   * test site. Given, a test board (`greenhouse:jd-test-…`) is read through it; absent (prod and
+   * any stack without a test site), a test board is never read.
+   */
+  fixture?: SourceAdapter;
   /** The safe fetcher, never reading a never-read host, with the visit's hooks. */
   fetcher: (hooks: VisitFetchHooks) => VisitFetcher;
   now: () => Date;
@@ -135,20 +145,35 @@ export interface VisitDeps {
 }
 
 /**
- * How the message ended. `dropped`: it took nothing (a copy, out of date, or not a message).
- * `continued`: a long board, queued again with its place saved. `ended`: a `reclassify` visit,
- * which does nothing yet (#380). `described`: a `details` visit that fetched descriptions
- * without reading the list (#381). `lost`: the planner took the visit back while it ran, so
- * nothing of the board was written at the end. Otherwise the kind of `VisitEnd` the board's
- * result was made from (a `details` visit stopped before it asked anything is `skipped`).
+ * How the message ended. `error` (#383): the run threw and the message comes back; only the
+ * worker logs it, with what the run wrote before. `dropped`: it took nothing (a copy, out of
+ * date, or not a message). `continued`: a long board, queued again with its place saved.
+ * `ended`: a `reclassify` visit, which does nothing yet (#380). `described`: a `details` visit
+ * that fetched descriptions without reading the list (#381). `lost`: the planner took the
+ * visit back while it ran, so nothing of the board was written at the end. Otherwise the kind
+ * of `VisitEnd` the board's result was made from (a `details` visit stopped before it asked
+ * anything is `skipped`).
  */
 export type VisitOutcome =
+  | 'error'
   | 'dropped'
   | 'continued'
   | 'ended'
   | 'described'
   | 'lost'
   | VisitEnd['kind'];
+
+/** A report before anything is done. #383: the caller may pass its own, to log what a run that throws wrote. */
+export const newVisitReport = (): VisitReport => ({
+  outcome: 'dropped',
+  requests: 0,
+  written: 0,
+  added: 0,
+  unclassified: 0,
+  closed: 0,
+  held: 0,
+  texts: { stored: 0, gone: 0, failed: 0 },
+});
 
 export interface VisitReport {
   outcome: VisitOutcome;
@@ -161,6 +186,10 @@ export interface VisitReport {
   requests: number;
   /** Jobs written: new, changed, reopened, relinked. */
   written: number;
+  /** #383: of `written`, the jobs seen for the first time (or again after their expiry). */
+  added: number;
+  /** #383: of `added`, the jobs the classifier left `unclassified` (the dashboard's share). */
+  unclassified: number;
   closed: number;
   /** Jobs the mass-close guard holds back. */
   held: number;
@@ -226,21 +255,20 @@ export async function runVisit(
     group,
     lastTry = false,
     release,
+    report: given,
   }: {
     group?: string | undefined;
     lastTry?: boolean;
     /** Ends the visit as skipped for this reason, without a request: the board's next wave makes it. */
     release?: string;
+    /**
+     * #383: filled in as the run goes, so a caller whose run threw can still log what it wrote
+     * (a message delivered again finds those jobs stored, and would not count them as new).
+     */
+    report?: VisitReport;
   } = {},
 ): Promise<VisitReport> {
-  const report: VisitReport = {
-    outcome: 'dropped',
-    requests: 0,
-    written: 0,
-    closed: 0,
-    held: 0,
-    texts: { stored: 0, gone: 0, failed: 0 },
-  };
+  const report = given ?? newVisitReport();
   const message = parseVisitMessage(body);
   // A visit ID is part of a file's key, and a key that is no board's names another kind of item.
   if (!message || !isVisitId(message.visitId) || !isBoardKey(message.boardKey)) {
@@ -298,7 +326,12 @@ export async function runVisit(
   };
   const openJobs = (jobs: Map<string, CatalogJob>) =>
     [...jobs.values()].filter((job) => job.closedAt === undefined);
-  const save = async (jobs: readonly CatalogJob[], count: 'written' | 'closed') => {
+  /** `added`: the IDs among `jobs` that are new to the board (#383 counts them). */
+  const save = async (
+    jobs: readonly CatalogJob[],
+    count: 'written' | 'closed',
+    added: ReadonlySet<string> = new Set(),
+  ) => {
     const all = await load();
     for (let i = 0; i < jobs.length; i += WRITES_AT_ONCE) {
       await Promise.all(
@@ -310,6 +343,10 @@ export async function runVisit(
           all.set(job.jobId, job);
           changed = true;
           report[count] += 1;
+          if (added.has(job.jobId)) {
+            report.added += 1;
+            if (job.field === 'unclassified') report.unclassified += 1;
+          }
         }),
       );
     }
@@ -442,11 +479,13 @@ export async function runVisit(
     return { ...report, outcome: ended === 'lost' ? 'lost' : 'ended', why: reason };
   }
 
-  // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request
-  // for one, whatever the stack's switches say.
-  if (boardKey.startsWith(TEST_BOARD_PREFIX)) return skip('test_board');
+  // The dev test route's boards (`greenhouse:jd-test-…`) are no employer's: never a request to
+  // a real site for one. Only the stack's own fake board (#373) reads them, whatever the
+  // switches say (it calls nobody else); a `paused` cost mode still stops it.
+  const testBoard = boardKey.startsWith(TEST_BOARD_PREFIX);
+  if (testBoard && deps.fixture === undefined) return skip('test_board');
 
-  const adapter = adapterById(board.adapter);
+  const adapter = testBoard ? deps.fixture : adapterById(board.adapter);
   if (adapter === undefined) {
     deps.log('error', 'A catalog board names an adapter that does not exist', {
       boardKey,
@@ -454,11 +493,11 @@ export async function runVisit(
     });
     return skip('no_adapter');
   }
-  const settings = await Promise.all([
-    deps.switches(),
-    deps.costMode(),
-    deps.visits.adapterTripped(adapter.id),
-  ]).catch((error: unknown) => {
+  const settings = await (testBoard
+    ? // The stack's cost mode still holds: `paused` stops even the fake board's visits.
+      deps.costMode().then((mode) => [CATALOG_OFF, mode, false] as const)
+    : Promise.all([deps.switches(), deps.costMode(), deps.visits.adapterTripped(adapter.id)])
+  ).catch((error: unknown) => {
     if (error instanceof SettingsUnreadableError && lastTry) return undefined;
     throw error;
   });
@@ -469,7 +508,11 @@ export async function runVisit(
     return skip('settings_unreadable');
   }
   const [switches, costMode, tripped] = settings;
-  const block = visitBlockedBy(switches, costMode, adapter, host, tripped);
+  const block = testBoard
+    ? costMode === 'paused'
+      ? ('cost_paused' as const)
+      : undefined
+    : visitBlockedBy(switches, costMode, adapter, host, tripped);
   // The board's own host is one we never read (it was put on the list after the board was
   // added). No switch will change that, so the board is not skipped until the next wave for
   // ever with its jobs open: it is blocked, as one that now redirects to such a host.
@@ -667,7 +710,9 @@ export async function runVisit(
    * A posting that could not be read is that job's failure, never the board's: it stays wanted
    * for a later visit. One that answers 404 or 410 waits no more. A "not now" or a refusal from
    * the host stops the step (the lane then waits as after any such answer).
-   * `more`: the run's time ran out with descriptions left.
+   * At most `DETAILS_PER_VISIT` postings are read; the jobs left stay wanted for the next visit.
+   * `more`: the run's time or the cap ran out with a person's request left (requests come
+   * first), so a `details` visit is queued for it at once.
    */
   const fetchTexts = async (): Promise<{ more: boolean }> => {
     const readJob = adapter.readJob?.bind(adapter);
@@ -675,13 +720,17 @@ export async function runVisit(
     const all = await load();
     const ctx = { fetch: fetchPage, now: at };
     let fetched = 0;
+    let reads = 0;
     const done = async (more: boolean) => {
       // A posting's first text may make it a repost of a closed job (#372's rule).
       if (fetched > 0) await save(linkReposts([...all.values()], at), 'written');
       return { more };
     };
     for (const job of textsToFetch(all.values(), requested)) {
-      if (overBudget(started, deps.now().getTime())) return done(true);
+      if (reads >= DETAILS_PER_VISIT || overBudget(started, deps.now().getTime())) {
+        return done(requested.has(job.jobId));
+      }
+      reads += 1;
       let read: ExtractedJob | undefined;
       try {
         read = await readJob(
@@ -731,7 +780,8 @@ export async function runVisit(
     // A row that names one platform's adapter and another's board: the adapter would throw,
     // the message would come back, and its lane would wait each time. A fault of the row.
     const platform = (board.ref as { ats?: unknown } | null | undefined)?.ats;
-    if (platform !== adapter.id) {
+    // The fake board (#373) is a Greenhouse-shaped one.
+    if (platform !== (testBoard ? 'greenhouse' : adapter.id)) {
       throw new BadRowError(`${adapter.id} cannot read a ${String(platform)} board`);
     }
     // And one whose lane is not the host its requests go to: the gap and the back-off of the
@@ -834,7 +884,13 @@ export async function runVisit(
       for (const id of diff.seen) named.add(id);
       // Texts stored for jobs the list did not change are no change of the list.
       const listChanged = changed;
-      await save(await withListedTexts(page.jobs, diff.writes), 'written');
+      await save(
+        await withListedTexts(page.jobs, diff.writes),
+        'written',
+        new Set(
+          diff.writes.filter((write) => write.kind === 'new').map((write) => write.job.jobId),
+        ),
+      );
       if (diff.writes.length === 0) changed = listChanged;
       for (const id of diff.seen) seen.add(id);
       if (page.complete) {
@@ -882,6 +938,7 @@ export async function runVisit(
     } else if (board.pendingClose) {
       pending = null;
     }
+    const newest = board.seededChangeAt !== undefined ? newestPosting(openJobs(all)) : undefined;
     return {
       end: {
         kind: 'read',
@@ -890,6 +947,8 @@ export async function runVisit(
         open: openJobs(all).length,
         held: plan.hold.length,
         ...(listed !== undefined ? { validator: listed } : {}),
+        // #387: a board added from a list takes its change date from its own read, too.
+        ...(newest !== undefined ? { newestPostedAt: newest } : {}),
       },
       ...(pending !== undefined ? { pending } : {}),
     };
@@ -1032,6 +1091,7 @@ function visited(board: CatalogBoard) {
     failures: board.failures,
     ...(board.homeCountry !== undefined ? { homeCountry: board.homeCountry } : {}),
     ...(board.lastChangeAt !== undefined ? { lastChangeAt: board.lastChangeAt } : {}),
+    ...(board.seededChangeAt !== undefined ? { seededChangeAt: board.seededChangeAt } : {}),
     nextVisitAt: board.nextVisitAt,
     open: board.counts.open,
     ...(board.lastVisitAt !== undefined ? { lastVisitAt: board.lastVisitAt } : {}),
