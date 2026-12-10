@@ -20,6 +20,7 @@ import {
   laneWaitMs,
   linkReposts,
   NeverReadError,
+  newestPosting,
   overBudget,
   parseVisitMessage,
   type RobotsAnswer,
@@ -654,6 +655,7 @@ export async function runVisit(
     } else if (board.pendingClose) {
       pending = null;
     }
+    const newest = board.seededChangeAt !== undefined ? newestPosting(openJobs(all)) : undefined;
     return {
       end: {
         kind: 'read',
@@ -662,6 +664,8 @@ export async function runVisit(
         open: openJobs(all).length,
         held: plan.hold.length,
         ...(listed !== undefined ? { validator: listed } : {}),
+        // #387: a board added from a list takes its change date from its own read, too.
+        ...(newest !== undefined ? { newestPostedAt: newest } : {}),
       },
       ...(pending !== undefined ? { pending } : {}),
     };
@@ -771,7 +775,7 @@ function visited(board: CatalogBoard) {
     failures: board.failures,
     ...(board.homeCountry !== undefined ? { homeCountry: board.homeCountry } : {}),
     ...(board.lastChangeAt !== undefined ? { lastChangeAt: board.lastChangeAt } : {}),
-    ...(board.lastCompleteAt !== undefined ? { lastCompleteAt: board.lastCompleteAt } : {}),
+    ...(board.seededChangeAt !== undefined ? { seededChangeAt: board.seededChangeAt } : {}),
     nextVisitAt: board.nextVisitAt,
     open: board.counts.open,
     ...(board.lastVisitAt !== undefined ? { lastVisitAt: board.lastVisitAt } : {}),

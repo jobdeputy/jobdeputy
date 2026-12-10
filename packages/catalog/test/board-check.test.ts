@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
+  BOARD_NAME_CHARS,
   type BoardCheck,
+  boardName,
+  feedName,
   firstTier,
   homeCountryOf,
   isTestPosting,
@@ -45,6 +48,31 @@ describe('the verdict on one read of a board (#387)', () => {
       homeCountry: 'US',
       tier: 'hot',
     });
+  });
+
+  it('names the board as its own feed does: the company most of its jobs name', () => {
+    const named = (companyName: string) => ({ ...job('Engineer', [], ago(3)), companyName });
+    const check = judgeRead(
+      { jobs: [named('Acme'), named('Acme Labs'), named('Acme Labs')], skipped: 0, complete: true },
+      NOW,
+    );
+    expect(check.name).toBe('Acme Labs');
+    // No company in the feed: no name (the jobs then show their own, else the board's key).
+    expect(
+      judgeRead({ jobs: [job('Engineer')], skipped: 0, complete: true }, NOW),
+    ).not.toHaveProperty('name');
+  });
+
+  it('keeps a name without control or format characters, bounded, never cutting a character', () => {
+    expect(boardName('  Acme\u0000\n‮Labs​ ')).toBe('Acme Labs');
+    expect(boardName('​⁦')).toBeUndefined();
+    expect(boardName(42)).toBeUndefined();
+    // A lone half of a pair (cut elsewhere) goes.
+    expect(boardName('Acme \ud83d')).toBe('Acme');
+    const long = boardName('😀'.repeat(BOARD_NAME_CHARS + 5)) ?? '';
+    expect(Array.from(long)).toHaveLength(BOARD_NAME_CHARS);
+    expect(long.endsWith('😀…')).toBe(true);
+    expect(feedName([{ companyName: '‮' }, {}])).toBeUndefined();
   });
 
   it('takes the feed’s total as the size of a paged board', () => {
@@ -164,6 +192,45 @@ describe('a board’s home country (#387)', () => {
     expect(countries('Toronto, ON')).toEqual([]);
     expect(countries('Join us anywhere')).toEqual([]);
     expect(countries('Remote')).toEqual([]);
+  });
+
+  it('leaves a place unknown when a state code may be a country, or the words another place', () => {
+    const countries = (text: string, code?: string) => [
+      ...jobCountries({ locations: [at(text, code)] }),
+    ];
+    // Indian states and country codes that are US postal codes too: never the US.
+    expect(countries('Bengaluru, KA, IN')).toEqual([]);
+    expect(countries('Chennai, TN')).toEqual([]);
+    for (const code of [
+      'IN',
+      'DE',
+      'CA',
+      'IL',
+      'CO',
+      'AR',
+      'MA',
+      'PA',
+      'ID',
+      'MT',
+      'AL',
+      'MN',
+      'GA',
+    ]) {
+      expect(countries(`Somewhere, ${code}`)).toEqual([]);
+    }
+    // A state code only with a city and nothing else.
+    expect(countries('Austin, Travis County, TX')).toEqual([]);
+    // Other places' names that hold a country's.
+    expect(countries('Sydney, New South Wales')).toEqual([]);
+    expect(countries('Boston, New England')).toEqual([]);
+    expect(countries('Cardiff, Wales')).toEqual(['GB']);
+    expect(countries('Leeds, England')).toEqual(['GB']);
+    // A country the feed gave that we cannot read: nothing guessed from the text.
+    expect(countries('Austin, TX', 'Texas Republic')).toEqual([]);
+    // So a board of such places has no home country.
+    expect(homeCountryOf([job('a', [at('Chennai, TN')]), job('b', [at('Pune, MH, IN')])])).toBe(
+      undefined,
+    );
   });
 
   it('is the country of at least half the jobs whose country is known', () => {

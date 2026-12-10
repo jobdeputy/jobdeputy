@@ -1,13 +1,14 @@
+import { TEST_BOARD_PREFIX } from '@jobdeputy/shared';
 import type { BoardRef, SourceAdapter } from './adapter.js';
 import { isNeverRead } from './never-read.js';
 import { adapterForUrl } from './registry.js';
-import { oneLine } from './text.js';
 
 /**
  * #387 (docs/runbooks/catalog.md, "A stage's boards"): the board addresses of an open list,
  * read as candidates for the catalog. The list is untrusted input: only a row whose address one
  * of our adapters reads as a whole board (not one posting) becomes a candidate, and nothing but
- * its address and a bounded name is kept. Never anything else the list's project publishes
+ * its address is kept: not even its name, since a board's name is shown on every job (the
+ * board's own feed names it, `feedName`). Never anything else the list's project publishes
  * (0034: addresses only, never its job data).
  */
 
@@ -18,15 +19,13 @@ export interface BoardCandidate {
   ref: BoardRef;
   /** The host its requests go to: its lane. */
   lane: string;
-  /** As the list writes it, on one line and bounded. */
-  name?: string;
 }
 
 /** Why a row is not a candidate. */
 export type ListDrop =
   /** No column we read, or an address that is not a URL, or not HTTPS. */
   | 'bad_row'
-  /** None of our adapters reads it. */
+  /** None of our adapters reads it, or it is a key kept for the dev test route's boards. */
   | 'not_a_board'
   /** It names one posting, not a board. */
   | 'posting'
@@ -40,8 +39,6 @@ export interface ListReading {
   dropped: Record<ListDrop, number>;
 }
 
-/** The longest name kept (the board's `name`, shown and used as its employer's name). */
-export const BOARD_NAME_CHARS = 200;
 /** Rows read from one list at most: the largest file today has about 7,400. */
 export const MAX_LIST_ROWS = 200_000;
 
@@ -99,13 +96,12 @@ export function readBoardList(
   const [header, ...rows] = parseCsv(csv.replace(/^﻿/, ''));
   const columns = (header ?? []).map((name) => name.trim().toLowerCase());
   const urlAt = columns.indexOf('url');
-  const nameAt = columns.indexOf('name');
   if (urlAt < 0) {
     dropped.bad_row = rows.length;
     return { candidates, dropped, seen };
   }
   for (const row of rows) {
-    const found = candidateOf(row[urlAt], nameAt >= 0 ? row[nameAt] : undefined);
+    const found = candidateOf(row[urlAt]);
     if (typeof found === 'string') {
       dropped[found] += 1;
       continue;
@@ -121,10 +117,7 @@ export function readBoardList(
 }
 
 /** One row's board, or why it is none. */
-export function candidateOf(
-  address: string | undefined,
-  name: string | undefined,
-): BoardCandidate | ListDrop {
+export function candidateOf(address: string | undefined): BoardCandidate | ListDrop {
   let url: URL;
   try {
     url = new URL((address ?? '').trim());
@@ -147,6 +140,7 @@ export function candidateOf(
   }
   // The board's requests go to its lane; a host we never read is refused there too.
   if (isNeverRead(lane)) return 'never_read';
-  const shown = oneLine(name?.replace(/\p{Cc}/gu, ' '), BOARD_NAME_CHARS);
-  return { boardKey, adapter: adapter.id, ref, lane, ...(shown ? { name: shown } : {}) };
+  // The dev test route's keys: the board table refuses them (`addBoard`).
+  if (boardKey.startsWith(TEST_BOARD_PREFIX)) return 'not_a_board';
+  return { boardKey, adapter: adapter.id, ref, lane };
 }

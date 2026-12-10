@@ -362,18 +362,35 @@ describe('reading a board’s list (#372)', () => {
     expect(w.cache.has(HOST)).toBe(true);
   });
 
-  it('#387: keeps a checked board’s first tier on its first visit', async () => {
+  it('#387: keeps a seeded board’s first tier on its first visit, and ends the seed', async () => {
     // Added from a list, as the import's check found it: nothing posted for two months.
+    const seededChangeAt = iso(NOW - 60 * DAY);
     const w = world({
-      board: { status: 'new', tier: 'quiet', lastChangeAt: iso(NOW - 60 * DAY) },
+      board: { status: 'new', tier: 'quiet', seededChangeAt },
       answers: { [LIST]: page(['1', '2']) },
     });
     await w.run();
     expect(w.calls.ended).toEqual([
-      expect.objectContaining({ status: 'ok', tier: 'quiet', lastCompleteAt: iso(NOW + 1000) }),
+      expect.objectContaining({
+        status: 'ok',
+        tier: 'quiet',
+        lastCompleteAt: iso(NOW + 1000),
+        lastChangeAt: seededChangeAt,
+        seededChangeAt: null,
+      }),
     ]);
-    expect(w.calls.ended[0]).not.toHaveProperty('lastChangeAt');
     expect(w.jobs.size).toBe(2);
+    // Its own read saw a newer posting than the check did: that one counts.
+    const newer = world({
+      board: { status: 'new', tier: 'quiet', seededChangeAt },
+      answers: {
+        [LIST]: page([], {
+          jobs: ['1', '2'].map((id) => listed(id, { postedAt: iso(NOW - 2 * DAY) })),
+        }),
+      },
+    });
+    await newer.run();
+    expect(newer.calls.ended[0]).toMatchObject({ tier: 'hot', lastChangeAt: iso(NOW - 2 * DAY) });
   });
 
   it('ends on "unchanged" with one request and no job written', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BOARD_NAME_CHARS, candidateOf, parseCsv, readBoardList } from '../src/board-list.js';
+import { candidateOf, parseCsv, readBoardList } from '../src/board-list.js';
 
 // Made-up employers in the list's own format (`name,slug,url`).
 const LIST = [
@@ -15,33 +15,26 @@ const LIST = [
 ].join('\n');
 
 describe('reading a board list (#387)', () => {
-  it('keeps every board our adapters read, with its key, lane and name', () => {
+  it('keeps every board our adapters read, with its key and lane, and never the list’s name', () => {
     const { candidates, dropped } = readBoardList(LIST);
-    expect(candidates.map((c) => [c.boardKey, c.adapter, c.lane, c.name])).toEqual([
-      ['greenhouse:acmerobotics', 'greenhouse', 'boards-api.greenhouse.io', 'Acme Robotics'],
-      ['lever:widgets', 'lever', 'api.lever.co', 'Widgets, Inc.'],
-      ['lever:eu:eurowidgets', 'lever', 'api.eu.lever.co', 'Euro Widgets'],
-      ['ashby:ashbyco', 'ashby', 'api.ashbyhq.com', 'Ashby Co'],
-      ['workable:workableco', 'workable', 'apply.workable.com', 'Workable Co'],
+    expect(candidates.map((c) => [c.boardKey, c.adapter, c.lane])).toEqual([
+      ['greenhouse:acmerobotics', 'greenhouse', 'boards-api.greenhouse.io'],
+      ['lever:widgets', 'lever', 'api.lever.co'],
+      ['lever:eu:eurowidgets', 'lever', 'api.eu.lever.co'],
+      ['ashby:ashbyco', 'ashby', 'api.ashbyhq.com'],
+      ['workable:workableco', 'workable', 'apply.workable.com'],
       [
         'workday:bigcorp.wd5.myworkdayjobs.com/external',
         'workday',
         'bigcorp.wd5.myworkdayjobs.com',
-        'Big Corp',
       ],
       [
         'workday:bigcorp.wd5.myworkdayjobs.com/students',
         'workday',
         'bigcorp.wd5.myworkdayjobs.com',
-        'Big Corp (Students)',
       ],
       // The catalog's key on Workday's shared host names the tenant (0034).
-      [
-        'workday:wd3.myworkdaysite.com/sharedco/careers',
-        'workday',
-        'wd3.myworkdaysite.com',
-        'Shared Host',
-      ],
+      ['workday:wd3.myworkdaysite.com/sharedco/careers', 'workday', 'wd3.myworkdaysite.com'],
     ]);
     // The ref keeps the case a request needs.
     expect(candidates[5]?.ref).toEqual({
@@ -51,6 +44,8 @@ describe('reading a board list (#387)', () => {
       site: 'External',
     });
     expect(Object.values(dropped).every((n) => n === 0)).toBe(true);
+    // The list's names are a third party's: a board's name comes from its own feed.
+    for (const candidate of candidates) expect(candidate).not.toHaveProperty('name');
   });
 
   it('drops rows that are not boards we may read, and says why', () => {
@@ -97,14 +92,13 @@ describe('reading a board list (#387)', () => {
     expect(dropped.bad_row).toBe(2);
   });
 
-  it('keeps a name on one line, without control characters, and bounded', () => {
-    const long = 'A'.repeat(BOARD_NAME_CHARS + 50);
-    const found = candidateOf('https://jobs.ashbyhq.com/acme', `  Acme\u0000\n<b>Labs</b>  `);
-    expect(found).toMatchObject({ name: 'Acme Labs' });
-    const bounded = candidateOf('https://jobs.ashbyhq.com/acme', long);
-    expect(typeof bounded === 'object' && bounded.name?.length).toBe(BOARD_NAME_CHARS);
-    // No name at all: the board has none.
-    expect(candidateOf('https://jobs.ashbyhq.com/acme', '   ')).not.toHaveProperty('name');
+  it('drops the dev test route’s keys, which the board table refuses', () => {
+    const { candidates, dropped } = readBoardList(
+      'url\nhttps://job-boards.greenhouse.io/jd-test-one\nhttps://job-boards.greenhouse.io/acme',
+    );
+    expect(candidates.map((c) => c.boardKey)).toEqual(['greenhouse:acme']);
+    expect(dropped.not_a_board).toBe(1);
+    expect(candidateOf('https://job-boards.greenhouse.io/jd-test-one')).toBe('not_a_board');
   });
 });
 

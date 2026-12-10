@@ -12,13 +12,15 @@ const LIST = `https://${HOST}/v1/boards/acme/jobs`;
 const ROBOTS = `https://${HOST}/robots.txt`;
 const iso = (ms: number) => new Date(ms).toISOString();
 
-const ACME = candidateOf('https://job-boards.greenhouse.io/acme', 'Acme') as BoardCandidate;
+const ACME = candidateOf('https://job-boards.greenhouse.io/acme') as BoardCandidate;
 const posting = (id: number, title: string, place: string, daysAgo: number) => ({
   id,
   title,
   absolute_url: `https://job-boards.greenhouse.io/acme/jobs/${id}`,
   location: { name: place },
   first_published: iso(NOW - daysAgo * DAY),
+  // The board's own name for its employer: the one the catalog shows.
+  company_name: 'Acme Robotics',
 });
 const FEED = {
   jobs: [
@@ -32,7 +34,7 @@ interface World {
   /** What each URL answers: a body, or an error to throw. */
   answers?: Record<string, unknown>;
   robots?: { status: number; text: string; retryAfter?: string | null; host?: string } | Error;
-  lane?: { lastRequestAt?: string; waitUntil?: string };
+  lane?: { lastRequestAt?: string; waitUntil?: string; timedOutAt?: string };
   cached?: Record<string, string>;
 }
 
@@ -43,6 +45,8 @@ function world(given: World = {}) {
     sleeps: [] as number[],
     noted: [] as string[],
     backOff: [] as string[],
+    timeouts: [] as string[],
+    cleared: 0,
   };
   const cache = new Map(Object.entries(given.cached ?? {}));
   const deps: CheckDeps = {
@@ -53,6 +57,12 @@ function world(given: World = {}) {
       },
       backOff: async (_host, until) => {
         calls.backOff.push(until.toISOString());
+      },
+      noteTimeout: async (_host, at) => {
+        calls.timeouts.push(at.toISOString());
+      },
+      clearTimeout: async () => {
+        calls.cleared += 1;
       },
     },
     robots: {
@@ -109,6 +119,7 @@ describe('checking a board before it joins (#387)', () => {
         newestPostedAt: iso(NOW - 2 * DAY),
         homeCountry: 'US',
         tier: 'hot',
+        name: 'Acme Robotics',
       },
       requests: 2,
     });
@@ -181,15 +192,50 @@ describe('checking a board before it joins (#387)', () => {
     expect((await gone.check()).check.verdict).toBe('not_now');
   });
 
-  it('a slow host is "not now", never judged', async () => {
-    const w = world({
-      answers: { [LIST]: new FetchError('timeout', true) },
-      cached: { [HOST]: '' },
-    });
+  it('a slow host is "not now", never judged; as a visit, a second timeout makes the lane wait', async () => {
+    const slow = Object.assign(new FetchError('timeout', true), { host: HOST });
+    const w = world({ answers: { [LIST]: slow }, cached: { [HOST]: '' } });
     expect(await w.check()).toMatchObject({
       check: { verdict: 'not_now', code: 'timeout' },
       stopLane: true,
     });
+    // The first is marked on the lane, and is one board's: the lane does not wait.
+    expect(w.calls.timeouts).toHaveLength(1);
+    expect(w.calls.backOff).toEqual([]);
+    // The one before in the lane timed out too: the host is busy.
+    const again = world({
+      answers: { [LIST]: slow },
+      cached: { [HOST]: '' },
+      lane: { timedOutAt: iso(NOW - 60_000) },
+    });
+    await again.check();
+    expect(again.calls.backOff).toHaveLength(1);
+    // A read that the host answers clears the mark.
+    const answered = world({
+      answers: { [LIST]: FEED },
+      cached: { [HOST]: '' },
+      lane: { timedOutAt: iso(NOW - 60_000) },
+    });
+    expect((await answered.check()).check.verdict).toBe('pass');
+    expect(answered.calls.cleared).toBe(1);
+  });
+
+  it('a server error or no connection is "not now" and stops the lane: an outage judges no board', async () => {
+    const cached = { [HOST]: '' };
+    const cases: [unknown, string][] = [
+      [httpError(500), 'http_500'],
+      [httpError(502), 'http_502'],
+      [new FetchError('unreachable', true), 'unreachable'],
+      [new FetchError('tls_error', false), 'tls_error'],
+    ];
+    for (const [answer, code] of cases) {
+      const w = world({ answers: { [LIST]: answer }, cached });
+      expect(await w.check()).toMatchObject({
+        check: { verdict: 'not_now', code },
+        stopLane: true,
+      });
+      expect(w.calls.backOff).toEqual([]);
+    }
   });
 
   it('a refusal or a challenge blocks; a missing board or a changed format fails', async () => {

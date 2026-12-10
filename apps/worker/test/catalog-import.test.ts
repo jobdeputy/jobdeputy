@@ -1,16 +1,24 @@
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import type { DynamoDBDocumentClient } from '@aws-sdk/lib-dynamodb';
 import { type BoardCandidate, type BoardCheck, readBoardList } from '@jobdeputy/catalog';
+import { CatalogBoardRepository, CatalogRobotsCache, CatalogVisitStore } from '@jobdeputy/db';
 import { describe, expect, it } from 'vitest';
-import type { CheckOutcome } from '../src/catalog-check.js';
+import { type CheckDeps, type CheckOutcome, checkBoard } from '../src/catalog-check.js';
 import {
   type CheckRecord,
+  catalogOnWarning,
   type ImportDeps,
   type ImportOptions,
   ImportRefused,
   newBoard,
   parseResults,
+  refuseProdWrite,
   runImport,
   sampled,
   spread,
+  takeLock,
 } from '../src/catalog-import.js';
 
 // Made-up boards on every platform; the checks are the test's own (`catalog-check.test.ts`
@@ -39,7 +47,10 @@ const pass = (size: number, newest: string, over: Partial<BoardCheck> = {}): Boa
   ...over,
 });
 const CHECKS: Record<string, CheckOutcome> = {
-  'greenhouse:big': { check: pass(300, ago(2), { homeCountry: 'US' }), requests: 2 },
+  'greenhouse:big': {
+    check: pass(300, ago(2), { homeCountry: 'US', name: 'Big Co' }),
+    requests: 2,
+  },
   'greenhouse:small': { check: pass(4, ago(5)), requests: 1 },
   'greenhouse:stale': { check: pass(900, ago(200), { tier: 'quiet' }), requests: 1 },
   'greenhouse:empty': { check: { verdict: 'empty', size: 0 }, requests: 1 },
@@ -60,6 +71,7 @@ function world(
     count?: number;
     paused?: boolean;
     tripped?: string[];
+    off?: string[];
   } = {},
 ) {
   const records = [...(given.records ?? [])];
@@ -105,6 +117,7 @@ function world(
     maxBoards: given.maxBoards ?? 100,
     costMode: async () => (given.paused ? 'paused' : 'normal'),
     tripped: async (adapter) => (given.tripped ?? []).includes(adapter),
+    adapterOn: (adapter) => !(given.off ?? []).includes(adapter),
     now: () => NOW,
     log: (line) => {
       logs.push(line);
@@ -140,6 +153,7 @@ describe('the board import (#387)', () => {
         workday: { judged: 1, passed: 0 },
       },
       requests: 10,
+      held: 0,
       added: 4,
       exists: 0,
       full: 0,
@@ -171,8 +185,9 @@ describe('the board import (#387)', () => {
   it('adds the boards that passed, as new, up to the stage’s number', async () => {
     const w = world({ stored: ['lever:busy'] });
     const report = await w.run({ write: true, limit: 3 });
-    // The board already there counts toward the three.
-    expect(report).toMatchObject({ added: 2, exists: 1, full: 0, planned: [] });
+    // The board already there is not checked again, and counts toward the three.
+    expect(w.checked).not.toContain('lever:busy');
+    expect(report).toMatchObject({ held: 1, added: 2, exists: 0, full: 0, planned: [] });
     expect(w.added).toEqual([
       {
         boardKey: 'greenhouse:big',
@@ -180,13 +195,39 @@ describe('the board import (#387)', () => {
         ref: { ats: 'greenhouse', slug: 'big' },
         lane: 'boards-api.greenhouse.io',
         discoveredBy: 'list',
-        name: 'Big',
+        // The feed's own name, never the list's ("Big").
+        name: 'Big Co',
         homeCountry: 'US',
-        tier: 'hot',
-        lastChangeAt: ago(2),
+        // The board table sets the tier from the seed.
+        seededChangeAt: ago(2),
       },
       expect.objectContaining({ boardKey: 'greenhouse:small' }),
     ]);
+  });
+
+  it('never reads a board the catalog holds, whatever its status (opted out too)', async () => {
+    const w = world({ stored: ['greenhouse:big'] });
+    // The fake table holds it as an opted-out board.
+    w.deps.boards.getBoard = async (key) =>
+      key === 'greenhouse:big'
+        ? ({ boardKey: key, status: 'opted_out' } as Awaited<
+            ReturnType<ImportDeps['boards']['getBoard']>
+          >)
+        : undefined;
+    const report = await w.run({ write: true });
+    expect(w.checked).not.toContain('greenhouse:big');
+    expect(report.held).toBe(1);
+    expect(w.added.map((b) => (b as { boardKey: string }).boardKey)).not.toContain(
+      'greenhouse:big',
+    );
+  });
+
+  it('does not check the boards of an adapter switched off', async () => {
+    const w = world({ off: ['lever'] });
+    const report = await w.run();
+    expect(w.checked.some((key) => key.startsWith('lever:'))).toBe(false);
+    expect(report.unchecked).toBe(3);
+    expect(w.logs).toContain('The lever adapter is switched off: its boards are not checked.');
   });
 
   it('stops at the catalog’s largest number of boards', async () => {
@@ -196,16 +237,16 @@ describe('the board import (#387)', () => {
     expect(w.logs.some((line) => line.includes('maxBoards 1'))).toBe(true);
     // A dry run plans the whole stage, and says how many the cap would refuse.
     const dry = await world({ maxBoards: 1 }).run();
-    expect(dry).toMatchObject({ added: 1, full: 3 });
+    expect(dry).toMatchObject({ added: 1, full: 3, exists: 0 });
     expect(dry.planned).toHaveLength(4);
   });
 
   it('reuses a recent result, and checks again an old one or one that was "not now"', async () => {
     const w = world({
       records: [
-        { boardKey: 'greenhouse:big', checkedAt: ago(3), check: pass(10, ago(4)) },
-        { boardKey: 'greenhouse:small', checkedAt: ago(20), check: pass(10, ago(4)) },
-        { boardKey: 'lever:busy', checkedAt: ago(1), check: { verdict: 'not_now' } },
+        { boardKey: 'greenhouse:big', checkedAt: ago(3), check: pass(10, ago(4)), requests: 1 },
+        { boardKey: 'greenhouse:small', checkedAt: ago(20), check: pass(10, ago(4)), requests: 1 },
+        { boardKey: 'lever:busy', checkedAt: ago(1), check: { verdict: 'not_now' }, requests: 1 },
       ],
     });
     const report = await w.run();
@@ -254,9 +295,11 @@ describe('the board import (#387)', () => {
   it('never checks a board the table would refuse', async () => {
     const w = world();
     const odd = { ...(BOARDS[0] as BoardCandidate), boardKey: 'greenhouse:a"b' };
-    const report = await w.run({}, [odd, ...BOARDS]);
-    expect(report.invalid).toBe(1);
+    const test = { ...(BOARDS[0] as BoardCandidate), boardKey: 'greenhouse:jd-test-one' };
+    const report = await w.run({}, [odd, test, ...BOARDS]);
+    expect(report.invalid).toBe(2);
     expect(w.checked).not.toContain(odd.boardKey);
+    expect(w.checked).not.toContain(test.boardKey);
   });
 
   it('does not check the boards of an adapter that switched itself off', async () => {
@@ -270,14 +313,19 @@ describe('the board import (#387)', () => {
 
 describe('the results file (#387)', () => {
   it('reads one record a line, skipping a line a run cut off', () => {
-    const record = { boardKey: 'greenhouse:a', checkedAt: ago(1), check: { verdict: 'pass' } };
+    const record = {
+      boardKey: 'greenhouse:a',
+      checkedAt: ago(1),
+      check: { verdict: 'pass' },
+      requests: 1,
+    };
     const text = `${JSON.stringify(record)}\n\n{"boardKey":"greenhouse:b","che\n{"x":1}\nnull\n`;
     expect(parseResults(text)).toEqual([record]);
   });
 
   it('reads back only what a check writes, each field checked', () => {
     const line = (check: unknown, checkedAt = ago(1)) =>
-      JSON.stringify({ boardKey: 'greenhouse:a', checkedAt, check, extra: 'dropped' });
+      JSON.stringify({ boardKey: 'greenhouse:a', checkedAt, check, requests: 2, extra: 'dropped' });
     const [kept] = parseResults(
       line({
         verdict: 'pass',
@@ -286,6 +334,7 @@ describe('the results file (#387)', () => {
         homeCountry: 'US',
         tier: 'hot',
         code: 'x',
+        name: ' Acme\u202e Labs ',
         other: 1,
       }),
     );
@@ -299,7 +348,9 @@ describe('the results file (#387)', () => {
         homeCountry: 'US',
         tier: 'hot',
         code: 'x',
+        name: 'Acme Labs',
       },
+      requests: 2,
     });
     const [cleaned] = parseResults(
       line({
@@ -311,25 +362,178 @@ describe('the results file (#387)', () => {
       }),
     );
     expect(cleaned?.check).toEqual({ verdict: 'pass' });
+    // A date that does not exist is not read back: the board table would refuse it.
+    const [rolled] = parseResults(
+      line({ verdict: 'pass', newestPostedAt: '2026-02-31T10:00:00Z' }),
+    );
+    expect(rolled?.check).toEqual({ verdict: 'pass' });
     expect(parseResults(line({ verdict: 'great' }))).toEqual([]);
+    // A pass that sent no request read nothing; a record without its count is not this tool's.
+    const record = (requests: unknown) =>
+      JSON.stringify({
+        boardKey: 'greenhouse:a',
+        checkedAt: ago(1),
+        check: { verdict: 'pass' },
+        requests,
+      });
+    expect(parseResults(record(0))).toEqual([]);
+    expect(parseResults(record(undefined))).toEqual([]);
+    expect(parseResults(record(-1))).toEqual([]);
+    expect(
+      parseResults(
+        JSON.stringify({
+          boardKey: 'b',
+          checkedAt: ago(1),
+          check: { verdict: 'not_now' },
+          requests: 0,
+        }),
+      ),
+    ).toHaveLength(1);
     expect(parseResults(line({ verdict: 'pass' }, 'yesterday'))).toEqual([]);
   });
 
-  it('a board joins as the list names it, with what its check found', () => {
+  it('a board joins with what its check found, named by its own feed', () => {
     const [board] = BOARDS;
+    // No posting dates: the check's tier, and no name when the feed gave none.
     expect(newBoard(board as BoardCandidate, { verdict: 'pass', tier: 'daily' }, NOW)).toEqual({
       boardKey: 'greenhouse:big',
       adapter: 'greenhouse',
       ref: { ats: 'greenhouse', slug: 'big' },
       lane: 'boards-api.greenhouse.io',
       discoveredBy: 'list',
-      name: 'Big',
       tier: 'daily',
     });
+    // A date: the seed, from which the table sets the tier (the check's own is not passed).
+    expect(
+      newBoard(
+        board as BoardCandidate,
+        { verdict: 'pass', tier: 'hot', newestPostedAt: ago(18), name: 'Big Co' },
+        NOW,
+      ),
+    ).toEqual(expect.objectContaining({ seededChangeAt: ago(18), name: 'Big Co' }));
+    expect(
+      newBoard(
+        board as BoardCandidate,
+        { verdict: 'pass', tier: 'hot', newestPostedAt: ago(18) },
+        NOW,
+      ),
+    ).not.toHaveProperty('tier');
     // A posting dated ahead of our clock: the board changed now.
     const ahead = new Date(NOW.getTime() + DAY).toISOString();
     expect(
       newBoard(board as BoardCandidate, { verdict: 'pass', newestPostedAt: ahead }, NOW),
-    ).toMatchObject({ lastChangeAt: NOW.toISOString() });
+    ).toMatchObject({ seededChangeAt: NOW.toISOString() });
+  });
+});
+
+describe('what a dry run writes (#387)', () => {
+  it('only the stack’s LANE# and ROBOTS# items, never a board or the board count', async () => {
+    // The real stores and the real check, on a table that records every write.
+    const writes: string[] = [];
+    type Sent = { constructor: { name: string }; input: Record<string, unknown> };
+    const keyOf = (item: Record<string, unknown>) => {
+      const key = (item.Key ?? item.Item) as { boardKey?: unknown } | undefined;
+      return String(key?.boardKey);
+    };
+    const send = async (command: Sent) => {
+      const { name } = command.constructor;
+      if (name === 'GetCommand' || name === 'QueryCommand') return {};
+      const items =
+        name === 'TransactWriteCommand'
+          ? (command.input.TransactItems as Record<string, Record<string, unknown>>[]).map(
+              (t) => Object.values(t)[0] as Record<string, unknown>,
+            )
+          : [command.input];
+      for (const item of items) writes.push(keyOf(item));
+      return { Attributes: {} };
+    };
+    const client = { send } as unknown as DynamoDBDocumentClient;
+    const visits = new CatalogVisitStore(client, 'boards', () => NOW);
+    const robots = new CatalogRobotsCache(client, 'boards', () => NOW);
+    const boards = new CatalogBoardRepository(client, 'boards', () => NOW);
+    const feed = {
+      jobs: [
+        {
+          id: 1,
+          title: 'Engineer',
+          absolute_url: 'https://job-boards.greenhouse.io/big/jobs/1',
+          location: { name: 'Austin, TX' },
+          first_published: ago(2),
+        },
+      ],
+    };
+    const fetcher: CheckDeps['fetcher'] = (hooks) => ({
+      fetch: async (url) => {
+        await hooks.allows(new URL(url));
+        await hooks.beforeRequest(new URL(url));
+        return { url, text: JSON.stringify(feed) };
+      },
+      fetchRobots: async (url) => {
+        await hooks.beforeRequest(new URL(url));
+        const host = new URL(url).hostname;
+        return { status: 404, text: '', truncated: false, retryAfter: null, host };
+      },
+    });
+    const greenhouse = BOARDS.filter((board) => board.adapter === 'greenhouse');
+    const report = await runImport(
+      {
+        check: (candidate) =>
+          checkBoard(
+            {
+              lanes: visits,
+              robots,
+              fetcher,
+              gapMs: () => 0,
+              now: () => NOW,
+              sleep: async () => {},
+            },
+            candidate,
+          ),
+        results: { read: async () => [], append: async () => {} },
+        boards,
+        maxBoards: 100,
+        costMode: async () => 'normal',
+        tripped: async () => false,
+        adapterOn: () => true,
+        now: () => NOW,
+        log: () => {},
+      },
+      greenhouse,
+      { write: false, recheckAfterMs: 14 * DAY, hostsAtOnce: 3 },
+    );
+    expect(report.verdicts.pass).toBe(4);
+    expect(report.planned).toHaveLength(4);
+    expect(writes.length).toBeGreaterThan(0);
+    expect([...new Set(writes.map((key) => key.split('#')[0]))].sort()).toEqual(['LANE', 'ROBOTS']);
+  });
+});
+
+describe('what keeps a run deliberate (#387)', () => {
+  it('adds to a prod stack only with --write-prod as well as --write', () => {
+    expect(() => refuseProdWrite('jobdeputy-prod-iad', true, false)).toThrow(ImportRefused);
+    expect(() => refuseProdWrite('jobdeputy-prod-iad', true, true)).not.toThrow();
+    // A dry run, and any other stack, need nothing more.
+    expect(() => refuseProdWrite('jobdeputy-prod-iad', false, false)).not.toThrow();
+    expect(() => refuseProdWrite('jobdeputy-dev-iad', true, false)).not.toThrow();
+  });
+
+  it('refuses to run beside the catalog’s visits unless told so, then says the gap is not kept', () => {
+    expect(catalogOnWarning('jobdeputy-dev-iad', false, false)).toBeUndefined();
+    expect(() => catalogOnWarning('jobdeputy-dev-iad', true, false)).toThrow(ImportRefused);
+    expect(catalogOnWarning('jobdeputy-dev-iad', true, true)).toContain('is not kept');
+  });
+
+  it('lets one run at a time hold the results file', async () => {
+    const dir = await mkdtemp(join(tmpdir(), 'catalog-import-'));
+    const path = join(dir, 'checks.jsonl.lock');
+    try {
+      const first = await takeLock(path);
+      await expect(takeLock(path)).rejects.toThrow(ImportRefused);
+      await first.release();
+      const second = await takeLock(path);
+      await second.release();
+    } finally {
+      await rm(dir, { recursive: true, force: true });
+    }
   });
 });

@@ -5,6 +5,7 @@ import {
   CatalogBoardRepository,
   type CatalogJob,
   CatalogJobRepository,
+  isUtcTime,
 } from '../src/index.js';
 
 const NOW = new Date('2026-12-06T09:00:00.000Z');
@@ -119,38 +120,69 @@ describe('CatalogBoardRepository (#369)', () => {
     }
   });
 
-  it('#387: adds a checked board with its first tier and the newest posting it saw', async () => {
+  it('#387: adds a checked board with its seed, and the tier that date gives', async () => {
     const { send, client: c } = client();
     const repo = new CatalogBoardRepository(c, 'boards', () => NOW);
     const checked = {
       ...BOARD,
       discoveredBy: 'list' as const,
       homeCountry: 'GB',
-      tier: 'quiet' as const,
-      lastChangeAt: '2026-09-01T10:00:00.000Z',
+      seededChangeAt: '2026-09-01T10:00:00.000Z',
     };
     await expect(repo.addBoard(checked, 500)).resolves.toBe('added');
-    expect(send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item).toMatchObject({
+    const item = send.mock.calls[0]?.[0].input.TransactItems[0].Put.Item;
+    expect(item).toMatchObject({
       status: 'new',
       discoveredBy: 'list',
       homeCountry: 'GB',
       tier: 'quiet',
-      lastChangeAt: '2026-09-01T10:00:00.000Z',
+      seededChangeAt: '2026-09-01T10:00:00.000Z',
       nextVisitAt: NOW.toISOString(),
     });
-    // Only a first tier, and only a time in the past written as the rules compare it.
+    // The seed is not the board's last change: its first complete read sets that.
+    expect(item).not.toHaveProperty('lastChangeAt');
+    // The tier follows the date, whatever tier is passed (a reused check's may be old).
+    for (const [seededChangeAt, tier] of [
+      ['2026-12-03T09:00:00.000Z', 'hot'],
+      ['2026-11-18T09:00:00.000Z', 'daily'],
+      ['2026-10-01T09:00:00.000Z', 'quiet'],
+    ] as const) {
+      await repo.addBoard({ ...checked, seededChangeAt, tier: 'hot' }, 500);
+      expect(send.mock.lastCall?.[0].input.TransactItems[0].Put.Item.tier).toBe(tier);
+    }
+    // No date: the tier passed, else `daily`.
+    const { seededChangeAt: _, ...undated } = checked;
+    await repo.addBoard({ ...undated, tier: 'quiet' }, 500);
+    expect(send.mock.lastCall?.[0].input.TransactItems[0].Put.Item.tier).toBe('quiet');
+    await repo.addBoard(undated, 500);
+    expect(send.mock.lastCall?.[0].input.TransactItems[0].Put.Item.tier).toBe('daily');
+    const calls = send.mock.calls.length;
+    // Only a first tier, and only a real time in the past written as the rules compare it.
     for (const bad of [
       { tier: 'failing' as 'quiet' },
-      { lastChangeAt: '2026-12-07' },
-      { lastChangeAt: '2027-01-01T00:00:00.000Z' },
+      { seededChangeAt: '2026-12-07' },
+      { seededChangeAt: '2027-01-01T00:00:00.000Z' },
+      // A day that does not exist: `Date` would roll it over to 3 March.
+      { seededChangeAt: '2026-02-31T10:00:00.000Z' },
+      { seededChangeAt: '2026-13-01T10:00:00.000Z' },
+      { seededChangeAt: '2026-06-01T25:00:00.000Z' },
     ]) {
       await expect(repo.addBoard({ ...checked, ...bad }, 500)).rejects.toThrow(RangeError);
     }
-    expect(send).toHaveBeenCalledTimes(1);
+    expect(send).toHaveBeenCalledTimes(calls);
     // Now itself, written without milliseconds, is not after now.
     await expect(
-      repo.addBoard({ ...checked, lastChangeAt: '2026-12-06T09:00:00Z' }, 500),
+      repo.addBoard({ ...checked, seededChangeAt: '2026-12-06T09:00:00Z' }, 500),
     ).resolves.toBe('added');
+  });
+
+  it('#387: a time is real only when it comes back from `Date` as written', () => {
+    expect(isUtcTime('2026-12-06T09:00:00Z')).toBe(true);
+    expect(isUtcTime('2026-12-06T09:00:00.123Z')).toBe(true);
+    expect(isUtcTime('2024-02-29T00:00:00Z')).toBe(true);
+    expect(isUtcTime('2026-02-29T00:00:00Z')).toBe(false);
+    expect(isUtcTime('2026-04-31T00:00:00Z')).toBe(false);
+    expect(isUtcTime('2026-12-06')).toBe(false);
   });
 
   it('refuses a cap that is no count', async () => {

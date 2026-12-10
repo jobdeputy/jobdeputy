@@ -32,11 +32,16 @@ export interface BoardCheck {
   homeCountry?: string;
   /** How often it is visited until its first visits say otherwise. */
   tier?: FirstTier;
+  /**
+   * The employer's name as the board's own feed gives it (the name most of its jobs carry),
+   * when it gives one. Never a third-party list's name: this one is shown on every job.
+   */
+  name?: string;
 }
 
 /** One page of a board's list, as an adapter's `listJobs` gave it. */
 export interface CheckedRead {
-  jobs: readonly Pick<ExtractedJob, 'title' | 'locations' | 'postedAt'>[];
+  jobs: readonly Pick<ExtractedJob, 'title' | 'locations' | 'postedAt' | 'companyName'>[];
   skipped: number;
   complete: boolean;
   total?: number;
@@ -60,13 +65,54 @@ export function judgeRead(read: CheckedRead, now: Date): BoardCheck {
   if (jobs.every((job) => isTestPosting(job.title))) return { verdict: 'demo', size: jobs.length };
   const newest = newestPosting(jobs);
   const home = homeCountryOf(jobs);
+  const name = feedName(jobs);
   return {
     verdict: 'pass',
     size: Math.max(read.total ?? 0, jobs.length),
     ...(newest !== undefined ? { newestPostedAt: newest } : {}),
     ...(home !== undefined ? { homeCountry: home } : {}),
     tier: firstTier(newest, now),
+    ...(name !== undefined ? { name } : {}),
   };
+}
+
+/** The longest board name kept: it is shown, and is its jobs' employer name. */
+export const BOARD_NAME_CHARS = 200;
+
+/**
+ * A name as it is kept: one line, without control or format characters (no bidirectional
+ * overrides or zero-width marks), at most `BOARD_NAME_CHARS` code points, never cutting a
+ * character in two. None when nothing is left.
+ */
+export function boardName(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined;
+  const text = value
+    // A lone half of a surrogate pair (a name cut elsewhere) is no character.
+    .replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, '')
+    .replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+  if (text === '') return undefined;
+  const points = Array.from(text);
+  if (points.length <= BOARD_NAME_CHARS) return text;
+  return `${points
+    .slice(0, BOARD_NAME_CHARS - 1)
+    .join('')
+    .trimEnd()}…`;
+}
+
+/** The company name most of the read's jobs carry (the first such, on a tie), or none. */
+export function feedName(jobs: readonly Pick<ExtractedJob, 'companyName'>[]): string | undefined {
+  const counts = new Map<string, number>();
+  let best: string | undefined;
+  for (const job of jobs) {
+    const name = boardName(job.companyName);
+    if (name === undefined) continue;
+    const count = (counts.get(name) ?? 0) + 1;
+    counts.set(name, count);
+    if (best === undefined || count > (counts.get(best) ?? 0)) best = name;
+  }
+  return best;
 }
 
 /**
@@ -113,12 +159,13 @@ export function firstTier(newestPostedAt: string | undefined, now: Date): FirstT
   return tier === 'failing' ? 'quiet' : tier;
 }
 
-/** The US states' and DC's postal codes, as a place's last part ("Austin, TX"). */
-const US_STATES = new Set(
-  (
-    'AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ ' +
-    'NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY'
-  ).split(' '),
+/**
+ * The US states' (and DC's) postal codes that are no country's ISO code too: "Austin, TX" is
+ * Texas, but "Chennai, TN" may be Tamil Nadu (or Tunisia) and "Toronto, CA" Canada, so CA, IN,
+ * IL, GA, PA, MA and the like say nothing.
+ */
+const US_ONLY_STATES = new Set(
+  'AK CT DC FL HI IA KS MI ND NJ NM NV NY OH OK OR RI TX UT VT WA WI WV WY'.split(' '),
 );
 
 /** Names of the three launch countries, as whole words of a place. */
@@ -126,7 +173,11 @@ const COUNTRY_WORDS: readonly [RegExp, string][] = [
   [/\b(?:united states(?: of america)?|usa)\b/i, 'US'],
   // "US" and "UK" only in capitals: "us" is a word.
   [/(?:^|[^\p{L}])US(?:$|[^\p{L}])/u, 'US'],
-  [/\b(?:united kingdom|great britain|england|scotland|wales|northern ireland)\b/i, 'GB'],
+  // Not "New South Wales" (Australia) or "New England" (the US).
+  [
+    /\b(?:united kingdom|great britain|(?<!new )england|scotland|(?<!new south )wales|northern ireland)\b/i,
+    'GB',
+  ],
   [/(?:^|[^\p{L}])UK(?:$|[^\p{L}])/u, 'GB'],
   [/\bindia\b/i, 'IN'],
 ];
@@ -143,15 +194,18 @@ export function jobCountries(job: Pick<ExtractedJob, 'locations'>): Set<string> 
       found.add(code);
       continue;
     }
+    // A country the feed gave that we cannot read is a country all the same: nothing guessed.
+    if (typeof place.country === 'string' && place.country.trim() !== '') continue;
     const text = place.text.trim();
     const words = COUNTRY_WORDS.find(([pattern]) => pattern.test(text));
     if (words) {
       found.add(words[1]);
       continue;
     }
-    // "Austin, TX" or "Austin, TX 78701": a US state as the last part.
-    const last = /,\s*([A-Z]{2})(?:\s+\d{5})?\s*$/.exec(text)?.[1];
-    if (last !== undefined && US_STATES.has(last)) found.add('US');
+    // "Austin, TX" or "Austin, TX 78701": a city and a state and nothing else, with a state code
+    // no country has. When unsure, no country.
+    const state = /^[^,]+,\s*([A-Z]{2})(?:\s+\d{5})?$/.exec(text)?.[1];
+    if (state !== undefined && US_ONLY_STATES.has(state)) found.add('US');
   }
   return found;
 }

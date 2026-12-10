@@ -9,6 +9,7 @@ import {
   FeedFormatError,
   ForeignHostError,
   hostChecked,
+  hostTimedOut,
   judgeRead,
   laneWaitMs,
   NeverReadError,
@@ -32,7 +33,10 @@ import { FetchError, RefusedHostError } from './fetch/fetcher.js';
  */
 
 export interface CheckDeps {
-  lanes: Pick<CatalogVisitStore, 'lane' | 'noteRequest' | 'backOff'>;
+  lanes: Pick<
+    CatalogVisitStore,
+    'lane' | 'noteRequest' | 'backOff' | 'noteTimeout' | 'clearTimeout'
+  >;
   /** The stack's robots.txt cache (`ROBOTS#<host>`). */
   robots: RobotsCache;
   /** The visits' fetcher (`catalogFetcher`), with this check's hooks. */
@@ -48,8 +52,9 @@ export interface CheckOutcome {
   /** Requests sent: robots.txt and redirects included. */
   requests: number;
   /**
-   * The host asked us to wait (a 429 or 503, a timeout, robots.txt not reachable, or a lane
-   * already waiting): no other board in its lane is checked in this run.
+   * The host asked us to wait or did not answer (a 429 or a 5xx, a timeout, an address not
+   * reachable, robots.txt not reachable, or a lane already waiting): no other board in its lane
+   * is checked in this run.
    */
   stopLane?: true;
 }
@@ -96,6 +101,9 @@ export async function checkBoard(
       gapMs,
       start,
     );
+  // A timeout marked on the lane, with no answer since: a second one is the host's (as a visit).
+  const timedOut = hostTimedOut(lane, start);
+  const marked = lane?.timedOutAt !== undefined;
   const waitForGap = async () => {
     const wait = freeAt - deps.now().getTime();
     if (wait > 0) await deps.sleep(wait);
@@ -157,6 +165,8 @@ export async function checkBoard(
       {},
       { fetch: hostChecked(adapter, fetchPage), now: deps.now() },
     );
+    // The host answered: a timeout marked on its lane was one board's.
+    if (marked) await deps.lanes.clearTimeout(host);
     // No validator was sent, so no feed can answer "unchanged".
     if ('unchanged' in page) return { check: { verdict: 'failed', code: 'unexpected' }, requests };
     return { check: judgeRead(page, deps.now()), requests };
@@ -186,11 +196,27 @@ export async function checkBoard(
         if (http.host === host) await backOff(http.retryAfter);
         return { verdict: 'not_now', code: `http_${http.status}` };
       }
-      // A slow host is not judged: the check stops for its lane and tries again next run.
-      if (error.code === 'timeout') return { verdict: 'not_now', code: 'timeout' };
+      // A slow host is not judged: the check stops for its lane and tries again next run. As a
+      // visit: the first timeout is marked on the lane, and a second in a row makes it wait.
+      if (error.code === 'timeout') {
+        if (error.host === host) {
+          if (timedOut) await backOff(null);
+          await deps.lanes.noteTimeout(host, deps.now());
+        }
+        return { verdict: 'not_now', code: 'timeout' };
+      }
+      // A server error or no connection says nothing of the board (an outage of the platform
+      // would fail every board of it): not judged, and its lane stops for this run.
+      if (http !== undefined && http.status >= 500) {
+        return { verdict: 'not_now', code: `http_${http.status}` };
+      }
+      if (error.code === 'unreachable' || error.code === 'tls_error') {
+        return { verdict: 'not_now', code: error.code };
+      }
       if (error.code === 'blocked' || error.code === 'blocked_by_robots') {
         return { verdict: 'blocked', code: error.code };
       }
+      // A definite answer: a 404, a page that is not the feed.
       return { verdict: 'failed', code: error.code };
     }
     throw error;

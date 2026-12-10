@@ -116,27 +116,35 @@ Each runs with the maintainer's own role and writes only `catalog-boards`. They 
 
 The import reads an open list of board addresses, checks each board against its live list, and adds the boards that pass, largest and most active first, up to the stage's number (500, 5,000, 22,500; [0034](../decisions/0034-shared-catalog-tables-sources-and-fields.md)).
 
-**The list.** The CSVs in `ats-companies/` of [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers) (by Stapply), one per platform: `greenhouse.csv`, `lever.csv`, `ashby.csv`, `workable.csv`, `workday.csv`. Only the addresses are read (and a name, at most 200 characters); never that project's job data, and nothing from the list is committed here. Download them to a folder of your own. Whether the list's licence fits (MIT for the repository, CC0 for its hosted job data, some rows from a CC BY 4.0 source) is an open question on #387: settle it before a stage reaches prod.
+**The list.** The CSVs in `ats-companies/` of [kalil0321/ats-scrapers](https://github.com/kalil0321/ats-scrapers) (by Stapply), one per platform: `greenhouse.csv`, `lever.csv`, `ashby.csv`, `workable.csv`, `workday.csv`. Only the addresses are read: not the list's names (a board's name is shown on every job, so it is the one the board's own feed gives, else none) and never that project's job data. Rows with the dev test route's keys (`greenhouse:jd-test-`) are left out. Nothing from the list is committed here. Download them to a folder of your own. Whether the list's licence fits (MIT for the repository, CC0 for its hosted job data, some rows from a CC BY 4.0 source) is an open question on #387: settle it before a stage reaches prod.
 
-**What a check does.** For each board, one read of the first page of its list, through the visits' own fetcher (the `JobDeputyBot` user agent, the never-read list on every hop), after the host's robots.txt (from the stack's `ROBOTS#` cache, else read and cached), with the adapter's gap kept from the last request the stack made to that host (`LANE#<host>`), at most 3 hosts at once (`--hosts`). It writes no job. The verdicts:
+**What a check does.** For each board, one read of the first page of its list, through the visits' own fetcher (the `JobDeputyBot` user agent, the never-read list on every hop), after the host's robots.txt (from the stack's `ROBOTS#` cache, else read and cached), with the adapter's gap kept from the last request the stack made to that host (`LANE#<host>`), at most 3 hosts at once (`--hosts`). A timeout is marked on the lane as a visit marks it (a second in a row makes the lane wait). It writes no job. A board the catalog already holds, whatever its status (`opted_out`, `paused`, `removed` and `blocked` too), is never checked: it is counted as `held`, and towards `--limit`. The verdicts:
 
 | Verdict | Meaning | The board |
 |---|---|---|
 | `pass` | It lists real postings | Can join |
 | `empty` | Its whole list was read and holds no job | Left out |
 | `demo` | Every posting it lists is a test posting ("Test job", "Demo", "Do not apply") | Left out |
-| `failed` | Not found, or a list we cannot read | Left out |
+| `failed` | A definite answer: not found (404), an invalid address, or a list we cannot read | Left out |
 | `blocked` | The site, or its robots.txt, refuses us | Left out |
-| `not_now` | The host asked us to wait (429, 503, a timeout, robots.txt not reachable): the lane's other boards wait too (`LANE#` records the back-off for the stack's visits) | Checked again by the next run |
+| `not_now` | The host asked us to wait or did not answer (429, a 5xx, a timeout, no connection or TLS, robots.txt not reachable): the lane's other boards wait too (`LANE#` records a 429's or 503's back-off for the stack's visits). An outage of a platform judges none of its boards | Checked again by the next run |
 
-A board that passes joins as `new` (`discoveredBy: list`), with `homeCountry` (the country of at least half its jobs whose country is known, else none, which means US Eastern visit times), a first tier from its newest posting (within 7 days `hot`, 30 `daily`, older `quiet`; no dates `daily`), and that posting's date as `lastChangeAt`. Its first visit (the planner's next run, when the catalog and its adapter are on) stores its jobs and makes it `ok`, keeping that tier. It joins as `new`, not `ok`, because a pasted link on an `ok` board is answered from the catalog, which holds none of its jobs until that visit.
+A board that passes joins as `new` (`discoveredBy: list`), with its feed's own company name (none when the feed gives none: its jobs then show their own, else the board's key), `homeCountry` (the country of at least half its jobs whose country is known, else none, which means US Eastern visit times; a place is read as the US only from the feed's code, the country's name, or "City, ST" with a state code no country has), and its newest posting's date as `seededChangeAt`. The board table sets the first tier from that date (within 7 days `hot`, 30 `daily`, older `quiet`; no dates `daily`). Visits that stop before the end of its list leave that tier alone; its first complete read sets `lastChangeAt` to the later of the seed and the newest posting that read saw, and removes the seed. It joins as `new`, not `ok`, because a pasted link on an `ok` board is answered from the catalog, which holds none of its jobs until that visit.
 
 **The order and the limit.** Boards with a posting in the last 30 days (or no dates) first, then the larger (the feed's total, else the jobs on its first page), then by key. `--limit N` is how many of the list's boards the catalog should hold after the run: boards already there count. The `maxBoards` switch is the hard cap: set it first (see "Change the other fields"), or nothing is added.
 
-**Before you run it.** The cost mode must not be `paused`: the import stops, also when it is set while the import runs (read at most once a minute; the checks so far are kept). An adapter that switched itself off is not checked. The catalog and adapter switches may stay off: import first, then switch on.
+**Before you run it.** The order is: the adapter on, the catalog off, the import, then the catalog on.
+
+- The cost mode must not be `paused`: the import stops, also when it is set while the import runs (read at most once a minute; the checks so far are kept).
+- An adapter switched off, or one that switched itself off, is not checked: nothing reads its boards by any path.
+- The import refuses to run while the catalog is on. Its checks and the visits would read the same hosts, and each reads a host's lane, then paces itself: the gap between an import's request and a visit's to one host is not kept (#452). `--while-visits-run` runs it anyway, knowingly, and says so.
+- One run at a time: a lock file next to the results (`checks-dev.jsonl.lock`). A run that was killed leaves it: delete it if no run is going.
+- Each run first prints the AWS account, the stack and the table it writes. A stack whose name has `-prod-` in it takes `--write` only with `--write-prod` as well.
+
+**What a dry run writes.** No board, and not the board count. Its checks write the `LANE#` items (the last request, a back-off, a timeout mark) and the `ROBOTS#` items (the robots.txt cache) of the hosts they read, as visits do: that is what keeps the gap and the robots.txt rules from one run to the next.
 
 ```sh
-# A dry run (the default): checks a sample of 5 boards a platform, adds nothing, and says what it would add.
+# A dry run (the default): checks a sample of 5 boards a platform, adds no board, and says what it would add.
 AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --stack jobdeputy-dev-iad \
   --list ~/lists/greenhouse.csv --list ~/lists/lever.csv --list ~/lists/ashby.csv \
   --list ~/lists/workable.csv --list ~/lists/workday.csv \
@@ -150,6 +158,6 @@ AWS_PROFILE=jobdeputy-dev-iad pnpm --filter @jobdeputy/worker catalog-import --s
 - The command runs in `apps/worker`: give the files' full paths.
 - `--results` keeps every check, one JSON line each, written as it comes: a run that stops (Ctrl-C, a lost connection) goes on from there next time, and a later stage reuses the checks. A result older than 14 days (`--recheck-days`) or `not_now` is checked again. A check is about the site, so one file serves every stack.
 - `--platform greenhouse` (repeatable) checks only that platform's boards; `--sample N` only N a platform, spread over its list.
-- The run prints one line a board (`pass  greenhouse:acme  120 jobs  US  hot`) and a summary: boards read and left out of the list (and why), verdicts in all and per platform, requests, and boards added (`added`), already there (`exists`) and refused at `maxBoards` (`full`). A dry run prints what it would add.
+- The run prints one line a board (`pass  greenhouse:acme  120 jobs  US  hot`) and a summary: boards read and left out of the list (and why), verdicts in all and per platform, requests, boards the catalog held already (`held`, never checked), and boards added (`added`), added meanwhile by another path (`exists`) and refused at `maxBoards` (`full`). A dry run prints what it would add.
 - At one request a second per host, every board of the list takes about two hours (Greenhouse's 7,300 boards share one host); Workday's companies each have their own.
 - The checks are made from where you run it. Workday may answer AWS differently from a home address (#375): a board that passed but refuses the visits from AWS becomes `blocked` by the usual rules.
