@@ -1,4 +1,5 @@
 import { readFileSync } from 'node:fs';
+import { MockAgent } from 'undici';
 import { describe, expect, it } from 'vitest';
 import {
   compareLists,
@@ -6,6 +7,7 @@ import {
   markAtRobots,
   PROBE_BOARDS,
   probeFailure,
+  probeFetcher,
   runProbe,
 } from '../src/catalog-probe.js';
 import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
@@ -119,18 +121,47 @@ describe('the catalog probe (#375)', () => {
   });
 
   it('stops reading with descriptions when a read fails', async () => {
+    const asked: string[] = [];
     const report = await runProbe({
       now: () => new Date(),
       fetch: async (url) => {
-        if (new URL(url).search.includes('content=true')) throw robots429();
-        throw new FetchError('timeout', true);
+        asked.push(url);
+        // A definite failure, not "not now": the host is not backed off.
+        throw new Error('Not the list');
       },
     });
     expect(report.greenhouse.asBuilt).toEqual({
-      first: expect.objectContaining({ outcome: 'not_now' }),
+      first: expect.objectContaining({ outcome: 'failed' }),
     });
-    expect(report.greenhouse.withDescriptions.reads).toHaveLength(1);
+    expect(report.greenhouse.withDescriptions.reads).toEqual([
+      expect.objectContaining({ outcome: 'failed' }),
+    ]);
     expect(report.greenhouse.withDescriptions.same).toBeUndefined();
+    expect(asked.filter((u) => u.includes('content=true'))).toHaveLength(1);
+  });
+
+  it('asks nothing more of a host that answered not now or refused in the run', async () => {
+    const asked: string[] = [];
+    const report = await runProbe({
+      now: () => new Date(),
+      fetch: async (url) => {
+        asked.push(url);
+        const { hostname } = new URL(url);
+        if (hostname === 'boards-api.greenhouse.io') throw robots429();
+        if (hostname === 'api.ashbyhq.com') throw listed403(hostname);
+        throw new Error('Not the list');
+      },
+    });
+    expect(report.greenhouse.asBuilt).toEqual({
+      first: expect.objectContaining({ outcome: 'not_now', atRobots: true }),
+    });
+    // The list with descriptions is on the same host: not asked.
+    expect(report.greenhouse.withDescriptions.reads).toEqual([
+      { outcome: 'not_now', code: 'backed_off', message: 'not_now (backed off)', atRobots: false },
+    ]);
+    expect(report.ashby.asBuilt.first).toMatchObject({ outcome: 'refused' });
+    expect(asked.filter((u) => u.includes('greenhouse.io'))).toHaveLength(1);
+    expect(asked.filter((u) => u.includes('ashbyhq.com'))).toHaveLength(1);
   });
 
   it('keeps the size and hash of an answer that is not the list', async () => {
@@ -138,7 +169,8 @@ describe('the catalog probe (#375)', () => {
       now: () => new Date(),
       fetch: async (url) => {
         if (new URL(url).search.includes('content=true')) return { url, text: '<html>down</html>' };
-        throw new FetchError('timeout', true);
+        // A definite failure, so the host is not backed off and the list is still asked for.
+        throw new Error('Not the list');
       },
     });
     expect(report.greenhouse.withDescriptions.reads).toEqual([
@@ -200,5 +232,33 @@ describe('the catalog probe (#375)', () => {
     await gap(new URL('https://b.example/robots.txt'));
     await gap(new URL('https://a.example/list'));
     expect(waits).toEqual([800]);
+  });
+
+  it('builds its fetcher with the never-read list and beforeRequest on robots.txt too', async () => {
+    const agent = new MockAgent();
+    agent.disableNetConnect();
+    try {
+      const sent: string[] = [];
+      const fetcher = probeFetcher({
+        dispatcher: agent,
+        beforeRequest: async (url) => {
+          sent.push(`${url.hostname}${url.pathname}`);
+        },
+      });
+      // No interceptor for Indeed (never read): a request to it would fail the test differently.
+      await expect(fetcher.fetch('https://uk.indeed.com/jobs')).rejects.toBeInstanceOf(
+        RefusedHostError,
+      );
+      expect(sent).toEqual([]);
+      const site = agent.get('https://jobs.example.com');
+      site.intercept({ path: '/robots.txt' }).reply(404, '');
+      site
+        .intercept({ path: '/list' })
+        .reply(200, '{"jobs":[]}', { headers: { 'content-type': 'application/json' } });
+      await fetcher.fetch('https://jobs.example.com/list');
+      expect(sent).toEqual(['jobs.example.com/robots.txt', 'jobs.example.com/list']);
+    } finally {
+      await agent.close();
+    }
   });
 });

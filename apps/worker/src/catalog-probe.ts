@@ -12,6 +12,7 @@ import {
   createFetcher,
   decodeBody,
   FetchError,
+  type FetcherOptions,
   RefusedHostError,
   USER_AGENT,
 } from './fetch/fetcher.js';
@@ -72,6 +73,18 @@ export type ProbeRead =
   | { outcome: 'read'; jobs: number; skipped: number; total?: number; complete: boolean }
   | ProbeFailure;
 
+/**
+ * A request not made: its host answered "not now" or refused earlier in this run, so the run
+ * asks it nothing more, as a visit's lane would wait.
+ */
+export class BackedOffError extends Error {
+  readonly host: string;
+  constructor(host: string) {
+    super('not_now (backed off)');
+    this.host = host;
+  }
+}
+
 /** Failures whose last request was a robots.txt (a timeout there, say): the list was never asked for. */
 const failedAtRobots = new WeakSet<object>();
 
@@ -85,6 +98,9 @@ export function markAtRobots(error: unknown): void {
  * "not now"; a 403, a challenge, robots.txt's no, or a host we never read is refused.
  */
 export function probeFailure(error: unknown): ProbeFailure {
+  if (error instanceof BackedOffError) {
+    return { outcome: 'not_now', code: 'backed_off', message: error.message, atRobots: false };
+  }
   // The fetcher's refusal (any hop, robots.txt's too), or the adapter's before any request.
   if (error instanceof RefusedHostError || error instanceof NeverReadError) {
     return {
@@ -296,8 +312,26 @@ export interface ProbeReport {
   ashby: { board: string; asBuilt: TwiceRead };
 }
 
-/** One probe run: the boards one after another, never two requests at a time. */
-export async function runProbe(deps: ProbeDeps): Promise<ProbeReport> {
+/**
+ * One probe run: the boards one after another, never two requests at a time. A host that
+ * answered "not now" or refused is asked nothing more in the run (`not_now (backed off)`).
+ */
+export async function runProbe(probeDeps: ProbeDeps): Promise<ProbeReport> {
+  const backedOff = new Set<string>();
+  const deps: ProbeDeps = {
+    now: probeDeps.now,
+    fetch: async (url, options) => {
+      const { hostname } = new URL(url);
+      if (backedOff.has(hostname)) throw new BackedOffError(hostname);
+      try {
+        return await probeDeps.fetch(url, options);
+      } catch (error) {
+        const { outcome } = probeFailure(error);
+        if (outcome === 'not_now' || outcome === 'refused') backedOff.add(hostname);
+        throw error;
+      }
+    },
+  };
   const at = deps.now().toISOString();
   const workday: ProbeReport['workday'] = [];
   for (const board of PROBE_BOARDS.workday) {
@@ -334,16 +368,30 @@ export function hostGap(gapMs: number, clock: () => number, sleep: (ms: number) 
   };
 }
 
+/**
+ * The probe's fetcher: the real one, with a list's limits as a visit's (Greenhouse's list with
+ * descriptions is larger than a page), the never-read list on every hop, and `beforeRequest`
+ * before every request, robots.txt included. `dispatcher` is for tests.
+ */
+export function probeFetcher(options: {
+  beforeRequest: (url: URL) => Promise<void>;
+  dispatcher?: FetcherOptions['dispatcher'];
+}) {
+  return createFetcher({
+    limits: LIST_FETCH_LIMITS,
+    refuseHost: isNeverRead,
+    beforeRequest: options.beforeRequest,
+    ...(options.dispatcher ? { dispatcher: options.dispatcher } : {}),
+  });
+}
+
 export async function handler(_event: unknown, context: Context): Promise<ProbeReport> {
   logger.addContext(context);
   // Never built in prod (infra); refused here as well.
   if (process.env.STAGE !== 'dev') throw new Error('The catalog probe runs on dev stacks only');
   const gap = hostGap(PROBE_GAP_MS, Date.now, (ms) => new Promise((r) => setTimeout(r, ms)));
   let lastRequest: URL | undefined;
-  const fetcher = createFetcher({
-    // A list's limits, as a visit's: Greenhouse's list with descriptions is larger than a page.
-    limits: LIST_FETCH_LIMITS,
-    refuseHost: isNeverRead,
+  const fetcher = probeFetcher({
     beforeRequest: async (url) => {
       await gap(url);
       lastRequest = url;

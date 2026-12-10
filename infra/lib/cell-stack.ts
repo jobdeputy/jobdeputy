@@ -611,17 +611,20 @@ export class CellStack extends Stack {
       ping = { table: pingTable, api, pipeline };
 
       // #375: run by hand (docs/runbooks/catalog.md): a dozen requests to real boards from
-      // AWS, through the real fetcher. No trigger, no table, no grant: it only answers.
-      new AppFunction(this, 'CatalogProbe', {
-        entry: 'apps/worker/src/catalog-probe.ts',
-        timeout: Duration.minutes(5),
-        // Two answers of up to 25 MB each (a list's limit), as text and parsed again to compare
-        // them; Greenhouse's list with descriptions was 3.6 MB for 233 jobs. Run by hand only.
-        memorySize: 1024,
-        // No reserved concurrency (the guards forbid it): the runbook says one run at a time.
-        removalPolicy,
-        environment: { STAGE: props.stage },
-      });
+      // AWS, through the real fetcher. No trigger, no table, no grant: it only answers. Not on
+      // PR stacks: nobody runs it there, and every PR would deploy it.
+      if (!props.sharedTestPool) {
+        new AppFunction(this, 'CatalogProbe', {
+          entry: 'apps/worker/src/catalog-probe.ts',
+          timeout: Duration.minutes(5),
+          // Two answers of up to 25 MB each (a list's limit), as text and parsed again to compare
+          // them; Greenhouse's list with descriptions was 3.6 MB for 233 jobs. Run by hand only.
+          memorySize: 1024,
+          // No reserved concurrency (the guards forbid it): the runbook says one run at a time.
+          removalPolicy,
+          environment: { STAGE: props.stage },
+        });
+      }
     }
 
     const me = new AppFunction(this, 'MeApi', {
