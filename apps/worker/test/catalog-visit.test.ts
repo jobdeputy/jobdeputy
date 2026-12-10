@@ -23,7 +23,8 @@ import { FetchError, RefusedHostError } from '../src/fetch/fetcher.js';
 // as a real one.
 // #381: `inList` false makes it a board whose list carries no descriptions: each is read from
 // `https://boards.example.test/posting/<id>`.
-const adapterMode = vi.hoisted(() => ({ inList: true }));
+// `noReadJob`: an adapter that cannot read one posting (Rippling's, #392).
+const adapterMode = vi.hoisted(() => ({ inList: true, noReadJob: false }));
 vi.mock('@jobdeputy/catalog', async (original) => {
   const real = await original<typeof import('@jobdeputy/catalog')>();
   const adapter = {
@@ -34,15 +35,18 @@ vi.mock('@jobdeputy/catalog', async (original) => {
     get supports() {
       return { descriptionInList: adapterMode.inList, etag: false, postedAt: 'none' };
     },
-    readJob: async (
-      _ref: unknown,
-      job: { externalId?: string },
-      ctx: { fetch: (url: string) => Promise<{ text: string }> },
-    ) => {
-      const body = JSON.parse(
-        (await ctx.fetch(`https://boards.example.test/posting/${job.externalId}`)).text,
-      ) as { description?: string };
-      return body.description === undefined ? undefined : { description: body.description };
+    get readJob() {
+      if (adapterMode.noReadJob) return undefined;
+      return async (
+        _ref: unknown,
+        job: { externalId?: string },
+        ctx: { fetch: (url: string) => Promise<{ text: string }> },
+      ) => {
+        const body = JSON.parse(
+          (await ctx.fetch(`https://boards.example.test/posting/${job.externalId}`)).text,
+        ) as { description?: string };
+        return body.description === undefined ? undefined : { description: body.description };
+      };
     },
     boardFromUrl: () => undefined,
     boardKey: () => 'greenhouse:acme',
@@ -1255,6 +1259,52 @@ describe('descriptions (#381)', () => {
         expect(w.calls.ended[0]?.queueDetails).toBeUndefined();
       } finally {
         adapterMode.inList = true;
+      }
+    });
+
+    it('settles a posting robots.txt refuses, and goes on to the next', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1', 'job-2'],
+          },
+          robots: { status: 200, text: 'User-agent: *\nDisallow: /posting/1\n' },
+          jobs: [waitingJob('1'), waitingJob('2')],
+          answers: { [posting('2')]: { description: TEXT } },
+        });
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'described',
+          texts: { stored: 1, gone: 1 },
+        });
+        expect(w.calls.requests).not.toContain(posting('1'));
+        expect(w.calls.ended[0]).toMatchObject({ detailsDone: ['job-1', 'job-2'] });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
+    it('settles requests on a board whose adapter cannot read one posting', async () => {
+      adapterMode.inList = false;
+      adapterMode.noReadJob = true;
+      try {
+        const w = world({
+          board: {
+            visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' },
+            detailsRequested: ['job-1'],
+          },
+          jobs: [waitingJob('1')],
+        });
+        await expect(w.run()).resolves.toMatchObject({
+          outcome: 'described',
+          texts: { gone: 1 },
+        });
+        expect(w.calls.requests.filter((url) => url.includes('/posting/'))).toEqual([]);
+        expect(w.calls.ended[0]).toMatchObject({ detailsWanted: 0, detailsDone: ['job-1'] });
+      } finally {
+        adapterMode.inList = true;
+        adapterMode.noReadJob = false;
       }
     });
 

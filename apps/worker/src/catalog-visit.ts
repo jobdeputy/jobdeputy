@@ -517,6 +517,8 @@ export async function runVisit(
   // added). No switch will change that, so the board is not skipped until the next wave for
   // ever with its jobs open: it is blocked, as one that now redirects to such a host.
   if (block === 'never_read') {
+    // A `details` visit says nothing of the board: its list visit blocks it.
+    if (reason === 'details') return endDetails('skipped', 'never_read');
     return finish(
       { kind: 'blocked', code: 'never_read', ...(await part()) },
       { count: { adapter: adapter.id, failed: false } },
@@ -716,9 +718,18 @@ export async function runVisit(
    * first), so a `details` visit is queued for it at once.
    */
   const fetchTexts = async (): Promise<{ more: boolean }> => {
-    const readJob = adapter.readJob?.bind(adapter);
-    if (!readsPostings || readJob === undefined) return { more: false };
+    if (inList) return { more: false };
     const all = await load();
+    const readJob = adapter.readJob?.bind(adapter);
+    if (!readsPostings || readJob === undefined) {
+      // An adapter that cannot read one posting: no text will come, so none is waited for
+      // (a person's request is settled, never asked again every day).
+      await save(
+        textsToFetch(all.values(), requested).map((job) => noText(job)),
+        'written',
+      );
+      return { more: false };
+    }
     const ctx = { fetch: fetchPage, now: at };
     let fetched = 0;
     let reads = 0;
@@ -759,6 +770,12 @@ export async function runVisit(
           kind: 'failed' as const,
           code: fault instanceof Error ? fault.name : 'unknown',
         }));
+        // robots.txt refuses this one posting's path: no text, as for a 404; the rest go on.
+        if (stopped.kind === 'blocked' && stopped.code === 'blocked_by_robots') {
+          await save([noText(job)], 'written');
+          progressed += 1;
+          continue;
+        }
         if (stopped.kind !== 'failed') return done(false);
         report.texts.failed += 1;
         deps.log('warn', 'A catalog job’s description could not be read', {
@@ -1010,7 +1027,7 @@ export async function runVisit(
   // Step 6, after a complete read (or "unchanged"): the board's jobs are read for it only when
   // the read already did, or descriptions are known to be waiting.
   const { more } =
-    readsPostings && (stored !== undefined || waiting) ? await fetchTexts() : { more: false };
+    !inList && (stored !== undefined || waiting) ? await fetchTexts() : { more: false };
   return finish(result.end, {
     ...(result.pending !== undefined ? { pending: result.pending } : {}),
     count: { adapter: adapter.id, failed: false },
