@@ -190,6 +190,8 @@ describe('classifying a job in code (#376)', () => {
       onet: '11-9041.00',
       confidence: 0.9,
     });
+    // Two teams name no role: the tables are not asked about the second alone.
+    expect(real({ title: 'IT - Security' }).occ.method).not.toBe('exact');
     // The team's own entry is a guess beside a later part no table knows.
     expect(real({ title: 'Security - GRC Analyst' }).occ).toMatchObject({
       isco: '5414',
@@ -363,6 +365,20 @@ describe('classifying a job in code (#376)', () => {
     // As written: the short form, not the word the classifier's own spelling makes of it.
     expect(net({ title: 'Ops Engineer' }).family).toBe('data');
     expect(net({ title: 'Operations Manager' }).occ.method).not.toBe('rule');
+    // A pack's own rule for the team's word still decides, whatever follows.
+    const sec = createClassifier({
+      packs: [{ ...IT, rules: [{ family: 'cloud', all: ['security'], none: ['guard'] }] }],
+    });
+    expect(sec({ title: 'Security - GRC Analyst' }).occ).toMatchObject({
+      method: 'rule',
+      confidence: 0.9,
+    });
+    // A tool's version is no step, though a rule knows the tool.
+    const py = createClassifier({
+      packs: [{ ...IT, rules: [{ family: 'software', all: ['python'] }] }],
+      table,
+    });
+    expect(py({ title: 'Software Engineer - Python 3' }).grade).toBeUndefined();
     // A step after words a pack's rule knows is the role's.
     expect(of('Payments Platform - Backend Engineer 2')).toMatchObject({
       level: 'mid',

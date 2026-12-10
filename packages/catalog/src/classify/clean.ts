@@ -276,7 +276,7 @@ const NUMBERED: readonly JobLevel[] = ['junior', 'mid', 'senior'];
 const GRADE_WORDS = new Set(['level', 'grade', 'band', 'tier']);
 
 /** A role named by one of these alone says nothing yet: "Manager, Software Engineering". */
-const BARE_ROLES = new Set(
+export const BARE_ROLES: ReadonlySet<string> = new Set(
   'manager director head lead president engineer analyst specialist associate coordinator consultant supervisor administrator officer developer designer scientist technician architect advisor representative executive assistant partner counsel intern'.split(
     ' ',
   ),
@@ -287,6 +287,8 @@ interface Found {
   /** Levels from a part that was nothing else ("…, Principal"): none if it is the whole title. */
   aside: Set<JobLevel>;
   leadsWithPlace?: boolean;
+  /** Parts of several words that end in a department's name ("Software Engineering"). */
+  fields: Set<string[]>;
   /** Parts that are only a department's name ("Engineering"). */
   departments: Set<string[]>;
   numbered?: JobLevel;
@@ -457,9 +459,9 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
     const number = (text: string | undefined) =>
       text === undefined ? undefined : /^\d{1,2}$/.test(text) ? Number(text) : ROMAN.get(text);
     if (GRADE_WORDS.has(word) && number(words[i + 1]) !== undefined) {
-      // A range as it is written: "Band 5/6".
-      let end = i + 1;
-      while (number(words[end + 1]) !== undefined) end += 1;
+      // A range, when the title writes one: "Band 5/6", not "Level 3 30 hours".
+      const range = new RegExp(`\\b${word}\\s*\\w{1,3}\\s*[/-]\\s*\\w{1,3}\\b`, 'i').test(text);
+      const end = range && number(words[i + 2]) !== undefined ? i + 2 : i + 1;
       const values = words
         .slice(i + 1, end + 1)
         .map((value) => (ROMAN.has(value) ? value.toUpperCase() : value));
@@ -543,6 +545,10 @@ function readPart(text: string, places: Words[], options: PartOptions, found: Fo
       words.length = 0;
       found.aside.add(level);
     }
+  }
+  // "Software Engineering": a department of several words, should a head's title follow.
+  if (words.length > 1 && words.at(-1) === 'engineer' && /engineering\b/i.test(text)) {
+    found.fields.add(words);
   }
   return words;
 }
@@ -632,7 +638,12 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   let named = employer.length;
   while (named > 1 && COMPANY_FORMS.has(employer[named - 1] as string)) named -= 1;
   if (named < employer.length) employers.push(employer.slice(0, named));
-  const found: Found = { levels: new Set(), aside: new Set(), departments: new Set() };
+  const found: Found = {
+    levels: new Set(),
+    aside: new Set(),
+    departments: new Set(),
+    fields: new Set(),
+  };
   const reading: PartOptions = { ...options, school: SCHOOLS.test(title), employers };
   let raw: string[][] = [];
   for (const part of split(title)) {
@@ -659,14 +670,19 @@ export function cleanTitle(title: string, options: CleanOptions = {}): CleanedTi
   const [first, second, ...others] = raw;
   const department = (words: string[] | undefined) =>
     words !== undefined && found.departments.has(words);
-  if (first && second && department(first)) {
+  const heading = (words: string[]) =>
+    /^(manager|director|head|president|lead)$/.test(words.at(-1) ?? '') &&
+    words.every((word) => HEADS.has(word));
+  if (first && second && found.fields.has(first) && heading(second)) {
+    // "Software Engineering - Director", as "Director, Software Engineering".
+    raw = [[...first, ...second], ...others];
+  } else if (first && second && department(first)) {
     // "Engineering - Director": who heads the department, written after it.
-    const heads = /^(manager|director|head|president|lead)$/.test(second.at(-1) ?? '');
-    if (heads && second.every((word) => HEADS.has(word))) {
+    if (heading(second)) {
       raw = [[...first, ...second], ...others];
-    } else if (second.length === 1) {
+    } else if (second.length === 1 && BARE_ROLES.has(second[0] as string)) {
       // "Engineering - Architect": the two stay apart, for the tables to say whether they
-      // are one title.
+      // are one title. Not beside a team or a place ("Engineering - Payments").
       found.departments.delete(first);
     }
   } else if (first && second) {

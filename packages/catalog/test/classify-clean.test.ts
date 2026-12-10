@@ -307,6 +307,10 @@ describe('cleaning a job title (#376, step 1)', () => {
       parts: [['occupational', 'therapist']],
       grade: 'Band 5/6',
     });
+    // Not what merely follows the grade.
+    expect(clean('Teaching Assistant Level 3 30 hours').grade).toBe('Level 3');
+    expect(clean('Level 3 I&E Technician').grade).toBe('Level 3');
+    expect(clean('Level 3 I&E Technician').words).toContain('e');
     // Wherever the role stands.
     expect(clean('Security - Software Engineer II')).toMatchObject({
       parts: [['security'], ['software', 'engineer']],
@@ -388,6 +392,10 @@ describe('cleaning a job title (#376, step 1)', () => {
     expect(role('Engineering - Executive Assistant')).toBe('executive assistant');
     // A role of one word stays beside it, for the tables to say if the two are one title.
     expect(clean('Engineering - Architect').parts).toEqual([['engineer'], ['architect']]);
+    // Not a team or a place: the department says nothing of the job.
+    expect(clean('Engineering - Payments').parts).toEqual([['payment']]);
+    // A department of several words and who heads it, in either order.
+    expect(role('Software Engineering - Director')).toBe(role('Director, Software Engineering'));
     expect(clean('Engineering: Senior Manager')).toMatchObject({
       words: ['engineer', 'manager'],
       level: 'manager',

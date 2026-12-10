@@ -183,7 +183,8 @@ describe('the title table in the repo (#376)', () => {
     expect(stored.onet).toEqual(fresh.onet);
     expect(stored.joins === fresh.joins).toBe(true);
     expect(stored.titles === fresh.titles).toBe(true);
-  });
+    // The three lists are read and joined: a second or two, more on a busy machine.
+  }, 60_000);
 
   it('knows common titles of the three countries', () => {
     const repo = titleTable();

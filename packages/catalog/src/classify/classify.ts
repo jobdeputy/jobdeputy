@@ -14,11 +14,12 @@
  * are asked of it before any later part. Two exceptions: a first part of one word gives way
  * to a later part of several words that is a known title ("Security - Software Engineer"),
  * and a later part of one word is a team or a place more often than a role ("…, Security"),
- * so the tables are not asked about it alone.
+ * so the tables are not asked about it alone, unless a department stands first and the
+ * word is a role's bare name ("Security - Analyst").
  */
 import type { JobField, JobLevel } from '@jobdeputy/shared';
 import type { EmploymentType, Workplace } from '../job.js';
-import { type CleanedTitle, cleanTitle, type TitlePlace } from './clean.js';
+import { BARE_ROLES, type CleanedTitle, cleanTitle, type TitlePlace } from './clean.js';
 import { checkPack, type FieldPack, type PackField } from './pack.js';
 import type { TitleEntry, TitleTable } from './table.js';
 import { titleTable } from './titles.js';
@@ -72,7 +73,7 @@ export interface ClassifierOptions {
   isPlace?: (text: string) => boolean;
 }
 
-/** A team's or a state's own entry, when a later part of several words went unread. */
+/** A guess: a team's or a state's own entry beside an unread part, a bare role's name alone. */
 const UNREAD_PART = 0.5;
 /** One word before a role that names the team, though the tables know some as titles too. */
 const DEPARTMENTS = new Set(
@@ -377,17 +378,28 @@ export function createClassifier(
           const found = part.length > 1 ? known(part, LATER_PART, true) : undefined;
           if (found) return found;
         }
-        // A department and a role of one word are one title: "Security - Analyst".
+        // A department and a role's bare name are one title ("Security - Analyst"), or the
+        // role stands alone ("Engineering - Developer"). What a pack knows of either comes
+        // first: the lists join some pairs oddly ("Engineer and architect"). Never a later
+        // word that is no role: "IT - Security" names two teams.
         if (DEPARTMENTS.has(first[0] as string)) {
-          for (const part of later) {
-            const found = part.length === 1 ? known([...first, ...part], 1, true) : undefined;
-            if (found) return found;
-          }
-          // Or the role alone: "Engineering - Developer".
-          for (const part of later) {
-            const found = part.length === 1 ? known(part, LATER_PART, true) : undefined;
-            if (found) return found;
-          }
+          const roles = later.filter(
+            (part) => part.length === 1 && BARE_ROLES.has(part[0] as string),
+          );
+          // The bare name alone, when no pack knows it, is a guess ("People - Partner").
+          const guess = (one: Found | undefined) =>
+            one === undefined || one.pack !== undefined
+              ? one
+              : {
+                  ...one,
+                  occ: { ...one.occ, confidence: round(one.occ.confidence * UNREAD_PART) },
+                };
+          const asked = roles.flatMap((part) => [
+            known([...first, ...part], 1, true),
+            guess(known(part, LATER_PART, true)),
+          ]);
+          const found = asked.find((one) => one?.pack !== undefined) ?? asked.find(Boolean);
+          if (found) return found;
         }
         // And to a later part close to a pack's title ("Security - Backend Software Engineer").
         // Or close to any title, when the first word is the team or the job's own state and
@@ -404,12 +416,20 @@ export function createClassifier(
           if (found.pack !== undefined) return found;
           other ??= found;
         }
-        if (aside && other !== undefined) return other;
-        // The team's own entry is a guess while a later part of several words says
-        // something no table knows ("Security - GRC Analyst").
-        if (aside && role !== undefined && later.some((part) => part.length > 1)) {
-          const confidence = round(role.occ.confidence * UNREAD_PART);
-          return { ...role, occ: { ...role.occ, confidence } };
+        // The team's own table entry is a guess while a later part of several words went
+        // unread ("Security - GRC Analyst"); a pack's own rule for the word still decides.
+        if (aside && role?.pack === undefined) {
+          const guess =
+            role !== undefined && later.some((part) => part.length > 1)
+              ? {
+                  ...role,
+                  occ: { ...role.occ, confidence: round(role.occ.confidence * UNREAD_PART) },
+                }
+              : role;
+          if (other !== undefined && other.occ.confidence > (guess?.occ.confidence ?? 0)) {
+            return other;
+          }
+          if (guess !== undefined) return guess;
         }
       }
       if (role) return role;
@@ -455,10 +475,11 @@ export function createClassifier(
   // What the tables or a pack know by these words: a number after them is the role's step.
   const isTitle = (written: readonly string[]) => {
     const part = comparable(written, joins);
+    // A rule only for words that end in a role's name: "Backend Engineer 2", not "Python 3".
     return (
       table.exact(part) !== undefined ||
-      byRule(part, 1, part) !== undefined ||
-      byAlias(part, 1) !== undefined
+      byAlias(part, 1) !== undefined ||
+      (BARE_ROLES.has(part[part.length - 1] ?? '') && byRule(part, 1, part) !== undefined)
     );
   };
   return (job) => {
