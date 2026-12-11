@@ -37,6 +37,13 @@ export interface CatalogRepairProps {
 }
 
 /**
+ * `EXPIRING_THROUGH_KEY` of `@jobdeputy/catalog` (which infra does not import): the object
+ * that says which day the archive ahead of expiry got to. The deployed publish check reads
+ * it back, so a name that differs fails there.
+ */
+export const ARCHIVED_THROUGH = 'catalog/archive/expiring-through.json';
+
+/**
  * When the repair runs on a shared stack (UTC): Sundays at 14:20. The day's last wave (2 AM
  * in the US) began at least seven hours before and the next (Monday's 2 AM in India) is six
  * hours away, so nearly nothing is on its way to a file.
@@ -91,13 +98,33 @@ export class CatalogRepair extends Construct {
         resources: [props.bucket.arnForObjects('catalog/snapshots/*')],
       }),
     );
+    // The archive ahead of expiry (`expiring.ts`): its own files (`expiring-<day of the
+    // run>`, beside the publisher's files of the same days, which it may not write) and the
+    // one object that says which day a run got to, which alone is read back.
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:PutObject'],
+        resources: [
+          props.bucket.arnForObjects('catalog/archive/*/expiring-*.jsonl.gz'),
+          props.bucket.arnForObjects(ARCHIVED_THROUGH),
+        ],
+      }),
+    );
+    fn.addToRolePolicy(
+      new PolicyStatement({
+        actions: ['s3:GetObject'],
+        resources: [props.bucket.arnForObjects(ARCHIVED_THROUGH)],
+      }),
+    );
     // Which countries and fields have files; and a file that is not there reads as "access
     // denied" to a role that may not list (`CatalogSnapshotStore`).
     fn.addToRolePolicy(
       new PolicyStatement({
         actions: ['s3:ListBucket'],
         resources: [props.bucket.bucketArn],
-        conditions: { StringLike: { 's3:prefix': ['catalog/snapshots/*'] } },
+        conditions: {
+          StringLike: { 's3:prefix': ['catalog/snapshots/*', ARCHIVED_THROUGH] },
+        },
       }),
     );
 

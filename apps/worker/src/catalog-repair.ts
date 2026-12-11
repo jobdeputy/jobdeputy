@@ -24,10 +24,13 @@ import type { Context } from 'aws-lambda';
  * - a real difference: the table changed over an hour before and the publisher had not
  *   brought it (a batch it gave up, or jobs older than the publisher);
  * - a file that could not be read, which it removed and built again;
- * - a run that stopped before everything was compared.
+ * - a run that stopped before everything was compared;
+ * - an archive of closed jobs ahead of their expiry (`expiring.ts`) that came days late, or
+ *   has days left to do.
  *
- * A run in which a country and field could not be repaired at all throws after that, so the
- * failure reaches the function's failure queue, which is watched.
+ * A run in which a country and field could not be repaired at all, or the archive step
+ * failed, throws after that, so the failure reaches the function's failure queue, which is
+ * watched.
  *
  * On a shared stack the run reads the catalog's switches first (#370) and does nothing while
  * the catalog is off (`enabled: false`): a stopped catalog changes no file. Switches that
@@ -60,7 +63,12 @@ export function repairEmail(
   stackName: string,
   report: RepairReport,
 ): { subject: string; text: string } | undefined {
-  const problems = report.real + report.rebuilt.length + report.failed.length;
+  const problems =
+    report.real +
+    report.rebuilt.length +
+    report.failed.length +
+    report.archiveLate +
+    report.archiveLeft;
   if (problems === 0 && report.partial === undefined) return undefined;
   const lines = [
     `The weekly repair compared the catalog's published job files on ${stackName} with its table.`,
@@ -86,7 +94,7 @@ export function repairEmail(
   }
   if (report.failed.length > 0) {
     lines.push(
-      'These countries and fields could not be repaired. What the run had put right in them before it failed stays; the rest is as it was:',
+      'These could not be repaired (a country and field, or `archive`: the summaries of closed jobs, written ahead of their expiry). What the run had put right in them before it failed stays; the rest is as it was:',
       ...listed(report.failed),
       '',
     );
@@ -95,6 +103,18 @@ export function repairEmail(
     lines.push(
       'These files could not be read and were removed, and the new file could not be written. Their list names a file that is not there, and readers get none of its jobs, until a run writes it again: start one by hand now.',
       ...listed(report.unbuilt),
+      '',
+    );
+  }
+  if (report.archiveLate > 0) {
+    lines.push(
+      `The archive of closed jobs ahead of their expiry came late: ${report.archiveLate} day(s) began before any run had covered them. Closed jobs that expired on them and were already deleted are in the archive only if the publisher saw their delete.`,
+      '',
+    );
+  }
+  if (report.archiveLeft > 0) {
+    lines.push(
+      `The archive of closed jobs ahead of their expiry has ${report.archiveLeft} day(s) left to do${report.archiveNext === undefined ? '' : `, from ${report.archiveNext}`}. Until a run does them, closed jobs that expire on those days are archived only if the publisher sees their delete: run it again by hand soon.`,
       '',
     );
   }
@@ -118,7 +138,11 @@ export function repairEmail(
         ? `${report.real} jobs were not in step with the table`
         : report.rebuilt.length > 0
           ? `${report.rebuilt.length} files were built again`
-          : 'the run stopped early';
+          : report.partial !== undefined
+            ? 'the run stopped early'
+            : report.archiveLate > 0
+              ? `the archive of closed jobs came ${report.archiveLate} day(s) late`
+              : 'the archive of closed jobs has days left to do';
   return {
     subject: `[${stackName}] Catalog repair: ${what}`.slice(0, 100),
     text: lines.join('\n'),

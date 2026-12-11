@@ -108,6 +108,7 @@ describe('the publish check of POST /test/catalog-plan (#382)', () => {
       boardKey,
       seq: null,
       published: [],
+      archivedThrough: null,
     });
     await s.publish();
     expect(s.objects.has(manifestKey('zz', 'unclassified'))).toBe(true);
@@ -119,6 +120,7 @@ describe('the publish check of POST /test/catalog-plan (#382)', () => {
         { externalId: '1', rev: 1 },
         { externalId: '2', rev: 1 },
       ],
+      archivedThrough: null,
     });
     // Another run's board, in the same file, is not this one's.
     expect(await publishCheck({ step: 'read', boardKey: BOARD }, s.deps)).toMatchObject({
@@ -176,6 +178,7 @@ describe('the publish check of POST /test/catalog-plan (#382)', () => {
         { externalId: '1', rev: 1 },
         { externalId: '2', rev: 1 },
       ],
+      archivedThrough: expect.any(String),
     });
   });
 
@@ -233,6 +236,11 @@ describe('the route’s publish case (#382)', () => {
     expect(put.statusCode).toBe(200);
     const { boardKey } = JSON.parse(String(put.body));
     const read = await route(event({ case: 'publish', step: 'read', boardKey }), deps);
-    expect(JSON.parse(String(read.body))).toEqual({ boardKey, seq: null, published: [] });
+    expect(JSON.parse(String(read.body))).toEqual({
+      boardKey,
+      seq: null,
+      published: [],
+      archivedThrough: null,
+    });
   });
 });

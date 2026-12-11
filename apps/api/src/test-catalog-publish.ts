@@ -1,9 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
+  EXPIRING_THROUGH_KEY,
   manifestKey,
   readLines,
   readManifest,
   readShard,
+  readThrough,
   SnapshotDamagedError,
   shardKey,
   TEST_COUNTRY,
@@ -148,5 +150,7 @@ export async function publishCheck(
     }
   }
   published.sort((a, b) => a.externalId.localeCompare(b.externalId));
-  return { boardKey, seq: family?.seq ?? null, published };
+  // The last day the repair archived ahead of expiry: there once a run has done that step.
+  const archivedThrough = readThrough((await deps.store.get(EXPIRING_THROUGH_KEY))?.text) ?? null;
+  return { boardKey, seq: family?.seq ?? null, published, archivedThrough };
 }

@@ -29,6 +29,9 @@ const report = (over: Partial<RepairReport> = {}): RepairReport => ({
   rebuilt: [],
   rebuiltJobs: 0,
   unbuilt: [],
+  archived: 0,
+  archiveLate: 0,
+  archiveLeft: 0,
   written: 0,
   retries: 0,
   failed: [],
@@ -174,6 +177,33 @@ describe('the weekly repair’s email (#382)', () => {
     expect(unbuilt?.text).not.toContain('built again from the table');
   });
 
+  it('says when the archive of closed jobs came late, or has days left', () => {
+    const late = repairEmail('s', report({ archiveLate: 2 }));
+    expect(late?.subject).toBe('[s] Catalog repair: the archive of closed jobs came 2 day(s) late');
+    expect(late?.text).toContain('came late: 2 day(s) began before any run had covered them');
+    const left = repairEmail('s', report({ partial: 'time', stoppedAt: 'ae/it', archiveLeft: 5 }));
+    expect(left?.subject).toBe('[s] Catalog repair: the run stopped early');
+    expect(left?.text).toContain('has 5 day(s) left to do.');
+    // A failed archive step: the failure, and which days are left.
+    const failed = repairEmail(
+      's',
+      report({
+        failed: ['archive: S3 is not answering'],
+        archiveLeft: 5,
+        archiveNext: '2026-12-20',
+      }),
+    );
+    expect(failed?.subject).toBe('[s] Catalog repair: 1 could not be repaired');
+    expect(failed?.text).toContain('- archive: S3 is not answering');
+    expect(failed?.text).toContain('has 5 day(s) left to do, from 2026-12-20.');
+    // Days left with nothing else to say (no family was left to compare) are still said.
+    expect(repairEmail('s', report({ archiveLeft: 3 }))?.subject).toBe(
+      '[s] Catalog repair: the archive of closed jobs has days left to do',
+    );
+    // An archive that only did its days is nothing to tell.
+    expect(repairEmail('s', report({ archived: 40 }))).toBeUndefined();
+  });
+
   it('lists only the first of very many files or failures', () => {
     const many = Array.from(
       { length: EMAIL_LISTED + 12 },
@@ -281,8 +311,29 @@ describe('a run of the weekly repair (#382)', () => {
     const run = runRepair(broken, 'jobdeputy-dev-iad', send);
     await expect(run).rejects.toThrow(RepairFailedError);
     await expect(run).rejects.toThrow('us/it: S3 is not answering');
+    // With S3 down the archive of closed jobs fails too, and is named with the rest.
+    expect(send.mock.calls[0]?.[0].subject).toContain('2 could not be repaired');
+    expect(lines()).toMatchObject([
+      {
+        level: 'ERROR',
+        failed: ['archive: S3 is not answering', 'us/it: S3 is not answering'],
+      },
+    ]);
+  });
+
+  it('throws when only the archive of closed jobs failed: the files are repaired', async () => {
+    logLines();
+    const send = vi.fn(async (_email: { subject: string; text: string }) => {});
+    const fine = deps([job('1')]);
+    const put = fine.store.put;
+    fine.store.put = async (key, text, version) => {
+      if (key.startsWith('catalog/archive/')) throw new Error('Access Denied');
+      return put(key, text, version);
+    };
+    const run = runRepair(fine, 'jobdeputy-dev-iad', send);
+    await expect(run).rejects.toThrow('archive: Access Denied');
     expect(send.mock.calls[0]?.[0].subject).toContain('1 could not be repaired');
-    expect(lines()).toMatchObject([{ level: 'ERROR', failed: ['us/it: S3 is not answering'] }]);
+    expect(send.mock.calls[0]?.[0].text).toContain('- archive: Access Denied');
   });
 
   it('throws what the pass over the table throws, with nothing logged as a report', async () => {
