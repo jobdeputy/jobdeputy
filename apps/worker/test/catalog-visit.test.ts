@@ -1517,6 +1517,26 @@ describe('descriptions (#381)', () => {
       }
     });
 
+    it('keeps serving the text a job had when its fetch again is given up', async () => {
+      adapterMode.inList = false;
+      try {
+        const w = world({
+          board: { visit: { state: 'queued', seq: 1, visitId: VISIT, reason: 'details' } },
+          jobs: [
+            waitingJob('1', {
+              descriptionHash: 'h',
+              detail: { state: 'wanted', triedAt: iso(NOW - DAY), tries: 2 },
+            }),
+          ],
+          answers: { [posting('1')]: httpError('blocked', 403) },
+        });
+        await w.run();
+        expect(w.jobs.get('job-1')?.detail).toEqual({ state: 'fetched' });
+      } finally {
+        adapterMode.inList = true;
+      }
+    });
+
     it('counts a broken secure connection as the host’s fault, not the posting’s', async () => {
       adapterMode.inList = false;
       try {

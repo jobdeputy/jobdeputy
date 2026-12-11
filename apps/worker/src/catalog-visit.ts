@@ -908,6 +908,11 @@ export async function runVisit(
       // "no text". A text stored before stays.
       settled.add(job.jobId);
       if (job.detail.state === 'fetched') return noText(job, rev);
+      // Wanted again with its text kept (a launch reading its facts, a revision): the text it
+      // had stays served.
+      if (job.detail.state === 'wanted' && job.descriptionHash !== undefined && !inList) {
+        return { ...job, detail: { state: 'fetched' }, rev: rev ?? job.rev + 1 };
+      }
       return {
         ...job,
         detail: { state: 'not_needed', triedAt: atIso, tries: TEXT_TRIES },
@@ -1120,8 +1125,7 @@ export async function runVisit(
         // asked 50 times.
         const hostFault =
           error instanceof FetchError &&
-          (['unreachable', 'tls_error', 'internal', 'blocked_address'].includes(error.code) ||
-            (error.http?.status ?? 0) >= 500);
+          (['unreachable', 'tls_error'].includes(error.code) || (error.http?.status ?? 0) >= 500);
         await save([failedText(job, undefined, !hostFault)], 'written');
         hostFaults = hostFault ? hostFaults + 1 : 0;
         deps.log('warn', 'A catalog job’s description could not be read', {

@@ -61,6 +61,18 @@ describe('scrubPersonalData (#381)', () => {
     for (const line of ['Revenue grew to 2000000000 this year.', 'Ticket 4155550100 is closed.']) {
       expect(scrubPersonalData(line)).toBe(line);
     }
+    // Figures after a word that is not a label, and headings under a contact line, stay.
+    for (const line of [
+      'Mobile app with 10000000 users',
+      'Call volume of 1234567 per month',
+      'Revenue stood at 2000000000 last year',
+    ]) {
+      expect(scrubPersonalData(line)).toBe(line);
+    }
+    expect(scrubPersonalData('Email: jane@acme.com\nAbout Acme\nOur Hiring Process')).toBe(
+      'About Acme\nOur Hiring Process',
+    );
+    expect(scrubPersonalData('Contact: Jane St. Clair')).toBe('');
     // A run of ten digits a word marks as one to call still goes.
     expect(scrubPersonalData('Reach Jane at 4155550100 today')).not.toMatch(/4155550100/);
     expect(scrubPersonalData("Recruiter: Siobhan O'Brien")).toBe('');

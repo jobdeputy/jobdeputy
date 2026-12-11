@@ -36,10 +36,13 @@ const NOT_A_PHONE_BEFORE =
   /(?:[$£€₹¥]|\b(?:inr|usd|eur|gbp|rs|revenue|funding|raised|valuation|volume|id|req|ref|requisition|job|no|number|code|salary|pay|range|compensation|base|ctc|budget|stipend|isbn)\b[\s.:#-]*|#)\s*$/iu;
 /** A phone's own label just before the number ("Phone number:", "Mobile No."): a phone's. */
 const PHONE_LABEL_BEFORE =
-  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:\p{L}+[\s.:#-]+){0,2}$/iu;
+  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|téléphone|telefon|telefono|mobile|mob|cell|ph|call|ring|whatsapp|fax|contact)(?![\p{L}\p{N}])[\s.:#-]*(?:(?:no|number)\b[\s.:#-]*)?(?:(?:on|at|me|us)[\s.:#-]+)?$/iu;
+/** "Call Jane on", "Reach Priya at": a verb, a name, then the number. */
+const PHONE_NAMED_BEFORE =
+  /(?<![\p{L}\p{N}])(?:[Cc]all|[Rr]ing|[Tt]ext|[Rr]each|[Pp]hone) \p{Lu}\p{Ll}+ (?:on|at) ?$/u;
 /** Near a number, words that say it is one to call or write to. */
 const CONTACT_NEAR =
-  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|telefon|mobile|mob|cell|ph|call|ring|text|whatsapp|fax|contact|reach|at|on)(?![\p{L}\p{N}])/iu;
+  /(?<![\p{L}\p{N}])(?:phone|tel|tél|telephone|telefon|mobile|mob|cell|ph|call|ring|text|whatsapp|fax|contact|reach)(?![\p{L}\p{N}])/iu;
 /**
  * A phone written with no "+", area code or label: ten or eleven digits in one run, or the
  * national groupings (US 555-010-0199, India 98765 43210, UK 07700 900123 or 020 7946 0958).
@@ -235,14 +238,14 @@ function isPersonName(name: string): boolean {
 /** A line that is only a name, or a recruiter's title, as under a signature's contact line. */
 const NAME_LINE = /^\p{Lu}\p{Ll}[\p{L}'’.-]{0,30}(?: \p{Lu}[\p{L}'’.-]{0,30}){1,3}$/u;
 const TITLE_LINE =
-  /^[\p{L} ,&/-]{0,40}\b(?:[Rr]ecruiter|[Rr]ecruiting|[Tt]alent|[Aa]cquisition|[Hh]iring|HR|[Pp]eople [Pp]artner|[Ss]ourcer)\b[\p{L} ,&/-]{0,40}$/u;
+  /^(?:(?:Senior|Lead|Principal|Technical|Tech|Executive|Global|Campus|University|IT|HR|Talent|Acquisition|Recruiting|People|Hiring|Corporate)[ ,&/-]+){0,4}(?:Recruiter|Recruiting Partner|Talent Partner|Acquisition Partner|Acquisition Specialist|Acquisition Manager|Sourcer|HR Business Partner|People Partner|Recruiting Coordinator|Hiring Manager)$/u;
 
 function isPhone(match: string, before: string, after: string): boolean {
   const digits = digitsIn(match);
   if (digits > 15) return false;
   // "+44", "0049" (an international prefix written with 00) or an area code in brackets.
   const marked = match.startsWith('+') || /^00[1-9]/.test(match) || /\(\d{1,5}\)/.test(match);
-  const labelled = PHONE_LABEL_BEFORE.test(before);
+  const labelled = PHONE_LABEL_BEFORE.test(before) || PHONE_NAMED_BEFORE.test(before);
   if (digits < (labelled ? 7 : marked ? 8 : 10)) return false;
   // Joined to a word, a code or a link's path: part of something else.
   // (An extension right after is still the phone's: "4155550100x22".)
@@ -371,21 +374,23 @@ function namesContact(line: string): boolean {
 const LABEL_ONLY =
   /^[\s\p{P}]*(?:(?:e-?mail|phone|tel|telephone|mobile|cell|call|whatsapp|contact|reach|write|text|at|or|and|on|us|me|to)[\s\p{P}]*)*$/iu;
 
-/** Where a sentence ends: not after a title ("Dr. Priya Sharma"). */
-const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof))[.!?])\s+/u;
+/** Where a sentence ends: not after a title or an initial ("Dr. Priya Sharma", "St. Clair"). */
+const SENTENCE_END = /(?<=(?<!\b(?:Dr|Mr|Mrs|Ms|Mx|Prof|St|Jr|Sr|\p{Lu}))[.!?])\s+/u;
 
 /** The description with recruiters' personal data removed. */
 export function scrubPersonalData(text: string): string {
   /** Lines (by index) whose contact data went: a name or title right under them goes too. */
   let signature = 0;
-  const lines = text.split('\n').flatMap((original) => {
-    // Under a line whose contact data went, up to two lines of a name or a recruiter's title
-    // (a signature: "Email: …", "Jane Doe", "Talent Acquisition Partner").
+  const all = text.split('\n');
+  const lines = all.flatMap((original, index) => {
+    // Under a line whose contact data went, a recruiter's title, or a name with one right under
+    // it (a signature: "Email: …", "Jane Doe", "Talent Acquisition Partner"); a heading stays.
     if (signature > 0) {
       const trimmed = original.trim();
+      const titled = (line: string | undefined) => TITLE_LINE.test(line?.trim() ?? '');
       if (
-        (NAME_LINE.test(trimmed) && isPersonName(trimmed)) ||
-        (trimmed.length > 0 && TITLE_LINE.test(trimmed))
+        titled(trimmed) ||
+        (NAME_LINE.test(trimmed) && isPersonName(trimmed) && titled(all[index + 1]))
       ) {
         signature -= 1;
         return [];
@@ -403,6 +408,15 @@ export function scrubPersonalData(text: string): string {
       .split(SENTENCE_END)
       .filter((sentence) => sentence.length > CONTACT_LINE_CHARS || !namesContact(sentence))
       .join(' ');
+    // The whole line names one, though no sentence of it does alone ("Contact: Jane St. Clair"):
+    // it goes.
+    if (
+      line === original.split(SENTENCE_END).join(' ') &&
+      original.length <= CONTACT_LINE_CHARS &&
+      namesContact(original)
+    ) {
+      return [];
+    }
     if (line.trim() === '' && original.trim() !== '') return [];
     let personal = false;
     const strip = (pattern: RegExp) => {
