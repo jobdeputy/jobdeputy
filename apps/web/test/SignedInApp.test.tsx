@@ -161,11 +161,14 @@ describe('the signed-in app', () => {
     failing.mockRestore();
     fireEvent.click(screen.getByRole('button', { name: 'Try again' }));
     await waitFor(() => expect(screen.queryByText(/Your last answers didn’t save/)).toBeNull());
-    // The save runs behind: saved once it lands.
-    await waitFor(async () =>
-      expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
-        seniority: ['senior'],
-      }),
+    // The save runs behind: saved once it lands. Waited for as long as a slow CI machine needs
+    // (the default 1 s once ran out there before the retried save landed).
+    await waitFor(
+      async () =>
+        expect(await api.request('GET', '/me/preferences/search')).toMatchObject({
+          seniority: ['senior'],
+        }),
+      { timeout: 10_000 },
     );
   });
 
