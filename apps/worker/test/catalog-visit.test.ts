@@ -2136,29 +2136,26 @@ describe('a list visit corrects what an older classifier read from the list’s 
     expect(w.calls.ended[0]).toHaveProperty('lastCompleteAt');
   });
 
-  it('promotes a new board whose unread jobs are few, and keeps one new from five unread', async () => {
-    const ids = Array.from({ length: 20 }, (_, i) => String(i).padStart(2, '0'));
-    for (const [broken, kept] of [
-      [1, false],
-      [4, false],
-      [5, true],
+  it('promotes a new board unless most of its jobs are unread, and moves the last complete read only with none', async () => {
+    for (const [broken, total, keptNew] of [
+      [1, 3, false],
+      [4, 8, false],
+      [3, 3, true],
     ] as const) {
+      const ids = Array.from({ length: total }, (_, i) => String(i));
       const w = world({
-        board: { status: 'new', tier: 'hot' },
+        board: { status: 'new', tier: 'daily' },
         answers: { [LIST]: textList(ids) },
       });
       w.cache.set(HOST, '');
       throwOn(w, (job) => Number(job.externalId) < broken);
       await expect(w.run()).resolves.toMatchObject({ outcome: 'read', unread: broken });
       const end = w.calls.ended[0] as VisitEndWrite;
-      if (kept) {
-        expect(end).not.toHaveProperty('status');
-        expect(end).not.toHaveProperty('lastCompleteAt');
-      } else {
-        // One bad posting does not hold a whole board back (the report names it).
-        expect(end).toMatchObject({ status: 'ok' });
-        expect(end).toHaveProperty('lastCompleteAt');
-      }
+      // Never a whole read with a job unread: a person's own copy of it is never closed by
+      // the catalog's answer.
+      expect(end).not.toHaveProperty('lastCompleteAt');
+      if (keptNew) expect(end).not.toHaveProperty('status');
+      else expect(end).toMatchObject({ status: 'ok' });
     }
   });
 

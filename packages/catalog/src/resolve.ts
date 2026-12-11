@@ -242,9 +242,13 @@ export function resolveLink(input: ResolveInput): LinkAnswer {
       if (!may) return { kind: 'crawl' };
       return { kind: 'crawl', ...(canQueue ? { visit: 'revive' as const } : {}) };
     }
-    case 'new':
-      // Not read yet: the person's crawl reads it, and its first visit is queued.
-      return { kind: 'crawl', ...(canQueue ? { visit: 'first' as const } : {}) };
+    case 'new': {
+      // Not read yet: the person's crawl reads it, and its first visit is queued. #380: a board
+      // a read kept `new` (most of its jobs unread) only after `PASTE_FRESH_MS`, as a refresh.
+      const last = board.lastVisitAt ? Date.parse(board.lastVisitAt) : Number.NaN;
+      const stale = Number.isNaN(last) || now.getTime() - last >= PASTE_FRESH_MS;
+      return { kind: 'crawl', ...(canQueue && stale ? { visit: 'first' as const } : {}) };
+    }
     case 'ok': {
       // A posting the catalog does not have yet: the person's crawl reads that one posting.
       if (unknownPosting) return { kind: 'crawl' };

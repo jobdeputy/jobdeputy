@@ -1193,6 +1193,28 @@ describe('the board after a visit (#372)', () => {
     });
   });
 
+  it('#380: moves the last complete read only with no job unread, and keeps a board new only when most are', () => {
+    const cases = [
+      // [status, unread, listed, kept new, lastCompleteAt]
+      ['new', 1, 3, false, false],
+      ['new', 4, 8, false, false],
+      ['new', 5, 1000, false, false],
+      ['new', 3, 3, true, false],
+      ['new', 0, 3, false, true],
+      ['ok', 1, 1000, false, false],
+    ] as const;
+    for (const [status, unread, listed, keptNew, complete] of cases) {
+      const result = boardResult(
+        board({ status, tier: 'daily' }),
+        read(unread > 0 ? { unread: { jobs: unread, listed } } : {}),
+        NOW,
+      );
+      const name = `${status} ${unread} of ${listed}`;
+      expect(result.status, name).toBe(keptNew ? undefined : 'ok');
+      expect(result.lastCompleteAt !== undefined, name).toBe(complete);
+    }
+  });
+
   it('is hot when the visit changed something, and visited at the next wave', () => {
     const result = boardResult(
       board({ lastChangeAt: ago(40 * DAY) }),

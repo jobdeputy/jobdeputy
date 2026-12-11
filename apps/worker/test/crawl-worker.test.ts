@@ -1,5 +1,5 @@
 import { readFileSync } from 'node:fs';
-import { contentHash, type ExtractedJob } from '@jobdeputy/catalog';
+import { boardResult, contentHash, type ExtractedJob } from '@jobdeputy/catalog';
 import type {
   CatalogBoard,
   CatalogJob,
@@ -1530,6 +1530,46 @@ describe('crawl worker: the catalog (#374)', () => {
     one.deps.listedJobIds.mockResolvedValue(['gone-1']);
     await processRecord(record(), one.deps);
     expect(one.deps.closeJobs).not.toHaveBeenCalled();
+  });
+
+  it('#380: never closes a job the catalog left unread: a board promoted with one has no whole read', async () => {
+    // A person's crawl of a new board saved job X; the board's first visit could not read X
+    // (one of three), so the catalog does not hold it.
+    const ended = boardResult(
+      { status: 'new', failures: 0, tier: 'daily' },
+      {
+        kind: 'read',
+        unchanged: false,
+        changed: true,
+        open: 2,
+        held: 0,
+        unread: { jobs: 1, listed: 3 },
+      },
+      new Date('2026-09-29T10:00:00Z'),
+    );
+    expect(ended.status).toBe('ok');
+    const { lastCompleteAt: _, ...board } = row({ status: 'ok' });
+    const after = withCatalog(
+      BOARD_URL,
+      { ...board, ...(ended.lastCompleteAt ? { lastCompleteAt: ended.lastCompleteAt } : {}) },
+      { answer: { boardKey: 'greenhouse:acme' } },
+    );
+    after.deps.listedJobIds.mockResolvedValue(['job-x']);
+    await processRecord(record(), after.deps);
+    expect(after.deps.closeJobs).not.toHaveBeenCalled();
+    expect(after.state.source?.listedJobIds).toContain('job-x');
+    // Read with nothing unread: whole, and X is closed.
+    const whole = boardResult(
+      { status: 'new', failures: 0, tier: 'daily' },
+      { kind: 'read', unchanged: false, changed: true, open: 2, held: 0 },
+      new Date('2026-09-29T10:00:00Z'),
+    );
+    const read = withCatalog(BOARD_URL, row({ lastCompleteAt: whole.lastCompleteAt as string }), {
+      answer: { boardKey: 'greenhouse:acme' },
+    });
+    read.deps.listedJobIds.mockResolvedValue(['job-x']);
+    await processRecord(record(), read.deps);
+    expect(read.deps.closeJobs).toHaveBeenCalled();
   });
 
   it('reads the posting when the one job closed since the API answered, on a board that is read', async () => {

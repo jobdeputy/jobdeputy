@@ -148,7 +148,7 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
       : []),
     ...(unreadBoards > 0
       ? [
-          `- ${unreadBoards} board(s) listed jobs the classifier could not read: they are not in the catalog. See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
+          `- ${unreadBoards} board(s) listed jobs the classifier could not read: a new one is not in the catalog, and a stored one stays as stored (not updated). See docs/runbooks/catalog.md (Classifying the stored jobs again).`,
         ]
       : []),
   ];
@@ -188,7 +188,8 @@ export function catalogReport(input: ReportInput): { subject: string; text: stri
     input.tripped.length > 0
       ? `[${input.stackName}] Catalog daily report: ${input.tripped.length} adapter(s) switched off`
       : attention.length > 0
-        ? `[${input.stackName}] Catalog daily report: the classifier needs a look`
+        ? // A stalled board is on both lines: counted once (it has unread jobs too).
+          `[${input.stackName}] Catalog daily report: the classifier needs a look: ${Math.max(unreadBoards, readerBoards)} board(s), ${unread} job(s) unread`
         : `[${input.stackName}] Catalog daily report: ${total} visits, ${newJobs} new jobs`;
   return { subject, text: lines.join('\n') };
 }

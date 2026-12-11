@@ -992,11 +992,11 @@ export type VisitEnd =
       /** #387: the newest posting of the open jobs, given for a seeded board's read. */
       newestPostedAt?: string;
       /**
-       * #380: the readers threw on many listed jobs (the visit decides how many), which were
-       * not written: not every open job is as listed, so `lastCompleteAt` stays, and a `new`
-       * board stays `new`.
+       * #380: the readers threw on `jobs` of the visit's `listed` jobs, which were not written.
+       * Any: not every open job is as listed, so `lastCompleteAt` stays where it was. More than
+       * half: a `new` board stays `new`.
        */
-      unread?: boolean;
+      unread?: { jobs: number; listed: number };
     }
   /** The visit failed: a fault of the site or of the feed's format. `code` is `lastError`. */
   | ({ kind: 'failed'; code: string } & PartWritten)
@@ -1049,9 +1049,11 @@ export interface BoardResult {
  *   check or that read saw).
  *   With a close held back it is visited again at the next wave, its validator is forgotten so
  *   that visit reads the full list, and `lastCompleteAt` (when every open job was last seen)
- *   does not move: the held-back jobs were not seen. #380: nor after a read that left many jobs
- *   unread (`unread`: the readers threw on them), and a `new` board then stays `new`, with its
- *   tier, so the catalog never answers for it with jobs it could not write.
+ *   does not move: the held-back jobs were not seen. #380: nor after a read that left any job
+ *   unread (`unread`: the readers threw on it), so the catalog's answer for the board is never
+ *   taken as a whole read that closes a person's own copy of that job (an `ok` board keeps its
+ *   older date; a board promoted with such a job has none). A `new` board most of whose jobs
+ *   were unread stays `new`, with its tier.
  * - A failure: one more failed visit in a row; `failing` from the seventh. A board that has been
  *   `failing` or `blocked` for 30 days, and has failed at least four visits since it became so,
  *   has its jobs closed: a failing board is then `removed`; a blocked one, and one whose host
@@ -1096,9 +1098,12 @@ export function boardResult(board: VisitedBoard, end: VisitEnd, now: Date): Boar
         now,
       );
       const held = end.held > 0;
-      // #380: not every open job as listed: no complete read.
-      const partial = held || end.unread === true;
-      const keepNew = end.unread === true && board.status === 'new';
+      // #380: not every open job as listed: no complete read. A `new` board most of whose jobs
+      // were unread stays `new` (and keeps its creation tier, `daily` unless the import set one).
+      const unread = end.unread !== undefined && end.unread.jobs > 0 ? end.unread : undefined;
+      const partial = held || unread !== undefined;
+      const keepNew =
+        unread !== undefined && board.status === 'new' && unread.jobs * 2 > unread.listed;
       const next = held ? wave : nextVisitAt(keepNew ? (board.tier ?? tier) : tier, now, country);
       return {
         ...(keepNew ? {} : { status: 'ok' as const, tier }),
