@@ -454,8 +454,6 @@ export const NEGATIVE_CASES: readonly TitleCase[] = [
     'Senior Engineer',
     'Staff Engineer',
     'Principal Engineer',
-    'Engineering Manager',
-    'Engineering Manager, Platform',
     'Head of Engineering',
     'VP, Engineering',
     'Systems Engineer',
@@ -694,6 +692,75 @@ export const REVIEW_CASES: readonly TitleCase[] = [
   ),
 ];
 
+/**
+ * The maintainer's ruling on #379 (2026-12-11), the narrow option: an engineering manager and
+ * an engineering team lead name a software team, unless the title has a word of engineering
+ * that is not software. A bare director, head or VP of engineering, and a bare staff or
+ * principal engineer, still say nothing of software.
+ */
+export const LEADERSHIP_CASES: readonly TitleCase[] = [
+  ...it(
+    'software',
+    'Engineering Manager',
+    'Engineering Manager, Platform',
+    'Engineering Manager - Backend',
+    'Engineering Manager, Machine Learning',
+    'Engineering Manager - London',
+    'Staff Engineering Manager',
+    'Senior Staff Engineering Manager',
+    'Engineering Team Lead',
+    'Engineering Team Lead - Front End',
+    'Engineering Team Leader',
+  ),
+  { title: 'Senior Engineering Manager', field: 'it', family: 'software', level: 'manager' },
+  ...not(
+    'No word of software: the ruling leaves a director, head or VP of engineering, a chief engineer and a bare staff or principal engineer out.',
+    'Director of Engineering',
+    'Director of Engineering - Hotel',
+    'Engineering Director',
+    'Head of Engineering (Resort)',
+    'Chief Engineer',
+    'Chief Engineer (Hotel)',
+    'Engineering Lead',
+    'Engineering Leader',
+    'Staff Engineer - Civil',
+    'Civil Staff Engineer',
+    'Principal Engineer, Structures',
+  ),
+  ...not(
+    'An engineering manager or team lead of a plant, a building or a hotel, or of engineering that is not software.',
+    'Plant Engineering Manager',
+    'Engineering Manager (Plant)',
+    'Engineering Manager - Hotel',
+    'Hotel Engineering Manager',
+    'Maintenance Engineering Manager',
+    'Facilities Engineering Manager',
+    'Process Engineering Manager',
+    'Production Engineering Manager',
+    'Quality Engineering Manager',
+    'Manufacturing Engineering Manager',
+    'Mechanical Engineering Manager',
+    'Electrical Engineering Manager',
+    'Civil Engineering Manager',
+    'Site Engineering Manager',
+    'Field Engineering Manager',
+    'Test Engineering Manager',
+    'Reliability Engineering Manager',
+    'Project Engineering Manager',
+    'Clinical Engineering Manager',
+    'Engineering Manager - Water Utility',
+    'Engineering Manager, Automotive',
+    'Engineering Team Lead - Maintenance',
+    'Engineering Team Leader (Plant)',
+  ),
+  ...not(
+    'Sells or markets: pre-sales engineering is a sales job.',
+    'Sales Engineering Manager',
+    'Solutions Engineering Manager',
+    'Engineering Manager, Marketing Technology',
+  ),
+];
+
 /** Every case the pack must get right. */
 export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...FAMILY_CASES,
@@ -702,6 +769,7 @@ export const IT_TITLE_CASES: readonly TitleCase[] = [
   ...CONTEXT_CASES,
   ...NEGATIVE_CASES,
   ...REVIEW_CASES,
+  ...LEADERSHIP_CASES,
 ];
 
 /**
